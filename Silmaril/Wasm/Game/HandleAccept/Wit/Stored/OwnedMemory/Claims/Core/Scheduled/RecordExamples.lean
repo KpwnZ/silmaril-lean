@@ -167,11 +167,11 @@ private def setup (useTuple : Bool) : Option (List (Binding signature) × Machin
   let bindings := [Binding.accept contract inst 0, lower, lowerPayload, badRealloc,
     ⟨"bad-memory", ⟨0⟩, if useTuple then .givePayload badMemory else .giveRecord badMemory⟩]
   let reference : CStore engine := { CStore.empty with
-    core := store, insts := [{}], resourceTypes := [{ impl := some ⟨0⟩ }],
+    insts := [{}], resourceTypes := [{ impl := some ⟨0⟩ }],
     tasks := [{ ft := ⟨[], none, false⟩, opts := {}, inst := ⟨0⟩, caller := ⟨0⟩ }],
     threads := [{ status := .running, task := ⟨0⟩ }] }
   return (bindings, {
-    store := reference, host := {}, conts := [none]
+    store := reference, core := store, host := {}, conts := [none]
     ctl := [Machine.Activation.ofProg (some ⟨0⟩) (session inst useTuple)] })
 
 private def run {sig : Signature} (bindings : List (Binding sig)) (config : Machine.Config engine (HostState sig)) :=
@@ -188,7 +188,7 @@ private def regression (useTuple : Bool) : Bool :=
   | some (bindings, config) =>
     let result := run bindings config
     let writer := result.config.host.writer
-    let bytes := (result.config.store.core.mems[0]?.map (·.bytes)).getD ByteArray.empty
+    let bytes := (result.config.core.mems[0]?.map (·.bytes)).getD ByteArray.empty
     let spent := if useTuple then Issue.lowerPayload (.claims .unclaimed) else .lowerRecord (.claims .unclaimed)
     let tag := if useTuple then 1 else 0
     let name := if useTuple then "give-payload" else "give-record"
@@ -235,9 +235,8 @@ private def flatSetup : Option (List (Binding signature) × Machine.Config engin
   let .ok flat := Binding.giveFlat "give-flat" ⟨0⟩ inst 0 .i32 .utf8 (signature.payload true) | none
   let .ok wrong := Binding.giveFlat "wrong-flat-schema" ⟨0⟩ inst 0 .i32 .utf8 (signature.payload false) | none
   let (_, initial) ← setup true
-  let reference := { initial.store with core := store }
   return ([Binding.accept contract inst 0, flat, wrong],
-    { initial with store := reference, ctl := [Machine.Activation.ofProg (some ⟨0⟩) (flatSession inst)] })
+    { initial with core := store, ctl := [Machine.Activation.ofProg (some ⟨0⟩) (flatSession inst)] })
 
 private def flatRegression : Bool :=
   match flatSetup with
@@ -289,9 +288,8 @@ private def flatInputSetup (program : ModuleInst → Session grow signature (Ret
   let .ok wide := Binding.acceptFlat ("host", "wide-flat") ⟨0⟩ inst 0 { address := .i64, passing := .flat } true | none
   let .ok output := Binding.giveFlat "give-flat" ⟨0⟩ inst 0 .i32 .utf8 (signature.payload true) | none
   let (_, initial) ← setup true
-  let reference := { initial.store with core := store }
   return ([input, wide, output],
-    { initial with store := reference, ctl := [Machine.Activation.ofProg (some ⟨0⟩) (program inst)] })
+    { initial with core := store, ctl := [Machine.Activation.ofProg (some ⟨0⟩) (program inst)] })
 
 private def flatInputRegression : Bool :=
   match flatInputSetup flatInputSession with
@@ -415,13 +413,14 @@ private def flatChannelSetup (channel : Channel) (stale canonical : Bool) :
   let .ok input := Binding.acceptFlat ("host", "accept-flat") ⟨0⟩ writer 0 { passing := .flat } true | none
   let .ok output := Binding.giveFlat "give-flat" ⟨1⟩ reader 0 .i32 .utf8 (signature.payload true) | none
   let reference : CStore engine := { CStore.empty with
-    core := store, insts := [{}, {}], resourceTypes := [{ impl := some ⟨0⟩ }],
+    insts := [{}, {}], resourceTypes := [{ impl := some ⟨0⟩ }],
     funcs := if canonical then [.host (canonicalCallee channel).funcType ⟨0⟩] else [],
     tasks := [{ ft := ⟨[], none, false⟩, opts := {}, inst := ⟨0⟩, caller := ⟨0⟩ },
       { ft := ⟨[], none, false⟩, opts := {}, inst := ⟨1⟩, caller := ⟨1⟩ }],
     threads := [{ status := .running, task := ⟨0⟩ }, { status := .blocked, task := ⟨1⟩ }] }
   let config : Machine.Config engine (HostState signature) := {
     store := reference
+    core := store
     host := {}
     conts := [none, some (Machine.Activation.ofProg (some ⟨1⟩) (flatChannelReader channel reader stale))],
     ctl := [Machine.Activation.ofProg (some ⟨0⟩) (flatChannelWriter channel writer canonical)] }
@@ -439,7 +438,7 @@ private def flatChannelRegression (channel : Channel) (stale : Bool) (canonical 
     traps == (if stale then [.unknownHandle 3] else []) &&
     writer.accepted.length == 1 && writer.held.isEmpty && writer.endpoints.isEmpty &&
     result.config.host.refusals.isEmpty && result.config.host.publications == [(0, 1)] &&
-    (result.config.store.core.mems[1]?.map fun mem => (mem.bytes.extract 80 88).data) ==
+    (result.config.core.mems[1]?.map fun mem => (mem.bytes.extract 80 88).data) ==
       some #[1, 1, 0, 0, 5, 0, 0, 0] &&
     result.config.store.insts.map (fun inst => [1, 2, 3, 4, 5].map inst.handles.get?) ==
       [[none, none, none, none, none], [none, none, none, none, none]]

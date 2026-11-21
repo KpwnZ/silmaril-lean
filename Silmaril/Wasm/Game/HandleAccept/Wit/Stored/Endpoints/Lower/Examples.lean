@@ -57,10 +57,10 @@ noncomputable def session (finish : Finish) : P Mock.mock (State mixed) (Ret Moc
 noncomputable def initial (finish : Finish) : Machine.Config Mock.mock (State mixed) where
   store := { CStore.empty with
     insts := [{}]
-    core := { mems := [⟨.i32, ⟨#[1, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0, 0]⟩⟩] }
     tasks := [{ ft := ⟨[], none, false⟩, opts := {}, inst := ⟨0⟩, caller := ⟨0⟩ }]
     threads := [{ status := .running, task := ⟨0⟩ }] }
   host := {}
+  core := { mems := [⟨.i32, ⟨#[1, 0, 0, 0, 1, 0, 0, 0, 3, 0, 0, 0]⟩⟩] }
   ctl := [Machine.Activation.ofProg (some ⟨0⟩) (session finish)]
 
 def noReady : HostReady (State mixed) := fun _ _ => false

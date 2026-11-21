@@ -27,7 +27,7 @@ theorem prepend_embedder_callout {E : CoreEngine} {Host : Type}
     {start final : Machine.Config E Host} {thread continuation}
     {core : E.Thread (CanonHost E)} {segments rest name type args labels}
     (parked : start.ctl = ⟨thread, .core core continuation, segments⟩ :: rest)
-    (calling : E.status start.store.core core = .callout (.embedder name type) args)
+    (calling : E.status start.core core = .callout (.embedder name type) args)
     (tail : Machine.Steps profile ready (specDispatch ready impl)
       { start with ctl := ⟨thread, .prog (calloutBody Limits.spec Quirks.none ready impl
           start.store thread (.embedder name type) args),
@@ -63,7 +63,7 @@ theorem body_steps_at {E : CoreEngine} {Host Result : Type} (body : P E Host Res
     (profile : ProfileKind) (ready : HostReady Host) (dispatch : Call E → P E Host (Ret E))
     (focused : start.ctl = ⟨thread, .prog (body >>= finish), segs⟩ :: rest)
     (activation : Option (Option ThreadId)) (matchesThread : activation = none ∨ activation = some thread)
-    (success : Plain.runBody body start.store start.host activation = (updated, host, .ok result)) :
+    (success : Plain.runBody body (E.view start.core) start.store start.host activation = (updated, host, .ok result)) :
     ∃ labels, labels.all (· matches .tau) = true ∧
       Machine.Steps profile ready dispatch start labels
         { start with store := updated, host, ctl := ⟨thread, .prog (finish result), segs⟩ :: rest } := by
@@ -93,6 +93,10 @@ theorem body_steps_at {E : CoreEngine} {Host Result : Type} (body : P E Host Res
       obtain ⟨labels, silent, tail⟩ := ih start.host
         { start with ctl := ⟨thread, .prog (next start.host >>= finish), segs⟩ :: rest } rfl success
       exact ⟨.tau :: labels, silent, .cons (.hostGet focused) tail⟩
+    case readCore =>
+      obtain ⟨labels, silent, tail⟩ := ih (E.view start.core)
+        { start with ctl := ⟨thread, .prog (next (E.view start.core) >>= finish), segs⟩ :: rest } rfl success
+      exact ⟨.tau :: labels, silent, .cons (.readCore focused) tail⟩
     case hostSet newHost =>
       obtain ⟨labels, silent, tail⟩ := ih ()
         { start with host := newHost, ctl := ⟨thread, .prog (next () >>= finish), segs⟩ :: rest }
@@ -115,7 +119,7 @@ theorem body_trap_steps {E : CoreEngine} {Host Result : Type} (body : P E Host R
     (segs : List (Machine.Seg E Host)) (rest : List (Machine.Activation E Host))
     (profile : ProfileKind) (ready : HostReady Host) (dispatch : Call E → P E Host (Ret E))
     (focused : start.ctl = ⟨thread, .prog (body >>= finish), segs⟩ :: rest)
-    (failed : Plain.runBody body start.store start.host (some thread) = (updated, host, .error (.trapped reason))) :
+    (failed : Plain.runBody body (E.view start.core) start.store start.host (some thread) = (updated, host, .error (.trapped reason))) :
     ∃ count, Machine.Steps profile ready dispatch start (List.replicate count .tau ++ [.trap reason])
       (Machine.StepDefs.trapCfg { start with store := updated, host }) := by
   induction body generalizing start with
@@ -135,6 +139,10 @@ theorem body_trap_steps {E : CoreEngine} {Host Result : Type} (body : P E Host R
       obtain ⟨count, tail⟩ := ih start.host
         { start with ctl := ⟨thread, .prog (next start.host >>= finish), segs⟩ :: rest } rfl failed
       exact ⟨count + 1, .cons (.hostGet focused) tail⟩
+    case readCore =>
+      obtain ⟨count, tail⟩ := ih (E.view start.core)
+        { start with ctl := ⟨thread, .prog (next (E.view start.core) >>= finish), segs⟩ :: rest } rfl failed
+      exact ⟨count + 1, .cons (.readCore focused) tail⟩
     case hostSet newHost =>
       obtain ⟨count, tail⟩ := ih ()
         { start with host := newHost, ctl := ⟨thread, .prog (next () >>= finish), segs⟩ :: rest } rfl failed
@@ -149,22 +157,25 @@ theorem body_trap_steps {E : CoreEngine} {Host Result : Type} (body : P E Host R
     all_goals cases failed
 
 private theorem read_thread {E : CoreEngine} {Host Result : Type}
+    {view : CoreEngine.CoreView E (CanonHost E)}
     (next : Option ThreadId → P E Host Result) (store : CStore E) (host : Host)
     (thread : Option ThreadId) :
-    Plain.runBody (currentThread.bind next) store host (some thread) =
-      Plain.runBody (next thread) store host (some thread) := rfl
+    Plain.runBody (currentThread.bind next) view store host (some thread) =
+      Plain.runBody (next thread) view store host (some thread) := rfl
 
 private theorem read_store {E : CoreEngine} {Host Result : Type}
+    {view : CoreEngine.CoreView E (CanonHost E)}
     (next : CStore E → P E Host Result) (store : CStore E) (host : Host)
     (activation : Option (Option ThreadId)) :
-    Plain.runBody (getStore.bind next) store host activation =
-      Plain.runBody (next store) store host activation := rfl
+    Plain.runBody (getStore.bind next) view store host activation =
+      Plain.runBody (next store) view store host activation := rfl
 
 theorem resolve_caller {E : CoreEngine} {Host Result : Type} (rest : Option InstId → P E Host Result)
+    {view : CoreEngine.CoreView E (CanonHost E)}
     (reference : CStore E) (host : Host) (thread : Option ThreadId) :
-    Plain.runBody (currentInst?.bind rest) reference host (some thread) =
+    Plain.runBody (currentInst?.bind rest) view reference host (some thread) =
       match Plain.callerInstance reference thread with
-      | .ok caller => Plain.runBody (rest caller) reference host (some thread)
+      | .ok caller => Plain.runBody (rest caller) view reference host (some thread)
       | .error issue => (reference, host, .error issue) := by
   cases thread with
   | none => rfl
@@ -181,23 +192,26 @@ theorem resolve_caller {E : CoreEngine} {Host Result : Type} (rest : Option Inst
           active, task, Prog.pure_eq, Prog.pure_bind', Plain.callerInstance] <;> rfl
 
 private theorem confined_read_thread {E : CoreEngine} {Host Result : Type}
+    {view : CoreEngine.CoreView E (CanonHost E)}
     (next : Option ThreadId → P E Host Result) (store : CStore E) (host : Host)
     (thread : Option ThreadId) :
-    Plain.runBody (confine (currentThread.bind next)) store host (some thread) =
-      Plain.runBody (confine (next thread)) store host (some thread) := rfl
+    Plain.runBody (confine (currentThread.bind next)) view store host (some thread) =
+      Plain.runBody (confine (next thread)) view store host (some thread) := rfl
 
 private theorem confined_read_store {E : CoreEngine} {Host Result : Type}
+    {view : CoreEngine.CoreView E (CanonHost E)}
     (next : CStore E → P E Host Result) (store : CStore E) (host : Host)
     (activation : Option (Option ThreadId)) :
-    Plain.runBody (confine (getStore.bind next)) store host activation =
-      Plain.runBody (confine (next store)) store host activation := rfl
+    Plain.runBody (confine (getStore.bind next)) view store host activation =
+      Plain.runBody (confine (next store)) view store host activation := rfl
 
 private theorem resolve_caller_confined {E : CoreEngine} {Host Result : Type}
+    {view : CoreEngine.CoreView E (CanonHost E)}
     (rest : Option InstId → P E Host Result)
     (reference : CStore E) (host : Host) (thread : Option ThreadId) :
-    Plain.runBody (confine (currentInst?.bind rest)) reference host (some thread) =
+    Plain.runBody (confine (currentInst?.bind rest)) view reference host (some thread) =
       match Plain.callerInstance reference thread with
-      | .ok caller => Plain.runBody (confine (rest caller)) reference host (some thread)
+      | .ok caller => Plain.runBody (confine (rest caller)) view reference host (some thread)
       | .error issue => (reference, host, .error issue) := by
   cases thread with
   | none => rfl
@@ -214,15 +228,16 @@ private theorem resolve_caller_confined {E : CoreEngine} {Host Result : Type}
           active, task, Prog.pure_eq, Prog.pure_bind', Plain.callerInstance] <;> rfl
 
 theorem invoke_memory {sig : Signature} {grow : SingleThreaded.GrowOracle}
+    {view : CoreEngine.CoreView (core3 grow) (CanonHost (core3 grow))}
     (ticket : Nat) (contract : Contract sig) (memory : Option Nat) (args : List FlatValue)
     (reference : CStore (core3 grow)) (host : HostState sig) (thread : Option ThreadId) :
     let binding : Binding sig := ⟨contract.name.2, contract.inst, .accept contract memory⟩
-    Plain.runBody (do finish ticket (← Claims.Core.Scheduled.invoke ticket binding args)) reference host (some thread) =
+    Plain.runBody (do finish ticket (← Claims.Core.Scheduled.invoke ticket binding args)) view reference host (some thread) =
       match Plain.callerInstance reference thread with
       | .error issue => (reference, host, .error issue)
       | .ok caller =>
         if caller = some contract.inst ∧ (reference.inst? contract.inst).any (·.mayLeave) then
-          Plain.runBody (do finish ticket (← accept ticket contract memory args)) reference host (some thread)
+          Plain.runBody (do finish ticket (← accept ticket contract memory args)) view reference host (some thread)
         else
           (reference, host.record (.refused ticket .wrongContext), .ok [i32Flat 1, i32Flat 0]) := by
   dsimp only
@@ -241,26 +256,28 @@ theorem invoke_memory {sig : Signature} {grow : SingleThreaded.GrowOracle}
       rfl
 
 theorem embedder_memory {sig : Signature} {grow : SingleThreaded.GrowOracle}
+    {view : CoreEngine.CoreView (core3 grow) (CanonHost (core3 grow))}
     (bindings : List (Binding sig)) (name : String) (type : V1.FuncType)
     (contract : Contract sig) (memory : Option Nat) (args : List FlatValue)
     (reference : CStore (core3 grow)) (state : HostState sig) (thread : Option ThreadId)
     (linked : resolveBinding bindings name type = .ok ⟨contract.name.2, contract.inst, .accept contract memory⟩) :
     let entered := state.enter name type args
     let ticket := state.nextTicket
-    Plain.runBody ((Claims.Core.Scheduled.host bindings).embedder name type args) reference state (some thread) =
+    Plain.runBody ((Claims.Core.Scheduled.host bindings).embedder name type args) view reference state (some thread) =
       match Plain.callerInstance reference thread with
       | .error issue => (reference, entered, .error issue)
       | .ok caller =>
         if caller = some contract.inst ∧ (reference.inst? contract.inst).any (·.mayLeave) then
-          Plain.runBody (do finish ticket (← accept ticket contract memory args)) reference entered (some thread)
+          Plain.runBody (do finish ticket (← accept ticket contract memory args)) view reference entered (some thread)
         else (reference, entered.record (.refused ticket .wrongContext), .ok [i32Flat 1, i32Flat 0]) := by
   dsimp only
-  change Plain.runBody (route state.nextTicket bindings name type args) reference
+  change Plain.runBody (route state.nextTicket bindings name type args) view reference
     (state.enter name type args) (some thread) = _
   simp only [route, linked]
   exact invoke_memory state.nextTicket contract memory args reference (state.enter name type args) thread
 
 private theorem embedder_caller_refused_confined {sig : Signature} {grow : SingleThreaded.GrowOracle}
+    {view : CoreEngine.CoreView (core3 grow) (CanonHost (core3 grow))}
     (bindings : List (Binding sig)) (name : String) (type : V1.FuncType)
     (contract : Contract sig) (memory : Option Nat) (args : List FlatValue)
     (reference : CStore (core3 grow)) (state : HostState sig) (thread : Option ThreadId)
@@ -268,10 +285,10 @@ private theorem embedder_caller_refused_confined {sig : Signature} {grow : Singl
     (caller : Option InstId) (resolved : Plain.callerInstance reference thread = .ok caller)
     (refused : ¬(caller = some contract.inst ∧ (reference.inst? contract.inst).any (·.mayLeave))) :
     Plain.runBody (confine ((Claims.Core.Scheduled.host bindings).embedder name type args))
-        reference state (some thread) =
+        view reference state (some thread) =
       (reference, (state.enter name type args).record (.refused state.nextTicket .wrongContext),
         .ok [i32Flat 1, i32Flat 0]) := by
-  change Plain.runBody (confine (route state.nextTicket bindings name type args)) reference
+  change Plain.runBody (confine (route state.nextTicket bindings name type args)) view reference
     (state.enter name type args) (some thread) = _
   simp only [route, linked, Claims.Core.Scheduled.invoke, Prog.bind_eq, Prog.bind_assoc]
   rw [resolve_caller_confined, resolved]
@@ -285,28 +302,30 @@ private theorem embedder_caller_refused_confined {sig : Signature} {grow : Singl
     rfl
 
 theorem embedder_unresolved {sig : Signature} {grow : SingleThreaded.GrowOracle}
+    {view : CoreEngine.CoreView (core3 grow) (CanonHost (core3 grow))}
     (bindings : List (Binding sig)) (name : String) (type : V1.FuncType) (args : List FlatValue)
     (reference : CStore (core3 grow)) (state : HostState sig) (thread : Option ThreadId)
     (issue : Claims.Core.Scheduled.Issue)
     (unresolved : resolveBinding bindings name type = .error issue) :
-    Plain.runBody ((Claims.Core.Scheduled.host bindings).embedder name type args) reference state (some thread) =
+    Plain.runBody ((Claims.Core.Scheduled.host bindings).embedder name type args) view reference state (some thread) =
       (reference, (state.enter name type args).record (.bindingTrap state.nextTicket issue),
         .error (.trapped (.hostTrap "invalid mixed acceptor import binding"))) := by
-  change Plain.runBody (route state.nextTicket bindings name type args) reference
+  change Plain.runBody (route state.nextTicket bindings name type args) view reference
     (state.enter name type args) (some thread) = _
   simp only [route, unresolved]
   rfl
 
 theorem embedder_unresolved_confined {sig : Signature} {grow : SingleThreaded.GrowOracle}
+    {view : CoreEngine.CoreView (core3 grow) (CanonHost (core3 grow))}
     (bindings : List (Binding sig)) (name : String) (type : V1.FuncType) (args : List FlatValue)
     (reference : CStore (core3 grow)) (state : HostState sig) (thread : Option ThreadId)
     (issue : Claims.Core.Scheduled.Issue)
     (unresolved : resolveBinding bindings name type = .error issue) :
     Plain.runBody (confine ((Claims.Core.Scheduled.host bindings).embedder name type args))
-        reference state (some thread) =
+        view reference state (some thread) =
       (reference, (state.enter name type args).record (.bindingTrap state.nextTicket issue),
         .error (.trapped (.hostTrap "invalid mixed acceptor import binding"))) := by
-  change Plain.runBody (confine (route state.nextTicket bindings name type args)) reference
+  change Plain.runBody (confine (route state.nextTicket bindings name type args)) view reference
     (state.enter name type args) (some thread) = _
   simp only [route, unresolved]
   rfl
@@ -370,28 +389,29 @@ private theorem register_length {sig : Signature} {before after : Claims.State s
   · cases success
 
 theorem body {sig : Signature} {grow : SingleThreaded.GrowOracle}
+    {view : CoreEngine.CoreView (core3 grow) (CanonHost (core3 grow))}
     (ticket : Nat) (contract : Contract sig) (memory : Option Nat) (args : List FlatValue)
     (reference : CStore (core3 grow)) (host : HostState sig)
     (activation : Option (Option ThreadId) := none) :
-    let call := nodeCall contract reference args
+    let call := nodeCall contract memory view args
     let attempt := Claims.Core.attempt contract memory ⟨reference, host.writer⟩ call
     let state : HostState sig := { host with writer := attempt.1.writer }
     let reply := match attempt.2 with
       | .ok handle => (state.record (.published ticket handle.toNat), completion ticket (.ok handle.toNat))
       | .error issue => (state, completion ticket (.error (.accept issue)))
-    Plain.runBody (do finish ticket (← accept ticket contract memory args)) reference host activation =
+    Plain.runBody (do finish ticket (← accept ticket contract memory args)) view reference host activation =
       (attempt.1.reference, reply.1.record reply.2.1, .ok reply.2.2) := by
   dsimp only
   unfold Claims.Core.attempt
   change Plain.runBody
       ((match (Claims.Core.load contract memory ⟨reference, host.writer⟩
-          (nodeCall contract reference args)).2 with
+          (nodeCall contract memory view args)).2 with
         | .error issue => pure (.error (.accept issue))
         | .ok tree => publishRoot ticket tree) >>= finish ticket)
-      (Claims.Core.load contract memory ⟨reference, host.writer⟩
-        (nodeCall contract reference args)).1 host activation = _
+      view (Claims.Core.load contract memory ⟨reference, host.writer⟩
+        (nodeCall contract memory view args)).1 host activation = _
   generalize loaded : Claims.Core.load contract memory ⟨reference, host.writer⟩
-    (nodeCall contract reference args) = lifted
+    (nodeCall contract memory view args) = lifted
   obtain ⟨updated, result⟩ := lifted
   cases result with
   | error _ => rfl
@@ -404,7 +424,7 @@ theorem body {sig : Signature} {grow : SingleThreaded.GrowOracle}
             if writer.accepted.length ≥ 2 ^ 32 then pure (.error (.accept (.boundary .exhaustedHandles)))
             else do
               hostSet (({ host with writer } : HostState sig).record (.published ticket writer.accepted.length))
-              pure (.ok writer.accepted.length)) >>= finish ticket) updated host activation = _
+              pure (.ok writer.accepted.length)) >>= finish ticket) view updated host activation = _
     dsimp only [Except.bind]
     generalize registered : host.writer.register tree = registration
     cases registration with
@@ -417,14 +437,15 @@ theorem body {sig : Signature} {grow : SingleThreaded.GrowOracle}
       rfl
 
 theorem memory_plain (sig : PlainSignature) {grow : SingleThreaded.GrowOracle}
+    {view : CoreEngine.CoreView (core3 grow) (CanonHost (core3 grow))}
     (ticket : Nat) (contract : Contract sig.val) (memory : Option Nat) (args : List FlatValue)
     (reference : CStore (core3 grow)) (oldHost : Stored.Endpoints.Core.Scheduled.HostState sig.val)
     (journal : HostState sig.val)
     (writer : journal.writer = (Claims.Core.Plain.embedWorld sig (⟨reference, oldHost.writer⟩ :
       Stored.Endpoints.Core.World grow sig.val)).writer)
     (activation : Option (Option ThreadId) := none) :
-    let old := Stored.Endpoints.Core.Scheduled.acceptAttempt contract memory oldHost reference args
-    let new := Plain.runBody (do finish ticket (← accept ticket contract memory args)) reference journal activation
+    let old := Stored.Endpoints.Core.Scheduled.acceptAttempt contract memory oldHost reference view args
+    let new := Plain.runBody (do finish ticket (← accept ticket contract memory args)) view reference journal activation
     let refused := new.2.1.newestFirst.head?.bind fun event => match event with
       | .refused _ issue => Plain.oldIssue issue
       | _ => none
@@ -436,17 +457,17 @@ theorem memory_plain (sig : PlainSignature) {grow : SingleThreaded.GrowOracle}
   rw [body ticket contract memory args reference journal activation]
   rw [writer]
   have agreed := Claims.Core.Plain.attempt_plain sig contract memory
-    (⟨reference, oldHost.writer⟩ : Stored.Endpoints.Core.World grow sig.val) (nodeCall contract reference args)
+    (⟨reference, oldHost.writer⟩ : Stored.Endpoints.Core.World grow sig.val) (nodeCall contract memory view args)
   dsimp only at agreed
   unfold Stored.Endpoints.Core.Scheduled.acceptAttempt
   generalize old_eq : contract.attempt memory ⟨reference, oldHost.writer⟩
-    (nodeCall contract reference args) = old at agreed ⊢
+    (nodeCall contract memory view args) = old at agreed ⊢
   generalize new_eq : Claims.Core.attempt contract memory
     (Claims.Core.Plain.embedWorld sig (⟨reference, oldHost.writer⟩ : Stored.Endpoints.Core.World grow sig.val))
-    (nodeCall contract reference args) = new at agreed
+    (nodeCall contract memory view args) = new at agreed
   have new_eq_body : Claims.Core.attempt contract memory
       ⟨reference, (Claims.Core.Plain.embedWorld sig (⟨reference, oldHost.writer⟩ :
-        Stored.Endpoints.Core.World grow sig.val)).writer⟩ (nodeCall contract reference args) = new := new_eq
+        Stored.Endpoints.Core.World grow sig.val)).writer⟩ (nodeCall contract memory view args) = new := new_eq
   rw [new_eq_body]
   obtain ⟨oldWorld, oldResult⟩ := old
   obtain ⟨newWorld, newResult⟩ := new
@@ -467,6 +488,7 @@ theorem memory_plain (sig : PlainSignature) {grow : SingleThreaded.GrowOracle}
       Claims.Core.Plain.embedWorld, completion, HostState.record]
 
 theorem embedder_admitted_plain (sig : PlainSignature) {grow : SingleThreaded.GrowOracle}
+    {view : CoreEngine.CoreView (core3 grow) (CanonHost (core3 grow))}
     (bindings : List (Binding sig.val)) (name : String) (type : V1.FuncType)
     (contract : Contract sig.val) (memory : Option Nat) (args : List FlatValue)
     (reference : CStore (core3 grow)) (oldHost : Stored.Endpoints.Core.Scheduled.HostState sig.val)
@@ -476,9 +498,9 @@ theorem embedder_admitted_plain (sig : PlainSignature) {grow : SingleThreaded.Gr
     (mayLeave : (reference.inst? contract.inst).any (·.mayLeave) = true)
     (writer : state.writer = (Claims.Core.Plain.embedWorld sig (⟨reference, oldHost.writer⟩ :
       Stored.Endpoints.Core.World grow sig.val)).writer) :
-    let old := Stored.Endpoints.Core.Scheduled.acceptAttempt contract memory oldHost reference args
+    let old := Stored.Endpoints.Core.Scheduled.acceptAttempt contract memory oldHost reference view args
     let new := Plain.runBody ((Claims.Core.Scheduled.host bindings).embedder name type args)
-      reference state (some thread)
+      view reference state (some thread)
     let refused := new.2.1.newestFirst.head?.bind fun event => match event with
       | .refused _ issue => Plain.oldIssue issue
       | _ => none
@@ -493,15 +515,16 @@ theorem embedder_admitted_plain (sig : PlainSignature) {grow : SingleThreaded.Gr
     (state.enter name type args) writer (some thread)
 
 private theorem embedder_admitted_publications {sig : Signature} {grow : SingleThreaded.GrowOracle}
+    {view : CoreEngine.CoreView (core3 grow) (CanonHost (core3 grow))}
     (bindings : List (Binding sig)) (name : String) (type : V1.FuncType)
     (contract : Contract sig) (memory : Option Nat) (args : List FlatValue)
     (reference : CStore (core3 grow)) (state : HostState sig) (thread : Option ThreadId)
     (linked : resolveBinding bindings name type = .ok ⟨contract.name.2, contract.inst, .accept contract memory⟩)
     (caller : Plain.callerInstance reference thread = .ok (some contract.inst))
     (mayLeave : (reference.inst? contract.inst).any (·.mayLeave) = true) :
-    let attempt := Claims.Core.attempt contract memory ⟨reference, state.writer⟩ (nodeCall contract reference args)
+    let attempt := Claims.Core.attempt contract memory ⟨reference, state.writer⟩ (nodeCall contract memory view args)
     (Plain.runBody ((host (grow := grow) bindings).embedder name type args)
-      reference state (some thread)).2.1.publications = state.publications ++
+      view reference state (some thread)).2.1.publications = state.publications ++
         (attempt.2.toOption.map fun handle => (state.nextTicket, handle.toNat)).toList := by
   intro attempt
   rw [embedder_memory bindings name type contract memory args reference state thread linked, caller]
@@ -530,7 +553,7 @@ theorem embedder_admitted_plain_steps (sig : PlainSignature) {grow : SingleThrea
     (mayLeave : (start.store.inst? contract.inst).any (·.mayLeave) = true)
     (writer : start.host.writer = (Claims.Core.Plain.embedWorld sig (⟨start.store, oldHost.writer⟩ :
       Stored.Endpoints.Core.World grow sig.val)).writer) :
-    let old := Stored.Endpoints.Core.Scheduled.acceptAttempt contract memory oldHost start.store args
+    let old := Stored.Endpoints.Core.Scheduled.acceptAttempt contract memory oldHost start.store ((core3 grow).view start.core) args
     ∃ (labels : List (Machine.Label (core3 grow) (HostState sig.val))) (reached : HostState sig.val),
       (∀ label ∈ labels, label = .tau) ∧
       Machine.Steps profile ready (specDispatch ready (host (grow := grow) bindings)) start labels
@@ -545,15 +568,15 @@ theorem embedder_admitted_plain_steps (sig : PlainSignature) {grow : SingleThrea
         | _ => none).toList ++ oldHost.refusals ∧
       reached.publications = start.host.publications ++
         ((Claims.Core.attempt contract memory ⟨start.store, start.host.writer⟩
-          (nodeCall contract start.store args)).2.toOption.map
+          (nodeCall contract memory ((core3 grow).view start.core) args)).2.toOption.map
             fun handle => (start.host.nextTicket, handle.toNat)).toList := by
   intro old
   let program := (host (grow := grow) bindings).embedder name type args
-  let reached := Plain.runBody program start.store start.host (some thread)
-  have agreed := embedder_admitted_plain sig bindings name type contract memory args start.store
-    oldHost start.host thread linked caller mayLeave writer
+  let reached := Plain.runBody program ((core3 grow).view start.core) start.store start.host (some thread)
+  have agreed := embedder_admitted_plain (view := (core3 grow).view start.core) sig bindings name
+    type contract memory args start.store oldHost start.host thread linked caller mayLeave writer
   change reached.1 = old.1 ∧ _ ∧ reached.2.2 = .ok old.2.2 ∧ _ at agreed
-  have ran : Plain.runBody program start.store start.host (some thread) = (old.1, reached.2.1, .ok old.2.2) := by
+  have ran : Plain.runBody program ((core3 grow).view start.core) start.store start.host (some thread) = (old.1, reached.2.1, .ok old.2.2) := by
     change reached = _
     rw [← agreed.1, ← agreed.2.2.1]
   obtain ⟨labels, silent, steps⟩ := body_steps_at program start old.1 reached.2.1 old.2.2
@@ -561,8 +584,8 @@ theorem embedder_admitted_plain_steps (sig : PlainSignature) {grow : SingleThrea
     (specDispatch ready (host (grow := grow) bindings))
     focused (some thread) (.inr rfl) ran
   refine ⟨labels, reached.2.1, ?_, steps, agreed.2.1, agreed.2.2.2,
-    embedder_admitted_publications bindings name type contract memory args start.store start.host thread
-      linked caller mayLeave⟩
+    embedder_admitted_publications (view := (core3 grow).view start.core) bindings name type contract
+      memory args start.store start.host thread linked caller mayLeave⟩
   intro label member
   have tau := List.all_eq_true.mp silent label member
   cases label <;> first | rfl | contradiction
@@ -585,21 +608,21 @@ theorem parked_admitted_plain_steps (sig : PlainSignature) {grow : SingleThreade
     (profile : ProfileKind) (ready : HostReady (HostState sig.val))
     {core continuation segments rest}
     (parked : start.ctl = ⟨thread, .core core continuation, segments⟩ :: rest)
-    (calling : (core3 grow).status start.store.core core = .callout (.embedder name type) args)
+    (calling : (core3 grow).status start.core core = .callout (.embedder name type) args)
     (linked : resolveBinding bindings name type = .ok ⟨contract.name.2, contract.inst, .accept contract memory⟩)
     (caller : Plain.callerInstance start.store thread = .ok (some contract.inst))
     (mayLeave : (start.store.inst? contract.inst).any (·.mayLeave) = true)
     (writer : start.host.writer = (Claims.Core.Plain.embedWorld sig (⟨start.store, oldHost.writer⟩ :
         Stored.Endpoints.Core.World grow sig.val)).writer) :
-    let old := Stored.Endpoints.Core.Scheduled.acceptAttempt contract memory oldHost start.store args
-    let attempt := Claims.Core.attempt contract memory ⟨start.store, start.host.writer⟩ (nodeCall contract start.store args)
+    let old := Stored.Endpoints.Core.Scheduled.acceptAttempt contract memory oldHost start.store ((core3 grow).view start.core) args
+    let attempt := Claims.Core.attempt contract memory ⟨start.store, start.host.writer⟩ (nodeCall contract memory ((core3 grow).view start.core) args)
     ∃ (labels : List (Machine.Label (core3 grow) (HostState sig.val))) (reached : HostState sig.val),
       (∀ label ∈ labels, label = .tau) ∧
       Machine.Steps profile ready (specDispatch ready (host (grow := grow) bindings)) start labels
         { start with
           store := old.1
           host := reached
-          ctl := ⟨thread, .core ((core3 grow).resume old.1.core core (.values old.2.2)) continuation,
+          ctl := ⟨thread, .core ((core3 grow).resume start.core core (.values old.2.2)) continuation,
             segments⟩ :: rest } ∧
       reached.writer = (Claims.Core.Plain.embedWorld sig (⟨old.1, old.2.1.writer⟩ :
         Stored.Endpoints.Core.World grow sig.val)).writer ∧
@@ -647,7 +670,7 @@ theorem parked_binding_trap_steps {sig : Signature} {grow : SingleThreaded.GrowO
     (profile : ProfileKind) (ready : HostReady (HostState sig)) (issue : Claims.Core.Scheduled.Issue)
     {core continuation segments rest}
     (parked : start.ctl = ⟨thread, .core core continuation, segments⟩ :: rest)
-    (calling : (core3 grow).status start.store.core core = .callout (.embedder name type) args)
+    (calling : (core3 grow).status start.core core = .callout (.embedder name type) args)
     (unresolved : resolveBinding bindings name type = .error issue) :
     let reached := (start.host.enter name type args).record (.bindingTrap start.host.nextTicket issue)
     let reason := TrapReason.hostTrap "invalid mixed acceptor import binding"
@@ -659,7 +682,7 @@ theorem parked_binding_trap_steps {sig : Signature} {grow : SingleThreaded.GrowO
     else confine (impl.embedder name type args)
   let focused := { start with ctl := ⟨thread, .prog (calloutBody Limits.spec Quirks.none ready impl
     start.store thread (.embedder name type) args), .core core continuation :: segments⟩ :: rest }
-  have evaluated : Plain.runBody program start.store start.host (some thread) =
+  have evaluated : Plain.runBody program ((core3 grow).view start.core) start.store start.host (some thread) =
       (start.store, reached, .error (.trapped reason)) := by
     by_cases leaves : threadMayLeave start.store thread = true
     · simpa only [program, ite_eq_left leaves] using
@@ -685,7 +708,7 @@ theorem parked_caller_refusal_steps {sig : Signature} {grow : SingleThreaded.Gro
     (profile : ProfileKind) (ready : HostReady (HostState sig))
     {core continuation segments rest}
     (parked : start.ctl = ⟨thread, .core core continuation, segments⟩ :: rest)
-    (calling : (core3 grow).status start.store.core core = .callout (.embedder name type) args)
+    (calling : (core3 grow).status start.core core = .callout (.embedder name type) args)
     (linked : resolveBinding bindings name type = .ok ⟨contract.name.2, contract.inst, .accept contract memory⟩)
     (caller : Option InstId) (resolved : Plain.callerInstance start.store thread = .ok caller)
     (refused : ¬(caller = some contract.inst ∧ (start.store.inst? contract.inst).any (·.mayLeave))) :
@@ -695,7 +718,7 @@ theorem parked_caller_refusal_steps {sig : Signature} {grow : SingleThreaded.Gro
       Machine.Steps profile ready (specDispatch ready (host (grow := grow) bindings)) start labels
         { start with
           host := reached
-          ctl := ⟨thread, .core ((core3 grow).resume start.store.core core (.values [i32Flat 1, i32Flat 0]))
+          ctl := ⟨thread, .core ((core3 grow).resume start.core core (.values [i32Flat 1, i32Flat 0]))
             continuation, segments⟩ :: rest } ∧
       reached.writer = start.host.writer ∧ reached.publications = start.host.publications := by
   intro reached
@@ -704,7 +727,7 @@ theorem parked_caller_refusal_steps {sig : Signature} {grow : SingleThreaded.Gro
     else confine (impl.embedder name type args)
   let focused := { start with ctl := ⟨thread, .prog (calloutBody Limits.spec Quirks.none ready impl
     start.store thread (.embedder name type) args), .core core continuation :: segments⟩ :: rest }
-  have evaluated : Plain.runBody program start.store start.host (some thread) =
+  have evaluated : Plain.runBody program ((core3 grow).view start.core) start.store start.host (some thread) =
       (start.store, reached, .ok [i32Flat 1, i32Flat 0]) := by
     by_cases leaves : threadMayLeave start.store thread = true
     · simp only [program, ite_eq_left leaves, impl]
@@ -755,7 +778,7 @@ theorem embedder_caller_refusal_steps {sig : Signature} {grow : SingleThreaded.G
           ctl := ⟨thread, .prog (.pure (.flat [i32Flat 1, i32Flat 0])), segments⟩ :: rest } ∧
       reached.writer = start.host.writer ∧ reached.publications = start.host.publications := by
   intro reached
-  have ran : Plain.runBody ((host (grow := grow) bindings).embedder name type args) start.store start.host
+  have ran : Plain.runBody ((host (grow := grow) bindings).embedder name type args) ((core3 grow).view start.core) start.store start.host
       (some thread) =
       (start.store, reached, .ok [i32Flat 1, i32Flat 0]) := by
     rw [embedder_memory bindings name type contract memory args start.store start.host thread linked, resolved]

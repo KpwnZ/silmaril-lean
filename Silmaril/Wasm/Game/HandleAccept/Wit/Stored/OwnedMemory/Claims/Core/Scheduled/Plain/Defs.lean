@@ -15,27 +15,30 @@ supplies its thread (which may be absent on a host frame). With no activation
 given, even a thread query is rejected; neither case handles suspension or calls.
 An unsupported request retains all preceding effects. -/
 def runBody {E : CoreEngine} {Host Result : Type} (body : P E Host Result)
+    (view : CoreEngine.CoreView E (CanonHost E))
     (reference : CStore E) (host : Host) (activation : Option (Option ThreadId) := none) :
     CStore E × Host × Except LocalIssue Result :=
   match body with
   | .pure result => (reference, host, .ok result)
   | .op op next =>
     match op with
-    | .get => runBody (next reference) reference host activation
-    | .modify update => runBody (next ()) (update reference) host activation
-    | .hostGet => runBody (next host) reference host activation
-    | .hostSet updated => runBody (next ()) reference updated activation
+    | .get => runBody (next reference) view reference host activation
+    | .modify update => runBody (next ()) view (update reference) host activation
+    | .hostGet => runBody (next host) view reference host activation
+    | .hostSet updated => runBody (next ()) view reference updated activation
+    | .readCore => runBody (next view) view reference host activation
     | .trap reason => (reference, host, .error (.trapped reason))
     | .choose _ => (reference, host, .error .choice)
     | .callCore _ _ => (reference, host, .error .coreCall)
     | .call _ => (reference, host, .error .canonicalCall)
     | .currentThread =>
       match activation with
-      | some thread => runBody (next thread) reference host activation
+      | some thread => runBody (next thread) view reference host activation
       | none => (reference, host, .error .scheduling)
     | .newThread _ | .block _ | .resumeThread _ =>
       (reference, host, .error .scheduling)
-    | .emit _ => (reference, host, .error .hostEffect)
+    | .emit _ | .memWrite _ _ _ | .allocHost _ _ | .prepare _ _ =>
+      (reference, host, .error .hostEffect)
 termination_by structural body
 
 /-- Resolve the active thread's instance through the live arenas. A host frame

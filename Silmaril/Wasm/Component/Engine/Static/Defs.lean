@@ -76,6 +76,8 @@ structure CoreEngine.CoreView (E : CoreEngine.Static) (H : Type) where
   externType? : E.ExternVal → Option E.ExternType
   /-- Whether a function has the core type of a flat signature. -/
   funcHasType : E.FuncAddr → V1.FuncType → Bool
+  /-- A function's flat signature, when representable in the canonical ABI. -/
+  flatFuncType? : E.FuncAddr → Option V1.FuncType
   /-- Address type of a memory. -/
   memAddrType? : E.MemAddr → Option AddrType
   /-- Memory size in bytes. -/
@@ -98,6 +100,7 @@ structure CoreEngine.CoreView (E : CoreEngine.Static) (H : Type) where
 def CoreEngine.view (E : CoreEngine) {H : Type} (s : E.Store H) : CoreEngine.CoreView E H where
   externType? := E.externType? s
   funcHasType f ft := E.funcType? s f == some (E.ofFlatType ft)
+  flatFuncType? f := (E.funcType? s f).bind E.flatType?
   memAddrType? := E.memAddrType? s
   memSize? := E.memSize? s
   memRead? := E.memRead? s

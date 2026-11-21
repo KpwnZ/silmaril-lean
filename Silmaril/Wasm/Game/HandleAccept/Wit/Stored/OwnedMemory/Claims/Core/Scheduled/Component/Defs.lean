@@ -50,14 +50,15 @@ ABI. The host function at `function` must be installed at `callee.hostId`. -/
 def Callee.lowered (callee : Callee sig) (function : FuncId) : CanonHost (core3 grow) :=
   .lowered function callee.funcType callee.options callee.inst
 
-def Callee.check (callee : Callee sig) (store : CStore (core3 grow)) (subtask : SubtaskId)
+def Callee.check (callee : Callee sig) (store : CStore (core3 grow))
+    (view : CoreEngine.CoreView (core3 grow) (CanonHost (core3 grow))) (subtask : SubtaskId)
     (cx : LiftLowerContext (core3 grow)) (args : List FlatValue) (pos : Nat)
     (ft : WIT.FuncType Empty RtId) (limits : Nat × Nat) (index : Option Nat := none) : Except Issue Unit := do
   if ft != callee.funcType then throw .wrongPayloadType
   if cx.inst != callee.inst || cx.scope != .subtask subtask then throw .wrongContext
   if cx.opts != callee.options || pos != 0 || limits != lowerLimits callee.async_ then
     throw .wrongPassingMode
-  if (core3 grow).memAddrType? store.core callee.memory != some callee.width then
+  if view.memAddrType? callee.memory != some callee.width then
     throw .badLoweringMemory
   if !(store.subtask? subtask).any (fun entry =>
       entry.inst == callee.inst && entry.state == .starting && entry.index == index && !entry.cancellationRequested) then
@@ -98,9 +99,11 @@ def reject (ticket : Nat) (issue : Issue) : Session grow sig (Ret (core3 grow)) 
   return .cancel .none
 
 def planChildren (callee : Callee sig) (cx : LiftLowerContext (core3 grow))
-    (args : List FlatValue) (store : CStore (core3 grow)) (history : List (Tree sig)) :
+    (args : List FlatValue) (store : CStore (core3 grow))
+    (view : CoreEngine.CoreView (core3 grow) (CanonHost (core3 grow))) (history : List (Tree sig)) :
     Except Issue (Option (List (Tree sig))) :=
-  match (Endpoints.Core.runLocal (readChildren callee cx args) store).2 with
+  match (Endpoints.Core.runLocal (readChildren callee cx args) store
+    (Endpoints.Core.memorySnapshot view cx.opts.memory)).2 with
   | .ok value => some <$> selectChildren callee history value
   | .error (.trapped _) => .ok none
   | .error issue => .error (.accept (.localEffect issue))
@@ -162,12 +165,13 @@ def resolveTree (ticket : Nat) (caller : CallerId) (tree : Tree sig) :
 those checks; this continuation validates the storage schema and the selected children. -/
 def acceptCaller (callee : Callee sig) (caller : CallerId) (ticket : Nat)
     (history : List (Tree sig)) (store : CStore (core3 grow))
+    (view : CoreEngine.CoreView (core3 grow) (CanonHost (core3 grow)))
     (cx : LiftLowerContext (core3 grow)) (args : List FlatValue) : Session grow sig (Ret (core3 grow)) := do
   if let .error issue := OwnedMemory.checkSchema (sig.payload callee.tag) then
     return ← refuseBeforeLift ticket caller (.accept (.claims (.lift (.schema issue))))
   if history.length + 1 ≥ 2 ^ 32 then
     return ← refuseBeforeLift ticket caller (.accept (.boundary .exhaustedHandles))
-  match planChildren callee cx args store history with
+  match planChildren callee cx args store view history with
   | .error issue => refuseBeforeLift ticket caller issue
   | .ok planned => do
     let [_, payload] ← observeLowerOnStart Limits.spec Quirks.none caller
@@ -183,9 +187,10 @@ def invokeLower (callee : Callee sig) (caller : CallerId) (state : HostState sig
   let ticket := state.nextTicket
   let store ← getStore
   if (← currentInst?) != some callee.inst then return ← reject ticket .wrongContext
-  if let .error issue := callee.check store subtask cx args pos ft (limits, results) then
+  let view ← readCore
+  if let .error issue := callee.check store view subtask cx args pos ft (limits, results) then
     return ← reject ticket issue
-  acceptCaller callee caller ticket state.writer.accepted store cx args
+  acceptCaller callee caller ticket state.writer.accepted store view cx args
 
 def invoke (callee : Callee sig) (caller : CallerId) : Session grow sig (Ret (core3 grow)) := do
   let record ← getObj ArenaField.callers caller
