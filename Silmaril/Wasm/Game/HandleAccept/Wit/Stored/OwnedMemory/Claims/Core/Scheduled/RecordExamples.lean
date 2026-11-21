@@ -361,11 +361,11 @@ private def inlineEndpointSetup (channel : Channel) :
   let .ok flat := Binding.giveFlat (sig := sig) "give-flat" ⟨0⟩ inst 0 .i32 .utf8 (sig.payload ()) | none
   let .ok memory := Binding.givePayload (sig := sig) "give-payload" ⟨0⟩ inst 0 .i32 .utf8 | none
   let reference : CStore engine := { CStore.empty with
-    core := store, insts := [{}],
+    insts := [{}],
     tasks := [{ ft := ⟨[], none, false⟩, opts := {}, inst := ⟨0⟩, caller := ⟨0⟩ }],
     threads := [{ status := .running, task := ⟨0⟩ }] }
   return ([input, flat, memory], {
-    store := reference, host := {}, conts := [none]
+    store := reference, core := store, host := {}, conts := [none]
     ctl := [Machine.Activation.ofProg (some ⟨0⟩) (inlineEndpointSession channel inst)] })
 
 private def inlineEndpointRegression (channel : Channel) : Bool :=
@@ -376,7 +376,7 @@ private def inlineEndpointRegression (channel : Channel) : Bool :=
     let state := result.config.host
     result.outcome == .resolved && state.refusals.isEmpty && state.publications == [(0, 1), (2, 2)] &&
     state.writer.held.isEmpty && state.writer.endpoints.isEmpty &&
-    (result.config.store.core.mems[0]?.map fun mem => (mem.bytes.extract 16 24).data) ==
+    (result.config.core.mems[0]?.map fun mem => (mem.bytes.extract 16 24).data) ==
       some #[37, 0, 0, 0, 1, 0, 0, 0] &&
     (result.config.store.insts[0]?.map fun inst => [inst.handles.get? 1, inst.handles.get? 2]) ==
       some [none, some (.waitable (.end_ ⟨1⟩))]
@@ -424,11 +424,11 @@ private def reallocSetup (flat invalid : Bool) :
   let .ok flatBinding := Binding.giveFlat (sig := reallocSignature) "give-flat" ⟨0⟩ inst 0 .i32 .utf8
     (reallocSignature.payload ()) reallocIndex | none
   let reference : CStore engine := { CStore.empty with
-    core := store, insts := [{}], resourceTypes := [{ impl := some ⟨0⟩ }],
+    insts := [{}], resourceTypes := [{ impl := some ⟨0⟩ }],
     tasks := [{ ft := ⟨[], none, false⟩, opts := {}, inst := ⟨0⟩, caller := ⟨0⟩ }],
     threads := [{ status := .running, task := ⟨0⟩ }] }
   return ([Binding.accept reallocContract inst 0, memory, flatBinding], {
-    store := reference, host := {}, conts := [none],
+    store := reference, core := store, host := {}, conts := [none],
     ctl := [Machine.Activation.ofProg (some ⟨0⟩) (reallocSession inst flat)] })
 
 private def reallocRegression (flat invalid : Bool) : Bool :=
@@ -437,7 +437,7 @@ private def reallocRegression (flat invalid : Bool) : Bool :=
   | some (bindings, config) =>
     let result := run bindings config
     let state := result.config.host
-    let bytes := (result.config.store.core.mems[0]?.map (·.bytes)).getD ByteArray.empty
+    let bytes := (result.config.core.mems[0]?.map (·.bytes)).getD ByteArray.empty
     let completion := if invalid then [] else if flat then [.returnedFlat 1 ([1, 65536, 1, 91].map i32Flat)]
       else [.returned 1 0]
     let outer := if flat then Event.entered 1 "give-flat" (wordFn 1 5) [i32Flat 1]
@@ -498,10 +498,10 @@ private def localListSetup (flat invalid nested : Bool) :
   let .ok flatBinding := Binding.giveFlat (sig := localListSignature nested) "give-flat" ⟨0⟩ inst 0 .i32 .utf8
     ((localListSignature nested).payload ()) reallocIndex | none
   let reference : CStore engine := { CStore.empty with
-    core := store, insts := [{}], tasks := [{ ft := ⟨[], none, false⟩, opts := {}, inst := ⟨0⟩, caller := ⟨0⟩ }],
+    insts := [{}], tasks := [{ ft := ⟨[], none, false⟩, opts := {}, inst := ⟨0⟩, caller := ⟨0⟩ }],
     threads := [{ status := .running, task := ⟨0⟩ }] }
   return ([Binding.accept (localListContract nested) inst 0, memory, flatBinding], {
-    store := reference, host := {}, conts := [none],
+    store := reference, core := store, host := {}, conts := [none],
     ctl := [Machine.Activation.ofProg (some ⟨0⟩) (localListSession inst flat nested)] })
 
 private def localListRegression (flat invalid : Bool) (nested : Bool := false) : Bool :=
@@ -509,7 +509,7 @@ private def localListRegression (flat invalid : Bool) (nested : Bool := false) :
   | none => false
   | some (bindings, config) =>
     let result := run bindings config
-    let bytes := (result.config.store.core.mems[0]?.map (·.bytes)).getD ByteArray.empty
+    let bytes := (result.config.core.mems[0]?.map (·.bytes)).getD ByteArray.empty
     let completion := if invalid then [] else if flat then [.returnedFlat 1 ([65536, 3].map i32Flat)] else [.returned 1 0]
     let outer := if flat then Event.entered 1 "give-flat" (wordFn 1 3) [i32Flat 1]
       else .entered 1 "give-payload" (wordFn 2 2) ([1, 0].map i32Flat)

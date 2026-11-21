@@ -72,7 +72,7 @@ theorem acceptedK_hi : ∃ a : RefAcceptor first.prof,
       exact ⟨a, ha, acceptRun_sound _ firstK hst hmem⟩
 
 open Silmaril.Wasm.Component.Machine.Transfer in
-/-- **`"hi!"` is in `refBytesSystem` over `core3 neverFail`, given related programs**: the
+/-- **`"hi!"` is in `bytesSystemUntyped` over `core3 neverFail`, given related programs**: the
 kernel-checked run on `KMem` (`acceptedK_hi`) carried over by `accepted_of_withStore`. Both
 hypotheses hold (`hi_mem`). -/
 theorem hi_mem_of_progRel
@@ -81,16 +81,16 @@ theorem hi_mem_of_progRel
     (hp : ∀ c, ProgRel (core3Sim Silmaril.Wasm.SingleThreaded.neverFail Silmaril.Wasm.Execution.KMem)
       (acceptLinkedProg (E := core3K Silmaril.Wasm.SingleThreaded.neverFail) c)
       (acceptLinkedProg (E := Eng) c)) :
-    refBytesSystem first.prof acceptHiBytes hi :=
+    bytesSystemUntyped first.prof acceptHiBytes hi :=
   let ⟨_, ha, hacc⟩ := acceptedK_hi
-  (refBytesSystem_of_decode ha).2 (accepted_of_withStore _ hd (hp _) hacc)
+  (bytesSystemWith_of_decode ha).2 (accepted_of_withStore _ hd (hp _) hacc)
 
-/-- **`"hi!"` is in `refBytesSystem` over `core3 neverFail`**: the kernel-checked run on the
+/-- **`"hi!"` is in `bytesSystemUntyped` over `core3 neverFail`**: the kernel-checked run on the
 `KMem` engine (`runHiK_true`, `acceptedK_hi`) carried to the `ByteArray` engine by the REF
 machine simulation for `core3Sim neverFail KMem` (`accepted_of_storeSim`). -/
-theorem hi_mem : refBytesSystem first.prof acceptHiBytes hi :=
+theorem hi_mem : bytesSystemUntyped first.prof acceptHiBytes hi :=
   let ⟨_, ha, hacc⟩ := acceptedK_hi
-  (refBytesSystem_of_decode ha).2
+  (bytesSystemWith_of_decode ha).2
     (accepted_of_storeSim (core3Sim Silmaril.Wasm.SingleThreaded.neverFail
       Silmaril.Wasm.Execution.KMem) hacc)
 

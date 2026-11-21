@@ -20,16 +20,17 @@ variable {grow : SingleThreaded.GrowOracle} {Host : Type}
   {dispatch : Call (core3 grow) → P (core3 grow) Host (Ret (core3 grow))}
   {before after : Machine.Config (core3 grow) Host} {trace : List (Label (core3 grow) Host)}
 
-theorem RecordDestination.check_width (destination : RecordDestination) (store : CStore (core3 grow))
-    (checked : destination.check store = .ok ()) :
-    (core3 grow).memAddrType? store.core destination.memory = some destination.width :=
-  Silmaril.Proofs.Wasm.Game.HandleAccept.Wit.OwnedMemory.Claims.PayloadCursor.check_width destination store checked
+theorem RecordDestination.check_width (destination : RecordDestination) (core : (core3 grow).Store (CanonHost (core3 grow)))
+    (checked : destination.check ((core3 grow).view core) = .ok ()) :
+    (core3 grow).memAddrType? core destination.memory = some destination.width :=
+  Silmaril.Proofs.Wasm.Game.HandleAccept.Wit.OwnedMemory.Claims.PayloadCursor.check_width destination core checked
 
 /-- After a certified prefix, a canonical record or tuple still uses the checked
 width for the next field's alignment and cursor increment. This is the actual
 read step, not a claim that the child succeeds or that guest bytes are unchanged. -/
 theorem RecordDestination.memory_cursor (run : CoreGrowthSteps profile ready dispatch before trace after)
-    (destination : RecordDestination) (inst : InstId) (checked : destination.check before.store = .ok ())
+    (destination : RecordDestination) (inst : InstId)
+    (checked : destination.check ((core3 grow).view before.core) = .ok ())
     (storeField : Nat → Field → Nat → P (core3 grow) Host Unit)
     (field : Field) (fields : List Field) (cursor index : Nat)
     (finish : Unit → P (core3 grow) Host (Ret (core3 grow))) {thread segments rest}
@@ -73,16 +74,17 @@ theorem listRange_call (cx : LiftLowerContext (core3 grow)) (area : Layout) (cou
 traps before a memory read; a bounds trap retains the callback's effects. On
 success, post-allocation claim checks and element writes are still ahead. -/
 theorem RecordDestination.listRange_body (destination : RecordDestination) (inst : InstId)
-    (area : Layout) (count pointer : Nat) (store : CStore (core3 grow)) (host : Host)
+    (area : Layout) (count pointer : Nat) (view : CoreEngine.CoreView (core3 grow) (CanonHost (core3 grow)))
+    (store : CStore (core3 grow)) (host : Host)
     (thread : Option ThreadId) :
-    Plain.runBody (validateListRange (destination.context inst) area count pointer) store host (some thread) =
+    Plain.runBody (validateListRange (destination.context inst) area count pointer) view store host (some thread) =
       (store, host, if pointer ≠ alignTo pointer area.alignment then .error (.trapped .unalignedPointer)
-        else match (core3 grow).memSize? store.core destination.memory with
+        else match view.memSize? destination.memory with
         | none => .error (.trapped (.internal "dangling memory address"))
         | some size => if pointer + count * area.size ≤ size then .ok pointer
             else .error (.trapped .outOfBounds)) :=
   Silmaril.Proofs.Wasm.Game.HandleAccept.Wit.OwnedMemory.Claims.PayloadCursor.list_range_body
-    destination inst area count pointer store host thread
+    destination inst area count pointer view store host thread
 
 /-- From a reached allocator return, the actual scheduler resumes the range
 check. It either reaches the continuation with the callback's store and host
@@ -94,7 +96,7 @@ theorem RecordDestination.listRange_resume (destination : RecordDestination) (in
     {thread segments rest}
     (returned : after.ctl = ⟨thread, .prog (.pure (.nat pointer)), .prog resume :: segments⟩ :: rest) :
     let body := validateListRange (destination.context inst) area count pointer
-    match (Plain.runBody body after.store after.host (some thread)).2.2 with
+    match (Plain.runBody body ((core3 grow).view after.core) after.store after.host (some thread)).2.2 with
     | .ok value => ∃ labels, (∀ label ∈ labels, label = .tau) ∧
         Machine.Steps profile ready dispatch after labels
           { after with ctl := ⟨thread, .prog (finish value), segments⟩ :: rest }
@@ -122,7 +124,7 @@ theorem RecordDestination.listRange_recheck {sig : Stored.Signature} {ready : Ho
     {thread segments rest}
     (returned : reached.ctl = ⟨thread, .prog (.pure (.nat pointer)), .prog resume :: segments⟩ :: rest)
     (aligned : pointer = alignTo pointer area.alignment) {bytes : Nat}
-    (sized : (core3 grow).memSize? reached.store.core destination.memory = some bytes)
+    (sized : (core3 grow).memSize? reached.core destination.memory = some bytes)
     (bounds : pointer + count * area.size ≤ bytes) :
     ∃ labels, (∀ label ∈ labels, label = .tau) ∧
       Machine.Steps profile ready dispatch reached labels
@@ -143,7 +145,7 @@ theorem RecordDestination.compiled_payload_start {sig : Stored.Signature} {ready
     (field : Field) (plan : List Object)
     (finish : Except Stored.Endpoints.RecordLower.Issue output.Result → Session grow sig (Ret (core3 grow)))
     (compiled : Record.preflightValue (destination.context (grow := grow) inst) type payload output = .ok (field, plan))
-    (destinationChecked : destination.check reached.store = .ok ()) {thread segments rest}
+    (destinationChecked : destination.check ((core3 grow).view reached.core) = .ok ()) {thread segments rest}
     (focused : reached.ctl = ⟨thread, .prog (Record.lowerValue recordClaims Limits.spec Quirks.none
       (destination.context inst) type payload output >>= finish), segments⟩ :: rest) :
     let cx := destination.context (grow := grow) inst

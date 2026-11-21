@@ -33,13 +33,14 @@ theorem factor (cx : LiftLowerContext E) (ptr : Nat) (steps : List StoreStep) :
     | _ => simp only [stringFront, Prog.bind_eq, Prog.bind_assoc, Prog.pure_eq, Prog.pure_bind', remaining, runStoreSteps_cons, tail]
 
 private def LocalOp : Op (core3 grow) Host → Prop
-  | .get | .trap _ => True
-  | .modify update => ∀ store, Core3.Grows store.core (update store).core
+  | .readCore | .trap _ => True
+  | .memWrite memory ptr bytes => ∀ core : (core3 grow).Store (CanonHost (core3 grow)),
+      Core3.Grows core (((core3 grow).memWrite? core memory ptr bytes).getD core)
   | _ => False
 
 local notation "Closed" => Prog.Every (S := Eff (core3 grow) Host) LocalOp
 
-private theorem closedGet : Closed (getStore : P (core3 grow) Host _) := .op trivial (fun _ => .pure _)
+private theorem closedView : Closed (readCore : P (core3 grow) Host _) := .op trivial (fun _ => .pure _)
 
 private theorem closedTrap (reason : TrapReason) : Closed (trap reason : P (core3 grow) Host Result) :=
   .op trivial (fun answer => nomatch answer)
@@ -53,14 +54,14 @@ private theorem closedOrTrap (reason : TrapReason) (value : Option Result) :
 private theorem closedRead (cx : LiftLowerContext (core3 grow)) (ptr size : Nat) :
     Closed (readMem cx ptr size : P (core3 grow) Host ByteArray) := by
   unfold readMem memAddr
-  exact (closedOrTrap .noMemory cx.opts.memory).bind fun memory => closedGet.bind fun store =>
-    closedOrTrap .outOfBounds ((core3 grow).memRead? store.core memory ptr size)
+  exact (closedOrTrap .noMemory cx.opts.memory).bind fun memory => closedView.bind fun view =>
+    closedOrTrap .outOfBounds (view.memRead? memory ptr size)
 
 private theorem closedWrite (cx : LiftLowerContext (core3 grow)) (ptr : Nat) (data : ByteArray) :
     Closed (writeMem cx ptr data : P (core3 grow) Host Unit) := by
   unfold writeMem memAddr
-  refine (closedOrTrap .noMemory cx.opts.memory).bind fun memory => closedGet.bind fun store => ?_
-  split
+  refine (closedOrTrap .noMemory cx.opts.memory).bind fun memory => closedView.bind fun view => ?_
+  cases view.memWriteOk memory ptr data
   · exact closedTrap _
   · exact .op (fun atStore => writeMemSt_grows atStore memory ptr data) (fun _ => .pure _)
 
@@ -79,8 +80,8 @@ private theorem closedAction (cx : LiftLowerContext (core3 grow)) (ptr : Nat) (a
   | trapIfOutOfBounds size =>
     unfold runStoreStep checkInBounds memLen memAddr
     simp only [Prog.bind_eq, Prog.bind_assoc]
-    exact (closedOrTrap .noMemory cx.opts.memory).bind fun memory => closedGet.bind fun store =>
-      (closedOrTrap (.internal "dangling memory address") ((core3 grow).memSize? store.core memory)).bind fun bytes =>
+    exact (closedOrTrap .noMemory cx.opts.memory).bind fun memory => closedView.bind fun view =>
+      (closedOrTrap (.internal "dangling memory address") (view.memSize? memory)).bind fun bytes =>
         (closedTrapIf (decide (ptr + size > bytes)) .outOfBounds).bind (fun _ => .pure _)
   | write offset data => exact (closedWrite cx (ptr + offset) data.toByteArray).bind (fun _ => .pure _)
   | inflateLatin1 size => exact (closedRead cx ptr (2 * size)).bind fun data =>
@@ -108,7 +109,7 @@ private theorem closedTail (cx : LiftLowerContext (core3 grow)) (width : AddrTyp
   cases output with
   | flat => exact .pure _
   | memory address =>
-    have size : Closed (ptrSize cx : P (core3 grow) Host Nat) := closedGet.bind (fun _ => .pure _)
+    have size : Closed (ptrSize cx : P (core3 grow) Host Nat) := closedView.bind (fun _ => .pure _)
     exact size.bind fun bytes => (closedWrite cx address (strWordBytes bytes ptr)).bind fun _ =>
       closedWrite cx (address + bytes) (strWordBytes bytes plan.taggedCodeUnits)
 
@@ -120,15 +121,17 @@ private theorem prepend {left right left' right' : Config (core3 grow) Host} {ch
     (leftGrows : CoreUpdateGrows left) (rightGrows : CoreUpdateGrows right)
     (leftStep : Step profile ready dispatch left .tau left') (rightStep : Step profile ready dispatch right .tau right')
     (leftHost : left'.host = left.host) (rightHost : right'.host = right.host)
-    (leftEnd : ∀ store outcome, localLeafEnd left' left.host store check.thread check.frames check.rest checkNext outcome =
-      localLeafEnd left left.host store check.thread check.frames check.rest checkNext outcome)
-    (rightEnd : ∀ store outcome, localLeafEnd right' right.host store canon.thread canon.frames canon.rest canonNext outcome =
-      localLeafEnd right right.host store canon.thread canon.frames canon.rest canonNext outcome)
+    (leftEnd : ∀ reached : StorePair (core3 grow), ∀ outcome,
+      localLeafEnd left' left.host reached.1 reached.2 check.thread check.frames check.rest checkNext outcome =
+        localLeafEnd left left.host reached.1 reached.2 check.thread check.frames check.rest checkNext outcome)
+    (rightEnd : ∀ reached : StorePair (core3 grow), ∀ outcome,
+      localLeafEnd right' right.host reached.1 reached.2 canon.thread canon.frames canon.rest canonNext outcome =
+        localLeafEnd right right.host reached.1 reached.2 canon.thread canon.frames canon.rest canonNext outcome)
     (next : StringLocalCut profile ready dispatch left' right' check canon checkNext canonNext) :
     StringLocalCut profile ready dispatch left right check canon checkNext canonNext := by
   obtain ⟨store, outcome, labels, observed, lhs, rhs⟩ := next
-  rw [leftHost, leftEnd] at lhs
-  rw [rightHost, rightEnd] at rhs
+  rw [leftHost, leftEnd store outcome] at lhs
+  rw [rightHost, rightEnd store outcome] at rhs
   refine ⟨store, outcome, .tau :: labels, ?_, .cons leftGrows leftStep lhs, .cons rightGrows rightStep rhs⟩
   cases outcome with
   | ok value => exact observed
@@ -139,44 +142,48 @@ private theorem prepend {left right left' right' : Config (core3 grow) Host} {ch
 private theorem closedCut {body : P (core3 grow) Host Result} (closed : Closed body)
     (left right : Config (core3 grow) Host) (check canon : Cursor (E := core3 grow) Host)
     (checkNext canonNext : Result → P (core3 grow) Host (Ret (core3 grow)))
-    (same : left.store = right.store) (checkAt : left.ctl = check.control (body >>= checkNext))
+    (same : storePair left = storePair right) (checkAt : left.ctl = check.control (body >>= checkNext))
     (canonAt : right.ctl = canon.control (body >>= canonNext)) :
     StringLocalCut profile ready dispatch left right check canon checkNext canonNext := by
   induction closed generalizing left right with
   | pure value =>
-    refine ⟨right.store, .ok value, [], rfl, ?_, ?_⟩
-    · have ends : localLeafEnd left left.host right.store check.thread check.frames check.rest checkNext (.ok value) = left := by
+    refine ⟨storePair right, .ok value, [], rfl, ?_, ?_⟩
+    · have sameStore : left.store = right.store := congrArg Prod.fst same
+      have sameCore : left.core = right.core := congrArg Prod.snd same
+      have ends : localLeafEnd left left.host right.store right.core check.thread check.frames check.rest checkNext (.ok value) = left := by
         cases left
         simp_all [localLeafEnd, Cursor.control]
-      rw [ends]
-      exact .refl _
-    · have ends : localLeafEnd right right.host right.store canon.thread canon.frames canon.rest canonNext (.ok value) = right := by
+      simpa only [storePair, ends] using (CoreGrowthSteps.refl (profile := profile) (ready := ready) (dispatch := dispatch) left)
+    · have ends : localLeafEnd right right.host right.store right.core canon.thread canon.frames canon.rest canonNext (.ok value) = right := by
         cases right
         simp_all [localLeafEnd, Cursor.control]
-      rw [ends]
-      exact .refl _
+      simpa only [storePair, ends] using (CoreGrowthSteps.refl (profile := profile) (ready := ready) (dispatch := dispatch) right)
   | @op effect continuation admitted _ ih =>
     cases effect with
-    | get =>
-      refine prepend (by simp [CoreUpdateGrows, checkAt, Cursor.control, Prog.bind])
-        (by simp [CoreUpdateGrows, canonAt, Cursor.control, Prog.bind]) (.get checkAt) (.get canonAt) rfl rfl
+    | readCore =>
+      refine prepend (by simp [CoreUpdateGrows, CoreOpGrows, checkAt, Cursor.control, Prog.bind])
+        (by simp [CoreUpdateGrows, CoreOpGrows, canonAt, Cursor.control, Prog.bind]) (.readCore checkAt) (.readCore canonAt) rfl rfl
         (fun _ result => by cases result <;> rfl) (fun _ result => by cases result <;> rfl) ?_
-      exact ih right.store _ _ same (congrArg (fun store => check.control (continuation store >>= checkNext)) same) rfl
-    | modify update =>
-      refine prepend (by simpa [CoreUpdateGrows, checkAt, Cursor.control, Prog.bind] using admitted left.store)
-        (by simpa [CoreUpdateGrows, canonAt, Cursor.control, Prog.bind] using admitted right.store)
-        (.modify checkAt) (.modify canonAt) rfl rfl (fun _ result => by cases result <;> rfl)
-        (fun _ result => by cases result <;> rfl) (ih () _ _ (congrArg update same) rfl rfl)
+      exact ih ((core3 grow).view right.core) _ _ same
+        (congrArg (fun core => check.control (continuation ((core3 grow).view core) >>= checkNext))
+          (congrArg Prod.snd same)) rfl
+    | memWrite memory ptr bytes =>
+      refine prepend (by simpa only [CoreUpdateGrows, CoreOpGrows, LocalOp, checkAt, Cursor.control, Prog.bind_eq, Prog.bind] using admitted)
+        (by simpa only [CoreUpdateGrows, CoreOpGrows, LocalOp, canonAt, Cursor.control, Prog.bind_eq, Prog.bind] using admitted)
+        (.memWrite checkAt) (.memWrite canonAt) rfl rfl (fun _ result => by cases result <;> rfl)
+        (fun _ result => by cases result <;> rfl) ?_
+      exact ih () _ _ (congrArg (fun store : StorePair (core3 grow) =>
+        (store.1, ((core3 grow).memWrite? store.2 memory ptr bytes).getD store.2)) same) rfl rfl
     | trap reason =>
-      refine ⟨right.store, .error reason, [.trap reason], ⟨0, rfl⟩, ?_, ?_⟩
+      refine ⟨storePair right, .error reason, [.trap reason], ⟨0, rfl⟩, ?_, ?_⟩
       · rw [← same]
-        exact .cons (by simp [CoreUpdateGrows, checkAt, Cursor.control, Prog.bind]) (.trap checkAt) (.refl _)
-      · exact .cons (by simp [CoreUpdateGrows, canonAt, Cursor.control, Prog.bind]) (.trap canonAt) (.refl _)
+        exact .cons (by simp [CoreUpdateGrows, CoreOpGrows, checkAt, Cursor.control, Prog.bind]) (.trap checkAt) (.refl _)
+      · exact .cons (by simp [CoreUpdateGrows, CoreOpGrows, canonAt, Cursor.control, Prog.bind]) (.trap canonAt) (.refl _)
     | _ => contradiction
 
 theorem cut (cx : LiftLowerContext (core3 grow)) (ptr : Nat) (steps : List StoreStep)
     (left right : Config (core3 grow) Host) (check canon : Cursor (E := core3 grow) Host)
-    (checkNext canonNext : Nat → P (core3 grow) Host (Ret (core3 grow))) (same : left.store = right.store)
+    (checkNext canonNext : Nat → P (core3 grow) Host (Ret (core3 grow))) (same : storePair left = storePair right)
     (checkAt : left.ctl = check.control (runStoreSteps cx ptr steps >>= checkNext))
     (canonAt : right.ctl = canon.control (runStoreSteps cx ptr steps >>= canonNext)) :
     StringLocalCut profile ready dispatch left right check canon
@@ -190,7 +197,7 @@ theorem cut (cx : LiftLowerContext (core3 grow)) (ptr : Nat) (steps : List Store
 
 theorem descriptor (cx : LiftLowerContext (core3 grow)) (width : AddrType) (output : Stored.Lower.Output)
     (plan : StorePlan) (ptr : Nat) (left right : Config (core3 grow) Host) (check canon : Cursor (E := core3 grow) Host)
-    (checkNext canonNext : output.Result → P (core3 grow) Host (Ret (core3 grow))) (same : left.store = right.store)
+    (checkNext canonNext : output.Result → P (core3 grow) Host (Ret (core3 grow))) (same : storePair left = storePair right)
     (checkAt : left.ctl = check.control (stringPlanTail cx width output plan ptr >>= checkNext))
     (canonAt : right.ctl = canon.control (stringPlanTail cx width output plan ptr >>= canonNext)) :
     StringLocalCut profile ready dispatch left right check canon checkNext canonNext :=

@@ -63,12 +63,12 @@ noncomputable def Site.reference (site : Site grow sig route) (next : site.Refer
 allocation fit and placement are executed rather than assumed. -/
 structure Site.Linked (site : Site grow sig route) (bindings : List (Binding sig)) : Prop where
   parked : site.start.ctl = ⟨site.thread, .core site.core site.resume, site.frames⟩ :: site.rest
-  calling : (core3 grow).status site.start.store.core site.core = .callout (.embedder site.name site.functionType)
+  calling : (core3 grow).status site.start.core site.core = .callout (.embedder site.name site.functionType)
     (route.args site.handle)
   linked : resolveBinding bindings site.name site.functionType = .ok ⟨site.name, site.inst, route.action site.destination⟩
   caller : Plain.callerInstance site.start.store site.thread = .ok (some site.inst)
   mayLeave : (site.start.store.inst? site.inst).any (·.mayLeave) = true
-  destination : site.destination.check site.start.store = .ok ()
+  destination : site.destination.check ((core3 grow).view site.start.core) = .ok ()
   selected : Endpoints.Core.childFromHistory site.start.host.writer.accepted site.handle = some site.tree
   admitted : route.admits site.destination site.tree
   compiled : ∃ plan, Record.preflightValue (site.destination.context (grow := grow) site.inst) (sig.payload site.tag)
@@ -82,11 +82,11 @@ inductive Cut (site : Site grow sig route) (profile : ProfileKind) (ready : Host
       Steps profile ready (specDispatch ready (host bindings)) site.start labels (site.withBody (site.reply (.error issue))) →
       Cut site profile ready bindings body
   | placementTrap (reason : TrapReason) (count : Nat)
-      (verdict : rootPlacement site.destination site.start.store (sig.payload site.tag) route.output = .error reason) :
+      (verdict : rootPlacement site.destination site.start.core (sig.payload site.tag) route.output = .error reason) :
       Steps profile ready (specDispatch ready (host bindings)) site.start (List.replicate count .tau ++ [.trap reason])
         (StepDefs.trapCfg site.checked) → Cut site profile ready bindings body
   | placed {labels} (silent : visible labels = [])
-      (verdict : rootPlacement site.destination site.start.store (sig.payload site.tag) route.output = .ok ())
+      (verdict : rootPlacement site.destination site.start.core (sig.payload site.tag) route.output = .ok ())
       (prepared : Record.prepare site.start.store site.start.host.writer site.field.objects = .ok ()) :
       Steps profile ready (specDispatch ready (host bindings)) site.start labels site.checked → body →
       Cut site profile ready bindings body

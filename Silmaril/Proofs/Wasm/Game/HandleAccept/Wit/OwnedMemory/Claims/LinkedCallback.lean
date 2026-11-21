@@ -115,8 +115,8 @@ theorem replayMarked {left right last : State grow sig} {visibleLabels}
     obtain ⟨leftLabels, rightLabels, other, reached, lhs, rhs, still, seenLeft, seenRight, remaining, leftTrail, rightTrail⟩ :=
       ih matched (by rwa [segmentLeft, segmentRight])
     refine ⟨.tau :: leftLabels, .tau :: rightLabels, other, reached,
-      .cons (by simp [CoreUpdateGrows, focused]) (.hostGet focused) lhs,
-      .cons (by simp [CoreUpdateGrows, atOther]) stepRight rhs, still, seenLeft, seenRight, remaining, ?_, ?_⟩
+      .cons (by simp [CoreUpdateGrows, CoreOpGrows, focused]) (.hostGet focused) lhs,
+      .cons (by simp [CoreUpdateGrows, CoreOpGrows, atOther]) stepRight rhs, still, seenLeft, seenRight, remaining, ?_, ?_⟩
     · exact .step (.hostGet focused) (by
         rw [show mark.bind (Occurrence.transitionEdit start .tau).follow = mark by
           rw [Occurrence.transitionEdit, focused]; cases mark <;> rfl]; exact leftTrail)
@@ -183,7 +183,7 @@ theorem syncLift {start last : State grow sig} {labels task thread frames rest} 
   have stepFirst := Machine.Step.get (prof := profile) (hr := ready)
     (dispatch := specDispatch ready (host (grow := grow) bindings)) atStart
   rw [firstRead] at stepFirst
-  refine .step ?_ (by simp [CoreUpdateGrows, atStart]) stepFirst
+  refine .step ?_ (by simp [CoreUpdateGrows, CoreOpGrows, atStart]) stepFirst
     (.step ?_ (by trivial) (.get rfl) (.syncReady rfl agrees path))
   · rw [HostFrame.InteriorFor, atStart]
     refine ⟨?_, ?_⟩
@@ -221,7 +221,7 @@ private theorem classifyPopFor {left right : State grow sig} {thread value frame
         cases segments with
         | cons top below =>
           cases top with
-          | swap edge => exact ⟨_, _, .inl ⟨_, edge, rfl, ⟨rfl, rfl, rfl, rfl, blocked, rfl, below, tail⟩⟩⟩
+          | swap edge => exact ⟨_, _, .inl ⟨_, edge, rfl, ⟨rfl, rfl, rfl, rfl, rfl, blocked, rfl, below, tail⟩⟩⟩
           | same => exact ⟨_, _, .inr ⟨rfl, .mk (.cons (.mk below) tail) blocked⟩⟩
 
 private theorem classifyPop {left right : State grow sig} {thread value frames rest}
@@ -297,6 +297,7 @@ private theorem childFrameFocus {changes : ReturnFrame.Substitutions (core3 grow
   have data : { HostFrame.replace left right.host with ctl := canon.control body, conts := right.conts } =
       { right with ctl := canon.control body } := by
     have store := frame.store
+    have core := frame.core
     have pending := frame.pending
     have results := frame.results
     have cancels := frame.cancels
@@ -359,7 +360,7 @@ private theorem childFrameExtract {changes : ReturnFrame.Substitutions (core3 gr
   change List.Forall₂ _ (_ :: leftRest) (_ :: rightRest) at control
   cases control with
   | cons head tail => cases head with
-    | mk segments => exact ⟨data.1, data.2.1, data.2.2.1, data.2.2.2, blocked, rfl, segments, tail⟩
+    | mk segments => exact ⟨data.1, paired.core_eq, data.2.1, data.2.2.1, data.2.2.2, blocked, rfl, segments, tail⟩
 
 theorem markedReturn {older changes : ReturnFrame.Substitutions (core3 grow) (HostState sig)}
     {left right : State grow sig} {check : Cursor (E := core3 grow) (HostState sig)}
@@ -417,7 +418,7 @@ theorem stringPlanCut {changes : ReturnFrame.Substitutions (core3 grow) (HostSta
   let dispatch := specDispatch ready (host (grow := grow) bindings)
   obtain ⟨store, outcome, labels, observed, lhs, rhs⟩ :=
     string_front_cut (profile := profile) (ready := ready) (dispatch := dispatch)
-      cx ptr steps left right check canon checkNext canonNext frame.store checkAt canonAt
+      cx ptr steps left right check canon checkNext canonNext (Prod.ext frame.store frame.core) checkAt canonAt
   cases outcome with
   | error reason => exact .done ⟨store, .error reason, labels, observed, lhs, rhs⟩
   | ok front =>
@@ -425,10 +426,16 @@ theorem stringPlanCut {changes : ReturnFrame.Substitutions (core3 grow) (HostSta
     | done returned => exact .done ⟨store, .ok returned, labels, observed, lhs, rhs⟩
     | call pointer oldSize alignment size rest shorter =>
       let action : StoreStep := oldSize.elim (.allocate alignment size) (fun old => .reallocate old alignment size)
-      let checkStart := { left with store, ctl := check.control (runStoreSteps cx pointer (action :: rest) >>= checkNext) }
-      let canonStart := { right with store, ctl := canon.control (runStoreSteps cx pointer (action :: rest) >>= canonNext) }
+      let checkStart := { left with
+        store := store.1
+        core := store.2
+        ctl := check.control (runStoreSteps cx pointer (action :: rest) >>= checkNext) }
+      let canonStart := { right with
+        store := store.1
+        core := store.2
+        ctl := canon.control (runStoreSteps cx pointer (action :: rest) >>= canonNext) }
       have middle : ChildFrameOver changes checkStart canonStart check canon :=
-        ⟨rfl, frame.pending, frame.results, frame.cancels, frame.blocked, frame.thread, frame.frames, frame.rest⟩
+        ⟨rfl, rfl, frame.pending, frame.results, frame.cancels, frame.blocked, frame.thread, frame.frames, frame.rest⟩
       obtain ⟨leftStep, rightStep, paired⟩ := childStringRealloc (profile := profile) (ready := ready)
         (bindings := bindings) cx pointer oldSize alignment size rest checkNext canonNext middle rfl rfl
       have leftGrow : CoreUpdateGrows checkStart := by cases oldSize <;> trivial
@@ -439,18 +446,18 @@ theorem stringPlanCut {changes : ReturnFrame.Substitutions (core3 grow) (HostSta
         (by simpa only [LocalLeafLabels, List.all_append, List.all_cons, List.all_nil, Bool.and_true] using observed) paired
         (childFrameOutside middle _ _ _)
 
-theorem stringReplay {changes : ReturnFrame.Substitutions (core3 grow) (HostState sig)} {origin : CStore (core3 grow)}
+theorem stringReplay {changes : ReturnFrame.Substitutions (core3 grow) (HostState sig)} {origin : (core3 grow).Store (CanonHost (core3 grow))}
     (cx : LiftLowerContext (core3 grow)) (ptr : Nat) (steps : List StoreStep)
     (checkNext canonNext : Nat → Session grow sig (Ret (core3 grow)))
     {left right : State grow sig} {check canon : Cursor (E := core3 grow) (HostState sig)}
     (frame : ChildFrameOver changes left right check canon)
-    (growth : Core3.Grows origin.core left.store.core)
+    (growth : Core3.Grows origin left.core)
     (checkAt : left.ctl = check.control (runStoreSteps cx ptr steps >>= checkNext))
     (canonAt : right.ctl = canon.control (runStoreSteps cx ptr steps >>= canonNext))
     {finish : State grow sig → State grow sig → Cursor (E := core3 grow) (HostState sig) →
       Cursor (E := core3 grow) (HostState sig) → Nat → Prop}
     (ends : ∀ left right check canon pointer, ChildFrameOver changes left right check canon →
-      Core3.Grows origin.core left.store.core →
+      Core3.Grows origin left.core →
       left.ctl = check.control (checkNext pointer) → right.ctl = canon.control (canonNext pointer) →
       finish left right check canon pointer) :
     StringReplay profile ready bindings changes cx checkNext canonNext steps.length left right check canon finish := by
@@ -464,7 +471,7 @@ theorem stringReplay {changes : ReturnFrame.Substitutions (core3 grow) (HostStat
     | done localRun =>
       obtain ⟨store, result, labels, silent, checked, canonical⟩ := localRun
       refine .done silent checked canonical (fun pointer done => ends _ _ _ _ pointer
-        ⟨rfl, frame.pending, frame.results, frame.cancels, frame.blocked, frame.thread, frame.frames, frame.rest⟩ ?_ rfl rfl)
+        ⟨rfl, rfl, frame.pending, frame.results, frame.cancels, frame.blocked, frame.thread, frame.frames, frame.rest⟩ ?_ rfl rfl)
       subst result
       exact growth.trans checked.grows
     | @installed pointer oldSize alignment size rest shorter store labels checked canonical silent paired outside =>
@@ -491,7 +498,7 @@ theorem stringReplay {changes : ReturnFrame.Substitutions (core3 grow) (HostStat
       exact ih rest.length shorter value rest
         (show ChildFrameOver changes { last with ctl := cursor.control (runStoreSteps cx value rest >>= checkNext) }
           { other with ctl := otherCursor.control (runStoreSteps cx value rest >>= canonNext) } cursor otherCursor from
-          ⟨residual.store, residual.pending, residual.results, residual.cancels, residual.blocked, residual.thread,
+          ⟨residual.store, residual.core, residual.pending, residual.results, residual.cancels, residual.blocked, residual.thread,
             residual.frames, residual.rest⟩)
         ((growth.trans checked.grows).trans lhs.grows) rfl rfl rfl
 
@@ -502,10 +509,10 @@ theorem stringFieldReplay {changes : ReturnFrame.Substitutions (core3 grow) (Hos
     (canonNext : output.Result → Session grow sig (Ret (core3 grow)))
     {left right : State grow sig} {check canon : Cursor (E := core3 grow) (HostState sig)}
     (frame : ChildFrameOver changes left right check canon)
-    (present : (core3 grow).memAddrType? right.store.core destination.memory = some destination.width)
+    (present : (core3 grow).memAddrType? right.core destination.memory = some destination.width)
     {addr : Nat} (realloc : destination.realloc = some addr)
     (fit : StoreStringPre Quirks.none destination.encoding destination.width str)
-    (placed : rootPlacement destination left.store (.prim .string) output = .ok ())
+    (placed : rootPlacement destination left.core (.prim .string) output = .ok ())
     (checkAt : left.ctl = check.control (Record.Effects.field recordClaims Limits.spec Quirks.none
       (destination.context inst) destination.width (.data (.prim .string) ⟨.string str, .string valid⟩) index output >>= checkNext))
     (canonAt : right.ctl = canon.control (CanonicalTree.field Limits.spec Quirks.none
@@ -525,25 +532,25 @@ theorem stringFieldReplay {changes : ReturnFrame.Substitutions (core3 grow) (Hos
   intro dispatch cx plan checked canonical lhs rhs
   obtain ⟨reads, memory, flat⟩ := string_plan_entry (profile := profile) (ready := ready) (dispatch := dispatch)
     destination inst str valid index output left right check canon checkNext canonNext
-    frame.store present realloc fit placed checkAt canonAt
+    (Prod.ext frame.store frame.core) present realloc fit placed checkAt canonAt
   have entered : ChildFrameOver changes lhs rhs check canon :=
-    ⟨frame.store, frame.pending, frame.results, frame.cancels, frame.blocked, frame.thread, frame.frames, frame.rest⟩
-  refine ⟨reads, memory, flat, stringReplay (origin := lhs.store) cx 0 plan.steps checked canonical entered
+    ⟨frame.store, frame.core, frame.pending, frame.results, frame.cancels, frame.blocked, frame.thread, frame.frames, frame.rest⟩
+  refine ⟨reads, memory, flat, stringReplay (origin := lhs.core) cx 0 plan.steps checked canonical entered
     (Core3.Grows.refl _) rfl rfl ?_⟩
   intro left right check canon pointer frame _ checkAt canonAt
   exact string_descriptor_cut cx destination.width output plan pointer left right check canon
-    (fun value => checkNext (.ok value)) canonNext frame.store checkAt canonAt
+    (fun value => checkNext (.ok value)) canonNext (Prod.ext frame.store frame.core) checkAt canonAt
 
-theorem stringFieldThen {older : ReturnFrame.Substitutions (core3 grow) (HostState sig)} {origin : CStore (core3 grow)}
+theorem stringFieldThen {older : ReturnFrame.Substitutions (core3 grow) (HostState sig)} {origin : (core3 grow).Store (CanonHost (core3 grow))}
     (destination : RecordDestination) (inst : InstId) (item : StringField) (output : Lower.Output) (index : Nat)
     (checkNext : Except RecordLower.Issue output.Result → Session grow sig (Ret (core3 grow)))
     (canonNext : output.Result → Session grow sig (Ret (core3 grow)))
     {left right : State grow sig} {check canon : Cursor (E := core3 grow) (HostState sig)}
-    (frame : ChildFrameOver older left right check canon) (growth : Core3.Grows origin.core left.store.core)
-    (present : (core3 grow).memAddrType? origin.core destination.memory = some destination.width)
+    (frame : ChildFrameOver older left right check canon) (growth : Core3.Grows origin left.core)
+    (present : (core3 grow).memAddrType? origin destination.memory = some destination.width)
     {addr : Nat} (realloc : destination.realloc = some addr)
     (fit : StoreStringPre Quirks.none destination.encoding destination.width item.value)
-    (placed : rootPlacement destination left.store (.prim .string) output = .ok ())
+    (placed : rootPlacement destination left.core (.prim .string) output = .ok ())
     (checkAt : left.ctl = check.control (Record.Effects.field recordClaims Limits.spec Quirks.none
       (destination.context inst) destination.width item.field index output >>= checkNext))
     (canonAt : right.ctl = canon.control (CanonicalTree.field Limits.spec Quirks.none
@@ -551,7 +558,7 @@ theorem stringFieldThen {older : ReturnFrame.Substitutions (core3 grow) (HostSta
     {next : output.Result → State grow sig → State grow sig → Cursor (E := core3 grow) (HostState sig) →
       Cursor (E := core3 grow) (HostState sig) → Prop}
     (ends : ∀ words left right check canon, ChildFrameOver older left right check canon →
-      Core3.Grows origin.core left.store.core → left.ctl = check.control (checkNext (.ok words)) →
+      Core3.Grows origin left.core → left.ctl = check.control (checkNext (.ok words)) →
       right.ctl = canon.control (canonNext words) → next words left right check canon) :
     StringFieldThen profile ready bindings older destination inst item.value output left right check canon checkNext canonNext next := by
   dsimp only [StringFieldThen]
@@ -562,31 +569,31 @@ theorem stringFieldThen {older : ReturnFrame.Substitutions (core3 grow) (HostSta
   have reached := growth.memAddrType present
   obtain ⟨reads, memory, flat⟩ := string_plan_entry (profile := profile) (ready := ready)
     (dispatch := specDispatch ready (host bindings)) destination inst item.value item.valid index output left right check canon
-    checkNext canonNext frame.store (frame.store ▸ reached) realloc fit placed checkAt canonAt
+    checkNext canonNext (Prod.ext frame.store frame.core) (frame.core ▸ reached) realloc fit placed checkAt canonAt
   let lhs := { left with ctl := check.control (runStoreSteps cx 0 plan.steps >>= checked) }
   let rhs := { right with ctl := canon.control (runStoreSteps cx 0 plan.steps >>= canonical) }
   have entered : ChildFrameOver older lhs rhs check canon :=
-    ⟨frame.store, frame.pending, frame.results, frame.cancels, frame.blocked, frame.thread, frame.frames, frame.rest⟩
+    ⟨frame.store, frame.core, frame.pending, frame.results, frame.cancels, frame.blocked, frame.thread, frame.frames, frame.rest⟩
   refine ⟨reads, memory, flat, stringReplay (profile := profile) (ready := ready) (bindings := bindings)
     cx 0 plan.steps checked canonical entered growth rfl rfl ?_⟩
   intro lhs rhs check canon pointer frame growing lhsAt rhsAt
   obtain ⟨store, result, labels, silent, lhsRun, rhsRun⟩ := string_descriptor_cut cx destination.width output plan pointer
-    lhs rhs check canon (fun value => checkNext (.ok value)) canonNext frame.store lhsAt rhsAt
+    lhs rhs check canon (fun value => checkNext (.ok value)) canonNext (Prod.ext frame.store frame.core) lhsAt rhsAt
   refine ⟨store, result, labels, silent, lhsRun, rhsRun, ?_⟩
   intro value success
   subst result
-  exact ends value _ _ _ _ ⟨rfl, frame.pending, frame.results, frame.cancels, frame.blocked, frame.thread, frame.frames, frame.rest⟩
+  exact ends value _ _ _ _ ⟨rfl, rfl, frame.pending, frame.results, frame.cancels, frame.blocked, frame.thread, frame.frames, frame.rest⟩
     (growing.trans lhsRun.grows) rfl rfl
 
-theorem flatSequenceReplay {older : ReturnFrame.Substitutions (core3 grow) (HostState sig)} {origin : CStore (core3 grow)}
+theorem flatSequenceReplay {older : ReturnFrame.Substitutions (core3 grow) (HostState sig)} {origin : (core3 grow).Store (CanonHost (core3 grow))}
     (destination : RecordDestination) (inst : InstId) (items : List Field) (index : Nat) (leading : List FlatValue)
     (compare : FlatFieldComparison grow sig) (checkNext : FlatSequenceCheckNext grow sig) (canonNext : FlatSequenceCanonNext grow sig)
     (finish : FlatResultCut grow sig)
     {left right : State grow sig} {check canon : Cursor (E := core3 grow) (HostState sig)}
-    (frame : ChildFrameOver older left right check canon) (growth : Core3.Grows origin.core left.store.core)
+    (frame : ChildFrameOver older left right check canon) (growth : Core3.Grows origin left.core)
     (rules : ∀ item ∈ items, FlatFieldRule compare older origin destination inst item)
     (ends : ∀ words reached reference check canon, ChildFrameOver older reached reference check canon →
-      Core3.Grows origin.core reached.store.core → reached.ctl = check.control (checkNext (.ok words)) →
+      Core3.Grows origin reached.core → reached.ctl = check.control (checkNext (.ok words)) →
       reference.ctl = canon.control (canonNext words) → finish words reached reference check canon)
     (checkAt : left.ctl = check.control (flatSequenceChecked destination inst items index leading checkNext))
     (canonAt : right.ctl = canon.control (flatSequenceCanonical destination inst items leading canonNext)) :
@@ -631,14 +638,14 @@ theorem flatSequenceReplay {older : ReturnFrame.Substitutions (core3 grow) (Host
       exact ih (index + 1) (leading ++ words) paired grown (fun item member => rules item (List.mem_cons_of_mem _ member))
         checkAt canonAt
 
-theorem flatAggregateThen {older : ReturnFrame.Substitutions (core3 grow) (HostState sig)} {origin : CStore (core3 grow)}
+theorem flatAggregateThen {older : ReturnFrame.Substitutions (core3 grow) (HostState sig)} {origin : (core3 grow).Store (CanonHost (core3 grow))}
     (destination : RecordDestination) (inst : InstId) (children : List Field) (index : Nat)
     (compare : FlatFieldComparison grow sig) (checkNext : FlatSequenceCheckNext grow sig) (canonNext : FlatSequenceCanonNext grow sig)
     (finish : FlatResultCut grow sig) {left right : State grow sig} {check canon : Cursor (E := core3 grow) (HostState sig)}
-    (frame : ChildFrameOver older left right check canon) (growth : Core3.Grows origin.core left.store.core)
+    (frame : ChildFrameOver older left right check canon) (growth : Core3.Grows origin left.core)
     (rules : ∀ item ∈ children, FlatFieldRule compare older origin destination inst item)
     (ends : ∀ words reached reference check canon, ChildFrameOver older reached reference check canon →
-      Core3.Grows origin.core reached.store.core → reached.ctl = check.control (checkNext (.ok words)) →
+      Core3.Grows origin reached.core → reached.ctl = check.control (checkNext (.ok words)) →
       reference.ctl = canon.control (canonNext words) → finish words reached reference check canon)
     (checkAt : left.ctl = check.control (do
       let verdict ← Record.Effects.flat recordClaims Limits.spec Quirks.none (destination.context inst) destination.width children 0
@@ -651,7 +658,7 @@ theorem flatAggregateThen {older : ReturnFrame.Substitutions (core3 grow) (HostS
     canonNext finish frame growth rules ends (by simpa only [flatSequenceChecked, noLeading] using checkAt)
     (by simpa [flatSequenceCanonical] using canonAt)
 
-theorem nestedFlatRule {older : ReturnFrame.Substitutions (core3 grow) (HostState sig)} {origin : CStore (core3 grow)}
+theorem nestedFlatRule {older : ReturnFrame.Substitutions (core3 grow) (HostState sig)} {origin : (core3 grow).Store (CanonHost (core3 grow))}
     (destination : RecordDestination) (inst : InstId) (leaf : Field → Prop) (compare : FlatFieldComparison grow sig)
     (rules : ∀ field, leaf field → FlatFieldRule compare older origin destination inst field)
     (depth : Nat) (field : Field) (fits : FlatNestedFits leaf depth field) :
@@ -685,9 +692,9 @@ theorem nestedFlatRule {older : ReturnFrame.Substitutions (core3 grow) (HostStat
             destination.width children >>= canonNext) at canonAt
           exact canonAt
 
-theorem stringFlatRule {older : ReturnFrame.Substitutions (core3 grow) (HostState sig)} {origin : CStore (core3 grow)}
+theorem stringFlatRule {older : ReturnFrame.Substitutions (core3 grow) (HostState sig)} {origin : (core3 grow).Store (CanonHost (core3 grow))}
     (destination : RecordDestination) (inst : InstId) (item : StringField)
-    (present : (core3 grow).memAddrType? origin.core destination.memory = some destination.width)
+    (present : (core3 grow).memAddrType? origin destination.memory = some destination.width)
     {addr : Nat} (realloc : destination.realloc = some addr)
     (fit : StoreStringPre Quirks.none destination.encoding destination.width item.value) :
     FlatFieldRule (stringFlatComparison profile ready bindings older destination inst) older origin destination inst item.field := by
@@ -695,13 +702,13 @@ theorem stringFlatRule {older : ReturnFrame.Substitutions (core3 grow) (HostStat
   exact ⟨item, rfl, stringFieldThen destination inst item .flat index checkNext canonNext frame growth present realloc fit rfl
     checkAt canonAt ends⟩
 
-theorem handleFieldThen {older : ReturnFrame.Substitutions (core3 grow) (HostState sig)} {origin : CStore (core3 grow)}
+theorem handleFieldThen {older : ReturnFrame.Substitutions (core3 grow) (HostState sig)} {origin : (core3 grow).Store (CanonHost (core3 grow))}
     (destination : RecordDestination) (inst : InstId) (item : Field) (handle : CanonicalHandle item)
     (index : Nat) (output : Lower.Output)
     (checkNext : Except RecordLower.Issue output.Result → Session grow sig (Ret (core3 grow)))
     (canonNext : output.Result → Session grow sig (Ret (core3 grow)))
     {left right : State grow sig} {check canon : Cursor (E := core3 grow) (HostState sig)}
-    (frame : ChildFrameOver older left right check canon) (growth : Core3.Grows origin.core left.store.core)
+    (frame : ChildFrameOver older left right check canon) (growth : Core3.Grows origin left.core)
     (checkAt : left.ctl = check.control (Record.Effects.field recordClaims Limits.spec Quirks.none
       (destination.context inst) destination.width item index output >>= checkNext))
     (canonAt : right.ctl = canon.control (CanonicalTree.field Limits.spec Quirks.none
@@ -709,7 +716,7 @@ theorem handleFieldThen {older : ReturnFrame.Substitutions (core3 grow) (HostSta
     {next : output.Result → State grow sig → State grow sig → Cursor (E := core3 grow) (HostState sig) →
       Cursor (E := core3 grow) (HostState sig) → Prop}
     (ends : ∀ value reached reference check canon, ChildFrameOver older reached reference check canon →
-      Core3.Grows origin.core reached.store.core → reached.ctl = check.control (checkNext (.ok value)) →
+      Core3.Grows origin reached.core → reached.ctl = check.control (checkNext (.ok value)) →
       reference.ctl = canon.control (canonNext value) → next value reached reference check canon) :
     HandleFieldThen profile ready bindings item index output left right check canon checkNext canonNext next := by
   have checkLeaf : left.ctl = check.control (Record.Effects.checkedLeaf recordClaims Limits.spec Quirks.none
@@ -719,7 +726,7 @@ theorem handleFieldThen {older : ReturnFrame.Substitutions (core3 grow) (HostSta
       (destination.context inst) destination.width item output >>= canonNext) := by
     cases item <;> first | exact canonAt | exact False.elim handle
   have run := RecordDestination.compare_handle_leaf (profile := profile) (ready := ready)
-    (dispatch := specDispatch ready (host bindings)) frame.store destination inst item handle index output checkNext canonNext
+    (dispatch := specDispatch ready (host bindings)) frame.store frame.core destination inst item handle index output checkNext canonNext
     (thread := check.thread) (checkFrames := check.frames) (checkRest := check.rest)
     (canonFrames := canon.frames) (canonRest := canon.rest) checkLeaf (by simpa only [Cursor.control, frame.thread] using canonLeaf)
   unfold HandleFieldThen
@@ -727,17 +734,17 @@ theorem handleFieldThen {older : ReturnFrame.Substitutions (core3 grow) (HostSta
   | error issue => simpa only [planned, Cursor.control] using run
   | ok plan =>
     rw [planned] at run
-    obtain ⟨store, result, leading, checkLabels, canonLabels, grew, silent, checkTrace, canonTrace, checked, canonical⟩ := run
+    obtain ⟨store, core, result, leading, checkLabels, canonLabels, grew, silent, checkTrace, canonTrace, checked, canonical⟩ := run
     have canonThread := frame.thread
-    refine ⟨store, result, leading, checkLabels, canonLabels, silent, checkTrace, canonTrace, checked, ?_, ?_⟩
+    refine ⟨store, core, result, leading, checkLabels, canonLabels, silent, checkTrace, canonTrace, checked, ?_, ?_⟩
     · simpa only [canonThread] using canonical
     · intro value success
-      exact ends value _ _ _ _ ⟨rfl, frame.pending, frame.results, frame.cancels, frame.blocked, frame.thread, frame.frames, frame.rest⟩
-        ((frame.store ▸ growth).trans grew) rfl rfl
+      exact ends value _ _ _ _ ⟨rfl, rfl, frame.pending, frame.results, frame.cancels, frame.blocked, frame.thread, frame.frames, frame.rest⟩
+        ((frame.core ▸ growth).trans grew) rfl rfl
 
-theorem mixedFlatRule {older : ReturnFrame.Substitutions (core3 grow) (HostState sig)} {origin : CStore (core3 grow)}
+theorem mixedFlatRule {older : ReturnFrame.Substitutions (core3 grow) (HostState sig)} {origin : (core3 grow).Store (CanonHost (core3 grow))}
     (destination : RecordDestination) (inst : InstId) (item : Field)
-    (present : (core3 grow).memAddrType? origin.core destination.memory = some destination.width)
+    (present : (core3 grow).memAddrType? origin destination.memory = some destination.width)
     {addr : Nat} (realloc : destination.realloc = some addr)
     (fit : CanonicalHandle item ∨ StringField.Fits destination item) :
     FlatFieldRule (mixedFlatComparison profile ready bindings older destination inst) older origin destination inst item := by
@@ -754,7 +761,7 @@ theorem childCollectionInstall {changes : ReturnFrame.Substitutions (core3 grow)
     (canonNext : output.Result → Session grow sig (Ret (core3 grow)))
     {left right : State grow sig} {check canon : Cursor (E := core3 grow) (HostState sig)}
     (frame : ChildFrameOver changes left right check canon)
-    (reachedWidth : (core3 grow).memAddrType? right.store.core destination.memory = some destination.width)
+    (reachedWidth : (core3 grow).memAddrType? right.core destination.memory = some destination.width)
     (prepared : Record.prepare left.store left.host.writer (Field.listObjects entries) = .ok ())
     (checkAt : left.ctl = check.control (Record.Effects.field recordClaims Limits.spec Quirks.none
       (destination.context inst) destination.width (.dynamic type element entries) index output >>= checkNext))
@@ -786,8 +793,8 @@ private theorem rangeAtReturn (destination : RecordDestination) (inst : InstId) 
     (seenLeft : visible leftLabels = seen) (seenRight : visible rightLabels = seen)
     (leftAt : last.ctl = { cursor with frames := .prog first :: cursor.frames }.control (pure (.nat pointer)))
     (atPop : other.ctl = ⟨cursor.thread, .prog (.pure (.nat pointer)), .prog second :: canonCursor.frames⟩ :: canonCursor.rest)
-    (present : (core3 grow).memAddrType? left.store.core destination.memory = some destination.width) {bytes : Nat}
-    (sized : (core3 grow).memSize? left.store.core destination.memory = some bytes)
+    (present : (core3 grow).memAddrType? left.core destination.memory = some destination.width) {bytes : Nat}
+    (sized : (core3 grow).memSize? left.core destination.memory = some bytes)
     (checkNext : Nat → Except RecordLower.Issue Unit → Session grow sig (Ret (core3 grow)))
     (canonNext : Nat → Session grow sig (Ret (core3 grow)))
     (checkBody : first (.nat pointer) = (do
@@ -817,7 +824,7 @@ private theorem rangeAtReturn (destination : RecordDestination) (inst : InstId) 
         RangeCutOver profile ready bindings older first left right last cursor destination area count pointer plan checkNext canonNext seen allowCommon := by
       obtain ⟨checkCount, checked⟩ := checked
       obtain ⟨canonCount, canonical⟩ := canonical
-      refine .trapped (reason := reason) frame.store (append lhs.steps checked) (append rhs.steps canonical) ?_ ?_
+      refine .trapped (reason := reason) (Prod.ext frame.store frame.core) (append lhs.steps checked) (append rhs.steps canonical) ?_ ?_
       · rw [show visible (leftLabels ++ (List.replicate checkCount .tau ++ [.trap reason])) =
           visible leftLabels ++ (visible (List.replicate checkCount .tau) ++ visible [.trap reason]) from by
           simp only [visible, List.filter_append], seenLeft, silent checkCount]; rfl
@@ -856,8 +863,8 @@ theorem rangeCutOver (destination : RecordDestination) (inst : InstId) (area : L
     (covers : ∀ first second, changes first second → protectedReturn first)
     (paired : HostFrame.Related.Paired changes left right) (cursor : Cursor (E := core3 grow) (HostState sig))
     (leftAt : last.ctl = { cursor with frames := .prog first :: cursor.frames }.control (pure (.nat pointer)))
-    (present : (core3 grow).memAddrType? left.store.core destination.memory = some destination.width) {bytes : Nat}
-    (sized : (core3 grow).memSize? left.store.core destination.memory = some bytes)
+    (present : (core3 grow).memAddrType? left.core destination.memory = some destination.width) {bytes : Nat}
+    (sized : (core3 grow).memSize? left.core destination.memory = some bytes)
     (checkNext : Nat → Except RecordLower.Issue Unit → Session grow sig (Ret (core3 grow)))
     (canonNext : Nat → Session grow sig (Ret (core3 grow)))
     (checkBody : first (.nat pointer) = (do
@@ -888,8 +895,8 @@ theorem collectionReplay {older : ReturnFrame.Substitutions (core3 grow) (HostSt
     (canonNext : output.Result → Session grow sig (Ret (core3 grow)))
     {left right : State grow sig} {check canon : Cursor (E := core3 grow) (HostState sig)}
     (frame : ChildFrameOver older left right check canon)
-    (present : (core3 grow).memAddrType? left.store.core destination.memory = some destination.width)
-    {bytes : Nat} (sized : (core3 grow).memSize? left.store.core destination.memory = some bytes)
+    (present : (core3 grow).memAddrType? left.core destination.memory = some destination.width)
+    {bytes : Nat} (sized : (core3 grow).memSize? left.core destination.memory = some bytes)
     (prepared : Record.prepare left.store left.host.writer (Field.listObjects entries) = .ok ())
     (checkAt : left.ctl = check.control (Record.Effects.field recordClaims Limits.spec Quirks.none
       (destination.context inst) destination.width (.dynamic type element entries) index output >>= checkNext))
@@ -898,7 +905,7 @@ theorem collectionReplay {older : ReturnFrame.Substitutions (core3 grow) (HostSt
     CollectionReplay profile ready bindings older destination inst type element entries index output left right check canon checkNext canonNext := by
   dsimp only [CollectionReplay, CollectionReplayFor]
   obtain ⟨checkInstall, canonInstall, paired⟩ := childCollectionInstall (profile := profile) (ready := ready) (bindings := bindings)
-    destination inst type element entries output index checkNext canonNext frame (frame.store ▸ present) prepared checkAt canonAt
+    destination inst type element entries output index checkNext canonNext frame (frame.core ▸ present) prepared checkAt canonAt
   refine ⟨checkInstall, canonInstall, ?_⟩
   intro last seen protectedReturn path covers
   let dispatch := specDispatch ready (host (grow := grow) bindings)
@@ -928,8 +935,8 @@ theorem rangeCut (destination : RecordDestination) (inst : InstId) (area : Layou
     {left right last : State grow sig} {seen} (path : Prefix profile ready bindings first left seen last)
     (paired : HostFrame.Paired first second left right) (cursor : Cursor (E := core3 grow) (HostState sig))
     (leftAt : last.ctl = { cursor with frames := .prog first :: cursor.frames }.control (pure (.nat pointer)))
-    (present : (core3 grow).memAddrType? left.store.core destination.memory = some destination.width) {bytes : Nat}
-    (sized : (core3 grow).memSize? left.store.core destination.memory = some bytes)
+    (present : (core3 grow).memAddrType? left.core destination.memory = some destination.width) {bytes : Nat}
+    (sized : (core3 grow).memSize? left.core destination.memory = some bytes)
     (checkNext : Nat → Except RecordLower.Issue Unit → Session grow sig (Ret (core3 grow)))
     (canonNext : Nat → Session grow sig (Ret (core3 grow)))
     (checkBody : first (.nat pointer) = (do
@@ -946,8 +953,8 @@ theorem collectionDescent (destination : RecordDestination) (inst : InstId) (typ
     (checkNext : Except RecordLower.Issue output.Result → Session grow sig (Ret (core3 grow)))
     (canonNext : output.Result → Session grow sig (Ret (core3 grow)))
     (same : { left with ctl := right.ctl, host := right.host } = right)
-    (present : (core3 grow).memAddrType? right.store.core destination.memory = some destination.width) {bytes : Nat}
-    (sized : (core3 grow).memSize? right.store.core destination.memory = some bytes)
+    (present : (core3 grow).memAddrType? right.core destination.memory = some destination.width) {bytes : Nat}
+    (sized : (core3 grow).memSize? right.core destination.memory = some bytes)
     (prepared : Record.prepare left.store left.host.writer (Field.listObjects entries) = .ok ())
     (checkAt : left.ctl = cursor.control (Record.Effects.field recordClaims Limits.spec Quirks.none
       (destination.context inst) destination.width (.dynamic type element entries) index output >>= checkNext))
@@ -958,19 +965,19 @@ theorem collectionDescent (destination : RecordDestination) (inst : InstId) (typ
   obtain ⟨checked, canonical, paired⟩ := PayloadPrefix.collection_install_mode (profile := profile) (ready := ready)
     (dispatch := specDispatch ready (host (grow := grow) bindings)) destination inst type element entries output index
     left right cursor checkNext canonNext same present prepared checkAt canonAt
-  have stores : left.store = right.store := by simpa only using congrArg (fun cfg : State grow sig => cfg.store) same
+  have sameCore : left.core = right.core := by simpa only using congrArg (fun cfg : State grow sig => cfg.core) same
   refine ⟨checked, canonical, paired, ?_⟩
   intro last seen path reached pointer atReturn
   exact rangeCut destination inst (layout destination.width element) entries.length pointer (Field.listObjects entries)
-    path paired reached atReturn (stores ▸ present) (stores ▸ sized) _ _ rfl rfl
+    path paired reached atReturn (sameCore ▸ present) (sameCore ▸ sized) _ _ rfl rfl
 
 private theorem collectionReturnKeeping (destination : RecordDestination) (inst : InstId) (entries : List Field)
     (area : Layout) (output : Lower.Output) (index pointer : Nat)
     {left right last : State grow sig} {labels} (path : Prefix profile ready bindings first left labels last)
     (paired : HostFrame.Paired first second left right) (checkCursor : Cursor (E := core3 grow) (HostState sig))
     (leftAt : last.ctl = { checkCursor with frames := .prog first :: checkCursor.frames }.control (pure (.nat pointer)))
-    (present : (core3 grow).memAddrType? left.store.core destination.memory = some destination.width) {bytes : Nat}
-    (sized : (core3 grow).memSize? left.store.core destination.memory = some bytes)
+    (present : (core3 grow).memAddrType? left.core destination.memory = some destination.width) {bytes : Nat}
+    (sized : (core3 grow).memSize? left.core destination.memory = some bytes)
     (checkNext : Except RecordLower.Issue output.Result → Session grow sig (Ret (core3 grow)))
     (canonNext : output.Result → Session grow sig (Ret (core3 grow)))
     (checkBody : first (.nat pointer) = (do
@@ -980,10 +987,10 @@ private theorem collectionReturnKeeping (destination : RecordDestination) (inst 
     (canonBody : second (.nat pointer) = (do
       let ptr ← validateListRange (destination.context inst) area entries.length pointer
       canonicalCollectionTail destination inst entries area output ptr >>= canonNext))
-    {keep : CStore (core3 grow) → Prop}
-    (compared : Core3.Grows left.store.core last.store.core → ∀ reference reachedBytes,
-      ptrTypeIn last.store (destination.context inst) = destination.width →
-      (core3 grow).memSize? last.store.core destination.memory = some reachedBytes →
+    {keep : StorePair (core3 grow) → Prop}
+    (compared : Core3.Grows left.core last.core → ∀ reference reachedBytes,
+      ptrTypeIn ((core3 grow).view last.core) (destination.context inst) = destination.width →
+      (core3 grow).memSize? last.core destination.memory = some reachedBytes →
       CollectionTailKeepingAt profile ready (specDispatch ready (host bindings)) keep destination inst entries area
         output index pointer reachedBytes last reference) :
     let dispatch := specDispatch ready (host (grow := grow) bindings)
@@ -1018,8 +1025,8 @@ theorem collectionReturn (destination : RecordDestination) (inst : InstId) (entr
     {left right last : State grow sig} {labels} (path : Prefix profile ready bindings first left labels last)
     (paired : HostFrame.Paired first second left right) (checkCursor : Cursor (E := core3 grow) (HostState sig))
     (leftAt : last.ctl = { checkCursor with frames := .prog first :: checkCursor.frames }.control (pure (.nat pointer)))
-    (present : (core3 grow).memAddrType? left.store.core destination.memory = some destination.width) {bytes : Nat}
-    (sized : (core3 grow).memSize? left.store.core destination.memory = some bytes)
+    (present : (core3 grow).memAddrType? left.core destination.memory = some destination.width) {bytes : Nat}
+    (sized : (core3 grow).memSize? left.core destination.memory = some bytes)
     (checkNext : Except RecordLower.Issue output.Result → Session grow sig (Ret (core3 grow)))
     (canonNext : output.Result → Session grow sig (Ret (core3 grow)))
     (checkBody : first (.nat pointer) = (do
@@ -1063,8 +1070,8 @@ theorem collection (destination : RecordDestination) (inst : InstId) (type eleme
     (canonNext : output.Result → Session grow sig (Ret (core3 grow)))
     (same : { left with ctl := right.ctl, host := right.host } = right)
     (prefixRun : CoreGrowthSteps profile ready (specDispatch ready (host (grow := grow) bindings)) initial before right)
-    (checkedDestination : destination.check initial.store = .ok ()) {bytes : Nat}
-    (sized : (core3 grow).memSize? initial.store.core destination.memory = some bytes)
+    (checkedDestination : destination.check ((core3 grow).view initial.core) = .ok ()) {bytes : Nat}
+    (sized : (core3 grow).memSize? initial.core destination.memory = some bytes)
     (mode : CanonicalTree.EntryMode.forOutput destination.width type output = .value)
     (prepared : Record.prepare left.store left.host.writer (Field.listObjects entries) = .ok ())
     (checkAt : left.ctl = cursor.control (Record.Effects.field recordClaims Limits.spec Quirks.none
@@ -1083,17 +1090,16 @@ theorem collection (destination : RecordDestination) (inst : InstId) (type eleme
       { last with ctl := reached.control (checkResume (.nat pointer)) } reached checkNext canonNext seen := by
   dsimp only
   intro path returned compared
-  have original := destination.check_width initial.store checkedDestination
+  have original := destination.check_width initial.core checkedDestination
   have atEntry := prefixRun.grows.memAddrType original
   obtain ⟨checkEnter, canonEnter, paired⟩ := PayloadPrefix.collection_install destination inst type element entries
     output index left right cursor checkNext canonNext same atEntry mode prepared checkAt canonAt
   have region := prefixRun.linked_region (destination.context inst) (start := 0) (length := 0)
     rfl original sized (by simp)
   obtain ⟨size, readySize, _, _⟩ := region.2.2
-  have sameStore : left.store = right.store := by
-    simpa only using congrArg (fun (config : State grow sig) => config.store) same
-  have seenWidth : (core3 grow).memAddrType? left.store.core destination.memory = some destination.width := sameStore ▸ atEntry
-  have seenSize : (core3 grow).memSize? left.store.core destination.memory = some size := sameStore ▸ readySize
+  have sameCore : left.core = right.core := by simpa only using congrArg (fun config : State grow sig => config.core) same
+  have seenWidth : (core3 grow).memAddrType? left.core destination.memory = some destination.width := sameCore ▸ atEntry
+  have seenSize : (core3 grow).memSize? left.core destination.memory = some size := sameCore ▸ readySize
   rcases collectionReturn destination inst entries (layout destination.width element) output index pointer path paired
     reached returned seenWidth seenSize checkNext canonNext rfl rfl compared with joined | common
   · obtain ⟨other, thread, tail⟩ := joined
@@ -1102,14 +1108,14 @@ theorem collection (destination : RecordDestination) (inst : InstId) (type eleme
     exact .inr ⟨_, _, other, chain checkEnter lhs.steps, chain canonEnter rhs.steps, still, checkSeen, canonSeen⟩
 
 theorem collectionMemory (destination : RecordDestination) (inst : InstId) (type element : TypeOf) (entries : List Field)
-    (output : Lower.Output) (index pointer : Nat) {origin : CStore (core3 grow)} {left right last : State grow sig} {seen}
+    (output : Lower.Output) (index pointer : Nat) {origin : (core3 grow).Store (CanonHost (core3 grow))} {left right last : State grow sig} {seen}
     (cursor reached : Cursor (E := core3 grow) (HostState sig))
     (checkNext : Except RecordLower.Issue output.Result → Session grow sig (Ret (core3 grow)))
     (canonNext : output.Result → Session grow sig (Ret (core3 grow)))
     (same : { left with ctl := right.ctl, host := right.host } = right)
-    (growth : Core3.Grows origin.core right.store.core)
-    (memoryWidth : (core3 grow).memAddrType? origin.core destination.memory = some destination.width) {bytes : Nat}
-    (sized : (core3 grow).memSize? origin.core destination.memory = some bytes)
+    (growth : Core3.Grows origin right.core)
+    (memoryWidth : (core3 grow).memAddrType? origin destination.memory = some destination.width) {bytes : Nat}
+    (sized : (core3 grow).memSize? origin destination.memory = some bytes)
     (mode : CanonicalTree.EntryMode.forOutput destination.width type output = .value)
     (prepared : Record.prepare left.store left.host.writer (Field.listObjects entries) = .ok ())
     (checkAt : left.ctl = cursor.control (Record.Effects.field recordClaims Limits.spec Quirks.none
@@ -1124,7 +1130,7 @@ theorem collectionMemory (destination : RecordDestination) (inst : InstId) (type
     Prefix profile ready bindings checkResume call seen last →
     last.ctl = { reached with frames := .prog checkResume :: reached.frames }.control (pure (.nat pointer)) →
     (∀ item ∈ entries, MemoryChildRule profile ready dispatch destination inst item element) →
-    CollectionCutKeeping profile ready bindings (fun store => Core3.Grows origin.core store.core)
+    CollectionCutKeeping profile ready bindings (fun store => Core3.Grows origin store.2)
       checkResume canonResume left right { last with ctl := reached.control (checkResume (.nat pointer)) }
       reached checkNext canonNext seen := by
   dsimp only
@@ -1133,15 +1139,14 @@ theorem collectionMemory (destination : RecordDestination) (inst : InstId) (type
   obtain ⟨checkEnter, canonEnter, paired⟩ := PayloadPrefix.collection_install destination inst type element entries
     output index left right cursor checkNext canonNext same referenceWidth mode prepared checkAt canonAt
   obtain ⟨size, readySize, _⟩ := growth.memSize sized
-  have sameStore : left.store = right.store := by
-    simpa only using congrArg (fun (config : State grow sig) => config.store) same
-  have seenWidth : (core3 grow).memAddrType? left.store.core destination.memory = some destination.width :=
-    sameStore ▸ referenceWidth
-  have seenSize : (core3 grow).memSize? left.store.core destination.memory = some size := sameStore ▸ readySize
-  have prior : Core3.Grows origin.core left.store.core := sameStore ▸ growth
+  have sameCore : left.core = right.core := by simpa only using congrArg (fun config : State grow sig => config.core) same
+  have seenWidth : (core3 grow).memAddrType? left.core destination.memory = some destination.width :=
+    sameCore ▸ referenceWidth
+  have seenSize : (core3 grow).memSize? left.core destination.memory = some size := sameCore ▸ readySize
+  have prior : Core3.Grows origin left.core := sameCore ▸ growth
   have cut := collectionReturnKeeping destination inst entries (layout destination.width element) output index pointer
     path paired reached returned seenWidth seenSize checkNext canonNext rfl rfl
-    (keep := fun store => Core3.Grows origin.core store.core) (by
+    (keep := fun store => Core3.Grows origin store.2) (by
       intro callbackGrowth reference reachedBytes width reachedSize aligned fits live checked canonical checkStore canonStore
         checkHost canonHost same check canon thread finish next checkAt canonAt
       exact (CollectionTailKeepingAt.memory_entries destination inst element entries child output index pointer reachedBytes

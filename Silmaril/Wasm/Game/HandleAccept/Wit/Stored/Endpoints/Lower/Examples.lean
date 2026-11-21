@@ -106,7 +106,7 @@ theorem late_table_trap_spends_only_transferred_claim (exec : Mock.mock.Exec) :
 
 theorem validated_compound_writes_canonical_memory (exec : Mock.mock.Exec) :
     let result := run exec .memory
-    (result.outcome, result.config.host.held, result.config.store.core.mems[0]?.map (·.bytes.data)) =
+    (result.outcome, result.config.host.held, result.config.core.mems[0]?.map (·.bytes.data)) =
       (.resolved, [], some #[1, 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0]) := by
   dsimp only
   kernel_rfl

@@ -34,7 +34,7 @@ private theorem visibleAppend {E : CoreEngine} {Host : Type} (front back : List 
 theorem parkedAfterPlacement (site : Site grow sig route) (linked : site.Linked bindings) (body : Prop)
     (afterFit : Lower.fits Quirks.none site.destination.encoding site.destination.width (sig.payload site.tag)
       site.payload.val.value = true →
-      rootPlacement site.destination site.start.store (sig.payload site.tag) route.output = .ok () → body) :
+      rootPlacement site.destination site.start.core (sig.payload site.tag) route.output = .ok () → body) :
     Cut site profile ready bindings body := by
   let dispatch := specDispatch ready (host (grow := grow) bindings)
   obtain ⟨plan, compiled⟩ := linked.compiled
@@ -77,11 +77,11 @@ theorem parkedAfterPlacement (site : Site grow sig route) (linked : site.Linked 
       have rootRun : Steps profile ready dispatch site.start (front ++ [.tau, .tau, .tau]) root := appendSteps entryRun started
       have placement := root_placement_steps (profile := profile) (ready := ready) (dispatch := dispatch)
         site.destination site.inst (sig.payload site.tag) site.field route.output root site.cursor site.reply rfl
-      change (match rootPlacement site.destination site.start.store (sig.payload site.tag) route.output with
+      change (match rootPlacement site.destination site.start.core (sig.payload site.tag) route.output with
         | .ok () => ∃ labels, visible labels = [] ∧ Steps profile ready dispatch root labels site.checked
         | .error reason => ∃ count, Steps profile ready dispatch root (List.replicate count .tau ++ [.trap reason])
             (StepDefs.trapCfg site.checked)) at placement
-      cases placed : rootPlacement site.destination site.start.store (sig.payload site.tag) route.output with
+      cases placed : rootPlacement site.destination site.start.core (sig.payload site.tag) route.output with
       | error reason =>
         rw [placed] at placement
         obtain ⟨count, halted⟩ := placement

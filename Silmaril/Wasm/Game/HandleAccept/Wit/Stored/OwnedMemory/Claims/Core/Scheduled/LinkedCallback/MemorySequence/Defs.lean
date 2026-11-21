@@ -58,15 +58,15 @@ abbrev FieldComparison (grow : SingleThreaded.GrowOracle) (sig : Signature) :=
     Cursor (E := core3 grow) (HostState sig) → CheckNext grow sig → CanonNext grow sig → Finish grow sig → Prop
 
 def FieldRule (compare : FieldComparison grow sig) (older : ReturnFrame.Substitutions (core3 grow) (HostState sig))
-    (origin : CStore (core3 grow)) (destination : RecordDestination) (inst : InstId) (item : Field) (address : Nat) : Prop :=
+    (origin : (core3 grow).Store (CanonHost (core3 grow))) (destination : RecordDestination) (inst : InstId) (item : Field) (address : Nat) : Prop :=
   ∀ index (checkNext : CheckNext grow sig) (canonNext : CanonNext grow sig) left right check canon,
-    ChildFrameOver older left right check canon → Core3.Grows origin.core left.store.core →
+    ChildFrameOver older left right check canon → Core3.Grows origin left.core →
     left.ctl = check.control (Record.Effects.field recordClaims Limits.spec Quirks.none (destination.context inst)
       destination.width item index (.memory address) >>= checkNext) →
     right.ctl = canon.control (CanonicalTree.field Limits.spec Quirks.none (destination.context inst)
       destination.width item (.memory address) >>= canonNext) →
     ∀ finish : Finish grow sig, (∀ reached reference check canon, ChildFrameOver older reached reference check canon →
-      Core3.Grows origin.core reached.store.core → reached.ctl = check.control (checkNext (.ok ())) →
+      Core3.Grows origin reached.core → reached.ctl = check.control (checkNext (.ok ())) →
       reference.ctl = canon.control (canonNext ()) → finish reached reference check canon) →
     compare item index address left right check canon checkNext canonNext finish
 

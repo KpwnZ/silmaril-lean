@@ -86,7 +86,7 @@ theorem elementSlots (width : AddrType) {element : TypeOf} {items : List Field} 
 
 private theorem focusStep (mode : Track) (destination : RecordDestination) (inst : InstId) (item : Field) (rest : List Field)
     (cursor : Nat) (canonNext : CanonNext grow sig) (right : State grow sig) (canon : Cursor (E := core3 grow) (HostState sig))
-    (width : (core3 grow).memAddrType? right.store.core destination.memory = some destination.width)
+    (width : (core3 grow).memAddrType? right.core destination.memory = some destination.width)
     (atProgram : right.ctl = canon.control (mode.canonical destination inst (item :: rest) cursor >>= canonNext)) :
     Steps profile ready (specDispatch ready (host bindings)) right mode.readLabels
       (focus mode destination inst item cursor right canon
@@ -132,15 +132,15 @@ private theorem focusStep (mode : Track) (destination : RecordDestination) (inst
       cx rfl width body atRead
     exact step.steps
 
-theorem replay {older : ReturnFrame.Substitutions (core3 grow) (HostState sig)} {origin : CStore (core3 grow)}
+theorem replay {older : ReturnFrame.Substitutions (core3 grow) (HostState sig)} {origin : (core3 grow).Store (CanonHost (core3 grow))}
     (mode : Track) (destination : RecordDestination) (inst : InstId) (items : List Field) (index cursor : Nat)
     (compare : FieldComparison grow sig) (checkNext : CheckNext grow sig) (canonNext : CanonNext grow sig) (finish : Finish grow sig)
     {left right : State grow sig} {check canon : Cursor (E := core3 grow) (HostState sig)}
-    (frame : ChildFrameOver older left right check canon) (growth : Core3.Grows origin.core left.store.core)
-    (present : (core3 grow).memAddrType? origin.core destination.memory = some destination.width)
+    (frame : ChildFrameOver older left right check canon) (growth : Core3.Grows origin left.core)
+    (present : (core3 grow).memAddrType? origin destination.memory = some destination.width)
     (slots : mode.Slots destination.width (FieldRule compare older origin destination inst) items cursor)
     (ends : ∀ reached reference check canon, ChildFrameOver older reached reference check canon →
-      Core3.Grows origin.core reached.store.core → reached.ctl = check.control (checkNext (.ok ())) →
+      Core3.Grows origin reached.core → reached.ctl = check.control (checkNext (.ok ())) →
       reference.ctl = canon.control (canonNext ()) → finish reached reference check canon)
     (checkAt : left.ctl = check.control (mode.checked destination inst items index cursor >>= checkNext))
     (canonAt : right.ctl = canon.control (mode.canonical destination inst items cursor >>= canonNext)) :
@@ -157,14 +157,14 @@ theorem replay {older : ReturnFrame.Substitutions (core3 grow) (HostState sig)} 
     rw [Replay]
     change FieldRule compare older origin destination inst item (mode.slot destination.width item cursor).1 ∧
       mode.Slots destination.width (FieldRule compare older origin destination inst) rest (mode.slot destination.width item cursor).2 at slots
-    have width := frame.store ▸ growth.memAddrType present
+    have width := frame.core ▸ growth.memAddrType present
     refine ⟨focusStep mode destination inst item rest cursor canonNext right canon width canonAt, ?_⟩
     let nextAddress := (mode.slot destination.width item cursor).2
     let nextCheck := checkTail mode destination inst rest (index + 1) nextAddress checkNext
     let nextCanon := canonTail mode destination inst rest nextAddress canonNext
     let focused := focus mode destination inst item cursor right canon nextCanon
     have paired : ChildFrameOver older left focused check canon :=
-      ⟨frame.store, frame.pending, frame.results, frame.cancels, frame.blocked, frame.thread, frame.frames, frame.rest⟩
+      ⟨frame.store, frame.core, frame.pending, frame.results, frame.cancels, frame.blocked, frame.thread, frame.frames, frame.rest⟩
     refine slots.1 index nextCheck nextCanon left focused check canon paired growth ?_ rfl _ ?_
     · rw [checkAt]
       congr 1
@@ -178,10 +178,10 @@ theorem replay {older : ReturnFrame.Substitutions (core3 grow) (HostState sig)} 
     · intro reached reference pushedCheck pushedCanon paired grown checked canonical
       exact ih (index + 1) (mode.slot destination.width item cursor).2 paired grown slots.2 checked canonical
 
-theorem mixedRule {older : ReturnFrame.Substitutions (core3 grow) (HostState sig)} {origin : CStore (core3 grow)}
+theorem mixedRule {older : ReturnFrame.Substitutions (core3 grow) (HostState sig)} {origin : (core3 grow).Store (CanonHost (core3 grow))}
     (destination : RecordDestination) (inst : InstId) (item : Field) (address : Nat)
-    (present : (core3 grow).memAddrType? origin.core destination.memory = some destination.width)
-    {bytes : Nat} (sized : (core3 grow).memSize? origin.core destination.memory = some bytes)
+    (present : (core3 grow).memAddrType? origin destination.memory = some destination.width)
+    {bytes : Nat} (sized : (core3 grow).memSize? origin destination.memory = some bytes)
     {addr : Nat} (realloc : destination.realloc = some addr) (slot : MixedSlot destination bytes item address) :
     FieldRule (mixed profile ready bindings older destination inst) older origin destination inst item address := by
   intro index checkNext canonNext left right check canon frame growth checkAt canonAt finish ends
@@ -189,28 +189,28 @@ theorem mixedRule {older : ReturnFrame.Substitutions (core3 grow) (HostState sig
   · exact .inl ⟨handle, frame.handle_field_then destination inst item handle index (.memory address) checkNext canonNext
       growth checkAt canonAt (fun () => ends)⟩
   · obtain ⟨reachedBytes, sizeAt, widened⟩ := growth.memSize sized
-    change (core3 grow).memSize? left.store.core destination.memory = some reachedBytes at sizeAt
+    change (core3 grow).memSize? left.core destination.memory = some reachedBytes at sizeAt
     change address % (layout destination.width (.prim .string : TypeOf)).alignment.bytes = 0 at aligned
     change address + (layout destination.width (.prim .string : TypeOf)).size ≤ bytes at bounds
-    have placed : rootPlacement destination left.store (.prim .string) (.memory address) = .ok () := by
+    have placed : rootPlacement destination left.core (.prim .string) (.memory address) = .ok () := by
       simp [rootPlacement, placement, aligned, sizeAt, Nat.not_lt.mpr (bounds.trans widened)]
       rfl
     exact .inr ⟨str, rfl, frame.string_field_then destination inst str (.memory address) index checkNext canonNext
       growth present realloc fit placed checkAt canonAt (fun () => ends)⟩
 
-theorem aggregateReplay {older : ReturnFrame.Substitutions (core3 grow) (HostState sig)} {origin : CStore (core3 grow)}
+theorem aggregateReplay {older : ReturnFrame.Substitutions (core3 grow) (HostState sig)} {origin : (core3 grow).Store (CanonHost (core3 grow))}
     (destination : RecordDestination) (inst : InstId) (type : TypeOf) (items : List Field) (index address : Nat)
     (compare : FieldComparison grow sig) (checkNext : CheckNext grow sig) (canonNext : CanonNext grow sig) (finish : Finish grow sig)
     {left right : State grow sig} {check canon : Cursor (E := core3 grow) (HostState sig)}
-    (frame : ChildFrameOver older left right check canon) (growth : Core3.Grows origin.core left.store.core)
-    (present : (core3 grow).memAddrType? origin.core destination.memory = some destination.width)
-    {bytes : Nat} (sized : (core3 grow).memSize? origin.core destination.memory = some bytes)
+    (frame : ChildFrameOver older left right check canon) (growth : Core3.Grows origin left.core)
+    (present : (core3 grow).memAddrType? origin destination.memory = some destination.width)
+    {bytes : Nat} (sized : (core3 grow).memSize? origin destination.memory = some bytes)
     (matched : Field.LayoutMatches (.aggregate type items) type)
     (aligned : address % (layout destination.width type).alignment.bytes = 0)
     (bounds : address + (layout destination.width type).size ≤ bytes)
     (child : ∀ item ∈ items, ∀ slot, SlotFits destination.width bytes item slot → FieldRule compare older origin destination inst item slot)
     (ends : ∀ reached reference check canon, ChildFrameOver older reached reference check canon →
-      Core3.Grows origin.core reached.store.core → reached.ctl = check.control (checkNext (.ok ())) →
+      Core3.Grows origin reached.core → reached.ctl = check.control (checkNext (.ok ())) →
       reference.ctl = canon.control (canonNext ()) → finish reached reference check canon)
     (checkAt : left.ctl = check.control (Record.Effects.field recordClaims Limits.spec Quirks.none (destination.context inst)
       destination.width (.aggregate type items) index (.memory address) >>= checkNext))
@@ -222,8 +222,8 @@ theorem aggregateReplay {older : ReturnFrame.Substitutions (core3 grow) (HostSta
   let area := layout destination.width type
   let body := Track.fields.checked (grow := grow) (sig := sig) destination inst items 0 address >>= aggregateNext index checkNext
   obtain ⟨reachedBytes, sizeAt, widened⟩ := growth.memSize sized
-  change (core3 grow).memSize? left.store.core destination.memory = some reachedBytes at sizeAt
-  have placementAt : placement destination left.store area address = .ok () := by
+  change (core3 grow).memSize? left.core destination.memory = some reachedBytes at sizeAt
+  have placementAt : placement destination left.core area address = .ok () := by
     simp [placement, area, aligned, sizeAt, Nat.not_lt.mpr (bounds.trans widened)]
     rfl
   have guardAt : left.ctl = check.control (do
@@ -250,7 +250,7 @@ theorem aggregateReplay {older : ReturnFrame.Substitutions (core3 grow) (HostSta
   rw [CanonicalTree.field] at canonAt
   refine ⟨guard, replay .fields destination inst items 0 address compare (aggregateNext index checkNext) canonNext finish ?_
     growth present (aggregateSlots destination.width matched aligned bounds _ child) ends rfl canonAt⟩
-  exact ⟨frame.store, frame.pending, frame.results, frame.cancels, frame.blocked, frame.thread, frame.frames, frame.rest⟩
+  exact ⟨frame.store, frame.core, frame.pending, frame.results, frame.cancels, frame.blocked, frame.thread, frame.frames, frame.rest⟩
 
 private theorem matchedField {items : List Field} {types : List TypeOf} {item : Field}
     (matched : Field.FieldsMatch items types) (member : item ∈ items) : item.LayoutMatches item.type := by
@@ -269,10 +269,10 @@ private theorem matchedAggregateChild {children : List Field} {type : TypeOf} {c
   | record childMatches => exact matchedField childMatches member
   | tuple childMatches => exact matchedField childMatches member
 
-theorem nestedRule {older : ReturnFrame.Substitutions (core3 grow) (HostState sig)} {origin : CStore (core3 grow)}
+theorem nestedRule {older : ReturnFrame.Substitutions (core3 grow) (HostState sig)} {origin : (core3 grow).Store (CanonHost (core3 grow))}
     (destination : RecordDestination) (inst : InstId) (depth : Nat) (item : Field) (address : Nat)
-    (present : (core3 grow).memAddrType? origin.core destination.memory = some destination.width)
-    {bytes : Nat} (sized : (core3 grow).memSize? origin.core destination.memory = some bytes)
+    (present : (core3 grow).memAddrType? origin destination.memory = some destination.width)
+    {bytes : Nat} (sized : (core3 grow).memSize? origin destination.memory = some bytes)
     {addr : Nat} (realloc : destination.realloc = some addr)
     (shape : AggregateShape (StringField.Fits destination) depth item) (matched : item.LayoutMatches item.type)
     (placement : SlotFits destination.width bytes item address) :

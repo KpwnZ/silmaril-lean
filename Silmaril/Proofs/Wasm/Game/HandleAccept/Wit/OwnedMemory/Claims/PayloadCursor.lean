@@ -24,16 +24,17 @@ variable {grow : SingleThreaded.GrowOracle} {Host : Type}
   {dispatch : Call (core3 grow) → P (core3 grow) Host (Ret (core3 grow))}
   {before after : Machine.Config (core3 grow) Host} {trace : List (Label (core3 grow) Host)}
 
-theorem check_width (destination : RecordDestination) (store : CStore (core3 grow))
-    (checked : destination.check store = .ok ()) :
-    (core3 grow).memAddrType? store.core destination.memory = some destination.width := by
-  unfold RecordDestination.check at checked
+theorem check_width (destination : RecordDestination) (core : (core3 grow).Store (CanonHost (core3 grow)))
+    (checked : destination.check ((core3 grow).view core) = .ok ()) :
+    (core3 grow).memAddrType? core destination.memory = some destination.width := by
+  simp only [RecordDestination.check, CoreEngine.view] at checked
   by_contra missing
   simp only [bne_iff_ne, ne_eq, missing, not_false_eq_true, ite_true] at checked
   contradiction
 
 theorem memory_cursor (run : CoreGrowthSteps profile ready dispatch before trace after)
-    (destination : RecordDestination) (inst : InstId) (checked : destination.check before.store = .ok ())
+    (destination : RecordDestination) (inst : InstId)
+    (checked : destination.check ((core3 grow).view before.core) = .ok ())
     (storeField : Nat → Field → Nat → P (core3 grow) Host Unit)
     (field : Field) (fields : List Field) (cursor index : Nat)
     (finish : Unit → P (core3 grow) Host (Ret (core3 grow))) {thread segments rest}
@@ -54,7 +55,7 @@ theorem memory_cursor (run : CoreGrowthSteps profile ready dispatch before trace
     let result ← memorySequence (ptrType (destination.context inst)) storeField fields
       (ptr + area.size) (index + 1)
     finish result
-  apply run.read_width (destination.context inst) rfl (check_width destination before.store checked) next
+  apply run.read_width (destination.context inst) rfl (check_width destination before.core checked) next
   simpa only [memorySequence, bind_assoc, next] using focused
 
 theorem list_range_install (cx : LiftLowerContext (core3 grow)) (area : Layout) (count : Nat)
@@ -76,10 +77,11 @@ theorem list_range_install (cx : LiftLowerContext (core3 grow)) (area : Layout) 
   exact Machine.Step.call focused
 
 theorem list_range_body (destination : RecordDestination) (inst : InstId) (area : Layout)
-    (count pointer : Nat) (store : CStore (core3 grow)) (host : Host) (thread : Option ThreadId) :
-    Plain.runBody (validateListRange (destination.context inst) area count pointer) store host (some thread) =
+    (count pointer : Nat) (view : CoreEngine.CoreView (core3 grow) (CanonHost (core3 grow)))
+    (store : CStore (core3 grow)) (host : Host) (thread : Option ThreadId) :
+    Plain.runBody (validateListRange (destination.context inst) area count pointer) view store host (some thread) =
       (store, host, if pointer ≠ alignTo pointer area.alignment then .error (.trapped .unalignedPointer)
-        else match (core3 grow).memSize? store.core destination.memory with
+        else match view.memSize? destination.memory with
         | none => .error (.trapped (.internal "dangling memory address"))
         | some size => if pointer + count * area.size ≤ size then .ok pointer
             else .error (.trapped .outOfBounds)) := by
@@ -90,12 +92,12 @@ theorem list_range_body (destination : RecordDestination) (inst : InstId) (area 
     rfl
   · rename_i aligned
     simp [trapIf, aligned]
-    change Plain.runBody (.op .get (fun current =>
-      (orTrap (.internal "dangling memory address") ((core3 grow).memSize? current.core destination.memory) >>=
+    change Plain.runBody (.op .readCore (fun current =>
+      (orTrap (.internal "dangling memory address") (current.memSize? destination.memory) >>=
         fun size => trapIf (decide (pointer + count * area.size > size)) .outOfBounds) >>=
-        fun _ => pure pointer)) store host (some thread) = _
+        fun _ => pure pointer)) view store host (some thread) = _
     rw [Plain.runBody]
-    cases sized : (core3 grow).memSize? store.core destination.memory with
+    cases sized : view.memSize? destination.memory with
     | none => rfl
     | some size =>
       simp only [orTrap, pure_bind]
@@ -112,7 +114,7 @@ theorem list_range_resume (destination : RecordDestination) (inst : InstId) (are
     {thread segments rest}
     (returned : after.ctl = ⟨thread, .prog (.pure (.nat pointer)), .prog resume :: segments⟩ :: rest) :
     let body := validateListRange (destination.context inst) area count pointer
-    match (Plain.runBody body after.store after.host (some thread)).2.2 with
+    match (Plain.runBody body ((core3 grow).view after.core) after.store after.host (some thread)).2.2 with
     | .ok value => ∃ labels, (∀ label ∈ labels, label = .tau) ∧
         Machine.Steps profile ready dispatch after labels
           { after with ctl := ⟨thread, .prog (finish value), segments⟩ :: rest }
@@ -125,11 +127,12 @@ theorem list_range_resume (destination : RecordDestination) (inst : InstId) (are
     have step := Machine.Step.popProg (prof := profile) (hr := ready) (dispatch := dispatch) returned
     rw [resumes] at step
     exact step
-  have readOnly := list_range_body destination inst area count pointer after.store after.host thread
-  change Plain.runBody body after.store after.host (some thread) = _ at readOnly
+  let view := (core3 grow).view after.core
+  have readOnly := list_range_body destination inst area count pointer view after.store after.host thread
+  change Plain.runBody body view after.store after.host (some thread) = _ at readOnly
   dsimp only
-  generalize answer : (Plain.runBody body after.store after.host (some thread)).2.2 = verdict
-  have evaluation : Plain.runBody body after.store after.host (some thread) = (after.store, after.host, verdict) := by
+  generalize answer : (Plain.runBody body view after.store after.host (some thread)).2.2 = verdict
+  have evaluation : Plain.runBody body view after.store after.host (some thread) = (after.store, after.host, verdict) := by
     rw [← answer, readOnly]
   cases verdict with
   | ok value =>
@@ -177,7 +180,7 @@ theorem list_range_recheck {sig : Stored.Signature} {ready : HostReady (HostStat
     {thread segments rest}
     (returned : reached.ctl = ⟨thread, .prog (.pure (.nat pointer)), .prog resume :: segments⟩ :: rest)
     (aligned : pointer = alignTo pointer area.alignment) {bytes : Nat}
-    (sized : (core3 grow).memSize? reached.store.core destination.memory = some bytes)
+    (sized : (core3 grow).memSize? reached.core destination.memory = some bytes)
     (bounds : pointer + count * area.size ≤ bytes) :
     ∃ labels, (∀ label ∈ labels, label = .tau) ∧
       Machine.Steps profile ready dispatch reached labels
@@ -188,11 +191,13 @@ theorem list_range_recheck {sig : Stored.Signature} {ready : HostReady (HostStat
     let verdict ← (Stored.OwnedMemory.Claims.Record.authority recordClaims Limits.spec
       (destination.context inst)).prepare plan
     finish address verdict
-  have checked := list_range_body destination inst area count pointer reached.store reached.host thread
+  have checked := list_range_body destination inst area count pointer ((core3 grow).view reached.core)
+    reached.store reached.host thread
   have unaligned : ¬ pointer ≠ alignTo pointer area.alignment := fun different => different aligned
-  simp only [unaligned, ite_false, sized, bounds, ite_true] at checked
+  simp only [unaligned, ite_false, CoreEngine.view, sized, bounds, ite_true] at checked
   have valid : (Plain.runBody (validateListRange (destination.context inst) area count pointer)
-      reached.store reached.host (some thread)).2.2 = .ok pointer := congrArg (fun result => result.2.2) checked
+      ((core3 grow).view reached.core) reached.store reached.host (some thread)).2.2 = .ok pointer :=
+    congrArg (fun result => result.2.2) checked
   have resumed := list_range_resume (profile := profile) (ready := ready) (dispatch := dispatch)
     destination inst area count pointer recheck resume resumes returned
   dsimp only at resumed
@@ -219,7 +224,7 @@ theorem compiled_payload_start {sig : Stored.Signature} {ready : HostReady (Host
     (finish : Except Stored.Endpoints.RecordLower.Issue output.Result → Session grow sig (Ret (core3 grow)))
     (compiled : Stored.OwnedMemory.Claims.Record.preflightValue (destination.context (grow := grow) inst) type
       payload output = .ok (field, plan))
-    (destinationChecked : destination.check reached.store = .ok ()) {thread segments rest}
+    (destinationChecked : destination.check ((core3 grow).view reached.core) = .ok ()) {thread segments rest}
     (focused : reached.ctl = ⟨thread, .prog (Stored.OwnedMemory.Claims.Record.lowerValue recordClaims
       Limits.spec Quirks.none (destination.context inst) type payload output >>= finish), segments⟩ :: rest) :
     let cx := destination.context (grow := grow) inst
@@ -266,15 +271,16 @@ theorem compiled_payload_start {sig : Stored.Signature} {ready : HostReady (Host
     exact reads
   | ok answer =>
     cases answer
-    have width : ptrTypeIn reached.store cx = destination.width := by
-      simp [ptrTypeIn, CanonOpts.ptrType, cx, RecordDestination.context, check_width _ _ destinationChecked]
-    have readWidth : middle.ctl = ⟨thread, .prog (.op .get (fun store =>
-      proceed (ptrTypeIn store cx) >>= finish)), segments⟩ :: rest := by
+    have width : ptrTypeIn ((core3 grow).view reached.core) cx = destination.width := by
+      simp [ptrTypeIn, CanonOpts.ptrType, CoreEngine.view, cx, RecordDestination.context, check_width _ _ destinationChecked]
+    have readWidth : middle.ctl = ⟨thread, .prog (.op .readCore (fun view =>
+      proceed (ptrTypeIn view cx) >>= finish)), segments⟩ :: rest := by
       simp only [middle, verdict, next, bind_assoc]
       rfl
-    have step := Step.get (prof := profile) (hr := ready) (dispatch := dispatch) readWidth
+    have step := Step.readCore (prof := profile) (hr := ready) (dispatch := dispatch) readWidth
     change Step profile ready dispatch middle .tau
-      { reached with ctl := ⟨thread, .prog (proceed (ptrTypeIn reached.store cx) >>= finish), segments⟩ :: rest } at step
+      { reached with ctl := ⟨thread, .prog (proceed (ptrTypeIn ((core3 grow).view reached.core) cx) >>= finish),
+        segments⟩ :: rest } at step
     rw [width] at step
     have tail := append_steps reads (.cons step (.refl _))
     by_cases fits : Stored.Lower.fits Quirks.none destination.encoding destination.width type payload.val.value = true

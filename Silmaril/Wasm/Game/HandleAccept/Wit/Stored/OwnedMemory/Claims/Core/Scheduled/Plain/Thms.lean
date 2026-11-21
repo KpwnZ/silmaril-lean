@@ -377,7 +377,7 @@ theorem parked_closed_give_steps {sig : Signature} {grow : SingleThreaded.GrowOr
     (profile : ProfileKind) (ready : HostReady (HostState sig)) {entry : InstState}
     {core continuation segments rest}
     (parked : start.ctl = ⟨thread, .core core continuation, segments⟩ :: rest)
-    (calling : (core3 grow).status start.store.core core = .callout (.embedder name type) args)
+    (calling : (core3 grow).status start.core core = .callout (.embedder name type) args)
     (linked : resolveBinding bindings name type = .ok ⟨name, inst,
       schema.elim (.givePayload destination) (.giveFlat destination)⟩)
     (caller : callerInstance start.store thread = .ok (some inst))
@@ -390,11 +390,11 @@ theorem parked_closed_give_steps {sig : Signature} {grow : SingleThreaded.GrowOr
       (List.replicate count .tau)
       { start with
         host := reached
-        ctl := ⟨thread, .core ((core3 grow).resume start.store.core core (.values reply.2))
+        ctl := ⟨thread, .core ((core3 grow).resume start.core core (.values reply.2))
           continuation, segments⟩ :: rest } ∧ reached.writer = start.host.writer ∧
       (start.CoreGrowing → Machine.Config.CoreGrowing { start with
         host := reached
-        ctl := ⟨thread, .core ((core3 grow).resume start.store.core core (.values reply.2))
+        ctl := ⟨thread, .core ((core3 grow).resume start.core core (.values reply.2))
           continuation, segments⟩ :: rest }) := by
   obtain ⟨count, run, writer, growing, _⟩ :=
     Silmaril.Proofs.Wasm.Game.HandleAccept.Wit.OwnedMemory.Claims.PlainScheduled.parked_closed_give_steps
@@ -413,7 +413,7 @@ theorem parked_closed_give_rejoin {sig : Signature} {grow : SingleThreaded.GrowO
     (profile : ProfileKind) (ready : HostReady (HostState sig)) {entry : InstState}
     {core continuation segments rest}
     (parked : start.ctl = ⟨thread, .core core continuation, segments⟩ :: rest)
-    (calling : (core3 grow).status start.store.core core = .callout (.embedder name type) args)
+    (calling : (core3 grow).status start.core core = .callout (.embedder name type) args)
     (linked : resolveBinding bindings name type = .ok ⟨name, inst,
       schema.elim (.givePayload destination) (.giveFlat destination)⟩)
     (caller : callerInstance start.store thread = .ok (some inst))
@@ -422,7 +422,7 @@ theorem parked_closed_give_rejoin {sig : Signature} {grow : SingleThreaded.GrowO
     let reply := schema.elim (completion start.host.nextTicket (.error .wrongContext))
       (fun payload => flatCompletion start.host.nextTicket (ABI.flatten destination.width payload)
         (.error .wrongContext))
-    let next := Machine.Focus.core ((core3 grow).resume start.store.core core (.values reply.2)) continuation
+    let next := Machine.Focus.core ((core3 grow).resume start.core core (.values reply.2)) continuation
     let leftNext := { start with
       host := (start.host.enter name type args).record reply.1, ctl := ⟨thread, next, segments⟩ :: rest }
     ∃ leftCount rightCount rightNext otherSegments otherRest,
@@ -447,12 +447,12 @@ theorem parked_give_payload {sig : Signature} {grow : SingleThreaded.GrowOracle}
     (start : Machine.Config (core3 grow) (HostState sig)) (thread : Option ThreadId)
     (profile : ProfileKind) (ready : HostReady (HostState sig)) {core continuation segments rest}
     (parked : start.ctl = ⟨thread, .core core continuation, segments⟩ :: rest)
-    (calling : (core3 grow).status start.store.core core = .callout (.embedder name type) [.int .i32 handle, pointer])
+    (calling : (core3 grow).status start.core core = .callout (.embedder name type) [.int .i32 handle, pointer])
     (linked : resolveBinding bindings name type = .ok ⟨name, inst, .givePayload destination⟩)
     (caller : callerInstance start.store thread = .ok (some inst))
     (mayLeave : (start.store.inst? inst).any (·.mayLeave) = true)
     (word : Stored.flatType pointer = ABI.pointerType destination.width)
-    (destinationChecked : destination.check start.store = .ok ())
+    (destinationChecked : destination.check ((core3 grow).view start.core) = .ok ())
     (selected : Stored.Endpoints.Core.childFromHistory start.host.writer.accepted handle = some tree) :
     ∃ labels, labels.all (· matches .tau) = true ∧
       Machine.Steps profile ready (specDispatch ready (host (grow := grow) bindings)) start labels
@@ -475,11 +475,11 @@ theorem parked_give_flat {sig : Signature} {grow : SingleThreaded.GrowOracle}
     (start : Machine.Config (core3 grow) (HostState sig)) (thread : Option ThreadId)
     (profile : ProfileKind) (ready : HostReady (HostState sig)) {core continuation segments rest}
     (parked : start.ctl = ⟨thread, .core core continuation, segments⟩ :: rest)
-    (calling : (core3 grow).status start.store.core core = .callout (.embedder name type) [.int .i32 handle])
+    (calling : (core3 grow).status start.core core = .callout (.embedder name type) [.int .i32 handle])
     (linked : resolveBinding bindings name type = .ok ⟨name, inst, .giveFlat destination payload⟩)
     (caller : callerInstance start.store thread = .ok (some inst))
     (mayLeave : (start.store.inst? inst).any (·.mayLeave) = true)
-    (destinationChecked : destination.check start.store = .ok ())
+    (destinationChecked : destination.check ((core3 grow).view start.core) = .ok ())
     (selected : Stored.Endpoints.Core.childFromHistory start.host.writer.accepted handle = some tree)
     (schema : rootHasSchema tree payload = true) :
     ∃ labels, labels.all (· matches .tau) = true ∧
@@ -505,7 +505,7 @@ theorem give_completion_steps {sig : Signature} {grow : SingleThreaded.GrowOracl
       .core core continuation :: segments⟩ :: rest) :
     Machine.Steps profile ready (specDispatch ready (host (grow := grow) bindings)) start [.tau, .tau, .tau]
       { start with host := start.host.record reply.1
-                   ctl := ⟨thread, .core ((core3 grow).resume start.store.core core (.values reply.2))
+                   ctl := ⟨thread, .core ((core3 grow).resume start.core core (.values reply.2))
                      continuation, segments⟩ :: rest } :=
   .cons (.hostGet reached) (.cons (.hostSet rfl) (.cons (.popCore rfl) (.refl _)))
 

@@ -88,6 +88,11 @@ theorem Paired.data {left right : Config E Host} (paired : Paired changes left r
   cases paired
   exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
+theorem Paired.core_eq {left right : Config E Host} (paired : Paired changes left right) :
+    left.core = right.core := by
+  cases paired
+  rfl
+
 theorem Paired.retarget {left right : Config E Host} (paired : Paired changes left right)
     {thread focus frames rest} (focused : left.ctl = ⟨thread, focus, frames⟩ :: rest)
     (next : Focus E Host) (host : Host) :

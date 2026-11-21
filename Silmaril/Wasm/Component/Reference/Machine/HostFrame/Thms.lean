@@ -133,6 +133,10 @@ theorem Paired.data {left right : Config E Host} (paired : Paired changes left r
       left.cancels = right.cancels :=
   ⟨ReturnFrame.Related.Paired.data paired |>.1, ReturnFrame.Related.Paired.data paired |>.2.2⟩
 
+theorem Paired.core_eq {left right : Config E Host} (paired : Paired changes left right) :
+    left.core = right.core :=
+  ReturnFrame.Related.Paired.core_eq (left := replace left right.host) paired
+
 theorem Paired.retarget {left right : Config E Host} (paired : Paired changes left right)
     {thread focus frames rest} (focused : left.ctl = ⟨thread, focus, frames⟩ :: rest)
     (next : Focus E Host) (leftHost rightHost : Host) :

@@ -17,7 +17,7 @@ open Stored.Endpoints.RecordLower
 /-- Prepend replayed segments with equal visible labels. The two segments
 may take different numbers of internal steps. -/
 theorem ReachesKeeping.prepend {E : CoreEngine} {Host Result : Type} {profile : ProfileKind}
-    {ready : HostReady Host} {dispatch : Call E → P E Host (Ret E)} {keep : CStore E → Prop}
+    {ready : HostReady Host} {dispatch : Call E → P E Host (Ret E)} {keep : StorePair E → Prop}
     {left left' right right' : Config E Host} {checkLabels canonLabels : List (Label E Host)}
     {checkCursor canonCursor : Cursor (E := E) Host}
     {checkNext : Except RecordLower.Issue Result → P E Host (Ret E)} {canonNext : Result → P E Host (Ret E)}
@@ -28,7 +28,7 @@ theorem ReachesKeeping.prepend {E : CoreEngine} {Host Result : Type} {profile : 
   Silmaril.Proofs.Wasm.Game.HandleAccept.Wit.OwnedMemory.Claims.PayloadPrefix.prependKeeping lhs rhs seen rest
 
 theorem ReachesKeeping.weaken {E : CoreEngine} {Host Result : Type} {profile : ProfileKind}
-    {ready : HostReady Host} {dispatch : Call E → P E Host (Ret E)} {keep weaker : CStore E → Prop}
+    {ready : HostReady Host} {dispatch : Call E → P E Host (Ret E)} {keep weaker : StorePair E → Prop}
     {left right : Config E Host} {checkCursor canonCursor : Cursor (E := E) Host}
     {checkNext : Except RecordLower.Issue Result → P E Host (Ret E)} {canonNext : Result → P E Host (Ret E)}
     (rest : ReachesKeeping profile ready dispatch keep left right checkCursor canonCursor checkNext canonNext)
@@ -37,7 +37,7 @@ theorem ReachesKeeping.weaken {E : CoreEngine} {Host Result : Type} {profile : P
   Silmaril.Proofs.Wasm.Game.HandleAccept.Wit.OwnedMemory.Claims.PayloadPrefix.weakenKeeping rest weaken
 
 theorem ReachesKeeping.forget {E : CoreEngine} {Host Result : Type} {profile : ProfileKind}
-    {ready : HostReady Host} {dispatch : Call E → P E Host (Ret E)} {keep : CStore E → Prop}
+    {ready : HostReady Host} {dispatch : Call E → P E Host (Ret E)} {keep : StorePair E → Prop}
     {left right : Config E Host} {checkCursor canonCursor : Cursor (E := E) Host}
     {checkNext : Except RecordLower.Issue Result → P E Host (Ret E)} {canonNext : Result → P E Host (Ret E)}
     (rest : ReachesKeeping profile ready dispatch keep left right checkCursor canonCursor checkNext canonNext) :
@@ -55,7 +55,7 @@ theorem Reaches.remember_true {E : CoreEngine} {Host Result : Type} {profile : P
 /-- Continue a child at the cursors its run actually reaches. The saved
 continuations are the real suffix programs; only a common return runs them. -/
 theorem ReachesKeeping.bind_reached {E : CoreEngine} {Host Result Next : Type} {profile : ProfileKind}
-    {ready : HostReady Host} {dispatch : Call E → P E Host (Ret E)} {keep : CStore E → Prop}
+    {ready : HostReady Host} {dispatch : Call E → P E Host (Ret E)} {keep : StorePair E → Prop}
     {left right : Config E Host} {checkCursor canonCursor : Cursor (E := E) Host}
     (thread : checkCursor.thread = canonCursor.thread)
     {checkNext : Except RecordLower.Issue Next → P E Host (Ret E)} {canonNext : Next → P E Host (Ret E)}
@@ -63,7 +63,7 @@ theorem ReachesKeeping.bind_reached {E : CoreEngine} {Host Result Next : Type} {
     (checkTail : Result → P E Host (Except RecordLower.Issue Next)) (canonTail : Result → P E Host Next)
     (first : ReachesKeeping profile ready dispatch keep left right checkCursor canonCursor
       (checkedSequenceNext mapIssue checkTail checkNext) (fun value => canonTail value >>= canonNext))
-    (rest : ∀ value entered reference, keep reference.store →
+    (rest : ∀ value entered reference, keep (storePair reference) →
       CompareKeepingAt profile ready dispatch keep entered reference (checkTail value) (canonTail value)) :
     ReachesKeeping profile ready dispatch keep left right checkCursor canonCursor checkNext canonNext :=
   Silmaril.Proofs.Wasm.Game.HandleAccept.Wit.OwnedMemory.Claims.PayloadPrefix.continueKeeping thread mapIssue
@@ -144,7 +144,7 @@ only if the write returns. A later refusal does not undo the tag write. -/
 theorem memory_sum (destination : RecordDestination) (inst : InstId) (type : TypeOf)
     (arms : List (Option TypeOf)) (tag index ptr : Nat) (selected : Option Field)
     (left right : Config (core3 grow) (HostState sig))
-    (width : ptrTypeIn right.store (destination.context inst) = destination.width)
+    (width : ptrTypeIn ((core3 grow).view right.core) (destination.context inst) = destination.width)
     (child : ∀ item address, selected = some item → Compare profile ready dispatch
       (Record.Effects.field recordClaims Limits.spec Quirks.none (destination.context inst)
         destination.width item 0 (.memory address))
@@ -172,10 +172,10 @@ theorem memory_handle (destination : RecordDestination) (inst : InstId) (item : 
 The value slot remains valid after certified Core growth while storing
 the key, even when a key allocator changed bytes. -/
 theorem map_entry_placement (destination : RecordDestination) (inst : InstId) (key : WIT.KeyType) (element : TypeOf)
-    {origin reached : CStore (core3 grow)} {base count index bytes : Nat}
-    (growth : Core3.Grows origin.core reached.core)
-    (width : (core3 grow).memAddrType? origin.core destination.memory = some destination.width)
-    (sized : (core3 grow).memSize? origin.core destination.memory = some bytes)
+    {origin reached : (core3 grow).Store (CanonHost (core3 grow))} {base count index bytes : Nat}
+    (growth : Core3.Grows origin reached)
+    (width : (core3 grow).memAddrType? origin destination.memory = some destination.width)
+    (sized : (core3 grow).memSize? origin destination.memory = some bytes)
     (aligned : base = alignTo base (layout destination.width (.record (mapEntryFields key element))).alignment)
     (bounds : base + count * (layout destination.width (.record (mapEntryFields key element))).size ≤ bytes)
     (entry : index < count) :
@@ -184,7 +184,7 @@ theorem map_entry_placement (destination : RecordDestination) (inst : InstId) (k
     let address := base + index * (layout destination.width (.record (mapEntryFields key element))).size
     let keyPtr := alignTo address keyArea.alignment
     let valuePtr := alignTo (keyPtr + keyArea.size) valueArea.alignment
-    ptrTypeIn reached (destination.context inst) = destination.width ∧
+    ptrTypeIn ((core3 grow).view reached) (destination.context inst) = destination.width ∧
       placement destination reached keyArea keyPtr = .ok () ∧
       placement destination reached valueArea valuePtr = .ok () :=
   Silmaril.Proofs.Wasm.Game.HandleAccept.Wit.OwnedMemory.Claims.PayloadPrefix.mapEntryPlacement
@@ -194,17 +194,17 @@ theorem map_entry_placement (destination : RecordDestination) (inst : InstId) (k
 the pair use the allocation-time width. The key's reached growth certificate
 places the value, and a refused or trapped child does not enter the suffix. -/
 theorem memory_map_elements (destination : RecordDestination) (inst : InstId) (key : WIT.KeyType) (element : TypeOf)
-    (origin : CStore (core3 grow)) (base count bytes : Nat)
-    (width : (core3 grow).memAddrType? origin.core destination.memory = some destination.width)
-    (sized : (core3 grow).memSize? origin.core destination.memory = some bytes)
+    (origin : (core3 grow).Store (CanonHost (core3 grow))) (base count bytes : Nat)
+    (width : (core3 grow).memAddrType? origin destination.memory = some destination.width)
+    (sized : (core3 grow).memSize? origin destination.memory = some bytes)
     (aligned : base = alignTo base (layout destination.width (.record (mapEntryFields key element))).alignment)
     (bounds : base + count * (layout destination.width (.record (mapEntryFields key element))).size ≤ bytes)
     (entries : List Field) (index : Nat) (room : index + entries.length ≤ count)
     (children : ∀ entry ∈ entries, MapEntryRules profile ready dispatch destination inst key element entry)
-    (left right : Config (core3 grow) (HostState sig)) (growth : Core3.Grows origin.core right.store.core) :
+    (left right : Config (core3 grow) (HostState sig)) (growth : Core3.Grows origin right.core) :
     let cx := destination.context inst
     let stride := (layout destination.width (.record (mapEntryFields key element))).size
-    CompareKeepingAt profile ready dispatch (fun store => Core3.Grows origin.core store.core) left right
+    CompareKeepingAt profile ready dispatch (fun reached => Core3.Grows origin reached.2) left right
       (Record.Effects.elements recordClaims Limits.spec Quirks.none cx destination.width entries stride (base + index * stride) index)
       (CanonicalTree.elements Limits.spec Quirks.none cx destination.width entries (.memoryMap destination.width key element)
         stride (base + index * stride)) :=
@@ -215,16 +215,16 @@ theorem memory_map_elements (destination : RecordDestination) (inst : InstId) (k
 the whole entry traversal and descriptor writes. No descriptor is written
 after a typed child refusal or a trap in an entry. -/
 theorem memory_map_tail (destination : RecordDestination) (inst : InstId) (key : WIT.KeyType) (element : TypeOf)
-    (origin : CStore (core3 grow)) (pointer bytes index outputAddress : Nat)
-    (width : (core3 grow).memAddrType? origin.core destination.memory = some destination.width)
-    (sized : (core3 grow).memSize? origin.core destination.memory = some bytes)
+    (origin : (core3 grow).Store (CanonHost (core3 grow))) (pointer bytes index outputAddress : Nat)
+    (width : (core3 grow).memAddrType? origin destination.memory = some destination.width)
+    (sized : (core3 grow).memSize? origin destination.memory = some bytes)
     (entries : List Field)
     (aligned : pointer = alignTo pointer (layout destination.width (.record (mapEntryFields key element))).alignment)
     (bounds : pointer + entries.length * (layout destination.width (.record (mapEntryFields key element))).size ≤ bytes)
     (children : ∀ entry ∈ entries, MapEntryRules profile ready dispatch destination inst key element entry)
-    (left right : Config (core3 grow) (HostState sig)) (growth : Core3.Grows origin.core right.store.core) :
+    (left right : Config (core3 grow) (HostState sig)) (growth : Core3.Grows origin right.core) :
     let area := layout destination.width (.record (mapEntryFields key element))
-    CompareKeepingAt profile ready dispatch (fun store => Core3.Grows origin.core store.core) left right
+    CompareKeepingAt profile ready dispatch (fun reached => Core3.Grows origin reached.2) left right
       (checkedCollectionTail destination inst entries area index (.memory outputAddress) pointer (.ok ()))
       (canonicalCollectionTail destination inst entries area (.memory outputAddress) pointer (.memoryMap destination.width key element)) :=
   Silmaril.Proofs.Wasm.Game.HandleAccept.Wit.OwnedMemory.Claims.PayloadPrefix.memoryMapTail
@@ -237,13 +237,13 @@ theorem list_entry_placement {EHost : Type} {entryReady : HostReady EHost}
     (destination : RecordDestination) (inst : InstId) (element : TypeOf)
     {before after : Config (core3 grow) EHost} {labels} {base count index bytes : Nat}
     (run : CoreGrowthSteps profile entryReady entryDispatch before labels after)
-    (checked : destination.check before.store = .ok ())
-    (sized : (core3 grow).memSize? before.store.core destination.memory = some bytes)
+    (checked : destination.check ((core3 grow).view before.core) = .ok ())
+    (sized : (core3 grow).memSize? before.core destination.memory = some bytes)
     (aligned : base = alignTo base (layout destination.width element).alignment)
     (bounds : base + count * (layout destination.width element).size ≤ bytes) (entry : index < count) :
     let area := layout destination.width element
-    ptrTypeIn after.store (destination.context inst) = destination.width ∧
-      placement destination after.store area (base + index * area.size) = .ok () :=
+    ptrTypeIn ((core3 grow).view after.core) (destination.context inst) = destination.width ∧
+      placement destination after.core area (base + index * area.size) = .ok () :=
   Silmaril.Proofs.Wasm.Game.HandleAccept.Wit.OwnedMemory.Claims.PayloadPrefix.listEntryPlacement
     destination inst element run checked sized aligned bounds entry
 
@@ -253,8 +253,8 @@ including NaN choices and writes. Raw canonical store assumes placement. -/
 theorem primitive_leaf (destination : RecordDestination) (inst : InstId) (primitive : WIT.Primitive)
     (payload : Stored.Payload (.prim primitive)) (nonString : primitive ≠ .string) (index : Nat) (output : Lower.Output)
     (left right : Config (core3 grow) (HostState sig))
-    (width : ptrTypeIn left.store (destination.context inst) = destination.width)
-    (placed : rootPlacement destination left.store (.prim primitive) output = .ok ()) :
+    (width : ptrTypeIn ((core3 grow).view left.core) (destination.context inst) = destination.width)
+    (placed : rootPlacement destination left.core (.prim primitive) output = .ok ()) :
     CompareAt profile ready dispatch left right
       (Record.Effects.field recordClaims Limits.spec Quirks.none (destination.context inst) destination.width
         (.data (.prim primitive) payload) index output)
@@ -273,11 +273,11 @@ theorem string_plan_entry {grow : SingleThreaded.GrowOracle} {sig : Signature} {
     (checkCursor canonCursor : Cursor (E := core3 grow) (HostState sig))
     (checkNext : Except RecordLower.Issue output.Result → Session grow sig (Ret (core3 grow)))
     (canonNext : output.Result → Session grow sig (Ret (core3 grow)))
-    (same : left.store = right.store)
-    (present : (core3 grow).memAddrType? right.store.core destination.memory = some destination.width)
+    (same : storePair left = storePair right)
+    (present : (core3 grow).memAddrType? right.core destination.memory = some destination.width)
     {addr : Nat} (realloc : destination.realloc = some addr)
     (fit : StoreStringPre Quirks.none destination.encoding destination.width str)
-    (placed : rootPlacement destination left.store (.prim .string) output = .ok ())
+    (placed : rootPlacement destination left.core (.prim .string) output = .ok ())
     (checkAt : left.ctl = checkCursor.control (Record.Effects.field recordClaims Limits.spec Quirks.none
       (destination.context inst) destination.width (.data (.prim .string) ⟨.string str, .string valid⟩) index output >>= checkNext))
     (canonAt : right.ctl = canonCursor.control (CanonicalTree.field Limits.spec Quirks.none
@@ -328,7 +328,7 @@ theorem string_front_cut {grow : SingleThreaded.GrowOracle} {Host : Type} {profi
     {dispatch : Call (core3 grow) → P (core3 grow) Host (Ret (core3 grow))}
     (cx : LiftLowerContext (core3 grow)) (ptr : Nat) (steps : List StoreStep)
     (left right : Config (core3 grow) Host) (check canon : Cursor (E := core3 grow) Host)
-    (checkNext canonNext : Nat → P (core3 grow) Host (Ret (core3 grow))) (same : left.store = right.store)
+    (checkNext canonNext : Nat → P (core3 grow) Host (Ret (core3 grow))) (same : storePair left = storePair right)
     (checkAt : left.ctl = check.control (runStoreSteps cx ptr steps >>= checkNext))
     (canonAt : right.ctl = canon.control (runStoreSteps cx ptr steps >>= canonNext)) :
     StringLocalCut profile ready dispatch left right check canon
@@ -343,7 +343,7 @@ theorem string_descriptor_cut {grow : SingleThreaded.GrowOracle} {Host : Type} {
     {dispatch : Call (core3 grow) → P (core3 grow) Host (Ret (core3 grow))}
     (cx : LiftLowerContext (core3 grow)) (width : AddrType) (output : Lower.Output) (plan : StorePlan) (ptr : Nat)
     (left right : Config (core3 grow) Host) (check canon : Cursor (E := core3 grow) Host)
-    (checkNext canonNext : output.Result → P (core3 grow) Host (Ret (core3 grow))) (same : left.store = right.store)
+    (checkNext canonNext : output.Result → P (core3 grow) Host (Ret (core3 grow))) (same : storePair left = storePair right)
     (checkAt : left.ctl = check.control (stringPlanTail cx width output plan ptr >>= checkNext))
     (canonAt : right.ctl = canon.control (stringPlanTail cx width output plan ptr >>= canonNext)) :
     StringLocalCut profile ready dispatch left right check canon checkNext canonNext :=
@@ -356,8 +356,8 @@ theorem primitive_list_entry (destination : RecordDestination) (inst : InstId) (
     (payload : Stored.Payload (.prim primitive)) (nonString : primitive ≠ .string) (position : Nat)
     {before after : Config (core3 grow) (HostState sig)} {labels} {base count index bytes : Nat}
     (reference : Config (core3 grow) (HostState sig)) (run : CoreGrowthSteps profile ready dispatch before labels after)
-    (checked : destination.check before.store = .ok ())
-    (sized : (core3 grow).memSize? before.store.core destination.memory = some bytes)
+    (checked : destination.check ((core3 grow).view before.core) = .ok ())
+    (sized : (core3 grow).memSize? before.core destination.memory = some bytes)
     (aligned : base = alignTo base (layout destination.width (.prim primitive : TypeOf)).alignment)
     (bounds : base + count * (layout destination.width (.prim primitive : TypeOf)).size ≤ bytes) (entry : index < count) :
     let ptr := base + index * (layout destination.width (.prim primitive : TypeOf)).size
@@ -375,8 +375,8 @@ descriptor write. The enclosing issue index is distinct from the entry index. -/
 theorem CollectionTailAt.memory_entries (destination : RecordDestination) (inst : InstId) (element : TypeOf)
     (entries : List Field) (child : ∀ item ∈ entries, MemoryChildRule profile ready dispatch destination inst item element)
     (output : Lower.Output) (index pointer bytes : Nat) (left right : Config (core3 grow) (HostState sig))
-    (width : ptrTypeIn left.store (destination.context inst) = destination.width)
-    (sized : (core3 grow).memSize? left.store.core destination.memory = some bytes) :
+    (width : ptrTypeIn ((core3 grow).view left.core) (destination.context inst) = destination.width)
+    (sized : (core3 grow).memSize? left.core destination.memory = some bytes) :
     CollectionTailAt profile ready dispatch destination inst entries (layout destination.width element)
       output index pointer bytes left right :=
   Silmaril.Proofs.Wasm.Game.HandleAccept.Wit.OwnedMemory.Claims.PayloadPrefix.memoryCollectionTail
@@ -387,9 +387,9 @@ actual descriptor program on success. -/
 theorem CollectionTailKeepingAt.memory_entries (destination : RecordDestination) (inst : InstId) (element : TypeOf)
     (entries : List Field) (child : ∀ item ∈ entries, MemoryChildRule profile ready dispatch destination inst item element)
     (output : Lower.Output) (index pointer bytes : Nat) (left right : Config (core3 grow) (HostState sig))
-    (width : ptrTypeIn left.store (destination.context inst) = destination.width)
-    (sized : (core3 grow).memSize? left.store.core destination.memory = some bytes) :
-    CollectionTailKeepingAt profile ready dispatch (fun store => Core3.Grows left.store.core store.core)
+    (width : ptrTypeIn ((core3 grow).view left.core) (destination.context inst) = destination.width)
+    (sized : (core3 grow).memSize? left.core destination.memory = some bytes) :
+    CollectionTailKeepingAt profile ready dispatch (fun reached => Core3.Grows left.core reached.2)
       destination inst entries (layout destination.width element) output index pointer bytes left right :=
   Silmaril.Proofs.Wasm.Game.HandleAccept.Wit.OwnedMemory.Claims.PayloadPrefix.memoryCollectionTailKeeping
     destination inst element entries child output index pointer bytes left right width sized
@@ -420,16 +420,16 @@ theorem MemoryChildRule.local_memory (destination : RecordDestination) (inst : I
   Silmaril.Proofs.Wasm.Game.HandleAccept.Wit.OwnedMemory.Claims.PayloadPrefix.localMemoryChild destination inst fragment matched
 
 theorem memory_fields_at (destination : RecordDestination) (inst : InstId)
-    {keep : CStore (core3 grow) → Prop} (fields : List Field) (cursor index : Nat)
-    (width : ∀ store, keep store → ptrTypeIn store (destination.context inst) = destination.width)
+    {keep : StorePair (core3 grow) → Prop} (fields : List Field) (cursor index : Nat)
+    (width : ∀ store, keep store → ptrTypeIn ((core3 grow).view store.2) (destination.context inst) = destination.width)
     (child : ∀ slot item address, fields[slot]? = some item →
       (fieldOffsets cursor (fields.map fun field => layout destination.width field.type))[slot]? = some address →
-      ∀ left right : Config (core3 grow) (HostState sig), keep right.store →
+      ∀ left right : Config (core3 grow) (HostState sig), keep (storePair right) →
         CompareKeepingAt profile ready dispatch keep left right
           (Record.Effects.field recordClaims Limits.spec Quirks.none (destination.context inst) destination.width
             item (index + slot) (.memory address))
           (CanonicalTree.field Limits.spec Quirks.none (destination.context inst) destination.width item (.memory address)))
-    (left right : Config (core3 grow) (HostState sig)) (kept : keep right.store) :
+    (left right : Config (core3 grow) (HostState sig)) (kept : keep (storePair right)) :
     CompareKeepingAt profile ready dispatch keep left right
       (Record.Effects.memory recordClaims Limits.spec Quirks.none (destination.context inst) destination.width fields cursor index)
       (CanonicalTree.memory Limits.spec Quirks.none (destination.context inst) destination.width fields cursor) :=
@@ -442,8 +442,8 @@ write invalidate the region; a trapping prefix does not run the suffix. -/
 theorem CollectionTailAt.scalar_entries (destination : RecordDestination) (inst : InstId) (primitive : WIT.Primitive)
     (nonString : primitive ≠ .string) (entries : List Field) (layoutMatch : Field.EntriesMatch entries (.prim primitive))
     (output : Lower.Output) (index pointer bytes : Nat) (left right : Config (core3 grow) (HostState sig))
-    (width : ptrTypeIn left.store (destination.context inst) = destination.width)
-    (sized : (core3 grow).memSize? left.store.core destination.memory = some bytes) :
+    (width : ptrTypeIn ((core3 grow).view left.core) (destination.context inst) = destination.width)
+    (sized : (core3 grow).memSize? left.core destination.memory = some bytes) :
     CollectionTailAt profile ready dispatch destination inst entries (layout destination.width (.prim primitive : TypeOf))
       output index pointer bytes left right :=
   Silmaril.Proofs.Wasm.Game.HandleAccept.Wit.OwnedMemory.Claims.PayloadPrefix.scalarCollectionTail
@@ -453,15 +453,15 @@ theorem CollectionTailAt.scalar_entries (destination : RecordDestination) (inst 
 with handle and non-string scalar fields. A successful field retains Core
 growth for the next width read and placement. Refusals and traps stop before
 the remaining fields, retaining earlier writes and committed transfers. -/
-theorem closed_memory_fields (destination : RecordDestination) (inst : InstId) (origin : CStore (core3 grow))
+theorem closed_memory_fields (destination : RecordDestination) (inst : InstId) (origin : (core3 grow).Store (CanonHost (core3 grow)))
     (fields : List Field) (base index bytes : Nat)
-    (memoryWidth : (core3 grow).memAddrType? origin.core destination.memory = some destination.width)
-    (sized : (core3 grow).memSize? origin.core destination.memory = some bytes)
+    (memoryWidth : (core3 grow).memAddrType? origin destination.memory = some destination.width)
+    (sized : (core3 grow).memSize? origin destination.memory = some bytes)
     (aligned : (recordAlignment (fields.map fun item => layout destination.width item.type)).bytes ∣ base)
     (bounds : base + (recordLayout (fields.map fun item => layout destination.width item.type)).size ≤ bytes)
     (closed : ∀ item ∈ fields, ClosedMemoryLeaf item)
-    (left right : Config (core3 grow) (HostState sig)) (growth : Core3.Grows origin.core right.store.core) :
-    CompareKeepingAt profile ready dispatch (fun store => Core3.Grows origin.core store.core) left right
+    (left right : Config (core3 grow) (HostState sig)) (growth : Core3.Grows origin right.core) :
+    CompareKeepingAt profile ready dispatch (fun reached => Core3.Grows origin reached.2) left right
       (Record.Effects.memory recordClaims Limits.spec Quirks.none (destination.context inst) destination.width fields base index)
       (CanonicalTree.memory Limits.spec Quirks.none (destination.context inst) destination.width fields base) :=
   Silmaril.Proofs.Wasm.Game.HandleAccept.Wit.OwnedMemory.Claims.PayloadPrefix.closedMemoryFields
@@ -470,16 +470,16 @@ theorem closed_memory_fields (destination : RecordDestination) (inst : InstId) (
 /-- Enter an actual checked memory aggregate through its bounds read, compare
 its canonical field sequence, and preserve its enclosing issue index on a
 typed refusal. The compiler's layout certificate identifies the field region. -/
-theorem closed_memory_aggregate (destination : RecordDestination) (inst : InstId) (origin : CStore (core3 grow))
+theorem closed_memory_aggregate (destination : RecordDestination) (inst : InstId) (origin : (core3 grow).Store (CanonHost (core3 grow)))
     (type : TypeOf) (fields : List Field) (index address bytes : Nat)
     (matched : Field.LayoutMatches (.aggregate type fields) type)
-    (memoryWidth : (core3 grow).memAddrType? origin.core destination.memory = some destination.width)
-    (sized : (core3 grow).memSize? origin.core destination.memory = some bytes)
+    (memoryWidth : (core3 grow).memAddrType? origin destination.memory = some destination.width)
+    (sized : (core3 grow).memSize? origin destination.memory = some bytes)
     (aligned : address % (layout destination.width type).alignment.bytes = 0)
     (bounds : address + (layout destination.width type).size ≤ bytes)
     (closed : ∀ item ∈ fields, ClosedMemoryLeaf item)
-    (left right : Config (core3 grow) (HostState sig)) (growth : Core3.Grows origin.core right.store.core) :
-    CompareKeepingAt profile ready dispatch (fun store => Core3.Grows origin.core store.core) left right
+    (left right : Config (core3 grow) (HostState sig)) (growth : Core3.Grows origin right.core) :
+    CompareKeepingAt profile ready dispatch (fun reached => Core3.Grows origin reached.2) left right
       (Record.Effects.field recordClaims Limits.spec Quirks.none (destination.context inst) destination.width
         (.aggregate type fields) index (.memory address))
       (CanonicalTree.field Limits.spec Quirks.none (destination.context inst) destination.width (.aggregate type fields)
@@ -494,11 +494,11 @@ theorem dynamic_refused_before_allocation (destination : RecordDestination) (ins
     (left right : Config (core3 grow) (HostState sig)) (cursor canonCursor : Cursor (E := core3 grow) (HostState sig))
     (checkNext : Except RecordLower.Issue output.Result → Session grow sig (Ret (core3 grow)))
     (canonNext : output.Result → Session grow sig (Ret (core3 grow)))
-    (same : left.store = right.store) (issue : RecordLower.Issue)
+    (same : storePair left = storePair right) (issue : RecordLower.Issue)
     (refused : Record.prepare left.store left.host.writer (Field.listObjects entries) = .error issue)
     (checkAt : left.ctl = cursor.control (Record.Effects.field recordClaims Limits.spec Quirks.none
       (destination.context inst) destination.width (.dynamic type element entries) index output >>= checkNext))
-    {keep : CStore (core3 grow) → Prop} :
+    {keep : StorePair (core3 grow) → Prop} :
     ReachesKeeping profile ready dispatch keep left right cursor canonCursor checkNext canonNext :=
   Silmaril.Proofs.Wasm.Game.HandleAccept.Wit.OwnedMemory.Claims.PayloadPrefix.dynamicRefusal
     destination inst type element entries output index left right cursor canonCursor checkNext canonNext same issue refused checkAt
@@ -514,7 +514,7 @@ theorem collection_install (destination : RecordDestination) (inst : InstId) (ty
     (checkNext : Except RecordLower.Issue output.Result → Session grow sig (Ret (core3 grow)))
     (canonNext : output.Result → Session grow sig (Ret (core3 grow)))
     (same : { left with ctl := right.ctl, host := right.host } = right)
-    (reachedWidth : (core3 grow).memAddrType? right.store.core destination.memory = some destination.width)
+    (reachedWidth : (core3 grow).memAddrType? right.core destination.memory = some destination.width)
     (mode : CanonicalTree.EntryMode.forOutput destination.width type output = .value)
     (prepared : Record.prepare left.store left.host.writer (Field.listObjects entries) = .ok ())
     (checkAt : left.ctl = cursor.control (Record.Effects.field recordClaims Limits.spec Quirks.none
@@ -541,7 +541,7 @@ theorem collection_install_steps (destination : RecordDestination) (inst : InstI
     (left right : Config (core3 grow) (HostState sig)) (check canon : Cursor (E := core3 grow) (HostState sig))
     (checkNext : Except RecordLower.Issue output.Result → Session grow sig (Ret (core3 grow)))
     (canonNext : output.Result → Session grow sig (Ret (core3 grow)))
-    (reachedWidth : (core3 grow).memAddrType? right.store.core destination.memory = some destination.width)
+    (reachedWidth : (core3 grow).memAddrType? right.core destination.memory = some destination.width)
     (prepared : Record.prepare left.store left.host.writer (Field.listObjects entries) = .ok ())
     (checkAt : left.ctl = check.control (Record.Effects.field recordClaims Limits.spec Quirks.none
       (destination.context inst) destination.width (.dynamic type element entries) index output >>= checkNext))
@@ -567,7 +567,7 @@ theorem collection_install_mode (destination : RecordDestination) (inst : InstId
     (checkNext : Except RecordLower.Issue output.Result → Session grow sig (Ret (core3 grow)))
     (canonNext : output.Result → Session grow sig (Ret (core3 grow)))
     (same : { left with ctl := right.ctl, host := right.host } = right)
-    (reachedWidth : (core3 grow).memAddrType? right.store.core destination.memory = some destination.width)
+    (reachedWidth : (core3 grow).memAddrType? right.core destination.memory = some destination.width)
     (prepared : Record.prepare left.store left.host.writer (Field.listObjects entries) = .ok ())
     (checkAt : left.ctl = cursor.control (Record.Effects.field recordClaims Limits.spec Quirks.none
       (destination.context inst) destination.width (.dynamic type element entries) index output >>= checkNext))
@@ -606,7 +606,7 @@ theorem collection_return (destination : RecordDestination) (inst : InstId) (ent
     (canonBody : canonResume (.nat pointer) = (do
       let ptr ← validateListRange (destination.context inst) area entries.length pointer
       canonicalCollectionTail destination inst entries area output ptr >>= canonNext))
-    {bytes : Nat} (sized : (core3 grow).memSize? left.store.core destination.memory = some bytes)
+    {bytes : Nat} (sized : (core3 grow).memSize? left.core destination.memory = some bytes)
     (compared : ∀ item ∈ entries, ∀ address pos, Compare profile ready dispatch
       (Record.Effects.field recordClaims Limits.spec Quirks.none (destination.context inst) destination.width
         item pos (.memory address))
@@ -637,7 +637,7 @@ theorem collection_return_at (destination : RecordDestination) (inst : InstId) (
     (canonBody : canonResume (.nat pointer) = (do
       let ptr ← validateListRange (destination.context inst) area entries.length pointer
       canonicalCollectionTail destination inst entries area output ptr >>= canonNext))
-    {bytes : Nat} (sized : (core3 grow).memSize? left.store.core destination.memory = some bytes)
+    {bytes : Nat} (sized : (core3 grow).memSize? left.core destination.memory = some bytes)
     (compared : CollectionTailAt profile ready dispatch destination inst entries area output index pointer bytes left right) :
     Reaches profile ready dispatch left right checkCursor canonCursor checkNext canonNext :=
   Silmaril.Proofs.Wasm.Game.HandleAccept.Wit.OwnedMemory.Claims.PayloadPrefix.collectionReturnAt
@@ -673,7 +673,7 @@ theorem collection_return_keeping_at (destination : RecordDestination) (inst : I
     (canonBody : canonResume (.nat pointer) = (do
       let ptr ← validateListRange (destination.context inst) area entries.length pointer
       canonicalCollectionTail destination inst entries area output ptr >>= canonNext))
-    {bytes : Nat} (sized : (core3 grow).memSize? left.store.core destination.memory = some bytes) {keep}
+    {bytes : Nat} (sized : (core3 grow).memSize? left.core destination.memory = some bytes) {keep}
     (compared : CollectionTailKeepingAt profile ready dispatch keep destination inst entries area output index pointer bytes left right) :
     ReachesKeeping profile ready dispatch keep left right checkCursor canonCursor checkNext canonNext :=
   Silmaril.Proofs.Wasm.Game.HandleAccept.Wit.OwnedMemory.Claims.PayloadPrefix.collectionReturnKeepingAt
@@ -688,8 +688,8 @@ theorem collection_callback (destination : RecordDestination) (inst : InstId) (e
     (area : Layout) (output : Lower.Output) (index : Nat)
     {left right last : Config (core3 grow) (HostState sig)} {labels}
     (callback : CoreGrowthSteps profile ready dispatch left labels last)
-    (destinationChecked : destination.check left.store = .ok ()) {bytes : Nat}
-    (sized : (core3 grow).memSize? left.store.core destination.memory = some bytes)
+    (destinationChecked : destination.check ((core3 grow).view left.core) = .ok ()) {bytes : Nat}
+    (sized : (core3 grow).memSize? left.core destination.memory = some bytes)
     (checkNext : Except RecordLower.Issue output.Result → Session grow sig (Ret (core3 grow)))
     (canonNext : output.Result → Session grow sig (Ret (core3 grow)))
     {checkResume canonResume : ReturnFrame.Continuation (core3 grow) (HostState sig)}
@@ -744,7 +744,7 @@ theorem check_placement_steps {World : Type} {placementReady : HostReady World}
       checkAligned ptr area.alignment.bytes
       checkInBounds (destination.context inst) ptr area.size
       finish)) :
-    match placement destination start.store area ptr with
+    match placement destination start.core area ptr with
     | .ok () => Steps profile placementReady placementDispatch start [.tau] { start with ctl := cursor.control finish }
     | .error reason => ∃ count, Steps profile placementReady placementDispatch start
         (List.replicate count .tau ++ [.trap reason]) (StepDefs.trapCfg start) :=
@@ -761,7 +761,7 @@ theorem root_placement_steps (destination : RecordDestination) (inst : InstId) (
       (destination.context inst) destination.width type field output >>= finish)) :
     let child := cursor.control (Record.Effects.field recordClaims Limits.spec Quirks.none
       (destination.context inst) destination.width field 0 output >>= finish)
-    match rootPlacement destination start.store type output with
+    match rootPlacement destination start.core type output with
     | .ok () => ∃ labels, visible labels = [] ∧ Steps profile ready dispatch start labels { start with ctl := child }
     | .error reason => ∃ count, Steps profile ready dispatch start
         (List.replicate count .tau ++ [.trap reason]) (StepDefs.trapCfg start) :=
@@ -779,15 +779,15 @@ theorem parked_giveFlat (bindings : List (Binding sig)) (name : String) (type : 
     (children : Fin arity → OwnedMemory.Tree sig) (field : Field) (plan : List Object)
     (compiled : Record.preflightValue (destination.context (grow := grow) inst) (sig.payload tag)
       payload .flat = .ok (field, plan)) (fragment : HandleShape field)
-    (start reference : Config (core3 grow) (HostState sig)) (sameStore : start.store = reference.store)
+    (start reference : Config (core3 grow) (HostState sig)) (sameStore : storePair start = storePair reference)
     (canonCursor : Cursor (E := core3 grow) (HostState sig)) (canonNext : List FlatValue → Session grow sig (Ret (core3 grow)))
     {thread core continuation segments rest} (sameThread : thread = canonCursor.thread)
     (parked : start.ctl = ⟨thread, .core core continuation, segments⟩ :: rest)
-    (calling : (core3 grow).status start.store.core core = .callout (.embedder name type) [.int .i32 handleWord])
+    (calling : (core3 grow).status start.core core = .callout (.embedder name type) [.int .i32 handleWord])
     (linked : resolveBinding bindings name type = .ok ⟨name, inst, .giveFlat destination schema⟩)
     (caller : Plain.callerInstance start.store thread = .ok (some inst))
     (mayLeave : (start.store.inst? inst).any (·.mayLeave) = true)
-    (destinationChecked : destination.check start.store = .ok ())
+    (destinationChecked : destination.check ((core3 grow).view start.core) = .ok ())
     (selected : Endpoints.Core.childFromHistory start.host.writer.accepted handleWord =
       some (.tag ⟨tag, payload⟩ arity children))
     (schemaChecked : rootHasSchema (.tag ⟨tag, payload⟩ arity children) schema = true)
@@ -811,15 +811,15 @@ theorem parked_givePayload (bindings : List (Binding sig)) (name : String) (type
     (children : Fin arity → OwnedMemory.Tree sig) (field : Field) (plan : List Object)
     (compiled : Record.preflightValue (destination.context (grow := grow) inst) (sig.payload tag)
       payload (.memory (flatNat pointer)) = .ok (field, plan)) (fragment : MemoryHandleRoot field)
-    (start reference : Config (core3 grow) (HostState sig)) (sameStore : start.store = reference.store)
+    (start reference : Config (core3 grow) (HostState sig)) (sameStore : storePair start = storePair reference)
     (canonCursor : Cursor (E := core3 grow) (HostState sig)) (canonNext : Unit → Session grow sig (Ret (core3 grow)))
     {thread core continuation segments rest} (sameThread : thread = canonCursor.thread)
     (parked : start.ctl = ⟨thread, .core core continuation, segments⟩ :: rest)
-    (calling : (core3 grow).status start.store.core core = .callout (.embedder name type) [.int .i32 handleWord, pointer])
+    (calling : (core3 grow).status start.core core = .callout (.embedder name type) [.int .i32 handleWord, pointer])
     (linked : resolveBinding bindings name type = .ok ⟨name, inst, .givePayload destination⟩)
     (caller : Plain.callerInstance start.store thread = .ok (some inst))
     (mayLeave : (start.store.inst? inst).any (·.mayLeave) = true)
-    (destinationChecked : destination.check start.store = .ok ())
+    (destinationChecked : destination.check ((core3 grow).view start.core) = .ok ())
     (selected : Endpoints.Core.childFromHistory start.host.writer.accepted handleWord =
       some (.tag ⟨tag, payload⟩ arity children))
     (pointerChecked : Stored.flatType pointer = pointerType destination.width)
@@ -828,7 +828,7 @@ theorem parked_givePayload (bindings : List (Binding sig)) (name : String) (type
     MemoryReaches profile ready (specDispatch ready (host (grow := grow) bindings)) start reference
       ⟨thread, .core core continuation :: segments, rest⟩ canonCursor
       (memoryReply destination pointer start.host.nextTicket) canonNext
-      (placement destination start.store (layout destination.width (sig.payload tag)) (flatNat pointer)) :=
+      (placement destination start.core (layout destination.width (sig.payload tag)) (flatNat pointer)) :=
   Silmaril.Proofs.Wasm.Game.HandleAccept.Wit.OwnedMemory.Claims.PayloadPrefix.parkedMemory
     bindings name type handleWord pointer destination inst tag payload children field plan compiled (.inl fragment) start reference
     sameStore canonCursor canonNext sameThread parked calling linked caller mayLeave destinationChecked selected
@@ -843,15 +843,15 @@ theorem parked_givePayload_closed (bindings : List (Binding sig)) (name : String
     (children : Fin arity → OwnedMemory.Tree sig) (field : Field) (plan : List Object)
     (compiled : Record.preflightValue (destination.context (grow := grow) inst) (sig.payload tag)
       payload (.memory (flatNat pointer)) = .ok (field, plan)) (fragment : ClosedMemoryRoot field)
-    (start reference : Config (core3 grow) (HostState sig)) (sameStore : start.store = reference.store)
+    (start reference : Config (core3 grow) (HostState sig)) (sameStore : storePair start = storePair reference)
     (canonCursor : Cursor (E := core3 grow) (HostState sig)) (canonNext : Unit → Session grow sig (Ret (core3 grow)))
     {thread core continuation segments rest} (sameThread : thread = canonCursor.thread)
     (parked : start.ctl = ⟨thread, .core core continuation, segments⟩ :: rest)
-    (calling : (core3 grow).status start.store.core core = .callout (.embedder name type) [.int .i32 handleWord, pointer])
+    (calling : (core3 grow).status start.core core = .callout (.embedder name type) [.int .i32 handleWord, pointer])
     (linked : resolveBinding bindings name type = .ok ⟨name, inst, .givePayload destination⟩)
     (caller : Plain.callerInstance start.store thread = .ok (some inst))
     (mayLeave : (start.store.inst? inst).any (·.mayLeave) = true)
-    (destinationChecked : destination.check start.store = .ok ())
+    (destinationChecked : destination.check ((core3 grow).view start.core) = .ok ())
     (selected : Endpoints.Core.childFromHistory start.host.writer.accepted handleWord =
       some (.tag ⟨tag, payload⟩ arity children))
     (pointerChecked : Stored.flatType pointer = pointerType destination.width)
@@ -860,7 +860,7 @@ theorem parked_givePayload_closed (bindings : List (Binding sig)) (name : String
     MemoryReaches profile ready (specDispatch ready (host (grow := grow) bindings)) start reference
       ⟨thread, .core core continuation :: segments, rest⟩ canonCursor
       (memoryReply destination pointer start.host.nextTicket) canonNext
-      (placement destination start.store (layout destination.width (sig.payload tag)) (flatNat pointer)) :=
+      (placement destination start.core (layout destination.width (sig.payload tag)) (flatNat pointer)) :=
   Silmaril.Proofs.Wasm.Game.HandleAccept.Wit.OwnedMemory.Claims.PayloadPrefix.parkedMemory
     bindings name type handleWord pointer destination inst tag payload children field plan compiled fragment start reference
     sameStore canonCursor canonNext sameThread parked calling linked caller mayLeave destinationChecked selected

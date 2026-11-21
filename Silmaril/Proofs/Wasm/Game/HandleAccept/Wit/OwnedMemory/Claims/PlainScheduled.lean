@@ -177,6 +177,13 @@ private theorem read_store {E : CoreEngine} {Host Result : Type}
     Plain.runBody (getStore.bind next) view store host activation =
       Plain.runBody (next store) view store host activation := rfl
 
+private theorem read_core {E : CoreEngine} {Host Result : Type}
+    (view : CoreEngine.CoreView E (CanonHost E))
+    (next : CoreEngine.CoreView E (CanonHost E) → P E Host Result) (store : CStore E) (host : Host)
+    (activation : Option (Option ThreadId)) :
+    Plain.runBody (readCore.bind next) view store host activation =
+      Plain.runBody (next view) view store host activation := rfl
+
 theorem resolve_caller {E : CoreEngine} {Host Result : Type} (rest : Option InstId → P E Host Result)
     {view : CoreEngine.CoreView E (CanonHost E)}
     (reference : CStore E) (host : Host) (thread : Option ThreadId) :
@@ -825,6 +832,7 @@ private theorem closed_thread {E : CoreEngine} {store : CStore E} {thread : Opti
 private theorem confined_give_refusal {sig : Signature} {grow : SingleThreaded.GrowOracle}
     (bindings : List (Binding sig)) (name : String) (type : V1.FuncType) (args : List FlatValue)
     (inst : InstId) (destination : RecordDestination) (schema : Option Stored.TypeOf)
+    (view : CoreEngine.CoreView (core3 grow) (CanonHost (core3 grow)))
     (reference : CStore (core3 grow)) (state : HostState sig) (thread : Option ThreadId)
     (linked : resolveBinding bindings name type = .ok ⟨name, inst,
       schema.elim (.givePayload destination) (.giveFlat destination)⟩)
@@ -832,9 +840,9 @@ private theorem confined_give_refusal {sig : Signature} {grow : SingleThreaded.G
     (blocked : (reference.inst? inst).any (·.mayLeave) = false) :
     let reply := schema.elim (completion state.nextTicket (.error .wrongContext))
       (fun payload => flatCompletion state.nextTicket (ABI.flatten destination.width payload) (.error .wrongContext))
-    Plain.runBody (confine ((host bindings).embedder name type args)) reference state (some thread) =
+    Plain.runBody (confine ((host bindings).embedder name type args)) view reference state (some thread) =
       (reference, (state.enter name type args).record reply.1, .ok reply.2) := by
-  change Plain.runBody (confine (route state.nextTicket bindings name type args)) reference
+  change Plain.runBody (confine (route state.nextTicket bindings name type args)) view reference
     (state.enter name type args) (some thread) = _
   cases schema with
   | none =>
@@ -858,7 +866,7 @@ private theorem observing_body_growth {grow : SingleThreaded.GrowOracle} {Host R
     (dispatch : Call (core3 grow) → P (core3 grow) Host (Ret (core3 grow)))
     (focused : start.ctl = ⟨thread, .prog (body >>= finish), segments⟩ :: rest)
     (observes : Prog.Every (S := Eff (core3 grow) Host) (fun op => op.observes = true) body)
-    (success : Plain.runBody body start.store start.host (some thread) = (updated, reached, .ok result)) :
+    (success : Plain.runBody body ((core3 grow).view start.core) start.store start.host (some thread) = (updated, reached, .ok result)) :
     ∃ count, Machine.CoreGrowthSteps profile ready dispatch start (List.replicate count .tau)
       { start with
         store := updated
@@ -878,14 +886,19 @@ private theorem observing_body_growth {grow : SingleThreaded.GrowOracle} {Host R
     rw [frame]
     exact ⟨0, .refl _, fun _ => .done _ _⟩
   | @op op next allowed _ ih =>
-    have guard : Machine.CoreUpdateGrows start := by
-      rw [Machine.CoreUpdateGrows, focused]
-      cases op <;> trivial
+    have guard : Machine.CoreUpdateGrows start :=
+      Machine.CoreUpdateGrows.of_inv _ focused (Machine.CoreGrowing.of_program _)
     cases op
     case get =>
       obtain ⟨count, tail, tracking⟩ := ih start.store
         { start with ctl := ⟨thread, .prog (next start.store >>= finish), segments⟩ :: rest } rfl success
       exact ⟨count + 1, .cons guard (.get focused) tail, fun place => .step (.get focused)
+        (by rw [Machine.ReturnFrame.Occurrence.transitionEdit, focused]; cases place <;> rfl) (tracking place)⟩
+    case readCore =>
+      let view := (core3 grow).view start.core
+      obtain ⟨count, tail, tracking⟩ := ih view
+        { start with ctl := ⟨thread, .prog (next view >>= finish), segments⟩ :: rest } rfl success
+      exact ⟨count + 1, .cons guard (.readCore focused) tail, fun place => .step (.readCore focused)
         (by rw [Machine.ReturnFrame.Occurrence.transitionEdit, focused]; cases place <;> rfl) (tracking place)⟩
     case hostGet =>
       obtain ⟨count, tail, tracking⟩ := ih start.host
@@ -911,7 +924,7 @@ theorem parked_closed_give_steps {sig : Signature} {grow : SingleThreaded.GrowOr
     (profile : ProfileKind) (ready : HostReady (HostState sig)) {entry : InstState}
     {core continuation segments rest}
     (parked : start.ctl = ⟨thread, .core core continuation, segments⟩ :: rest)
-    (calling : (core3 grow).status start.store.core core = .callout (.embedder name type) args)
+    (calling : (core3 grow).status start.core core = .callout (.embedder name type) args)
     (linked : resolveBinding bindings name type = .ok ⟨name, inst,
       schema.elim (.givePayload destination) (.giveFlat destination)⟩)
     (caller : Plain.callerInstance start.store thread = .ok (some inst))
@@ -924,25 +937,25 @@ theorem parked_closed_give_steps {sig : Signature} {grow : SingleThreaded.GrowOr
       (List.replicate count .tau)
       { start with
         host := reached
-        ctl := ⟨thread, .core ((core3 grow).resume start.store.core core (.values reply.2))
+        ctl := ⟨thread, .core ((core3 grow).resume start.core core (.values reply.2))
           continuation, segments⟩ :: rest } ∧ reached.writer = start.host.writer ∧
       (start.CoreGrowing → Machine.Config.CoreGrowing { start with
         host := reached
-        ctl := ⟨thread, .core ((core3 grow).resume start.store.core core (.values reply.2))
+        ctl := ⟨thread, .core ((core3 grow).resume start.core core (.values reply.2))
           continuation, segments⟩ :: rest }) ∧
       (∀ place, Machine.ReturnFrame.Occurrence.Prefix profile ready (specDispatch ready (host (grow := grow) bindings))
         start place (List.replicate count .tau)
         { start with host := reached, ctl := ⟨thread,
-          .core ((core3 grow).resume start.store.core core (.values reply.2)) continuation, segments⟩ :: rest } place) := by
+          .core ((core3 grow).resume start.core core (.values reply.2)) continuation, segments⟩ :: rest } place) := by
   intro reply reached
   let impl := host (grow := grow) bindings
   let program := confine (impl.embedder name type args)
   let focused := { start with ctl := ⟨thread, .prog (calloutBody Limits.spec Quirks.none ready impl
     start.store thread (.embedder name type) args), .core core continuation :: segments⟩ :: rest }
   have blocked : (start.store.inst? inst).any (·.mayLeave) = false := by simp [live, closed]
-  have evaluated : Plain.runBody program start.store start.host (some thread) =
+  have evaluated : Plain.runBody program ((core3 grow).view start.core) start.store start.host (some thread) =
       (start.store, reached, .ok reply.2) :=
-    confined_give_refusal bindings name type args inst destination schema start.store start.host
+    confined_give_refusal bindings name type args inst destination schema ((core3 grow).view start.core) start.store start.host
       thread linked caller blocked
   have entered : focused.ctl = ⟨thread, .prog (program >>= fun words => .pure (.flat words)),
       .core core continuation :: segments⟩ :: rest := by
@@ -985,7 +998,7 @@ theorem parked_closed_give_rejoin {sig : Signature} {grow : SingleThreaded.GrowO
     (profile : ProfileKind) (ready : HostReady (HostState sig)) {entry : InstState}
     {core continuation segments rest}
     (parked : start.ctl = ⟨thread, .core core continuation, segments⟩ :: rest)
-    (calling : (core3 grow).status start.store.core core = .callout (.embedder name type) args)
+    (calling : (core3 grow).status start.core core = .callout (.embedder name type) args)
     (linked : resolveBinding bindings name type = .ok ⟨name, inst,
       schema.elim (.givePayload destination) (.giveFlat destination)⟩)
     (caller : Plain.callerInstance start.store thread = .ok (some inst))
@@ -994,7 +1007,7 @@ theorem parked_closed_give_rejoin {sig : Signature} {grow : SingleThreaded.GrowO
     let reply := schema.elim (completion start.host.nextTicket (.error .wrongContext))
       (fun payload => flatCompletion start.host.nextTicket (ABI.flatten destination.width payload)
         (.error .wrongContext))
-    let next := Machine.Focus.core ((core3 grow).resume start.store.core core (.values reply.2)) continuation
+    let next := Machine.Focus.core ((core3 grow).resume start.core core (.values reply.2)) continuation
     let leftNext := { start with
       host := (start.host.enter name type args).record reply.1, ctl := ⟨thread, next, segments⟩ :: rest }
     ∃ leftCount rightCount rightNext otherSegments otherRest,
@@ -1014,22 +1027,25 @@ theorem parked_closed_give_rejoin {sig : Signature} {grow : SingleThreaded.GrowO
   obtain ⟨otherSegments, otherRest, otherParked, rejoined⟩ := paired.retarget parked next
     ((start.host.enter name type args).record reply.1) ((other.host.enter name type args).record otherReply.1)
   have sameStore := paired.data.1
+  have sameCore := paired.core_eq
   obtain ⟨leftCount, left, leftWriter, _, leftPrefix⟩ := parked_closed_give_steps
     bindings name type args inst destination schema start thread profile ready parked calling linked caller live closed
   obtain ⟨rightCount, right, rightWriter, _, rightPrefix⟩ := parked_closed_give_steps
     bindings name type args inst destination schema other thread profile ready otherParked
-    (sameStore ▸ calling) linked (sameStore ▸ caller) (sameStore ▸ live) closed
+    (sameCore ▸ calling) linked (sameStore ▸ caller) (sameStore ▸ live) closed
   change Machine.CoreGrowthSteps profile ready dispatch other (List.replicate rightCount .tau)
     { other with
       host := (other.host.enter name type args).record otherReply.1
-      ctl := ⟨thread, .core ((core3 grow).resume other.store.core core (.values otherReply.2)) continuation,
+      ctl := ⟨thread, .core ((core3 grow).resume other.core core (.values otherReply.2)) continuation,
         otherSegments⟩ :: otherRest } at right
-  have sameCore := congrArg CStore.core sameStore.symm
   change ∀ place, Machine.ReturnFrame.Occurrence.Prefix profile ready dispatch other place (List.replicate rightCount .tau)
     { other with host := (other.host.enter name type args).record otherReply.1, ctl := ⟨thread,
-      .core ((core3 grow).resume other.store.core core (.values otherReply.2)) continuation, otherSegments⟩ :: otherRest }
+      .core ((core3 grow).resume other.core core (.values otherReply.2)) continuation, otherSegments⟩ :: otherRest }
     place at rightPrefix
-  rw [sameReply, sameCore] at right rightPrefix
+  have sameResume : (core3 grow).resume other.core core (.values otherReply.2) =
+      (core3 grow).resume start.core core (.values reply.2) := by
+    rw [sameReply, ← sameCore]
+  rw [sameResume] at right rightPrefix
   exact ⟨leftCount, rightCount, _, otherSegments, otherRest, left, right, rfl, rejoined, leftWriter, rightWriter,
     leftPrefix, rightPrefix⟩
 
@@ -1048,12 +1064,12 @@ private theorem parked_give_prefix {sig : Signature} {grow : SingleThreaded.Grow
     (next : Except Claims.Core.Scheduled.Issue Result → Session grow sig (List FlatValue))
     {core continuation segments rest}
     (parked : start.ctl = ⟨thread, .core core continuation, segments⟩ :: rest)
-    (calling : (core3 grow).status start.store.core core = .callout (.embedder name type) args)
+    (calling : (core3 grow).status start.core core = .callout (.embedder name type) args)
     (caller : Plain.callerInstance start.store thread = .ok (some inst))
     (mayLeave : (start.store.inst? inst).any (·.mayLeave) = true)
     (routed : route start.host.nextTicket bindings name type args = (admitGive inst selection >>= next))
     (checked : let entered := start.host.enter name type args
-      Plain.runBody selection start.store entered (some thread) = (start.store, entered, .ok (.ok selected))) :
+      Plain.runBody selection ((core3 grow).view start.core) start.store entered (some thread) = (start.store, entered, .ok (.ok selected))) :
     ∃ labels, labels.all (· matches .tau) = true ∧
       Machine.Steps profile ready (specDispatch ready (host (grow := grow) bindings)) start labels
         { start with host := start.host.enter name type args
@@ -1065,7 +1081,7 @@ private theorem parked_give_prefix {sig : Signature} {grow : SingleThreaded.Grow
   let admission := admitGive inst selection
   let finish := fun result => next result >>= fun words => pure (Ret.flat (E := core3 grow) words)
   let active := { start with host := entered, ctl := ⟨thread, .prog (admission >>= finish), saved⟩ :: rest }
-  have evaluated : Plain.runBody admission start.store entered (some thread) =
+  have evaluated : Plain.runBody admission ((core3 grow).view start.core) start.store entered (some thread) =
       (start.store, entered, .ok (.ok selected)) := by
     dsimp only [admission, admitGive]
     simp only [Prog.bind_eq]
@@ -1100,11 +1116,12 @@ private theorem parked_give_prefix {sig : Signature} {grow : SingleThreaded.Grow
   cases label <;> first | rfl | contradiction
 
 private theorem read_selection {sig : Signature} {grow : SingleThreaded.GrowOracle} {Result : Type}
+    {view : CoreEngine.CoreView (core3 grow) (CanonHost (core3 grow))}
     (handle : BitVec IntType.i32.width) (next : Option (Tree sig) → Session grow sig Result)
     (store : CStore (core3 grow)) (state : HostState sig) (thread : Option ThreadId) :
-    Plain.runBody ((select handle).bind next) store state (some thread) =
+    Plain.runBody ((select handle).bind next) view store state (some thread) =
       Plain.runBody (next (Stored.Endpoints.Core.childFromHistory state.writer.accepted handle))
-        store state (some thread) := rfl
+        view store state (some thread) := rfl
 
 theorem parked_give_payload {sig : Signature} {grow : SingleThreaded.GrowOracle}
     (bindings : List (Binding sig)) (name : String) (type : V1.FuncType) (handle : BitVec IntType.i32.width)
@@ -1112,12 +1129,12 @@ theorem parked_give_payload {sig : Signature} {grow : SingleThreaded.GrowOracle}
     (start : Machine.Config (core3 grow) (HostState sig)) (thread : Option ThreadId)
     (profile : ProfileKind) (ready : HostReady (HostState sig)) {core continuation segments rest}
     (parked : start.ctl = ⟨thread, .core core continuation, segments⟩ :: rest)
-    (calling : (core3 grow).status start.store.core core = .callout (.embedder name type) [.int .i32 handle, pointer])
+    (calling : (core3 grow).status start.core core = .callout (.embedder name type) [.int .i32 handle, pointer])
     (linked : resolveBinding bindings name type = .ok ⟨name, inst, .givePayload destination⟩)
     (caller : Plain.callerInstance start.store thread = .ok (some inst))
     (mayLeave : (start.store.inst? inst).any (·.mayLeave) = true)
     (word : Stored.flatType pointer = ABI.pointerType destination.width)
-    (destinationChecked : destination.check start.store = .ok ())
+    (destinationChecked : destination.check ((core3 grow).view start.core) = .ok ())
     (selected : Stored.Endpoints.Core.childFromHistory start.host.writer.accepted handle = some tree) :
     ∃ labels, labels.all (· matches .tau) = true ∧
       Machine.Steps profile ready (specDispatch ready (host (grow := grow) bindings)) start labels
@@ -1158,12 +1175,12 @@ theorem parked_give_payload {sig : Signature} {grow : SingleThreaded.GrowOracle}
           (finish start.host.nextTicket)) = _
         exact Prog.bind_assoc lower _ _
   have checked : let entered := start.host.enter name type [.int .i32 handle, pointer]
-      Plain.runBody selection start.store entered (some thread) =
+      Plain.runBody selection ((core3 grow).view start.core) start.store entered (some thread) =
         (start.store, entered, .ok (.ok (tree, flatNat pointer))) := by
     let entered := start.host.enter name type [.int .i32 handle, pointer]
-    change Plain.runBody selection start.store entered (some thread) = _
+    change Plain.runBody selection ((core3 grow).view start.core) start.store entered (some thread) = _
     simp only [selection, selectMemoryDestination, Execution.Runtime.Value.int, Prog.bind_eq, word,
-      bne_self_eq_false, Bool.false_eq_true, ite_false, read_store, destinationChecked, read_selection]
+      bne_self_eq_false, Bool.false_eq_true, ite_false, read_core, destinationChecked, read_selection]
     rw [show Stored.Endpoints.Core.childFromHistory entered.writer.accepted handle = some tree from selected]
     rfl
   have actual := parked_give_prefix bindings name type _ start thread inst profile ready selection
@@ -1177,11 +1194,11 @@ theorem parked_give_flat {sig : Signature} {grow : SingleThreaded.GrowOracle}
     (start : Machine.Config (core3 grow) (HostState sig)) (thread : Option ThreadId)
     (profile : ProfileKind) (ready : HostReady (HostState sig)) {core continuation segments rest}
     (parked : start.ctl = ⟨thread, .core core continuation, segments⟩ :: rest)
-    (calling : (core3 grow).status start.store.core core = .callout (.embedder name type) [.int .i32 handle])
+    (calling : (core3 grow).status start.core core = .callout (.embedder name type) [.int .i32 handle])
     (linked : resolveBinding bindings name type = .ok ⟨name, inst, .giveFlat destination payload⟩)
     (caller : Plain.callerInstance start.store thread = .ok (some inst))
     (mayLeave : (start.store.inst? inst).any (·.mayLeave) = true)
-    (destinationChecked : destination.check start.store = .ok ())
+    (destinationChecked : destination.check ((core3 grow).view start.core) = .ok ())
     (selected : Stored.Endpoints.Core.childFromHistory start.host.writer.accepted handle = some tree)
     (schema : rootHasSchema tree payload = true) :
     ∃ labels, labels.all (· matches .tau) = true ∧
@@ -1222,11 +1239,11 @@ theorem parked_give_flat {sig : Signature} {grow : SingleThreaded.GrowOracle}
         change ((lower.bind fun result => pure (result.mapError .lowerPayload)).bind reply) = _
         exact Prog.bind_assoc lower _ _
   have checked : let entered := start.host.enter name type [.int .i32 handle]
-      Plain.runBody selection start.store entered (some thread) = (start.store, entered, .ok (.ok tree)) := by
+      Plain.runBody selection ((core3 grow).view start.core) start.store entered (some thread) = (start.store, entered, .ok (.ok tree)) := by
     let entered := start.host.enter name type [.int .i32 handle]
-    change Plain.runBody selection start.store entered (some thread) = _
+    change Plain.runBody selection ((core3 grow).view start.core) start.store entered (some thread) = _
     simp only [selection, selectFlatDestination, Execution.Runtime.Value.int, Prog.bind_eq,
-      read_store, destinationChecked, read_selection]
+      read_core, destinationChecked, read_selection]
     rw [show Stored.Endpoints.Core.childFromHistory entered.writer.accepted handle = some tree from selected]
     simp [schema]
     rfl

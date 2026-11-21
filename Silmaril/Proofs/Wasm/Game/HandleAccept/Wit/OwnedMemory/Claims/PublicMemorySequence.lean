@@ -39,16 +39,16 @@ private theorem refineShape {stringLeaf fits : Field → Prop} (depth : Nat) (fi
       refine .aggregate fun child member => ih child (children child member) ?_
       exact fun leaf path string => reached leaf (.aggregate member path) string
 
-private theorem placementFits (destination : RecordDestination) (store : CStore (core3 grow)) (field : Field) (address : Nat)
-    (placed : placement destination store (layout destination.width field.type) address = .ok ()) :
-    ∃ bytes, (core3 grow).memSize? store.core destination.memory = some bytes ∧ SlotFits destination.width bytes field address := by
+private theorem placementFits (destination : RecordDestination) (core : (core3 grow).Store (CanonHost (core3 grow)))
+    (field : Field) (address : Nat) (placed : placement destination core (layout destination.width field.type) address = .ok ()) :
+    ∃ bytes, (core3 grow).memSize? core destination.memory = some bytes ∧ SlotFits destination.width bytes field address := by
   let area := layout destination.width field.type
   have aligned : address % area.alignment.bytes = 0 := by
     by_contra invalid
     simp [placement, area, invalid] at placed
     change Except.error TrapReason.unalignedPointer = .ok () at placed
     contradiction
-  cases sized : (core3 grow).memSize? store.core destination.memory with
+  cases sized : (core3 grow).memSize? core destination.memory with
   | none => simp [placement, area, aligned, sized] at placed
   | some bytes =>
     refine ⟨bytes, rfl, aligned, ?_⟩
@@ -65,7 +65,7 @@ private theorem initialFrame (call : PayloadRoot.Site grow sig (.memory pointer)
   have saved : ∀ act, ReturnFrame.Related.Saved older act act
     | none => .none
     | some act => .some (active act)
-  exact ⟨rfl, rfl, rfl, rfl, List.forall₂_same.mpr fun act _ => saved act, rfl,
+  exact ⟨rfl, rfl, rfl, rfl, rfl, List.forall₂_same.mpr fun act _ => saved act, rfl,
     segments call.cursor.frames, List.forall₂_same.mpr fun act _ => active act⟩
 
 theorem parked (call : PayloadRoot.Site grow sig (.memory pointer)) (linked : call.Linked bindings)
@@ -76,9 +76,9 @@ theorem parked (call : PayloadRoot.Site grow sig (.memory pointer)) (linked : ca
   intro admitted placed
   obtain ⟨plan, compiled⟩ := linked.compiled
   have matched := OwnedMemory.Claims.Record.preflightValue_layout _ _ _ _ _ _ compiled
-  change placement call.destination call.start.store (layout call.destination.width (sig.payload call.tag)) (flatNat pointer) = .ok () at placed
+  change placement call.destination call.start.core (layout call.destination.width (sig.payload call.tag)) (flatNat pointer) = .ok () at placed
   rw [← matched.type_eq] at placed
-  obtain ⟨bytes, sized, slot⟩ := placementFits call.destination call.start.store call.field (flatNat pointer) placed
+  obtain ⟨bytes, sized, slot⟩ := placementFits call.destination call.start.core call.field (flatNat pointer) placed
   have fits : AggregateShape (StringField.Fits call.destination) depth call.field := by
     apply refineShape depth call.field shape
     intro leaf path leafShape
@@ -90,7 +90,7 @@ theorem parked (call : PayloadRoot.Site grow sig (.memory pointer)) (linked : ca
   unfold ParkedBody
   have layoutMatch : call.field.LayoutMatches call.field.type := matched.type_eq.symm ▸ matched
   exact nested_rule call.destination call.inst depth call.field (flatNat pointer)
-    (call.destination.check_width call.start.store linked.destination) sized realloc fits layoutMatch slot
+    (call.destination.check_width call.start.core linked.destination) sized realloc fits layoutMatch slot
     0 call.reply next call.checked (call.reference next) call.cursor call.cursor (initialFrame call next _)
     (Core3.Grows.refl _) rfl (call.reference_at linked next) _ (fun _ _ _ _ frame _ checked canonical => ⟨frame, checked, canonical⟩)
 

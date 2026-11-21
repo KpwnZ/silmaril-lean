@@ -31,7 +31,7 @@ theorem Site.parked_after_fit (site : Site grow sig route) (linked : site.Linked
 theorem Site.parked_after_placement (site : Site grow sig route) (linked : site.Linked bindings) (body : Prop)
     (afterPlacement : Lower.fits Quirks.none site.destination.encoding site.destination.width (sig.payload site.tag)
       site.payload.val.value = true →
-      rootPlacement site.destination site.start.store (sig.payload site.tag) route.output = .ok () → body) :
+      rootPlacement site.destination site.start.core (sig.payload site.tag) route.output = .ok () → body) :
     Cut site profile ready bindings body :=
   Silmaril.Proofs.Wasm.Game.HandleAccept.Wit.OwnedMemory.Claims.PayloadRoot.parkedAfterPlacement site linked body afterPlacement
 
