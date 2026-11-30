@@ -49,12 +49,11 @@ private theorem acceptedRuns : run accepted.request accepted.before accepted.rep
     accepted.after accepted.events [] :=
   ⟨rfl, rfl⟩
 
-private theorem acceptedValid : Operations.Receipt.Valid spec accepted :=
-  ⟨rfl, valid.sound (show spec.admits accepted.request accepted.before from rfl) acceptedRuns⟩
-
 private def machine : Machine Unit Unit Unit Unit Nat where
   initial := ()
-  decide _ _ := .accept
+  decide
+    | _, .eof _ => .accept
+    | _, .token .. => .invalid
   shiftValue _ := 0
   lhs _ := ()
   goto _ _ := ()
@@ -74,13 +73,15 @@ private def parserBag :
       Unit Empty Unit Unit Empty PushEffect Call
   | .next => fun _ _ _ _ _ => False
   | .push input => fun entry result final events calls =>
+    let call : Call := ⟨.accept () (), entry.2, (), final.2, [final.2]⟩
     TokenSource.push machine (handler (Operations.Runner.project run)) 2 1
       (fun _ => ⟨(), (), ()⟩) () () input entry result final events ∧
-      calls = [accepted]
+    run call.request call.before call.reply call.after call.events [] ∧
+    events = [.accept, .effect final.2] ∧ calls = [call]
 
 private theorem eofPush : parserBag (.push none) before .accepted after
     [.accept, .effect 1] [accepted] := by
-  refine ⟨⟨.accepted, rfl, 1, Nat.le_refl 1, by decide, ?_⟩, rfl⟩
+  refine ⟨⟨.accepted, rfl, 1, Nat.le_refl 1, by decide, ?_⟩, acceptedRuns, rfl, rfl⟩
   refine ⟨⟨.accepted, [], 1, [.accept, .effect 1]⟩,
     .stop (.accept (effects := [1]) ?_ ?_), rfl⟩
   · rfl
@@ -89,15 +90,18 @@ private theorem eofPush : parserBag (.push none) before .accepted after
 example : parserBag.push none before .accepted after [.accept, .effect 1] :=
   ⟨[accepted], eofPush⟩
 
-private theorem importsValid : Operations.Runner.RespectsImports parserBag (fun _ _ => True) spec := by
-  intro request entry reply final events calls _ returned receipt member
+private theorem importsValid :
+    Operations.Runner.RespectsImports parserBag (fun _ entry => entry.2 = 0) spec := by
+  intro request entry reply final events calls ready returned receipt member
   cases request with
   | next => exact False.elim returned
   | push token =>
-    rw [returned.2, List.mem_singleton] at member
-    exact member ▸ acceptedValid
+    obtain ⟨_, action, _, receipts⟩ := returned
+    rw [receipts, List.mem_singleton] at member
+    subst receipt
+    exact ⟨ready, valid.sound (show spec.admits (.accept () ()) entry.2 from ready) action⟩
 
 example : Operations.Receipt.Valid spec accepted :=
-  importsValid trivial eofPush accepted (by simp)
+  importsValid rfl eofPush accepted (by simp)
 
 end Silmaril.Formats.Lemon.Runtime.Actions.Tests
