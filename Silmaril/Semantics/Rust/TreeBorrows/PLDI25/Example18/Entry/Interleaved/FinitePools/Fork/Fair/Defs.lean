@@ -21,6 +21,17 @@ structure Run (program : OpenCall.Program) (initial : Pool) where
 @[expose] def Run.Fair {program : OpenCall.Program} {initial : Pool} (run : Run program initial) : Prop :=
   ∀ n, Covers (run.pool n) (run.schedule n)
 
+/-- Obligations for the existing ranked reblocking argument on physical
+fork steps. The relation may carry the current footprints and certificates. -/
+structure RankedSimulation (targetProgram sourceProgram : OpenCall.Program) where
+  related : Pool → Pool → Prop
+  active : ∀ {t s i}, related t s → activeAt s i → activeAt t i
+  step : ∀ {t s t' i spawned}, related t s → Finite.Safe sourceProgram s →
+    Step targetProgram t i spawned t' →
+    ∃ n s', Finite.Steps sourceProgram s (List.replicate n i) s' ∧ related t' s' ∧
+      (n = 0 → spawned = [] ∧
+        PhaseScheduler.Peer.Adapter.physicalRank t' i < PhaseScheduler.Peer.Adapter.physicalRank t i)
+
 /-- The first selection of the pending parent splits the round at the
 actual birth. Prefix and suffix align independently around one source
 fork. The appended child uses the old pool length as its physical index. -/

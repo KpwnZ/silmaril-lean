@@ -75,30 +75,25 @@ theorem source_active {m : Model} {fs : List Footprint} {t s : Pool}
 
 /-- The rank bound ranges over slots present at the start. An index born
 later can acquire its initial rank, and any matched birth takes a source step. -/
-theorem match_ranked_steps {m : Model} {fs : List Footprint} {t s t' : Pool} {is : List Nat}
-    (programs : RelatedPrograms m) (policy : Policy m fs) (related : Finite.Related m fs t s)
-    (safe : Finite.Safe m.sourceProgram s) (run : Finite.Steps m.targetProgram t is t') :
-    ∃ js fs' s', MatchesSchedule is js ∧ Finite.Steps m.sourceProgram s js s' ∧
-      Policy m fs' ∧ Finite.Related m fs' t' s' ∧
+theorem match_ranked_steps_for {tp sp : OpenCall.Program} {t s t' : Pool} {is : List Nat}
+    (sim : RankedSimulation tp sp) (related : sim.related t s)
+    (safe : Finite.Safe sp s) (run : Finite.Steps tp t is t') :
+    ∃ js s', MatchesSchedule is js ∧ Finite.Steps sp s js s' ∧ sim.related t' s' ∧
       (js = [] → t'.threads.length = t.threads.length) ∧
       ∀ j, j < t.threads.length → j ∉ js → physicalRank t' j ≤ physicalRank t j ∧
         (j ∈ is → physicalRank t' j < physicalRank t j) := by
-  induction run generalizing fs s with
+  induction run generalizing s with
   | refl =>
-    exact ⟨[], fs, s, .nil, .refl, policy, related, fun _ => rfl, fun _ _ _ => ⟨Nat.le_refl _, by simp⟩⟩
+    exact ⟨[], s, .nil, .refl, related, fun _ => rfl, fun _ _ _ => ⟨Nat.le_refl _, by simp⟩⟩
   | @cons t mid t' i spawned is edge tail ih =>
-    obtain ⟨n, midFs, midS, first, nextPolicy, nextRelated, selectedRank, growth⟩ :=
-      Finite.match_step programs policy related safe edge
-    obtain ⟨js, fs', s', aligned, rest, lastPolicy, lastRelated, noGrowth, ranks⟩ :=
-      ih nextPolicy nextRelated (Finite.reachable_safe safe first)
-    refine ⟨_, fs', s', .cons n aligned, Finite.append first rest, lastPolicy, lastRelated, ?_, ?_⟩
+    obtain ⟨n, midS, first, nextRelated, stutter⟩ := sim.step related safe edge
+    obtain ⟨js, s', aligned, rest, lastRelated, noGrowth, ranks⟩ :=
+      ih nextRelated (Finite.reachable_safe safe first)
+    refine ⟨_, s', .cons n aligned, Finite.append first rest, lastRelated, ?_, ?_⟩
     · intro empty
       obtain ⟨firstEmpty, tailEmpty⟩ := List.append_eq_nil_iff.mp empty
-      have noBirth : spawned = [] := by
-        rcases growth with ⟨none, _⟩ | ⟨_, _, _, once, _, _⟩
-        · exact none
-        · simp [once] at firstEmpty
-      rw [noGrowth tailEmpty, step_length edge, noBirth]
+      have zero : n = 0 := by simpa using firstEmpty
+      rw [noGrowth tailEmpty, step_length edge, (stutter zero).1]
       rfl
     · intro j old omitted
       have midBound : j < mid.threads.length := by rw [step_length edge]; omega
@@ -111,7 +106,7 @@ theorem match_ranked_steps {m : Model} {fs : List Footprint} {t s t' : Pool} {is
             cases n with
             | zero => rfl
             | succ n => exact (omitted (List.mem_append_left js (by simp))).elim
-          exact ⟨Nat.le_of_lt (selectedRank zero), fun _ => selectedRank zero⟩
+          exact ⟨Nat.le_of_lt ((stutter zero).2), fun _ => (stutter zero).2⟩
         · have same : physicalRank mid j = physicalRank t j := by
             simp only [physicalRank, step_other edge old selected]
           exact ⟨Nat.le_of_eq same, fun h => (selected h).elim⟩
@@ -120,5 +115,33 @@ theorem match_ranked_steps {m : Model} {fs : List Footprint} {t s t' : Pool} {is
       rcases List.mem_cons.mp mem with first | later
       · exact Nat.lt_of_le_of_lt tailRank.1 (firstRank.2 first)
       · exact Nat.lt_of_lt_of_le (tailRank.2 later) firstRank.1
+
+
+@[expose] def finite_ranked {m : Model} (programs : RelatedPrograms m) :
+    RankedSimulation m.targetProgram m.sourceProgram where
+  related t s := ∃ fs, Policy m fs ∧ Finite.Related m fs t s
+  active := by
+    rintro _ _ _ ⟨_, _, related⟩ active
+    exact source_active programs related active
+  step := by
+    rintro _ _ _ _ _ ⟨fs, policy, related⟩ safe edge
+    obtain ⟨n, fs', s', run, policy', related', rank, growth⟩ :=
+      Finite.match_step programs policy related safe edge
+    refine ⟨n, s', run, ⟨fs', policy', related'⟩, fun zero => ⟨?_, rank zero⟩⟩
+    rcases growth with ⟨empty, _⟩ | ⟨_, _, _, one, _, _⟩
+    · exact empty
+    · omega
+
+theorem match_ranked_steps {m : Model} {fs : List Footprint} {t s t' : Pool} {is : List Nat}
+    (programs : RelatedPrograms m) (policy : Policy m fs) (related : Finite.Related m fs t s)
+    (safe : Finite.Safe m.sourceProgram s) (run : Finite.Steps m.targetProgram t is t') :
+    ∃ js fs' s', MatchesSchedule is js ∧ Finite.Steps m.sourceProgram s js s' ∧
+      Policy m fs' ∧ Finite.Related m fs' t' s' ∧
+      (js = [] → t'.threads.length = t.threads.length) ∧
+      ∀ j, j < t.threads.length → j ∉ js → physicalRank t' j ≤ physicalRank t j ∧
+        (j ∈ is → physicalRank t' j < physicalRank t j) := by
+  obtain ⟨js, s', aligned, steps, ⟨fs', policy', related'⟩, growth, ranks⟩ :=
+    match_ranked_steps_for (finite_ranked programs) ⟨fs, policy, related⟩ safe run
+  exact ⟨js, fs', s', aligned, steps, policy', related', growth, ranks⟩
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Fair

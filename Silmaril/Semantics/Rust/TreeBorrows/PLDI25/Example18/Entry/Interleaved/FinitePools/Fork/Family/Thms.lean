@@ -68,6 +68,35 @@ theorem returns {m : Model} {fs : List Footprint} {plans : Plans} {t s : Pool} {
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.returns
     programs related found
 
+/-- A stutter is ordinary and decreases the selected rank. Each birth takes
+one source step and spends one certificate. Surviving certificates were never selected. -/
+theorem ranked_match_step {m : Model} {fs : List Footprint} {plans : Plans} {t s t' : Pool} {i : Nat}
+    {spawned : List Source.Expr} (programs : RelatedPrograms m) (policy : Policy m fs)
+    (related : Related m fs plans t s) (safe : Finite.Safe m.sourceProgram s)
+    (actual : Step m.targetProgram t i spawned t') :
+    ∃ n fs' plans' s', Finite.Steps m.sourceProgram s (List.replicate n i) s' ∧
+      Policy m fs' ∧ Related m fs' plans' t' s' ∧
+      t'.threads.length + remaining plans' = t.threads.length + remaining plans ∧
+      (n = 0 → spawned = [] ∧ physicalRank t' i < physicalRank t i) ∧
+      (spawned ≠ [] → n = 1 ∧ remaining plans' + 1 = remaining plans) ∧
+      ∀ {j plan}, plans'[j]? = some (some plan) →
+        plans[j]? = some (some plan) ∧ j + 1 ≠ i :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.ranked_match_step
+    programs policy related safe actual
+
+/-- Every certificate at the endpoint was present at the start and its
+physical index was omitted by the actual target schedule. -/
+theorem match_steps_retaining {m : Model} {fs : List Footprint} {plans : Plans} {t s t' : Pool} {schedule : List Nat}
+    (programs : RelatedPrograms m) (policy : Policy m fs) (related : Related m fs plans t s)
+    (safe : Finite.Safe m.sourceProgram s) (run : Finite.Steps m.targetProgram t schedule t') :
+    ∃ matched fs' plans' s', MatchesSchedule schedule matched ∧
+      Finite.Steps m.sourceProgram s matched s' ∧ Policy m fs' ∧ Related m fs' plans' t' s' ∧
+      t'.threads.length + remaining plans' = t.threads.length + remaining plans ∧
+      ∀ {j plan}, plans'[j]? = some (some plan) →
+        plans[j]? = some (some plan) ∧ j + 1 ∉ schedule :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.match_steps_retaining
+    programs policy related safe run
+
 /-- Match any selected edge under the current policy and certificate list. -/
 theorem match_step {m : Model} {fs : List Footprint} {plans : Plans} {t s t' : Pool} {i : Nat}
     {spawned : List Source.Expr} (programs : RelatedPrograms m) (policy : Policy m fs)

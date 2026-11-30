@@ -1,6 +1,6 @@
 module
 
-import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Fair.Thms
 
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Fair.Thms
 
@@ -1495,5 +1495,90 @@ example (safe : Fork.Finite.Safe program (familyStart false)) :
   rcases which with rfl | rfl
   · exact joined (complete_family true).1 rfl rfl
   · exact joined (complete_family true).2 rfl rfl
+
+private def familyFirstBoundary (side : Bool) : Example18.Pool :=
+  let born := aThenB side
+  born.replace 0 (.inl (afterCall side)) (Entry.initCall born.state)
+
+private def familySecondBoundary (side : Bool) : Example18.Pool :=
+  let grown := familyFirstBoundary side
+  pool (afterMain side, overwrite grown.state q.location (.integer 30))
+    [.inl forkParent, .inr (.val []), .inr (.val []), afterOldPeer]
+
+private theorem covers_indices {p : Example18.Pool} {schedule : List Nat}
+    (every : ∀ i, i < p.threads.length → i ∈ schedule) : Fork.Fair.Covers p schedule := by
+  rintro i ⟨_, lookup⟩
+  exact every i (List.getElem?_eq_some_iff.mp lookup).1
+
+private theorem family_after_births (side : Bool) :
+    Fork.Finite.Steps program (aThenB side) [0] (familyFirstBoundary side) := by
+  have opened : Scheduled.Step program (aThenB side).state
+      (Allocation.entryExpr (.pointer (1, 0) 1) (.val []) (.val []) side)
+      (.inl (afterCall side)) (Entry.initCall (aThenB side).state) :=
+    ⟨_, ⟨[.letRhs (some "c") (callBody side)], _, _, rfl, rfl, .inl (.entry (.initCallIS _))⟩, rfl⟩
+  exact .cons (Fork.empty_step_iff.mpr (.run (i := 0) rfl opened)) .refl
+
+private theorem family_first_round (side : Bool) :
+    Fork.Finite.Steps program (familyStart side) [1, 3, 2, 0] (familyFirstBoundary side) ∧
+      Fork.Fair.Covers (familyStart side) [1, 3, 2, 0] := by
+  refine ⟨Fork.Finite.append (a_then_b side) (family_after_births side),
+    covers_indices ?_⟩
+  intro i bound
+  change i < 3 at bound
+  have indices : i = 0 ∨ i = 1 ∨ i = 2 := by omega
+  rcases indices with rfl | rfl | rfl <;> decide
+
+private theorem family_second_round (side : Bool) :
+    Fork.Finite.Steps program (familyFirstBoundary side) [0, 1, 2, 3, 4] (familySecondBoundary side) ∧
+      Fork.Fair.Covers (familyFirstBoundary side) [0, 1, 2, 3, 4] := by
+  let state := (familyFirstBoundary side).state
+  have binder : Scheduled.Step program state (afterCall side) (afterMain side) state :=
+    ⟨_, ⟨[], _, _, rfl, rfl, .inl (.entry (.copyBind (.bind rfl)))⟩, rfl⟩
+  have parent : Scheduled.Step program state (seq (.val [.poison]) forkParent) (.inl forkParent) state :=
+    ⟨_, ⟨[], _, _, rfl, rfl, .inl (.entry (.copyBind (.bind rfl)))⟩, rfl⟩
+  have ready : StablePermit q state :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
+      (before := aliased) ⟨rfl, rfl⟩ (family_permit (b := 3) (by decide) (by decide))
+  constructor
+  · refine .cons (Fork.empty_step_iff.mpr (.run (i := 0) rfl binder)) ?_
+    refine .cons (Fork.empty_step_iff.mpr (.run (i := 1) rfl parent)) ?_
+    refine .cons (live_child_return (i := 2) rfl) ?_
+    refine .cons (live_child_return (i := 3) rfl) ?_
+    exact .cons (live_child_store (i := 4) rfl ready) .refl
+  · apply covers_indices
+    intro i bound
+    change i < 5 at bound
+    exact List.mem_range.mpr bound
+
+/-- The first target and source rounds spend both forks. The first
+child can already step during birth. The next boundary owes both
+live children and every old slot on each side. -/
+example (side : Bool) :
+    Fork.Finite.Steps program (familyStart side) [1, 3, 2, 0] (familyFirstBoundary side) ∧
+    Fork.Fair.Covers (familyStart side) [1, 3, 2, 0] ∧
+    Fork.Finite.Steps program (familyFirstBoundary side) [0, 1, 2, 3, 4] (familySecondBoundary side) ∧
+    Fork.Fair.Covers (familyFirstBoundary side) [0, 1, 2, 3, 4] ∧
+    (familyStart side).threads[3]? = none ∧ (familyStart side).threads[4]? = none ∧
+    (∀ next, Fork.Fair.Covers (familyFirstBoundary side) next →
+      0 ∈ next ∧ 1 ∈ next ∧ 2 ∈ next ∧ 3 ∈ next ∧ 4 ∈ next) :=
+  ⟨(family_first_round side).1, (family_first_round side).2,
+    (family_second_round side).1, (family_second_round side).2, rfl, rfl,
+    fun _ cover => ⟨cover 0 ⟨_, rfl⟩,
+      Fork.Family.owed_after_omission (i := 1) (family_after_births side) rfl (by decide) cover,
+      Fork.Family.owed_after_omission (i := 2) (family_after_births side) rfl (by decide) cover,
+      Fork.Family.owed_after_omission (i := 3) (family_after_births side) rfl (by decide) cover,
+      Fork.Family.owed_after_omission (i := 4) (family_after_births side) rfl (by decide) cover⟩⟩
+
+example (safe : Fork.Finite.Safe program (familyStart false)) :
+    ∃ matched last, MatchesSchedule [1, 3, 2, 0] matched ∧
+      Fork.Finite.Steps program (familyStart false) matched last ∧ last.threads.length = 5 := by
+  obtain ⟨_, policy, programs, related⟩ := family_initial
+  obtain ⟨matched, _, _, last, aligned, steps, _, after, _, _⟩ :=
+    Fork.Family.match_covering_round programs policy related safe
+      (family_first_round true).1 (family_first_round true).2
+  obtain ⟨_, _, _, _, frames, _⟩ := after.framed
+  have length : last.threads.length = (familyFirstBoundary true).threads.length := by
+    simpa [Fork.Family.mask] using frames.sourceLength.trans frames.targetLength.symm
+  exact ⟨matched, last, aligned, steps, length⟩
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools
