@@ -33,12 +33,7 @@ theorem decomposes_iff :
     Decomposes LA LB r₁ r₂ r₃ ↔
       ∀ ⦃a x y⦄, (a, x) ∈ LA → (x, y) ∈ r₃ →
         ∃ b, (a.1, b.1) ∈ r₁ ∧ (a.2, b.2) ∈ r₂ ∧ (b, y) ∈ LB :=
-  ⟨fun h a x y hA hR => by
-      obtain ⟨b, hab, hB⟩ := @h (a, y) ⟨x, hA, hR⟩
-      exact ⟨b, hab.1, hab.2, hB⟩,
-    fun h _ ⟨_, hA, hR⟩ => by
-      obtain ⟨b, left, right, hB⟩ := h hA hR
-      exact ⟨b, ⟨left, right⟩, hB⟩⟩
+  Proofs.Semantics.ModuleTranslation.Link.decomposes_iff
 
 /-- The lifting direction with its explicit existential witness. -/
 theorem lifts_iff :

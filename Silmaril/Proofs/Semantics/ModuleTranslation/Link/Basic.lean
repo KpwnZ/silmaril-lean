@@ -23,6 +23,17 @@ theorem paired_comp :
   · rintro ⟨b, ⟨ar₁, ar₂⟩, ⟨bs₁, bs₂⟩⟩
     exact ⟨⟨b.1, ar₁, bs₁⟩, ⟨b.2, ar₂, bs₂⟩⟩
 
+theorem decomposes_iff :
+    Decomposes LA LB r₁ r₂ r₃ ↔
+      ∀ ⦃a x y⦄, (a, x) ∈ LA → (x, y) ∈ r₃ →
+        ∃ b, (a.1, b.1) ∈ r₁ ∧ (a.2, b.2) ∈ r₂ ∧ (b, y) ∈ LB :=
+  ⟨fun h a x y hA hR => by
+      obtain ⟨b, hab, hB⟩ := @h (a, y) ⟨x, hA, hR⟩
+      exact ⟨b, hab.1, hab.2, hB⟩,
+    fun h _ ⟨_, hA, hR⟩ => by
+      obtain ⟨b, left, right, hB⟩ := h hA hR
+      exact ⟨b, ⟨left, right⟩, hB⟩⟩
+
 theorem decomposes_comp (first : Decomposes LA LB r₁ r₂ r₃)
     (second : Decomposes LB LC s₁ s₂ s₃) :
     Decomposes LA LC (r₁.comp s₁) (r₂.comp s₂) (r₃.comp s₃) := by
