@@ -244,8 +244,8 @@ with the other half, and recombines them into the full token at `κ`.
   [Lean declaration][borrow-thms] · [Unique reborrow][unique-reborrow]
 - `type_deref_uniq_uniq_instr` uses `bor_acc` for the pointer cell and
   `bor_unnest`, `lft_incl_glb`, and `bor_shorten` for the nested borrow.
-  Its other lifetime dependencies include `bor_exists`, `bor_sep`, and
-  `bor_persistent_tok`.
+  The checked `bor_exists` and `bor_sep` rules extract and split the borrowed
+  payload. The typing rule also needs `bor_persistent_tok`.
   [Borrow and dereference typing][reference-typing] · [Unique reborrow][unique-reborrow]
 
 At the frozen revision, the checked unique-reference source files have these
@@ -362,10 +362,42 @@ public intersection, static backing, and an already-dead outer lifetime.
 [Ordinary rule][source-bor-unnest] · [Coq Iris pin][coq-iris-pin] ·
 [Step mask notation][coq-step-mask] · [Clients][nested-checks]
 
+## Splitting and existential extraction
+
+`bor_sep` splits a borrow of `P ∗ Q` into borrows of `P` and `Q` at the
+same public lifetime. Opening management locates the original full stored
+fragment at its backing key. In the live phase, the proof empties and
+deletes the old slice, splits its delayed payload, and fills two fresh
+slices with the actual pieces. The death shift reconstructs the original
+aggregate before passing it to the predecessor. In the dead phase, the
+proof adds two empty slices to the dead entry. Both phases preserve the
+original inclusion and restore the caller's mask `E`, which contains
+`↑lftN`. The rule takes the borrow and lifetime context as its premises.
+[Frozen split][source-bor-sep] · [Lean statements][thms]
+
+`bor_exists` turns a borrow of `∃ x, Φ x` into `∃ x, bor … (Φ x)` at the
+same public lifetime. It chooses the witness from the delayed live payload
+and fills a new slice with that instance. Death reconstruction packs the
+instance back into the original existential. The dead phase uses the
+source's inhabitedness premise to choose a witness and allocate an empty
+slice. The proof uses the registered entry directly for both phases.
+[Frozen existential rule][source-bor-exists]
+
+The clients check simultaneous access to both split borrows using half
+tokens, close them, end the lifetime with the recovered full token, and
+retrieve the original conjunction from its creation receipt. They also
+check live extraction and recovery of the original existential, and both
+operations after death. [Lean clients][split-checks]
+
+| Frozen source | SHA-256 |
+| --- | --- |
+| [`lifetime/model/borrow_sep.v`][source-bor-sep] | `afa37d1acfd20ae904f3a22305e4668906cd2b04466d9b116dc72030f1ba0fad` |
+| [`lifetime/lifetime.v`][source-bor-exists] | `7f814e0f4580ddd7ba164d9a54eaebba71a6d2537bf898d30fee88db71f2e0d7` |
+
 ## Remaining lifetime rules and adequacy
 
-- General borrow splitting, combining, and existential extraction, and the
-  atomic and shared accessor rules remain. [Lifetime signatures][borrow-sig]
+- `bor_combine`, `bor_persistent_tok`, and the atomic and shared accessor
+  rules remain separate. [Lifetime signatures][borrow-sig]
 - The CPS model has a WP adequacy bridge and closed soundness from semantic
   typing of `main`. Semantic typing proofs for the remaining language rules,
   including lifetime creation and ending, are needed to cover the source
@@ -376,6 +408,7 @@ public intersection, static backing, and an already-dead outer lifetime.
 
 ```sh
 lake build --wfail +Silmaril.Semantics.Rust.RustBelt.Lifetime.Checks \
+  +Silmaril.Semantics.Rust.RustBelt.Lifetime.SplittingChecks \
   +Silmaril.Semantics.Rust.RustBelt.Lifetime.NestedChecks \
   +Silmaril.Semantics.Rust.RustBelt.Lifetime.ReborChecks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Checks \
@@ -433,6 +466,9 @@ scripts/check-layout.sh
 [source-tctx-borrow]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/borrow.v#L15-24
 [source-rebor]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L156-167
 [source-bor-unnest]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L169-180
+[source-bor-sep]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/borrow_sep.v#L13-73
+[source-bor-exists]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L76-85
+[split-checks]: ../../Silmaril/Semantics/Rust/RustBelt/Lifetime/SplittingChecks.lean
 [source-raw-transfer]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/reborrow.v#L16-99
 [source-raw-unnest]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/reborrow.v#L101-146
 [source-raw-shorten]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/reborrow.v#L148-159

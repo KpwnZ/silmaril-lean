@@ -12,6 +12,7 @@ import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Reborrow
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.RecursiveEntries
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Registration
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Registry
+import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Splitting
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Tokens
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Unnest
 
@@ -515,6 +516,21 @@ theorem bor_unnest (γa γ : GName) (κ κ' : Lft) (P : IProp GF)
     ⊢ recursive_lifetime_ctx γa γ -∗ bor γa γ κ' (bor γa γ κ P) ={E}[E]▷=∗
       bor γa γ (lft_intersect κ κ') P :=
   Proofs.Semantics.Rust.RustBelt.Lifetime.bor_unnest γa γ κ κ' P E hE
+
+/-- Split a borrow of a separating conjunction into two borrows at the same
+public lifetime (`model/borrow_sep.v:13–73`). -/
+theorem bor_sep (γa γ : GName) (κ : Lft) (P Q : IProp GF) (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ bor γa γ κ iprop(P ∗ Q) ={E}=∗
+      bor γa γ κ P ∗ bor γa γ κ Q :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.bor_sep γa γ κ P Q E hE
+
+/-- Extract the witness from a borrow of an existential (`lifetime.v:76–85`).
+Inhabitedness supplies a witness when the backing lifetime is dead. -/
+theorem bor_exists {α : Type} [Inhabited α] (γa γ : GName) (κ : Lft) (Φ : α → IProp GF)
+    (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ bor γa γ κ iprop(∃ x, Φ x) ={E}=∗
+      ∃ x, bor γa γ κ (Φ x) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.bor_exists γa γ κ Φ E hE
 
 /-- Reborrow at an included lifetime and recover the original borrow upon
 the included lifetime's death (`lifetime.v:156–167`). -/
