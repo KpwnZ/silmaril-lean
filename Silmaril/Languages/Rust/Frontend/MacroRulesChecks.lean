@@ -23,13 +23,18 @@ namespace Silmaril.Languages.Rust.Frontend.MacroRulesChecks
 
 open Grammar (MacroRuleForest MacroRulesGrammar ParsedMacroRuleContents parseMacroRulesDefinition
   parseMacroRulesDefinition_sound parseMacroRulesDefinition_complete parseMacroRepetitionTail_iff
-  parseMacroRuleContents_iff parseMacroRulesDefinition_iff)
+  parseMacroRuleContents_iff parseMacroRulesDefinition_iff parseMacroRepetitionTail)
 
 #print axioms parseMacroRulesDefinition_sound
 #print axioms parseMacroRulesDefinition_complete
 #print axioms parseMacroRepetitionTail_iff
 #print axioms parseMacroRuleContents_iff
 #print axioms parseMacroRulesDefinition_iff
+
+@[local cbv_eval] private theorem lifetimeSpelling (text : String) :
+    (text.drop 1).toString = String.ofList (text.toList.drop 1) := by
+  apply String.toList_inj.mp
+  simp [String.Slice.toString_eq, String.toList_copy_drop]
 
 private def nestedSource : String :=
   "mod outer { #[a] macro_rules! r#m [([$($( $r#é:ident ),+);*] $($gen:expr_2021)?;$_:tt) => " ++
@@ -44,8 +49,8 @@ private def firstRule : MacroRule :=
         [.repetition ⟨37, 38⟩ ⟨38, 39⟩ ⟨57, 58⟩
            [.repetition ⟨39, 40⟩ ⟨40, 41⟩ ⟨54, 55⟩
               [.binding ⟨42, 43⟩ ⟨43, 47⟩ "r#é" ⟨47, 48⟩ ⟨48, 53⟩ "ident"]
-              (some ⟨⟨55, 56⟩, .punct ',' .joint⟩) .oneOrMore ⟨56, 57⟩]
-           (some ⟨⟨58, 59⟩, .punct ';' .joint⟩) .zeroOrMore ⟨59, 60⟩],
+              (some (.leaf ⟨⟨55, 56⟩, .punct ',' .joint⟩)) .oneOrMore ⟨56, 57⟩]
+           (some (.leaf ⟨⟨58, 59⟩, .punct ';' .joint⟩)) .zeroOrMore ⟨59, 60⟩],
       .repetition ⟨62, 63⟩ ⟨63, 64⟩ ⟨78, 79⟩
         [.binding ⟨64, 65⟩ ⟨65, 68⟩ "gen" ⟨68, 69⟩ ⟨69, 78⟩ "expr_2021"]
         none .zeroOrOne ⟨79, 80⟩,
@@ -58,8 +63,8 @@ private def firstRule : MacroRule :=
            [.group .bracket ⟨96, 97⟩ ⟨107, 108⟩
               [.repetition ⟨97, 98⟩ ⟨98, 99⟩ ⟨104, 105⟩
                  [.reference ⟨99, 100⟩ ⟨100, 104⟩ "r#é"]
-                 (some ⟨⟨105, 106⟩, .punct ',' .joint⟩) .oneOrMore ⟨106, 107⟩]]
-           (some ⟨⟨109, 110⟩, .punct ';' .joint⟩) .zeroOrMore ⟨110, 111⟩],
+                 (some (.leaf ⟨⟨105, 106⟩, .punct ',' .joint⟩)) .oneOrMore ⟨106, 107⟩]]
+           (some (.leaf ⟨⟨109, 110⟩, .punct ';' .joint⟩)) .zeroOrMore ⟨110, 111⟩],
       .repetition ⟨113, 114⟩ ⟨114, 115⟩ ⟨119, 120⟩
         [.reference ⟨115, 116⟩ ⟨116, 119⟩ "gen"] none .zeroOrOne ⟨120, 121⟩,
       .reference ⟨122, 123⟩ ⟨123, 124⟩ "_",
@@ -141,8 +146,8 @@ private def deepArm : MacroRule :=
         [.repetition ⟨20, 21⟩ ⟨21, 22⟩ ⟨39, 40⟩
           [.repetition ⟨22, 23⟩ ⟨23, 24⟩ ⟨36, 37⟩
             [.binding ⟨24, 25⟩ ⟨25, 28⟩ "gen" ⟨28, 29⟩ ⟨29, 36⟩ "r#ident"]
-            (some ⟨⟨37, 38⟩, .punct ',' .joint⟩) .oneOrMore ⟨38, 39⟩]
-          (some ⟨⟨40, 41⟩, .punct ';' .joint⟩) .zeroOrMore ⟨41, 42⟩]]]⟩,
+            (some (.leaf ⟨⟨37, 38⟩, .punct ',' .joint⟩)) .oneOrMore ⟨38, 39⟩]
+          (some (.leaf ⟨⟨40, 41⟩, .punct ';' .joint⟩)) .zeroOrMore ⟨41, 42⟩]]]⟩,
    ⟨47, 48⟩, ⟨48, 49⟩,
    ⟨.bracket, ⟨50, 51⟩, ⟨78, 79⟩,
     [.group .paren ⟨51, 52⟩ ⟨77, 78⟩
@@ -150,8 +155,8 @@ private def deepArm : MacroRule :=
         [.repetition ⟨54, 55⟩ ⟨55, 56⟩ ⟨67, 68⟩
           [.repetition ⟨56, 57⟩ ⟨57, 58⟩ ⟨64, 65⟩
             [.group .bracket ⟨58, 59⟩ ⟨63, 64⟩ [.reference ⟨59, 60⟩ ⟨60, 63⟩ "gen"]]
-            (some ⟨⟨65, 66⟩, .punct ',' .joint⟩) .oneOrMore ⟨66, 67⟩]
-          (some ⟨⟨68, 69⟩, .punct ';' .joint⟩) .zeroOrMore ⟨69, 70⟩,
+            (some (.leaf ⟨⟨65, 66⟩, .punct ',' .joint⟩)) .oneOrMore ⟨66, 67⟩]
+          (some (.leaf ⟨⟨68, 69⟩, .punct ';' .joint⟩)) .zeroOrMore ⟨69, 70⟩,
          .repetition ⟨71, 72⟩ ⟨72, 73⟩ ⟨73, 74⟩ [] none .zeroOrMore ⟨74, 75⟩]]]⟩⟩
 
 set_option maxRecDepth 4096 in
@@ -179,6 +184,69 @@ private def deepIssue (body : String) : Option (Phase × ErrorCode × Span × Op
   match checked (inBody body) with
   | some (.error d) => some (d.phase, d.code, d.span, d.relatedSpan, d.message)
   | _ => none
+
+private def lifetimeSource : String :=
+  inBody "([$( $gen:ident )'r#é /* gap */ + =]) => { ($($gen)'λ* 'static) }"
+
+private def lifetimeArm : MacroRule :=
+  ⟨⟨.paren, ⟨16, 17⟩, ⟨53, 54⟩,
+    [.group .bracket ⟨17, 18⟩ ⟨52, 53⟩
+      [.repetition ⟨18, 19⟩ ⟨19, 20⟩ ⟨32, 33⟩
+        [.binding ⟨21, 22⟩ ⟨22, 25⟩ "gen" ⟨25, 26⟩ ⟨26, 31⟩ "ident"]
+        (some (.lifetime ⟨33, 34⟩ ⟨34, 38⟩ "r#é")) .oneOrMore ⟨49, 50⟩,
+       punct 51 '=']]⟩,
+   ⟨55, 56⟩, ⟨56, 57⟩,
+   ⟨.brace, ⟨58, 59⟩, ⟨82, 83⟩,
+    [.group .paren ⟨60, 61⟩ ⟨80, 81⟩
+      [.repetition ⟨61, 62⟩ ⟨62, 63⟩ ⟨67, 68⟩
+        [.reference ⟨63, 64⟩ ⟨64, 67⟩ "gen"]
+        (some (.lifetime ⟨68, 69⟩ ⟨69, 71⟩ "λ")) .zeroOrMore ⟨71, 72⟩,
+       punct 73 '\'' .joint, .token ⟨⟨74, 80⟩, .word "static"⟩]]⟩⟩
+
+set_option maxRecDepth 4096 in
+example :
+    (match opaqueDefinition lifetimeSource with
+    | some item => MacroRulesGrammar MacroRuleForest item ⟨item, lifetimeArm, [], none⟩
+    | none => False) := by
+  cbv
+  apply parseMacroRulesDefinition_iff.mp
+  cbv
+
+example :
+    (match checked (inBody "($($x:ident)'a'+) => {}") with
+    | some (.ok defn) => some defn.first.matcher.children
+    | _ => none) =
+    some [.repetition ⟨17, 18⟩ ⟨18, 19⟩ ⟨27, 28⟩
+      [.binding ⟨19, 20⟩ ⟨20, 21⟩ "x" ⟨21, 22⟩ ⟨22, 27⟩ "ident"]
+      (some (.leaf ⟨⟨28, 31⟩, .literal .char "'a'"⟩)) .oneOrMore ⟨31, 32⟩] := by cbv
+
+example : deepIssue "($($x:ident)'a?) => {}" =
+    some (.parse, .expected, ⟨28, 30⟩, some ⟨30, 31⟩, "`?` repetition takes no separator") := by cbv
+
+example : deepIssue "($($x:ident)*) => {$($x)'a?}" =
+    some (.parse, .expected, ⟨40, 42⟩, some ⟨42, 43⟩, "`?` repetition takes no separator") := by cbv
+
+example : deepIssue "($($x:ident)'a) => {}" =
+    some (.parse, .expected, ⟨30, 30⟩, none, "expected macro repetition operator `*`, `+`, or `?`") := by cbv
+
+example : deepIssue "($($x:ident)'a+=) => {}" =
+    some (.parse, .expected, ⟨30, 31⟩, none, "expected macro repetition operator `*`, `+`, or `?`") := by cbv
+
+example : parseItemFile (inBody "($($x:ident)' a+) => {}") =
+    .error ⟨.lex, .invalidLexeme, ⟨28, 40⟩, none, "unterminated single-quoted literal"⟩ := by cbv
+
+-- Hand-built streams check both guards directly. Production grouping only
+-- emits the apostrophe/name pair for a lexically contiguous lifetime.
+example : (parseMacroRepetitionTail 3
+    [.leaf ⟨0, 1⟩ (.punct '\'' .alone), .leaf ⟨1, 2⟩ (.word "a"), .leaf ⟨2, 3⟩ (.punct '+' .alone)]
+    ).mapError (·.span) = .error ⟨1, 2⟩ := by cbv
+
+example : (parseMacroRepetitionTail 4
+    [.leaf ⟨0, 1⟩ (.punct '\'' .joint), .leaf ⟨2, 3⟩ (.word "a"), .leaf ⟨3, 4⟩ (.punct '+' .alone)]
+    ).mapError (·.span) = .error ⟨2, 3⟩ := by cbv
+
+-- The fragment follow-set restriction is independent of separator syntax.
+example : ((checked (inBody "($($x:expr)'a*) => {}")).any Except.isOk) = true := by cbv
 
 -- The missing fragment is reported at the repetition closer, before its
 -- malformed separator. The dangling dollar uses the inner bracket closer.

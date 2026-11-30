@@ -72,22 +72,43 @@ inductive MacroRepetitionOperatorPrefix :
   | optional {span : Span} {spacing : Spacing} {rest : List TokenTree} :
       MacroRepetitionOperatorPrefix (.leaf span (.punct '?' spacing) :: rest) .zeroOrOne span rest
 
+/-- The grouped projection of one lifetime token begins with a joint
+apostrophe and has adjacent apostrophe and name ranges. -/
+inductive MacroLifetimeSeparatorPrefix :
+    List TokenTree → MacroRepetitionSeparator → List TokenTree → Prop where
+  | lifetime {apostropheSpan nameSpan : Span} {name : String} {rest : List TokenTree}
+      (adjacent : apostropheSpan.endByte = nameSpan.startByte) :
+      MacroLifetimeSeparatorPrefix
+        (.leaf apostropheSpan (.punct '\'' .joint) :: .leaf nameSpan (.word name) :: rest)
+        (.lifetime apostropheSpan nameSpan name) rest
+
+/-- A lifetime takes precedence over the single-leaf form. -/
+inductive MacroRepetitionSeparatorPrefix :
+    List TokenTree → MacroRepetitionSeparator → List TokenTree → Prop where
+  | lifetime {trees rest : List TokenTree} {separator : MacroRepetitionSeparator}
+      (written : MacroLifetimeSeparatorPrefix trees separator rest) :
+      MacroRepetitionSeparatorPrefix trees separator rest
+  | leaf {span : Span} {token : Leaf} {rest : List TokenTree}
+      (notDollar : ∀ spacing, token ≠ .punct '$' spacing)
+      (noLifetime : ¬ ∃ separator suffix, MacroLifetimeSeparatorPrefix (.leaf span token :: rest) separator suffix) :
+      MacroRepetitionSeparatorPrefix (.leaf span token :: rest) (.leaf ⟨span, token⟩) rest
+
 /-- Syntax after a repetition's closing parenthesis. A leading operator takes
-precedence over a separator. The separator is a single non-dollar leaf and
-requires `*` or `+`. Both forms preserve the exact sibling suffix. -/
+precedence over a separator. A separated repetition requires `*` or `+`,
+and both forms preserve the exact sibling suffix. -/
 inductive MacroRepetitionTailPrefix :
-    List TokenTree → Option MacroRuleToken → MacroRepetitionOp → Span → List TokenTree → Prop where
+    List TokenTree → Option MacroRepetitionSeparator → MacroRepetitionOp → Span → List TokenTree → Prop where
   | bare {trees rest : List TokenTree} {op : MacroRepetitionOp} {span : Span}
       (operator : MacroRepetitionOperatorPrefix trees op span rest) :
       MacroRepetitionTailPrefix trees none op span rest
-  | separated {leaf : Leaf} {sepSpan opSpan : Span} {trees rest : List TokenTree}
-      {op : MacroRepetitionOp}
-      (notDollar : ∀ spacing, leaf ≠ .punct '$' spacing)
+  | separated {trees afterSep rest : List TokenTree} {separator : MacroRepetitionSeparator}
+      {op : MacroRepetitionOp} {opSpan : Span}
       (noLeadingOp : ¬ ∃ first firstSpan suffix,
-        MacroRepetitionOperatorPrefix (.leaf sepSpan leaf :: trees) first firstSpan suffix)
-      (operator : MacroRepetitionOperatorPrefix trees op opSpan rest)
+        MacroRepetitionOperatorPrefix trees first firstSpan suffix)
+      (written : MacroRepetitionSeparatorPrefix trees separator afterSep)
+      (operator : MacroRepetitionOperatorPrefix afterSep op opSpan rest)
       (notOptional : op ≠ .zeroOrOne) :
-      MacroRepetitionTailPrefix (.leaf sepSpan leaf :: trees) (some ⟨sepSpan, leaf⟩) op opSpan rest
+      MacroRepetitionTailPrefix trees (some separator) op opSpan rest
 
 /-- The canonical fragment spellings of the checked grammar. -/
 def macroFragmentSpecifiers : List String :=
@@ -138,7 +159,7 @@ inductive MacroRuleForest (side : MacroRuleSide) :
       MacroRuleForest side eof (.leaf dollarSpan (.punct '$' spacing) :: trees) (node :: tail)
   | repetition {eof : Nat} {dollarSpan openSpan closeSpan opSpan : Span} {spacing : Spacing}
       {children afterGroup rest : List TokenTree} {body tail : List MacroRuleTree}
-      {separator : Option MacroRuleToken} {op : MacroRepetitionOp}
+      {separator : Option MacroRepetitionSeparator} {op : MacroRepetitionOp}
       (nonemptyMatcher : side = .matcher → children ≠ [])
       (inside : MacroRuleForest side closeSpan.startByte children body)
       (operator : MacroRepetitionTailPrefix afterGroup separator op opSpan rest)

@@ -67,13 +67,26 @@ private theorem metavariable_progress {dollar : Span} {side : MacroRuleSide}
     forestCount rest < forestCount trees := by
   cases h <;> simp [forestCount, treeCount] <;> omega
 
-private theorem repetitionTail_progress {trees rest : List TokenTree} {separator : Option MacroRuleToken}
+private theorem operator_progress {trees rest : List TokenTree} {op : MacroRepetitionOp} {span : Span}
+    (h : MacroRepetitionOperatorPrefix trees op span rest) :
+    forestCount rest < forestCount trees := by
+  cases h <;> simp [forestCount, treeCount]
+
+private theorem separator_progress {trees rest : List TokenTree} {separator : MacroRepetitionSeparator}
+    (h : MacroRepetitionSeparatorPrefix trees separator rest) :
+    forestCount rest < forestCount trees := by
+  cases h with
+  | leaf => simp [forestCount, treeCount]
+  | lifetime written => cases written; simp only [forestCount, treeCount]; omega
+
+private theorem repetitionTail_progress {trees rest : List TokenTree}
+    {separator : Option MacroRepetitionSeparator}
     {op : MacroRepetitionOp} {span : Span}
     (h : MacroRepetitionTailPrefix trees separator op span rest) :
     forestCount rest < forestCount trees := by
   cases h with
-  | bare op => cases op <;> simp [forestCount, treeCount]
-  | separated _ _ op _ => cases op <;> simp only [forestCount, treeCount] <;> omega
+  | bare op => exact operator_progress op
+  | separated _ written op _ => exact Nat.lt_trans (operator_progress op) (separator_progress written)
 
 private theorem parseCons_sound
     {head : Except Diagnostic (MacroRuleTree × List TokenTree)}

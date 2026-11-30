@@ -192,8 +192,66 @@ private theorem noLeadingOp_iff {trees : List TokenTree} :
       obtain ⟨op, span, rest⟩ := parsed
       exact (missing ⟨op, span, rest, repetitionOp_sound h⟩).elim
 
+private theorem lifetimeSeparator_iff {trees rest : List TokenTree} {separator : MacroRepetitionSeparator} :
+    lifetimeSeparator trees = some (separator, rest) ↔
+      MacroLifetimeSeparatorPrefix trees separator rest := by
+  constructor
+  · intro h
+    unfold lifetimeSeparator at h
+    split at h
+    · split at h
+      · rename_i adjacent
+        cases h
+        exact .lifetime adjacent
+      · contradiction
+    · contradiction
+  · intro h
+    cases h with
+    | lifetime adjacent => simp [lifetimeSeparator, adjacent]
+
+private theorem noLifetimeSeparator_iff {trees : List TokenTree} :
+    lifetimeSeparator trees = none ↔ ¬ ∃ separator rest, MacroLifetimeSeparatorPrefix trees separator rest := by
+  constructor
+  · rintro h ⟨separator, rest, written⟩
+    rw [lifetimeSeparator_iff.mpr written] at h
+    contradiction
+  · intro missing
+    cases eq : lifetimeSeparator trees with
+    | none => rfl
+    | some parsed =>
+      obtain ⟨separator, rest⟩ := parsed
+      exact (missing ⟨separator, rest, lifetimeSeparator_iff.mp eq⟩).elim
+
+private theorem parseRepetitionSeparator_iff {eof : Nat} {trees rest : List TokenTree}
+    {separator : MacroRepetitionSeparator} :
+    parseRepetitionSeparator eof trees = .ok (separator, rest) ↔
+      MacroRepetitionSeparatorPrefix trees separator rest := by
+  constructor
+  · intro h
+    unfold parseRepetitionSeparator at h
+    cases eq : lifetimeSeparator trees with
+    | some parsed =>
+      obtain ⟨written, suffix⟩ := parsed
+      simp [eq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      exact .lifetime (lifetimeSeparator_iff.mp eq)
+    | none =>
+      simp only [eq] at h
+      split at h
+      · contradiction
+      · rename_i sepSpan token suffix notDollar
+        cases h
+        exact .leaf notDollar (noLifetimeSeparator_iff.mp eq)
+      · contradiction
+  · intro h
+    cases h with
+    | lifetime written =>
+      simp [parseRepetitionSeparator, lifetimeSeparator_iff.mpr written]
+    | leaf notDollar noLifetime =>
+      simp [parseRepetitionSeparator, noLifetimeSeparator_iff.mpr noLifetime]
+
 public theorem parseMacroRepetitionTail_iff {eof : Nat} {trees rest : List TokenTree}
-    {separator : Option MacroRuleToken} {op : MacroRepetitionOp} {span : Span} :
+    {separator : Option MacroRepetitionSeparator} {op : MacroRepetitionOp} {span : Span} :
     parseMacroRepetitionTail eof trees = .ok (separator, op, span, rest) ↔
       MacroRepetitionTailPrefix trees separator op span rest := by
   constructor
@@ -206,31 +264,29 @@ public theorem parseMacroRepetitionTail_iff {eof : Nat} {trees rest : List Token
       obtain ⟨rfl, rfl, rfl, rfl⟩ := h
       exact .bare (repetitionOp_sound leading)
     | none =>
-      simp only [leading] at h
-      split at h
-      · rename_i sepSpan leaf afterSep
-        split at h
-        · contradiction
-        · rename_i notDollar
-          cases next : repetitionOp afterSep with
-          | none => simp [next] at h
-          | some parsed =>
-            obtain ⟨nextOp, nextSpan, suffix⟩ := parsed
-            simp only [next] at h
-            split at h
-            · contradiction
-            · rename_i notOptional
-              simp [pure, Except.pure] at h
-              obtain ⟨rfl, rfl, rfl, rfl⟩ := h
-              exact .separated notDollar (noLeadingOp_iff.mp leading) (repetitionOp_sound next)
-                (fun eq => notOptional (by rw [eq]; decide))
-      · contradiction
+      cases sepEq : parseRepetitionSeparator eof trees with
+      | error err => simp [leading, sepEq, bind, Except.bind] at h
+      | ok parsed =>
+        obtain ⟨sep, afterSep⟩ := parsed
+        cases next : repetitionOp afterSep with
+        | none => simp [leading, sepEq, next, bind, Except.bind] at h
+        | some parsed =>
+          obtain ⟨nextOp, nextSpan, suffix⟩ := parsed
+          simp only [leading, sepEq, next, bind, Except.bind] at h
+          split at h
+          · contradiction
+          · rename_i notOptional
+            simp [pure, Except.pure] at h
+            obtain ⟨rfl, rfl, rfl, rfl⟩ := h
+            exact .separated (noLeadingOp_iff.mp leading) (parseRepetitionSeparator_iff.mp sepEq)
+              (repetitionOp_sound next) (fun eq => notOptional (by rw [eq]; decide))
   · intro h
     cases h with
     | bare found =>
       simp [parseMacroRepetitionTail, repetitionOp_complete found, pure, Except.pure]
-    | separated notDollar noLeading found notOptional =>
+    | separated noLeading written found notOptional =>
       simp [parseMacroRepetitionTail, noLeadingOp_iff.mpr noLeading,
-        repetitionOp_complete found, notOptional, pure, Except.pure]
+        (parseRepetitionSeparator_iff (eof := eof)).mpr written, repetitionOp_complete found,
+        notOptional, bind, Except.bind, pure, Except.pure]
 
 end Silmaril.Proofs.Languages.Rust.Grammar
