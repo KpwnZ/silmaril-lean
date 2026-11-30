@@ -237,12 +237,16 @@ inductive Expr where
   | forPattern (span : Span) (label : Option LoopLabel) (keywordSpan : Span) (pattern : Pattern)
       (inSpan : Span) (iterator : Expr) (openBrace closeBrace : Span) (body : Block)
 
-/-- A statement with a written semicolon. A `let` may omit its type annotation
-and has an initializer in this fragment. -/
+/-- A statement with a written semicolon. Each `let` in this fragment has an
+initializer. Named bindings can carry a type annotation. -/
 inductive Stmt where
   | letBind (span : Span) (binder : Binder) (annotation : Option Ty) (init : Expr)
   | exprSemi (span : Span) (expr : Expr)
   | empty (span : Span)
+  /-- An initialized wildcard or tuple-struct pattern. A bare name or
+  `mut name` uses `letBind`. -/
+  | letPattern (span letSpan : Span) (pattern : Pattern) (equalsSpan : Span) (init : Expr)
+      (semiSpan : Span)
 
 /-- A brace-delimited block. An absent tail and an explicit unit tail are
 distinct, and expression statements retain their terminating semicolon. -/
@@ -276,7 +280,7 @@ def Expr.span : Expr → Span
 
 /-- The statement range including its semicolon. -/
 def Stmt.span : Stmt → Span
-  | .letBind span .. | .exprSemi span .. | .empty span => span
+  | .letBind span .. | .exprSemi span .. | .empty span | .letPattern span .. => span
 
 /-- A function parameter with a named binder and explicit type. -/
 structure Param where

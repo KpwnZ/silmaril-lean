@@ -17,14 +17,17 @@ body, including after a `break` with no value.
 Labels and jump targets are unresolved, and break values are unchecked.
 The block grammar requires a semicolon before a following statement or tail.
 
-A `while let` takes a pattern and scrutinee, and a `for` takes a pattern and iterator.
-Both use the shared pattern prefix, which admits `_`, a bare unresolved name,
+A `while let`, a `for` and an initialized local `let` all use the shared pattern
+prefix. It admits `_`, a bare unresolved name,
 `mut name`, and comma-separated tuple-struct fields headed by a single identifier.
 Fields use the same pattern grammar and any trailing comma is preserved.
-`for` retains its existing AST for bare identifiers. Pattern resolution and
-refutability are unchecked. A top-level `while let` scrutinee assignment needs
-parentheses. Qualified, rooted and generic pattern paths, other binding modifiers,
-alternatives, let chains and labeled blocks are outside the fragment.
+`for` retains its existing AST for bare identifiers. A local `let` retains its
+named-binding AST for a bare or mutable identifier, with optional type annotation.
+Wildcard and tuple-struct statements take an initializer directly after `=` and
+end at a written semicolon. Pattern resolution and refutability are unchecked.
+A top-level `while let` scrutinee assignment needs parentheses. Qualified, rooted
+and generic pattern paths, other binding modifiers, alternatives, let chains,
+let-else and labeled blocks are outside the fragment.
 
 The [Rust Reference loop grammar](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/expressions/loop-expr.md)
 specifies the label syntax. Rust 1.85.0 Edition 2024 rejects unraw `'_` and
@@ -577,16 +580,26 @@ private def parseBlockContents : Nat → Cursor → Except Diagnostic (List Stmt
       let (stmts, tail) ← parseBlockContents fuel rest
       return (.empty semi :: stmts, tail)
     if let some (start, rest) := word "let" c then
-      let (binder, rest) ← binder rest
+      let (pattern, rest) ← parsePattern fuel rest
+      let named : Option Binder := match pattern with
+        | .ident name => some ⟨name.span, name, .immutable⟩
+        | .mutIdent _ name => some ⟨pattern.span, name, .mutable⟩
+        | _ => none
       let (annotation, rest) ←
-        if let some (_, rest) := colon rest then
+        if let some (colonSpan, rest) := colon rest then do
+          if named.isNone then
+            throw (diagnostic .unsupported colonSpan "type annotations require a named let binding")
           (parseTy fuel rest).map fun (ty, rest) => (some ty, rest)
         else pure (none, rest)
-      let (_, rest) ← require (equals rest) rest "="
+      let (equalsSpan, rest) ← require (equals rest) rest "="
       let (init, rest) ← parseExpr fuel .expr rest
       let (semi, rest) ← requirePunct ';' rest
       let (stmts, tail) ← parseBlockContents fuel rest
-      return (.letBind ⟨start.startByte, semi.endByte⟩ binder annotation init.val :: stmts, tail)
+      let span : Span := ⟨start.startByte, semi.endByte⟩
+      let stmt := match named with
+        | some binder => Stmt.letBind span binder annotation init.val
+        | none => Stmt.letPattern span start pattern equalsSpan init.val semi
+      return (stmt :: stmts, tail)
     let (expr, rest) ← parseExpr fuel .statement c
     if rest.trees.isEmpty then return ([], some expr.val)
     let (semi, rest) ← require (punct ';' rest) rest "; or end of block"
@@ -690,7 +703,7 @@ public def identPrefix (eofByte : Nat) (trees : List TokenTree) :
   let (name, rest) ← identifier ⟨trees, eofByte⟩
   return (name, rest.trees)
 
-/-- Parse one pattern from the shared loop fragment, leaving the original siblings.
+/-- Parse one pattern from the shared source fragment, leaving the original siblings.
 Each tuple-struct field group must contain a complete comma-separated pattern
 list. Use the source EOF byte or the enclosing closing delimiter's start byte. -/
 public def patternPrefix (eofByte : Nat) (trees : List TokenTree) :

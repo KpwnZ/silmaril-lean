@@ -199,6 +199,13 @@ private def sourceDiagnostic (source : String) : Option Error :=
 private def sourceError (source : String) : Option ErrorKind :=
   (sourceDiagnostic source).map Error.kind
 
+#guard (["let _ = 0;", "let C(Some(x), _) = 0;"] : List String).all fun stmt =>
+  let beforeStmt := "fn f(){let mut cell=0;"
+  let start := beforeStmt.utf8ByteSize
+  sourceDiagnostic (beforeStmt ++ stmt ++ "}") ==
+    some ⟨.unsupportedStatement, ⟨start, start + stmt.utf8ByteSize⟩⟩ &&
+  sourceDiagnostic ("fn f(){" ++ stmt ++ "}") == some ⟨.expectedCell, ⟨7, 7 + stmt.utf8ByteSize⟩⟩
+
 #guard ([
     ("fn f(){let mut cell=0;let p=&raw mut cell;}", ⟨28, 41⟩),
     ("fn f(){let mut cell=0;&raw const cell}", ⟨22, 37⟩),

@@ -54,7 +54,7 @@ def lowerBody (linkage : Linkage) (locals : Locals) (result : ValueType) (tail :
     let ⟨call, checked⟩ ← lowerCall linkage locals expr
     let ⟨calls, restChecked⟩ ← lowerBody linkage locals result tail span rest
     return ⟨call :: calls, .call checked restChecked⟩
-  | .letBind span .. :: _ => .error ⟨span, .unsupportedStatement⟩
+  | .letBind span .. :: _ | .letPattern span .. :: _ => .error ⟨span, .unsupportedStatement⟩
 
 /-- Check and lower the Rust syntax to located native calls with a source derivation. -/
 def lower (linkage : Linkage) (entry : FnItem) (inputs : List Value) :
