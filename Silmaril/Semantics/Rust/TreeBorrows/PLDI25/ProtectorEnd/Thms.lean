@@ -70,4 +70,22 @@ theorem endCall_match {source target : Sparse.State} {call : CallId} {plan : End
       (∀ b, b ∉ plan.blocks → sl b = source.blocks b ∧ sr b = target.blocks b) :=
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.ProtectorEnd.endCall_match active calls related cover shape
 
+/-- Forward-related activated trees have the same scheduled keys. -/
+theorem target_covers {source target : Sparse.Blocks} {calls : List CallId}
+    {call : CallId} {plan : EndPlan} {writer : Block → Int → Option Tag}
+    (related : BlocksEqual calls source target) (cover : plan.Covers source call)
+    (shape : ∀ b tree, source b = some tree →
+      ∀ off, ActivatedExit (tree.map (Sparse.Item.project off)) calls call (writer b off)) :
+    plan.Covers target call :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.ProtectorEnd.target_covers related cover shape
+
+/-- Successful covering plans give the same block map, including explicit
+permission entries. Extra visits with empty snapshots contribute no patch. -/
+theorem accessAll_eq_of_covers {blocks left right : Sparse.Blocks} {calls : List CallId}
+    {call : CallId} {p q : EndPlan} (hp : p.Covers blocks call) (hq : q.Covers blocks call)
+    (hl : accessAll blocks calls call p = some left)
+    (hr : accessAll blocks calls call q = some right) :
+    left = right :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.ProtectorEnd.accessAll_eq_of_covers hp hq hl hr
+
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.ProtectorEnd
