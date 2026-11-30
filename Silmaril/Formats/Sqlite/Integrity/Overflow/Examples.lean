@@ -56,8 +56,9 @@ def formOf : Nat → Option CellForm
   | 2 => some .indexInterior
   | _ => none
 
-/-- Every payload-bearing cell: page number, form, and its verdict. -/
-def cells (bytes : Bytes) : List (Nat × CellForm × Verdict) :=
+/-- Every payload-bearing cell: page number, form, and its verdict (`none`
+when the walker cannot even find the cell's payload, so no cell is dropped). -/
+def sites (bytes : Bytes) : List (Nat × CellForm × Option Verdict) :=
   let g := geometryOf bytes
   let file := File.View.ofBytes bytes
   (List.range' 1 g.pageCount).flatMap fun number =>
@@ -67,11 +68,14 @@ def cells (bytes : Bytes) : List (Nat × CellForm × Verdict) :=
       let interior := if form = .indexInterior then 4 else 0
       let count := (page.be? (hdr + 3) 2).getD 0
       let usable := (page.sub? 0 g.usable).getD page
-      (List.range count).filterMap fun i => do
+      (List.range count).map fun i => (number, form, do
         let offset ← page.be? (hdr + 8 + interior + 2 * i) 2
         let (length, payloadAt) ← payloadSite? usable form offset
-        pure (number, form, classify file g page form.kind payloadAt length)
+        pure (classify file g page form.kind payloadAt length))
     | _, _ => []
+
+def cells (bytes : Bytes) : List (Nat × CellForm × Verdict) :=
+  (sites bytes).filterMap fun (number, form, verdict) => verdict.map ((number, form, ·))
 
 def admitted : Verdict → Option Payload
   | .admitted payload => some payload
@@ -116,7 +120,7 @@ example : localSize .tableLeaf 512 3004 = 464 ∧ overflowPages 512 3004 464 = 5
 /-! ## `overflow-table.db` -/
 
 #guard geometryOf tableFile == ⟨512, 512, 17⟩
-#guard (cells tableFile).all fun (_, _, v) => (admitted v).isSome
+#guard (sites tableFile).all fun (_, _, v) => (v.bind admitted).isSome
 -- Page 1 (schema) holds one cell; the table's leaves hold the seven rows.
 #guard (cells tableFile).length == 8
 -- Rows 2–6 spill (payloads 478, 600, 985, 986 and 3004 bytes); 1 and 7 do not.
@@ -131,7 +135,9 @@ example : localSize .tableLeaf 512 3004 = 464 ∧ overflowPages 512 3004 464 = 5
 /-! ## `overflow-index.db` -/
 
 #guard geometryOf indexFile == ⟨512, 512, 77⟩
-#guard (cells indexFile).all fun (_, _, v) => (admitted v).isSome
+#guard (sites indexFile).all fun (_, _, v) => (v.bind admitted).isSome
+-- Two schema rows, 24 table rows, 24 index entries.
+#guard (sites indexFile).length == 50
 -- One index interior page (type 2), whose cells spill.
 #guard ((cells indexFile).filter (·.2.1 == .indexInterior)).length == 2
 #guard ((cells indexFile).filter (·.2.1 == .indexInterior)).all fun (_, _, v) =>

@@ -62,7 +62,9 @@ describes the main slice, where spilled cells are `unsupported`. The
 - **Readers.** `readChain?` has explicit fuel. `readPayload?` passes
   `overflowPages` as the fuel. `payloadSite?` reads the payload length and
   offset for the three cell forms with `Varint.readNat?`. `readCell?`
-  composes the two.
+  composes the two. `payloadSite?` and `readCell?` have no theorem: they are
+  trusted glue, checked only by the fixtures. The proved boundary starts at
+  `(payloadAt, length)`.
 - **Verdicts.** `classify` returns:
   - `admitted payload` when the input is supported and meets `PayloadAt`;
   - `invalid` when the input is supported and no payload meets it;
@@ -152,10 +154,19 @@ geometry SQLite does not open. No claim of pragma equivalence is made.
 - `Gap.geometry` and `Gap.length` as above.
 - **Payload-length varint.** `payloadSite?` uses the shared
   `Varint.readNat?`, the same trusted record boundary as `Integrity/Layout`.
-  Stock's cell parsers keep 7 bits of a ninth varint byte where the varint
-  reader keeps 8. They can disagree only on a nine-byte, non-canonical
-  encoding of the payload length. SQLite does not write one, and the
-  difference is not modelled.
+  Stock's cell parsers (`btreeParseCellPtr`, `btreeParseCellPtrIndex`,
+  74031–74037 and 74112–74117) shift every one of up to nine bytes in by 7
+  bits, into a `u32`. The varint reader takes all 8 bits of a ninth byte and
+  does not wrap.
+  - Up to eight bytes, the two agree below `2^32`. Above that, stock wraps
+    and this reader gives a length of `2^31` or more, which is
+    `Gap.length`, so nothing is judged.
+  - A nine-byte encoding of the payload length is read differently. For
+    example, `80 80 80 80 80 80 80 81 05` is 133 in stock and 261 here.
+    Canonical nine-byte encodings are at least `2^56` (`Gap.length`).
+    Non-canonical ones that encode a small value are therefore misread
+    here. SQLite does not write them. This is an open assumption of the
+    trusted boundary, not modelled.
 - **Cell forms.** Table interior cells (type 5) carry no payload and are
   out of this topic's scope. Interior-page traversal, child pointers and key
   order are not here: they belong to the separate `Integrity/Interior` work,

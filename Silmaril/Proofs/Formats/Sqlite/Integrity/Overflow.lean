@@ -13,7 +13,7 @@ open Silmaril.Formats.Sqlite Silmaril.Formats.Sqlite.Integrity.Overflow
 
 /-! ## Slices -/
 
-theorem mapM_length {α β : Type} (f : α → Option β) :
+private theorem mapM_length {α β : Type} (f : α → Option β) :
     ∀ (l : List α) (r : List β), l.mapM f = some r → r.length = l.length
   | [], r, h => by simp at h; subst h; rfl
   | a :: l, r, h => by
