@@ -19,6 +19,10 @@ open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Kleisli (value
 
 variable {K N m : Nat}
 
+/-- Distance rank for the original residuals, with the spin at zero. -/
+def distanceRank (d : State K → Nat) : Fin (count K+1) → Nat :=
+  Fin.cases 0 (fun k => d (residualState k) + 1)
+
 /-- Position zero is the canonical spin. All other pure
 forwarding edges decrease the rank. -/
 structure RankedHops (rows : Fin (N+1) → Plan N m) where
