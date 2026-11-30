@@ -1691,7 +1691,7 @@ def PairedComponentSite (changes : ReturnFrame.Substitutions (core3 grow) (HostS
 /-- The operations that can be compared using just the reached shared store
 and active thread, without consulting either embedder. -/
 def componentStoreOp : (Eff (core3 grow) (HostState sig)).Op → Bool
-  | .get | .modify _ | .currentThread | .choose _ | .trap _ => true
+  | .get | .modify _ | .readCore | .memWrite .. | .currentThread | .choose _ | .trap _ => true
   | _ => false
 
 def waitableCalloutHost (poll : Bool) (mem : (core3 grow).MemAddr) (inst : InstId) : CanonHost (core3 grow) :=
@@ -7731,7 +7731,7 @@ def ComponentPreflightTail (profile : ProfileKind) (ready : HostReady (HostState
           planned check canon first second start incoming reached peer leading suffix finish
 
 /-- The finite body cut starts at the installed component invocation. The
-seven-step entry is consumed only if present in the actual checked run. -/
+eight-step entry is consumed only if present in the actual checked run. -/
 def ComponentAdmissionCut (profile : ProfileKind) (ready : HostReady (HostState sig))
     (base : HostImpl (core3 grow) (HostState sig)) (bindings : List (Binding sig))
     (older wider : ReturnFrame.Substitutions (core3 grow) (HostState sig))
@@ -7740,7 +7740,7 @@ def ComponentAdmissionCut (profile : ProfileKind) (ready : HostReady (HostState 
     (first second : ReturnFrame.Continuation (core3 grow) (HostState sig))
     (start incoming : Config (core3 grow) (HostState sig)) (labels : Trace grow sig)
     (finish : Config (core3 grow) (HostState sig)) : Prop :=
-  (∃ canon, FramedComponentEarlyPrefix profile ready base bindings wider check canon start incoming labels finish 7) ∨
+  (∃ canon, FramedComponentEarlyPrefix profile ready base bindings wider check canon start incoming labels finish 8) ∨
   ∃ peerFrames peerRest suffix,
     let canon := { check with frames := peerFrames, rest := peerRest }
     let reached := componentPreflightAt callee caller cx args start check
@@ -8057,13 +8057,13 @@ def CoreAcceptLoadCut (profile : ProfileKind) (ready : HostReady (HostState sig)
     (actual : Trace grow sig) (finish : Config (core3 grow) (HostState sig)) : Prop :=
   let checked := { left with store := loaded.1, ctl := check.control (coreAcceptAfterLoad leftTicket loaded.2) }
   let raw := { right with store := loaded.1, ctl := canon.control (coreAcceptAfterLoad rightTicket loaded.2) }
-  FramedComponentEarlyPrefix profile ready base bindings older check canon left right actual finish 3 ∨
-    ∃ residual, actual = [.tau, .tau, .tau] ++ residual ∧
+  FramedComponentEarlyPrefix profile ready base bindings older check canon left right actual finish 4 ∨
+    ∃ residual, actual = [.tau, .tau, .tau, .tau] ++ residual ∧
       (∀ place, ReturnFrame.Occurrence.Prefix profile ready (specDispatch ready base)
-        left place [.tau, .tau, .tau] checked place ∧
+        left place [.tau, .tau, .tau, .tau] checked place ∧
         ReturnFrame.Occurrence.Prefix profile ready (specDispatch ready (LiveDispatch.host bindings base))
-          right place [.tau, .tau, .tau] raw place) ∧
-      VisitorWriterPath profile ready base bindings left right [.tau, .tau, .tau] [.tau, .tau, .tau] checked raw ∧
+          right place [.tau, .tau, .tau, .tau] raw place) ∧
+      VisitorWriterPath profile ready base bindings left right [.tau, .tau, .tau, .tau] [.tau, .tau, .tau, .tau] checked raw ∧
       PairedComponentSite older checked raw check canon ∧
       Steps profile ready (specDispatch ready base) checked residual finish
 
