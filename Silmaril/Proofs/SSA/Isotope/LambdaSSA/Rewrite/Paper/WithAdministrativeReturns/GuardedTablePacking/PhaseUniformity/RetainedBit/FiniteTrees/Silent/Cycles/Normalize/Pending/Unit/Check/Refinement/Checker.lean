@@ -48,14 +48,20 @@ private theorem ready_refines {seen : Finset (Pair N M)} {l : ResidualAction N m
     | exit e v => exact .exit e v
     | request i j rel => exact .request i j rel
 
+theorem accepted_simulation_proof (ok : included g h a b = true) :
+    ∃ R : Fin N → Fin M → Prop, (∀ q, ActionRefines R (a q) (b q)) ∧
+      ∀ i j, R i j → g.opcode i = h.opcode j ∧ g.query i = h.query j ∧
+        ∀ tag pl, ActionRefines R (g.reply i tag pl) (h.reply j tag pl) := by
+  obtain ⟨seen,roots,steps⟩ := accepted_worklist_proof g h inspect a b ok
+  refine ⟨fun i j => (i,j) ∈ seen, fun q => ready_refines (roots q), ?_⟩
+  intro i j related
+  obtain ⟨tags,arms⟩ := steps (i,j) related
+  exact ⟨tags.1,tags.2,fun tag pl => ready_refines (arms tag pl)⟩
+
 theorem accepted_subset_proof (ok : included g h a b = true) (q : Bool) :
     ActionSubset g h (a q) (b q) := by
-  obtain ⟨seen,roots,steps⟩ := accepted_worklist_proof g h inspect a b ok
-  exact relation_subset_proof g h
-    (fun i j rel =>
-      let ⟨tags,arms⟩ := steps (i,j) rel
-      ⟨tags.1,tags.2,fun tag pl => ready_refines (arms tag pl)⟩)
-    (ready_refines (roots q))
+  obtain ⟨R,roots,steps⟩ := accepted_simulation_proof g h a b ok
+  exact relation_subset_proof g h steps (roots q)
 
 private def LeftOnly (t : Task N M m) : Prop :=
   ∃ o, peek g t.1 = some o ∧ peek h t.2 ≠ some o

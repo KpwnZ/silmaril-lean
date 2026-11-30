@@ -33,8 +33,9 @@ namespace Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.With
 open OrderedExits (Bits)
 open NTable.OrderedReflection (prefixObserve prefix_eq_of_valid)
 open Paper.WithCaseBind.BitQuery.RequestTree (Word event)
-open TwoExitPoll (Result encodeBit)
-open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Reply.Payload (Bit bit)
+open TwoExitPoll (Atoms Result encodeBit encodeAnswer)
+open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Reply.Payload (Bit Answer bit)
+open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Kleisli (value)
 
 variable {K L N M m : Nat}
 
@@ -130,6 +131,21 @@ theorem Closed.normalize_valid {t : Table K m} (c : Closed t) (h : RankedHops c.
     Valid (t.enter_typed i).hasType
       (selected_unit_typed h.normalRows (fun b => h.resolve (c.index (i,b)))).hasType :=
   WithPhaseUniformity.valid_of_eqv false (c.normalize_replay h i) _ _
+
+/-- Parameterized semantics of the exact selected Unit CFG. The raw
+primitive agrees with the typed request at each constructor query. -/
+theorem selected_unit_eval_with {F : Type → Type} [Monad F] [LawfulMonad F]
+    [Silmaril.Elgot.Iterate F] [Silmaril.Elgot.LawfulElgotMonad F]
+    (request : Bool → value Bit → F (value Answer))
+    (raw : Semantics.Erasure.Primitive F Instr (Sigma Atoms))
+    (badTerm : F (Value (Sigma Atoms))) (badRegion : F Result)
+    (compat : ∀ op q, raw (.ask op) (encodeBit (bit q)) =
+      request op (bit q) >>= pure ∘ encodeAnswer)
+    (rows : Fin (N+1) → Plan N m) (a : Bool → ResidualAction N m) (b : Bool) :
+    Semantics.Erasure.region badTerm badRegion raw
+      (Semantics.extend (fun _ => .unit) (encodeBit (bit b))) (selectedUnitCFG rows a) =
+      Sum.elim pure (Silmaril.Elgot.iter (planStepWith request ∘ rows)) (actionResult (a b)) :=
+  selected_eval_with request raw badTerm badRegion compat rows a b
 
 theorem selected_unit_prefix (rows : Fin (N+1) → Plan N m) (a : Bool → ResidualAction N m) (b : Bool) :
     prefixObserve (selectedUnitCFG rows a) b = actionPrefix rows (a b) :=
