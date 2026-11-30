@@ -4,6 +4,7 @@
 - **Scope:** Experimental end-to-end guide under `docs/projects/redis-c1/` building on the merged Neon Redis docs ([PR #5856](https://github.com/hiloopai/silmaril-lean/pull/5856), [PR #5966](https://github.com/hiloopai/silmaril-lean/pull/5966), [docs/projects/redis/README.md](../../redis/README.md)) and reconciled against `main` at commit `a5d72da9e9b3db36652f44ec875b54abded27368`.
 - **Target pin:** Redis OSS `8.12.0` GA (`215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2`), [reference.json](../reference.json), [inventory.json](../inventory.json).
 - **Boundary:** Docs-only guide. Every section separates **checked Lean models on `main`**, **empirical Redis OSS `8.12.0` probes / differential checks**, and **open scope**. Nothing in this document claims general Redis C-implementation refinement.
+- **Current coverage snapshot:** Section 4 below is a historical snapshot from `a5d72da9e` (#6151). For the current post-#6042 / #6257 coverage counts, landed slices (`Data.Strings`, `Data.Bitmaps`, `Data.HyperLogLog`, `Data.SortedSets`, `Data.Arrays`, `Data.Stream`, `Data.Keyspace`, `HashArgv`/`SetArgv`/`StringArgv`, `WireHistory`/`WireHistory.Strings`/`WireExec`, `Trace.Typed`, `PubSub.Pattern`, `Cluster.Migration`, hash deadlines), and residual-gap deliverables, see [../reconciliation.md](../reconciliation.md).
 
 ---
 

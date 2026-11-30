@@ -51,13 +51,32 @@ documentation, image and module identities are in [reference.json](reference.jso
 - The experimental typed choice-trace VM replays completed HGETALL and counted SPOP calls
   with explicit reply-order and sampling witnesses. [Profile](experimental/typed-choice-trace.md) ·
   [Evidence shard](experimental/typed-choice-trace.toml)
+- **[Post-#6042 / #6257 coverage reconciliation](reconciliation.md)** reconciles
+  this pinned `8.12.0` baseline against `main` (`2e1b672474`), separating
+  formal models, argv grammars, wire drivers, typed histories/EXEC (including
+  the `WireHistory.Strings` vs. `WireExec` boundary), runnable VMs, empirical
+  probes, upstream refinement, and grouped residual gaps.
 - [Experimental architecture, composition, and coverage guide](experimental/architecture-and-coverage.md)
-  traces binary framing through typed handlers to client histories, compares
-  consistency and composition boundaries, and records a reproducible coverage
-  snapshot.
-- [Experimental dense bitmaps](data-bindings-bitmaps.toml) covers decoded
-  GETBIT, SETBIT, BITCOUNT, BITPOS and BITOP on the shared store with
-  `bitmap-default-roaring no`.
+  traces binary framing through typed handlers to client histories and compares
+  consistency and composition boundaries (historical snapshot at `a5d72da9e`;
+  use [reconciliation.md](reconciliation.md) for current counts and slices).
+- [Experimental framed argv grammars](experimental/string-argv.md):
+  [list-argv](experimental/list-argv.md), [hash-argv](experimental/hash-argv.md),
+  [set-argv](experimental/set-argv.md), and [string-argv](experimental/string-argv.md)
+  (19 binary string forms); composed in
+  [mixed wire histories](experimental/wire-admissible-histories.md),
+  [binary string wire histories](experimental/wire-string-histories.md), and
+  [clean framed EXEC](experimental/wire-exec.md).
+- Sequential `Data.Store` binding shards (14 reconciled by
+  [reconcile_sequential.py](experimental/reconcile_sequential.py)):
+  [foundation](data-bindings.toml), [strings](data-bindings-strings.toml),
+  [lists](data-bindings-lists.toml), [hash](data-bindings-hash.toml),
+  [counted hash](data-bindings-hash-counted.toml), [sets](data-bindings-sets.toml),
+  [sorted sets](sorted-set-bindings.toml), [sparse arrays](data-bindings-arrays.toml),
+  [streams](data-bindings-streams.toml), [keyspace](data-bindings-keyspace.toml),
+  [dense bitmaps](data-bindings-bitmaps.toml),
+  [packed bitfields](data-bindings-packed-bitfields.toml),
+  [LCS](lcs.md), and [HyperLogLog](data-bindings-hyperloglog.toml).
 
 ## Inventory scope
 
