@@ -200,7 +200,7 @@ open-call relation at `mutable_reorder_write_up_activated_paper.v:94–114`.
 This theorem uses the stated fixed-pool certificates at those boundaries.
 [Frozen artifact](https://zenodo.org/records/15002703/files/coq_artifact.zip)
 
-## An explicit child with one Initialized Reserved protector
+## An explicit child with one initialized Reserved protector
 
 `Callee.Read.Scoped.Protected.open_child` opens a fresh child with an
 empty owner token. `acquire` then proves the literal mutable
@@ -223,9 +223,9 @@ and its historical protector ID. The public relation at the protected
 byte justifies restoring the parent owner map after erasing the child
 payload.
 
-The literal two-slot check selects `h`, binds its fresh pointer result,
-runs the existing recursive peer on a separate byte while the child
-is live, and resumes the original parent after the close.
+The literal two-slot check selects `h` and runs the existing recursive
+peer on a separate byte after the retag. It then binds the fresh pointer
+result, closes the child, and resumes the original parent.
 `resume_reserved` recovers the parent cleanup cell and cousin trees
 at the checked post-close states. The ranked adapter still needs a
 phase for the nonempty child payload and transport of its admitted
