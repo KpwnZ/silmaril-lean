@@ -22,6 +22,10 @@ theorem start_entry_call {programT programS : OpenCall.Program}
     OwnersBelow (ownCall owners s.nextCall []) (initCall s).nextTag :=
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.start_entry_call related wfT wfS bound
 
+/-- Well-formed metadata keeps every pending protector below the next call ID. -/
+theorem next_call_no_protector {s : Sparse.State} (wf : Source.StateWF s) : NoProtector s s.nextCall :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.next_call_no_protector wf
+
 /-- Opening the fresh call does not change access checks on old allocations. -/
 theorem write_after_init {s : Sparse.State} {p : Sparse.Place} {tree : Sparse.Tree}
     (wf : Source.StateWF s) (lookup : s.blocks p.location.1 = some tree) :

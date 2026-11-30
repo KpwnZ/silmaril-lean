@@ -127,3 +127,41 @@ and progress obligations for every selected target step, and
 satisfiability extraction to `ctx_ref` remain separate obligations.
 [Scheduler adequacy note](pldi25-scheduler-adequacy.md)
 [#6249](https://github.com/hiloopai/silmaril-lean/pull/6249)
+
+## Explicit child scope inside a certified body
+
+`Callee.Read.Scoped.open_and_bind` uses physical `Entry.Scheduled.Step` to
+open a fresh child call and bind its ID before dispatching `h`.
+`dispatch` uses the child table certificate and the actual argument
+substitution. `body_step` matches every physical target step of the
+certified flat child body. The invariant pairs the parent's world with an
+empty child owner token and the absence of any runtime protector naming
+that child on either side. Freshness follows from state well-formedness.
+Fixed-tree public reads and writes preserve the empty footprint, and
+matched public writes preserve the read certificates, including at the
+written byte.
+
+`explicit_child_close` inverts every physical target `EndCall` and matches
+it on the source. The checked exit snapshot has no accesses at any byte.
+The runtime removes the live call ID, and erasing the empty child token
+recovers the original owner map. `bind_child_return` and `close_and_resume`
+give the two let boundaries around the close, with the original parent
+world and the related return values. Stable peer permits survive open and
+close. The fixed two-slot check starts from literal aliased entry, runs
+`h` to store 57, runs a recursive peer cycle writing 20, then reads back
+57, closes the child and resumes the parent.
+[Scoped theorem header](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Callee/Read/Body/Scoped/Thms.lean)
+[Concrete pool check](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/FinitePools/Checks.lean)
+
+The rule anchors are `tree_borrows/expr_semantics.v:85–86,460–488`,
+`tree_borrows/bor_semantics.v:965–977` and
+`tree_borrows/step_laws/steps_refl_endcall.v:25–94`. The frozen
+`sim_endcall_own` uses an empty logical token and still runs the general
+operational access fold. This fragment derives the empty operational
+footprint for child bodies without retags. A child that installs
+protectors requires matching the resulting implicit accesses. The
+fixed-pool caller progress and safety projection still use
+`Activation.Step`, which has no reduction at the physical child
+`InitCall`. A fixed-pool adequacy lift needs caller progress and ranked
+matching in `Scheduled.Step` for the explicit scope phases.
+[Frozen artifact](https://zenodo.org/records/15002703/files/coq_artifact.zip)
