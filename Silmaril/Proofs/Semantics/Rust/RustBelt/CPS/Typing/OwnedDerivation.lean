@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Case.Owned.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Context.Defs
 
 import Silmaril.Semantics.Rust.RustBelt.CPS.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Context.Thms
@@ -10,6 +11,9 @@ import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.Memcpy.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Construction.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Case.Owned.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Product.Owned.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Aggregate.Subtype.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.OwnedPointer.Inclusion.Thms
 
 public section
 
@@ -76,6 +80,7 @@ theorem body_closed {ret scope T e} (derivation : Body ret scope T e) : e.Closed
     obtain ⟨payload, lookup⟩ := paired_lookup length arm
     exact ih i payload branch mode lookup arm
   | deleteParts bound _ _ _ ih => simpa [Expr.Closed, path_closed bound, value_closed] using ih
+  | productContext _ _ ih => exact ih
   | jump retBound bound _ _ => simp [Expr.Closed, retBound, bound]
 
 end Closure
@@ -256,6 +261,16 @@ mutual
     cases ty with
     | unit => rfl
     | sum variants => exact congrArg (1 + ·) (interp_max_width variants)
+    | product fields => exact (packed_product_size (interpVariants fields)).trans (interp_total_width fields)
+
+  private theorem interp_total_width (fields : List Layout) :
+      ((interpVariants (GF := GF) fields).map PackedType.size).sum = totalWidth fields := by
+    cases fields with
+    | nil => rfl
+    | cons field fields =>
+      change (field.interp (GF := GF)).size + ((interpVariants fields).map PackedType.size).sum =
+        field.width + totalWidth fields
+      rw [interp_width field, interp_total_width fields]
 
   private theorem interp_max_width (types : List Layout) :
       sumPayloadSize (interpVariants (GF := GF) types) = maxWidth types := by
@@ -357,6 +372,169 @@ private theorem slot_own_ptr (slot : Slot) :
   | whole ty => exact (Borrow.own_ptr_box ty.width ty.own).symm
   | slice n ty => rfl
 
+theorem product_parts_interp (env : Environment) (p : Expr) (n : Nat) (fields : List Layout) (off : Nat) :
+    Context.interp (GF := GF) env (productParts p n fields off) =
+      hastyPtrOffsets (env.close p) (ownProductPointer n) (interpVariants fields) off := by
+  induction fields generalizing off with
+  | nil => rfl
+  | cons field fields ih =>
+    simp only [productParts, Context.interp, List.map_cons, Slot.own, Contents.width, Contents.own,
+      interpVariants, hastyPtrOffsets, ownProductPointer, interp_width, productOffsetPath, close_offset] at *
+    exact congrArg (_ :: ·) (ih (off + field.width))
+
+private theorem interp_append (env : Environment) (T U : OwnedDerivation.Context) :
+    Context.interp (GF := GF) env (T ++ U) = Context.interp env T ++ Context.interp env U :=
+  List.map_append
+
+private theorem interp_perm (env : Environment) {T U : OwnedDerivation.Context} (perm : T.Perm U) :
+    (Context.interp (GF := GF) env T).Perm (Context.interp env U) :=
+  perm.map _
+
+private theorem product_slot_own {owner : Slot} {fields : List Layout}
+    (layout : owner.contents = .initialized (.product fields)) :
+    owner.own (GF := GF) = ownProductPointer owner.allocation (packedProduct (interpVariants fields)) := by
+  have size := interp_width (GF := GF) (.product fields)
+  rw [slot_own_ptr, layout]
+  simp only [ownProductPointer, show packedProduct (interpVariants (GF := GF) fields) =
+    (Layout.product fields).interp from rfl, size, Contents.width, Contents.own]
+
+private theorem product_fields_bound {scope : List String} {p : Expr} (bound : PathBound scope p)
+    (n : Nat) (fields : List Layout) (off : Nat) :
+    ∀ a ∈ productParts p n fields off, PathBound scope a.1 := by
+  induction fields generalizing off with
+  | nil => simp [productParts]
+  | cons ty fields ih =>
+    exact scoped_with_head (.offset bound) (ih (off + ty.width))
+
+private theorem extract_rest_bound {scope : List String} {p : Expr} {owner : Slot}
+    {T rest : OwnedDerivation.Context} (extract : Extract p owner T rest)
+    (bound : ∀ a ∈ T, PathBound scope a.1) : ∀ a ∈ rest, PathBound scope a.1 := by
+  cases extract with
+  | perm take => exact scoped_remainder (input := [(_, _)]) take bound
+  | @splitProduct base _ product _ fields _ frame rest _ take field =>
+    have baseBound : PathBound scope base :=
+      bound (base, product) (take.mem_iff.mpr List.mem_cons_self)
+    have partBound := scoped_remainder (input := [(p, owner)]) field
+      (product_fields_bound baseBound product.allocation fields 0)
+    intro a mem
+    rcases List.mem_append.mp mem with mem | mem
+    · exact partBound a mem
+    · exact scoped_remainder (input := [(base, product)]) take bound a mem
+  | mergeProduct _ _ take => exact scoped_remainder take bound
+
+private theorem product_context_bound {scope : List String} {T U : OwnedDerivation.Context}
+    (step : ProductContext T U) (bound : ∀ a ∈ T, PathBound scope a.1) :
+    ∀ a ∈ U, PathBound scope a.1 := by
+  cases step with
+  | @split p owner fields T frame _ take =>
+    have base : PathBound scope p := bound (p, owner) (take.mem_iff.mpr List.mem_cons_self)
+    intro a mem
+    rcases List.mem_append.mp mem with mem | mem
+    · exact product_fields_bound base owner.allocation fields 0 a mem
+    · exact scoped_remainder (input := [(p, owner)]) take bound a mem
+  | @merge p owner fields T frame _ nonempty take =>
+    have frameBound := scoped_remainder take bound
+    cases fields with
+    | nil => exact (nonempty rfl).elim
+    | cons ty fields =>
+      have first : PathBound scope (productOffsetPath p 0) :=
+        bound _ (take.mem_iff.mpr List.mem_cons_self)
+      cases first with
+      | offset base => exact scoped_with_head base frameBound
+  | @packUnit p ty T frame take =>
+    have base := bound (p, .whole (.initialized ty)) (take.mem_iff.mpr List.mem_cons_self)
+    exact scoped_with_head base (scoped_remainder (input := [(p, .whole (.initialized ty))]) take bound)
+
+private theorem components_in_order (E : ExternalCtx) (L : LocalCtx) (p : Expr)
+    (ptr : PackedType GF → Ownership GF) (fields : List (PackedType GF)) (off : Nat) (rest : TypeCtx GF) :
+    ExtractProductComponents E L p ptr fields off (hastyPtrOffsets p ptr fields off ++ rest) rest := by
+  induction fields generalizing off with
+  | nil => rfl
+  | cons field fields ih =>
+    exact ⟨_, tctx_incl_perm E L (.refl _), ih (off + field.size)⟩
+
+private theorem components_of_perm (E : ExternalCtx) (L : LocalCtx) (p : Expr)
+    (ptr : PackedType GF → Ownership GF) (fields : List (PackedType GF)) (off : Nat) (T rest : TypeCtx GF)
+    (nonempty : fields ≠ []) (perm : T.Perm (hastyPtrOffsets p ptr fields off ++ rest)) :
+    ExtractProductComponents E L p ptr fields off T rest := by
+  cases fields with
+  | nil => exact (nonempty rfl).elim
+  | cons ty fields =>
+    exact ⟨_, tctx_incl_perm E L perm, components_in_order E L p ptr fields (off + ty.size) rest⟩
+
+private theorem interp_nonempty {fields : List Layout} (nonempty : fields ≠ []) :
+    interpVariants (GF := GF) fields ≠ [] := by
+  cases fields with
+  | nil => exact (nonempty rfl).elim
+  | cons => intro no; cases no
+
+theorem extract_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
+    {p : Expr} {owner : Slot} {T rest : OwnedDerivation.Context} (extract : Extract p owner T rest) :
+    TypeCtxExtractHasty E L (env.close p) (owner.own (GF := GF)) (Context.interp env T) (Context.interp env rest) := by
+  cases extract with
+  | perm take => exact tctx_incl_perm E L (interp_perm env take)
+  | @splitProduct base _ product _ fields _ frame rest layout take field =>
+    let packed := interpVariants (GF := GF) fields
+    have parts : TypeCtxExtractHasty E L (env.close p) owner.own
+        (hastyPtrOffsets (env.close base) (ownProductPointer product.allocation) packed 0)
+        (Context.interp env rest) := by
+      rw [← product_parts_interp]
+      exact tctx_incl_perm E L (interp_perm env field)
+    have split := tctx_extract_split_own_prod E L (env.close base) (env.close p) product.allocation
+      packed owner.own (Context.interp env frame) (Context.interp env rest) parts
+    have arrange : TypeCtxExtractHasty E L (env.close base) product.own
+        (Context.interp (GF := GF) env T) (Context.interp env frame) :=
+      tctx_incl_perm E L (interp_perm env take)
+    rw [product_slot_own layout] at arrange
+    rw [interp_append]
+    exact tctx_incl_trans E L arrange split
+  | @mergeProduct p owner fields T rest layout nonempty take =>
+    let packed := interpVariants (GF := GF) fields
+    have packedNonempty : packed ≠ [] := interp_nonempty nonempty
+    have perm := interp_perm (GF := GF) env take
+    rw [interp_append, product_parts_interp] at perm
+    have components := components_of_perm E L (env.close p) (ownProductPointer owner.allocation)
+      packed 0 (Context.interp env T) (Context.interp env rest) packedNonempty perm
+    rw [product_slot_own layout]
+    exact tctx_extract_merge_own_prod E L (env.close p) owner.allocation packed _ _ packedNonempty components
+
+private theorem pack_leading_unit (E : ExternalCtx) (L : LocalCtx) (env : Environment) (p : Expr) (ty : Layout) :
+    TypeCtxIncl E L (Context.interp (GF := GF) env [(p, .whole (.initialized ty))])
+      (Context.interp env [(p, .whole (.initialized (.product [.unit, ty])))]) := by
+  let source := ty.interp (GF := GF)
+  let target := (Layout.product [.unit, ty]).interp (GF := GF)
+  let tail := packedProduct2 source packedUnit
+  have toTail : subtype E L source tail := (prod2_unit_rightid E L source).2
+  have toProduct : subtype E L tail target := (prod2_unit_leftid E L tail).2
+  have sub : subtype E L source target := subtype_trans E L source tail target toTail toProduct
+  let sourceBox := Shared.OwnedPointer.packedBox source
+  let targetBox := Shared.OwnedPointer.packedBox target
+  have boxed := Shared.OwnedPointer.box_mono E L source target sub
+  have conv := subtype_tctx_incl E L (env.close p) sourceBox.own targetBox.own
+    (subtype_ownership E L sourceBox targetBox boxed)
+  rw [Shared.OwnedPointer.packedBox_own, Shared.OwnedPointer.packedBox_own,
+    interp_width (GF := GF) ty, interp_width (GF := GF) (.product [.unit, ty])] at conv
+  exact conv
+
+theorem product_context_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
+    {T U : OwnedDerivation.Context} (step : ProductContext T U) :
+    TypeCtxIncl E L (Context.interp (GF := GF) env T) (Context.interp env U) := by
+  cases step with
+  | @split p owner fields T frame layout take =>
+    rw [interp_append, product_parts_interp]
+    have perm := interp_perm (GF := GF) env take
+    have arrange : TypeCtxIncl E L (Context.interp (GF := GF) env T)
+        (.hasty (env.close p) (ownProductPointer owner.allocation (packedProduct (interpVariants fields))) ::
+          Context.interp env frame) := by
+      rw [← product_slot_own layout]
+      exact tctx_incl_perm E L perm
+    exact tctx_incl_trans E L arrange (tctx_incl_frame_r E L _
+      (tctx_split_own_prod E L (env.close p) owner.allocation (interpVariants fields)))
+  | merge layout nonempty take => exact extract_interp E L env (.mergeProduct layout nonempty take)
+  | @packUnit p ty T frame take =>
+    exact tctx_incl_trans E L (tctx_incl_perm E L (interp_perm env take))
+      (tctx_incl_frame_r E L (Context.interp env frame) (pack_leading_unit E L env p ty))
+
 theorem case_parts_interp (env : Environment) (p : Expr) (n : Nat)
     (variants : List Layout) (payload : Layout) (rest : OwnedDerivation.Context) :
     Context.interp (GF := GF) env (caseParts p n variants payload ++ rest) =
@@ -412,17 +590,23 @@ theorem body_typed {ret scope T e} (derivation : Body ret scope T e) (E : Extern
     let p' := env.close p
     let own := slot.own (GF := GF)
     have extract : TypeCtxExtractHasty E L p' own (Context.interp (GF := GF) env T) (Context.interp (GF := GF) env rest) :=
-      tctx_incl_perm E L (take.map _)
+      extract_interp E L env take
     iapply type_letpath E L [returnEntry (GF := GF) L k] (Context.interp (GF := GF) env T) (Context.interp (GF := GF) env rest) p' own
       (.named x) (env.close next) (close_for_binder env x names (body_closed tail)) extract
     exact typed_under_binder E L ret k env scope x rest slot next names retValue
-      (scoped_remainder (input := [(p, slot)]) take pathsBound) fresh ih
+      (extract_rest_bound take pathsBound) fresh ih
   | @delete scope T rest p ty next _ take tail ih =>
     rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]), close_delete]
-    iapply type_delete E L [returnEntry (GF := GF) L k] (Context.interp (GF := GF) env T) (Context.interp (GF := GF) env rest)
-      ty.width ty.own (sized ty) (env.close (.var p)) (env.close next)
-      (scope_after env names (body_closed tail)) (take.map _)
-    exact ih env names retValue (scoped_remainder (input := [(.var p, .whole ty)]) take pathsBound)
+    let C := [returnEntry (GF := GF) L k]
+    let rest' := Context.interp (GF := GF) env rest
+    let place := env.close (.var p)
+    have extract := extract_interp (GF := GF) E L env take
+    change TypeCtxExtractHasty E L place (boxOwnership ty.width ty.own)
+      (Context.interp (GF := GF) env T) rest' at extract
+    iapply typed_body_tctx_incl E L C extract
+    iapply type_delete E L C _ rest' ty.width ty.own (sized ty) place (env.close next)
+      (scope_after env names (body_closed tail)) (.refl _)
+    exact ih env names retValue (extract_rest_bound take pathsBound)
   | @sumUnit scope T rest p variants next tag bound lookup take tail ih =>
     rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]), close_sum_unit]
     let types := interpVariants (GF := GF) variants
@@ -504,7 +688,7 @@ theorem body_typed {ret scope T e} (derivation : Body ret scope T e) (E : Extern
       rfl
     have extract : TypeCtxExtractHasty E L (env.close p) sumOwn (Context.interp (GF := GF) env T) rest' := by
       rw [← ownEq]
-      exact tctx_incl_perm E L (take.map _)
+      exact extract_interp E L env take
     let accepts : PackedType GF → Expr → Prop := fun ty e =>
       (⊢ typedBody E L C (ownedSumParts (env.close p) owner.allocation types ty rest') e) ∨
       (⊢ typedBody E L C (.hasty (env.close p) sumOwn :: rest') e)
@@ -512,7 +696,7 @@ theorem body_typed {ret scope T e} (derivation : Body ret scope T e) (E : Extern
         (arms.map (env.close ∘ Prod.fst)) := by
       apply forall2_mapped_of_lookup _ _ _ length
       rintro i payload ⟨e, mode⟩ lookup arm
-      have restBound := scoped_remainder (input := [(p, owner)]) take pathsBound
+      have restBound := extract_rest_bound take pathsBound
       have branch := ih i payload e mode lookup arm env names retValue
         (case_context_paths bound restBound mode)
       cases mode with
@@ -545,6 +729,9 @@ theorem body_typed {ret scope T e} (derivation : Body ret scope T e) (E : Extern
     iapply type_delete E L C _ rest' width (uninitOwnership width) (uninit_ownership_has_size width)
       (env.close p) (env.close next) (scope_after env names (body_closed tail)) (.refl _)
     exact ih env names retValue (scoped_remainder (input := caseParts p width variants payload) take pathsBound)
+  | @productContext scope T U e step _ ih =>
+    iapply typed_body_tctx_incl E L [returnEntry (GF := GF) L k] (product_context_interp E L env step)
+    exact ih env names retValue (product_context_bound step pathsBound)
   | @jump scope T p ty _ bound unit take =>
     obtain ⟨arg, argValue⟩ := close_var_value env p (names.mem_iff.mpr bound)
     have unitBox : boxOwnership ty.width (ty.own (GF := GF)) = boxOwnership 0 unitOwnership := by
