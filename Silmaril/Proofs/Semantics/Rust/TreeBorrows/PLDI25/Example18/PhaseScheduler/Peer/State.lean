@@ -72,7 +72,7 @@ private theorem retains {view : HeapletView} {owners : CallMap} {p : Sparse.Plac
     exact kept.elim (Ne.symm outside) publicByte
   simp [overwrite, ne]
 
-private theorem world {m : Model} {p : Sparse.Place} {view : HeapletView} {perm : Permission}
+theorem overwrite_world {m : Model} {p : Sparse.Place} {view : HeapletView} {perm : Permission}
     {t s : Sparse.State} {v w oldT oldS : Sparse.Scalar}
     (sep : Separate m p) (values : m.scalarRel v w)
     (allocatedT : t.heap p.location = some oldT) (allocatedS : s.heap p.location = some oldS)
@@ -89,7 +89,7 @@ private theorem world {m : Model} {p : Sparse.Place} {view : HeapletView} {perm 
     allocatedT := (overwrite_domain allocatedT v place.location).trans permit.allocatedT
     allocatedS := (overwrite_domain allocatedS w place.location).trans permit.allocatedS }
 
-private theorem active {m : Model} {p : Sparse.Place} {t s : Sparse.State}
+theorem overwrite_active {m : Model} {p : Sparse.Place} {t s : Sparse.State}
     {v w oldT oldS : Sparse.Scalar}
     (sep : Separate m p) (values : m.scalarRel v w)
     (allocatedT : t.heap p.location = some oldT) (allocatedS : s.heap p.location = some oldS)
@@ -97,7 +97,7 @@ private theorem active {m : Model} {p : Sparse.Place} {t s : Sparse.State}
     Active m (overwrite t p.location v) (overwrite s p.location w) := by
   have kept := retains (v := v) (w := w) (protected_ne sep) (public_active sep) allocatedT allocatedS
   obtain ⟨owned, cleanup, zero⟩ := OpenCall.preserve_store_premises kept before.owned before.cleanup before.zero
-  exact ⟨world sep values allocatedT allocatedS before.world, owned, cleanup, zero, before.size⟩
+  exact ⟨overwrite_world sep values allocatedT allocatedS before.world, owned, cleanup, zero, before.size⟩
 
 private theorem published {m : Model} {p : Sparse.Place} {t s : Sparse.State}
     {v w : Sparse.Scalar} (sep : Separate m p)
@@ -137,13 +137,13 @@ theorem overwrite_phase {m : Model} {p : Sparse.Place} {t s : Slot} {v w oldT ol
   cases phase with
   | reserved pending before site =>
     have kept := retains (v := v) (w := w) (protected_ne sep) sep.publicByte allocatedT allocatedS
-    exact .reserved pending (world sep values allocatedT allocatedS before) (preserve_site site kept)
+    exact .reserved pending (overwrite_world sep values allocatedT allocatedS before) (preserve_site site kept)
   | activating shape target source before =>
     obtain ⟨runT, atT, _⟩ := Trace.run v sep.pointerBlock sep.protectedBlock target
     obtain ⟨runS, atS, _⟩ := Trace.run w sep.pointerBlock sep.protectedBlock source
-    exact .activating shape runT runS (active sep values (atT.trans allocatedT) (atS.trans allocatedS) before)
-  | active pending before => exact .active pending (active sep values allocatedT allocatedS before)
-  | cleanup before => exact .cleanup (active sep values allocatedT allocatedS before)
+    exact .activating shape runT runS (overwrite_active sep values (atT.trans allocatedT) (atS.trans allocatedS) before)
+  | active pending before => exact .active pending (overwrite_active sep values allocatedT allocatedS before)
+  | cleanup before => exact .cleanup (overwrite_active sep values allocatedT allocatedS before)
   | published rel pub wf retag =>
     exact .published (overwrite_rel rel allocatedT allocatedS values) (published sep pub)
       (overwrite_wf wf allocatedS) ⟨retag.active, retag.footprint⟩

@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Adapter.Defs
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Thms
@@ -15,7 +15,7 @@ open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools
-open PhaseScheduler (Model Slot Phase RelatedPrograms entryS)
+open PhaseScheduler (Model Slot RelatedPrograms entryS)
 open PhaseScheduler.Peer (Keeps StablePermit)
 open OpenCall (overwrite)
 open Concurrent (PoolSafe Reducible)
@@ -32,12 +32,12 @@ private theorem entry_tail {program : OpenCall.Program} {ref cell : Block} {n : 
     cases same
     exact tail
 
-theorem prefix_main {m : Model} {n : Nat} {e : Source.Expr}
+theorem prefix_main {m : Model} {phase : Slot → Slot → Prop} {n : Nat} {e : Source.Expr}
     {t t' : Sparse.State} {s : Slot} {next : Thread}
-    (pre : PrefixPair m (n + 1) (.inl e, t) s)
+    (pre : PrefixPairFor m phase (n + 1) (.inl e, t) s)
     (step : Scheduled.Step m.targetProgram t e next t') :
     ∃ peer s', Concurrent.LocalSteps (Scheduled.Step m.sourceProgram) 1 s.1 s.2 peer s' ∧
-      PrefixPair m n (next, t') (peer, s') ∧
+      PrefixPairFor m phase n (next, t') (peer, s') ∧
       ∀ p, PhaseScheduler.Peer.Policy m p → StablePermit p t → StablePermit p s.2 →
         Keeps p t t' ∧ Keeps p s.2 s' := by
   cases pre with
@@ -51,18 +51,19 @@ theorem prefix_main {m : Model} {n : Nat} {e : Source.Expr}
       exact ⟨(Interleaved.advance policy.protectedBlock policy.pointerBlock pt preT rfl step).2.1,
         (Interleaved.advance policy.protectedBlock policy.pointerBlock ps (.advance checked tailS) rfl edge).2.1⟩
 
-theorem prefix_ready {m : Model} {n : Nat} {e : Source.Expr} {t : Sparse.State} {s : Slot}
-    (pre : PrefixPair m (n + 1) (.inl e, t) s) : Reducible (Scheduled.Step m.targetProgram) t e := by
+theorem prefix_ready {m : Model} {phase : Slot → Slot → Prop} {n : Nat} {e : Source.Expr} {t : Sparse.State} {s : Slot}
+    (pre : PrefixPairFor m phase (n + 1) (.inl e, t) s) : Reducible (Scheduled.Step m.targetProgram) t e := by
   cases pre with
   | pair preT _ _ =>
     cases preT with
     | advance checked _ => exact ⟨_, _, Interleaved.Pool.edge checked⟩
 
-theorem prefix_effect {m : Model} {footprint : Footprint} {n : Nat} {mt ms : Thread}
+theorem prefix_effect {m : Model} {phase : Slot → Slot → Prop} {footprint : Footprint} {n : Nat} {mt ms : Thread}
     {t s t' s' : Sparse.State}
+    (caller : Caller m phase)
     (policy : ∀ {p : Sparse.Place}, p ∈ footprint → PhaseScheduler.Peer.Policy m p)
     (effect : PeerEffect m.scalarRel footprint t s t' s') (pt : Permits footprint t) (ps : Permits footprint s)
-    (pre : PrefixPair m n (mt, t) (ms, s)) : PrefixPair m n (mt, t') (ms, s') := by
+    (pre : PrefixPairFor m phase n (mt, t) (ms, s)) : PrefixPairFor m phase n (mt, t') (ms, s') := by
   cases effect with
   | idle => exact pre
   | @store v w p member values =>
@@ -75,19 +76,20 @@ theorem prefix_effect {m : Model} {footprint : Footprint} {n : Nat} {mt ms : Thr
         atPlace.protectedBlock atPlace.pointerBlock byteT preT
       obtain ⟨preS', keptS⟩ := Interleaved.transport (v := w)
         atPlace.protectedBlock atPlace.pointerBlock byteS preS
-      exact .pair preT' preS' (PhaseScheduler.Peer.overwrite_phase atPlace.toSeparate values
+      exact .pair preT' preS' (caller.overwrite atPlace values
         (keptT.heap.trans byteT) (keptS.heap.trans byteS) phase)
 
-theorem phase_effect {m : Model} {footprint : Footprint} {mt ms : Thread} {t s t' s' : Sparse.State}
+theorem phase_effect {m : Model} {phase : Slot → Slot → Prop} {footprint : Footprint} {mt ms : Thread} {t s t' s' : Sparse.State}
+    (caller : Caller m phase)
     (policy : ∀ {p : Sparse.Place}, p ∈ footprint → PhaseScheduler.Peer.Policy m p)
     (effect : PeerEffect m.scalarRel footprint t s t' s') (pt : Permits footprint t) (ps : Permits footprint s)
-    (phase : Phase m (mt, t) (ms, s)) : Phase m (mt, t') (ms, s') := by
+    (before : phase (mt, t) (ms, s)) : phase (mt, t') (ms, s') := by
   cases effect with
-  | idle => exact phase
+  | idle => exact before
   | @store _ _ p member values =>
     obtain ⟨_, byteT⟩ := (pt p member).allocated
     obtain ⟨_, byteS⟩ := (ps p member).allocated
-    exact PhaseScheduler.Peer.overwrite_phase (policy member).toSeparate values byteT byteS phase
+    exact caller.overwrite (policy member) values byteT byteS before
 
 private theorem script_grammar {m : Model} {footprint : Footprint} {eT eS : Source.Expr}
     (script : Script m.scalarRel footprint eT eS) : Scheduled.SourceContinuation m eS := by
@@ -102,10 +104,10 @@ private theorem peer_grammar {m : Model} {footprint : Footprint} {peerT : Thread
   | write _ _ tail => exact ⟨rfl, ⟨trivial, trivial⟩, script_grammar tail⟩
   | bind tail => exact ⟨rfl, trivial, script_grammar tail⟩
 
-theorem at_prefix {m : Model} {footprints : List Footprint} {t s : Example18.Pool}
+theorem at_prefix {m : Model} {phase : Slot → Slot → Prop} {footprints : List Footprint} {t s : Example18.Pool}
     {mt ms : Thread} {n : Nat} (lookupT : t.threads[0]? = some mt) (lookupS : s.threads[0]? = some ms)
-    (frames : Frames m.scalarRel footprints t s) (pre : PrefixPair m n (mt, t.state) (ms, s.state)) :
-    Related m footprints t s := by
+    (frames : Frames m.scalarRel footprints t s) (pre : PrefixPairFor m phase n (mt, t.state) (ms, s.state)) :
+    RelatedFor m phase footprints t s := by
   refine ⟨mt, ms, lookupT, lookupS, frames, ?_⟩
   cases n with
   | succ n => exact .inl ⟨n, pre⟩
