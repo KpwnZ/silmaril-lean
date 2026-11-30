@@ -2,7 +2,7 @@ module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Nested.Defs
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Overwrite.Thms
-import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.Nested.Peer
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.Stack.Thms
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Caller
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.World
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Nested.Steps
@@ -74,8 +74,16 @@ theorem overwrite_local {m : Model} {outer inner : Reborrow} {reads : Sparse.Pla
   | outerOnly stage held => exact .outerOnly stage (overwrite_outer sep apart values atT atS held)
   | bindInner held => exact .bindInner (overwrite_open_inner sep apart values atT atS held)
   | retagInner stage held => exact .retagInner stage (overwrite_open_inner sep apart values atT atS held)
-  | both stage held =>
-    exact .both stage ⟨Callee.Read.Scoped.Protected.Nested.overwrite_live held.held ⟨sep, apart.1, apart.2⟩ values atT atS,
+  | @both a b x y _ _ _ stage held =>
+    have peer : Callee.Read.Scoped.Protected.Stack.PeerSite m
+        [reborrowScope inner b y, reborrowScope outer a x] p := by
+      refine ⟨sep, ?_⟩
+      intro scope member
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+      rcases member with rfl | rfl
+      · exact apart.2
+      · exact apart.1
+    exact .both stage ⟨Callee.Read.Scoped.Protected.Stack.overwrite_held held.held peer values atT atS,
       Protected.overwrite_live held.afterInner sep apart.1 values atT atS⟩
   | closingOuter stage held =>
     exact .closingOuter stage ⟨Protected.overwrite_live held.outer sep apart.1 values atT atS,

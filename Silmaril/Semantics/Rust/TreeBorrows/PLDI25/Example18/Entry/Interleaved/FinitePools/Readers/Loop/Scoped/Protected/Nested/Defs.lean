@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Defs
-public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.Nested.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.Stack.Defs
 
 public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Nested
@@ -84,7 +84,7 @@ inductive OpenInner (m : Model) (outer inner : Reborrow) (reads : Sparse.Place �
 
 structure BothLive (m : Model) (outer inner : Reborrow) (reads : Sparse.Place → Prop)
     (a b : CallId) (x y : Sparse.NumericTag) (t s : Sparse.State) : Prop where
-  held : Callee.Read.Scoped.Protected.Nested.Live m (reborrowScope outer a x) (reborrowScope inner b y) t s
+  held : Callee.Read.Scoped.Protected.Stack.Held m [reborrowScope inner b y, reborrowScope outer a x] t s
   afterInner : LiveFrame m outer reads a x (closed t b) (closed s b)
 
 structure ClosingOuter (m : Model) (outer inner : Reborrow) (reads : Sparse.Place → Prop)

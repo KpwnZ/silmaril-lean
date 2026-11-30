@@ -24,7 +24,7 @@ theorem site_retag {m : Model} {loc changed : Location} {old oldChanged : Sparse
     target := by simpa [retagRoot, replaceBlock, apart] using site.target
     source := by simpa [retagRoot, replaceBlock, apart] using site.source }
 
-private theorem bounds_outer {m : Model} {outer : Scope} {t s : Sparse.State}
+theorem bounds_outer {m : Model} {outer : Scope} {t s : Sparse.State}
     (held : outer.Live m t s) (bounds : OwnersBelow m.owners s.nextTag) :
     OwnersBelow (outer.model m).owners s.nextTag := by
   obtain ⟨tree, item, lookup, member, path, _, _⟩ := held.sourceFootprint.protectedEntry
@@ -59,7 +59,7 @@ private theorem no_outer_on_inner {outer inner : Scope}
   · simp [clear]
   · simpa [Entry.reservedChild, Entry.newChild, retagProtector] using distinct
 
-private theorem outer_projection {outer inner : Scope} {before after : Sparse.State}
+theorem outer_projection {outer inner : Scope} {before after : Sparse.State}
     (apart : inner.location.1 ≠ outer.location.1)
     (preserves : ∀ b, b ≠ inner.location.1 → after.blocks b = before.blocks b)
     (newTree : after.blocks inner.location.1 = some (childTree inner.root inner.location inner.old inner.via inner.call))

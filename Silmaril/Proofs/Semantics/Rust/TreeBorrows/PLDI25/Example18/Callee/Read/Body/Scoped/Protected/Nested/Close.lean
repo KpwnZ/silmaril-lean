@@ -52,7 +52,7 @@ theorem close_inner {m : Model} {outer inner : Scope} {t s : Sparse.State}
 
 /-- Closing a different call cannot alter reads on a tree with no item
 carrying that call's protector. -/
-private theorem read_filter_call {s : Sparse.State} {child : CallId} {p : Sparse.Place}
+theorem read_filter_call {s : Sparse.State} {child : CallId} {p : Sparse.Place}
     {tree : Sparse.Tree} (lookup : s.blocks p.location.1 = some tree)
     (other : ∀ item ∈ tree, item.info.protector.map Protector.call ≠ some child) :
     (closed s child).blocks.read (closed s child).calls p = s.blocks.read s.calls p := by

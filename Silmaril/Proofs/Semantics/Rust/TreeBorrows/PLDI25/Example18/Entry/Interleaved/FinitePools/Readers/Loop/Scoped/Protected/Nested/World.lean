@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Nested.Defs
-import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.Nested.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.Stack.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.Thms
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.Open
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.World
@@ -59,14 +59,15 @@ private theorem parent_memory {m : Model} {outerCall innerCall : CallId} {inner 
 theorem both_frame {m : Model} {outer inner : Reborrow} {reads : Sparse.Place → Prop}
     {a : CallId} {x : Sparse.NumericTag} {t s : Sparse.State}
     (programs : Programs m outer inner reads) (before : OuterOnly m outer inner reads a x t s)
-    (live : Example18.Callee.Read.Scoped.Protected.Nested.Live m (reborrowScope outer a x)
-      (reborrowScope inner s.nextCall s.nextTag)
+    (held : Example18.Callee.Read.Scoped.Protected.Stack.Held m
+      [reborrowScope inner s.nextCall s.nextTag, reborrowScope outer a x]
       (retagRoot (initCall t) inner.location inner.old s.nextCall inner.root)
       (retagRoot (initCall s) inner.location inner.old s.nextCall inner.root)) :
     BothLive m outer inner reads a s.nextCall x s.nextTag
       (retagRoot (initCall t) inner.location inner.old s.nextCall inner.root)
       (retagRoot (initCall s) inner.location inner.old s.nextCall inner.root) := by
   let base := (reborrowScope outer a x).model m
+  have live := Callee.Read.Scoped.Protected.Stack.to_two held
   obtain ⟨_, _, _, empty, _, _, _⟩ := Callee.Read.Scoped.Protected.open_child (m := base)
     before.outer.world.world before.outer.world.targetWF (inner_site before.inner programs.apart) [] []
   have outsideReads p hp :=
@@ -75,7 +76,7 @@ theorem both_frame {m : Model} {outer inner : Reborrow} {reads : Sparse.Place �
         (Callee.Read.Scoped.open_read before.outer.world.targetWF
           before.outer.world.world.framed.wf (before.outer.reads p hp)))
   obtain ⟨_, _, _, restored, wf, _, _⟩ := Callee.Read.Scoped.Protected.close live.outerAfter [] []
-  exact ⟨live, ⟨live.outerAfter, outsideReads,
+  exact ⟨held, ⟨live.outerAfter, outsideReads,
     Callee.Read.Scoped.Protected.resume_reserved before.outer.parent restored wf
       (parent_memory before.inner.referent before.inner.cell)
       (parent_memory before.inner.referent before.inner.cell)⟩⟩
