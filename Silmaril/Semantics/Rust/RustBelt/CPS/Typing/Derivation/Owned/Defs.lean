@@ -3,15 +3,17 @@ module
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Owned.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Construction.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Thms
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Defs
 
 /-!
-Syntax derivations for the whole-box instances of the RustBelt
+Syntax derivations for owning-pointer rules of the RustBelt
 [appendix §1.4.5](https://plv.mpi-sws.org/rustbelt/popl18/appendix.pdf#page=11).
 The rules use the pinned λRust
 [allocation and deletion](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/own.v#L221-304),
 [let and path](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L111-190),
 [memcpy](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L244-291),
 [sum initialization](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_sum.v#L184-264),
+[owned case](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_sum.v#L11-55),
 and [jump](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/cont.v#L11-26).
 -/
 
@@ -37,7 +39,7 @@ mutual
     | ty :: rest => max ty.width (maxWidth rest)
 end
 
-/-- The two forms of pointee in an owned, whole-allocation entry. -/
+/-- The two forms of pointee in an owned context entry. -/
 inductive Contents where
   | uninit (width : Nat)
   | initialized (layout : Layout)
@@ -46,9 +48,43 @@ def Contents.width : Contents → Nat
   | .uninit n => n
   | .initialized ty => ty.width
 
-/-- A list of hasty whole boxes at variable paths. Each instruction
-extracts its inputs by a permutation and preserves the remaining entries. -/
-abbrev Context := List (String × Contents)
+/-- Whole allocation owners and slices with their original allocation denominator. -/
+inductive Slot where
+  | whole (contents : Contents)
+  | slice (allocation : Nat) (contents : Contents)
+
+def Slot.contents : Slot → Contents
+  | .whole ty | .slice _ ty => ty
+
+def Slot.allocation : Slot → Nat
+  | .whole ty => ty.width
+  | .slice n _ => n
+
+/-- Hasty owning pointers at CPS paths, with linear context extraction by permutation. -/
+abbrev Context := List (Expr × Slot)
+
+/-- A variable or a frozen constant offset of a scoped path. -/
+inductive PathBound (scope : List String) : Expr → Prop where
+  | var {x : String} : x ∈ scope → PathBound scope (.var x)
+  | offset {p : Expr} {n : Int} :
+      PathBound scope p → PathBound scope (.binOp .offset p (.lit (.int n)))
+
+/-- The three linear entries of the split branch of frozen owned case. -/
+def caseParts (p : Expr) (n : Nat) (types : List Layout) (payload : Layout) : Context :=
+  [(.binOp .offset p (.lit (.int 0)), .slice n (.uninit 1)),
+   (sumPayloadPath p, .slice n (.initialized payload)),
+   (.binOp .offset p (.lit (.int (1 + (payload.width : Int)))),
+      .slice n (.uninit (maxWidth types - payload.width)))]
+
+/-- A branch selects the split or whole context of frozen owned case. -/
+inductive CaseMode where
+  | split
+  | whole
+
+def caseContext (p : Expr) (owner : Slot) (types : List Layout) (payload : Layout)
+    (rest : Context) : CaseMode → Context
+  | .split => caseParts p owner.allocation types payload ++ rest
+  | .whole => (p, owner) :: rest
 
 /-- A syntax-directed body derivation with a single unary return
 continuation expecting a boxed unit. Its rules inspect the open CPS
@@ -56,45 +92,63 @@ expression directly. Box binders are named and fresh in the current scope. -/
 inductive Body (ret : String) : List String → Context → Expr → Prop where
   /-- Frozen allocation and let. The new box has uninitialized contents. -/
   | new {scope T x n next} (fresh : x ∉ scope)
-      (tail : Body ret (x :: scope) ((x, .uninit n) :: T) next) :
+      (tail : Body ret (x :: scope) ((.var x, .whole (.uninit n)) :: T) next) :
       Body ret scope T (.letIn (.named x) (newExpr (n : Int)) next)
   /-- Frozen letpath, consuming exactly the extracted entry and renaming its path. -/
-  | letpath {scope T rest x p ty next} (fresh : x ∉ scope) (bound : p ∈ scope)
-      (take : T.Perm ((p, ty) :: rest))
-      (tail : Body ret (x :: scope) ((x, ty) :: rest) next) :
-      Body ret scope T (.letIn (.named x) (.var p) next)
+  | letpath {scope T rest x p slot next} (fresh : x ∉ scope) (bound : PathBound scope p)
+      (take : T.Perm ((p, slot) :: rest))
+      (tail : Body ret (x :: scope) ((.var x, slot) :: rest) next) :
+      Body ret scope T (.letIn (.named x) p next)
   /-- Frozen deletion of an exactly sized whole box. -/
   | delete {scope T rest p ty next} (bound : p ∈ scope)
-      (take : T.Perm ((p, ty) :: rest)) (tail : Body ret scope rest next) :
+      (take : T.Perm ((.var p, .whole ty) :: rest)) (tail : Body ret scope rest next) :
       Body ret scope T (.letIn .anon (deleteExpr (ty.width : Int) (.var p)) next)
   /-- Frozen unit injection. Retype the destination while its unwritten tail
   becomes padding. -/
   | sumUnit {scope T rest p variants next} {tag : Nat} (bound : p ∈ scope)
       (lookup : variants[tag]? = some .unit)
-      (take : T.Perm ((p, .uninit (Layout.sum variants).width) :: rest))
-      (tail : Body ret scope ((p, .initialized (.sum variants)) :: rest) next) :
+      (take : T.Perm ((.var p, .whole (.uninit (Layout.sum variants).width)) :: rest))
+      (tail : Body ret scope ((.var p, .whole (.initialized (.sum variants))) :: rest) next) :
       Body ret scope T (.letIn .anon (sumUnitExpr (tag : Int) (.var p)) next)
   /-- Frozen sum payload memcpy with an owning move source. The source
   keeps its allocation and becomes uninitialized. -/
   | sumMove {scope T rest dst src payload variants next} {tag : Nat}
       (dstBound : dst ∈ scope) (srcBound : src ∈ scope)
       (lookup : variants[tag]? = some payload)
-      (take : T.Perm ((dst, .uninit (Layout.sum variants).width) ::
-        (src, .initialized payload) :: rest))
-      (tail : Body ret scope ((dst, .initialized (.sum variants)) ::
-        (src, .uninit payload.width) :: rest) next) :
+      (take : T.Perm ((.var dst, .whole (.uninit (Layout.sum variants).width)) ::
+        (.var src, .whole (.initialized payload)) :: rest))
+      (tail : Body ret scope ((.var dst, .whole (.initialized (.sum variants))) ::
+        (.var src, .whole (.uninit payload.width)) :: rest) next) :
       Body ret scope T (.letIn .anon (sumMemcpyExpr (tag : Int) (payload.width : Int)
         (.var dst) (.var src)) next)
   /-- Frozen memcpy using read_own_move and write_own on whole boxes. -/
   | move {scope T rest dst src ty next}
       (dstBound : dst ∈ scope) (srcBound : src ∈ scope)
-      (take : T.Perm ((dst, .uninit ty.width) :: (src, ty) :: rest))
-      (tail : Body ret scope ((dst, ty) :: (src, .uninit ty.width) :: rest) next) :
+      (take : T.Perm ((.var dst, .whole (.uninit ty.width)) :: (.var src, .whole ty) :: rest))
+      (tail : Body ret scope ((.var dst, .whole ty) :: (.var src, .whole (.uninit ty.width)) :: rest) next) :
       Body ret scope T (.letIn .anon (memcpyExpr (.var dst) (.lit (.int ty.width)) (.var src)) next)
+  /-- Frozen owned case. The same index selects the layout, expression, and
+  choice of branch context. Branches may choose either context independently. -/
+  | caseOwn {scope T rest p owner variants} (arms : List (Expr × CaseMode))
+      (bound : PathBound scope p)
+      (sum : owner.contents = .initialized (.sum variants))
+      (take : T.Perm ((p, owner) :: rest))
+      (length : variants.length = arms.length)
+      (branches : ∀ (i : Nat) payload e mode, variants[i]? = some payload →
+        arms[i]? = some (e, mode) →
+        Body ret scope (caseContext p owner variants payload rest mode) e) :
+      Body ret scope T (.case (.read .na1 p) (arms.map Prod.fst))
+  /-- Rejoin the three slices of a whole allocation as uninitialized cells
+  and delete at the original base. The tag requires no type information. -/
+  | deleteParts {scope T rest p variants payload next} (bound : PathBound scope p)
+      (variant : payload ∈ variants)
+      (take : T.Perm (caseParts p (Layout.sum variants).width variants payload ++ rest))
+      (tail : Body ret scope rest next) :
+      Body ret scope T (.letIn .anon (deleteExpr ((Layout.sum variants).width : Int) p) next)
   /-- Frozen unary jump consuming the singleton boxed unit input. The
   zero-width uninitialized box is admissible by the frozen unit equivalence. -/
   | jump {scope T p ty} (retBound : ret ∈ scope) (bound : p ∈ scope)
-      (unit : ty = .initialized .unit ∨ ty = .uninit 0) (take : T.Perm [(p, ty)]) :
+      (unit : ty = .initialized .unit ∨ ty = .uninit 0) (take : T.Perm [(.var p, .whole ty)]) :
       Body ret scope T (.app (.var ret) [.var p])
 
 abbrev Environment := List (String × Value)
@@ -124,8 +178,12 @@ noncomputable def Contents.own : Contents → Ownership GF
   | .uninit n => uninitOwnership n
   | .initialized ty => ty.interp.own
 
+noncomputable def Slot.own : Slot → Ownership GF
+  | .whole ty => boxOwnership ty.width ty.own
+  | .slice n ty => Borrow.ownPtrOwnership n ty.width ty.own
+
 noncomputable def Context.interp (env : Environment) (T : Context) : TypeCtx GF :=
-  T.map fun (p, ty) => .hasty (env.close (.var p)) (boxOwnership ty.width ty.own)
+  T.map fun (p, slot) => .hasty (env.close p) slot.own
 
 /-- The semantic continuation context corresponding to the singleton
 return continuation in the derivation. -/

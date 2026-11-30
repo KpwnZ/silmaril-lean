@@ -1,12 +1,15 @@
 module
 
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Case.Owned.Defs
 
 import Silmaril.Semantics.Rust.RustBelt.CPS.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Context.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Owned.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.Memcpy.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Construction.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Case.Owned.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Thms
 
 public section
 
@@ -22,6 +25,33 @@ private theorem value_closed (v : Value) (scope : List String) : v.toExpr.isClos
 private theorem value_fixed (v w : Value) (x : String) : v.toExpr.subst x w.toExpr = v.toExpr :=
   subst_eq_self_of_closed _ _ _ v.closed (by simp)
 
+private theorem path_closed {scope : List String} {p : Expr} (bound : PathBound scope p) :
+    p.Closed scope := by
+  induction bound with
+  | var bound => simp [Expr.Closed, Expr.isClosed, bound]
+  | offset _ ih => simpa [Expr.Closed, Expr.isClosed] using ih
+
+private theorem path_weaken {scope scope' : List String} {p : Expr} (bound : PathBound scope p)
+    (includeScope : ∀ x ∈ scope, x ∈ scope') : PathBound scope' p := by
+  induction bound with
+  | var bound => exact .var (includeScope _ bound)
+  | offset _ ih => exact .offset ih
+
+private theorem paired_lookup {α β : Type} {xs : List α} {ys : List β} {i : Nat} {b : β}
+    (length : xs.length = ys.length) (lookup : ys[i]? = some b) : ∃ a, xs[i]? = some a := by
+  obtain ⟨within, _⟩ := List.getElem?_eq_some_iff.mp lookup
+  have within' : i < xs.length := by rw [length]; exact within
+  exact ⟨xs[i], List.getElem?_eq_some_iff.mpr ⟨within', rfl⟩⟩
+
+private theorem are_closed_of_members {scope : List String} {es : List Expr}
+    (closed : ∀ e ∈ es, e.Closed scope) : Expr.areClosed scope es = true := by
+  induction es with
+  | nil => rfl
+  | cons e es ih =>
+    have head := closed e List.mem_cons_self
+    have tail := ih (fun e' mem => closed e' (List.mem_cons_of_mem _ mem))
+    simp [Expr.areClosed, head, tail]
+
 section Closure
 
 attribute [local simp] Expr.letIn Expr.isClosed Expr.areClosed Binder.names Binder.name?
@@ -30,13 +60,22 @@ attribute [local simp] Expr.letIn Expr.isClosed Expr.areClosed Binder.names Bind
 theorem body_closed {ret scope T e} (derivation : Body ret scope T e) : e.Closed scope := by
   induction derivation with
   | new _ _ ih => simpa [Expr.Closed, value_closed] using ih
-  | letpath _ bound _ _ ih => simpa [Expr.Closed, bound] using ih
+  | letpath _ bound _ _ ih => simpa [Expr.Closed, path_closed bound] using ih
   | delete bound _ _ ih => simpa [Expr.Closed, bound, value_closed] using ih
   | sumUnit bound _ _ _ ih => simpa [Expr.Closed, bound] using ih
   | sumMove dstBound srcBound _ _ _ ih =>
     simpa [Expr.Closed, dstBound, srcBound, value_closed] using ih
   | move dstBound srcBound _ _ ih =>
     simpa [Expr.Closed, dstBound, srcBound, value_closed] using ih
+  | @caseOwn scope T rest p owner variants arms bound _ _ length _ ih =>
+    simp only [Expr.Closed, Expr.isClosed, path_closed bound, Bool.true_and]
+    apply are_closed_of_members
+    intro e mem
+    obtain ⟨⟨branch, mode⟩, member, rfl⟩ := List.mem_map.mp mem
+    obtain ⟨i, arm⟩ := List.mem_iff_getElem?.mp member
+    obtain ⟨payload, lookup⟩ := paired_lookup length arm
+    exact ih i payload branch mode lookup arm
+  | deleteParts bound _ _ _ ih => simpa [Expr.Closed, path_closed bound, value_closed] using ih
   | jump retBound bound _ _ => simp [Expr.Closed, retBound, bound]
 
 end Closure
@@ -107,6 +146,13 @@ private theorem close_for_binder (env : Environment) (x : String) {scope : List 
   · simp
   · exact List.mem_append_left _ (names.mem_iff.mpr mem)
 
+private theorem scope_after (env : Environment) {scope : List String}
+    (names : env.names.Perm scope) {e : Expr} (closed : e.Closed scope) :
+    (env.close e).Closed [] := by
+  apply close_body
+  rw [List.append_nil]
+  exact closed_weaken _ closed (fun _ mem => names.mem_iff.mpr mem)
+
 section Substitution
 
 attribute [local simp] Expr.letIn Expr.subst Expr.substEach Binder.names Binder.name?
@@ -164,6 +210,32 @@ private theorem close_sum_move (env : Environment) (tag n : Int) (dst src : Expr
     rcases pair with ⟨x, v⟩
     simpa [close_cons] using ih (dst.subst x v.toExpr) (src.subst x v.toExpr)
 
+private theorem close_offset (env : Environment) (p : Expr) (n : Int) :
+    env.close (.binOp .offset p (.lit (.int n))) = .binOp .offset (env.close p) (.lit (.int n)) := by
+  induction env generalizing p with
+  | nil => rfl
+  | cons pair env ih =>
+    rcases pair with ⟨x, v⟩
+    exact ih (p.subst x v.toExpr)
+
+private theorem subst_each_map (es : List Expr) (x : String) (v : Expr) :
+    Expr.substEach x v es = es.map (fun e => e.subst x v) := by
+  induction es with
+  | nil => rfl
+  | cons e es ih => simp [ih]
+
+private theorem close_case (env : Environment) (p : Expr) (es : List Expr) :
+    env.close (.case (.read .na1 p) es) = .case (.read .na1 (env.close p)) (es.map env.close) := by
+  induction env generalizing p es with
+  | nil =>
+    change Expr.case (.read .na1 p) es = .case (.read .na1 p) (es.map id)
+    simp
+  | cons pair env ih =>
+    rcases pair with ⟨x, v⟩
+    simp only [close_cons, Expr.subst, subst_each_map]
+    rw [ih (p.subst x v.toExpr) (es.map (fun e => e.subst x v.toExpr)), List.map_map]
+    rfl
+
 private theorem close_jump (env : Environment) (fn arg : Expr) :
     env.close (.app fn [arg]) = .app (env.close fn) [env.close arg] := by
   induction env generalizing fn arg with
@@ -215,32 +287,26 @@ private theorem sized (ty : Contents) : OwnershipHasSize (ty.own (GF := GF)) ty.
 
 private theorem interp_extend (env : Environment) (x : String) (v : Value)
     (T : OwnedDerivation.Context) (scope : List String) (names : env.names.Perm scope)
-    (pathsBound : ∀ a ∈ T, a.1 ∈ scope) :
+    (pathsBound : ∀ a ∈ T, PathBound scope a.1) :
     Context.interp (GF := GF) (env ++ [(x, v)]) T = Context.interp (GF := GF) env T := by
   unfold Context.interp
   apply List.map_congr_left
   intro a mem
-  obtain ⟨p, ty⟩ := a
-  obtain ⟨w, path⟩ := close_var_value env p (names.mem_iff.mpr (pathsBound (p, ty) mem))
-  simp only [close_extend, path, value_fixed]
+  obtain ⟨p, slot⟩ := a
+  have closed := scope_after env names (path_closed (pathsBound (p, slot) mem))
+  have fixed := subst_eq_self_of_closed _ x v.toExpr closed (by simp)
+  simp only [close_extend, fixed]
 
 private theorem interp_extend_cons (env : Environment) (x : String) (v : Value)
-    (T : OwnedDerivation.Context) (ty : Contents) (scope : List String) (names : env.names.Perm scope)
-    (fresh : x ∉ scope) (pathsBound : ∀ a ∈ T, a.1 ∈ scope) :
-    Context.interp (GF := GF) (env ++ [(x, v)]) ((x, ty) :: T) =
-      .hasty v.toExpr (boxOwnership ty.width ty.own) :: Context.interp (GF := GF) env T := by
-  change .hasty (Environment.close (env ++ [(x, v)]) (.var x)) (boxOwnership ty.width ty.own) ::
+    (T : OwnedDerivation.Context) (slot : Slot) (scope : List String) (names : env.names.Perm scope)
+    (fresh : x ∉ scope) (pathsBound : ∀ a ∈ T, PathBound scope a.1) :
+    Context.interp (GF := GF) (env ++ [(x, v)]) ((.var x, slot) :: T) =
+      .hasty v.toExpr slot.own :: Context.interp (GF := GF) env T := by
+  change .hasty (Environment.close (env ++ [(x, v)]) (.var x)) slot.own ::
     Context.interp (GF := GF) (env ++ [(x, v)]) T = _
   rw [interp_extend env x v T scope names pathsBound]
   rw [close_extend, close_var_fresh env x (fun mem => fresh (names.mem_iff.mp mem))]
   simp [Expr.subst]
-
-private theorem scope_after (env : Environment) {scope : List String}
-    (names : env.names.Perm scope) {e : Expr} (closed : e.Closed scope) :
-    (env.close e).Closed [] := by
-  apply close_body
-  rw [List.append_nil]
-  exact closed_weaken _ closed (fun _ mem => names.mem_iff.mpr mem)
 
 private theorem fresh_for_let (env : Environment) {scope : List String}
     (names : env.names.Perm scope) {x : String} (fresh : x ∉ scope) :
@@ -250,40 +316,88 @@ private theorem fresh_for_let (env : Environment) {scope : List String}
   simpa [Binder.names, Binder.name?] using (show p ≠ x from fun eq => fresh (eq ▸ bound))
 
 private theorem scoped_remainder {scope : List String} {T input rest : OwnedDerivation.Context}
-    (take : T.Perm (input ++ rest)) (pathsBound : ∀ a ∈ T, a.1 ∈ scope) :
-    ∀ a ∈ rest, a.1 ∈ scope :=
+    (take : T.Perm (input ++ rest)) (pathsBound : ∀ a ∈ T, PathBound scope a.1) :
+    ∀ a ∈ rest, PathBound scope a.1 :=
   fun a mem => pathsBound a (take.mem_iff.mpr (List.mem_append_right input mem))
 
-private theorem scoped_with_head {scope : List String} {p : String} {ty : Contents} {T : OwnedDerivation.Context}
-    (bound : p ∈ scope) (pathsBound : ∀ a ∈ T, a.1 ∈ scope) :
-    ∀ a ∈ (p, ty) :: T, a.1 ∈ scope := by
+private theorem scoped_with_head {scope : List String} {p : Expr} {slot : Slot} {T : OwnedDerivation.Context}
+    (bound : PathBound scope p) (pathsBound : ∀ a ∈ T, PathBound scope a.1) :
+    ∀ a ∈ (p, slot) :: T, PathBound scope a.1 := by
   intro a mem
   rcases List.mem_cons.mp mem with rfl | mem
   · exact bound
   · exact pathsBound a mem
 
+private theorem forall2_mapped_of_lookup {α β α' β' : Type}
+    (f : α → α') (g : β → β') (R : α' → β' → Prop) {xs : List α} {ys : List β}
+    (length : xs.length = ys.length)
+    (paired : ∀ (i : Nat) a b, xs[i]? = some a → ys[i]? = some b → R (f a) (g b)) :
+    List.Forall₂ R (xs.map f) (ys.map g) := by
+  induction xs generalizing ys with
+  | nil =>
+    cases ys with
+    | nil => exact .nil
+    | cons b ys => simp at length
+  | cons a xs ih =>
+    cases ys with
+    | nil => simp at length
+    | cons b ys =>
+      exact .cons (paired 0 a b rfl rfl) (ih (Nat.succ.inj length)
+        (fun i a' b' ha hb => paired (i + 1) a' b' ha hb))
+
+private theorem interp_variants_map (types : List Layout) :
+    interpVariants (GF := GF) types = types.map (fun ty => ty.interp) := by
+  induction types with
+  | nil => rfl
+  | cons head rest ih => exact congrArg (head.interp :: ·) ih
+
+private theorem slot_own_ptr (slot : Slot) :
+    slot.own (GF := GF) = Borrow.ownPtrOwnership slot.allocation slot.contents.width slot.contents.own := by
+  cases slot with
+  | whole ty => exact (Borrow.own_ptr_box ty.width ty.own).symm
+  | slice n ty => rfl
+
+theorem case_parts_interp (env : Environment) (p : Expr) (n : Nat)
+    (variants : List Layout) (payload : Layout) (rest : OwnedDerivation.Context) :
+    Context.interp (GF := GF) env (caseParts p n variants payload ++ rest) =
+      ownedSumParts (env.close p) n (interpVariants variants) payload.interp (Context.interp env rest) := by
+  simp only [caseParts, Context.interp, List.cons_append, List.nil_append, List.map_cons,
+    ownedSumParts, Slot.own, Contents.width, Contents.own, sumPayloadPath, close_offset,
+    interp_width payload, interp_max_width variants]
+
+private theorem case_context_paths {scope : List String} {p : Expr} {owner : Slot}
+    {variants : List Layout} {payload : Layout} {rest : OwnedDerivation.Context}
+    (bound : PathBound scope p) (frame : ∀ a ∈ rest, PathBound scope a.1) (mode : CaseMode) :
+    ∀ a ∈ caseContext p owner variants payload rest mode, PathBound scope a.1 := by
+  cases mode with
+  | whole => exact scoped_with_head bound frame
+  | split =>
+    exact scoped_with_head (.offset bound)
+      (scoped_with_head (.offset bound) (scoped_with_head (.offset bound) frame))
+
 private theorem typed_under_binder (E : ExternalCtx) (L : LocalCtx) (ret : String) (k : Value)
-    (env : Environment) (scope : List String) (x : String) (T : OwnedDerivation.Context) (ty : Contents) (next : Expr)
+    (env : Environment) (scope : List String) (x : String) (T : OwnedDerivation.Context) (slot : Slot) (next : Expr)
     (names : env.names.Perm scope) (retValue : env.close (.var ret) = k.toExpr)
-    (pathsBound : ∀ a ∈ T, a.1 ∈ scope) (fresh : x ∉ scope)
+    (pathsBound : ∀ a ∈ T, PathBound scope a.1) (fresh : x ∉ scope)
     (ih : ∀ env' : Environment, env'.names.Perm (x :: scope) → env'.close (.var ret) = k.toExpr →
-      (∀ a ∈ (x, ty) :: T, a.1 ∈ x :: scope) →
-      ⊢ typedBody E L [returnEntry (GF := GF) L k] (Context.interp (GF := GF) env' ((x, ty) :: T)) (env'.close next)) :
+      (∀ a ∈ (.var x, slot) :: T, PathBound (x :: scope) a.1) →
+      ⊢ typedBody E L [returnEntry (GF := GF) L k] (Context.interp (GF := GF) env' ((.var x, slot) :: T)) (env'.close next)) :
     ⊢ ∀ v : Value, typedBody E L [returnEntry (GF := GF) L k]
-      (.hasty v.toExpr (boxOwnership ty.width ty.own) :: Context.interp (GF := GF) env T)
+      (.hasty v.toExpr slot.own :: Context.interp (GF := GF) env T)
       (Expr.substBinder (.named x) v.toExpr (env.close next)) := by
   iintro %v
   have keepRet : Environment.close (env ++ [(x, v)]) (.var ret) = k.toExpr := by
     rw [close_extend, retValue, value_fixed]
-  have context : ∀ a ∈ (x, ty) :: T, a.1 ∈ x :: scope :=
-    scoped_with_head List.mem_cons_self (fun a mem => List.mem_cons_of_mem _ (pathsBound a mem))
+  have context : ∀ a ∈ (.var x, slot) :: T, PathBound (x :: scope) a.1 :=
+    scoped_with_head (.var List.mem_cons_self)
+      (fun a mem => path_weaken (pathsBound a mem) (fun _ h => List.mem_cons_of_mem _ h))
   have typed := ih (env ++ [(x, v)]) (extended_names env x v names) keepRet context
-  rw [interp_extend_cons env x v T ty scope names fresh pathsBound, close_extend] at typed
+  rw [interp_extend_cons env x v T slot scope names fresh pathsBound, close_extend] at typed
   exact typed
 
 theorem body_typed {ret scope T e} (derivation : Body ret scope T e) (E : ExternalCtx) (L : LocalCtx)
     (k : Value) (env : Environment) (names : env.names.Perm scope)
-    (retValue : env.close (.var ret) = k.toExpr) (pathsBound : ∀ a ∈ T, a.1 ∈ scope) :
+    (retValue : env.close (.var ret) = k.toExpr) (pathsBound : ∀ a ∈ T, PathBound scope a.1) :
     ⊢ typedBody E L [returnEntry (GF := GF) L k] (Context.interp (GF := GF) env T) (env.close e) := by
   induction derivation generalizing env with
   | @new scope T x n next fresh tail ih =>
@@ -292,23 +406,23 @@ theorem body_typed {ret scope T e} (derivation : Body ret scope T e) (E : Extern
       (env.close next) (close_for_binder env x names (body_closed tail)) (Int.natCast_nonneg n)
     have width : (n : Int).toNat = n := Int.toNat_natCast n
     isimp only [width]
-    exact typed_under_binder E L ret k env scope x T (.uninit n) next names retValue pathsBound fresh ih
-  | @letpath scope T rest x p ty next fresh _ take tail ih =>
+    exact typed_under_binder E L ret k env scope x T (.whole (.uninit n)) next names retValue pathsBound fresh ih
+  | @letpath scope T rest x p slot next fresh _ take tail ih =>
     rw [close_let env _ _ _ (fresh_for_let env names fresh)]
-    let p' := env.close (.var p)
-    let own := boxOwnership ty.width (ty.own (GF := GF))
+    let p' := env.close p
+    let own := slot.own (GF := GF)
     have extract : TypeCtxExtractHasty E L p' own (Context.interp (GF := GF) env T) (Context.interp (GF := GF) env rest) :=
       tctx_incl_perm E L (take.map _)
     iapply type_letpath E L [returnEntry (GF := GF) L k] (Context.interp (GF := GF) env T) (Context.interp (GF := GF) env rest) p' own
       (.named x) (env.close next) (close_for_binder env x names (body_closed tail)) extract
-    exact typed_under_binder E L ret k env scope x rest ty next names retValue
-      (scoped_remainder (input := [(p, ty)]) take pathsBound) fresh ih
+    exact typed_under_binder E L ret k env scope x rest slot next names retValue
+      (scoped_remainder (input := [(p, slot)]) take pathsBound) fresh ih
   | @delete scope T rest p ty next _ take tail ih =>
     rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]), close_delete]
     iapply type_delete E L [returnEntry (GF := GF) L k] (Context.interp (GF := GF) env T) (Context.interp (GF := GF) env rest)
       ty.width ty.own (sized ty) (env.close (.var p)) (env.close next)
       (scope_after env names (body_closed tail)) (take.map _)
-    exact ih env names retValue (scoped_remainder (input := [(p, ty)]) take pathsBound)
+    exact ih env names retValue (scoped_remainder (input := [(.var p, .whole ty)]) take pathsBound)
   | @sumUnit scope T rest p variants next tag bound lookup take tail ih =>
     rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]), close_sum_unit]
     let types := interpVariants (GF := GF) variants
@@ -331,8 +445,8 @@ theorem body_typed {ret scope T e} (derivation : Body ret scope T e) (E : Extern
     iapply type_sum_unit E L [returnEntry (GF := GF) L k] (Context.interp (GF := GF) env T) (Context.interp (GF := GF) env rest)
       (tag : Int) types before after (env.close (.var p)) (env.close next)
       (scope_after env names (body_closed tail)) (Int.natCast_nonneg tag) sumTy rfl takeDst lookup' write
-    exact ih env names retValue (scoped_with_head bound
-      (scoped_remainder (input := [(p, .uninit width)]) take pathsBound))
+    exact ih env names retValue (scoped_with_head (.var bound)
+      (scoped_remainder (input := [(.var p, .whole (.uninit width))]) take pathsBound))
   | @sumMove scope T rest dst src payload variants next tag dstBound srcBound lookup take tail ih =>
     rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]), close_sum_move]
     let types := interpVariants (GF := GF) variants
@@ -362,8 +476,8 @@ theorem body_typed {ret scope T e} (derivation : Body ret scope T e) (E : Extern
       (tag : Int) types payloadTy dstIn dstOut srcIn srcOut (env.close (.var dst)) (env.close (.var src))
       (env.close next) (payload.width : Int) (scope_after env names (body_closed tail))
       (Int.natCast_nonneg tag) sumTy rfl takeBoth lookup' write read (congrArg Int.ofNat payloadEq)
-    exact ih env names retValue (scoped_with_head dstBound (scoped_with_head srcBound
-      (scoped_remainder (input := [(dst, .uninit width), (src, .initialized payload)]) take pathsBound)))
+    exact ih env names retValue (scoped_with_head (.var dstBound) (scoped_with_head (.var srcBound)
+      (scoped_remainder (input := [(.var dst, .whole (.uninit width)), (.var src, .whole (.initialized payload))]) take pathsBound)))
   | @move scope T rest dst src ty next dstBound srcBound take tail ih =>
     rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]), close_copy]
     let own := ty.own (GF := GF)
@@ -375,8 +489,62 @@ theorem body_typed {ret scope T e} (derivation : Body ret scope T e) (E : Extern
       (read_box_move E L ty.width own (sized ty)) (ty.width : Int) rfl
       (env.close (.var dst)) (env.close (.var src)) (env.close next)
       (scope_after env names (body_closed tail)) (tctx_extract_ctx_perm E L (take.map _))
-    exact ih env names retValue (scoped_with_head dstBound (scoped_with_head srcBound
-      (scoped_remainder (input := [(dst, .uninit ty.width), (src, ty)]) take pathsBound)))
+    exact ih env names retValue (scoped_with_head (.var dstBound) (scoped_with_head (.var srcBound)
+      (scoped_remainder (input := [(.var dst, .whole (.uninit ty.width)), (.var src, .whole ty)]) take pathsBound)))
+  | @caseOwn scope T rest p owner variants arms bound sum take length _ ih =>
+    rw [close_case, List.map_map]
+    let types := interpVariants (GF := GF) variants
+    let C := [returnEntry (GF := GF) L k]
+    let rest' := Context.interp (GF := GF) env rest
+    let sumOwn := Borrow.ownPtrOwnership owner.allocation (packedSum types).size (packedSum types).own
+    have sizeEq : (packedSum types).size = (Layout.sum variants).width := interp_width (.sum variants)
+    have ownEq : owner.own (GF := GF) = sumOwn := by
+      rw [slot_own_ptr, sum, show sumOwn = Borrow.ownPtrOwnership owner.allocation
+        (packedSum types).size (packedSum types).own from rfl, sizeEq]
+      rfl
+    have extract : TypeCtxExtractHasty E L (env.close p) sumOwn (Context.interp (GF := GF) env T) rest' := by
+      rw [← ownEq]
+      exact tctx_incl_perm E L (take.map _)
+    let accepts : PackedType GF → Expr → Prop := fun ty e =>
+      (⊢ typedBody E L C (ownedSumParts (env.close p) owner.allocation types ty rest') e) ∨
+      (⊢ typedBody E L C (.hasty (env.close p) sumOwn :: rest') e)
+    have checked : List.Forall₂ accepts (variants.map (fun ty => ty.interp))
+        (arms.map (env.close ∘ Prod.fst)) := by
+      apply forall2_mapped_of_lookup _ _ _ length
+      rintro i payload ⟨e, mode⟩ lookup arm
+      have restBound := scoped_remainder (input := [(p, owner)]) take pathsBound
+      have branch := ih i payload e mode lookup arm env names retValue
+        (case_context_paths bound restBound mode)
+      cases mode with
+      | split =>
+        change ⊢ typedBody E L C (Context.interp (GF := GF) env
+          (caseParts p owner.allocation variants payload ++ rest)) (env.close e) at branch
+        rw [case_parts_interp] at branch
+        exact Or.inl branch
+      | whole =>
+        change ⊢ typedBody E L C (.hasty (env.close p) owner.own :: rest') (env.close e) at branch
+        rw [ownEq] at branch
+        exact Or.inr branch
+    rw [← interp_variants_map] at checked
+    exact type_case_own E L C _ rest' (env.close p) owner.allocation types _ extract checked
+  | @deleteParts scope T rest p variants payload next _ variant take tail ih =>
+    rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]), close_delete]
+    let types := interpVariants (GF := GF) variants
+    let width := (Layout.sum variants).width
+    let C := [returnEntry (GF := GF) L k]
+    let rest' := Context.interp (GF := GF) env rest
+    have sizeEq : (packedSum types).size = width := interp_width (.sum variants)
+    obtain ⟨i, lookup⟩ := List.mem_iff_getElem?.mp variant
+    have fits := sum_payload_fits types i payload.interp (interp_variant lookup)
+    have rejoin := owned_sum_parts_rejoin_uninit E L (env.close p) width types payload.interp fits rest'
+    rw [← case_parts_interp env p width variants payload rest, sizeEq, Borrow.own_ptr_box] at rejoin
+    have perm : TypeCtxIncl E L (Context.interp (GF := GF) env T)
+        (Context.interp (GF := GF) env (caseParts p width variants payload ++ rest)) :=
+      tctx_incl_perm E L (take.map _)
+    iapply typed_body_tctx_incl E L C (tctx_incl_trans E L perm rejoin)
+    iapply type_delete E L C _ rest' width (uninitOwnership width) (uninit_ownership_has_size width)
+      (env.close p) (env.close next) (scope_after env names (body_closed tail)) (.refl _)
+    exact ih env names retValue (scoped_remainder (input := caseParts p width variants payload) take pathsBound)
   | @jump scope T p ty _ bound unit take =>
     obtain ⟨arg, argValue⟩ := close_var_value env p (names.mem_iff.mpr bound)
     have unitBox : boxOwnership ty.width (ty.own (GF := GF)) = boxOwnership 0 unitOwnership := by
@@ -391,8 +559,7 @@ theorem body_typed {ret scope T e} (derivation : Body ret scope T e) (E : Extern
     let target : ContCtxEntry GF := returnEntry (GF := GF) L k
     let args : Vector Value target.arity := #v[arg]
     have perm : (Context.interp (GF := GF) env T).Perm (target.inputs args) := by
-      have interp := take.map (fun (p, ty) =>
-        TypeCtxEntry.hasty (env.close (.var p)) (boxOwnership ty.width (ty.own (GF := GF))))
+      have interp := take.map (fun (p, slot) => TypeCtxEntry.hasty (env.close p) (slot.own (GF := GF)))
       change (Context.interp (GF := GF) env T).Perm
         [.hasty (env.close (.var p)) (boxOwnership ty.width ty.own)] at interp
       rw [argValue, unitBox] at interp
