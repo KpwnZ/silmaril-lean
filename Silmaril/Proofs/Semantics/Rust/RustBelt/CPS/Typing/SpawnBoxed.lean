@@ -195,12 +195,13 @@ theorem wp_spawn_box (E : ExternalCtx) (L : LocalCtx) (tid : NaInvPoolName)
   iintro %b ⟨Hpool, Hlocal, Hbox⟩
   iframe
 
-theorem wp_join_box (E : ExternalCtx) (L : LocalCtx) (tid : NaInvPoolName)
+theorem wp_join_box_body (E : ExternalCtx) (L : LocalCtx) (tid : NaInvPoolName)
     (ty : Packed.PackedType GF) (k box : Value) (post : Value → IProp GF) :
     ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗
       packedBox (joinHandleType ty) tid [box] -∗
       (∀ v : Value, NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗ packedBox ty tid [v] -∗
-        WP (Expr.app k.toExpr [v.toExpr]) {{ post }}) -∗ WP (joinBoxExpr k box) {{ post }} := by
+        WP (Expr.app k.toExpr [v.toExpr]) {{ post }}) -∗
+      WP (joinBoxBody k.toExpr box.toExpr) {{ post }} := by
   iintro #HLft #HE Hpool Hlocal Hbox Hreturn
   have packed : packedBox (joinHandleType ty) tid [box] =
       boxOwnership 1 (joinHandleOwnership ty) tid [box] := rfl
@@ -211,34 +212,40 @@ theorem wp_join_box (E : ExternalCtx) (L : LocalCtx) (tid : NaInvPoolName)
     let address := Expr.lit (.loc l)
     let load := Expr.read .na1 address
     let afterLoad := joinBoxAfterLoad k.toExpr address (.var "c'")
-    have code : (joinBoxBody (.var "return") (.var "c")).substValues
-        [.anon, .named "return", .named "c"] [joinBoxFn, k, .lit (.loc l)] =
-          some (.letIn (.named "c'") load afterLoad) := rfl
-    have step := wp_rec_values (GF := GF) .anon [.named "return", .named "c"]
-      (joinBoxBody (.var "return") (.var "c")) rfl [k, .lit (.loc l)] code post
-    simp only [List.map_cons, List.map_nil] at step
-    iunfold joinBoxExpr, joinBoxFn
-    iapply step
     iunfold boxOwnership at Hbox
     icases Hbox with ⟨Hcells, Hfree⟩
-    inext
     icases Hcells with ⟨%vs, Hcells, Hjoin⟩
-    icases join_handle_size ty tid vs $$ Hjoin with %size
+    have sized : (▷ joinHandleOwnership ty tid vs) ⊢
+        (▷ ⌜vs.length = 1⌝) ∗ (▷ joinHandleOwnership ty tid vs) :=
+      (later_mono ((and_intro (join_handle_size ty tid vs) .rfl).trans
+        persistent_and_sep_mp)).trans later_sep.mp
+    icases sized $$ Hjoin with ⟨Hsize, Hjoin⟩
+    iapply fupd_wp
+    imod Hsize with %size
     obtain ⟨handle, rfl⟩ := List.length_eq_one_iff.mp size
     iunfold mapstoVec at Hcells
     icases Hcells with ⟨Hcell, _⟩
+    imodintro
     have afterClosed : afterLoad.Closed (Binder.names [.anon, .named "c'"]) := by
       have closed := closed_weaken _ k.closed (larger := ["r", "c'"]) (by simp)
       have joinClosed : joinBody.isClosed ["join", "c", "c'"] = true := rfl
       simpa [afterLoad, joinBoxAfterLoad, address, joinFn, deleteExpr, deleteFn, Value.toExpr,
         Expr.letIn, Expr.Closed, Expr.isClosed, Expr.areClosed, Binder.names, Binder.name?,
         List.filterMap, joinClosed] using closed
+    have body : joinBoxBody k.toExpr (Value.lit (.loc l)).toExpr =
+        Expr.letIn (.named "c'") load afterLoad := rfl
+    isimp only [body]
     iapply wp_spawn_let (.named "c'") load afterLoad afterClosed
     isimp only [load, address]
-    ihave Hload := wp_read_na (GF := GF) ⊤ l 1 handle $$ [Hcell]
-    · iapply later_intro $$ Hcell
+    ihave Hstep : (|={⊤}[⊤]▷=> joinHandleOwnership ty tid [handle] ∗ freeable l 1 1) $$ [Hjoin Hfree]
+    · iapply step_fupd_intro LawfulSet.subset_refl
+      inext
+      iframe Hjoin Hfree
+    ihave Hload := wp_read_na (GF := GF) ⊤ l 1 handle $$ Hcell
+    ihave Hload := wp_frame_step_l (E₁ := ⊤) (E₂ := ⊤) (e := Expr.read .na1 (.lit (.loc l)))
+      rfl LawfulSet.subset_refl $$ [$Hstep $Hload]
     iapply wp_wand $$ Hload
-    iintro %w ⟨%eq, Hcell⟩
+    iintro %w ⟨⟨Hjoin, Hfree⟩, %eq, Hcell⟩
     subst w
     inext
     cases handle
@@ -307,5 +314,30 @@ theorem wp_join_box (E : ExternalCtx) (L : LocalCtx) (tid : NaInvPoolName)
   all_goals
     iunfold boxOwnership at Hbox
     icases Hbox with ⟨⟩
+
+omit [TypeG GF] [TokenG GF] in
+theorem join_box_body_subst (k box : Value) :
+    (joinBoxBody (.var "return") (.var "c")).substValues
+      [.anon, .named "return", .named "c"] [joinBoxFn, k, box] =
+        some (joinBoxBody k.toExpr box.toExpr) := by
+  have fixed := subst_eq_self_of_closed _ "return" k.toExpr box.closed (by simp)
+  simpa [joinBoxBody, joinBoxAfterLoad, joinFn, joinBody, joinSuccess, deleteExpr, deleteFn,
+    Value.toExpr, Expr.letIn, Expr.substValues, Expr.substList, Expr.substBinder, Expr.subst,
+    Expr.substEach, Binder.names, Binder.name?, List.filterMap] using fixed
+
+theorem wp_join_box (E : ExternalCtx) (L : LocalCtx) (tid : NaInvPoolName)
+    (ty : Packed.PackedType GF) (k box : Value) (post : Value → IProp GF) :
+    ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗
+      packedBox (joinHandleType ty) tid [box] -∗
+      (∀ v : Value, NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗ packedBox ty tid [v] -∗
+        WP (Expr.app k.toExpr [v.toExpr]) {{ post }}) -∗ WP (joinBoxExpr k box) {{ post }} := by
+  have step := wp_rec_values (GF := GF) .anon [.named "return", .named "c"]
+    (joinBoxBody (.var "return") (.var "c")) rfl [k, box] (join_box_body_subst k box) post
+  simp only [List.map_cons, List.map_nil] at step
+  iintro HLft HE Hpool Hlocal Hbox Hreturn
+  iunfold joinBoxExpr, joinBoxFn
+  iapply step
+  inext
+  iapply wp_join_box_body E L tid ty k box post $$ HLft HE Hpool Hlocal Hbox Hreturn
 
 end Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing

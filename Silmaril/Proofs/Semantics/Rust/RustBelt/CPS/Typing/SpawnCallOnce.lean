@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Spawn.CallOnce.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Spawn.Thms
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.PackedType.Recursive.Thms
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.PackedType.Recursive.Traits.Thms
 
 public section
@@ -9,11 +10,90 @@ public section
 namespace Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing
 
 open Silmaril.Semantics.Rust.RustBelt
-open CPS CPS.Typing
+open CPS CPS.Typing CPS.Typing.Packed
 open Iris Iris.BI Iris.Std Iris.ProgramLogic Lifetime
 
 variable {GF : BundledGFunctors} [G : TypeG GF]
 local bi (IProp GF)
+
+private theorem external_append (left right : ExternalCtx) :
+    externalCtx (GF := GF) (left ++ right) ⊣⊢ iprop(externalCtx left ∗ externalCtx right) := by
+  induction left with
+  | nil =>
+    change externalCtx right ⊣⊢ iprop(⌜True⌝ ∗ externalCtx right)
+    constructor
+    · iintro H
+      iframe H
+    · iintro ⟨_, H⟩
+      iexact H
+  | cons entry left ih =>
+    change iprop(lifetimeIncl entry.1 entry.2 ∗ externalCtx (left ++ right)) ⊣⊢
+      iprop((lifetimeIncl entry.1 entry.2 ∗ externalCtx left) ∗ externalCtx right)
+    exact (sep_congr .rfl ih).trans sep_assoc.symm
+
+private theorem external_sublist {source target : ExternalCtx} (h : List.Sublist target source) :
+    externalCtx (GF := GF) source ⊢ externalCtx target := by
+  induction h with
+  | slnil => exact .rfl
+  | cons entry _ ih =>
+    change iprop(lifetimeIncl entry.1 entry.2 ∗ externalCtx _) ⊢ _
+    iintro ⟨_, Hrest⟩
+    iapply ih $$ Hrest
+  | cons_cons entry _ ih =>
+    change iprop(lifetimeIncl entry.1 entry.2 ∗ externalCtx _) ⊢
+      iprop(lifetimeIncl entry.1 entry.2 ∗ externalCtx _)
+    iintro ⟨Hentry, Hrest⟩
+    iframe Hentry
+    iapply ih $$ Hrest
+
+theorem spawn_call_once_external_sat (fty retty : PackedType GF) (fwf : TyWf fty)
+    (rwf : TyWf retty) (parent call : Lft) :
+    ExternalCtxSat (GF := GF) (spawnFunctionExternal fty retty fwf rwf parent) []
+      ((spawnCallOnceParams fty retty fwf rwf).external call) := by
+  let fStatic := ty_outlives_E fwf static
+  let rStatic := ty_outlives_E rwf static
+  let fParent := ty_outlives_E fwf parent
+  let rParent := ty_outlives_E rwf parent
+  let E := spawnFunctionExternal fty retty fwf rwf parent
+  have staticPrefix : List.Sublist (fStatic ++ rStatic) E := List.sublist_append_left _ _
+  have parentSuffix : List.Sublist (fwf.wfE ++ fParent ++ rwf.wfE ++ rParent) E :=
+    List.sublist_append_right _ _
+  have fWf : List.Sublist fwf.wfE E :=
+    (List.sublist_append_left _ _).trans <|
+      (List.sublist_append_left _ _).trans <| (List.sublist_append_left _ _).trans parentSuffix
+  have rWf : List.Sublist rwf.wfE E :=
+    (List.sublist_append_right (fwf.wfE ++ fParent) rwf.wfE).trans <|
+      (List.sublist_append_left _ _).trans parentSuffix
+  have incl : Borrow.LocalLifetimeIncl (GF := GF) E [] call static := by
+    intro q
+    iintro _ !> _
+    have h := lft_intersect_incl_r (GF := GF) G.atomicName call static
+    have identity : lft_intersect call static = call := by
+      simp only [lft_intersect, static, disjUnion_empty_right]
+    rw [identity] at h
+    iapply h
+  have outF := ty_outlives_E_elctx_sat E [] fty fwf call static
+    ((List.sublist_append_left fStatic rStatic).trans staticPrefix).subperm incl
+  have outR := ty_outlives_E_elctx_sat E [] retty rwf call static
+    ((List.sublist_append_right fStatic rStatic).trans staticPrefix).subperm incl
+  intro q
+  iintro HL
+  ihave #HoutF := outF q $$ HL
+  ihave #HoutR := outR q $$ HL
+  iintro !> #HE
+  have target : (spawnCallOnceParams fty retty fwf rwf).external call =
+      fwf.wfE ++ ty_outlives_E fwf call ++ rwf.wfE ++ ty_outlives_E rwf call := rfl
+  isimp only [target]
+  iapply (external_append _ _).mpr
+  isplitl []
+  · iapply (external_append _ _).mpr
+    isplitl []
+    · iapply (external_append _ _).mpr
+      isplitl []
+      · iapply external_sublist fWf $$ HE
+      · iapply HoutF $$ HE
+    · iapply external_sublist rWf $$ HE
+  · iapply HoutR $$ HE
 
 private theorem finish_handoff (ty : Packed.PackedType GF) (send : Packed.Send ty)
     (parent : NaInvPoolName) (finish handle : Value) :
