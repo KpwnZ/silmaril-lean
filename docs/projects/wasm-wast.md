@@ -768,16 +768,17 @@ about the `ByteArray` semantics (`Instance`, `InvokeNF` over `Step (profile o)`)
   `runInvoke?` on the `ByteArray` store, with the same stop flag and outcome (`runInvokeK_toBytes`);
 * `invokeOkB` reads only the functions of the store, which `toBytes` keeps.
 
-So `scriptKM … = true` gives `scriptK … = true`, and `ScriptHolds.of_kernel` does the rest. The
-kernel never evaluates a `ByteArray` memory.
+So `scriptKM … = true` gives `scriptK … = true`, and `ScriptHolds.of_kernel` transfers the
+result. The `address.wast` proofs evaluate the checker on `KMem` stores.
 
 Every answer depends only on `propext`, `Classical.choice` and `Quot.sound`
 (`#print axioms Silmaril.Project.WasmWast.I32.l37`, `….Traps.l17`, `….I32.script0`,
 `….Address.script0`, `….Address.script3`, `….Address.l104` (`assert_return`), `….Address.l192`
 (`assert_trap`), `ScriptHolds.of_kernel`, `ScriptHolds.of_kernelKM`, `scriptK_of_scriptKM`,
 `Reaches.always`, `ScriptHolds.always`, `ScriptAt.unique`; and for the rejections
-`ValidatorRejects.of_kernel`, `DecoderRejects.of_kernel`, `ValidatorRejects.not_valid` and all
-113 `assert_invalid` answers, e.g. `….I32.l444`, `….I64.l457`, `….Address.l214`). The same holds
+`ValidatorRejects.of_kernel`, `DecoderRejects.of_kernel`, `ValidatorRejects.not_valid` and the
+113 `assert_invalid` answers in the deterministic single-module subset, including
+`….I32.l444`, `….I64.l457` and `….Address.l214`). The same holds
 for the specification-profile theorems and rows: `StraightLine.nf`, `.reaches`,
 `.not_diverges`, `.extends_nf`, `.fn?_sound`, `ScriptHoldsS.of_kernel`,
 `ScriptHoldsS.terminatesAll`, `numericSet?_sound`, `Reaches.spec`, `Returns.allowedExists`,

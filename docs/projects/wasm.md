@@ -172,6 +172,11 @@ Terms used above:
 This ledger records the evidence in this revision as of 2026-11-30.
 The linked ledgers give the theorem domains and open goals.
 
+Of the 48 reviewed PRs, GitHub marks 35 merged. Eleven closed review slices
+are included by exact commit ancestry, #913's residual-store proof was ported,
+and #800's lazy-start variant was superseded by eager instantiation. The
+[landing inventory](https://github.com/hiloopai/silmaril-lean/pull/931#issuecomment-7277710726) records every disposition and inclusion commit.
+
 | Evidence on `main` | What is proved | What it does not establish |
 | --- | --- | --- |
 | [REF and IR byte reading](../../Silmaril/Wasi/Component/Accept/Ref/Bridge/Thms.lean), #709 (`532414bea`) | `bytesOf?_toRefVal`: the reference machine (REF) and the component IR read the same bytes from a converted value. | Agreement of acceptance languages or machine runs. |
@@ -185,6 +190,9 @@ The linked ledgers give the theorem domains and open goals.
 | [Core ↔ SpecTec bridge](wasm-spec-bridge.md#bridge-matrix), #1027 (`f39e5bd24`, includes #1015 and #1024) | Two-way whole-step results on typed/plain Wasm 1.0 with aligned memories and `GoodV1`, at the top-level Wasm 2.0 `growB` domain, and on selected bounded Wasm 3.0 domains (up to configuration equality and Core's choices). Round 9 lifts 140 backward cases (74 `Step_read`, 66 `Step_pure`); the matrix gives the exact profile and host hypotheses. | Whole-step equivalence on all valid configurations. Backward rule lift and provenance, broader memory/SIMD and export/host coverage, and official validation and instantiation correspondence remain separate. |
 
 ### Selected WAST corpus
+
+The WAST stack landed in #931 at merge `9fc043d780`.
+[Merge commit](https://github.com/hiloopai/silmaril-lean/commit/9fc043d780ab7525de78b7db4236172bea8084df)
 
 The [corpus report](../../examples/wasm-wast/report.json) covers 19 files from
 `WebAssembly/spec` revision `608711107b7f1edb13efd57b7d79b49477462d36`.
