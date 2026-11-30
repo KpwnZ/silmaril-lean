@@ -29,7 +29,10 @@ lake build --wfail +Silmaril.Automata.CA.Life.Universality.Thms
 lake env lean -DautoImplicit=false -DwarningAsError=true tests/automata/life-universality/Audit.lean
 ```
 
-Lake resolves the proof from the pinned source. The audit imports the private
+The [Life universality source check](../../.github/workflows/life-universality.yml)
+checks that the retained tag resolves to the manifest's SHA, fetches the
+dependency in a fresh checkout, builds with Lake's artifact cache disabled,
+and runs the audit. The audit imports the private
 declaration bodies on Lean's default trust level and traverses their types,
 values and recursor rules. It starts with all declarations in the imported
 LeanTheory and Silmaril CA modules and accepts only `propext`,
@@ -49,7 +52,11 @@ private imports of its proof modules.
   contains the Life proof import closure and retains upstream's license
   notices. The port marks seven proof-only footprints noncomputable and
   adapts one separation lemma to the current Mathlib representation of
-  `Set`. It uses the same Lean and Mathlib pins as Silmaril. [Pinned source port](https://github.com/hiloopai/silmaril-lean/tree/ec6d5e7f0b3f13ebffc75ded568db5cd22d6e82b)
+  `Set`. It uses the same Lean and Mathlib pins as Silmaril. Keep the annotated
+  tag `lean-theory-life-72c23d1-silmaril.1` permanently. Do not delete or move it.
+  Lake pins the commit SHA, and the tag keeps that SHA reachable even if the
+  dependency branch is retired. [Retention tag](https://github.com/hiloopai/silmaril-lean/tree/lean-theory-life-72c23d1-silmaril.1)
+  · [Pinned source port](https://github.com/hiloopai/silmaril-lean/tree/ec6d5e7f0b3f13ebffc75ded568db5cd22d6e82b)
   · [Apache-2.0 notice](../../NOTICES/lean-theory/LICENSE)
 - The sliding-block construction follows the line from Dean Hickerson's
   register and Paul Chapman's Life Universal Computer to the treatment of
