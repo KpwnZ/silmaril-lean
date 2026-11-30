@@ -37,7 +37,7 @@ see `docs/projects/ssa.md`.
 
 namespace Silmaril.SSA.LambdaRTL
 
-universe v w
+universe v w u
 
 /-- Values `v ::= x | () | (v, v')` (paper §2.1, three-address grammar). -/
 inductive Val (V : Type w) : Type w
@@ -70,7 +70,7 @@ inductive Region (V : Type w) (L : Type w) (F : Type v) : Type (max v w)
 
 /-- A monadic, untyped model: value constructors and destructors in a carrier `α`, and
 instructions as Kleisli arrows of `M`. -/
-structure Model (F : Type v) (M : Type w → Type w) (α : Type w) where
+structure Model (F : Type v) (M : Type w → Type u) (α : Type w) where
   unit : α
   pair : α → α → α
   inl : α → α
@@ -81,7 +81,7 @@ structure Model (F : Type v) (M : Type w → Type w) (α : Type w) where
   abort : α → M α
 
 /-- Reduct of a model along a renaming of instruction symbols (precomposition). -/
-def Model.reduct {F F' : Type v} {M : Type w → Type w} {α : Type w} (h : F → F')
+def Model.reduct {F F' : Type v} {M : Type w → Type u} {α : Type w} (h : F → F')
     (m : Model F' M α) : Model F M α :=
   { m with app := fun f => m.app (h f) }
 
@@ -157,9 +157,9 @@ def Region.IsSSA [DecidableEq V] : Finset V → Region V L F → Prop
 
 end Syntax
 
-section Semantics
+section Values
 
-variable {V L : Type w} {F : Type v} {M : Type w → Type w} {α : Type w}
+variable {V L : Type w} {F : Type v} {M : Type w → Type u} {α : Type w}
 
 /-- Evaluation of a value. -/
 def Val.eval (m : Model F M α) (σ : V → α) : Val V → α
@@ -177,7 +177,12 @@ def Op.eval (m : Model F M α) (σ : V → α) : Op V F → M α
   | .inr a => pure (m.inr (a.eval m σ))
   | .abort a => m.abort (a.eval m σ)
 
-variable [DecidableEq V] [DecidableEq L]
+end Values
+
+section Semantics
+
+variable {V L : Type w} {F : Type v} {M : Type w → Type w} {α : Type w}
+  [Monad M] [DecidableEq V] [DecidableEq L]
 
 /-- Lexical (named lambda-SSA) semantics: exits are `(label, argument)`. -/
 def Region.evalSSA (m : Model F M α) : Region V L F → (V → α) → M (L × α)
