@@ -2,8 +2,10 @@ module
 
 public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.RequestTrees.Defs
 public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedReflection.Prefix.Thms
+public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.Thms
 import Silmaril.Proofs.SSA.Isotope.LambdaSSA.Rewrite.Paper.WithAdministrativeReturns.GuardedTablePacking.PhaseUniformity.RequestTrees.Allocation
 import Silmaril.Proofs.SSA.Isotope.LambdaSSA.Rewrite.Paper.WithAdministrativeReturns.GuardedTablePacking.PhaseUniformity.RequestTrees.Outline
+import Silmaril.Proofs.SSA.Isotope.LambdaSSA.Rewrite.Paper.WithAdministrativeReturns.GuardedTablePacking.PhaseUniformity.RequestTrees.Packing
 
 /-! # A literal one-request normal form for guarded latest-reply trees
 
@@ -15,8 +17,9 @@ existing positions together. The guarded packing seed connects both
 loop representatives to their written CFGs.
 
 Repeating the step once per nested request produces a literal one-request
-table. The existing prefix reflection theorem for those tables then
-applies at the shared ordered Unit exits.
+table. With ordered Bit exits, packing gives every outward position
+its own tag. The native decoder restores the written outward labels
+before applying the one-request prefix reflection theorem.
 -/
 
 public section
@@ -27,14 +30,14 @@ open NTable.ClosedTail.Example (exitRoute exitRoute_typed UnitExits)
 open NTable.OrderedReflection (prefixObserve prefix_eq_of_valid CommonReachable)
 open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Reply.Payload (Bit)
 
-variable {K M L N : Nat} {t : Table K} {u : Table L} {d : NTable M} {e : NTable N}
+variable {K M L N m : Nat} {E : Exits}
 
 theorem Table.outline_replay (t : Table K) (i : Fin (K+1)) (tag opcode : Bool) (a b : Tree K)
     (h : t.arm i tag = .ask opcode a b) :
     WithGuardedTablePacking.Eqv false [Bit] t.source (t.outline i tag opcode a b).source [Bit] :=
   outline_replay_proof t i tag opcode a b h
 
-theorem Table.outline_requests (t : Table K) (i : Fin (K+1)) (tag opcode : Bool) (a b : Tree K)
+theorem Table.outline_requests (t : Table K E) (i : Fin (K+1)) (tag opcode : Bool) (a b : Tree K E)
     (h : t.arm i tag = .ask opcode a b) :
     (t.outline i tag opcode a b).nestedRequests + 1 = t.nestedRequests :=
   outline_requests_proof t i tag opcode a b h
@@ -42,17 +45,79 @@ theorem Table.outline_requests (t : Table K) (i : Fin (K+1)) (tag opcode : Bool)
 /-- Compile a one-request table by outlining the first nested arm in
 positional order, with the left tag preceding the right tag. The result
 carries its checked literal allocation. -/
-def Table.compile (t : Table K) : Σ M, {d : NTable M // Allocates t d} :=
+def Table.compile (t : Table K E) : Σ M, {d : Flat M E // Allocates t d} :=
   compileTable t
 
-theorem Table.exists_allocation (t : Table K) : ∃ (M : Nat) (d : NTable M), Allocates t d :=
+theorem Table.exists_allocation (t : Table K E) : ∃ (M : Nat) (d : Flat M E), Allocates t d :=
   ⟨t.compile.1, t.compile.2.1, t.compile.2.2⟩
 
-theorem Allocates.size (a : Allocates t d) : M = K + t.nestedRequests :=
+theorem Allocates.size {t : Table K E} {d : Flat M E} (a : Allocates t d) : M = K + t.nestedRequests :=
   allocation_size_proof a
 
-theorem Allocates.start (a : Allocates t d) : d.start.val = t.start.val + t.nestedRequests :=
+theorem Allocates.start {t : Table K E} {d : Flat M E} (a : Allocates t d) : (Flat.start E d).val = t.start.val + t.nestedRequests :=
   allocation_start_proof a
+
+/-- The written outward ordinal becomes its exact coproduct tag. -/
+theorem Table.packExits_shape (t : Table K (.ordered m)) : t.source.packExits = t.packed :=
+  pack_shape t
+
+theorem Table.outline_ordered (t : Table K (.ordered m)) (i : Fin (K+1)) (tag opcode : Bool)
+    (a b : Tree K (.ordered m)) (h : t.arm i tag = .ask opcode a b) :
+    WithGuardedTablePacking.Eqv false [Bit] t.source (t.outline i tag opcode a b).source (OrderedExits.Bits m) :=
+  decode_replay (outline_replay_proof t i tag opcode a b h)
+
+namespace Ordered
+
+variable {t : Table K (.ordered m)} {u : Table L (.ordered m)}
+  {d : OrderedExits.Table M m} {e : OrderedExits.Table N m}
+
+/-- Outlining gives native replay from the original tree CFG to the
+literal compiled one-request table, at the original outward labels. -/
+theorem allocation_replay (a : Allocates t d) :
+    WithGuardedTablePacking.Eqv false [Bit] t.source d.source (OrderedExits.Bits m) :=
+  decode_replay (u := ofOrdered d) (allocation_replay_proof a)
+
+/-- The executable compiler's scoped graph erases to the literal replay endpoint. -/
+theorem compile_replay (t : Table K (.ordered m)) :
+    WithGuardedTablePacking.Eqv false [Bit] t.source t.compile.2.1.flat.erase (OrderedExits.Bits m) :=
+  allocation_replay t.compile.2.2
+
+theorem allocation_prefix (a : Allocates t d) (q : Bool) :
+    prefixObserve t.source q = prefixObserve d.source q :=
+  prefix_eq_of_valid (WithPhaseUniformity.valid_of_eqv false
+    (WithPhaseUniformity.ofTablePacking false (allocation_replay a)) t.source_typed.hasType d.source_typed.hasType) q
+
+/-- Prefixes and ordered successful returns recover a row bisimulation
+of the compiled tables, including at rows with no path to an exit. -/
+theorem prefix_eq_iff_bisimulation (a : Allocates t d) (b : Allocates u e) :
+    (∀ q, prefixObserve t.source q = prefixObserve u.source q) ↔ ∃ R, OrderedExits.Bisimulation d e R :=
+  Iff.trans ⟨fun h q => (allocation_prefix a q).symm.trans ((h q).trans (allocation_prefix b q)),
+    fun h q => (allocation_prefix a q).trans ((h q).trans (allocation_prefix b q).symm)⟩
+    OrderedExits.prefix_eq_iff_bisimulation
+
+/-- Equality of visible prefixes and ordered returns characterizes
+native replay between the written request-tree CFGs. -/
+theorem prefix_eq_iff_replay :
+    (∀ q, prefixObserve t.source q = prefixObserve u.source q) ↔
+      WithPhaseUniformity.Eqv false [Bit] t.source u.source (OrderedExits.Bits m) :=
+  ⟨fun h => by
+    let a := t.compile.2.2
+    let b := u.compile.2.2
+    obtain ⟨_, sim⟩ := (prefix_eq_iff_bisimulation a b).1 h
+    exact (WithPhaseUniformity.ofTablePacking false (allocation_replay a)).trans
+      (sim.replay.trans (WithPhaseUniformity.ofTablePacking false (allocation_replay b)).symm),
+    fun h => prefix_eq_of_valid (WithPhaseUniformity.valid_of_eqv false h t.source_typed.hasType u.source_typed.hasType)⟩
+
+/-- The supported coherent shared-tensor, central-unit strong Elgot
+Freyd models give the same validity criterion at these literal endpoints. -/
+theorem prefix_eq_iff_valid :
+    (∀ q, prefixObserve t.source q = prefixObserve u.source q) ↔
+      Valid t.source_typed.hasType u.source_typed.hasType :=
+  ⟨fun h => WithPhaseUniformity.valid_of_eqv false (prefix_eq_iff_replay.1 h) _ _, prefix_eq_of_valid⟩
+
+end Ordered
+
+variable {t : Table K} {u : Table L} {d : NTable M} {e : NTable N}
 
 theorem Allocates.replay (a : Allocates t d) :
     WithGuardedTablePacking.Eqv false [Bit] t.source d.source [Bit] :=

@@ -452,7 +452,7 @@ row. The second request can jump back to the original header. -/
 private def nested : Table 0 where
   start := 0
   label := fun _ => false
-  arm := fun _ tag => if tag then .leaf .exit else .ask true (.leaf (.goto 0)) (.leaf .exit)
+  arm := fun _ tag => if tag then .leaf NLeaf.exit else .ask true (.leaf (NLeaf.goto 0)) (.leaf NLeaf.exit)
 
 private def flat : NTable 1 where
   start := 1
@@ -466,8 +466,8 @@ private def flat : NTable 1 where
 
 private theorem allocated : Allocates nested flat := by
   apply Allocates.outline (i := 0) (tag := false) (opcode := true)
-    (l := .leaf (.goto 0)) (r := .leaf .exit) rfl
-  have written : nested.outline 0 false true (.leaf (.goto 0)) (.leaf .exit) =
+    (l := .leaf (NLeaf.goto 0)) (r := .leaf NLeaf.exit) rfl
+  have written : nested.outline 0 false true (.leaf (NLeaf.goto 0)) (.leaf NLeaf.exit) =
       Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RequestTrees.NTable.trees flat := by
     refine congrArg₂ (fun label arm => Table.mk label arm (1 : Fin 2)) ?_ ?_
     · funext i
@@ -475,7 +475,7 @@ private theorem allocated : Allocates nested flat := by
     · funext i tag
       fin_cases i <;> cases tag <;> rfl
   rw [written]
-  exact .done flat
+  exact Allocates.done (E := .single) flat
 
 example : flat.start = 1 ∧ flat.branch 1 false = .goto 0 ∧ flat.branch 0 false = .goto 1 :=
   ⟨rfl, rfl, rfl⟩
@@ -545,5 +545,98 @@ example : WithPhaseUniformity.Eqv false [Bit] (cycle 2).source (padded 2).source
   padding_replay 2
 
 end OrderedBitExits
+
+namespace OrderedRequestTreeOutlining
+
+open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable
+open RequestTrees (Tree Table Allocates ofOrdered)
+open OrderedExits (Bits RowMap)
+open OrderedExits.Example (cycle cycleWord reaches_each_exit run_word)
+open NTable.OrderedReflection (prefixObserve)
+
+private def repeatArm : Tree 1 (.ordered 3) := .leaf (OrderedExits.Leaf.jump 0)
+private def finalArm (last : Fin 3) : Tree 1 (.ordered 3) := .leaf (OrderedExits.Leaf.exit last)
+
+/-- The second header asks again on its left arm. That child can take
+the backedge with a new Bit, or return at the selected final position. -/
+private def nested (last : Fin 3) : Table 1 (.ordered 3) where
+  start := 0
+  label i := decide (i = 1)
+  arm i tag :=
+    if i = 0 then (if tag then .leaf (OrderedExits.Leaf.exit 0) else .leaf (OrderedExits.Leaf.jump 1))
+    else (if tag then .leaf (OrderedExits.Leaf.exit 1) else .ask false repeatArm (finalArm last))
+
+private def flat (last : Fin 3) : OrderedExits.Table 2 3 where
+  start := 1
+  label i := decide (i = 2)
+  branch i tag :=
+    if i = 0 then (if tag then .exit last else .jump 1)
+    else if i = 1 then (if tag then .exit 0 else .jump 2)
+    else (if tag then .exit 1 else .jump 0)
+
+-- One nested request is allocated at zero. The old entry and headers
+-- shift by one, with the original outward positions behind all local rows.
+#guard (nested 2).compile.1 == 2
+#guard (RequestTrees.Flat.start _ (nested 2).compile.2.1).val == 1
+#guard ((nested 2).compile.2.1.branch 0 true).index == 5
+
+private theorem allocated (last : Fin 3) : Allocates (nested last) (flat last) := by
+  refine .outline (i := 1) (tag := false) (opcode := false)
+    (l := repeatArm) (r := finalArm last) rfl ?_
+  have written : (nested last).outline 1 false false repeatArm (finalArm last) = ofOrdered (flat last) := by
+    refine congrArg₂ (fun label arm => Table.mk label arm (1 : Fin 3)) ?_ ?_
+    · funext i
+      fin_cases i <;> rfl
+    · funext i tag
+      fin_cases i <;> cases tag <;> rfl
+  rw [written]
+  exact Allocates.done (E := .ordered 3) (flat last)
+
+private def permutation (i : Fin 3) : Fin 3 := if i = 0 then 2 else if i = 1 then 0 else 1
+
+private theorem map_cycle (last : Fin 3) : RowMap (flat last) (cycle last) permutation := by
+  refine ⟨rfl, ?_, ?_⟩
+  · intro i
+    fin_cases i <;> rfl
+  · intro i tag
+    fin_cases i <;> cases tag <;> rfl
+
+private theorem agrees (last : Fin 3) (q : Bool) :
+    prefixObserve (nested last).source q = prefixObserve (cycle last).source q :=
+  (RequestTrees.Ordered.allocation_prefix (allocated last) q).trans
+    ((OrderedExits.prefix_eq_iff_replay (s := flat last) (t := cycle last)).2 (map_cycle last).replay q)
+
+example (last : Fin 3) :
+    WithPhaseUniformity.Eqv false [Bit] (nested last).source (ofOrdered (cycle last)).source (Bits 3) :=
+  (RequestTrees.Ordered.prefix_eq_iff_replay (t := nested last) (u := ofOrdered (cycle last))).1 (agrees last)
+
+example (i : Fin 3) :
+    ∃ w, (.ok (i.val, encodeBit (bit true)), w) ∈ (prefixObserve (nested 2).source false).outcomes := by
+  rw [agrees]
+  exact reaches_each_exit i
+
+-- The word crosses the backedge after changing the Bit, then takes the
+-- nested request again. Both trees return true, at different positions.
+private theorem selected_return (last : Fin 3) (r : Except Bool Result) :
+    (r, cycleWord) ∈ (prefixObserve (nested last).source false).outcomes ↔
+      r = .ok (last.val, encodeBit (bit true)) := by
+  rw [agrees]
+  exact run_word last r
+
+private theorem changed_prefix :
+    prefixObserve (nested 2).source false ≠ prefixObserve (nested 1).source false := by
+  intro h
+  have accepted := (selected_return 2 (.ok (2, encodeBit (bit true)))).2 rfl
+  rw [h] at accepted
+  have wrong := (selected_return 1 _).1 accepted
+  cases wrong
+
+example : ¬ WithPhaseUniformity.Eqv false [Bit] (nested 2).source (nested 1).source (Bits 3) :=
+  fun h => changed_prefix ((RequestTrees.Ordered.prefix_eq_iff_replay (t := nested 2) (u := nested 1)).2 h false)
+
+example : ¬ Valid (nested 2).source_typed.hasType (nested 1).source_typed.hasType :=
+  fun h => changed_prefix ((RequestTrees.Ordered.prefix_eq_iff_valid (t := nested 2) (u := nested 1)).2 h false)
+
+end OrderedRequestTreeOutlining
 
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll.Tests
