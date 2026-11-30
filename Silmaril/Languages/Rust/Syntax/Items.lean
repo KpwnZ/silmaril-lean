@@ -102,11 +102,25 @@ structure EnumVariant where
   commaSpan : Option Span
   deriving Repr
 
-/-- An enum declaration from `enum` through its closing brace. -/
+/-- An enum with neither a generic parameter list nor a `where` clause, from
+`enum` through its closing brace. -/
 structure EnumItem where
   span : Span
   keywordSpan : Span
   name : Ident
+  openSpan : Span
+  closeSpan : Span
+  variants : List (Decorated EnumVariant)
+  deriving Repr
+
+/-- An enum with a written generic parameter list, a `where` clause, or both.
+Its span runs from `enum` through the closing brace. -/
+structure GenericEnumItem where
+  span : Span
+  keywordSpan : Span
+  name : Ident
+  generics : Option GenericParams
+  whereClause : Option WhereClause
   openSpan : Span
   closeSpan : Span
   variants : List (Decorated EnumVariant)
@@ -267,6 +281,7 @@ inductive Item where
   | macroRulesItem (item : MacroRulesItem)
   | unionItem (item : UnionItem)
   | genericStructItem (item : GenericStructItem)
+  | genericEnumItem (item : GenericEnumItem)
 
 def Item.span : Item → Span
   | .fnItem item => item.span
@@ -281,6 +296,7 @@ def Item.span : Item → Span
   | .macroRulesItem item => item.span
   | .unionItem item => item.span
   | .genericStructItem item => item.span
+  | .genericEnumItem item => item.span
 
 /-- A complete source file. Its span includes trivia. Inner attributes precede
 every item and all lists retain source order. -/

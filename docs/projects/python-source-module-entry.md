@@ -356,7 +356,17 @@ Normal cleanup restores the pending completion and a cleanup error replaces it.
 Profile failures stop outside Python exception transfer.
 
 Both runners settle the reached bindings before returning the final completion.
-The suites preserve both heaps, seeded builtins and earlier call receipts.
+Scalar and raise suites preserve both heaps, seeded builtins and earlier call receipts.
+
+A module try suite also admits a checked named positional call at an
+assignment, expression, or assertion site. The ordinary module stepper
+keeps the active call continuation in its suite state. The seeded runner
+uses the existing named call dispatcher and transfers the reached heap,
+namespace, and receipts even when the call raises. A failed call leaves
+its assignment target as it was. The protected suite alone selects
+handlers. A handler or else failure proceeds to cleanup with its reached
+state. The pinned fail helper raises an assertion with an empty text
+message by default, or with its one supplied exact text argument.
 
 An exceptional suite can raise a named stock exception class, call that
 class with zero positional arguments and immediately raise the result, or
@@ -397,8 +407,9 @@ runs with that reached state and can replace the pending error. Tuple
 filters, general handler expressions and exception chaining are outside
 this observation profile.
 
-A selected named handler can bind an explicit stock exception instance or
-an empty `AssertionError` to its module target. Reads and aliases carry
+A selected named handler can bind an explicit stock exception instance,
+an empty `AssertionError`, or a missing-name `NameError` with its message
+to its module target. Reads and aliases carry
 the exact class and arguments. On either exit from the handler, the runner
 removes the module target before cleanup, even if the handler assigned it
 again. Earlier bindings of that name are discarded, aliases retain their
@@ -1008,15 +1019,13 @@ linked classinfo profile includes scalar non-type errors. Tuple and union
 classinfo are outside this path. The existing seeded numeric cases use
 their own projections.
 
-The byte-exact `class-bases-scope.py` prefix through line 16 completes with
-explicit stock `__build_class__`, module `__name__`, stock `isinstance`
-and the pinned truth helper in either placement. Its last executable
-statement is the true instance assertion on line 14. The published class
-retains its local base identity and that base name remains absent from the
-module namespace. In the four fixed profiles the prefix admits and stops at
-missing `__build_class__` on line 4. The whole fixture reaches a separate
-source cutoff at the module `try` on line 17, whose suites contain an
-ordinary call assignment and an ordinary call in the else arm.
+The byte-exact `class-bases-scope.py` completes with explicit stock
+`__build_class__`, module `__name__`, stock `isinstance` and `NameError`, and
+the pinned truth and fail helpers in either placement. The published class
+retains its local base identity. Evaluating the missing module callee `C`
+on line 18 raises `NameError`, which the stock handler catches before any
+assignment to `c`. The else call is skipped. The four fixed profiles admit
+the full fixture and stop at missing `__build_class__` on line 4.
 
 The adjacent keyword discard profile checks a bare call immediately
 after its undecorated function definition. The definition has one required

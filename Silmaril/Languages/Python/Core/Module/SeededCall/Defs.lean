@@ -51,6 +51,7 @@ inductive Helper where
   | assertEqual
   | assertTrue
   | assertFalse
+  | assertFail
   | assertIs
   | assertIsNot
   | assertRaises (onReturn : AssertionArgument)
@@ -289,6 +290,7 @@ calling an exception class would construct an object outside this profile. -/
 inductive Request (arity : Nat) where
   | assertBoolean (value : Bool)
   | assertFalseBoolean (value : Bool)
+  | assertFail (message : Core.Text)
   | assertTuple (nonempty : Bool)
   | assertList (object : Core.Module.ListObject)
   | compare (left right : Int)
@@ -315,6 +317,8 @@ def Request.decode (callee : Value) (arguments : List Value) : Request arguments
   match callee, arguments with
   | .helper .assertTrue, [.bool result] => .assertBoolean result
   | .helper .assertFalse, [.bool result] => .assertFalseBoolean result
+  | .helper .assertFail, [] => .assertFail (Core.Text.ofString "")
+  | .helper .assertFail, [.text message] => .assertFail message
   | .helper .assertTrue, [.listObject object] => .assertList object
   | .helper .assertTrue, [.returnedTuple items]
   | .helper .assertTrue, [.tupleObject ⟨_, items⟩] => .assertTuple (!items.isEmpty)
@@ -367,6 +371,7 @@ def invoke (callee : Value) (arguments : List Value) : Result :=
   | .assertFalseBoolean value =>
     (Core.Closure.assertBoolean false value).map (fun _ => Value.none) |>.mapError
       (fun _ => .raised (.assertionError (.boolean value)))
+  | .assertFail message => .error (.raised (.runtime (Core.Closure.assertFailError message)))
   | .assertTuple true => .ok .none
   | .assertTuple false => .error (.raised (.assertionError .emptyTuple))
   | .assertList object =>
@@ -408,6 +413,9 @@ inductive Executes : {arity : Nat} → Request arity → Result → Prop where
   | falseAsserted {arity : Nat} : Executes (arity := arity) (.assertFalseBoolean false) (.ok .none)
   | falseAssertionFailed {arity : Nat} :
       Executes (arity := arity) (.assertFalseBoolean true) (.error (.raised (.assertionError (.boolean true))))
+  | failAsserted {arity : Nat} (message : Core.Text) :
+      Executes (arity := arity) (.assertFail message)
+        (.error (.raised (.runtime (Core.Closure.assertFailError message))))
   | tupleAsserted {arity : Nat} : Executes (arity := arity) (.assertTuple true) (.ok .none)
   | tupleAssertionFailed {arity : Nat} :
       Executes (arity := arity) (.assertTuple false) (.error (.raised (.assertionError .emptyTuple)))

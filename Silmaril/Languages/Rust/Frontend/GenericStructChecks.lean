@@ -143,7 +143,7 @@ example : (parseItemFile "struct S<T> {};").isOk = false := by cbv
 
 -- Rustc parses each of these forms. The new header is limited to named structs.
 example : ["struct S<T>(T);", "struct S<T>;", "struct S where u8: Copy;", "union U<T> { f: T }",
-    "enum E<T> { A(T) }", "fn f<T: Tr>() {}", "fn f<T>() where T: Tr {}", "impl<T> S<T> {}",
+    "fn f<T: Tr>() {}", "fn f<T>() where T: Tr {}", "impl<T> S<T> {}",
     "trait Tr<T> {}", "fn f() { struct S<T> { f: T } }", "struct S<T = u8> {}",
     "struct S<T> where for<'a> T: Tr {}"].all (fun source => !(parseItemFile source).isOk) = true := by cbv
 
