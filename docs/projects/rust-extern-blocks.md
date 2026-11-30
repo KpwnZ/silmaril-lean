@@ -28,7 +28,7 @@ typed wildcards, with an optional return type. Repeated wildcards introduce
 no names. The existing duplicate-name restriction compares identifier texts,
 so `x` and `r#x` count as the same name. Mutable bindings produce an
 `.unsupported` diagnostic over the binding. Receivers, other patterns,
-parameter attributes, generics and `where` clauses are outside
+generics and `where` clauses are outside
 the fragment. Foreign function bodies are rejected at the brace group.
 Statics accept `static [mut] name: Ty;`, using the same type grammar as
 function parameters and returns. Foreign types are deferred.
@@ -85,6 +85,22 @@ The `ExternBlock.items` accessor returns the written declarations as
 `members`. The seventh positional argument has the new element type, and
 declaration entries in construction or patterns use `.declaration item`.
 
+### Foreign parameter attributes
+
+A fixed parameter or terminal variadic marker can start with outer attributes.
+Each entry consumes its own prefix before its name, wildcard or first dot.
+The parser retains the attributes in source order, including their exact spans
+and opaque attribute payloads. An attribute cannot appear between a binder and
+its colon or before the type or dots after a colon. A dangling prefix requires a
+parameter or marker at the closing-parenthesis EOF.
+
+`ForeignParam.outerAttrs` and `ForeignVariadic.outerAttrs` are final fields
+defaulting to `[]`. Named construction can omit them. Anonymous constructors
+and positional patterns take an additional field. The fixed parameter's
+pattern-to-type span and the marker's binder-or-first-dot-to-final-dot span
+exclude attributes. Written separators still have their own fields.
+Free and associated functions still use the existing `Param` carrier.
+
 ### C-variadic declarations
 
 A function may end its parameter group with `...`, `name: ...` or
@@ -114,9 +130,9 @@ In a raw spelling, backslashes are literal.
 Padded or underscored Unicode escapes, line continuations, other escape
 forms, and non-ASCII payloads are outside the bounded decoder. Nonvariadic
 extern declarations still preserve ordinary and raw ABI tokens admitted by
-the lexer. Parameter attributes, including attributes on a variadic marker,
-remain outside the fragment. The eligibility check is a spelling profile
-for declarations. It performs no target or calling convention validation.
+the lexer. The eligibility check applies to the written marker, including
+when it carries a `cfg` attribute. It performs no target or calling convention
+validation.
 
 ## Grouped-token correspondence
 
@@ -157,8 +173,9 @@ The function rule describes the parameter group, joint return arrow and
 terminating semicolon directly. `ForeignParamPatternPrefix` consumes one
 unraw underscore or delegates a named parameter to the identifier parser.
 `ForeignParamPrefix` requires a colon distinct from joint `::` and a type.
-`ForeignParams` preserves separator spans, consumes the whole group, and
-tracks distinct fixed parameter names in order. Like the member sequence,
+`ForeignParams` places an exact outer attribute prefix before each fixed
+parameter or terminal marker, preserves separator spans, consumes the whole
+group, and tracks distinct fixed parameter names in order. Like the member sequence,
 it has at most one step per initial child sibling. A nonvariadic trailing
 comma is a step followed by the empty rule. The variadic rule consumes a
 `ForeignVariadicSuffix` either at the start of the group or after a fixed
@@ -168,6 +185,9 @@ comma via `ForeignVariadicDots`. Its named form uses
 dot suffix. The declaration rule uses the enclosing block's ABI
 spelling policy from `ExternAbiVariadic`. Static declarations
 keep their optional unraw `mut`, colon, type and semicolon rules.
+
+Derivations using `ForeignParams.last`, `.comma` or `.variadic` now provide
+an outer-attribute prefix witness, even for an undecorated entry.
 
 `ForeignMemberPrefix` admits a declaration via `ForeignItemPrefix` or
 an invocation via the shared `BareMacroInvocationPrefix` and independent
@@ -179,12 +199,13 @@ are accounted for by the bare invocation derivation. The production
 declaration branch cannot consume a bare macro invocation, including one
 headed by `safe`.
 
-The opaque contracts in `ForeignMemberGrammar` are outer attributes
-(`ItemSequence.parseOuterAttrs`), identifiers (`Parser.identPrefix`) and
-types (`Parser.typePrefix`). `ExternInnerAttrs` separately delegates the
-single-attribute parse, including path and payload, to `parseAttributePrefix`.
-These contracts carry exact results and remainders. Parameter delegates use
-the closing parenthesis as EOF. The enclosing inner-attribute and member
+The opaque contracts in `ForeignMemberGrammar` are member and parameter
+outer attributes (`ItemSequence.parseOuterAttrs`), identifiers
+(`Parser.identPrefix`) and types (`Parser.typePrefix`). `ExternInnerAttrs`
+separately delegates the single-attribute parse, including path and payload,
+to `parseAttributePrefix`. These contracts carry exact results and
+remainders. Parameter delegates, including outer attributes, use the
+start of the closing parenthesis as EOF. The enclosing inner-attribute and member
 delegates use the closing brace. These bounds require no strict-decrease
 premise for the shared calls.
 
@@ -197,7 +218,8 @@ ABI, FFI, linking and lowering exclusions below still apply.
 block with a restricted wildcard declaration and applies completeness to an
 empty block, an inner-only block, a bracket macro invocation and a public
 zero-fixed variadic function with a wildcard binder, each with arbitrary
-sibling suffixes.
+sibling suffixes. An additional completeness fixture derives an attributed
+zero-fixed wildcard marker and preserves arbitrary siblings.
 It guards both theorems' axiom lists at `propext`,
 `Classical.choice` and `Quot.sound`. The standalone and
 `Frontend.ExternBlockChecks` fixtures exercise successful parses and
@@ -291,8 +313,35 @@ fail with E0130 at the early-check stage. The pinned AST validation admits
 unmodified identifier bindings and wildcards. rustc accepts duplicate names
 in foreign declarations, while the Lean profile retains its existing
 distinct-name restriction. The [pinned reproducer](rust-extern-blocks-probe.py)
-also covers excluded receiver, pattern, generic and attributed
-forms. [rustc foreign pattern validation](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_ast_passes/src/ast_validation.rs#L239-L252)
+also covers receiver, pattern, and generic boundaries.
+[rustc foreign pattern validation](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_ast_passes/src/ast_validation.rs#L239-L252)
+
+Parameter attributes are the leading tractable omission in the landed
+extern/file remainder. They fit the existing parameter, marker and outer
+attribute grammars. Lifetime-only foreign generics and lifetime bounds
+also reach metadata and need a wider signature carrier. Continued ABI
+strings reach metadata for C spellings. Additional target ABIs have separate
+compiler restrictions. `extern crate`, extern functions with bodies, file
+type aliases and tuple structs reach metadata and require separate item
+productions. Foreign types pass root parsing and early checks, then report
+E0658. [Landed matrix #6603](https://github.com/hiloopai/silmaril-lean/blob/c1e7386cb92c94d2c9b70fab20bf3e880c7f2bea/docs/projects/rust-syntax-coverage.md#ranked-remaining-cross-layer-gaps)
+
+| Parameter attribute probe | Root parse only | Early checks | Metadata |
+| --- | --- | --- | --- |
+| Lint attributes on fixed names, wildcards and unnamed, named or wildcard markers | Accepts | Accepts | Accepts |
+| Dangling, inner or malformed attribute, attribute after binder or colon, split dots | Rejects | Rejects | Rejects |
+| Unknown attribute, doc comment or disallowed built-in | Accepts | Resolution or attribute-applicability error | Rejects |
+| Attributed mutable binder or repeated/nonterminal marker | Accepts | Rejects | Rejects |
+| Attributed variadic marker under `"Rust"` | Accepts | Accepts | E0045 |
+| `#[cfg(any())]` removes the written marker under `"Rust"` | Accepts | Accepts | Accepts |
+
+The parser records attribute syntax without resolving names, evaluating
+`cfg`, or validating attribute applicability. Synthetic outer doc attributes
+from grouping are represented in syntax. The written ABI eligibility check
+still rejects the `"Rust"` variadic case when Rust would remove the marker.
+The durable probes also exercise missing types suppressed by `cfg`, inline
+modules, local extern statements, and the target-specific `stdcall` boundary.
+[Pinned reproducer](rust-extern-blocks-probe.py)
 
 The variadic probes use the same three compiler modes. Rust permits the
 last parameter to be written as `...` or with a name and colon.

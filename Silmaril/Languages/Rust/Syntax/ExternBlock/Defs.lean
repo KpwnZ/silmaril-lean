@@ -31,29 +31,31 @@ def ForeignParamPattern.span : ForeignParamPattern → Span
   | .named name => name.span
   | .wildcard span => span
 
-/-- One foreign parameter, from its pattern through its type. A following
-comma is recorded separately, including a trailing comma on the final entry. -/
+/-- One foreign parameter, from its pattern through its type. Outer attributes
+and any following comma retain their own spans. -/
 structure ForeignParam where
   span : Span
   pattern : ForeignParamPattern
   colonSpan : Span
   ty : Ty
   commaSpan : Option Span
+  outerAttrs : List Attribute := []
 
 /-- An identifier or wildcard and its colon before a terminal `...`. -/
 structure ForeignVariadicBinder where
   pattern : ForeignParamPattern
   colonSpan : Span
 
-/-- A terminal variadic marker with its optional binder, individual dot
-spans and any trailing comma. A preceding comma belongs to the last fixed
-parameter. -/
+/-- A terminal variadic marker with its outer attributes, optional binder,
+individual dot spans and any trailing comma. A preceding comma belongs
+to the last fixed parameter. -/
 structure ForeignVariadic where
   firstDot : Span
   secondDot : Span
   thirdDot : Span
   commaSpan : Option Span
   binder : Option ForeignVariadicBinder := none
+  outerAttrs : List Attribute := []
 
 /-- From the binder, when written, or the first dot through the last dot. -/
 def ForeignVariadic.span (marker : ForeignVariadic) : Span :=

@@ -80,6 +80,66 @@ def probe_parameters(output):
         probe(name, f"unsafe extern {{ {member} }}", output, parse_error=error)
 
 
+def probe_foreign_parameter_attrs(output):
+    attr = "#[allow(unused)]"
+    for name, source in [
+        ("attributed raw name and fixed wildcard",
+         f'unsafe extern "C" {{ fn f({attr} r#type: u8, {attr} _: i32,); }} struct Tail;'),
+        ("decoration on multiple fixed parameters",
+         f"unsafe extern {{ fn f({attr} #[allow(dead_code)] x: u8, {attr} y: u8); fn g(); }}"),
+        ("attributed unnamed marker and trailing comma",
+         f"unsafe extern {{ fn f({attr} ...,); }}"),
+        ("attributed fixed parameter and named marker",
+         f'unsafe extern "C-unwind" {{ fn f({attr} _: i32, {attr} args: ...); }}'),
+        ("multiple attributes on zero-fixed wildcard marker",
+         f'unsafe extern r#"C"# {{ fn f({attr} #[allow(dead_code)] _: ...,); }}'),
+        ("inline module with restricted safe member and raw marker binder",
+         f"mod m {{ unsafe extern {{ #[allow(dead_code)] pub(in crate::m) safe fn f({attr} r#mut: ...); }}"
+         " struct Tail; } struct End;"),
+        ("function-local block with attributed mixed parameters",
+         f"fn f() {{ unsafe extern {{ fn g({attr} _: u8, {attr} args: ...); }} () }}"),
+        ("cfg disables a fixed parameter with an unresolved type",
+         "unsafe extern { fn f(#[cfg(any())] x: Missing, #[cfg_attr(all(), allow(unused))] _: u8); }"),
+        ("cfg disables a marker before ABI validation",
+         'unsafe extern "Rust" { fn f(#[cfg(any())] ...); }'),
+    ]:
+        probe(name, source, output)
+    for name, params, error in [
+        ("attribute between name and colon", f"x {attr}: u8", "found `#`"),
+        ("attributed fixed type", f"x: {attr} u8", "attributes cannot be applied to a function parameter's type"),
+        ("attribute after variadic binder colon", f"x: {attr} ...",
+         "attributes cannot be applied to a function parameter's type"),
+        ("dangling parameter attribute", f"x: u8, {attr}", "expected parameter name"),
+        ("inner parameter attribute", "#![allow(unused)] _: u8", "an inner attribute is not permitted"),
+        ("empty parameter attribute path", "#[] _: u8", "expected identifier"),
+        ("attributed split dots", f"{attr} . . .", "expected parameter name"),
+    ]:
+        probe(name, f"unsafe extern {{ fn f({params}); }}", output, parse_error=error)
+    for name, params, error in [
+        ("unresolved parameter attribute", "#[unknown_foreign_attr] _: u8", "cannot find attribute"),
+        ("parameter doc comment", "/// é\n x: u8", "documentation comments cannot be applied to function parameters"),
+        ("disallowed built-in parameter attribute", "#[unsafe(no_mangle)] _: u8",
+         "the only allowed built-in attributes in function parameters"),
+        ("attributed mutable name", f"{attr} mut x: u8", "E0130"),
+        ("attributed mutable marker binder", f"{attr} mut args: ...", "E0130"),
+        ("attributed nonterminal marker", f"{attr} ..., x: u8", "must be the last argument"),
+        ("repeated attributed markers", f"{attr} ..., {attr} _: ...", "must be the last argument"),
+    ]:
+        probe(name, f"unsafe extern {{ fn f({params}); }}", output, later_error=error)
+    probe("attributed non-C variadic marker", f'unsafe extern "Rust" {{ fn f({attr} ...); }}',
+          output, metadata_error="E0045")
+
+
+def probe_extern_remainders(output):
+    probe("foreign lifetime parameters and where clause",
+          "unsafe extern { fn f<'a, 'b>(p: &'a u8) where 'a: 'b; }", output)
+    probe("unstable foreign type", "unsafe extern { type Opaque; }", output, metadata_error="E0658")
+    probe("extern crate aliases and inline module", "extern crate core as other; mod m { extern crate core; }",
+          output)
+    probe("file extern function with body", 'pub unsafe extern "C" fn f() {}', output)
+    probe("file type alias and tuple struct", "type Alias = u8; pub struct S(pub Alias);", output)
+
+
 def probe_variadics(output):
     for literal, metadata_error in [
         ("", None),
@@ -399,6 +459,8 @@ def main():
         ]:
             probe(name, f"unsafe extern {{ {member} }}", output, parse_error=error)
         probe_parameters(output)
+        probe_foreign_parameter_attrs(output)
+        probe_extern_remainders(output)
         probe_variadics(output)
         probe_abi_literals(output, args.cross_targets)
         probe_inner_attributes(output)

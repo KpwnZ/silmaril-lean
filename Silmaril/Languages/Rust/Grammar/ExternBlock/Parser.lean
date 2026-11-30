@@ -63,7 +63,7 @@ private def parseForeignParam (eofByte : Nat) (trees : List TokenTree) :
   let .leaf colonSpan (.punct ':' _) :: afterColon := rest
     | throw (expected eofByte rest ":")
   let (ty, rest) ← parsers.ty eofByte afterColon
-  return (⟨⟨pattern.span.startByte, ty.span.endByte⟩, pattern, colonSpan, ty, none⟩, rest)
+  return (⟨⟨pattern.span.startByte, ty.span.endByte⟩, pattern, colonSpan, ty, none, []⟩, rest)
 
 private def addForeignParamName (seen : List String) :
     ForeignParamPattern → Except Diagnostic (List String)
@@ -77,8 +77,8 @@ private def foreignVariadicDots : List TokenTree → Option ForeignVariadic
   | .leaf first (.punct '.' .joint) :: .leaf second (.punct '.' .joint) ::
       .leaf third (.punct '.' _) :: rest =>
     match rest with
-    | [] => some ⟨first, second, third, none, none⟩
-    | [.leaf comma (.punct ',' _)] => some ⟨first, second, third, some comma, none⟩
+    | [] => some ⟨first, second, third, none, none, []⟩
+    | [.leaf comma (.punct ',' _)] => some ⟨first, second, third, some comma, none, []⟩
     | _ => none
   | _ => none
 
@@ -94,9 +94,11 @@ private def parseForeignParams (eofByte : Nat) :
   | _, _, [] => .ok ([], none)
   | 0, _, tree :: _ => .error (unsupported tree.span "parser recursion budget exhausted")
   | fuel + 1, seen, tree :: trees => do
-    if let some marker := foreignVariadicSuffix parsers eofByte (tree :: trees) then
-      return ([], some marker)
-    let (param, rest) ← parseForeignParam parsers eofByte (tree :: trees)
+    let (attrs, input) ← ItemSequence.parseOuterAttrs eofByte (tree :: trees)
+    if let some marker := foreignVariadicSuffix parsers eofByte input then
+      return ([], some {marker with outerAttrs := attrs})
+    let (param, rest) ← parseForeignParam parsers eofByte input
+    let param := {param with outerAttrs := attrs}
     let seen ← addForeignParamName seen param.pattern
     match rest with
     | [] => return ([param], none)
