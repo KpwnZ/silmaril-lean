@@ -983,6 +983,13 @@ sys.exit(1 if module == os.environ["REPLAY_FAIL"] else 0)
                     active -= 1
             self.assertEqual(len(starts), self.EXPECTED_REPLAY_ROOTS)
             self.assertEqual(len(set(starts)), self.EXPECTED_REPLAY_ROOTS)
+            self.assertTrue({
+                "Silmaril.Proofs.Compiler.C.Compact",
+                "Silmaril.Proofs.Compiler.C.CompactBody",
+                "Silmaril.Compiler.C.Compact.Thms",
+                "CompilesToExamples.Explorer.Compact.Checks",
+                "CompilesToExamples.Explorer.Compact.Core",
+            }.issubset(starts))
             self.assertCountEqual(starts, stops)
             self.assertEqual(active, 0)
             self.assertLessEqual(peak, int(jobs))
