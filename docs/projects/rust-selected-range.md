@@ -56,6 +56,30 @@ and preserves the outer operator's individual leaf spans. Ranges with
 legacy endpoints continue to use the original range constructor.
 `(1..2)..=(3..4)` and `r=((1..2))` exercise the composition.
 
+## Selected call arguments
+
+A bare identifier followed by one parenthesis group can select the call
+argument layer when the same dot lookahead marks that group's children.
+The callee uses the existing identifier rules. Every argument starts
+selected expression parsing, so the list can mix ranges, marked parentheses,
+recursively marked calls with bare callees, and legacy operands. A selected
+call itself is a tight operand and can form either endpoint of an outer
+range. The new call node records the written callee, both delimiter spans,
+ordered argument ASTs and every comma span, including a trailing comma.
+The older range node is still used when both endpoints are legacy operands.
+
+The child cursor ends at the closing parenthesis's start byte.
+The list consumes each comma and all child siblings. Empty unmarked calls
+keep the legacy AST. A sole comma or a doubled comma fails where an argument
+is required. Missing a comma after a legacy operand reports the expected
+comma at the remaining child token. After a range operand, the range slot
+can instead report the expected range end there. A missing inclusive
+endpoint before the close uses the child EOF byte, and chain and ellipsis
+diagnostics keep the full offending operator span. A mismatched delimiter
+fails in grouping. A balanced bracket group remains outside this call
+production. The outer cursor resumes at the original next sibling after
+the entire call. The selected call does not consume postfix suffixes.
+
 ## Compatibility and proof scope
 
 The `.legacy` selections are equal to the original source, grouped and
@@ -82,6 +106,11 @@ on that scope. `expressionWith_ranges_of_derivation` adds the complete
 entry's EOF decision and first trailing-input span.
 `expressionPrefix_ranges_paren_of_child` exposes the focused group result
 when the outer suffix starts neither another range nor assignment.
+`SelectedCallArguments` independently records the ordered child derivation
+through EOF. `expressionPrefix_ranges_call_of_arguments` composes it with
+the call and unchanged outer siblings. `selectedCallArguments_listFuel_iff`
+proves the exact list-budget threshold for a derivable list at fixed
+expression fuel.
 [Relations](../../Silmaril/Languages/Rust/Grammar/ExprPrecedence/SelectedRange/Defs.lean)
 [Theorems](../../Silmaril/Languages/Rust/Grammar/ExprPrecedence/SelectedRange/Thms.lean)
 
@@ -93,14 +122,20 @@ parenthesis child, or a recursive assignment right operand. A selected
 child inherits the decremented fuel and does not receive a fresh byte
 budget. The proof inducts on that fuel, and the #6519 spines account for
 legacy tight recursion. With fuel 3 `((..))` succeeds. With fuel 2 it
-exhausts at the innermost first dot. There is no universal adequacy claim
-for the atom or argument delegates.
+exhausts at the innermost first dot. A selected call starts its list and
+each child expression at the same decremented fuel. Only the list budget
+decreases after a comma. Its minimum for a derivable list is one plus its
+written comma count, including the empty tail after a trailing comma.
+`f(..,..,)` exhausts at its child close with outer fuel 3 and succeeds
+with fuel 4. There is no universal expression fuel adequacy claim for
+the legacy atom and argument delegates.
 
-Calls, unary operands and block bodies still use the legacy grammar within
-their own children. Postfix application to a selected group, tuples, range
-assignment targets, unparenthesized nested or chained ranges, and richer
-operators are outside this slice. Type, place and other semantic validation
-and lowering are also outside it.
+Unselected calls, unary operands, and block bodies retain their legacy child
+grammar. Selected call heads with qualified, computed, or generic callees,
+method argument lists, postfix application to a selected operand, tuples,
+range assignment targets, unparenthesized nested or chained ranges, and
+richer operators are outside this slice. Type, place and other semantic
+validation and lowering are also outside it.
 
 ## Rust 1.85.0 Edition 2024 probes
 
@@ -119,5 +154,12 @@ phases. Inner or outer chaining, inner ellipsis and a missing inclusive end
 before the close fail during root parsing. Rust also admits borrowing or
 calling a method on a grouped range and tuple endpoints, which remain outside
 this selected composition.
+
+Mixed call lists, trailing commas, bare nested calls, call endpoints, and
+empty calls pass all three phases. A missing comma, doubled comma, missing
+inclusive end, chain, ellipsis, and mismatched delimiter fail at root
+parsing. A balanced bracket example reaches metadata as indexing and fails
+there on the function value. Rust also admits a computed callee in the
+probe. The selected call requires a bare identifier.
 [Pinned precedence table](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/expressions.md#expression-precedence)
 [#6113 upstream pins](rust-syntax-coverage.md#pinned-upstream-references)
