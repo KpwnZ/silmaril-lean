@@ -526,6 +526,16 @@ theorem bor_unfold_idx (γa γ : GName) (κ : Lft) (P : IProp GF) :
       idx_bor γa κ backing i P ∗ indexed_borrow_own γ backing i 1 .stored :=
   Proofs.Semantics.Rust.RustBelt.Lifetime.bor_unfold_idx γa γ κ P
 
+/-- Frozen `idx_bor_acc` (`model/accessors.v:69–109`). Open the full
+slice in the registry and close the management invariant before returning
+the payload. The closing wand restores the same index and input token. -/
+theorem idx_bor_acc (γa γ : GName) (κ backing : Lft) (i : SliceName)
+    (P : IProp GF) (q : Qp) (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ idx_bor γa κ backing i P -∗
+      indexed_borrow_own γ backing i 1 .stored -∗ lft_tok γa q κ ={E}=∗
+      ▷ P ∗ (▷ P ={E}=∗ indexed_borrow_own γ backing i 1 .stored ∗ lft_tok γa q κ) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.idx_bor_acc γa γ κ backing i P q E hE
+
 /-- Unnest a borrow of an exclusive index at arbitrary backing keys
 (`model/reborrow.v:161–182`). -/
 theorem idx_bor_unnest (γa γ : GName) (κ κ' backing : Lft) (i : SliceName) (P : IProp GF)

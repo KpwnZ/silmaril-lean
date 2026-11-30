@@ -353,6 +353,89 @@ private theorem close_registered (γa γ : GName) (κ : Lft) (i : SliceName)
     icases borrow_state_lookup n B i (.opened q) $$ HB Hi with %hs
     cases stored i (.opened q) hs
 
+omit [ElemG GF (constOF (Auth InheritanceGhost))] in
+private theorem restore_opened_slice (γa γ : GName) (κ : Lft) (n : IntersectionNames)
+    (B : BorrowMap) (i : SliceName) (Pb P : IProp GF) (q : Qp) (E : CoPset) (hE : ↑borN ⊆ E) :
+    ⊢ ▷ entry_borrow_alive γa γ κ n B Pb -∗ slice borN i P -∗
+      borrow_fragment n i (.opened q) -∗ ▷ P ={E}=∗
+      ▷ entry_borrow_alive γa γ κ n (insert B i .stored) Pb ∗
+      borrow_fragment n i .stored ∗ lft_tok γa q κ := by
+  unfold entry_borrow_alive
+  iintro ⟨>HB, Hbox, Haccount⟩ #Hslice Hi HP
+  icases borrow_state_lookup n B i (.opened q) $$ HB Hi with %hs
+  have empty : get? (Iris.Std.PartialMap.map (M := SliceMap) borrow_filled B) i = some false := by
+    rw [get?_map, hs]
+    rfl
+  have fill := slice_fill (q := true) (P := Pb) (Q := P) (N := borN) hE empty
+  dsimp [BIBase.laterN, Bool.toNat, Nat.repeat] at fill
+  imod fill $$ [$Hslice $HP $Hbox] with Hbox
+  imod borrow_state_update_at n B i (.opened q) .stored hs $$ HB Hi with ⟨HB, Hi⟩
+  icases (later_mono (bigSepM_delete hs).mp).trans later_sep.mp $$ Haccount with ⟨Htok, Haccount⟩
+  ieval (simp only [borrow_accounting]) at Htok
+  imod Htok with Htok
+  imodintro
+  iframe Hi Htok
+  simp only [map_insert, borrow_filled, bigSepM_insert_delete.to_eq, borrow_accounting]
+  inext
+  iframe HB Hbox Haccount
+
+private theorem restore_registered_slice (γa γ : GName) (κ : Lft) (i : SliceName)
+    (P : IProp GF) (q : Qp) (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ slice borN i P -∗
+      indexed_borrow_own γ κ i 1 (.opened q) -∗ ▷ P ={E}=∗
+      indexed_borrow_own γ κ i 1 .stored ∗ lft_tok γa q κ := by
+  iintro #Hctx #Hslice Hi HP
+  iunfold indexed_borrow_own at Hi
+  icases Hi with ⟨%n, #Hn, Hi⟩
+  imod registered_entry_acc γa γ κ n E (nclose_subseteq' "mgmt" hE) $$ Hctx Hn with
+    ⟨%A, HA, Hentry, Hclose⟩
+  ieval (simp only [recursive_lifetime_entry, recursive_entry_alive_unfold,
+    recursive_entry_alive_body]) at Hentry
+  icases Hentry with (⟨⟨%B, %Pb, %Pi, %count, Hbor, Hcount, Hshift, Hinh⟩, >%hlive⟩ |
+    ⟨Hdead, _⟩)
+  · imod restore_opened_slice γa γ κ n B i Pb P q _ (borrow_mask hE) $$
+      Hbor Hslice Hi HP with ⟨Hbor, Hi, Htok⟩
+    imod Hclose $$ HA [Hbor Hcount Hshift Hinh] with _
+    · rw [recursive_lifetime_entry, recursive_entry_alive_unfold]
+      inext
+      ileft
+      iframe %hlive
+      unfold recursive_entry_alive_body
+      iexists _, Pb, Pi, count
+      iframe Hbor Hcount Hshift Hinh
+    imodintro
+    iframe Htok
+    iunfold indexed_borrow_own
+    iexists n
+    iframe Hn Hi
+  · ieval (simp only [entry_dead, entry_borrow_dead]) at Hdead
+    icases Hdead with ⟨%Pi, ⟨%B, %Pb, >%stored, >HB, _⟩, _, _⟩
+    icases borrow_state_lookup n B i (.opened q) $$ HB Hi with %hs
+    cases stored i (.opened q) hs
+
+theorem idx_bor_acc (γa γ : GName) (κ backing : Lft) (i : SliceName)
+    (P : IProp GF) (q : Qp) (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ idx_bor γa κ backing i P -∗
+      indexed_borrow_own γ backing i 1 .stored -∗ lft_tok γa q κ ={E}=∗
+      ▷ P ∗ (▷ P ={E}=∗ indexed_borrow_own γ backing i 1 .stored ∗ lft_tok γa q κ) := by
+  iunfold idx_bor
+  iintro #Hctx ⟨#Hincl, %P', #Heq, #Hslice⟩ Hi Htok
+  imod lft_incl_acc γa κ backing q E hE $$ Hincl Htok with ⟨%q', Htok, Hrecover⟩
+  imod open_registered γa γ backing i P' q' E hE $$ Hctx Hslice Hi Htok with ⟨Hi, HP⟩
+  ihave HP := translate_payload P P' $$ Heq HP
+  imodintro
+  iframe HP
+  iintro HP
+  ihave Horiginal : ▷ P' $$ [HP]
+  · inext
+    icases intuitionistically_elim $$ Heq with ⟨_, #Hback⟩
+    iapply Hback $$ HP
+  imod restore_registered_slice γa γ backing i P' q' E hE $$
+    Hctx Hslice Hi Horiginal with ⟨Hi, Htok⟩
+  imod Hrecover $$ Htok with Htok
+  imodintro
+  iframe Hi Htok
+
 theorem bor_acc_strong (γa γ : GName) (κ : Lft) (P : IProp GF) (q : Qp)
     (E : CoPset) (hE : ↑lftN ⊆ E) :
     ⊢ recursive_lifetime_ctx γa γ -∗ bor γa γ κ P -∗ lft_tok γa q κ ={E}=∗
