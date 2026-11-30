@@ -1,6 +1,8 @@
 module
 
-public import Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.IterationLaw.Defs
+public import Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.IterationLaw.Comparison
+public import Silmaril.Semantics.Brookes.Divergence.Context.Defs
+import Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.IterationLaw.Comparison
 public import Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Lowering.Thms
 import Silmaril.SSA.Isotope.BrookesLetParIter.Thms
 
@@ -9,6 +11,8 @@ public section
 namespace Silmaril.Isotope.BrookesLetParIter.Divergence.IterationLaw
 
 open LetIter.ProofRelevant.Semantics
+open LetParIter.Typing
+open Silmaril.Semantics.Brookes.Divergence
 
 variable {ν : Type} [DecidableEq ν] {Γ : Ctx ν SCType} {n : Nat}
   {β : BoundCtx SCType n} {a : LetParIter.Tm ν Instr n} {b : LetParIter.Tm ν Instr (n + 1)}
@@ -46,5 +50,34 @@ theorem iterUniformity_completed {h b' : LetParIter.Tm ν Instr (n + 1)} {A' : S
     (γ : CtxDen Γ) (ρ : BoundDen β) :
     (lower (folded da db) γ ρ).completed = (lower (mapped da dh db') γ ρ).completed :=
   completed_of_equiv (.iterUniformity da dh hp db db' square) γ ρ
+
+/-- The exact `iterBind` endpoints match steps and returns, given transport
+of the body through the added binder. -/
+theorem iterBind_comparison_of (da : Parallel.Derivation Instr Γ β a A)
+    (db : Parallel.Derivation Instr Γ (.snoc β A) b (coprod B A))
+    (γ : CtxDen Γ) (ρ : BoundDen β)
+    (transport : ∀ saved current : value A,
+      lower (underBinder (X := A) db) γ ((ρ, saved), current) = lower db γ (ρ, current)) :
+    Compares (lower (folded da db) γ ρ) (lower (bound da db) γ ρ) :=
+  Proofs.SSA.Isotope.BrookesLetParIter.Divergence.IterationLaw.iterBind_comparison_of da db γ ρ transport
+
+/-- The exact `iterFixpoint` endpoints match steps and returns, given
+transport of the body through the two added binders. -/
+theorem iterFixpoint_comparison_of (da : Parallel.Derivation Instr Γ β a A)
+    (db : Parallel.Derivation Instr Γ (.snoc β A) b (coprod B A))
+    (γ : CtxDen Γ) (ρ : BoundDen β)
+    (transport : ∀ saved first current : value A,
+      lower (underBinder (X := A) (underBinder (X := A) db)) γ (((ρ, saved), first), current) =
+        lower db γ (ρ, current)) :
+    Compares (lower (folded da db) γ ρ) (lower (unfolded da db) γ ρ) :=
+  Proofs.SSA.Isotope.BrookesLetParIter.Divergence.IterationLaw.iterFixpoint_comparison_of da db γ ρ transport
+
+/-- Any finite nesting of parallel peers preserves the comparison. Peer
+steps match in place, with no fairness hypothesis. -/
+theorem Comparison.At.plug {B C X Y : Type}
+    {p : Machine Store X B} {q : Machine Store Y B} {x : X} {y : Y}
+    (h : Comparison.At (p := p) (q := q) x y) (ctx : ParallelContext Store B C) :
+    Comparison.At (p := ctx.plug p) (q := ctx.plug q) (ctx.start x) (ctx.start y) :=
+  Proofs.SSA.Isotope.BrookesLetParIter.Divergence.IterationLaw.comparisonPlug h ctx
 
 end Silmaril.Isotope.BrookesLetParIter.Divergence.IterationLaw
