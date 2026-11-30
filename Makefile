@@ -46,6 +46,7 @@ SQLITE_LEMON_FIRST_TARGET := +Silmaril.Formats.Sqlite.Grammar.Lemon.Pinned.First
 SQLITE_LEMON_AUTOMATON_TARGET := +Silmaril.Formats.Sqlite.Grammar.Lemon.Pinned.Construction.Thms
 SQLITE_LEMON_TARGETS := sqlite-lemon-tables +Silmaril.Formats.Lemon.Runtime.Tests \
 	+Silmaril.Formats.Sqlite.Grammar.Lemon.Normalized.Thms \
+	+Silmaril.Formats.Sqlite.Grammar.Lemon.Normalized.Emitted.Thms \
 	+Silmaril.Formats.Sqlite.Sql.Transactions.Lemon.Pinned.Thms \
 	+Silmaril.Formats.Lemon.Runtime.Execution.Thms +Silmaril.Formats.Lemon.Table.Thms \
 	+Silmaril.Formats.Lemon.Table.Runtime.Thms +Silmaril.Formats.Lemon.Table.Runtime.Push.Thms \
@@ -252,6 +253,8 @@ check-runtime: check-runtime-core
 
 check-runtime-core:
 	$(MAKE) process-gates
+	$(if $(filter Silmaril +Silmaril.Servers.Redis.Trace.% +Silmaril.Proofs.Servers.Redis.Trace,$(CHECK_TARGETS)),\
+		$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true --run tools/redis-trace/Demo.lean)
 	$(if $(filter Silmaril +Silmaril.Numeric.TimeZone.% +Silmaril.Proofs.Numeric.TimeZone.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.Numeric.TimeZone.Thms +Silmaril.Numeric.TimeZone.Named.Thms +Silmaril.Numeric.TimeZone.Database.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/numeric/datetime-falsehoods/Policy.lean)
 	$(if $(filter Silmaril +Silmaril.Numeric.TimeZone.% +Silmaril.Proofs.Numeric.TimeZone.% +Silmaril.Formats.TZif.LocalTypes.% +Silmaril.Formats.TZif.Defs,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.Numeric.TimeZone.Policy.Thms +Silmaril.Formats.TZif.LocalTypes.Defs +Silmaril.Data.IncludeBytes && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/numeric/daylight-saving/Regression.lean)
 	$(if $(filter Silmaril +Silmaril.Logic.ACL2.Dependencies.Defs,$(CHECK_TARGETS)),\

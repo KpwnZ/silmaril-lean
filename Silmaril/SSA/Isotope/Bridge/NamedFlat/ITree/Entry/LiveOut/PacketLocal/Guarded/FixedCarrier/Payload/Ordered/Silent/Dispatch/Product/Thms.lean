@@ -13,7 +13,7 @@ open LambdaSSA.Semantics.Interaction.Typed.Ordered
 open LambdaSSA.UB.Overlay
 open LambdaSSA.UB.Overlay.Shape.Category.FiniteIteration
 open LambdaSSA.UB.Overlay.Shape.DependentRequestTree.NativeExtraction.OpenOperands
-  (ConfigurationEnumeration ReplyEnumeration)
+  (ConfigurationEnumeration ReplyEnumeration blockPoint)
 open LambdaSSA.UB.Overlay.Shape.TwoRequest (Tag)
 open Recognize (Bit requestTypes)
 open Identity (layout)
@@ -23,6 +23,16 @@ open LambdaSSA.UB.Overlay.Shape.Category.FiniteIteration.CFG.Dependent (Packet)
 attribute [local instance] requestTypes
 
 universe v
+/-- The normalized feedback reproduces the complete structural observation. -/
+theorem Machine.observe_feedback {Φ : Type} {slots : List Bool} {A : Syntax.Ty}
+    (p : Machine Φ slots A) (configs : ConfigurationEnumeration (layout slots)) (caller : Payload Bit)
+    {σ : Type v} (prim : StatePrimitives Φ σ) (selected : Tag → Bool) (q : Packet (layout slots)) (s : σ) :
+    p.observeAt configs caller q prim s selected =
+      (Feedback.close (p.feedback configs caller prim selected) (blockPoint q s)).bind
+        (fun i a t => if selected i then ⊤ else WithTop.some {Outcome.ret i a t}) :=
+  Silmaril.Proofs.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.OrderedLiveOut.PacketDispatch.observe_feedback
+    p configs caller prim selected q s
+
 section Product
 
 variable {Φ : Type} {slots : List Bool} {A : Syntax.Ty} [DecidableEq Φ]
