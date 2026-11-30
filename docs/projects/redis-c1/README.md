@@ -74,8 +74,9 @@ documentation, image and module identities are in [reference.json](reference.jso
   [clean framed EXEC with strings](experimental/wire-string-exec.md),
   [foundation wire replay](experimental/wire-foundation.md),
   [keyspace wire replay](experimental/wire-keyspace.md),
-  [dense bitmap wire replay](experimental/wire-bitmaps.md), and
-  [BITPOS and BITOP wire replay](experimental/wire-bitmaps-extended.md).
+  [dense bitmap wire replay](experimental/wire-bitmaps.md),
+  [BITPOS and BITOP wire replay](experimental/wire-bitmaps-extended.md), and
+  [sorted-set wire replay](experimental/wire-sorted-sets.md).
 - Sequential `Data.Store` binding shards (14 reconciled by
   [reconcile_sequential.py](experimental/reconcile_sequential.py)):
   [foundation](data-bindings.toml), [strings](data-bindings-strings.toml),
