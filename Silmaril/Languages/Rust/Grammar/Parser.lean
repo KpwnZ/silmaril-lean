@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Rust.Grammar.Rules
 public import Silmaril.Languages.Rust.Token.Defs
 public import Silmaril.Languages.Rust.Syntax.AssociatedFunction.Defs
+public import Silmaril.Languages.Rust.Grammar.Range
 import Silmaril.Languages.Rust.Grammar.SimplePath
 
 /-!
@@ -445,6 +446,15 @@ private def initializedLet (parseInit : Cursor → Except Diagnostic (Parsed Par
     | none => Stmt.letPattern span start pattern equalsSpan init.val semi
   return (stmt, rest)
 
+-- Both expression selections use the existing assignment token and recurse on its right.
+@[simp] private def finishAssignment {α β : Type} (parseRight : Cursor → Except Diagnostic (Parsed β))
+    (asOperand : α → β) (assign : α → β → β) (lhs : α) (c : Cursor) :
+    Except Diagnostic (Parsed β) := do
+  if let some (_, afterEquals) := equals c then
+    let (rhs, rest) ← parseRight afterEquals
+    return (assign lhs rhs, rest)
+  return (asOperand lhs, c)
+
 private def numericLiteralKind : LiteralKind → Option NumericLiteralKind
   | .binary => some .binary
   | .octal => some .octal
@@ -465,11 +475,10 @@ private def parseExpr : Nat → ExprContext → Cursor → Except Diagnostic (Pa
     let (lhs, rest) ← parsePrefix fuel context c
     if statementHead && isLoopExpr lhs.val then
       return (⟨lhs.val, .operand lhs.property⟩, rest)
-    if let some (_, rest) := equals rest then
-      let (rhs, rest) ← parseExpr fuel context.operand rest
-      let span := ⟨lhs.val.span.startByte, rhs.val.span.endByte⟩
-      return (⟨.assign span lhs.val rhs.val, .assign lhs.property rhs.property⟩, rest)
-    return (⟨lhs.val, .operand lhs.property⟩, rest)
+    finishAssignment (parseExpr fuel context.operand) (fun lhs => ⟨lhs.val, .operand lhs.property⟩)
+      (fun lhs rhs =>
+        ⟨.assign ⟨lhs.val.span.startByte, rhs.val.span.endByte⟩ lhs.val rhs.val,
+          .assign lhs.property rhs.property⟩) lhs rest
 termination_by structural fuel _ _ => fuel
 
 private def parsePrefix : Nat → ExprContext → Cursor → Except Diagnostic (Parsed Operand)
@@ -793,6 +802,60 @@ public def typePrefix (eofByte : Nat) (trees : List TokenTree) :
   let (ty, rest) ← parseTy (budget eofByte) ⟨trees, eofByte⟩
   return (ty, rest.trees)
 
+private def atRangeDot (c : Cursor) : Bool :=
+  (parseCompoundPunctuationPrefix c.trees).any fun (written, _) =>
+    match written.kind with
+    | .dotDot | .dotDotEq | .dotDotDot => true
+    | _ => false
+
+private def rejectRangeContinuation (c : Cursor) : Except Diagnostic Unit := do
+  if atRangeDot c then
+    -- This retains the whole ellipsis diagnostic even in a second operator position.
+    let (operator, _) ← parseRangeOperatorPrefix c.eofByte c.trees
+    throw (diagnostic .unsupported operator.span "chained range expressions are outside this expression profile")
+
+private def rangeSlot (parseTight : Cursor → Except Diagnostic (Parsed Operand))
+    (start : Option Expr) (c : Cursor) : Except Diagnostic (Parsed RangeEnabledExpr) := do
+  let (operator, siblings) ← parseRangeOperatorPrefix c.eofByte c.trees
+  let endInput := { c with trees := siblings }
+  if rangeBoundary siblings then
+    if operator.kind == .inclusive then throw (expected endInput "an inclusive range end")
+    return (.range ⟨start, operator, none⟩, endInput)
+  rejectRangeContinuation endInput
+  let (stop, rest) ← parseTight endInput
+  unless rangeBoundary rest.trees do
+    rejectRangeContinuation rest
+    throw (expected rest "end of range expression")
+  return (.range ⟨start, operator, some stop.val⟩, rest)
+
+private def parseRangeEnabled : Nat → Cursor → Except Diagnostic (Parsed RangeEnabledExpr)
+  | 0, c => .error (exhausted c)
+  | fuel + 1, c => do
+    let parseTight := parsePrefix fuel .expr
+    if atRangeDot c then
+      return ← rangeSlot parseTight none c
+    let (lhs, rest) ← parseTight c
+    if atRangeDot rest then
+      return ← rangeSlot parseTight (some lhs.val) rest
+    finishAssignment (parseRangeEnabled fuel) (fun lhs => .operand lhs.val)
+      (fun lhs rhs => .assign ⟨lhs.val.span.startByte, rhs.span.endByte⟩ lhs.val rhs) lhs rest
+termination_by structural fuel _ => fuel
+
+/-- Choose the production expression prefix at one sibling level. The range
+selection keeps child contexts on their existing grammar. -/
+public def expressionPrefix (selection : ExprSelection) (fuel eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (selection.Result × List TokenTree) :=
+  match selection with
+  | .legacy => localLetInitPrefix fuel eofByte trees
+  | .ranges => do
+    let (expr, rest) ← parseRangeEnabled fuel ⟨trees, eofByte⟩
+    return (expr, rest.trees)
+
+/-- Legacy selection is the existing initializer prefix, including errors and suffixes. -/
+public theorem expressionPrefix_legacy (fuel eofByte : Nat) (trees : List TokenTree) :
+    expressionPrefix .legacy fuel eofByte trees = localLetInitPrefix fuel eofByte trees := by
+  rw [expressionPrefix]
+
 /-- Implementation of the complete-file entry point. -/
 public def file (eofByte : Nat) (trees : List TokenTree) : Except Diagnostic File := do
   let items ← parseItems (budget eofByte) ⟨trees, eofByte⟩
@@ -804,5 +867,15 @@ public def expression (eofByte : Nat) (trees : List TokenTree) :
   let (expr, rest) ← parseExpr (budget eofByte) .expr ⟨trees, eofByte⟩
   finish rest
   return expr
+
+/-- Choose the production grammar for a complete expression. -/
+public def expressionWith (selection : ExprSelection) (eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic selection.Result :=
+  match selection with
+  | .legacy => (expression eofByte trees).map Subtype.val
+  | .ranges => do
+    let (expr, rest) ← parseRangeEnabled (budget eofByte) ⟨trees, eofByte⟩
+    finish rest
+    return expr
 
 end Silmaril.Languages.Rust.Grammar.Parser

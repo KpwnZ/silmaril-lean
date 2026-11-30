@@ -59,7 +59,7 @@ private theorem rangeEndpoint_iff {trees rest : List TokenTree} {endpoint : Opti
         exact (notDecimal ⟨span, digits, suffix, rfl⟩).elim
       · rfl
 
-private theorem rangeBoundary_iff {trees : List TokenTree} :
+public theorem rangeBoundary_iff {trees : List TokenTree} :
     rangeBoundary trees = true ↔ RangeBoundary trees := by
   constructor
   · intro h

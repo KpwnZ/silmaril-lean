@@ -12,6 +12,11 @@ public theorem parseRangeOperatorPrefix_iff {eofByte : Nat} {trees rest : List T
       RangeOperatorPrefix trees operator rest :=
   Proofs.Languages.Rust.Grammar.parseRangeOperatorPrefix_iff
 
+/-- The production stopping test reads the independent range boundary. -/
+public theorem rangeBoundary_iff {trees : List TokenTree} :
+    rangeBoundary trees = true ↔ RangeBoundary trees :=
+  Proofs.Languages.Rust.Grammar.rangeBoundary_iff
+
 /-- Successful opt-in parsing preserves both written endpoints, operator leaf
 spans and the exact following siblings. -/
 public theorem parseRangeExprPrefix_iff {eofByte : Nat} {trees rest : List TokenTree}

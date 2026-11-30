@@ -1,0 +1,150 @@
+module
+
+meta import Lean.Elab.Tactic.Cbv
+import all Init.Data.Array.BinSearch
+import all Silmaril.Languages.Rust.Frontend.Defs
+import all Silmaril.Languages.Rust.Frontend.Range
+import all Silmaril.Languages.Rust.Frontend.SelectedRange
+import all Silmaril.Languages.Rust.Grammar.Defs
+import all Silmaril.Languages.Rust.Grammar.ExprPrecedence.SelectedRange
+import Silmaril.Languages.Rust.Grammar.ExprPrecedence.SelectedRange.Thms
+import all Silmaril.Languages.Rust.Grammar.Parser
+import all Silmaril.Languages.Rust.Grammar.Range
+import all Silmaril.Languages.Rust.Grammar.SimplePath
+import Silmaril.Languages.Rust.Token.CompoundPunctuation.Thms
+import all Silmaril.Languages.Rust.Token.Group
+import all Silmaril.Languages.Rust.Token.Lex
+import all Silmaril.Languages.Rust.Token.UnicodeXid
+
+namespace Silmaril.Languages.Rust.Frontend
+
+open Grammar
+
+#print axioms expressionPrefix_ranges_of_derivation
+#print axioms expressionPrefix_ranges_iff
+#print axioms expressionWith_ranges_of_derivation
+#print axioms Parser.expressionPrefix_legacy
+#print axioms Grammar.parseExprWith_legacy
+#print axioms parseExprWith_legacy
+
+private def fromSource (selection : ExprSelection) (fuel : Nat) (source : String) :
+    Except Diagnostic (selection.Result × List TokenTree) := do
+  let stream ← (lex source).bind group
+  Parser.expressionPrefix selection fuel stream.eofByte stream.trees
+
+private def punct (byte : Nat) (ch : Char) (spacing : Spacing := .alone) : TokenTree :=
+  .leaf ⟨byte, byte + 1⟩ (.punct ch spacing)
+
+private def name (byte : Nat) (text : String) : Ident :=
+  ⟨⟨byte, byte + 1⟩, text, false⟩
+
+private def path (byte : Nat) (text : String) : Expr :=
+  .path ⟨byte, byte + 1⟩ (name byte text) []
+
+example : parseExprWith .ranges "r = &*p(1).m()..=&*q()" =
+    .ok (.assign ⟨0, 22⟩ (path 0 "r") (.range
+      ⟨some (.borrow ⟨4, 14⟩ .immutable (.deref ⟨5, 14⟩
+          (.methodCall ⟨6, 14⟩ (.call ⟨6, 10⟩ (path 6 "p") [.natLit ⟨8, 9⟩ "1"])
+            ⟨10, 11⟩ (name 11 "m") none ⟨12, 14⟩ []))),
+        ⟨.inclusive, ⟨14, 15⟩, ⟨16, 17⟩, some ⟨15, 16⟩, .joint⟩,
+        some (.borrow ⟨17, 22⟩ .immutable (.deref ⟨18, 22⟩ (.call ⟨19, 22⟩ (path 19 "q") [])))⟩)) :=
+  by cbv
+
+example : parseExprWith .ranges "a=b=..2" =
+    .ok (.assign ⟨0, 7⟩ (path 0 "a") (.assign ⟨2, 7⟩ (path 2 "b") (.range
+      ⟨none, ⟨.exclusive, ⟨4, 5⟩, ⟨5, 6⟩, none, .alone⟩, some (.natLit ⟨6, 7⟩ "2")⟩))) :=
+  by cbv
+
+example : parseExprWith .ranges "(x)..f(y)" =
+    .ok (.range ⟨some (.paren ⟨0, 3⟩ (path 1 "x")), ⟨.exclusive, ⟨3, 4⟩, ⟨4, 5⟩, none, .alone⟩,
+      some (.call ⟨5, 9⟩ (path 5 "f") [path 7 "y"])⟩) := by cbv
+
+example : parseExprWith .ranges "x.." =
+    .ok (.range ⟨some (path 0 "x"), ⟨.exclusive, ⟨1, 2⟩, ⟨2, 3⟩, none, .alone⟩, none⟩) := by cbv
+
+example : parseExprWith .ranges ".." =
+    .ok (.range ⟨none, ⟨.exclusive, ⟨0, 1⟩, ⟨1, 2⟩, none, .alone⟩, none⟩) := by cbv
+
+example : fromSource .ranges 4 "x..2; next" =
+    .ok (.range ⟨some (path 0 "x"), ⟨.exclusive, ⟨1, 2⟩, ⟨2, 3⟩, none, .alone⟩,
+      some (.natLit ⟨3, 4⟩ "2")⟩, [punct 4 ';', .leaf ⟨6, 10⟩ (.word "next")]) := by cbv
+
+example : fromSource .legacy 4 "x..2; next" =
+    .ok (path 0 "x", [punct 1 '.' .joint, punct 2 '.', .leaf ⟨3, 4⟩ (.decimal "2"),
+      punct 4 ';', .leaf ⟨6, 10⟩ (.word "next")]) := by cbv
+
+example : parseRangeExpr "1..2" =
+    .ok ⟨some (.natLit ⟨0, 1⟩ "1"), ⟨.exclusive, ⟨1, 2⟩, ⟨2, 3⟩, none, .alone⟩,
+      some (.natLit ⟨3, 4⟩ "2")⟩ := by cbv
+
+private def afterRange : List TokenTree := [punct 7 ',']
+private def afterOperator : List TokenTree := .leaf ⟨6, 7⟩ (.decimal "2") :: afterRange
+private def dots : List TokenTree := punct 3 '.' .joint :: punct 4 '.' .joint :: punct 5 '=' :: afterOperator
+private def afterEquals : List TokenTree := .leaf ⟨2, 3⟩ (.decimal "1") :: dots
+private def beforeEquals : List TokenTree := punct 1 '=' :: afterEquals
+private def input : List TokenTree := .leaf ⟨0, 1⟩ (.word "a") :: beforeEquals
+private def rangeResult : RangeExpr :=
+  ⟨some (.natLit ⟨2, 3⟩ "1"), ⟨.inclusive, ⟨3, 4⟩, ⟨5, 6⟩, some ⟨4, 5⟩, .alone⟩,
+    some (.natLit ⟨6, 7⟩ "2")⟩
+
+private theorem noDots {trees : List TokenTree} (h : parseCompoundPunctuationPrefix trees = none) :
+    ¬ RangeDotPrefix trees := by
+  rintro ⟨_, _, written, _⟩
+  rw [parseCompoundPunctuationPrefix_iff.mpr written] at h
+  contradiction
+
+private theorem derivation :
+    SelectedExprPrefix 8 4 input (.assign ⟨0, 7⟩ (path 0 "a") (.range rangeResult)) afterRange := by
+  have dotsWritten : RangeOperatorPrefix dots rangeResult.operator afterOperator := .inclusive
+  have notCallAtDots : ¬ StartsCall dots := by simp [StartsCall, dots, punct]
+  have notMethodAtDots : ¬ StartsMethodDot dots := by
+    rintro ⟨_, notJoint⟩
+    exact notJoint ⟨⟨3, 4⟩, ⟨4, 5⟩, .joint, punct 5 '=' :: afterOperator, rfl⟩
+  have tightLhs : ProductionTightExprPrefix 8 3 input (path 0 "a") beforeEquals :=
+    .atomWithSuffix (by simp [StartsPunct, input]) (by simp [StartsPunct, input])
+      (by cbv) (.stop (by simp [StartsCall, beforeEquals, punct])
+        (by simp [StartsMethodDot, StartsPunct, beforeEquals, punct]))
+  have tightStart : ProductionTightExprPrefix 8 2 afterEquals (.natLit ⟨2, 3⟩ "1") dots :=
+    .atomWithSuffix (by simp [StartsPunct, afterEquals]) (by simp [StartsPunct, afterEquals])
+      (by cbv) (.stop notCallAtDots notMethodAtDots)
+  have tightStop : ProductionTightExprPrefix 8 2 afterOperator (.natLit ⟨6, 7⟩ "2") afterRange :=
+    .atomWithSuffix (by simp [StartsPunct, afterOperator]) (by simp [StartsPunct, afterOperator])
+      (by cbv) (.stop (by simp [StartsCall, afterRange, punct])
+        (by simp [StartsMethodDot, StartsPunct, afterRange, punct]))
+  have noEnd : ¬ RangeBoundary afterOperator := by
+    change ¬ RangeBoundary (.leaf ⟨6, 7⟩ (.decimal "2") :: afterRange)
+    intro h
+    cases h
+  exact .assign (noDots rfl) tightLhs (noDots rfl) (.written (by simp [AssignmentBoundary]))
+    (.range (.written (noDots rfl) tightStart) dotsWritten
+      (.written noEnd (noDots rfl) tightStop .comma))
+
+example : Parser.expressionPrefix .ranges 4 8 input =
+    .ok (.assign ⟨0, 7⟩ (path 0 "a") (.range rangeResult), afterRange) :=
+  (expressionPrefix_ranges_iff ⟨_, _, derivation⟩).mpr derivation
+
+private def failure (source : String) : Option (ErrorCode × Span × String) :=
+  match parseExprWith .ranges source with
+  | .ok _ => none
+  | .error err => some (err.code, err.span, err.message)
+
+example : failure "x...=y" =
+    some (.unsupported, ⟨1, 4⟩, "ellipsis is outside the range expression grammar") := by cbv
+example : failure "x..y..=z" =
+    some (.unsupported, ⟨4, 7⟩, "chained range expressions are outside this expression profile") := by cbv
+example : failure "x..=..y" =
+    some (.unsupported, ⟨4, 6⟩, "chained range expressions are outside this expression profile") := by cbv
+example : failure "x..=" = some (.expected, ⟨4, 4⟩, "expected an inclusive range end") := by cbv
+example : failure "x..=;" = some (.expected, ⟨4, 5⟩, "expected an inclusive range end") := by cbv
+example : failure "x. .y" = some (.expected, ⟨3, 4⟩, "expected identifier") := by cbv
+example : failure "x.. =y" = some (.expected, ⟨4, 5⟩, "expected expression") := by cbv
+example : failure "x..=y = z" = some (.expected, ⟨6, 7⟩, "expected end of range expression") := by cbv
+example : failure "x..2+3" = some (.expected, ⟨4, 5⟩, "expected end of range expression") := by cbv
+example : failure "x..y;" = some (.trailingInput, ⟨4, 5⟩, "trailing input") := by cbv
+example : failure "f(x..y)" = some (.expected, ⟨3, 4⟩, "expected ,") := by cbv
+example : failure "(x..y)" = some (.trailingInput, ⟨2, 3⟩, "trailing input") := by cbv
+
+example : fromSource .ranges 3 "x=1..2" =
+    .error ⟨.parse, .unsupported, ⟨2, 3⟩, none, "parser recursion budget exhausted"⟩ := by cbv
+
+end Silmaril.Languages.Rust.Frontend
