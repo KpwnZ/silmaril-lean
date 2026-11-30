@@ -36,6 +36,8 @@ inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand la
   | read (slot : Core.Closure.Slot layout) : OperandTranslation (.read slot) (.read slot)
   | tuple (items : List (Core.Closure.TupleItem layout)) : OperandTranslation (.tuple items) (.tuple items)
   | globalName (name : Source.Name) : OperandTranslation (.globalName name) (.readGlobal name)
+  | readStockClass {source receiver} (read : NameReadTranslation source receiver) :
+      OperandTranslation (.readStockClass source) (.readStockClass receiver)
   | eqIntSlot (slot : Core.Closure.Slot layout) (right : Int) :
       OperandTranslation (.eqInt (.read slot) right) (.eqInt (.slot slot) right)
   | eqIntGlobal (name : Source.Name) (right : Int) :
@@ -54,6 +56,8 @@ def operand? {layout : Layout} : (source : Body.Expr layout) →
   | .boolean value => some ⟨.literal (.bool value), .boolean value⟩
   | .read slot => some ⟨.read slot, .read slot⟩
   | .globalName name => some ⟨.readGlobal name, .globalName name⟩
+  | .readStockClass source =>
+    (nameRead? source).map fun receiver => ⟨.readStockClass receiver.val, .readStockClass receiver.property⟩
   | .eqInt (.read slot) right => some ⟨.eqInt (.slot slot) right, .eqIntSlot slot right⟩
   | .eqInt (.globalName name) right => some ⟨.eqInt (.global name) right, .eqIntGlobal name right⟩
   | .add left right => do

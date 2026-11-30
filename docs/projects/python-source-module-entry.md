@@ -777,6 +777,17 @@ The seeded runner uses the same body executor for a published function
 invoked through its existing selector. The metadata collectors follow
 callee and argument emission order for their checked operand subset.
 
+A supplemental seed can supply the exact stock `object` class. The
+callee is resolved from the live namespace. A zero-argument call allocates
+a fresh witness in the closure heap, and copying the instance retains the
+same reference. For a name receiver in a linked ordinary function,
+`receiver.__class__` reads the current value and returns the stock class
+when the reached heap verifies that reference. This ordinary operand
+also runs through the Finite executor and through the seeded runner's
+existing published-call path. Other receivers are outside this attribute
+profile. The fixed seeds and the seeded equality helper's closure bridge
+are unchanged.
+
 The adjacent keyword discard profile checks a bare call immediately
 after its undecorated function definition. The definition has one required
 positional-or-keyword parameter without an annotation. The call has one
