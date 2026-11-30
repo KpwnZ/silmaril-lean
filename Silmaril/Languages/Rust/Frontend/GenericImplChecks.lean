@@ -129,10 +129,6 @@ private def issue (source : String) : Option (Phase × ErrorCode × Span × Stri
   | .error d => some (d.phase, d.code, d.span, d.message)
   | .ok _ => none
 
-example : issue "impl<T> Tr for S<T> {}" =
-    some (.parse, .unsupported, ⟨4, 7⟩, "generic parameters on trait impls are outside this fragment") := by cbv
-example : issue "impl Tr for S where S: Copy {}" =
-    some (.parse, .unsupported, ⟨14, 19⟩, "where clauses on trait impls are outside this fragment") := by cbv
 example : issue "impl Tr<T> for S {}" =
     some (.parse, .unsupported, ⟨5, 10⟩, "expected an identifier path without type arguments") := by cbv
 example : issue "impl Tr for S<T> {}" =

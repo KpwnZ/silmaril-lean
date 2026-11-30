@@ -275,6 +275,22 @@ structure GenericImplItem where
 def GenericImplItem.headerSpan (item : GenericImplItem) : Span :=
   ⟨item.keywordSpan.startByte, (item.whereClause.elim item.selfTy.ast.span WhereClause.span).endByte⟩
 
+/-- A brace-bodied positive trait implementation with written angle parameters,
+a `where` clause, or both. Each path retains its shared AST and grouped spelling. -/
+structure GenericTraitImplItem where
+  span : Span
+  keywordSpan : Span
+  generics : Option GenericParams
+  traitPath : GenericSpelling Ty
+  forSpan : Span
+  selfTy : GenericSpelling Ty
+  whereClause : Option WhereClause
+  body : AssociatedBody
+
+/-- From `impl` through the last written header token, before the body. -/
+def GenericTraitImplItem.headerSpan (item : GenericTraitImplItem) : Span :=
+  ⟨item.keywordSpan.startByte, (item.whereClause.elim item.selfTy.ast.span WhereClause.span).endByte⟩
+
 /-- An ordinary trait declaration from `trait` through the closing brace. -/
 structure TraitItem where
   span : Span
@@ -310,6 +326,7 @@ inductive Item where
   | externBlock (item : ExternBlock)
   | genericTraitItem (item : GenericTraitItem)
   | genericImplItem (item : GenericImplItem)
+  | genericTraitImplItem (item : GenericTraitImplItem)
 
 def Item.span : Item → Span
   | .fnItem item => item.span
@@ -328,6 +345,7 @@ def Item.span : Item → Span
   | .externBlock item => item.span
   | .genericTraitItem item => item.span
   | .genericImplItem item => item.span
+  | .genericTraitImplItem item => item.span
 
 /-- A complete source file. Its span includes trivia. Inner attributes precede
 every item and all lists retain source order. -/
