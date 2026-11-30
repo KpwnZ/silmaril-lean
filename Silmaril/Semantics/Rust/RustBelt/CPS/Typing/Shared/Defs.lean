@@ -53,4 +53,19 @@ outside the fractured borrow. -/
 noncomputable def integerShared (κ : Lft) (tid : NaInvPoolName) (l : Location) : IProp GF :=
   iprop(∃ vs, fracturedBorrow κ (fun q => mapstoVec l q vs) ∗ ▷ integerOwnership tid vs)
 
+/-- The source's shared-location namespace and its per-location children. -/
+def shrN : Namespace := lrustN .@ "shr"
+
+def shrCellN (l : Location) : Namespace :=
+  shrN .@ [Pos.Countable.encode l.block, Pos.Countable.encode l.offset]
+
+/-- The source's `shr_locsE` over consecutive locations. -/
+def shrLocsE (l : Location) : Nat → CoPset
+  | 0 => ∅
+  | n + 1 => ↑(shrCellN l) ∪ shrLocsE (l.shift 1) n
+
+/-- A borrowed heap vector and its integer ownership describe the same values. -/
+def integerCellsAt (l : Location) (q : Qp) (tid : NaInvPoolName) : IProp GF :=
+  iprop(∃ vs, mapstoVec l q vs ∗ integerOwnership tid vs)
+
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing

@@ -53,4 +53,26 @@ private theorem integer_share_end_recover (tid : NaInvPoolName) (l : Location) (
   iexists κ
   iframe Hshort Hd HP
 
+-- The second loan changes the stored fraction while the first is outstanding.
+-- Closing the first against that new fraction still permits exact recovery.
+private theorem integer_frac_two_loans (κ : Lft) (l : Location) (z : Int) (q : Qp)
+    (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ lftCtx -∗ fracturedBorrow κ (fun r => mapstoVec l r [.lit (.int z)]) -∗
+      lft_tok G.atomicName q κ ={E}=∗ lft_tok G.atomicName q κ := by
+  let vs := [Value.lit (.int z)]
+  letI : Fractional (fun r => mapstoVec (GF := GF) l r vs) := mapstoVec_fractional l vs
+  iintro #HLft #Hfrac Htok
+  have halves := (lft_tok_fractional (GF := GF) G.atomicName κ).fractional q.half q.half
+  rw [Qp.half_add_half] at halves
+  icases halves.mp $$ Htok with ⟨Htok1, Htok2⟩
+  imod frac_bor_acc κ (fun r => mapstoVec l r vs) q.half E hE $$ HLft Hfrac Htok1 with
+    ⟨%_, Hcells1, Hclose1⟩
+  imod frac_bor_acc κ (fun r => mapstoVec l r vs) q.half E hE $$ HLft Hfrac Htok2 with
+    ⟨%_, Hcells2, Hclose2⟩
+  imod Hclose1 $$ Hcells1 with Htok1
+  imod Hclose2 $$ Hcells2 with Htok2
+  imodintro
+  iapply halves.mpr
+  iframe Htok1 Htok2
+
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing
