@@ -2,6 +2,19 @@ module
 
 import Silmaril.Semantics.Rust.StackedBorrows.Thms
 
+/-!
+# Stacked Borrows single-location trace examples
+
+Kernel-checked trace examples (`rfl` / `decide`) exercising `Silmaril.Semantics.Rust.StackedBorrows`.
+These are concrete regression tests, distinct from the general step theorems in
+`Silmaril.Semantics.Rust.StackedBorrows.Thms`.
+
+Run with:
+```sh
+lake build --wfail +Silmaril.Semantics.Rust.StackedBorrows.Tests
+```
+-/
+
 namespace Silmaril.Semantics.Rust.StackedBorrows
 
 private def setup : List Action := [.retag 0, .retag 1]
