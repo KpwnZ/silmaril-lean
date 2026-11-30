@@ -916,14 +916,30 @@ reports `KeyError` with the original evaluated key. A failed preparation
 retains the reached heap and leaves the dictionary cell untouched. Ordinary
 and Finite execution agree on the write and the reached state. These
 mutations are in straight-line linked bodies, including admitted
-initializers. Replacement or deletion of `__dict__` and descriptor
-dispatch remain outside this profile.
+initializers.
 
-The byte-exact `test_object_class.py` prefix completes through the
-construction checkpoint on line 34 with supplemental stock bindings and
-both pinned helper placements. The four fixed profiles stop at missing
-`object` on line 3 of the admitted prefix. The full pin parses and checked
-lowering first rejects replacement of the dictionary on line 35.
+The stock `__dict__` setter evaluates its right-hand side before its
+receiver. It checks the receiver's ordinary instance witness and installs
+the validated dictionary handle verbatim. An exact dictionary display is
+admitted directly at this setter. A non-dictionary value raises the stock
+`TypeError` after reached operand effects. The class object exposes a
+read-only mapping proxy in Python. The checked setter and deleter reject
+changes to that class attribute. General descriptor access and class
+mapping-proxy reads are outside this profile.
+
+The instance reference carries its stable identity and class. Its heap
+witness holds the current dictionary handle. Deletion detaches that handle
+and records a logical empty dictionary. Existing dictionary aliases still
+refer to their original cells. Repeated deletion and ordinary missing-name
+queries leave the dictionary unmaterialized. The next dictionary read,
+stock `hasattr` query for `__dict__`, or ordinary attribute write installs
+a fresh cell. Ordinary and Finite execution agree on these updates and
+reached failures.
+
+The byte-exact `test_object_class.py` fixture is admitted in full and
+completes with supplemental stock bindings under both pinned helper
+placements. The four fixed profiles still stop at missing `object` on
+line 3 of the admitted full fixture.
 
 The adjacent keyword discard profile checks a bare call immediately
 after its undecorated function definition. The definition has one required

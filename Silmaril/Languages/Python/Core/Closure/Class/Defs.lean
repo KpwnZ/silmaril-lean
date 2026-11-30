@@ -122,18 +122,19 @@ def build {layout : Layout} (globals : String → Option Value) (heap : Heap) (f
   | .object => return ⟨⟨heap.next⟩, name, moduleName, none, fields, method⟩
   | .linked identity => return ⟨⟨heap.next⟩, name, moduleName, some identity, fields, method⟩
 
-def instanceParts (heap : Heap) : Value →
-    Except Failure (LinkedClass × Core.Module.Dictionary.Object × List Core.Module.Dictionary.Entry)
-  | .linkedInstance instanceValue => do
-    let some (some (.linkedInstance stored)) := heap.lookup instanceValue.identity
-      | throw .unsupportedClass
-    let some (some (.linkedClass definition)) := heap.lookup instanceValue.classId
-      | throw .unsupportedClass
-    unless stored = instanceValue && definition.identity = instanceValue.classId do
-      throw .unsupportedClass
-    let some entries := heap.dictionaryEntries? instanceValue.dictionary | throw .unsupportedClass
-    return (definition, instanceValue.dictionary, entries)
-  | _ => .error .unsupportedClass
+def instanceParts (heap : Heap) (instanceValue : LinkedInstance) :
+    Except Failure (LinkedClass × Option Core.Module.Dictionary.Object × List Core.Module.Dictionary.Entry) := do
+  let some (some (.linkedInstanceData stored dictionary)) := heap.lookup instanceValue.identity
+    | throw .unsupportedClass
+  let some (some (.linkedClass definition)) := heap.lookup instanceValue.classId
+    | throw .unsupportedClass
+  unless stored = instanceValue && definition.identity = instanceValue.classId do
+    throw .unsupportedClass
+  match dictionary with
+  | none => return (definition, none, [])
+  | some object =>
+    let some entries := heap.dictionaryEntries? object | throw .unsupportedClass
+    return (definition, dictionary, entries)
 
 def attributeKey (name : String) : Core.Module.Dictionary.Atom :=
   .text (Core.Text.ofString name)
@@ -143,11 +144,18 @@ def missingAttribute (name field : String) : Failure :=
   .defined (.raisedInstance (.message .attributeError
     (Core.Text.ofString s!"'{typeName}' object has no attribute '{field}'")))
 
-def instanceDictionary (heap : Heap) : Value → Except Failure Value
+inductive DictionaryAccess where
+  | existing (object : Core.Module.Dictionary.Object)
+  | materialize (instanceValue : LinkedInstance)
+
+def instanceDictionary (heap : Heap) : Value → Except Failure DictionaryAccess
   | .stockObject identity =>
     if heap.hasStockObject identity then .error (missingAttribute "object" "__dict__")
     else .error .unsupportedClass
-  | receiver => (instanceParts heap receiver).map fun (_, dictionary, _) => .dictionary dictionary
+  | .linkedInstance instanceValue =>
+    (instanceParts heap instanceValue).map fun (_, dictionary, _) =>
+      dictionary.elim (.materialize instanceValue) .existing
+  | _ => .error .unsupportedClass
 
 /-- Class namespace lookup follows only live, earlier class definitions. -/
 def lookupMember {α : Type} (heap : Heap) (select : LinkedClass → Option α) :
@@ -163,12 +171,13 @@ def lookupMember {α : Type} (heap : Heap) (select : LinkedClass → Option α) 
         throw .unsupportedClass
       lookupMember heap select fuel parent
 
-def lookupField (heap : Heap) (field : String) (definition : LinkedClass) :
+def lookupField (heap : Heap) (field : Core.Text) (definition : LinkedClass) :
     Except Failure (Option Core.Module.Dictionary.Atom) := do
   let member ← lookupMember heap (fun cls =>
-    match cls.attributes.lookup field with
-    | some value => some (some value)
-    | none => (cls.method.filter (·.1 == field)).map fun _ => none) heap.next definition
+    match cls.attributes.find? (fun (name, _) => Core.Text.ofString name == field) with
+    | some (_, value) => some (some value)
+    | none => (cls.method.filter (fun entry => Core.Text.ofString entry.1 == field)).map fun _ => none)
+    heap.next definition
   match member with
   | some none => throw .unsupportedClass
   | _ => return member.join
@@ -178,7 +187,20 @@ def initializer (heap : Heap) (definition : LinkedClass) : Except Failure (Optio
     lookupMember heap (fun cls => (cls.method.filter (·.1 == "__init__")).map Prod.snd) heap.next definition
   else .error .unsupportedClass
 
-def returnTypeName (heap : Heap) : Value → Option String
+def exceptionTypeName : ExceptionClass → String
+  | .exception => "Exception"
+  | .assertionError => "AssertionError"
+  | .attributeError => "AttributeError"
+  | .keyError => "KeyError"
+  | .nameError => "NameError"
+  | .unboundLocalError => "UnboundLocalError"
+  | .typeError => "TypeError"
+  | .valueError => "ValueError"
+  | .zeroDivisionError => "ZeroDivisionError"
+  | .overflowError => "OverflowError"
+  | .runtimeError => "RuntimeError"
+
+def valueTypeName (heap : Heap) : Value → Option String
   | .int _ => some "int"
   | .bool _ => some "bool"
   | .float64 _ => some "float"
@@ -190,61 +212,119 @@ def returnTypeName (heap : Heap) : Value → Option String
   | .stockHasattr => some "builtin_function_or_method"
   | .stockObject _ => some "object"
   | .stockObjectClass | .stockTypeClass | .linkedClass _ | .exceptionClass _ => some "type"
-  | .linkedInstance instanceValue => (instanceParts heap (.linkedInstance instanceValue)).toOption.map
+  | .linkedInstance instanceValue => (instanceParts heap instanceValue).toOption.map
       fun (definition, _, _) => definition.name
-  | .exceptionInstance exception => some <| match exception.classify with
-    | .exception => "Exception"
-    | .assertionError => "AssertionError"
-    | .attributeError => "AttributeError"
-    | .keyError => "KeyError"
-    | .nameError => "NameError"
-    | .unboundLocalError => "UnboundLocalError"
-    | .typeError => "TypeError"
-    | .valueError => "ValueError"
-    | .zeroDivisionError => "ZeroDivisionError"
-    | .overflowError => "OverflowError"
-    | .runtimeError => "RuntimeError"
-  | .dictionaryData _ => none
+  | .exceptionInstance exception => some (exceptionTypeName exception.classify)
+  | .dictionaryData _ | .linkedInstanceData .. => none
 
 def finishInitializer (heap : Heap) (instanceValue : LinkedInstance) :
     Value → Except Failure Value
   | .none => .ok (.linkedInstance instanceValue)
   | value => do
-    let some name := returnTypeName heap value | throw .unsupportedClass
+    let some name := valueTypeName heap value | throw .unsupportedClass
     let typeName := String.fromUTF8Lossy (name.toUTF8.extract 0 200)
     throw (.defined (typeError s!"__init__() should return None, not '{typeName}'"))
 
+def instanceAttribute (heap : Heap) (instanceValue : LinkedInstance) (field : Core.Text) :
+    Except Failure (LinkedClass × Option Core.Module.Dictionary.Atom) := do
+  if [95, 95].isPrefixOf field.points then throw .unsupportedClass
+  let (definition, _, entries) ← instanceParts heap instanceValue
+  let value ← match Core.Module.Dictionary.lookup entries (.text field) with
+    | some value => pure (some value)
+    | none => lookupField heap field definition
+  return (definition, value)
+
 def readAttribute (heap : Heap) (receiver : Value) (field : String) : Except Failure Value := do
-  if reserved field then throw .unsupportedClass
   match receiver with
   | .stockObject identity =>
-    if heap.hasStockObject identity then throw (missingAttribute "object" field)
+    if !reserved field && heap.hasStockObject identity then throw (missingAttribute "object" field)
     else throw .unsupportedClass
-  | _ =>
-    let (definition, _, entries) ← instanceParts heap receiver
-    let value ← match Core.Module.Dictionary.lookup entries (attributeKey field) with
-      | some value => pure (some value)
-      | none => lookupField heap field definition
+  | .linkedInstance instanceValue =>
+    let (definition, value) ← instanceAttribute heap instanceValue (Core.Text.ofString field)
     (value.map Value.ofTupleElement).elim (.error (missingAttribute definition.name field)) .ok
+  | _ => throw .unsupportedClass
 
 /-- The source expression of a store precedes target evaluation. For item
 targets the receiver precedes the key, including for deletion. -/
 inductive Mutation (operand : Type) where
   | storeAttribute (receiver : operand) (field : String) (source : operand)
+  | replaceDictionary (receiver source : operand)
+  | deleteDictionary (receiver : operand)
   | storeItem (receiver key source : operand)
   | deleteItem (receiver key : operand)
 
 abbrev DictionaryUpdate := Core.Module.Dictionary.Object × List Core.Module.Dictionary.Entry
 
+/-- Update an allocated cell, optionally installing one new dictionary at
+the current frontier. Both parts of materialization settle together. -/
+structure HeapUpdate where
+  cell : CellId
+  value : Value
+  append : Option Value := none
+
+def DictionaryUpdate.heapUpdate (update : DictionaryUpdate) : HeapUpdate :=
+  ⟨⟨update.1.address⟩, .dictionaryData update.2, none⟩
+
+def materializeDictionary (heap : Heap) (instanceValue : LinkedInstance)
+    (entries : List Core.Module.Dictionary.Entry) : Core.Module.Dictionary.Object × HeapUpdate :=
+  let object : Core.Module.Dictionary.Object := ⟨heap.next⟩
+  (object, ⟨instanceValue.identity, .linkedInstanceData instanceValue (some object),
+    some (.dictionaryData entries)⟩)
+
 def storeAttribute (heap : Heap) (receiver : Value) (field : String)
-    (source : Value) : Except Failure DictionaryUpdate := do
+    (source : Value) : Except Failure HeapUpdate := do
   if reserved field then throw .unsupportedClass
   match receiver with
   | .stockObject _ => throw (receiver.rejectStockAttributeStore heap field)
-  | _ =>
-    let (_, dictionary, entries) ← instanceParts heap receiver
+  | .linkedInstance instanceValue =>
+    let (_, dictionary, entries) ← instanceParts heap instanceValue
     let some value := source.tupleElement? | throw .unsupportedDictionaryOperand
-    return (dictionary, Core.Module.Dictionary.insert (attributeKey field, value) entries)
+    let updated := Core.Module.Dictionary.insert (attributeKey field, value) entries
+    return dictionary.elim (materializeDictionary heap instanceValue updated).2
+      (fun object => DictionaryUpdate.heapUpdate (object, updated))
+  | _ => throw .unsupportedClass
+
+def missingDictionaryMutation (name : String) : Failure :=
+  .defined (.raisedInstance (.message .attributeError
+    (Core.Text.ofString s!"'{name}' object has no attribute '__dict__' and no __dict__ for setting new attributes")))
+
+def immutableDictionary (name : String) : Failure :=
+  .defined (typeError s!"cannot set '__dict__' attribute of immutable type '{name}'")
+
+def rejectDictionaryMutation (heap : Heap) : Value → Failure
+  | .linkedClass definition =>
+    if Heap.liveClass heap definition then
+      .defined (.raisedInstance (.message .attributeError
+        (Core.Text.ofString "attribute '__dict__' of 'type' objects is not writable")))
+    else .unsupportedClass
+  | .stockObjectClass => immutableDictionary "object"
+  | .stockTypeClass => immutableDictionary "type"
+  | .exceptionClass kind => immutableDictionary (exceptionTypeName kind)
+  | .stockObject identity =>
+    if heap.hasStockObject identity then missingDictionaryMutation "object" else .unsupportedClass
+  | .dictionary object =>
+    if (heap.dictionaryEntries? object).isSome then missingDictionaryMutation "dict" else .unsupportedClass
+  | value@(.int _) | value@(.bool _) | value@(.float64 _) | value@(.text _)
+  | value@(.none) | value@(.tuple _) | value@(.tupleObject _) =>
+    ((valueTypeName heap value).map missingDictionaryMutation).getD .unsupportedClass
+  | _ => .unsupportedClass
+
+/-- Validate the descriptor receiver before checking the replacement value.
+The handle is installed verbatim. Deletion leaves only the stable witness. -/
+def changeDictionary (heap : Heap) (receiver : Value) (source : Option Value) :
+    Except Failure HeapUpdate := do
+  let .linkedInstance instanceValue := receiver | throw (rejectDictionaryMutation heap receiver)
+  let _ ← instanceParts heap instanceValue
+  let dictionary ← match source with
+    | none => pure none
+    | some (.dictionary object) =>
+      if (heap.dictionaryEntries? object).isSome then pure (some object)
+      else throw .unsupportedDictionaryOperand
+    | some value => do
+      let some name := valueTypeName heap value | throw .unsupportedDictionaryOperand
+      let typeName := String.fromUTF8Lossy (name.toUTF8.extract 0 200)
+      throw (.defined (typeError s!"__dict__ must be set to a dictionary, not a '{typeName}'"))
+  return ⟨instanceValue.identity, .linkedInstanceData instanceValue dictionary, none⟩
 
 def itemTarget (heap : Heap) (receiver key : Value) :
     Except Failure (Core.Module.Dictionary.Object × List Core.Module.Dictionary.Entry × Core.Module.Dictionary.Atom) := do
