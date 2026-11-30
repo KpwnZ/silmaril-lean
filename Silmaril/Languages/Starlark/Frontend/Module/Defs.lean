@@ -137,6 +137,11 @@ def lowerOperand : CallOperand → Except Diagnostic LoweredOperand
       have := List.sizeOf_lt_of_mem member
       lowerOperand element
     return ⟨.tuple (lowered.map LoweredOperand.expression), lowered.flatMap LoweredOperand.applications⟩
+  | .string _ value => return { expression := .string value }
+  | .index _ receiver subscript => do
+    let receiver ← lowerOperand receiver
+    let subscript ← lowerOperand subscript
+    return ⟨.index receiver.expression subscript.expression, receiver.applications ++ subscript.applications⟩
 termination_by operand => sizeOf operand
 decreasing_by all_goals (simp_all <;> omega)
 
@@ -263,8 +268,24 @@ def lowerBodyStmt (span : Span) (source : FunctionStmt) : Except Diagnostic Lowe
   | .assignTarget target value =>
     let rhs ← lowerOperand value
     return ⟨.assignTarget (lowerTarget target) rhs.expression, rhs.applications⟩
+  | .setIndex receiver subscript value =>
+    let rhs ← lowerOperand value
+    let receiver ← lowerOperand receiver
+    let subscript ← lowerOperand subscript
+    return ⟨.setIndex receiver.expression subscript.expression rhs.expression,
+      receiver.applications ++ subscript.applications ++ rhs.applications⟩
 termination_by sizeOf source
 decreasing_by all_goals (simp_all <;> omega)
+
+/-- Preserve source-order locations and normalize the three store operands. -/
+theorem lowerBodyStmt_setIndex (span : Span) (receiver subscript value : CallOperand) :
+    lowerBodyStmt span (.setIndex receiver subscript value) = (do
+      let rhs ← lowerOperand value
+      let receiver ← lowerOperand receiver
+      let subscript ← lowerOperand subscript
+      return ⟨.setIndex receiver.expression subscript.expression rhs.expression,
+        receiver.applications ++ subscript.applications ++ rhs.applications⟩) := by
+  rw [lowerBodyStmt.eq_10]
 
 /-- Pattern assignment lowers its single RHS and retains its applications. -/
 theorem lowerBodyStmt_assignTarget (span : Span) (target : TargetPattern) (value : CallOperand) :
