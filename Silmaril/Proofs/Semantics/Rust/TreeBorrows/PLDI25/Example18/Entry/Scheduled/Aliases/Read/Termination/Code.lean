@@ -1,0 +1,147 @@
+module
+
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Termination.Defs
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Source.Thms
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled
+
+public section
+namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Termination
+
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18 hiding Step
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Read
+open OpenCall (seq callExpr)
+
+private theorem result_code (r : Source.Result) : FiniteCode r.toExpr ∧ codeRank r.toExpr = 0 := by
+  cases r <;> exact ⟨trivial, rfl⟩
+
+private theorem result_expr {r : Source.Result} {e : Source.Expr} (result : e.toResult = some r) :
+    e = r.toExpr := by
+  cases e <;> cases result <;> rfl
+
+private theorem fill_rank {a b : Source.Expr} (frames : List Source.Frame)
+    (running : a.toResult = none) (code : FiniteCode (Source.fill frames a)) :
+    FiniteCode a ∧ (FiniteCode b → codeRank b + 1 = codeRank a →
+      FiniteCode (Source.fill frames b) ∧ codeRank (Source.fill frames b) + 1 = codeRank (Source.fill frames a)) := by
+  induction frames generalizing a b with
+  | nil => exact ⟨code, fun h drop => ⟨h, drop⟩⟩
+  | cons frame outer ih =>
+    have frameRunning : (frame.fill a).toResult = none := by cases frame <;> rfl
+    obtain ⟨inside, restore⟩ := ih (b := frame.fill b) frameRunning code
+    have subframe : FiniteCode a ∧ (FiniteCode b → codeRank b + 1 = codeRank a →
+        FiniteCode (frame.fill b) ∧ codeRank (frame.fill b) + 1 = codeRank (frame.fill a)) := by
+      cases frame <;> simp only [Source.Frame.fill, FiniteCode, codeRank] at inside ⊢
+      case callL => rcases inside.1 with rfl | rfl <;> cases running
+      case callR => simp [running] at inside
+      case writeL => exact ⟨inside.1, fun h dec => ⟨⟨h, inside.2⟩, by omega⟩⟩
+      case writeR => exact ⟨inside.2, fun h dec => ⟨⟨inside.1, h⟩, by omega⟩⟩
+      case letRhs binder body =>
+        cases binder <;> simp only [FiniteCode] at inside ⊢ <;>
+          exact ⟨inside.1, fun h dec => ⟨⟨h, inside.2⟩, by omega⟩⟩
+      all_goals exact ⟨inside, fun h dec => ⟨h, by omega⟩⟩
+    exact ⟨subframe.1, fun h dec => (restore (subframe.2 h dec).1 (subframe.2 h dec).2)⟩
+
+private theorem bind_rank {binder : Option String} {rhs rest : Source.Expr} {r : Source.Result}
+    (result : rhs.toResult = some r) (code : FiniteCode (.letE binder rhs rest)) :
+    FiniteCode (rest.bindResult binder r) ∧
+      codeRank (rest.bindResult binder r) + 1 = codeRank (.letE binder rhs rest) := by
+  obtain rfl := result_expr result
+  have zero := (result_code r).2
+  cases binder with
+  | none => exact ⟨code.2, by simp [codeRank, Expr.bindResult, zero]⟩
+  | some name =>
+    have eq : rest = .var name := code.2
+    subst rest
+    simpa [Expr.bindResult, Expr.subst, codeRank, zero] using (result_code r).1
+
+private theorem copy_bind_rank {a b : Source.Expr} {s s' : Sparse.State}
+    (rule : Source.CopyBindHead a s b s' []) (code : FiniteCode a) :
+    FiniteCode b ∧ codeRank b + 1 = codeRank a := by
+  cases rule with
+  | bind result => exact bind_rank result code
+  | copyPositive | copyZero => exact ⟨trivial, rfl⟩
+
+private theorem call_rank {program : OpenCall.Program} {pF pG : Sparse.Place}
+    (tables : ReaderTables program pF pG) {name : String} {arg : Source.Result} {fn : OpenCall.Function}
+    (lookup : program name = some fn) (code : FiniteCode (callExpr name arg)) :
+    FiniteCode (fn.apply arg) ∧ codeRank (fn.apply arg) + 1 = codeRank (callExpr name arg) := by
+  have nameEq : name = "f" ∨ name = "g" := by
+    simpa only [callExpr, FiniteCode, Expr.val.injEq, List.cons.injEq, Sparse.Scalar.function.injEq,
+      and_true] using code.1
+  rcases nameEq with rfl | rfl
+  · rw [tables.installedF] at lookup
+    cases lookup
+    simp [Callee.Read.fn, Callee.Read.body, OpenCall.Function.apply, Expr.subst, FiniteCode, codeRank, callExpr]
+  · rw [tables.installedG] at lookup
+    cases lookup
+    simp [Callee.Read.fn, Callee.Read.body, OpenCall.Function.apply, Expr.subst, FiniteCode, codeRank, callExpr]
+
+private theorem head_rank {program : OpenCall.Program} {pF pG : Sparse.Place}
+    (tables : ReaderTables program pF pG) {a b : Source.Expr} {s next : Sparse.State}
+    (rule : Head program a s b next []) (code : FiniteCode a) :
+    FiniteCode b ∧ codeRank b + 1 = codeRank a := by
+  rcases rule with rule | (rule | rule) | rule
+  · cases rule with
+    | alloc => exact code.elim
+    | entry rule =>
+      cases rule with
+      | initCallIS | retagIS => exact code.elim
+      | copyBind copy => exact copy_bind_rank copy code
+      | openCall rule =>
+        cases rule with
+        | pure pureRule =>
+          cases pureRule with
+          | callPS lookup => exact call_rank tables lookup code
+          | letPS result => exact bind_rank result code
+        | write => exact ⟨trivial, rfl⟩
+  · cases rule with
+    | letPS result => exact bind_rank result code
+    | headImpure exp _ => cases exp <;> exact ⟨trivial, rfl⟩
+  · cases rule with
+    | letPS result => exact bind_rank result code
+    | headImpure exp _ => cases exp; exact ⟨trivial, rfl⟩
+  · cases rule with
+    | copyBind copy => exact copy_bind_rank copy code
+    | derefPS => exact ⟨trivial, rfl⟩
+
+theorem finite_step {program : OpenCall.Program} {pF pG : Sparse.Place}
+    (tables : ReaderTables program pF pG) {e : Source.Expr} {s s' : Sparse.State} {next : Thread}
+    (code : FiniteCode e) (actual : Step program s e next s') :
+    (∀ out, next = .inl out → FiniteCode out) ∧ threadRank next + 1 = codeRank e := by
+  obtain ⟨_, ⟨k, redex, reduct, rfl, rfl, rule⟩, rfl⟩ := actual
+  have running : redex.toResult = none := Source.prim_step_result_stuck (bounds program) ⟨[], _, _, rfl, rfl, rule⟩
+  obtain ⟨before, close⟩ := fill_rank (b := reduct) k running code
+  obtain ⟨after, drops⟩ := head_rank tables rule before
+  obtain ⟨code', rank⟩ := close after drops
+  cases result : (Source.fill k reduct).toResult with
+  | none => simpa [asThread, result, threadRank] using And.intro code' rank
+  | some r =>
+    have zero : codeRank (Source.fill k reduct) = 0 := by rw [result_expr result]; exact (result_code r).2
+    simp [asThread, result, threadRank, zero] at rank ⊢
+    exact rank
+
+theorem reader_code {name : String} (known : name = "f" ∨ name = "g")
+    {p : Sparse.Place} {arg : Source.Result} {rest : Source.Expr} {value : Sparse.Scalar}
+    (tail : FiniteCode rest) (rank : Nat) :
+    FiniteCode (namedReaderExpr name p arg rest value rank) := by
+  match rank with
+  | 0 => exact tail
+  | 1 => exact ⟨trivial, tail⟩
+  | 2 | 3 => exact ⟨⟨trivial, rfl⟩, tail⟩
+  | 4 => exact ⟨⟨by rcases known with rfl | rfl; exact Or.inl rfl; exact Or.inr rfl,
+      by cases arg <;> rfl⟩, tail⟩
+  | _ + 5 => exact tail
+
+theorem after_g_code (cell : Sparse.Place) (call : CallId) (side : Bool) :
+    FiniteCode (OpenCall.afterG cell call side) := by
+  cases side with
+  | false => exact ⟨⟨trivial, trivial⟩, trivial, trivial, trivial⟩
+  | true => exact ⟨trivial, trivial, trivial⟩
+
+theorem after_f_code (cell : Sparse.Place) (call : CallId) (argG : Source.Result) (side : Bool) :
+    FiniteCode (OpenCall.afterF cell call argG side) :=
+  ⟨⟨trivial, trivial⟩, reader_code (Or.inr rfl) (p := ⟨cell.location, cell.tag, 1⟩)
+    (arg := argG) (value := .poison) (after_g_code cell call side) 4⟩
+
+end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Termination

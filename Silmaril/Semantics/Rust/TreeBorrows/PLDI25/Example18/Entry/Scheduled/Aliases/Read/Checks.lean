@@ -2,6 +2,9 @@ module
 
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Adapter.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Termination.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Thms
 meta import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Adapter.Defs
 meta import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation.Defs
 
@@ -45,11 +48,8 @@ private def readerState : Sparse.State :=
     nextTag := 8 }
 private def readerRest := OpenCall.afterF (Allocation.cell input 3) 7 (.val []) false
 
-example (n : Nat) (rank : n < 4) :
-    Prefix tables 1 (.inl (Read.readerExpr auxiliary (.val []) readerRest (.integer 37) (n + 1)), readerState)
-      (.inl (Read.readerExpr auxiliary (.val []) readerRest (.integer 37) n), readerState) := by
-  refine Read.reader_step (program := fun _ => none) rank rfl rfl (by rfl) ?_
-  apply Callee.Read.blocks_read_of_fixed_write (tree := [Allocation.root 5]) rfl (by rfl)
+private theorem aux_fixed :
+    ProtectedWrite.write [Allocation.root 5] readerState.calls auxiliary = some [Allocation.root 5] := by
   let entries : Sparse.Entries := fun k =>
     if k ∈ auxiliary.offsets then
       ProtectedWrite.writeAt readerState.calls [5] (Allocation.root 5) k
@@ -66,6 +66,13 @@ example (n : Nat) (rank : n < 4) :
       some [{ Allocation.root 5 with entries := entries }] := by
     rfl
   simpa only [entriesEq] using itemWrite
+example (n : Nat) (rank : n < 4) :
+    Prefix tables 1 (.inl (Read.readerExpr auxiliary (.val []) readerRest (.integer 37) (n + 1)), readerState)
+      (.inl (Read.readerExpr auxiliary (.val []) readerRest (.integer 37) n), readerState) := by
+  refine Read.reader_step (program := fun _ => none) rank rfl rfl (by rfl) ?_
+  apply Callee.Read.blocks_read_of_fixed_write (tree := [Allocation.root 5]) rfl (by rfl)
+  exact aux_fixed
+
 
 -- Reading through the incoming root conflicts the newly protected writer.
 private def incomingCopy := retagged.bind fun s => (s.copy ⟨referent, 3, 1⟩).map Prod.snd
@@ -115,11 +122,8 @@ private def twoReaders := Read.installReaders (fun _ => none) auxiliary gPlace
     ([3, 7], some ⟨7, .strong⟩, ⟨.initialized, .active⟩),
     ([3, 4], none, ⟨.initialized, .disabled⟩)]
 
-example (n : Nat) (rank : n < 4) :
-    Prefix twoReaders 1 (.inl (Read.namedReaderExpr "g" gPlace (.val []) gRest (.integer 53) (n + 1)), gActive)
-      (.inl (Read.namedReaderExpr "g" gPlace (.val []) gRest (.integer 53) n), gActive) := by
-  refine Read.named_reader_step (by rfl) rank rfl rfl (by rfl) ?_
-  apply Callee.Read.blocks_read_of_fixed_write (tree := [Allocation.root 2]) rfl (by rfl)
+private theorem g_fixed :
+    ProtectedWrite.write [Allocation.root 2] gActive.calls gPlace = some [Allocation.root 2] := by
   let entries : Sparse.Entries := fun k =>
     if k ∈ gPlace.offsets then ProtectedWrite.writeAt gActive.calls [2] (Allocation.root 2) k
     else (Allocation.root 2).entries k
@@ -135,5 +139,63 @@ example (n : Nat) (rank : n < 4) :
       some [{ Allocation.root 2 with entries := entries }] := by
     rfl
   simpa only [entriesEq] using write
+
+example (n : Nat) (rank : n < 4) :
+    Prefix twoReaders 1 (.inl (Read.namedReaderExpr "g" gPlace (.val []) gRest (.integer 53) (n + 1)), gActive)
+      (.inl (Read.namedReaderExpr "g" gPlace (.val []) gRest (.integer 53) n), gActive) := by
+  refine Read.named_reader_step (by rfl) rank rfl rfl (by rfl) ?_
+  apply Callee.Read.blocks_read_of_fixed_write (tree := [Allocation.root 2]) rfl (by rfl)
+  exact g_fixed
+
+-- A fixed peer runs between the activation and g. Its store changes the old
+-- f byte. Dispatch and Copy at slot zero still consume the separate g byte.
+private def mixedPool : Pool := Entry.Interleaved.FinitePools.pool
+  (.inl (Read.namedReaderExpr "g" gPlace (.val []) gRest (.integer 53) 4), gActive)
+  [.inl (OpenCall.seq (Callee.store auxiliary (.integer 91)) (.val []))]
+
+private def afterPeer := OpenCall.overwrite gActive auxiliary.location (.integer 91)
+
+private theorem mixed_code : Read.FinitePoolCode mixedPool := by
+  intro i e lookup
+  cases i with
+  | zero =>
+    cases lookup
+    exact ⟨⟨Or.inr rfl, rfl⟩, ⟨⟨trivial, trivial⟩, ⟨trivial, ⟨trivial, trivial⟩⟩⟩⟩
+  | succ i =>
+    cases i with
+    | zero => cases lookup; exact ⟨⟨trivial, trivial⟩, trivial⟩
+    | succ i => simp [mixedPool, Entry.Interleaved.FinitePools.pool] at lookup
+
+private theorem g_step_after_peer (n : Nat) (rank : n < 4) :
+    Step twoReaders afterPeer (Read.namedReaderExpr "g" gPlace (.val []) gRest (.integer 53) (n + 1))
+      (.inl (Read.namedReaderExpr "g" gPlace (.val []) gRest (.integer 53) n)) afterPeer := by
+  have access : afterPeer.blocks.read afterPeer.calls gPlace = some afterPeer.blocks :=
+    Callee.Read.blocks_read_of_fixed_write (tree := [Allocation.root 2]) rfl (by rfl) g_fixed
+  have certified : Prefix twoReaders 1
+      (.inl (Read.namedReaderExpr "g" gPlace (.val []) gRest (.integer 53) (n + 1)), afterPeer)
+      (.inl (Read.namedReaderExpr "g" gPlace (.val []) gRest (.integer 53) n), afterPeer) :=
+    Read.named_reader_step (by rfl) rank rfl rfl (by rfl) access
+  cases certified with
+  | advance first _ tail => cases tail; exact first
+
+example :
+    ∃ last, Concurrent.PoolSteps (Step twoReaders) mixedPool [1, 0, 0] last ∧
+      last.threads[0]? = some (.inl (Read.namedReaderExpr "g" gPlace (.val []) gRest (.integer 53) 2)) ∧
+      last.state.heap auxiliary.location = some (.integer 91) ∧ Read.poolRank last = 11 := by
+  have permit : PhaseScheduler.Peer.Permit auxiliary gActive :=
+    ⟨rfl, ⟨.integer 37, by rfl⟩, ⟨[Allocation.root 5], by rfl, aux_fixed⟩⟩
+  have peer := PhaseScheduler.Peer.store_step (program := twoReaders) (.integer 91) (.val []) permit
+  let after : Pool := { mixedPool with
+    threads := [.inl (Read.namedReaderExpr "g" gPlace (.val []) gRest (.integer 53) 2),
+      .inl (OpenCall.seq (.val [.poison]) (.val []))]
+    state := afterPeer }
+  have run : Concurrent.PoolSteps (Step twoReaders) mixedPool [1, 0, 0] after :=
+    .cons (.run rfl ((activation_step_iff ⟨_, _, peer⟩).mpr peer))
+      (.cons (.run rfl (g_step_after_peer 3 (by decide)))
+        (.cons (.run rfl (g_step_after_peer 2 (by decide))) .refl))
+  have rank := (Read.finite_pool_run (Read.installed_tables (fun _ => none) auxiliary gPlace)
+    mixed_code run).2
+  change Read.poolRank after + 3 = 14 at rank
+  exact ⟨after, run, rfl, by rfl, by omega⟩
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled
