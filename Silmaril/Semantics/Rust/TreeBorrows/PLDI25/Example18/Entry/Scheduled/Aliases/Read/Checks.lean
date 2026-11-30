@@ -1,6 +1,7 @@
 module
 
-import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Adapter.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Thms
 meta import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Defs
 meta import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation.Defs
 
@@ -35,6 +36,36 @@ private def tables := installReadF (fun _ => none) auxiliary
   some [([3], none, ⟨.initialized, .active⟩),
     ([3, 7], some ⟨7, .strong⟩, ⟨.initialized, .reserved false⟩),
     ([3, 4], none, ⟨.initialized, .frozen⟩)]
+
+-- The concrete aliased reader loads and returns 37 in the combined runtime.
+private def readerState : Sparse.State :=
+  { allocated with
+    blocks := replaceBlock allocated.blocks 1
+      [Allocation.root 3, reservedChild [3] 7 7 0, oldCousin]
+    nextTag := 8 }
+private def readerRest := OpenCall.afterF (Allocation.cell input 3) 7 (.val []) false
+
+example (n : Nat) (rank : n < 4) :
+    Prefix tables 1 (.inl (Read.readerExpr auxiliary (.val []) readerRest (.integer 37) (n + 1)), readerState)
+      (.inl (Read.readerExpr auxiliary (.val []) readerRest (.integer 37) n), readerState) := by
+  refine Read.reader_step (program := fun _ => none) rank rfl rfl (by rfl) ?_
+  apply Callee.Read.blocks_read_of_fixed_write (tree := [Allocation.root 5]) rfl (by rfl)
+  let entries : Sparse.Entries := fun k =>
+    if k ∈ auxiliary.offsets then
+      ProtectedWrite.writeAt readerState.calls [5] (Allocation.root 5) k
+    else (Allocation.root 5).entries k
+  have entriesEq : entries = (Allocation.root 5).entries := by
+    funext off
+    by_cases h : off = 0
+    · subst off
+      rfl
+    · have outside : off ∉ auxiliary.offsets := by
+        simpa [auxiliary, Sparse.Place.offsets, List.range_succ] using h
+      simp [entries, outside]
+  have itemWrite : ProtectedWrite.write [Allocation.root 5] readerState.calls auxiliary =
+      some [{ Allocation.root 5 with entries := entries }] := by
+    rfl
+  simpa only [entriesEq] using itemWrite
 
 -- Reading through the incoming root conflicts the newly protected writer.
 private def incomingCopy := retagged.bind fun s => (s.copy ⟨referent, 3, 1⟩).map Prod.snd

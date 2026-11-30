@@ -50,12 +50,32 @@ The existing `Callee.Body` admits results, paired stores and anonymous
 administrative lets. `Callee.Read.read_body_not_admitted` checks that the
 named load binding is outside that grammar. Consequently the existing
 `Callee.ProgramRel` cannot certify this installed reader at
-related arguments at the handoff into the #6413 ranked scheduler. Full one-slot observations
-for the reader need an extended callee relation, rank and matching
-proofs, and the corresponding post-entry syntax closure for safety
-transport. The checked client stops after the caller consumes the
-loaded result. It covers state-preserving public loads on sites with a
-fixed-write certificate.
+related arguments.
+
+The one-slot adapter admits the installed reader separately for the full
+caller run. `Entry.Scheduled.Read.reader_ranked` certifies each of the four
+reader reductions in `Scheduled.Step`. The rank counts dispatch, copy,
+named binding and the caller's discard. Every target reduction consumes
+one source reduction. The read of the separate public byte leaves both
+physical states and the Reserved caller world intact.
+
+After the discard, a closed syntax permits only the literal `g` dispatch and
+its admitted substituted body. `tail_runs_iff` and `tail_safe_iff` give the
+same schedules, states and reachable reducibility in the installed
+`Scheduled.Step` runtime and the base `Activation.Step` runtime. The adapter
+therefore transports source safety from literal InitCall to the post-`f`
+activation handoff. `init_call_read_refines` then uses the aliased ranked
+scheduler through activation, `g`, the late source store, publication and
+call exit. Every target return matches a source return with the existing
+post-exit observation.
+
+The observation theorem is scoped to safety and returns of one no-fork slot
+with one incoming structural root and retained descendants. It requires
+related well-formed entry states, a fixed-write certificate for the
+separate public read, admitted base `g` tables, disjoint permitted stores
+and source safety at literal entry. Fair-divergence and contextual
+refinement are outside this interface.
+[Ranked adapter and observation theorem](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Scheduled/Aliases/Read/Adapter/Thms.lean)
 
 ## Frozen anchors
 
@@ -69,6 +89,8 @@ SHA-256 `13f8d9320f228e29eb41cfb72166bf5a8ba542f2b92da330d76d324e794a7b9b`.
 - `tree_borrows/bor_semantics.v:330–376,395–402,448–466,890–905`
   specifies the foreign-read conflicts, live-call protector test and
   `CopyIS`. `tree_borrows/expr_semantics.v:489–493` gives `CopyBS`.
+- `tree_borrows/expr_semantics.v:86,460–472` supplies argument substitution,
+  `LetPS` and `CallPS` for the named reader and its caller.
 - `tree_borrows/logical_state.v:142–172` supplies the public heap scalar
   relation and the private Active exception.
 - `tree_borrows/step_laws/steps_read_write_simple.v:87–151` matches a
