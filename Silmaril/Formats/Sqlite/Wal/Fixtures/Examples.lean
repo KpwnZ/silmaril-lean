@@ -108,6 +108,20 @@ def truncate (b : ByteArray) (size : Nat) : ByteArray := b.extract 0 size
     .log { logOf spillWal with validFrames := 3 }
 #guard snapshotMatches (truncate spillWal (frameEnd (logOf spillWal).header 3)) spillDb
     spillCheckpointed
+-- Trimming each WAL at its last commit (`Snapshot.trimmed`) leaves the stock
+-- checkpoint unchanged and recovers with an empty tail
+-- (`Snapshot.Coherent.trimmed_image?`, `Snapshot.Coherent.recover_trimmed`).
+#guard [(commitWal, commitDb, commitCheckpointed), (restartWal, restartDb, restartCheckpointed),
+    (spillWal, spillDb, spillCheckpointed), (vacuumWal, vacuumDb, vacuumCheckpointed)].all
+  fun (wal, base, expected) =>
+    let t := ((logOf wal).snapshot wal base).trimmed
+    snapshotMatches t.wal base expected &&
+      (logOf t.wal).tail t.wal == ⟨0, .endOfFile, 0, 0⟩
+-- An older commit point is a coherent mark too: `commit` at frame 3, trimmed.
+#guard commitSize commitWal (logOf commitWal).header 3 != 0
+#guard ((⟨commitWal, (logOf commitWal).header, 3, commitDb⟩ : Snapshot).trimmed.image?.map
+    (·.toList)) == (Snapshot.image? ⟨commitWal, (logOf commitWal).header, 3, commitDb⟩).map
+    (·.toList)
 -- A WAL of just its header has no frames; 32 bytes or fewer reads as absent.
 #guard (logOf (truncate commitWal 32 ++ ⟨#[0]⟩)).lastCommit == 0
 #guard recover (truncate commitWal 32) == .absent

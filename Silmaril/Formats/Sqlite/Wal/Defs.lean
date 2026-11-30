@@ -30,15 +30,23 @@ concurrency, and the reader optimisation that skips already backfilled frames.
 `Snapshot` takes the end mark and the base image as inputs and makes no claim
 about which ones a running SQLite would choose.
 
-Fields are read through `byte`, which is total (0 past the end). Every
-predicate that matters guards its reads with explicit bounds (`frameCount`,
-`32 < size`), so the default never decides a verdict. -/
+Fields are read through `byte`, which is total (0 past the end of the
+`ByteArray`, via `getD`). Recovery guards its reads with explicit bounds
+(`32 < size` before the header, `frameCount` before each frame), so there the
+default never decides a verdict. `Snapshot` does not: it accepts any header,
+end mark and base image, and with a mark past the complete frames, a header
+that is not the file's, or a base shorter than the pages it must supply, the
+0 default does enter page numbers, sizes and page images. `Snapshot.Coherent`
+names the parameters for which every read a snapshot makes is in bounds: WAL
+reads by `Snapshot.Coherent.frameEnd_le` (in `Thms`), base reads by its
+`BaseCovers` field. -/
 @[expose] public section
 namespace Silmaril.Formats.Sqlite.Wal
 
 /-! ## Bytes and words -/
 
-/-- Byte `i` of `b`, or 0 past its end. -/
+/-- Byte `i` of `b`, or 0 past its end. The default is a value, not a
+verdict: callers that must not depend on it bound `i` themselves. -/
 def byte (b : ByteArray) (i : Nat) : UInt8 := b[i]?.getD 0
 
 /-- The big-endian 32-bit word at `off` (`sqlite3Get4byte`). -/
@@ -323,5 +331,49 @@ def Snapshot.image? (s : Snapshot) : Option ByteArray :=
 /-- The snapshot of a recovered log at its last commit. -/
 def Log.snapshot (b : ByteArray) (l : Log) (base : ByteArray) : Snapshot :=
   ⟨b, l.header, l.lastCommit, base⟩
+
+/-! ## Coherent reader parameters
+
+`Snapshot` takes its header, end mark and base image as free inputs.
+`Snapshot.Coherent` ties them to the bytes: the header is the one stored in
+the WAL and passes recovery's checks, the mark is a persistent commit point of
+those bytes (the empty mark `0` included), and the base image holds, in full,
+every page in the database size that no frame up to the mark supplies.
+
+It says nothing about *which* base image: that the base is what a correct
+checkpointer left behind for this WAL generation (provenance) is not part of
+it. Nor does it say which commit point a running SQLite would choose. -/
+
+/-- Some frame among `1..m` names page `p`. Stated directly over frame
+numbers, independently of the `latest` search. -/
+def InLog (b : ByteArray) (h : Header) (m p : Nat) : Prop :=
+  ∃ k, 1 ≤ k ∧ k ≤ m ∧ pageNumber b h k = p
+
+/-- The base image holds, in full, every page `1..n` that frames `1..m` do not
+supply, read with the header's page size. Availability and size only: the
+page contents are unconstrained. -/
+def BaseCovers (b : ByteArray) (h : Header) (m n : Nat) (base : ByteArray) : Prop :=
+  ∀ p, 1 ≤ p → p ≤ n → ¬ InLog b h m p → p * h.pageSize ≤ base.size
+
+/-- Reader parameters that are consistent with the bytes they read. -/
+structure Snapshot.Coherent (s : Snapshot) : Prop where
+  /-- The WAL holds a whole header, -/
+  headerBytes : headerSize ≤ s.wal.size
+  /-- and the snapshot's header is the one it stores, -/
+  headerRead : s.header = Header.read s.wal
+  /-- which passes the magic, page-size and checksum checks -/
+  headerOk : headerOk s.wal s.header = true
+  /-- and has the only version SQLite opens. -/
+  version : s.header.version = formatVersion
+  /-- The end mark is a commit point of these bytes: `0`, or a commit frame
+  ending a valid prefix. -/
+  commit : CommitPoint s.wal s.header s.mark
+  /-- The base image supplies every page the log does not. -/
+  base : BaseCovers s.wal s.header s.mark s.size s.base
+
+/-- The snapshot over the WAL cut right after its end mark: no frames past the
+mark, no torn bytes. -/
+def Snapshot.trimmed (s : Snapshot) : Snapshot :=
+  { s with wal := s.wal.extract 0 (frameEnd s.header s.mark) }
 
 end Silmaril.Formats.Sqlite.Wal
