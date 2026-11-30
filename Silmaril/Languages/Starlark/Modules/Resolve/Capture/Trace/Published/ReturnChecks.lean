@@ -2270,4 +2270,180 @@ private def keywordCollectorFailure (test : CollectorTest) (warm : Bool) : Bool 
 #guard [.missing, .duplicate, .operandError, .bodyError].all (fun test =>
   keywordCollectorFailure test false && keywordCollectorFailure test true)
 
+private inductive LiveSpreadTest where
+  | tuple | list | collision | invalid | mappingKey | mappingOperand
+  deriving DecidableEq
+
+private def liveSpreadCarrier : LiveSpreadTest → String
+  | .tuple | .collision => "rest"
+  | _ => "carrier"
+
+private abbrev LiveSpreadBlock :=
+  Imports.wrapperBlock ⟨["carrier"], []⟩ [] (some "rest") none forwardingLoad.aliases savedGlobals
+
+private def liveSpreadMapping : LiveSpreadTest → Option (Mapping LiveSpreadBlock)
+  | .mappingKey => some ⟨[(starlark%[9], starlark%[[66]])], [(int 9, boxed 66)], [],
+      .entry (.plain (.int 9)) (.plain (.list (.int 66))) .empty⟩
+  | .mappingOperand => some ⟨[(.string "second", starlark%[[66][1]])],
+      [(.atom (.string "second"), .index (boxed 66) (int 1))], [],
+      .entry (.string "second") (.plain (.index (.list (.int 66)) (.int 1))) .empty⟩
+  | _ => none
+
+private def liveSpreadRelay (test : LiveSpreadTest) :
+    Imports.WrapperDeclaration "loaded" forwardingLoad.aliases savedGlobals where
+  name := "relay"
+  target := by decide
+  visible := by decide
+  legalAlias := by decide
+  parameters := ⟨["carrier"], []⟩
+  keywordOnly := []
+  varargs := some "rest"
+  kwargs := none
+  unshadowed := by decide
+  arguments := []
+  codes := []
+  reads := []
+  operands := .nil
+  keywords := match test with
+    | .tuple => .empty
+    | _ => ⟨[("second", starlark%[[0][0]])], [("second", .index (boxed 0) (int 0))], [],
+      .cons (.index (.list (.int 0)) (.int 0)) .nil, by decide⟩
+  star := some (.operand (source := .scalar (.read (liveSpreadCarrier test)))
+    (code := localRead (liveSpreadCarrier test)) (reads := [fileSlot (liveSpreadCarrier test)])
+    (by cases test <;> exact .read (by decide) (.owned (by decide)) (.owned (by decide))))
+  mapping := liveSpreadMapping test
+  selects := by
+    cases test <;>
+      exact .enclosing (.enclosing (by decide) (by decide))
+        (.owned (.owned (by decide)) .nil)
+
+private def liveSpreadGlobals : List String := ["marker", "out", "after"]
+
+private theorem liveSpreadMarker :
+    Body.Operand (Imports.block downstreamLoad.aliases liveSpreadGlobals) starlark%[marker]
+      (globalRead "marker") [globalSlot "marker"] :=
+  .read (by decide) (.global (by decide) (by decide) (by decide)) (.module (by decide) (by decide) (by decide))
+
+private def liveSpreadCall (test : LiveSpreadTest) :
+    Imports.Invocation downstreamLoad.aliases liveSpreadGlobals where
+  callee := "bound"
+  declared := .inl (by decide)
+  legal := by decide
+  destination := "out"
+  destinationGlobal := by decide
+  arguments := match test with
+    | .tuple => [starlark%[91], starlark%[marker], starlark%[0]]
+    | .collision => [starlark%[91], starlark%[marker], starlark%[9]]
+    | .list => [starlark%[[marker]]]
+    | _ => [starlark%[17]]
+  codes := match test with
+    | .tuple => [int 91, globalRead "marker", int 0]
+    | .collision => [int 91, globalRead "marker", int 9]
+    | .list => [.list [globalRead "marker"]]
+    | _ => [int 17]
+  reads := match test with
+    | .tuple | .collision | .list => [globalSlot "marker"]
+    | _ => []
+  operands := by
+    cases test with
+    | tuple => exact .cons (.int 91) (.cons liveSpreadMarker (.cons (.int 0) .nil))
+    | collision => exact .cons (.int 91) (.cons liveSpreadMarker (.cons (.int 9) .nil))
+    | list => exact .cons (.list liveSpreadMarker) .nil
+    | invalid | mappingKey | mappingOperand => exact .cons (.int 17) .nil
+  keywords := .empty
+
+private def liveSpreadDownstream (test : LiveSpreadTest) : OrderedConsumer where
+  imports := [downstreamLoad]
+  globals := liveSpreadGlobals
+  body := [.assign "marker" (by decide) (.list (.int 88)) .forget, .invoke (liveSpreadCall test),
+    .assign "after" (by decide) (.list (.int 198)) .forget]
+  declared := rfl
+
+private def checkedLiveSpread (test : LiveSpreadTest) {producer middle consumer : ResolvedModule}
+    (prod : resolve positionalCommands #[] = .ok producer)
+    (mid : resolve (relayWithSetup (liveSpreadRelay test) rfl).commands producer.program = .ok middle)
+    (top : resolve (liveSpreadDownstream test).commands middle.program = .ok consumer) :
+    Imports.Chain.Graph producer.program (positionalManifest producer middle consumer) := by
+  let wrapper := Callee.wrapper (liveSpreadRelay test) producer.program.size (.regular pickRoot.callable)
+  apply checkedRelayWithSetup (liveSpreadRelay test) rfl (liveSpreadDownstream test) rfl prod mid top
+  refine ⟨⟨wrapper, rfl, trivial⟩, ?_⟩
+  funext name
+  change (none : Option Callee) = _
+  by_cases isAlias : name = "bound"
+  · subst name
+    rfl
+  · simp [liveSpreadDownstream, liveSpreadGlobals, liveSpreadCall, Imports.trackSuite, Imports.Step.advance,
+      Imports.Copy.track, Imports.initial, Imports.track, isAlias, Callee.returned, Root.callable, pickRoot]
+
+example (test : LiveSpreadTest) {producer middle consumer : ResolvedModule}
+    (prod : resolve positionalCommands #[] = .ok producer)
+    (mid : resolve (relayWithSetup (liveSpreadRelay test) rfl).commands producer.program = .ok middle)
+    (top : resolve (liveSpreadDownstream test).commands middle.program = .ok consumer)
+    (caller : Lists.State) (history : List Nat) (bounded : ∀ id ∈ history, id < 3) :
+    let graph := checkedLiveSpread test prod mid top
+    ∃ entered out, Imports.Chain.Requests graph history ⟨caller, []⟩ entered ∧
+      Imports.Chain.TraceRun (positionalManifest producer middle consumer) 2 entered out ∧
+      Loader.Runs consumer.program (positionalManifest producer middle consumer) [] (.initialize 2) entered out ∧
+      Loader.load consumer.program (positionalManifest producer middle consumer) 2 entered = out ∧
+      Imports.Chain.Reached producer.program consumer.program (positionalManifest producer middle consumer)
+        graph.exports 2 entered out := by
+  intro graph
+  obtain ⟨entered, requests, valid⟩ := Imports.Chain.requests graph history bounded ⟨caller, []⟩
+    (fun _ _ impossible => nomatch impossible)
+  obtain ⟨out, source, operational, meaning, reached⟩ := Imports.Chain.agrees graph 2 (by change 2 < 3; decide) entered valid
+  exact ⟨entered, out, requests, source, operational, meaning, reached⟩
+
+private def liveSpreadRun (test : LiveSpreadTest) (warm : Bool) :=
+  runRelayWithSetup (relayWithSetup (liveSpreadRelay test) rfl) (liveSpreadDownstream test) warm
+
+private def liveSpreadSuccess (test : LiveSpreadTest) (warm : Bool) : Bool :=
+  match liveSpreadRun test warm with
+  | some (.ok published final, _, caller) =>
+    match published.exports.lookup "marker" with
+    | some (.list marker) =>
+      published.exports.lookup "out" == some (.list marker) &&
+        final.runtime.heap[marker]? == some ⟨.list [.scalar (.int 88)], true⟩ &&
+        singletonInts final.runtime == (if test == .tuple then [76, 199, 88, 198] else [76, 199, 88, 0, 198]) &&
+        (test != .tuple || final.runtime.heap.any (· == ⟨.tuple [.list marker, .scalar (.int 0)] none, false⟩)) &&
+        tupleCount final.runtime == 1 && final.cache.map Prod.fst == [2, 1, 0] &&
+        forwardingRecord final && callerRestored caller final.runtime
+    | _ => false
+  | _ => false
+
+private def liveSpreadTemporaries (test : LiveSpreadTest) (state : Lists.State) (marker : Nat) : Bool :=
+  match test with
+  | .collision => state.heap.any (· == ⟨.tuple [.list marker, .scalar (.int 9)] none, false⟩)
+  | .mappingKey => state.heap.any fun cell =>
+    match cell with
+    | ⟨.dict [⟨.scalar (.int 9), _, .list operand⟩], false⟩ =>
+      state.heap[operand]? == some ⟨.list [.scalar (.int 66)], false⟩
+    | _ => false
+  | .mappingOperand => state.heap.any (· == ⟨.dict [], false⟩)
+  | _ => true
+
+private def liveSpreadFailure (test : LiveSpreadTest) (warm : Bool) : Bool :=
+  match liveSpreadRun test warm with
+  | some (.error (.initialization 2 (.runtime error)) final, frame, caller) =>
+    let expected : Option (List Int × Nat) := match test, error with
+      | .collision, .multipleArgumentValues "second" | .invalid, .invalidStar => some ([0], 0)
+      | .mappingKey, .keywordMustBeString (.scalar (.int 9))
+      | .mappingOperand, .indexRange 1 1 => some ([0, 66], 1)
+      | _, _ => none
+    match expected, importCell frame final.runtime (globalSlot "marker") with
+    | some (operands, dictionaries), some ⟨.binding (some (.list marker)), false⟩ =>
+      final.runtime.heap[marker]? == some ⟨.list [.scalar (.int 88)], false⟩ &&
+      [globalSlot "out", globalSlot "after"].all (fun slot =>
+        importCell frame final.runtime slot == some ⟨.binding none, false⟩) &&
+      singletonInts final.runtime == [76, 199, 88] ++ operands &&
+      final.runtime.heap.size == 22 + operands.length + dictionaries &&
+      tupleCount final.runtime == 1 && dictCount final.runtime == dictionaries &&
+      liveSpreadTemporaries test final.runtime marker &&
+      final.cache.map Prod.fst == [1, 0] && forwardingRecord final && callerRestored caller final.runtime
+    | _, _ => false
+  | _ => false
+
+#guard [.tuple, .list].all (fun test => liveSpreadSuccess test false && liveSpreadSuccess test true)
+#guard [.collision, .invalid, .mappingKey, .mappingOperand].all (fun test =>
+  liveSpreadFailure test false && liveSpreadFailure test true)
+
 end Silmaril.Languages.Starlark.Modules.Resolve.Capture.Trace.Published
