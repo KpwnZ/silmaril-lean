@@ -31,9 +31,12 @@ release/acquire for race classification over an SC history. Its state and
 observations are those of the SC classifier. [RA definition][lattice-defs] ·
 [CIR lowering][cir] · [Track A profile][track-a]
 
-`Lattice.tso_le_ra` holds for all candidates. The reverse fails on the
+`Lattice.Model.Le M N` means `M ⊆ N`, so a model refines another
+when it admits fewer behaviors. In this orientation `Lattice.tso_le_ra`
+states that axiomatic TSO refines RA on all candidates. The reverse fails on the
 well-formed IRIW candidate (`iriw_wf`, `sep_tso_ra`), and the lattice also
-separates the models with `sep_tso_ra_w22`. These are model inclusion facts.
+separates the models with `sep_tso_ra_w22`. Universal safety therefore
+transfers from RA to TSO.
 `axReach_tso_ra` lifts the forward comparison to the same `Final` at fixed
 `t` and `T`. Outcome projections preserve that direction, and
 `Cir.behavIn_mono` and `Cir.behav_mono` lift candidate inclusion to CIR.
@@ -136,6 +139,45 @@ repository's completeness theorem `Litmus.candidates_complete` to
 cover every well-formed candidate of these CIR traces. The test uses the stated phase predicate on the original CIR program. [Checked witnesses][checks] ·
 [Candidate completeness][litmus-laws]
 
+## Structural interchange and lax composition
+
+Structural interchange has source and target built from two monoidal
+products on objects.
+
+```text
+χ : (A ⊗ B) ⋆ (C ⊗ D) → (A ⋆ C) ⊗ (B ⋆ D)
+```
+
+For the finite trace-language poset, objects are sets of words, `⊗` is
+shuffle, and `⋆` is concatenation. The order on objects is behavior
+inclusion. The inclusion of the displayed source language in the target
+language is the component `χ` in this thin category. The schedule
+argument behind `staged_interleaved` supplies the inclusion direction at
+the word level. The language comparison quantifies over choices of words
+in the four language objects. Its monoidal and coherence argument is
+given for the language poset in the ordered Freyd guide. This assessment
+establishes no structural `χ` on the repository's FIFO endpoint
+observations or axiomatic memory models. [Finite trace-language interchange][freyd-trace] · [Lean schedule theorem][laws]
+
+Lax parallel composition uses the order in a single hom-set.
+For `f : X → Y`, `h : Y → Z`, `g : U → V`, and `k : V → W`,
+the comparison for a parallel arrow operation `P` is
+
+```text
+P(f,g) ; P(h,k) ≤ P(f ; h, g ; k)
+```
+
+Both sides have boundary `X ⊗ U → Z ⊗ W`. The FIFO theorem supports the
+corresponding inclusion of endpoint relations at one fixed machine-state
+boundary `S → S`, indexed by the four supplied lane traces. It keeps the
+labels available when forming each parallel composite. The theorem gives
+no operation `P` on arbitrary relations `S → S` or on typed computation
+arrows. The RA phase adapter gives model and observation inclusion,
+`RaStaged phase ⊆ Exec.Ra` and its lifting to the same `Final`. Its domain
+has one candidate graph and one phase assignment, with neither a
+structural interchange operation nor a parallel arrow operation.
+[Ordered Freyd composition contract][freyd] · [Lean interfaces][laws]
+
 ## Reuse boundary
 
 | Desired interface | Available result |
@@ -180,6 +222,7 @@ definitions, exported laws and checked examples. The allowed set is
 [byte-view]: ../../Silmaril/Process/Mt/Tso/ByteView/Thms.lean
 [track-a]: track-a-concurrency.md
 [freyd]: letpariter-ordered-freyd.md
+[freyd-trace]: letpariter-ordered-freyd.md#trace-model-and-evidence
 [iteration]: sc-brookes-iteration.md
 [sc-interpretation]: brookes-letpariter.md
 [evaluator]: letpariter.md
