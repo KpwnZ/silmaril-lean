@@ -241,8 +241,10 @@ or `unsupported` more likely, never `pass`.
   `Realizes`, and `Realizes.unique` proves a file has at most one realizing
   database. So `checkFile_checked` and `checkFile_pass` transfer a verdict to
   every database the file realizes. The decoder is also proved complete
-  (`Decoder/Thms.lean`, next section), so it never withholds a verdict from a
-  file the contract covers.
+  within its page-count guard (`Decoder/Thms.lean`, next section). It never
+  withholds a verdict from a file that realizes a database satisfying
+  `PageCountGuard`, which `GeometryValid` implies. A file whose only
+  realizing database fails the guard gets `undecoded`, which is no verdict.
 
 ## The decoder contract (`Layout/Defs.lean`)
 
@@ -294,9 +296,12 @@ That guard is the only premise:
   is exact at the byte level: a file the executable check does not pass
   realizes no database meeting the profile.
 
-Completeness covers every `Realizes` witness, not only supported ones.
-Interior pages and other page types are tags in both the contract and the
-decoder, so a multi-page file such as `data/multi-page.db` is decoded and gets
+Completeness covers every `Realizes` witness that satisfies
+`PageCountGuard`, supported or not. Without the guard such a file is
+`undecoded` (`decode?_eq_none_of_realizes`). Every database meeting
+`GeometryValid`, and so every passing one, satisfies it. Interior pages
+and other page types are tags in both the contract and the decoder, so a
+multi-page file such as `data/multi-page.db` is decoded and gets
 the verdict `unsupported interiorPage`. These are completeness statements
 for this decoder against this contract. Neither says what the contract
 leaves unread: interior page contents, overflow chains, freeblock lists and
@@ -430,21 +435,23 @@ The decoded fixtures (`Fixtures/Defs.lean`) mirror the schema and rows of
 `full_satisfiable` and `quick_strictly_weaker` show that neither profile is
 vacuous and that the full profile is strictly stronger.
 
-The generator in `data/README.md` writes the byte fixtures with stock SQLite,
+The generators in `data/README.md` write the byte fixtures with stock SQLite,
 through ordinary SQL only, using 512-byte pages, a rollback journal and no
-auto-vacuum. Native results with Python's SQLite 3.46.1:
+auto-vacuum. Each row names the SQLite that wrote the file and gave its
+native results: Python's `sqlite3` module (SQLite 3.46.1) or the pinned
+3.54.1 shell.
 
-| File             | Size | SHA-256                                                            | integrity_check | quick_check | foreign_key_check |
-|------------------|------|--------------------------------------------------------------------|-----------------|-------------|-------------------|
-| `valid.db`       | 3072 | `a6be3b5dc236f8716a3e4a368b55a18edd31420e04579ab5ecd4718d0e6c1f5f` | ok              | ok          | none              |
-| `foreign-key.db` | 3072 | `e29881f8905586a5fea4c7dea98255c7a12fb2b17ea273470c4bf8b481adbfcb` | ok              | ok          | `('q', 2, 'p', 0)` |
-| `text.db`        | 1024 | `895204b24eb135cc4bc1e732cb2a895d2aad140f73ce9283c115df001723eeeb` | ok              | ok          | none              |
-| `raw-text.db`    | 1024 | `2c25fae46817dd6530768df8c2fb15f9027060f88cc8ea31312cc0dbee0b4d6d` | ok              | ok          | none              |
-| `integer-text.db`| 1024 | `ce80f5f76e3231d5ff82dbce42f5d48e967cd3ab5ada2af0fcc3fc6542293ba8` | ok              | ok          | none              |
-| `multi-page.db`  | 2048 | `90c98568c459ff2fdb74a59e196157a87e2b8cd5d24a0c769d3b133c549263fd` | ok              | ok          | none              |
+| File             | Written and checked by | Size | SHA-256                                                            | integrity_check | quick_check | foreign_key_check |
+|------------------|------------------------|------|--------------------------------------------------------------------|-----------------|-------------|-------------------|
+| `valid.db`       | SQLite 3.46.1 (Python) | 3072 | `a6be3b5dc236f8716a3e4a368b55a18edd31420e04579ab5ecd4718d0e6c1f5f` | ok              | ok          | none              |
+| `foreign-key.db` | SQLite 3.46.1 (Python) | 3072 | `e29881f8905586a5fea4c7dea98255c7a12fb2b17ea273470c4bf8b481adbfcb` | ok              | ok          | `('q', 2, 'p', 0)` |
+| `text.db`        | SQLite 3.46.1 (Python) | 1024 | `895204b24eb135cc4bc1e732cb2a895d2aad140f73ce9283c115df001723eeeb` | ok              | ok          | none              |
+| `raw-text.db`    | SQLite 3.46.1 (Python) | 1024 | `2c25fae46817dd6530768df8c2fb15f9027060f88cc8ea31312cc0dbee0b4d6d` | ok              | ok          | none              |
+| `integer-text.db`| SQLite 3.46.1 (Python) | 1024 | `ce80f5f76e3231d5ff82dbce42f5d48e967cd3ab5ada2af0fcc3fc6542293ba8` | ok              | ok          | none              |
+| `multi-page.db`  | SQLite 3.54.1 (shell)  | 2048 | `90c98568c459ff2fdb74a59e196157a87e2b8cd5d24a0c769d3b133c549263fd` | ok              | ok          | none              |
 
-`multi-page.db` was written by the pinned SQLite 3.54.1 command-line shell
-(`corpus/elf/sqlite/x86_64`), not by Python. Its table `t` has 40 rows, with
+`multi-page.db` was written and checked by the pinned SQLite 3.54.1
+command-line shell (`corpus/elf/sqlite/x86_64`). Its table `t` has 40 rows, with
 an interior root on page 2 over leaves 3 and 4. It gets
 `unsupported interiorPage` here.
 
