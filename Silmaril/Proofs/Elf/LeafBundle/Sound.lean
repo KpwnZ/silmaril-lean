@@ -4,6 +4,7 @@ public import Silmaril.Elf.LeafBundle.Defs
 public import Silmaril.X86.PureLeaf.Thms
 public import Silmaril.X86.PureLeaf.CFG.Thms
 public import Silmaril.X86.FramedLeaf.Thms
+public import Silmaril.X86.FramedLeaf.Spill.Thms
 public import Silmaril.X86.BufferLeaf.Thms
 public import Silmaril.X86.BufferLeaf.IR.Thms
 
@@ -37,6 +38,9 @@ theorem checkBody_sound {signature : Signature} {slice : Slice} {body : Body sig
     | straight ops => exact PureLeaf.check_registers_relates h.2
     | cfg p => exact cfg_syntax h.2
     | framed ops => exact FramedLeaf.check_relates h.2
+    | spilled rule =>
+      obtain ⟨registers, pinned⟩ := Bool.and_eq_true_iff.mp h.2
+      exact ⟨registers, FramedLeaf.Spill.check_iff.mp pinned⟩
   | readBE32 => exact buffer_syntax h.2
   | writeBE32 => exact buffer_syntax h.2
 
@@ -56,6 +60,10 @@ theorem checkBody_runtime {signature : Signature} {slice : Slice} {body : Body s
     | straight ops => exact @PureLeaf.check_registers_sound slice.functionObject ops check
     | cfg p => exact @PureLeaf.CFG.check_sound slice.functionObject p check
     | framed ops => exact @FramedLeaf.check_sound slice.functionObject ops check
+    | spilled rule =>
+      have pinned := FramedLeaf.Spill.check_iff.mp (Bool.and_eq_true_iff.mp check).2
+      exact ⟨by simpa [Slice.functionObject, PureLeaf.FunctionObject.body] using pinned,
+        FramedLeaf.Spill.correct rule⟩
   | readBE32 => exact buffer_runtime check
   | writeBE32 => exact buffer_runtime check
 

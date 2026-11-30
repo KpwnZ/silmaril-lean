@@ -3,6 +3,7 @@ module
 public import Silmaril.Semantics.ModuleTranslation.Defs
 public import Silmaril.X86.PureLeaf.CFG.Contract.Defs
 public import Silmaril.X86.FramedLeaf.Contract.Defs
+public import Silmaril.X86.FramedLeaf.Spill.Defs
 public import Silmaril.X86.BufferLeaf.IR.Defs
 
 /-! # Checked bundles of x86-64 ELF leaves
@@ -29,7 +30,9 @@ inductive Signature where
 /-- Each contract ends at the first near return and includes its stack pop.
 The constructors select the additional caller-visible data accesses. A framed
 register body also stores and reloads the caller's RBP in the eight bytes below
-the entry stack pointer, which its runtime contract records exactly. -/
+the entry stack pointer, and a spilled body also stores and reloads its
+arguments below that slot. Their runtime contracts record these accesses
+exactly. -/
 inductive Frame where
   | returnSlot | read4ThenReturn | write4ThenReturn
   deriving DecidableEq, Repr
@@ -47,6 +50,14 @@ inductive RegisterBody where
   /-- Register operations inside the `push rbp; mov rbp, rsp` prologue and the
   `pop rbp; ret` epilogue. -/
   | framed (ops : List PureLeaf.RegisterOp)
+  /-- A pinned `-O0` body that spills its arguments to the frame. Only rules
+  with the register profile are accepted. -/
+  | spilled (rule : FramedLeaf.Spill.Rule)
+
+/-- The pinned spill rules whose result is observed in EAX. -/
+def spillRegisters : FramedLeaf.Spill.Rule → Bool
+  | .setlkTimeout => true
+  | .get4 | .put4 => false
 
 def Body : Signature → Type
   | .registers => RegisterBody
@@ -153,6 +164,7 @@ def checkRegisterBody (f : PureLeaf.FunctionObject) : RegisterBody → Bool
   | .straight ops => PureLeaf.checkRegisters f ops
   | .cfg program => PureLeaf.CFG.check f program
   | .framed ops => FramedLeaf.check f ops
+  | .spilled rule => spillRegisters rule && FramedLeaf.Spill.check rule f.body
 
 def checkBufferBody (slice : Slice) (rule : BufferLeaf.Rule) (body : BufferLeaf.IR.Body) : Bool :=
   BufferLeaf.checkObject rule slice.bufferObject && decide (body = BufferLeaf.IR.recipe rule)
@@ -238,6 +250,7 @@ def RegisterSyntax (f : PureLeaf.FunctionObject) : RegisterBody → Prop
   | .cfg program => CfgSyntax f program
   | .framed ops => ∃ code, Ext.decodeAll f.body.length f.body = some code ∧
       FramedLeaf.Relates code ops
+  | .spilled rule => spillRegisters rule = true ∧ f.body = rule.bytes
 
 /-- Syntactic correctness quantifies over no runtime state or placement. -/
 def BodySyntax (signature : Signature) (slice : Slice) (body : Body signature) : Prop :=
@@ -263,6 +276,8 @@ def BodyRuntime (signature : Signature) (slice : Slice) (body : Body signature) 
   | .registers, .straight ops => PureLeaf.RegisterCorrect slice.functionObject ops
   | .registers, .cfg program => PureLeaf.CFG.Correct slice.functionObject program
   | .registers, .framed ops => FramedLeaf.Correct slice.functionObject ops
+  | .registers, .spilled rule =>
+    slice.bytes = rule.bytes ∧ ∀ entry, FramedLeaf.Spill.Correct rule entry
   | .readBE32, body => BufferLeaf.ObjectCorrect .get4 slice.bufferObject ∧
       BufferLeaf.IR.Implements body .get4
   | .writeBE32, body => BufferLeaf.ObjectCorrect .put4 slice.bufferObject ∧

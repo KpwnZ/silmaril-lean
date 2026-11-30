@@ -8,8 +8,8 @@ public import Silmaril.Formats.Dasl.TranslationRecord.Codec
 
 The consumer selects exact slices and target layouts independently. The
 producer's catalog supplies typed bodies, which the leaf checker validates.
-V1 carries the register layouts under its existing pure kind. A framed layout
-names the saved-RBP slot in its effect and assumption IDs.
+V1 carries the register layouts under its existing pure kind. The framed and
+spilled layouts name the frame they write in their effect and assumption IDs.
 -/
 
 @[expose] public section
@@ -23,23 +23,25 @@ open Silmaril.Elf.TranslationRecord (bufferProfile modelId)
 abbrev WireDecl := TranslationRecord.Decl
 
 inductive Layout where
-  | straight | acyclic | framed | buffer
+  | straight | acyclic | framed | spilled | buffer
   deriving DecidableEq
 
 def Layout.kind : Layout → TranslationRecord.Kind
-  | .straight | .acyclic | .framed => .pure
+  | .straight | .acyclic | .framed | .spilled => .pure
   | .buffer => .buffer
 
 def Layout.id : Layout → String
   | .straight => "register-straight/v1"
   | .acyclic => "register-acyclic/v1"
   | .framed => "register-framed/v1"
+  | .spilled => "register-spilled/v1"
   | .buffer => "buffer-recipe/v1"
 
 /-- The register effect: a framed body also writes the saved RBP below the
-entry stack pointer. -/
+entry stack pointer, and a spilled body its whole frame. -/
 def Layout.registerEffect : Layout → String
   | .framed => "eax-flags-saved-rbp-ret-slot/v1"
+  | .spilled => "eax-flags-frame-ret-slot/v1"
   | _ => "eax-flags-ret-slot/v1"
 
 def Signature.assumptionIds : Signature → List String
@@ -47,10 +49,12 @@ def Signature.assumptionIds : Signature → List String
   | .readBE32 => ["return-slot", "readable-buffer"]
   | .writeBE32 => ["return-slot", "writable-disjoint-buffer"]
 
-/-- A framed body additionally needs the writable frame slot. -/
+/-- A framed body additionally needs the writable frame slot, and a spilled
+body its writable frame. -/
 def Layout.assumptionIds (layout : Layout) (sig : Signature) : List String :=
   match layout with
   | .framed => Signature.assumptionIds sig ++ ["writable-frame-slot"]
+  | .spilled => Signature.assumptionIds sig ++ ["writable-frame"]
   | _ => Signature.assumptionIds sig
 
 def targetRef (row : RowDecl) : String := row.declaration.symbol ++ "/body/v1"
@@ -89,6 +93,7 @@ def RegisterBody.layout : RegisterBody → Layout
   | .straight _ => .straight
   | .cfg _ => .acyclic
   | .framed _ => .framed
+  | .spilled _ => .spilled
 
 def bodyLayout : (sig : Signature) → Body sig → Layout
   | .registers, body => RegisterBody.layout body
