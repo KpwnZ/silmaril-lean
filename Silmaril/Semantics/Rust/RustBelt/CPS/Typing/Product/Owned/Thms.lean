@@ -14,6 +14,23 @@ open Operational (Location)
 variable {GF : BundledGFunctors} [TypeG GF]
 local bi (IProp GF)
 
+theorem product_offset_eval (p : Expr) (l : Location) (off : Nat)
+    (eval : evalPath p = some (.lit (.loc l))) :
+    evalPath (productOffsetPath p off) = some (.lit (.loc (l.shift off))) :=
+  Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.product_offset_eval p l off eval
+
+theorem product_base_of_offset {p : Expr} {off : Nat} {l' : Location}
+    (eval : evalPath (productOffsetPath p off) = some (.lit (.loc l'))) :
+    ∃ l : Location, evalPath p = some (.lit (.loc l)) ∧ l.shift off = l' :=
+  Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.product_base_of_offset eval
+
+/-- Collect the source's sequential component extractions into one context extraction. -/
+theorem tctx_extract_product_components (E : ExternalCtx) (L : LocalCtx) (p : Expr)
+    (ptr : PackedType GF → Ownership GF) (types : List (PackedType GF)) (off : Nat)
+    (T rest : TypeCtx GF) (extract : ExtractProductComponents E L p ptr types off T rest) :
+    TypeCtxExtractCtx E L (hastyPtrOffsets p ptr types off) T rest :=
+  Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.tctx_extract_product_components E L p ptr types off T rest extract
+
 /-- Frozen [`hasty_ptr_offsets_offset`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/product_split.v#L19-31).
 Reassociate two offsets in every hasty place without changing its interpretation. -/
 theorem hasty_ptr_offsets_offset (tid : NaInvPoolName) (p : Expr) (l : Location)

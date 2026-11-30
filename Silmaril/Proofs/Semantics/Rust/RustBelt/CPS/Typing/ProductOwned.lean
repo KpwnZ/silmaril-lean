@@ -17,7 +17,7 @@ open Operational (Location)
 variable {GF : BundledGFunctors} [TypeG GF]
 local bi (IProp GF)
 
-private theorem offset_eval (p : Expr) (l : Location) (off : Nat)
+theorem product_offset_eval (p : Expr) (l : Location) (off : Nat)
     (eval : evalPath p = some (.lit (.loc l))) :
     evalPath (productOffsetPath p off) = some (.lit (.loc (l.shift off))) := by
   simp [productOffsetPath, evalPath, eval]
@@ -39,16 +39,16 @@ theorem hasty_ptr_offsets_offset (tid : NaInvPoolName) (p : Expr) (l : Location)
   induction types generalizing off₂ with
   | nil => exact .rfl
   | cons head types ih =>
-    have fromShift := offset_eval (productOffsetPath p off₁) (l.shift off₁) off₂ (offset_eval p l off₁ eval)
+    have fromShift := product_offset_eval (productOffsetPath p off₁) (l.shift off₁) off₂ (product_offset_eval p l off₁ eval)
     rw [offset_add] at fromShift
     have a := tctx_hasty_val' tid (productOffsetPath (productOffsetPath p off₁) off₂)
       (.lit (.loc (l.shift (off₁ + off₂ : Nat)))) (ptr head) fromShift
     have b := tctx_hasty_val' tid (productOffsetPath p (off₁ + off₂))
-      (.lit (.loc (l.shift (off₁ + off₂ : Nat)))) (ptr head) (offset_eval p l (off₁ + off₂) eval)
+      (.lit (.loc (l.shift (off₁ + off₂ : Nat)))) (ptr head) (product_offset_eval p l (off₁ + off₂) eval)
     simp only [hastyPtrOffsets, typeCtx, Nat.add_assoc]
     exact sep_congr (a.trans b.symm) (ih (off₂ + head.size))
 
-private theorem base_of_offset {p : Expr} {off : Nat} {l' : Location}
+theorem product_base_of_offset {p : Expr} {off : Nat} {l' : Location}
     (eval : evalPath (productOffsetPath p off) = some (.lit (.loc l'))) :
     ∃ l : Location, evalPath p = some (.lit (.loc l)) ∧ l.shift off = l' := by
   unfold productOffsetPath at eval
@@ -121,7 +121,7 @@ theorem owned_product_at_offset (tid : NaInvPoolName) (p : Expr) (l : Location)
     rw [offset_add] at split
     exact split.trans (sep_congr
       (tctx_hasty_val' tid (productOffsetPath p off) (.lit (.loc (l.shift off)))
-        (ownProductPointer n head) (offset_eval p l off eval)).symm
+        (ownProductPointer n head) (product_offset_eval p l off eval)).symm
       (ih (off + head.size)))
 
 private theorem pair_context (tid : NaInvPoolName) (p : Expr) (l : Location)
@@ -132,7 +132,7 @@ private theorem pair_context (tid : NaInvPoolName) (p : Expr) (l : Location)
   let whole := tctx_hasty_val' tid p (.lit (.loc l)) (ownProductPointer n (packedProduct2 left right)) eval
   let first := tctx_hasty_val' tid p (.lit (.loc l)) (ownProductPointer n left) eval
   let second := tctx_hasty_val' tid (productOffsetPath p left.size)
-    (.lit (.loc (l.shift left.size))) (ownProductPointer n right) (offset_eval p l left.size eval)
+    (.lit (.loc (l.shift left.size))) (ownProductPointer n right) (product_offset_eval p l left.size eval)
   simp only [typeCtx]
   exact (sep_true.trans whole).trans
     ((owned_prod2_at n left right tid l).trans (sep_congr first.symm (second.symm.trans sep_true.symm)))
@@ -196,7 +196,7 @@ theorem tctx_merge_own_prod (E : ExternalCtx) (L : LocalCtx) (p : Expr) (n : Nat
     isimp only [hastyPtrOffsets, typeCtx]
     iintro _ _ HL ⟨Hptr, Htail⟩
     icases owned_entry_location tid (productOffsetPath p 0) n head $$ Hptr with ⟨%l', %found, Hptr⟩
-    obtain ⟨l, eval, addr⟩ := base_of_offset found
+    obtain ⟨l, eval, addr⟩ := product_base_of_offset found
     rw [Int.ofNat_zero, offset_zero] at addr
     subst l'
     imodintro
@@ -224,7 +224,7 @@ theorem tctx_merge_own_prod_nil (E : ExternalCtx) (L : LocalCtx) (p : Expr) (n :
     exact owned_unit_at n tid l
   · itrivial
 
-private theorem extract_components (E : ExternalCtx) (L : LocalCtx) (p : Expr)
+theorem tctx_extract_product_components (E : ExternalCtx) (L : LocalCtx) (p : Expr)
     (ptr : PackedType GF → Ownership GF) (types : List (PackedType GF)) (off : Nat)
     (T rest : TypeCtx GF) (extract : ExtractProductComponents E L p ptr types off T rest) :
     TypeCtxExtractCtx E L (hastyPtrOffsets p ptr types off) T rest := by
@@ -251,7 +251,7 @@ theorem tctx_extract_merge_own_prod (E : ExternalCtx) (L : LocalCtx) (p : Expr) 
   let parts := hastyPtrOffsets p (ownProductPointer n) types 0
   let whole : TypeCtxEntry GF := .hasty p (ownProductPointer n (packedProduct types))
   have take : TypeCtxIncl E L T (parts ++ rest) :=
-    extract_components E L p (ownProductPointer n) types 0 T rest extract
+    tctx_extract_product_components E L p (ownProductPointer n) types 0 T rest extract
   have merge : TypeCtxIncl E L (parts ++ rest) ([whole] ++ rest) :=
     tctx_incl_frame_r E L rest (tctx_merge_own_prod E L p n types nonempty)
   exact tctx_incl_trans E L take merge
