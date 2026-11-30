@@ -1,7 +1,7 @@
 module
 
 import Silmaril.SSA.SeaOfNodes.Diamond.Institution.Thms
-import Silmaril.SSA.SeaOfNodes.Loop.MLIR.CF.Phi.Institution.Reindex.Thms
+import Silmaril.SSA.SeaOfNodes.Loop.MLIR.CF.Phi.Institution.Reindex.Category.Thms
 
 namespace Silmaril.SSA.SeaOfNodes.Loop.MLIR.CF.Phi.Institution
 
@@ -233,6 +233,7 @@ example : (((Loop.Theta.Institution.translate resetSentence.val).map
 
 section Varying
 
+open Silmaril.Logic.Institution
 open SeaOfNodes.MLIR.Lowering (OpcodeMap)
 open Silmaril.MLIR.Pure (Code Eval OpSignature)
 
@@ -297,6 +298,60 @@ example : ¬ ((Reindex.translate emit termination).map rename).Holds evalTagged 
 
 example : ((Reindex.translate emit equation).map rename).Holds evalTagged := by
   rw [Reindex.satisfaction_reduct realizesSwap interpretsTagged]
+  change equation.val.Holds (reduct swap (sourceModel realized))
+  rw [compatible]
+  exact (CF.Institution.satisfaction_induced realized equation).mp cfEquation
+
+private def unrestrictedArrow : Reindex.Signature.unrestricted CF.TargetOp ⟶
+    Reindex.Signature.unrestricted Tagged :=
+  Reindex.Signature.Hom.unrestricted rename
+
+-- In the unrestricted model, tagged subtraction always returns one.
+private def asymmetricEval : Eval Tagged := fun
+  | .tag (.original (.binary _ .subi)) => 1
+  | op => evalTagged op
+
+private def unrestrictedModel : Discrete (Reindex.Model (Reindex.Signature.unrestricted Tagged)) :=
+  ⟨⟨asymmetricEval, trivial⟩⟩
+
+example :
+    (((Reindex.inst boundary).I.map unrestrictedArrow).mod.obj unrestrictedModel).as.val
+      (.original (.binary i1 .addi)) (.cons 0 (.cons 0 .nil)) = 1 := rfl
+
+example :
+    (((Reindex.inst boundary).I.map unrestrictedArrow).sen (Reindex.translate emit equation)).Holds
+        asymmetricEval ↔
+      (Reindex.translate emit equation).Holds (Reindex.reduct rename asymmetricEval) :=
+  ((Reindex.inst boundary).I.map unrestrictedArrow).sat unrestrictedModel (Reindex.translate emit equation)
+
+private def untaggedEmission : Reindex.Emission := ⟨Over.mk (swap ≫ realize), CF.TargetOp, emit⟩
+private def taggedEmission : Reindex.Emission := ⟨realized, Tagged, emitTagged⟩
+private def emissionArrow : untaggedEmission ⟶ taggedEmission :=
+  ⟨Over.homMk swap rfl, rename, realizesSwap⟩
+
+private def taggedModel : Discrete (Reindex.Model taggedEmission.target) :=
+  ⟨⟨evalTagged, interpretsTagged⟩⟩
+
+private abbrev varyingComparison := Reindex.comorphism boundary
+
+private def mappedEquation : Reindex.Sentence boundary Tagged :=
+  ((Reindex.inst boundary).I.map (varyingComparison.Φ.map emissionArrow)).sen
+    ((varyingComparison.ρ.app untaggedEmission).sen equation)
+
+example : mappedEquation = (varyingComparison.ρ.app taggedEmission).sen (equation.map swap) :=
+  congrArg (fun corridor => corridor.sen equation) (varyingComparison.ρ.naturality emissionArrow).symm
+
+example : (match mappedEquation with
+    | .equation lhs _ => fourth lhs.header
+    | .terminates _ => none) = some ⟨[i1, i1], i1, .tag (.original (.binary i1 .subi))⟩ := rfl
+
+example : (match mappedEquation with
+    | .equation lhs _ => lhs.run taggedModel.as.val .nil 4
+    | .terminates _ => none) = some (.cons 0 .nil) := rfl
+
+example : mappedEquation.Holds taggedModel.as.val := by
+  apply ((varyingComparison.ρ.app untaggedEmission ≫
+    (Reindex.inst boundary).I.map (varyingComparison.Φ.map emissionArrow)).sat taggedModel equation).mpr
   change equation.val.Holds (reduct swap (sourceModel realized))
   rw [compatible]
   exact (CF.Institution.satisfaction_induced realized equation).mp cfEquation

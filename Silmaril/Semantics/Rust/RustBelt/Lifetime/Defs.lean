@@ -173,6 +173,18 @@ open scoped Iris.Algebra.TimeReceipt
 `model/definitions.v:112–116,135–158`. -/
 def lft_strict (κ κ' : Lft) : Prop := κ ⊆ κ' ∧ κ ≠ κ'
 
+/-- Every strict submultiset has smaller cardinality, counting repetitions. -/
+theorem lft_strict_size {κ κ' : Lft} (h : lft_strict κ κ') :
+    FiniteMultiSet.size κ < FiniteMultiSet.size κ' := by
+  have hsize := (congrArg FiniteMultiSet.size (disjUnion_difference_of_subseteq h.1)).trans FiniteMultiSet.size_disjUnion
+  have hne : FiniteMultiSet.size (κ' \ κ) ≠ 0 := fun hz =>
+    h.2 (by simpa only [FiniteMultiSet.size_eq_zero_iff.mp hz, disjUnion_empty_right] using (disjUnion_difference_of_subseteq h.1).symm)
+  omega
+
+theorem lft_strict_wf : WellFounded lft_strict :=
+  Subrelation.wf (fun h => lft_strict_size h)
+    (InvImage.wf (FiniteMultiSet.size : Lft → Nat) Nat.lt_wfRel.wf)
+
 def borN : Namespace := lftN .@ "bor"
 
 def inhN : Namespace := lftN .@ "inh"
@@ -305,6 +317,65 @@ entry's resource phase. A death witness may already exist while that entry is
 waiting to be processed. -/
 noncomputable def lifetime_entry (γa γ : GName) (κ : Lft) (n : IntersectionNames) : IProp GF :=
   iprop((∃ B, entry_alive γa γ κ n B) ∨ (lft_dead γa κ ∗ entry_dead n))
+
+/-- Registered strict submultisets, with their original ghost names. -/
+noncomputable def strict_subintersections (I : IntersectionMap) (κ : Lft) : IntersectionMap :=
+  Iris.Std.PartialMap.filter (fun k _ => @decide (lft_strict k κ) (Classical.propDecidable _)) I
+
+/-- The continuation's live resources are indexed by strict submultisets of
+the dying entry. Quantification over the inclusion proof makes the restriction
+explicit to Lean's well-founded recursion (`model/definitions.v:135–139`). -/
+def smaller_live_entries (κ : Lft) (smaller : ∀ k, lft_strict k κ → IntersectionNames → IProp GF)
+    (I : IntersectionMap) : IProp GF :=
+  intersection_entries (fun k m => iprop(∀ h : lft_strict k κ, smaller k h m)) I
+
+/-- The predecessor wand works for every registry. Its cross-entry input and
+output refer to the same map and return the smaller entries with updated storage.
+The count authority is held separately, as in `lft_vs_go` after opening its existential. -/
+def recursive_death_shift (γa γ : GName) (κ : Lft) (n : IntersectionNames)
+    (smaller : ∀ k, lft_strict k κ → IntersectionNames → IProp GF)
+    (Pb Pi : IProp GF) (count : Nat) : IProp GF :=
+  iprop(∀ I : IntersectionMap,
+    own_intersections γ I -∗ smaller_live_entries κ smaller I -∗ entry_borrow_dead n -∗
+    ▷ Pb -∗ lft_dead γa κ ={↑borN}=∗
+    own_intersections γ I ∗ smaller_live_entries κ smaller I ∗ entry_borrow_dead n ∗
+    ▷ Pi ∗ own_count n (◯ count))
+
+/-- One layer of `lft_inv_alive_go` (`model/definitions.v:150–155`). -/
+noncomputable def recursive_entry_alive_body (γa γ : GName) (κ : Lft)
+    (smaller : ∀ k, lft_strict k κ → IntersectionNames → IProp GF)
+    (n : IntersectionNames) : IProp GF :=
+  iprop(∃ (B : BorrowMap) (Pb Pi : IProp GF) (count : Nat),
+    entry_borrow_alive γa γ κ n B Pb ∗ own_count n (● count) ∗
+    recursive_death_shift γa γ κ n smaller Pb Pi count ∗ entry_inheritance n false Pi)
+
+/-- The frozen alive-entry family, defined by well-founded recursion on proper
+submultiset inclusion (`model/definitions.v:157–162`). -/
+noncomputable def recursive_entry_alive (γa γ : GName) (κ : Lft) (n : IntersectionNames) : IProp GF :=
+  lft_strict_wf.fix (C := fun _ => IntersectionNames → IProp GF)
+    (recursive_entry_alive_body γa γ) κ n
+
+/-- Atomic phase tests from `model/definitions.v:170–173`. -/
+def lft_alive_in (A : AtomicMapF Bool) (κ : Lft) : Prop :=
+  ∀ a, a ∈ κ → Iris.Std.PartialMap.get? A a = some true
+
+def lft_dead_in (A : AtomicMapF Bool) (κ : Lft) : Prop :=
+  ∃ a, a ∈ κ ∧ Iris.Std.PartialMap.get? A a = some false
+
+/-- The registry keeps resource phases consistent with the atomic map. -/
+noncomputable def recursive_lifetime_entry (γa γ : GName) (A : AtomicMapF Bool)
+    (κ : Lft) (n : IntersectionNames) : IProp GF :=
+  iprop((recursive_entry_alive γa γ κ n ∗ ⌜lft_alive_in A κ⌝) ∨
+    (entry_dead n ∗ ⌜lft_dead_in A κ⌝))
+
+variable {hlc : HasLC} [InvGS_gen hlc GF]
+
+/-- Combined management invariant, with both authorities and the recursive
+entry family at the same atomic phase (`model/definitions.v:179–185`). -/
+noncomputable def recursive_lifetime_ctx (γa γ : GName) : IProp GF :=
+  inv mgmtN iprop(∃ (A : AtomicMapF Bool) (I : IntersectionMap),
+    own_atomic γa (● (to_atomic_map A)) ∗ own_intersections γ I ∗
+    intersection_entries (recursive_lifetime_entry γa γ A) I)
 
 end Entry
 
