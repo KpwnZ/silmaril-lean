@@ -34,6 +34,12 @@ retain their existing contracts.
 
 - Free functions use the existing `Grammar.parseFnPrefix` production after
   the decoration. Its `FnItem` preserves the existing function AST contract.
+- Rust 2024 `unsafe extern` blocks produce `Item.externBlock` at file scope
+  and in inline modules. Blocks carry the existing `ExternBlock` syntax for
+  optional ABI spelling and bodyless foreign functions and statics. The
+  surrounding `Decorated Item` carries outer attributes and doc comments.
+  Visibility on the block is rejected. Member visibility and other foreign
+  item forms are deferred. [Extern-block contract and probes](rust-extern-blocks.md#frontend-integration)
 - Named structs preserve braces and ordered fields, including the empty list.
   Each field preserves its identifier, colon, type and optional following
   comma. The parser uses the existing function-signature type grammar through

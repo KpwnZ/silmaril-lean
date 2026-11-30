@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Rust.Grammar.Visibility.Defs
 import Silmaril.Languages.Rust.Grammar.Defs
+import Silmaril.Languages.Rust.Grammar.ExternBlock
 import Silmaril.Languages.Rust.Grammar.Generics
 import Silmaril.Languages.Rust.Grammar.ItemSequence
 import Silmaril.Languages.Rust.Grammar.ModuleBody.Defs
@@ -220,7 +221,7 @@ private def parseModule (eofByte : Nat)
     | .inline _ closeSpan _ _ => closeSpan
   return (⟨⟨keywordSpan.startByte, endSpan.endByte⟩, keywordSpan, name, body⟩, rest)
 
-private def rejectMacroVisibility (visibility : Option Visibility) (context : String) :
+private def rejectItemVisibility (visibility : Option Visibility) (context : String) :
     Except Diagnostic Unit := do
   if let some visibility := visibility then
     let span := match visibility with
@@ -239,7 +240,7 @@ private def parseMacroItemTerminator (eofByte : Nat) (delimiter : Delimiter)
 private def parseMacroItem (eofByte : Nat) (visibility : Option Visibility)
     (trees : List TokenTree) : Except Diagnostic (MacroItem × List TokenTree) := do
   let (invocation, rest) ← parseBareMacroInvocationPrefix eofByte trees
-  rejectMacroVisibility visibility "macro invocation items"
+  rejectItemVisibility visibility "macro invocation items"
   let (semiSpan, rest) ← parseMacroItemTerminator eofByte invocation.payload.delimiter rest "macro invocation"
   return (⟨invocation, semiSpan⟩, rest)
 
@@ -249,7 +250,7 @@ private def parseMacroRulesItem (eofByte : Nat) (visibility : Option Visibility)
   let (name, rest) ← parseIdentPrefix eofByte trees
   let .group delimiter openSpan closeSpan children :: rest := rest
     | throw (expectedItemSyntax eofByte rest "macro_rules definition delimiter group")
-  rejectMacroVisibility visibility "macro_rules definitions"
+  rejectItemVisibility visibility "macro_rules definitions"
   let (semiSpan, rest) ← parseMacroItemTerminator eofByte delimiter rest "macro_rules definition"
   let span := ⟨keywordSpan.startByte, (semiSpan.getD closeSpan).endByte⟩
   return (⟨span, keywordSpan, bangSpan, name, ⟨delimiter, openSpan, closeSpan, children⟩, semiSpan⟩, rest)
@@ -315,6 +316,19 @@ private def parseItemBody (eofByte : Nat)
     (parseTrait eofByte span rest).map fun (item, rest) => (.traitItem item, rest)
   | .leaf span (.word "unsafe") :: .leaf _ (.word "mod") :: _ =>
     .error ⟨.parse, .unsupported, span, none, "unsafe modules are outside this fragment"⟩
+  -- The exact header also introduces function definitions. Distinguish those
+  -- before handing block syntax and malformed block prefixes to the shared parser.
+  | .leaf span (.word "unsafe") :: .leaf _ (.word "extern") :: .leaf _ (.word "fn") :: _
+  | .leaf span (.word "unsafe") :: .leaf _ (.word "extern") ::
+      .leaf _ (.literal ..) :: .leaf _ (.word "fn") :: _ =>
+    .error ⟨.parse, .unsupported, span, none, "unsafe extern functions are outside this fragment"⟩
+  | .leaf _ (.word "unsafe") :: .leaf _ (.word "extern") :: _ => do
+    rejectItemVisibility visibility "extern blocks"
+    let (block, rest) ← parseExternBlockPrefix eofByte trees
+    return (.externBlock block, rest)
+  | .leaf span (.word "extern") :: .group .brace .. :: _
+  | .leaf span (.word "extern") :: .leaf _ (.literal ..) :: .group .brace .. :: _ =>
+    .error ⟨.parse, .unsupported, span, none, "extern blocks require unsafe in Edition 2024"⟩
   -- Look ahead for a word, including an invalid name, before committing to the definition.
   | .leaf span (.word "macro_rules") :: .leaf bangSpan (.punct '!' _) :: (name@(.leaf _ (.word _)) :: rest) =>
     (parseMacroRulesItem eofByte visibility span bangSpan (name :: rest)).map
@@ -327,7 +341,7 @@ private def parseItemBody (eofByte : Nat)
         return (.unionItem item, rest)
     (parseMacroItem eofByte visibility trees).map fun (item, rest) => (.macroItem item, rest)
   | _ => .error (expectedItemSyntax eofByte trees
-      "fn, struct, use, enum, union, mod, impl, trait, macro invocation, or macro_rules definition")
+      "fn, struct, use, enum, union, mod, impl, trait, unsafe extern block, macro invocation, or macro_rules definition")
 
 private def parseDecoratedItem (eofByte : Nat) :
     Nat → List Attribute → List TokenTree → Except Diagnostic (Decorated Item × List TokenTree)
