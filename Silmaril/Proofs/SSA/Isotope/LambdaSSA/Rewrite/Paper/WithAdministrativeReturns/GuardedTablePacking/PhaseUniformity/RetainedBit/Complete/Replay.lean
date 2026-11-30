@@ -50,27 +50,6 @@ private theorem residual_square {f : Fin (N+1) → Fin (M+1)} (sim : ResidualMap
   simp only [SplitReplay.ask_arrow, SplitReplay.test_arrow, sumDesc, Category.assoc, coprod.desc_comp,
     route_square, sim.opcode j, sim.query j, sim.action j]
 
-private theorem lifted_entry_ext {T : Ty Empty} {f g : Obj Bit ⟶ Obj T}
-    (h : ∀ b, (Proj).map (injectBit b ≫ f) = (Proj).map (injectBit b ≫ g)) :
-    (Proj).map f = (Proj).map g := by
-  apply BinaryCofan.IsColimit.hom_ext (Paper.Extension.Singleton.sumCofanIsColimit Q U U)
-  · rw [← Paper.Extension.Singleton.projection_sumCofan_inl Q U U]
-    have inj : (Paper.TypeCategory.sumCofan (Φ := Instr) U U).inl = injectBit false := by
-      change _ = coprod.inl ≫ (Paper.TypeCategory.sumIso U U).inv
-      simpa only [Category.assoc, Iso.hom_inv_id, Category.comp_id] using
-        congrArg (· ≫ (Paper.TypeCategory.sumIso (Φ := Instr) U U).inv)
-          (Paper.TypeCategory.sumCofan_inl_sumIso_hom (Φ := Instr) U U)
-    rw [inj]
-    simpa only [Functor.map_comp] using h false
-  · rw [← Paper.Extension.Singleton.projection_sumCofan_inr Q U U]
-    have inj : (Paper.TypeCategory.sumCofan (Φ := Instr) U U).inr = injectBit true := by
-      change _ = coprod.inr ≫ (Paper.TypeCategory.sumIso U U).inv
-      simpa only [Category.assoc, Iso.hom_inv_id, Category.comp_id] using
-        congrArg (· ≫ (Paper.TypeCategory.sumIso (Φ := Instr) U U).inv)
-          (Paper.TypeCategory.sumCofan_inr_sumIso_hom (Φ := Instr) U U)
-    rw [inj]
-    simpa only [Functor.map_comp] using h true
-
 private theorem residual_readbacks {f : Fin (N+1) → Fin (M+1)} (sim : ResidualMap g h f)
     (entry : Bool → Fin (N+1)) (entry' : Bool → Fin (M+1)) (same : ∀ b, f (entry b) = entry' b) :
     (Proj).map (ofRegion (graphReadback g entry).property) =

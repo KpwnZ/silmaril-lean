@@ -23,8 +23,8 @@ open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Kleisli (value
 
 variable {K m : Nat}
 
-private abbrev RuntimeState (n : Nat) := BlockInput (Sigma Atoms) n
-private abbrev RuntimeEnv := Env (Sigma Atoms)
+abbrev RuntimeState (n : Nat) := BlockInput (Sigma Atoms) n
+abbrev RuntimeEnv := Env (Sigma Atoms)
 
 private def carry (s : State K) : RuntimeState (K+1) := (s.1, encodeBit (bit s.2))
 private def dense (s : State K) : RuntimeState (count K) := (residualIndex s, .unit)
@@ -32,16 +32,16 @@ private def dense (s : State K) : RuntimeState (count K) := (residualIndex s, .u
 local notation "eval" => Semantics.Erasure.region failure failure (rawWith true)
 local notation "route" => Semantics.Interaction.splitTransfer
 
-private noncomputable def runtimeStep {n : Nat} (rows : Fin n → Region Instr)
+@[expose] noncomputable def runtimeStep {n : Nat} (rows : Fin n → Region Instr)
     (env : RuntimeEnv) (s : RuntimeState n) : Trace (Result ⊕ RuntimeState n) :=
   eval (extend env s.2) (rows s.1) >>= pure ∘ route n
 
-private theorem at_input (env : RuntimeEnv) (q : Bool) (l r : Region Instr) :
+theorem at_input (env : RuntimeEnv) (q : Bool) (l r : Region Instr) :
     eval (extend env (encodeBit (bit q))) (.case (.var 0) l r) =
       eval (extend (extend env (encodeBit (bit q))) .unit) (if q then r else l) := by
   cases q <;> simp only [Semantics.Erasure.region, Semantics.Erasure.term, extend, pure_bind] <;> rfl
 
-private theorem at_request (env : RuntimeEnv) (label q : Bool) (arms : Bool → Bool → Region Instr) :
+theorem at_request (env : RuntimeEnv) (label q : Bool) (arms : Bool → Bool → Region Instr) :
     eval env (.case (.op (.ask label) (literal q))
       (.case (.var 0) (arms false false) (arms false true))
       (.case (.var 0) (arms true false) (arms true true))) =
@@ -102,16 +102,16 @@ private theorem step_split (t : Table K m) (env : RuntimeEnv) (s : State K) :
   · simpa only [pure_bind, Function.comp_apply] using split_transfer_run _ (t.action s.1 s.2 false (queryBit p))
   · simpa only [pure_bind, Function.comp_apply] using split_transfer_run _ (t.action s.1 s.2 true (queryBit p))
 
-private theorem iter_runtime (t : Table K m) {n : Nat} (f : State K → RuntimeState n)
+theorem iter_runtime {n : Nat} {S : Type} (step : S → Trace (Result ⊕ S)) (f : S → RuntimeState n)
     (rows : Fin n → Region Instr) (env : RuntimeEnv)
-    (h : ∀ s, runtimeStep rows env (f s) = t.step s >>= pure ∘ Sum.map id f) (s : State K) :
-    iter (runtimeStep rows env) (f s) = iter t.step s := by
-  have comm : (t.step >=> liftPure (Sum.map id f)) = (liftPure f >=> runtimeStep rows env) := by
+    (h : ∀ s, runtimeStep rows env (f s) = step s >>= pure ∘ Sum.map id f) (s : S) :
+    iter (runtimeStep rows env) (f s) = iter step s := by
+  have comm : (step >=> liftPure (Sum.map id f)) = (liftPure f >=> runtimeStep rows env) := by
     funext p
     simpa [liftPure, Bind.kleisliRight] using (h p).symm
-  simpa [liftPure, Bind.kleisliRight] using (congrFun (LawfulElgotMonad.uniformity t.step (runtimeStep rows env) f comm) s).symm
+  simpa [liftPure, Bind.kleisliRight] using (congrFun (LawfulElgotMonad.uniformity step (runtimeStep rows env) f comm) s).symm
 
-private def inputEnv (q : Bool) : RuntimeEnv := extend (fun _ => .unit) (encodeBit (bit q))
+@[expose] def inputEnv (q : Bool) : RuntimeEnv := extend (fun _ => .unit) (encodeBit (bit q))
 
 theorem grouped_prefix_proof (t : Table K m) (i : Fin (K+1)) (q : Bool) :
     prefixObserve (t.specialized i) q = iter t.step (i,q) := by
@@ -126,7 +126,7 @@ theorem grouped_prefix_proof (t : Table K m) (i : Fin (K+1)) (q : Bool) :
   rw [show extend (fun _ : Nat => (.unit : Silmaril.Isotope.Value (Sigma Atoms))) (encodeBit (bit q)) = inputEnv q by rfl,
     init, pure_bind]
   rw [show route (K+1) (i.val, (carry (i,q)).2) = .inr (carry (i,q)) by simp [Semantics.Interaction.splitTransfer, i.isLt, carry]]
-  exact iter_runtime t carry t.dispatch (inputEnv q) (step_grouped t _) (i,q)
+  exact iter_runtime t.step carry t.dispatch (inputEnv q) (step_grouped t _) (i,q)
 
 theorem split_prefix_proof (t : Table K m) (i : Fin (K+1)) (q : Bool) :
     prefixObserve (t.split i) q = iter t.step (i,q) := by
@@ -140,6 +140,6 @@ theorem split_prefix_proof (t : Table K m) (i : Fin (K+1)) (q : Bool) :
     init, pure_bind]
   rw [show route (count K) ((residualIndex (i,q)).val, (dense (i,q)).2) = .inr (dense (i,q)) by
       simp [Semantics.Interaction.splitTransfer, (residualIndex (i,q)).isLt, dense]]
-  exact iter_runtime t dense _ (inputEnv q) (step_split t _) (i,q)
+  exact iter_runtime t.step dense _ (inputEnv q) (step_split t _) (i,q)
 
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RetainedBit

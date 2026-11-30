@@ -4,6 +4,8 @@ public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAd
 public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.ClassMaps.Thms
 public import Silmaril.Proofs.SSA.Isotope.LambdaSSA.Rewrite.Paper.WithAdministrativeReturns.GuardedTablePacking.PhaseUniformity.RetainedBit.SplitReplay.Readback
 
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.Extension.Singleton.Coproducts.Projection.Thms
+
 public section
 
 namespace Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RetainedBit
@@ -56,5 +58,29 @@ theorem graph_entry (g : ResidualGraph N m) (entry : Bool → Fin (N+1)) (b : Bo
   rw [graphStep_at, unitRow]
   exact SplitReplay.request_ignores_unit _ _ _
 
+
+local notation "Q" => WithPhaseUniformity.Step (τ := Ty Empty) (Φ := Instr) false
+local notation "Proj" => WithPhaseUniformity.projection (τ := Ty Empty) (Φ := Instr) false
+
+theorem lifted_entry_ext {T : Ty Empty} {f g : Obj Bit ⟶ Obj T}
+    (h : ∀ b, (Proj).map (injectBit b ≫ f) = (Proj).map (injectBit b ≫ g)) :
+    (Proj).map f = (Proj).map g := by
+  apply BinaryCofan.IsColimit.hom_ext (Paper.Extension.Singleton.sumCofanIsColimit Q U U)
+  · rw [← Paper.Extension.Singleton.projection_sumCofan_inl Q U U]
+    have inj : (Paper.TypeCategory.sumCofan (Φ := Instr) U U).inl = injectBit false := by
+      change _ = coprod.inl ≫ (Paper.TypeCategory.sumIso U U).inv
+      simpa only [Category.assoc, Iso.hom_inv_id, Category.comp_id] using
+        congrArg (· ≫ (Paper.TypeCategory.sumIso (Φ := Instr) U U).inv)
+          (Paper.TypeCategory.sumCofan_inl_sumIso_hom (Φ := Instr) U U)
+    rw [inj]
+    simpa only [Functor.map_comp] using h false
+  · rw [← Paper.Extension.Singleton.projection_sumCofan_inr Q U U]
+    have inj : (Paper.TypeCategory.sumCofan (Φ := Instr) U U).inr = injectBit true := by
+      change _ = coprod.inr ≫ (Paper.TypeCategory.sumIso U U).inv
+      simpa only [Category.assoc, Iso.hom_inv_id, Category.comp_id] using
+        congrArg (· ≫ (Paper.TypeCategory.sumIso (Φ := Instr) U U).inv)
+          (Paper.TypeCategory.sumCofan_inr_sumIso_hom (Φ := Instr) U U)
+    rw [inj]
+    simpa only [Functor.map_comp] using h true
 
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RetainedBit
