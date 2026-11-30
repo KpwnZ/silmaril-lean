@@ -1,6 +1,6 @@
 # Compact C scalar expressions
 
-The [scalar module](../../../Silmaril/Compiler/C/Compact/Scalars/Defs.lean)
+The [scalar module](../../../Silmaril/Compiler/C/Compact/Scalar/Defs.lean)
 supports decimal integer constants, typed reads from initialized slots, and
 nested explicit integer casts. It uses the C0 integer layout and conversion
 functions. The ABI has 8-bit bytes and the following type set.
@@ -29,7 +29,7 @@ behavior.
 
 ## Wire fixtures and execution
 
-The [wire codec](../../../Silmaril/Compiler/C/Compact/Scalars/Codec.lean) reads
+The [wire codec](../../../Silmaril/Compiler/C/Compact/Scalar/Codec.lean) reads
 one `compact-c-scalars-v1` S-expression. Its first child is the list of slot
 types and its second child is the expression. Indices are zero-based and each
 slot occurrence must match its declared type. The reader caps input at 16 KiB,
@@ -42,7 +42,7 @@ slot occurrence must match its declared type. The reader caps input at 16 KiB,
 From the repository root with the pinned Lean toolchain:
 
 ```sh
-lake build --wfail +Silmaril.Compiler.C.Compact.Scalars.Thms +tests.cerberus.CompactCScalars
+lake build --wfail +Silmaril.Compiler.C.Compact.Scalar.Thms +tests.cerberus.CompactCScalars
 lake env lean -DautoImplicit=false -DwarningAsError=true --run tests/cerberus/CompactCScalars.lean
 lake env lean -DautoImplicit=false -DwarningAsError=true --run tests/cerberus/CompactCScalars.lean \
   --render tests/cerberus/compact-c-scalars/cast-unsigned.sexp
@@ -76,9 +76,40 @@ operand values or type metadata from the successful elaboration.
 | Named narrow string initializer and decay | Executed the initializer and getter for [`const char scalar_label[] = "AZ"`](../../../tests/cerberus/compact-c-scalars/string.c). The returned pointer has the initializer's allocation ID and base address, and the three observed bytes are `[65, 90, 0]`. Direct Core `ivsizeof` on the actual types reports 3 bytes for the array including the terminator and 8 bytes for the getter's pointer type. | One witness following the [SQLite named-array precedent](https://github.com/hiloopai/silmaril-lean/actions/runs/44374262601/job/135049365210). Lexical decoding, typing, and general memory or lifetime behavior remain unproved. |
 | Anonymous string literal object | The fixture runner checks the selected Ail elaborator rejects a pointer return from a string literal after frontend success. | Unsupported |
 
+## Flow bodies
+
+`Scalar.semantics : Flow.Semantics Scalar.Decl Scalar.Expr Scalar.State
+Scalar.Value Scalar.Stop` runs typed integer expressions in the shared
+[Flow shell](../../../Silmaril/Compiler/C/Flow/Defs.lean). A declaration
+names its integer type. The initializer must produce a representable value
+of that type, so conversions appear as explicit casts. State is a typed
+array of initialized slots. Declarations append slots, and later
+initializers can read them by index. Expression evaluation checks scope
+against the current slot types. A representable condition is true exactly
+when its integer value is nonzero.
+
+Expressions and accessible scopes are capped at 256 nodes and 256 slots.
+Flow's finite syntax orders evaluations and stops on an early return. This
+adapter models normalized activations with append-only slots. It supports
+bodies whose execution needs no lexical cleanup or storage shrinkage.
+`observeSignedInt` reports fallthrough, propagates a stop, or checks a
+returned value's signed-`int` type and representability.
+
+The fixture initializes an `unsigned char` from an `int` slot holding 257,
+then initializes an `int` from the new slot. The checked expression fill
+reads that second declaration. The branch returns 1 and the sequence skips
+a subsequent refused signed cast. Reaching that cast in a separate body
+produces the explicit signed-range stop.
+
+`body_run_agrees` uses `Flow.Body.run_agrees` to lift same-type cast
+replacement through matched declaration lists and statements. Its local
+`Expr.Rel.castSelf` rule requires enough expression depth for the inserted
+cast. The result relates typed returns, fallthrough, final slot states, and
+exact stops for all equal entries.
+
 ## Expression adapter
 
-The [theorem header](../../../Silmaril/Compiler/C/Compact/Scalars/Thms.lean)
+The [theorem header](../../../Silmaril/Compiler/C/Compact/Scalar/Thms.lean)
 supports the local integer result family and a signed-`int` projection for
 consumers of the older compact fragment.
 
@@ -88,15 +119,21 @@ consumers of the older compact fragment.
 - `Expr.asSignedInt : Expr → Option (TypedExpr .int)` admits an existing
   signed-`int` result. `asSignedInt_of_type` proves it succeeds on that type,
   and `asSignedInt_value` proves that success preserves the tree.
-- `Expr.type : Expr → IntType` and `Expr.scoped : List IntType → Expr → Bool`
-  expose the result type and static admission check.
+- `Expr.admit : List IntType → (expected : IntType) → Expr → Except Stop (TypedExpr expected)`
+  takes the scope and expected type, checks limits and literal and slot scope,
+  and gives distinct refusals for capacity, scope and result type. The
+  `admit_sound` theorem preserves the input tree and establishes
+  `Expr.scoped scope` on success.
 - `Expr.eval : (Nat → Option Int) → Expr → Except C0.Stop Int` takes an
-  initialized-slot reader. `Expr.defined : (Nat → Option Int) → Expr → Prop`
-  is the dynamic side condition. The `defined_cast` theorem gives the operand
-  success and destination representability obligations for a cast.
+  initialized-slot reader. After static admission, a template contract can
+  require `Expr.defined state.read expr` on each allowed entry. The
+  `defined_cast` theorem gives the operand success and destination
+  representability obligations for a cast.
 - `eval_toAil` takes a slot-to-symbol map, the C0 program, frame and
   environment, matching reads, and `expr.depth ≤ fuel`. Its conclusion
-  describes `C0.evalE` on `Expr.toAil`.
+  describes `C0.evalE` on `Expr.toAil`. The `eval_result` theorem extracts
+  the matching scalar evaluation premise from a successful Flow
+  expression step and gives the result type and unchanged slot state.
 
 The shared expression adapter still needs to relate parent scope entries to Ail
 symbols and C0 locals, enforce distinct live C0 object numbers, and relate

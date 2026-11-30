@@ -1,10 +1,10 @@
 module
 
-public import Silmaril.Compiler.C.Compact.Scalars.Defs
+public import Silmaril.Compiler.C.Compact.Scalar.Defs
 public import Silmaril.Cerberus.Cabs.Wire.Defs
 
 public section
-namespace Silmaril.Compiler.C.Compact.Scalars
+namespace Silmaril.Compiler.C.Compact.Scalar
 
 open Silmaril.Cerberus.Cabs.Wire
 
@@ -53,10 +53,10 @@ def Expr.decode (text : String) : Except String (List IntType × Expr) := do
   let .node "compact-c-scalars-v1" #[scope, tree] ← read text.toUTF8
     | throw "expected compact-c-scalars-v1 document"
   let .node "$list" types := scope | throw "expected compact scalar scope"
-  unless types.size ≤ 256 do throw "compact scalar scope limit exceeded"
+  unless types.size ≤ slotLimit do throw "compact scalar scope limit exceeded"
   let types ← types.toList.mapM IntType.decode
-  let expr ← readTree 256 tree
+  let expr ← readTree expressionLimit tree
   unless expr.scoped types do throw "literal or slot outside compact scalar scope"
   return (types, expr)
 
-end Silmaril.Compiler.C.Compact.Scalars
+end Silmaril.Compiler.C.Compact.Scalar

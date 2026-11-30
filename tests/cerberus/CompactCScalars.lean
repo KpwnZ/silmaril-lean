@@ -1,7 +1,7 @@
 module
 
-public meta import Silmaril.Compiler.C.Compact.Scalars.Codec
-import Silmaril.Compiler.C.Compact.Scalars.Thms
+public meta import Silmaril.Compiler.C.Compact.Scalar.Codec
+import Silmaril.Compiler.C.Compact.Scalar.Thms
 public meta import Silmaril.Compiler.Native.Frontend.Defs
 public meta import Silmaril.Compiler.Native.TargetCoherence.Defs
 public meta import Silmaril.Cerberus.Elaboration.Functions.Defs
@@ -9,11 +9,12 @@ public meta import Silmaril.Cerberus.Core.Outcome.Defs
 public meta import Silmaril.Cerberus.Core.CallReach.Defs
 
 /-! Executable scalar fixtures run the actual frontend, selected elaborator
-and bounded Core dynamics. The kernel-checked generic laws live in Scalars.Thms. -/
+and bounded Core dynamics. The kernel-checked generic laws live in Scalar.Thms. -/
 
 public meta section
 
-open Silmaril.Compiler.C.Compact.Scalars
+open Silmaril.Compiler.C.Compact.Scalar
+open Silmaril.Compiler.C
 open Silmaril.Cerberus Silmaril.Cerberus.Core Silmaril.Cerberus.Core.Dynamics
 open Silmaril.Cerberus.Elaboration
 open Silmaril.Compile.C.Sem
@@ -159,6 +160,46 @@ private def casts (runtime : Functions.RuntimeInputs) : IO Unit := do
     (!(Expr.decode (String.ofList (List.replicate 16384 ' ') ++ literal.encode [])).isOk)
   IO.println "PASS integer fixtures: nine compact/Ail/Core agreements and two signed range rejections with C0/Core wrap"
 
+private def flowBody : IO Unit := do
+  let entry : Compact.Scalar.State := #[⟨.int, 257⟩]
+  let result : Expr := .slot .int 2
+  let .ok fill := result.admit [.int, .uchar, .int] .int
+    | throw (IO.userError "expected the signed-int fill to pass admission")
+  let refused := Expr.cast .schar (.slot .int 0)
+  let body : Flow.Body Decl Expr :=
+    ⟨[(.uchar, .cast .uchar (.slot .int 0)), (.int, .cast .int (.slot .uchar 1))],
+      .branch result (.seq (.ret fill.val) (.ret refused)) (.ret (.literal .int 0))⟩
+  let finished := body.run semantics entry
+  let .ok (.returned value, updated) := finished
+    | throw (IO.userError "expected the Flow body to return")
+  check "Flow did not pass the narrowed value through both declarations"
+    (value == ⟨.int, 1⟩ && updated == #[⟨.int, 257⟩, ⟨.uchar, 1⟩, ⟨.int, 1⟩] &&
+      (observeSignedInt finished).toOption == some (some 1))
+  match result.admit [.int] .int, result.admit [.int, .uchar, .int] .uchar with
+  | .error (.unsupported "compact scalar literal or slot outside typed scope"),
+    .error (.unsupported "compact scalar result type mismatch") => pure ()
+  | _, _ => throw (IO.userError "expected distinct admission refusals for scope and result type")
+  let refusedBody : Flow.Body Decl Expr := ⟨[], .ret refused⟩
+  let .ok checkedCast := refused.admit entry.scope .schar
+    | throw (IO.userError "expected static admission before signed cast evaluation")
+  match observeSignedInt (refusedBody.run semantics entry), checkedCast.eval entry.read with
+  | .error (.unsupported "compact scalar signed cast outside destination range"),
+    .error (.unsupported "compact scalar signed cast outside destination range") => pure ()
+  | _, _ => throw (IO.userError "expected the reached signed cast to refuse evaluation")
+  let narrowReturn : Flow.Body Decl Expr := ⟨[], .ret (.cast .uchar (.literal .int 1))⟩
+  match observeSignedInt (narrowReturn.run semantics entry) with
+  | .error (.unsupported "compact scalar return is not a signed int") => pure ()
+  | _ => throw (IO.userError "signed-int Flow observation admitted a different result type")
+  let mismatchedDecl : Flow.Body Decl Expr := ⟨[(.uchar, .literal .int 1)], .skip⟩
+  match mismatchedDecl.run semantics entry with
+  | .error (.unsupported "compact scalar declaration type or value mismatch") => pure ()
+  | _ => throw (IO.userError "Flow initialization admitted a declaration without its explicit cast")
+  let full := Array.replicate slotLimit (⟨.int, 0⟩ : Compact.Scalar.Value)
+  match semantics.initLocal .int ⟨.int, 0⟩ full with
+  | .error (.unsupported "compact scalar slot limit") => pure ()
+  | _ => throw (IO.userError "Flow initialized a slot beyond the capacity")
+  IO.println "PASS scalar Flow body: typed declarations, checked fill, early return and explicit refusals"
+
 private def integerBounds : IO Unit := do
   let ranges : List (IntType × Int × Int) := [
     (.schar, -128, 127), (.uchar, 0, 255),
@@ -276,6 +317,7 @@ def main : List String → IO Unit
   | [] => do
       let runtime ← runtimeFromCapture
       casts runtime
+      flowBody
       integerBounds
       floating runtime
       floatingPrimitives

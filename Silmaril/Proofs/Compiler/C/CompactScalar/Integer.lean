@@ -1,11 +1,11 @@
 module
 
-public import Silmaril.Compiler.C.Compact.Scalars.Defs
+public import Silmaril.Compiler.C.Compact.Scalar.Defs
 
 public section
-namespace Silmaril.Proofs.Compiler.C.Compact.Scalars
+namespace Silmaril.Proofs.Compiler.C.CompactScalar
 
-open Silmaril.Compiler.C.Compact.Scalars
+open Silmaril.Compiler.C.Compact.Scalar
 open Silmaril.Compile.C Silmaril.Compile.C.Sem
 open Silmaril.Cerberus
 
@@ -189,4 +189,4 @@ theorem eval_toAil (read : Nat → Option Int) (symbol : Nat → Sym)
           simp [type_toAil, ih fuel childEnough childValue, bind, Except.bind,
             c0_inRange childRange, converted, pure, Except.pure]
 
-end Silmaril.Proofs.Compiler.C.Compact.Scalars
+end Silmaril.Proofs.Compiler.C.CompactScalar
