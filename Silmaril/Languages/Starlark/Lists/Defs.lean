@@ -172,6 +172,8 @@ inductive Error where
   | invalidSliceUTF8
   | assignmentTarget
   | integerAddType (left right : Value)
+  | augmentedType (op : AugmentedOp) (left right : Value)
+  | augmentedArithmetic (error : Starlark.RuntimeError)
   | appendTarget
   | frozen (address : Address)
   | activeIteration (address : Address)
