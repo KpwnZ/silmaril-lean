@@ -33,4 +33,13 @@ example (γ : CtxDen Γ) (ρ : BoundDen β)
       (ctx.start p.entry) (ctx.start q.entry) :=
   Comparison.At.plug (iterFixpoint_comparison_of da db γ ρ transport) ctx
 
+example (γ : CtxDen Γ) (ρ : BoundDen β)
+    (transport : ∀ saved current : value A,
+      lower (underBinder (X := A) db) γ ((ρ, saved), current) = lower db γ (ρ, current))
+    {C : Type} (ctx : ParallelContext Store (value B) C) :
+    let p := lower (folded da db) γ ρ
+    let q := lower (bound da db) γ ρ
+    (ctx.plug q.machine).ObservationsLE (ctx.start q.entry) (ctx.plug p.machine) (ctx.start p.entry) :=
+  (iterBind_parallelEquivalent_of da db γ ρ transport).2 ctx
+
 run_cmd Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.IterationLaw.auditAxioms

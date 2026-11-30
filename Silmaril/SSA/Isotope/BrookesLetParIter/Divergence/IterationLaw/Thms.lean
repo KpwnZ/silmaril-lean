@@ -3,6 +3,7 @@ module
 public import Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.IterationLaw.Comparison
 public import Silmaril.Semantics.Brookes.Divergence.Context.Defs
 import Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.IterationLaw.Comparison
+import Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.IterationLaw.Observations
 public import Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Lowering.Thms
 import Silmaril.SSA.Isotope.BrookesLetParIter.Thms
 
@@ -79,5 +80,38 @@ theorem Comparison.At.plug {B C X Y : Type}
     (h : Comparison.At (p := p) (q := q) x y) (ctx : ParallelContext Store B C) :
     Comparison.At (p := ctx.plug p) (q := ctx.plug q) (ctx.start x) (ctx.start y) :=
   Proofs.SSA.Isotope.BrookesLetParIter.Divergence.IterationLaw.comparisonPlug h ctx
+
+/-- Compare complete open words, productive raw prefix families and silent
+divergence in both directions in every parallel context. -/
+theorem Comparison.At.parallelEquivalent {B X Y : Type}
+    {p : Machine Store X B} {q : Machine Store Y B} {x : X} {y : Y}
+    (h : Comparison.At (p := p) (q := q) x y) : p.ParallelEquivalent x q y :=
+  Proofs.SSA.Isotope.BrookesLetParIter.Divergence.IterationLaw.parallelEquivalent h
+
+/-- The two typed lowerings admit the same observations under arbitrary peers. -/
+theorem Compares.parallelEquivalent {B : Type} {p q : Lowered B} (h : Compares p q) :
+    p.machine.ParallelEquivalent p.entry q.machine q.entry :=
+  Comparison.At.parallelEquivalent h
+
+theorem iterBind_parallelEquivalent_of (da : Parallel.Derivation Instr Γ β a A)
+    (db : Parallel.Derivation Instr Γ (.snoc β A) b (coprod B A))
+    (γ : CtxDen Γ) (ρ : BoundDen β)
+    (transport : ∀ saved current : value A,
+      lower (underBinder (X := A) db) γ ((ρ, saved), current) = lower db γ (ρ, current)) :
+    let p := lower (folded da db) γ ρ
+    let q := lower (bound da db) γ ρ
+    p.machine.ParallelEquivalent p.entry q.machine q.entry :=
+  (iterBind_comparison_of da db γ ρ transport).parallelEquivalent
+
+theorem iterFixpoint_parallelEquivalent_of (da : Parallel.Derivation Instr Γ β a A)
+    (db : Parallel.Derivation Instr Γ (.snoc β A) b (coprod B A))
+    (γ : CtxDen Γ) (ρ : BoundDen β)
+    (transport : ∀ saved first current : value A,
+      lower (underBinder (X := A) (underBinder (X := A) db)) γ (((ρ, saved), first), current) =
+        lower db γ (ρ, current)) :
+    let p := lower (folded da db) γ ρ
+    let q := lower (unfolded da db) γ ρ
+    p.machine.ParallelEquivalent p.entry q.machine q.entry :=
+  (iterFixpoint_comparison_of da db γ ρ transport).parallelEquivalent
 
 end Silmaril.Isotope.BrookesLetParIter.Divergence.IterationLaw

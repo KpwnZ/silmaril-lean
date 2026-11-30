@@ -10,7 +10,8 @@ open Silmaril.Isotope.BrookesLetParIter.Divergence.IterationLaw
 namespace Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.IterationLaw
 
 public meta def auditAxioms : CommandElabM Unit := do
-  for decl in [``iterBind_comparison_of, ``iterFixpoint_comparison_of, ``Comparison.At.plug,
+  for decl in [``iterBind_comparison_of, ``iterFixpoint_comparison_of, ``iterBind_parallelEquivalent_of,
+      ``iterFixpoint_parallelEquivalent_of, ``Comparison.At.plug, ``Compares.parallelEquivalent,
       ``completed_of_equiv, ``iterBind_completed, ``iterFixpoint_completed, ``iterUniformity_completed] do
     let axioms ← collectAxioms decl
     for axiomName in axioms do
