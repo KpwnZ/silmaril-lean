@@ -10,7 +10,8 @@ open Silmaril.Semantics.Rust
 open Silmaril.Semantics.Rust.BorrowRelation
 open TreeBorrows (Permission Tag)
 
-/-- Every stored permission belongs to an ancestor of the current tag (possibly itself). -/
+/-- Every stored permission belongs to an ancestor of the current tag (possibly itself)
+and is still live (`.reserved` or `.unique`). -/
 private def OnChain (tag : Tag) (permissions : List (Tag × Permission)) : Prop :=
   ∀ entry ∈ permissions, entry.1 <+: tag ∧ (entry.2 = .reserved ∨ entry.2 = .unique)
 

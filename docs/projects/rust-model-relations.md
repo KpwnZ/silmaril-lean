@@ -1,83 +1,147 @@
 # Trace relations for sequential Rust model fragments
 
-## Nested mutable reborrows
+[`Silmaril.Semantics.Rust.BorrowRelation`](../../Silmaril/Semantics/Rust/BorrowRelation/Thms.lean)
+relates the merged single-location Lean slices for
+[Stacked Borrows](../../Silmaril/Semantics/Rust/StackedBorrows/Defs.lean) and
+[Tree Borrows](../../Silmaril/Semantics/Rust/TreeBorrows/Defs.lean), and records
+the boundary at which the merged
+[RustBelt `Cell` slice](../../Silmaril/Semantics/Rust/RustBelt/Defs.lean) can
+attach. All theorems here are statements about the merged standalone Lean slices,
+not mechanized equivalences of the full POPL 2020, PLDI 2025, or POPL 2018
+operational semantics or Miri.
 
-[`BorrowRelation.nested_agreement`](../../Silmaril/Semantics/Rust/BorrowRelation/Thms.lean)
-relates the merged [Stacked Borrows slice](https://github.com/hiloopai/silmaril-lean/pull/5644)
-and [Tree Borrows slice](https://github.com/hiloopai/silmaril-lean/pull/5645). Start
-with one allocated, initialized byte and the two models' root tags. The Stacked
-Borrows integer represents the byte by its unsigned value. Each event writes
-a byte or makes an unprotected mutable reborrow, always using the newest tag
-(or the root before the first retag). Each reborrow makes its fresh tag
-current. The theorem quantifies over every initial byte and every finite
-sequence of these events, with arbitrary depth and interleaving. Both runs
-succeed, their observations agree after aligning write acknowledgements and
-the issued tag numbers, and their final payloads agree under the byte
-embedding. Explicit reads are outside this theorem.
+## Explicit newest-tag trace domain and alignment
 
-At the top of the stack a unique write removes nothing, and an unprotected
-default mutable retag pushes a new tag. In the tree, all existing nodes lie
-on the current path, so the implicit read on a retag is local and preserves
-their permissions. A write through the current tag is local to every node
-and leaves each node unique. Induction on the events uses these facts and
-keeps the fresh counter aligned with the number of issued tree tags. The
-proof uses the Tree Borrows permission list in a private import because the
-current public theorems expose individual transitions. Public lemmas for
-retags and writes along a live path would let the proof depend on the tree's
-public step interface alone. [Stacked Borrows §§6.2–6.3, Figs. 3–4][stacked-pdf]
-· [Tree Borrows §§2.1–2.3, Fig. 1 and §3.2][tree-pdf]
+[`BorrowRelation.Event`](../../Silmaril/Semantics/Rust/BorrowRelation/Defs.lean)
+defines an explicit newest-tag trace domain with two constructors, `.retag` and
+`.write (value : UInt8)`, and no tag operand. Every event acts on the newest
+live tag (or the root before the first retag). Because the restriction is baked
+into the syntax rather than imposed as a dynamic filter, `stackedActions` and
+`treeActions` translate any `events : List Event` directly into each slice's
+public `Action` list:
 
-## A separating trace
+- **Input and initial state.** Both runs start from one allocated, initialized
+  byte `initial : UInt8`. `StackedBorrows.State.initial (Int.ofNat initial.toNat)`
+  embeds the byte as an unsigned `Int` (`0..255`) with root stack `[0]` and
+  `nextTag = 1`. `TreeBorrows.State.initial initial` stores the `UInt8` directly
+  with root path `Tag.root = []` in `.unique` and fresh counter `1`.
+- **Action and tag alignment.** `stackedActions` threads the current numeric tag
+  `0, 1, 2, …`: `.retag` emits `.retag tag` and advances to `tag + 1`; `.write v`
+  emits `.write tag (Int.ofNat v.toNat)`. `treeActions` threads a single
+  root-to-leaf path `[], [1], [1, 2], …`: `.retag` emits `.retag tag .mutable`
+  and advances to `tag ++ [fresh]` (with `fresh + 1`); `.write v` emits
+  `.write tag v`. Each fresh tree path therefore ends with the exact numeric tag
+  issued by Stacked Borrows.
+- **Internal state invariant (proof).** In
+  [`Trace.lean`](../../Silmaril/Proofs/Semantics/Rust/BorrowRelation/Trace.lean),
+  induction on `events` keeps the current tag at the top of the borrow stack
+  (`current :: below`, `nextTag = current + 1`) and maintains `OnChain` on the
+  borrow tree: every stored `(t, p)` entry is a prefix of the current path with
+  `p ∈ {.reserved, .unique}`, and `permissions.length = current + 1`. At the top
+  of the stack, neither a write nor a default mutable retag pops any live tag.
+  In the tree, every existing node is an ancestor of the current path, so the
+  implicit read on `.retag` is local to all nodes (preserving `.reserved` and
+  `.unique`) and `.write` is local to all nodes (setting all of them to
+  `.unique`). The proof uses a private `import all` of `TreeBorrows.Defs` to
+  access `State.permissions` because `TreeBorrows.Thms` currently exposes
+  single-edge transition lemmas rather than live-path step lemmas; both public
+  theorem statements in `BorrowRelation.Thms` use only the public runner APIs.
+- **Output and observation alignment.** On this domain both runners succeed
+  (`.ok`), per-event observations match under `projectObservation`
+  (`.written ↦ some .wrote`, `.retagged path ↦ path.getLast?.map .retagged`,
+  `.read _ ↦ none`), and the final payloads agree under the unsigned byte
+  embedding (`stackedFinal.value = Int.ofNat treeFinal.value.toNat`). Note that
+  the two runners differ in fault return shape (`StackedBorrows.run` returns
+  `List Observation × Except Fault State`, retaining prefix observations on
+  fault, whereas `TreeBorrows.State.run` returns
+  `Except Fault (State × List Observation)`, discarding them), which does not
+  arise inside `nested_agreement` because neither runner faults there.
+
+[Stacked Borrows §3.2 and §§6.1–6.3, Figs. 2–4][stacked-pdf] ·
+[Tree Borrows §§2.1–2.3, Fig. 1, and §3.2][tree-pdf]
+
+## Scope of `nested_agreement` vs. the separating trace
+
+[`nested_agreement`](../../Silmaril/Semantics/Rust/BorrowRelation/Thms.lean) is
+universally quantified over every `initial : UInt8` and every finite
+`events : List Event`, covering arbitrary nesting depth and interleaving of
+unprotected mutable retags and whole-byte writes through the newest tag.
+Explicit reads, shared references, interior mutability, protectors, raw
+pointers, multi-byte allocations, and allocation/deallocation are outside this
+theorem.
 
 [`sibling_retag_separates`](../../Silmaril/Semantics/Rust/BorrowRelation/Thms.lean)
-uses the larger one-byte fragment where writes and mutable retags may name
-any previously issued tag. Retag from the root twice, then write `13`
-through the first child. The names are `0, 1, 2` in the stack and
-`[], [1], [2]` in the tree. Stacked Borrows uses a write effect for the
-second retag, removing the first child, so the final write finds no granting
-item. Tree Borrows uses a foreign read on the first child's reservation,
-which survives and activates on the subsequent write. The theorem checks
-the same three events against both runners, including the two retag results
-before the Stacked Borrows fault and the Tree Borrows write result.
-[Stacked Borrows §§6.2–6.3, Figs. 3–4][stacked-pdf]
-· [Tree Borrows Fig. 1 and §§3.2, 4.1][tree-pdf]
+steps outside `Event` into the broader issued-tag fragment where actions may
+name any previously issued tag (verified by `StackedBorrows.AdmittedTrace`). It
+shows that the newest-tag restriction in `nested_agreement` is load-bearing by
+checking a concrete three-action trace from initial byte `10`:
 
-An extension with explicit reads needs Stacked Borrows' `AccessRead` from
-Fig. 3, which disables unique items above the granting item. Tree Borrows
-already models reads that preserve a foreign reservation or freeze a
-foreign unique tag. For reads through older tags, a new trace premise or
-a new state relation must account for those different effects.
-[Stacked Borrows §6.2, Fig. 3][stacked-pdf] · [Tree Borrows §2.2, Fig. 1][tree-pdf]
+1. Retag mutably from the root (`0` / `[]`), issuing child 1 (`1` / `[1]`).
+2. Retag mutably from the root (`0` / `[]`) again, issuing child 2 (`2` / `[2]`).
+3. Write `13` through child 1 (`1` / `[1]`).
 
-## Where RustBelt can attach
+Why these three actions separate the two models:
 
-The [RustBelt slice](https://github.com/hiloopai/silmaril-lean/pull/5646)
-has a fixed ordinary-slot view and returns copies from reads through shared
-handles. A next theorem could compare the returned values of a finite
-sequence of typed ordinary shared loads. Use a single initialized ordinary
-slot, a map from each compared handle to that slot and a live shared tag,
-and a stable read-only region for the duration of the sequence. Restrict
-the code to loads of a copyable scalar and the payload to unsigned byte
-values, represented as `BitVec 32` by zero extension in RustBelt and as
-`Int` in Stacked Borrows. A successful-load theorem could then relate the
-read observations via that embedding. Tree Borrows has shared retags and
-reads in its slice. A version starting with the root tag needs Stacked
-Borrows to add ordinary shared retags with a `SharedRO` grant, plus the
-read rule. The RustBelt preservation lemma supplies the stable
-ordinary value on its side. [RustBelt §§4.3, 5.3][belt-pdf]
-· [Stacked Borrows §§4, 6.2–6.3][stacked-pdf] · [Tree Borrows §2.2, Fig. 1][tree-pdf]
+- **Stacked Borrows** reaches stack `[1, 0]` after step 1. Step 2 (`retag 0`)
+  performs the `AccessWrite` stack effect for `0` before pushing `2`, popping
+  every tag above `0`—including `1`—and leaving `[2, 0]`. Step 3 (`write 1 13`)
+  then fails `FindGranting` with `Fault.noGrantingItem 1`, returning prefix
+  observations `[.retagged 1, .retagged 2]`.
+- **Tree Borrows** inserts `([1], .reserved)` on step 1 with a local implicit
+  read via `[1]`. Step 2 inserts `([2], .reserved)` and runs an implicit read
+  via `[2]`. Because `[1]` is not a prefix of `[2]`, that implicit read is
+  **foreign** to `[1]`, and a foreign read on `.reserved` preserves `.reserved`.
+  Child `[1]` therefore survives and, on step 3 (`write [1] 13`), activates
+  `.reserved → .unique` (disabling foreign sibling `[2]`), succeeding with final
+  byte `13` and observations `[.retagged [1], .retagged [2], .written]`.
 
-Connecting that theorem to the RustBelt paper would also require a
-correspondence from the typed source fragment to `λRust` ordinary shared
-loads and their observation projection. The paper justifies those loads
-via its lifetime-indexed fractured borrow. Its `Cell` proof instead uses
-a non-atomic persistent borrow, a thread token, and temporary full access
-inside the library call. Turning the merged `Cell` slice's call results
-into a theorem about paper executions would require a separate account of
-those call bodies and premises. RustBelt's logical relation and adequacy
-theorem concern semantic typing and safety of `λRust`; the proposed
-load theorem concerns observable values on the specified code domain.
-[RustBelt §§4.3, 5.3, 6.1, 7][belt-pdf]
+[Stacked Borrows §§6.2–6.3, Figs. 3–4][stacked-pdf] ·
+[Tree Borrows §2.2 (Example 7), Fig. 1, and §3.2][tree-pdf]
+
+Extending the relation with explicit reads requires adding `AccessRead` (Fig. 3,
+which disables `Unique` items above the granting item) to the Stacked Borrows
+slice. Tree Borrows already models reads that preserve a foreign `.reserved` tag
+or freeze a foreign `.unique` tag; for reads through older tags, a new trace
+premise or state relation would need to account for those differing effects.
+[Stacked Borrows §6.2, Fig. 3][stacked-pdf] ·
+[Tree Borrows §2.2, Fig. 1][tree-pdf]
+
+## Relationship to RustBelt `Cell`: ordinary-observation projection, not borrowing-policy equivalence
+
+The merged [RustBelt `Cell` slice](../../Silmaril/Semantics/Rust/RustBelt/Defs.lean)
+does **not** model dynamic borrow stacks or trees, retags, or mutable aliasing
+policies. It models a fixed store of tagged `Slot.ordinary` and `Slot.cell`
+32-bit words accessed through shared handles (`read`, `get`, `set`, `write`),
+and [`RustBelt.Thms`](../../Silmaril/Semantics/Rust/RustBelt/Thms.lean) proves
+that every admitted trace leaves every ordinary slot unchanged
+(`step_preserves_ordinary`, `admittedTrace_preserves_ordinary`). Because the
+slices formalize different abstractions, RustBelt `Cell` is **not** a candidate
+for a borrowing-policy equivalence with Stacked Borrows or Tree Borrows.
+
+Where RustBelt *can* attach is a narrower **ordinary-observation projection**:
+comparing the values returned by a finite sequence of ordinary shared loads from
+a single initialized ordinary slot holding an unsigned byte value (embedded as
+`BitVec 32` by zero extension in RustBelt and as `Int` in Stacked Borrows),
+given a map from each compared handle to that slot and a live shared tag over a
+stable read-only region. Tree Borrows already includes `.shared` retags and
+`.read` in its slice; starting from the root tag on the Stacked Borrows side
+would first require adding ordinary shared retags (`SharedRO`) and `AccessRead`.
+RustBelt's `admittedTrace_preserves_ordinary` would supply the stable ordinary
+value on its side.
+[RustBelt §§4.3, 5.3 (Fig. 5)][belt-pdf] ·
+[Stacked Borrows §§3.5, 6.2–6.3][stacked-pdf] ·
+[Tree Borrows §2.2, Fig. 1][tree-pdf]
+
+Even that future projection theorem would relate only the merged Lean slices'
+observable return values on a restricted read-only fragment—not establish a
+formal correspondence to `λRust` operational semantics or RustBelt's Iris
+logical relation and adequacy theorem. In the POPL 2018 paper, ordinary shared
+loads are justified by lifetime-indexed fractured borrows, while `Cell` (§2.5.1,
+§6.1 Fig. 6) is verified via non-atomic persistent borrows, `!Sync` thread
+tokens, and temporary full access inside the library call bodies rather than
+atomic whole-call steps. Connecting the merged `Cell` slice's call results to
+paper executions would require a separate formal account of those call bodies
+and premises. [RustBelt §§2.5.1, 4.3, 5.3, 6.1][belt-pdf]
 
 ## Reproduce
 
