@@ -6,7 +6,7 @@ protectors. `retag_reserved_runtime` identifies the strong Reserved child
 and exact initialized footprint of a successful literal sparse retag.
 `retag_setup_reserved` matches the local copy, retag, pointer writeback and
 let for an incoming referent with a singleton root. It supplies the Reserved
-`FramedState` used by `OpenCall.resume_f_then_g`.
+`FramedState` and exact runtime trees required by `Activation.Site`.
 [Lean statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Thms.lean)
 [Open-call proof](pldi25-example18-open-call.md)
 
@@ -24,6 +24,12 @@ frozen ZIP has SHA-256
 - `expr_semantics.v:460–463,481–485,489–491,498–504,529–533` gives the
   expression rules and their literal results. `lang.v:364–373` composes
   heap and borrow effects on the same event.
+- `tree.v:22–54,141–151` represents a node with its next sibling and
+  first child. Inserting a child makes the former child forest the new
+  child's sibling forest. `Source.Frozen.Tree.encode` visits the parent,
+  sibling forest, and child forest in that order. For the singleton
+  incoming root the resulting sparse list is root then child, with paths
+  `[old]` and `[old, fresh]` respectively.
 - `bor_semantics.v:780–809,890–898,918–926,934–946,965–969` gives the
   initial lazy Reserved permission, strong protector, insertion before
   the implicit read, numeric freshness, and call allocation. The read
@@ -56,11 +62,9 @@ the tag counter. It installs exactly the fresh tag and scalar in the
 logical call payload, writes the fresh pointer into the separate local
 cell on each side, preserves the public scalar and local allocation facts,
 and proves both states well formed. The endpoints are the literal paired
-`f` continuations accepted by the open-call theorem.
+`f` continuations accepted by the activation theorem.
 
-Establishing the initial allocation and initialization of `x` is a
-separate operational seam. For incoming referent trees with aliases, the
-runtime footprint theorem applies to successful retags. The paired
-existence and state-relation proof for such trees needs the general
-preservation theorem for the implicit read. The checked entry stops at
-the call to `f`.
+For incoming referent trees with aliases, the runtime footprint theorem
+applies to successful retags. Paired existence and preservation of the
+state relation for such trees need a general implicit-read proof.
+[Literal allocation and bounded composition](pldi25-example18-entry-allocation.md)

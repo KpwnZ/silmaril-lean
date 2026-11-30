@@ -55,12 +55,25 @@ per side include the outer binders for the call id and local place and
 the `retag_place` binder, in addition to the checked operational stages.
 It returns the exact Reserved frame and literal expressions at `f`.
 
-## Activation interface
+## Bounded composition
 
-Entry's sparse retag puts the child before the root.
-`Activation.RetagAllocation` requires the root before the child as an
-exact list equation. The entry theorem therefore stops at `f`. A
-composition through activation needs a compatible tree-order interface
-or a checked transport of the semantics and call certificates. The
-`PublicRun` certificates for `f` and `g` remain part of that bounded
-composition. [Activation PR](https://github.com/hiloopai/silmaril-lean/pull/6277)
+`Example18.Entry.run_example18` starts at the two literal entry expressions,
+runs the twelve steps to `f`, consumes `Callee.resume_example18` for the
+admitted calls and paired activation, and reaches the literal post-`g`
+suffix. The suffix matches every target step through publication, call
+exit and the final empty result. The entry and call portions provide
+selected-thread runs.
+[Lean statement](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Complete/Thms.lean)
+[Ranked callees](pldi25-example18-ranked-callees.md)
+[Post-g suffix](pldi25-example18-after-g.md)
+
+Both incoming states must be well formed and related, with a singleton
+referent root, a related public referent scalar, and ownership tags below
+the source counter. The call premises provide a related program table
+for the admitted grammar, source lookups for `f` and `g`, and related
+arguments. Each allowed store must be a public, one-scalar access in the
+initial states that leaves the borrow tree intact, on a block distinct
+from the incoming referent. Fresh allocation excludes any allowed store
+at the new pointer cell. The fresh call leaves old protector activity
+unchanged, so those write certificates transport to the Reserved state.
+The scalar relation must relate integer zero to itself.

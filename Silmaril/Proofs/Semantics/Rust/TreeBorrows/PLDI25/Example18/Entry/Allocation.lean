@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation.Defs
-import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Thms
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Thms
 
 public section
 namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation
@@ -506,6 +506,18 @@ private theorem entry_steps {program : OpenCall.Program} {s opened allocated las
     lift_let_prim init, callBody (.val [.callId c]) value f g side, opened,
     bind_primitive rfl (bind_call_id c value f g side), localRun⟩
 
+private theorem outside_allocation {s after : Sparse.State} {b referent : Block} {val : Sparse.Scalar}
+    (frame : Entry.Outside referent b (withCell s b val) after) :
+    Entry.Outside referent b s after := by
+  refine ⟨frame.calls, ?_, ?_⟩
+  · intro k hr hb
+    rw [frame.blocks k hr hb]
+    simp [withCell, replaceBlock, hb]
+  · intro l hr hb
+    rw [frame.heap l hr hb]
+    have diff : l ≠ (b, 0) := fun eq => hb (congrArg Prod.fst eq)
+    simp [withCell, diff]
+
 theorem init_allocate_retag {programT programS : OpenCall.Program}
     {scalarRel : OpenCall.ScalarRel} {view : HeapletView} {owners : CallMap} {t s : Sparse.State}
     {referent : Location} {old : Sparse.NumericTag}
@@ -520,26 +532,32 @@ theorem init_allocate_retag {programT programS : OpenCall.Program}
       let tag := [old, s.nextTag + 1]
       let owner := Entry.ownCall (Entry.ownCall owners c []) c [(tag, referent)]
       let privateView := localView view p.location
+      let tCall := Entry.initCall t
+      let sCall := Entry.initCall s
       Source.Steps (Head programT) 12 (entryExpr value argFT argGT true)
         t (Entry.beforeF p c argFT argGT true) t' ∧
       Source.Steps (Head programS) 12 (entryExpr value argFS argGS false)
         s (Entry.beforeF p c argFS argGS false) s' ∧
       OpenCall.FramedState scalarRel privateView owner c tag p.location referent (.reserved false) t' s' ∧
       Source.StateWF t' ∧ LocalCleanup t' s' referent p.location p.tag ∧
-      OwnersBelow owner s'.nextTag ∧ PublicAt scalarRel t'.heap s'.heap referent := by
+      OwnersBelow owner s'.nextTag ∧ PublicAt scalarRel t'.heap s'.heap referent ∧
+      Activation.Site p referent old (s.nextTag + 1) c t' s' ∧
+      FreshBlock s.heap block ∧
+      Entry.Outside referent.1 block tCall t' ∧ Entry.Outside referent.1 block sCall s' := by
   obtain ⟨openT, openS, wfT', wfS', linked, opened, bound⟩ :=
     Entry.start_entry_call (programT := programT) (programS := programS) related wfT wfS bounds
-  obtain ⟨b, _, _, allocT, allocS, afterAlloc, wfAllocT, wfAllocS, pointer, referentT, referentS,
+  obtain ⟨b, freshS, _, allocT, allocS, afterAlloc, wfAllocT, wfAllocS, pointer, referentT, referentS,
       publicAlloc, openedAlloc, boundAlloc⟩ :=
     allocate_local_pointer (programT := programT) (programS := programS)
       linked wfT' wfS' ⟨rootT.allocated, rootT.root⟩ ⟨rootS.allocated, rootS.root⟩ publicByte opened bound
-  obtain ⟨tag, t', s', tagEq, retagT, retagS, framed, wfFinalT, cleanup, boundFinal, publicFinal⟩ :=
+  obtain ⟨tag, t', s', tagEq, retagT, retagS, framed, wfFinalT, cleanup, boundFinal, publicFinal, site, frameT, frameS⟩ :=
     Entry.retag_setup_reserved (programT := programT) (programS := programS)
       afterAlloc wfAllocT wfAllocS referentT referentS openedAlloc boundAlloc pointer publicAlloc
       argFT argFS argGT argGS
   subst tag
   exact ⟨b, t', s', entry_steps (lift_entry_step openT) allocT (lift_entry_run retagT),
     entry_steps (lift_entry_step openS) allocS (lift_entry_run retagS),
-    framed, wfFinalT, cleanup, boundFinal, publicFinal⟩
+    framed, wfFinalT, cleanup, boundFinal, publicFinal, site, freshS,
+    outside_allocation frameT, outside_allocation frameS⟩
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation

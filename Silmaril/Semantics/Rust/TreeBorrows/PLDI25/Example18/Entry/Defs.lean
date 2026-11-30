@@ -19,6 +19,21 @@ Its sparse entries start empty, independently of the retag range. -/
 @[expose] def newChild (parent : Tag) (fresh : Sparse.NumericTag) (call : CallId) : Sparse.Item :=
   ⟨⟨fresh, parent, retagProtector .mutable .fnEntry call, .reserved false⟩, fun _ => none⟩
 
+/-- In the frozen encoding the parent is followed by its sibling forest
+and then by its child forest. Find the boundary between those forests by
+path, and insert the new first child there (`tree.v:141–151`). -/
+@[expose] def beforeChildren (parent : Sparse.Item) (item : Sparse.Item) : Bool :=
+  parent.info.ancestors.isPrefixOf item.info.ancestors &&
+    !parent.info.path.isPrefixOf item.info.ancestors
+
+@[expose] def insertChild (parent child : Sparse.Item) (tree : Sparse.Tree) : Sparse.Tree :=
+  let earlier := fun (item : Sparse.Item) => item.info.tag != parent.info.tag
+  match tree.dropWhile earlier with
+  | [] => tree
+  | found :: rest =>
+    tree.takeWhile earlier ++ found :: rest.takeWhile (beforeChildren parent) ++
+      child :: rest.dropWhile (beforeChildren parent)
+
 /-- The literal one-scalar mutable function-entry borrow event. Perform
 `create_child` with the next numeric tag and then run the existing positive-size
 read on the new child. The heap and live call set stay unchanged. -/
@@ -28,7 +43,7 @@ read on the new child. The heap and live call set stay unchanged. -/
     let tree ← s.blocks loc.1
     let parent ← tree.find? (fun item => item.info.tag == old)
     if tree.any (fun item => item.info.tag == s.nextTag) then none else
-      let inserted := replaceBlock s.blocks loc.1 (newChild parent.info.path s.nextTag call :: tree)
+      let inserted := replaceBlock s.blocks loc.1 (insertChild parent (newChild parent.info.path s.nextTag call) tree)
       let blocks ← inserted.read s.calls ⟨loc, s.nextTag, 1⟩
       return { s with blocks, nextTag := s.nextTag + 1 }
 
@@ -92,6 +107,12 @@ have strictly smaller call ids. -/
 structure FreshEntryCall (owners : CallMap) (s : Sparse.State) (call : CallId) : Prop where
   empty : owners call = some []
   fresh : NoProtector s call
+
+/-- The copy, retag and writeback keep the call set and frame the other allocations. -/
+structure Outside (referent cell : Block) (before after : Sparse.State) : Prop where
+  calls : after.calls = before.calls
+  blocks : ∀ b, b ≠ referent → b ≠ cell → after.blocks b = before.blocks b
+  heap : ∀ l : Location, l.1 ≠ referent → l.1 ≠ cell → after.heap l = before.heap l
 
 /-- The initialized local pointer cell before the entry retag. -/
 structure PointerCell (view : HeapletView) (t s : Sparse.State)
