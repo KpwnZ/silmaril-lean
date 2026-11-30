@@ -25,4 +25,15 @@ theorem enclosingBinding_classCell (parent : BlockContext) (outer : List BlockCo
     enclosingBinding "__class__" (parent :: outer) = some parent.path := by
   simp [enclosingBinding, BlockContext.lookupBarrier, BlockContext.binds, kind]
 
+theorem Scope.occurrence_access (scope : Scope) (entry : ResolvedOccurrence scope.accesses) :
+    scope.access entry.occurrence.name = some entry.access :=
+  entry.lookup_eq
+
+/-- Successful scope resolution preserves block metadata, sibling order and all name occurrences. -/
+theorem analyze_preserves_lexical {source : Module} {annotations : AnnotationMode}
+    {nonlocals : NonlocalPolicy} {tree : ScopeTree}
+    (checked : analyze source annotations nonlocals = .ok tree) :
+    collectLexical source annotations = .ok tree.lexical :=
+  Proofs.Languages.Python.Source.Scope.analyze_preserves_lexical checked
+
 end Silmaril.Languages.Python.Source
