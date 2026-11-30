@@ -355,8 +355,10 @@ theorem run_factory_unrecorded {scope : Source.Scope} {space : Namespace} {conte
     simp [CallContext.acceptsFactory, CallContext.acceptsCallFrom, unpublished, unescaped]
   have deniedTuple (arity : Nat) : context.acceptsTupleResult closure arity = false := by
     simp [CallContext.acceptsTupleResult, CallContext.acceptsPublishedCall, CallContext.acceptsCallFrom, unpublished]
+  have deniedInstance (arity : Nat) : context.acceptsInstanceFactory closure arity = false := by
+    simp [CallContext.acceptsInstanceFactory, CallContext.acceptsPublishedCall, CallContext.acceptsCallFrom, unpublished]
   cases operands : factoryOperands values <;>
-    simp [runInstructionsIn, effectWithLists, effect, resolved, invokeFlatCall, operands, denied, deniedTuple,
+    simp [runInstructionsIn, effectWithLists, effect, resolved, invokeFlatCall, operands, denied, deniedTuple, deniedInstance,
       invokePublishedFloat, unpublished, acceptObservation, ModuleFailure.ofCall, Except.bind, Except.mapError]
 
 theorem run_factory {scope : Source.Scope} {space : Namespace} {context : CallContext}

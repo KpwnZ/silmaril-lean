@@ -112,6 +112,14 @@ def invokeNative (rows : CodeRows) (heap : HeapTable) (caller : Call.Saved Closu
           (Closure.Executor.initializerCaller caller instanceValue) stack with
       | .ok active => (some (.enter callee), enter active)
       | .error failure => failDispatch reached stack failure
+  | .linkedInstance instanceValue =>
+    match Class.instanceCall heap.project instanceValue with
+    | .error failure => fail heap stack failure
+    | .ok fn =>
+      let callee := Value.function fn
+      match Dispatch.dispatch rows callee (.linkedInstance instanceValue :: arguments) heap caller stack with
+      | .ok active => (some (.enter callee), enter active)
+      | .error failure => failDispatch heap stack failure
   | native =>
     match Closure.Executor.invokeImmediate preparation heap arguments native with
     | .ok value reached => (none, .receiving reached caller stack (.ok value))

@@ -375,6 +375,8 @@ def invokePrepared {H : Type} (ops : Preparation H) (heap : H) (callee : Value)
   match callee.nativeCallable? with
   | some .stockObject => ops.callStockObject heap arguments.length
   | some (.linkedClass definition) => callLinkedClass ops heap definition arguments.length
+  | some (.linkedInstance instanceValue) =>
+    withHeap heap ((Class.instanceCall (ops.project heap) instanceValue).bind fun _ => .error .unsupportedPreparedCall)
   | some native => invokeImmediate ops heap arguments native
   | none =>
     match callee with
@@ -610,6 +612,14 @@ def invokeNative (table : CodeTable) (heap : Heap) (caller : Call.Saved Continua
           (initializerCaller caller instanceValue) stack with
       | .ok active => (some (.enter callee), enter active)
       | .error failure => failDispatch reached stack failure
+  | .linkedInstance instanceValue =>
+    match Class.instanceCall heap instanceValue with
+    | .error failure => fail heap stack failure
+    | .ok fn =>
+      let callee := Value.function fn
+      match Dispatch.dispatch table callee (.linkedInstance instanceValue :: arguments) heap caller stack with
+      | .ok active => (some (.enter callee), enter active)
+      | .error failure => failDispatch heap stack failure
   | native =>
     match invokeImmediate Preparation.ordinary heap arguments native with
     | .ok value reached => (none, .receiving reached caller stack (.ok value))
@@ -850,8 +860,6 @@ inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
       Rejects table arguments heap (.dictionary object) (.call (.defined .notCallable))
   | nonCallableInstance (value : ExceptionInstance) :
       Rejects table arguments heap (.exceptionInstance value) (.call (.defined .notCallable))
-  | nonCallableLinkedInstance (value : LinkedInstance) :
-      Rejects table arguments heap (.linkedInstance value) (.call (.defined .notCallable))
   | nonCallableStockObject (identity : CellId) :
       Rejects table arguments heap (.stockObject identity) (.call (.defined .notCallable))
   | dictionaryData (entries : List Core.Module.Dictionary.Entry) :

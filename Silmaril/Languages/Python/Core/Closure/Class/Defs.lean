@@ -182,10 +182,21 @@ def lookupField (heap : Heap) (field : Core.Text) (definition : LinkedClass) :
   | some none => throw .unsupportedClass
   | _ => return member.join
 
+def lookupMethod (heap : Heap) (definition : LinkedClass) (name : String) :
+    Except Failure (Option Function) :=
+  lookupMember heap (fun cls => (cls.method.filter (·.1 == name)).map Prod.snd) heap.next definition
+
 def initializer (heap : Heap) (definition : LinkedClass) : Except Failure (Option Function) :=
-  if Heap.liveClass heap definition then
-    lookupMember heap (fun cls => (cls.method.filter (·.1 == "__init__")).map Prod.snd) heap.next definition
+  if Heap.liveClass heap definition then lookupMethod heap definition "__init__"
   else .error .unsupportedClass
+
+/-- An instance call consults the type's slot, bypassing the instance
+dictionary even when it contains a value under the same name. -/
+def instanceCall (heap : Heap) (instanceValue : LinkedInstance) : Except Failure Function := do
+  let (definition, _, _) ← instanceParts heap instanceValue
+  let method ← lookupMethod heap definition "__call__"
+  let typeName := String.fromUTF8Lossy (definition.name.toUTF8.extract 0 200)
+  method.elim (.error (.defined (typeError s!"'{typeName}' object is not callable"))) .ok
 
 def exceptionTypeName : ExceptionClass → String
   | .exception => "Exception"
