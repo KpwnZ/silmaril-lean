@@ -17,7 +17,7 @@ open Entry.Scheduled (Step)
 open Entry.Scheduled.Read (FiniteCode FiniteCodeAt PublicRead)
 open OpenCall (Program ScalarRel callExpr seq overwrite overwrite_rel fixed_write)
 
-private theorem dispatch_head {program : Program} {s : Sparse.State} {name : String}
+theorem dispatch_head {program : Program} {s : Sparse.State} {name : String}
     {arg : Source.Result} {fn : OpenCall.Function}
     (installed : program name = some fn) :
     Source.PrimStep (Entry.Allocation.Head program) (callExpr name arg) s (fn.apply arg) s [] :=
@@ -114,7 +114,7 @@ theorem loaded_return {program : Program} {s : Sparse.State} (value : Sparse.Sca
     Source.PrimStep (Entry.Allocation.Head program) (loaded value) s (.val [value]) s [] :=
   named_value "loaded" value ▸ bind_head (binder := some "loaded")
 
-private theorem body_plan {programT programS : Program} {reads writes : Sparse.Place → Prop}
+theorem body_plan {programT programS : Program} {reads writes : Sparse.Place → Prop}
     {eT eS : Source.Expr} {t s : Sparse.State} {depth : Bool}
     {rel : ScalarRel} {view : HeapletView} {owners : CallMap} {loc : Location}
     (child : depth = true → ChildCertificate programT programS reads writes rel)

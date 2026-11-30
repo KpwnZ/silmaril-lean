@@ -14,6 +14,8 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Fi
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Bodies.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Thms
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Steps
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Steps
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Basic
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Source
@@ -1449,6 +1451,206 @@ example (safe : PoolSafe (Scheduled.Step nestedProgram) (loopPool false)) :
       Aliases.Adequacy m (loopPool true) (loopPool false) := by
   obtain ⟨block, policy, programs, spin, related⟩ := nested_ready
   exact ⟨block, Loop.Bodies.scheduler_adequacy programs spin policy related safe⟩
+
+private def scopedFn : OpenCall.Function :=
+  ⟨"unused", Callee.Read.Scoped.entry (.val [.integer 57])⟩
+
+private def scopedProgram : OpenCall.Program := fun name =>
+  if name = "f" then some scopedFn
+  else if name = "h" then some childFn
+  else Loop.install program p (.integer 20) name
+
+private def scopedWrites (site : Sparse.Place) : Prop := site = q ∨ site = p
+
+private def scopedFinish (rest : Source.Expr) (s : Sparse.State) : Example18.Pool :=
+  pool (asThread rest, Callee.Read.Scoped.closed
+    (overwrite (overwrite (Entry.initCall s) q.location (.integer 57)) p.location (.integer 20))
+    s.nextCall) [.inl Loop.call]
+
+open Callee.Read.Scoped
+open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped (checked dispatch_plan bind_value)
+open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body (dispatch_head store_head bind_head copy_head loaded_return)
+open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Adequacy (append_steps)
+open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools (overwrite_permit)
+
+private theorem scoped_schedule {side : Bool} {block : Block} {atF : Sparse.State} {rest : Source.Expr}
+    (entryRun : Prefix scopedProgram 1 block 12 (Scheduled.initial aliased (1, 0) 1 (.val []) (.val []) side)
+      (.inl (seq (OpenCall.callExpr "f" (.val [])) rest), atF))
+    (awayP : p.location.1 ≠ block) (awayQ : q.location.1 ≠ block)
+    (opened : Concurrent.LocalSteps (Scheduled.Step scopedProgram) 2
+      (.inl (seq (entry (.val [.integer 57])) rest)) atF
+      (.inl (seq (inside atF.nextCall (OpenCall.callExpr "h" (.val [.integer 57]))) rest)) (Entry.initCall atF))
+    (finished : Concurrent.LocalSteps (Scheduled.Step scopedProgram) 2
+      (.inl (seq (Callee.Read.Scoped.exit atF.nextCall (.integer 57)) rest))
+      (overwrite (overwrite (Entry.initCall atF) q.location (.integer 57)) p.location (.integer 20))
+      (.inl (seq (.val [.integer 57]) rest)) (scopedFinish rest atF).state) :
+    PoolSteps (Scheduled.Step scopedProgram) (loopPool side)
+      (List.replicate 12 0 ++ [0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0]) (scopedFinish rest atF) := by
+  have keep {place : Sparse.Place} (apart : place.location.1 ≠ 1) (fresh : place.location.1 ≠ block)
+      (start : StablePermit place aliased) : StablePermit place atF := by
+    obtain ⟨_, old⟩ := start.allocated
+    exact Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
+      (transport (v := .poison) apart fresh old entryRun).2 start
+  have permitQ := peer_opened (keep (by decide) awayQ store_permit)
+  have permitP := peer_opened (keep (by decide) awayP loop_permit)
+  obtain ⟨_, oldQ⟩ := permitQ.allocated
+  obtain ⟨tree, lookupQ, fixedQ⟩ := permitQ.fixedTree
+  let written := overwrite (Entry.initCall atF) q.location (.integer 57)
+  let afterPeer := overwrite written p.location (.integer 20)
+  let child := atF.nextCall
+  have outer {a b : Source.Expr} {s s' : Sparse.State}
+      (plan : Source.PrimStep (Allocation.Head scopedProgram) a s b s' []) :
+      Scheduled.Step scopedProgram s (seq a rest) (.inl (seq b rest)) s' :=
+    (checked [.letRhs none rest] plan).1
+  have inner {a b : Source.Expr} {s s' : Sparse.State}
+      (plan : Source.PrimStep (Allocation.Head scopedProgram) a s b s' []) :
+      Scheduled.Step scopedProgram s (seq (inside child a) rest) (.inl (seq (inside child b) rest)) s' :=
+    (checked [.letRhs (some "nested") (seq (.endCall (.val [.callId child])) (.var "nested")),
+      .letRhs none rest] plan).1
+  have callF := outer (dispatch_head (s := atF) (show scopedProgram "f" = some scopedFn from rfl)
+    (arg := .val []))
+  have applied : scopedFn.apply (.val []) = entry (.val [.integer 57]) := by
+    have childBinder : "childCall" ≠ "unused" := by decide
+    have nestedBinder : "nested" ≠ "unused" := by decide
+    simp only [scopedFn, OpenCall.Function.apply, entry, opening, OpenCall.callExpr, seq, Result.toExpr,
+      Expr.subst.eq_13, Expr.subst.eq_19, Expr.subst.eq_2, Expr.subst.eq_17,
+      Expr.subst.eq_3, Expr.subst.eq_1, Option.some.injEq, childBinder, nestedBinder, reduceCtorEq, ite_false]
+  rw [applied] at callF
+  have callH := outer (dispatch_plan (program := scopedProgram) (s := Entry.initCall atF)
+    (child := child) (arg := .val [.integer 57]) (fn := childFn) rfl)
+  rw [child_applies] at callH
+  have writeH := inner (store_head (t := Entry.initCall atF) (body := Callee.Read.body q)
+    (.integer 57) permitQ.size (by simp [oldQ]) ⟨tree, lookupQ, fixedQ⟩)
+  have discarded := inner (bind_head (s := afterPeer) (v := .poison) (binder := none) (body := Callee.Read.body q))
+  have heap : Source.readMem afterPeer.heap q.location.1 q.location.2 q.size = some [.integer 57] := by
+    simp [Source.readMem, permitQ.size, afterPeer, written, overwrite, show q.location ≠ p.location by decide]
+  have borrows : afterPeer.blocks.read afterPeer.calls q = some afterPeer.blocks :=
+    Callee.Read.blocks_read_of_fixed_write permitQ.size lookupQ fixedQ
+  have copied := inner (copy_head (binder := some "loaded") (body := .var "loaded") permitQ.size heap borrows)
+  have returned := inner (loaded_return (s := afterPeer) (.integer 57))
+  have bound := outer (bind_value (program := scopedProgram) afterPeer child (.integer 57))
+  have finish : PoolSteps (Scheduled.Step scopedProgram)
+      (pool (.inl (seq (Callee.Read.Scoped.exit child (.integer 57)) rest), afterPeer) [.inl Loop.call]) [0, 0, 0]
+      (scopedFinish rest atF) := by
+    cases finished with
+    | cons close steps =>
+      cases steps with
+      | cons resume done =>
+        cases done
+        have continued := (checked [] (bind_head (program := scopedProgram) (s := (scopedFinish rest atF).state)
+          (v := .integer 57) (binder := none) (body := rest))).1
+        exact .cons (.run rfl close) (.cons (.run rfl resume) (.cons (.run rfl continued) .refl))
+  apply append_steps (prefix_pool entryRun _)
+  apply PoolSteps.cons (.run rfl callF)
+  cases opened with
+  | cons openChild openingSteps =>
+    cases openingSteps with
+    | cons bindId remainder =>
+      cases remainder
+      apply PoolSteps.cons (.run rfl openChild)
+      apply PoolSteps.cons (.run rfl bindId)
+      apply PoolSteps.cons (.run rfl callH)
+      apply PoolSteps.cons (.run rfl writeH)
+      exact append_steps (Loop.cycle_at (by rfl) (overwrite_permit permitP q.location (.integer 57)))
+        (.cons (.run rfl discarded) (.cons (.run rfl copied) (.cons (.run rfl returned) (.cons (.run rfl bound) finish))))
+
+-- The literal aliased caller opens a different child, h stores and reloads 57,
+-- and the peer performs a full write cycle while that child is still live.
+private theorem scoped_client :
+    ∃ block atFT atFS,
+      let m := Scheduled.model scopedProgram scopedProgram scopedWrites Eq Eq view owners aliased (1, 0) 1 block
+        (.val []) (.val []) (.val []) (.val [])
+      let target := scopedFinish m.restFT atFT
+      let source := scopedFinish m.restFS atFS
+      let schedule := List.replicate 12 0 ++ [0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0]
+      PoolSteps (Scheduled.Step scopedProgram) (loopPool true) schedule target ∧
+      PoolSteps (Scheduled.Step scopedProgram) (loopPool false) schedule source ∧
+      Callee.World scopedWrites Eq m.view m.owners m.call m.tag m.cell.location m.loc (.reserved false)
+        target.state source.state ∧
+      Scheduled.Read.PublicRead m.view m.owners m.loc target.state source.state q ∧
+      m.call ≠ atFS.nextCall ∧ atFS.nextCall ∉ target.state.calls ∧ atFS.nextCall ∉ source.state.calls ∧
+      target.state.heap q.location = some (.integer 57) ∧ source.state.heap q.location = some (.integer 57) ∧
+      target.state.heap p.location = some (.integer 20) ∧ source.state.heap p.location = some (.integer 20) := by
+  have pSite := initial_read loop_permit (by decide)
+  have writes (site : Sparse.Place) (allowed : scopedWrites site) :
+      Callee.PublicStore view owners (1, 0) aliased aliased site := by
+    rcases allowed with rfl | rfl
+    · exact store_entry_site.store
+    · exact pSite.store
+  have other (site : Sparse.Place) (allowed : scopedWrites site) : site.location.1 ≠ 1 := by
+    rcases allowed with rfl | rfl <;> decide
+  obtain ⟨block, atFT, atFS, fresh, preT, preS, reserved, kept⟩ :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Init.literal_alias_prefixes
+      (programT := scopedProgram) (programS := scopedProgram) (resultRel := Eq)
+      (argFT := .val []) (argFS := .val []) (argGT := .val []) (argGS := .val [])
+      aliased_related aliased_wf aliased_wf incoming incoming (byte (1, 0))
+      (fun _ _ _ _ impossible => nomatch impossible) writes other
+  let m := Scheduled.model scopedProgram scopedProgram scopedWrites Eq Eq view owners aliased (1, 0) 1 block
+    (.val []) (.val []) (.val []) (.val [])
+  have bound : Entry.OwnersBelow m.owners atFS.nextTag := by
+    intro call payload path loc token member
+    have callEq : call = m.call := by
+      by_cases eq : call = m.call
+      · exact eq
+      · have ne : call ≠ aliased.nextCall := eq
+        simp [m, Scheduled.model, Entry.ownCall, owners, ne] at token
+    subst call
+    rw [reserved.world.framed.frame.token] at token
+    cases token
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp member)
+    obtain ⟨tree, item, found, mem, pathEq, _, _⟩ := reserved.world.framed.frame.protectedEntry
+    have layout : atFS.blocks.layout m.loc.1 = some (tree.map Sparse.Item.info) := by
+      change (atFS.blocks m.loc.1).map (List.map Sparse.Item.info) = _
+      rw [found]
+      rfl
+    refine ⟨item.info.tag, ?_, (reserved.world.framed.wf.metadata.treeValid _ _ layout).2.2.2
+      item.info (List.mem_map_of_mem mem) |>.1⟩
+    rw [← pathEq]
+    simp [Sparse.ItemInfo.path]
+  have site : Scheduled.Read.PublicRead m.view m.owners m.loc atFT atFS q :=
+    ⟨kept _ store_entry_site.store store_entry_site.separate, store_entry_site.separate⟩
+  obtain ⟨openedT, openedS, held, sites, distinct⟩ :=
+    open_and_bind (programT := scopedProgram) (programS := scopedProgram) reserved.world reserved.targetWF
+      bound (reads := (· = q)) (fun _ eq => eq.symm ▸ site)
+      [.letRhs none m.restFT] [.letRhs none m.restFS]
+      (v := .integer 57) (w := .integer 57)
+  have valueEq (v : Sparse.Scalar) : Eq v v := rfl
+  obtain ⟨wrote, wroteSites⟩ := public_write_preserves held sites (p := q) (Or.inl rfl) (valueEq (.integer 57))
+  obtain ⟨interleaved, liveSites⟩ :=
+    public_write_preserves wrote wroteSites (p := p) (Or.inr rfl) (valueEq (.integer 20))
+  obtain ⟨doneT, doneS, world, finalSites, _, _⟩ :=
+    close_and_resume (programT := scopedProgram) (programS := scopedProgram) interleaved
+      liveSites (valueEq (.integer 57)) [.letRhs none m.restFT] [.letRhs none m.restFS]
+  have counters : atFS.nextCall = atFT.nextCall := reserved.world.framed.related.nextCall
+  have awayP := Nat.ne_of_lt (fresh.above p.location (by decide))
+  have awayQ := Nat.ne_of_lt (fresh.above q.location (by decide))
+  have openT : Concurrent.LocalSteps (Scheduled.Step scopedProgram) 2
+      (.inl (seq (entry (.val [.integer 57])) m.restFT)) atFT
+      (.inl (seq (inside atFS.nextCall (OpenCall.callExpr "h" (.val [.integer 57]))) m.restFT)) (Entry.initCall atFT) :=
+    openedT
+  have doneT' : Concurrent.LocalSteps (Scheduled.Step scopedProgram) 2
+      (.inl (seq (Callee.Read.Scoped.exit atFS.nextCall (.integer 57)) m.restFT))
+      (overwrite (overwrite (Entry.initCall atFT) q.location (.integer 57)) p.location (.integer 20))
+      (.inl (seq (.val [.integer 57]) m.restFT))
+      (closed (overwrite (overwrite (Entry.initCall atFT) q.location (.integer 57)) p.location (.integer 20))
+        atFS.nextCall) := doneT
+  have runT := scoped_schedule preT awayP awayQ (counters ▸ openT)
+    (by simpa only [scopedFinish, pool, ← counters] using doneT')
+  have runS := scoped_schedule preS awayP awayQ openedS doneS
+  refine ⟨block, atFT, atFS, runT, runS, ?_, ?_, distinct, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · change Callee.World scopedWrites Eq m.view m.owners m.call m.tag m.cell.location m.loc (.reserved false)
+      (closed (overwrite (overwrite (Entry.initCall atFT) q.location (.integer 57)) p.location (.integer 20)) atFT.nextCall)
+      (closed (overwrite (overwrite (Entry.initCall atFS) q.location (.integer 57)) p.location (.integer 20)) atFS.nextCall)
+    rw [← counters]
+    exact world
+  · change Scheduled.Read.PublicRead m.view m.owners m.loc
+      (closed (overwrite (overwrite (Entry.initCall atFT) q.location (.integer 57)) p.location (.integer 20)) atFT.nextCall)
+      (closed (overwrite (overwrite (Entry.initCall atFS) q.location (.integer 57)) p.location (.integer 20)) atFS.nextCall) q
+    rw [← counters]
+    exact finalSites q rfl
+  · simp [scopedFinish, pool, closed, ← counters]
+  · simp [scopedFinish, pool, closed]
+  all_goals simp [scopedFinish, pool, closed, overwrite, show q.location ≠ p.location by decide]
 
 end LoopChecks
 

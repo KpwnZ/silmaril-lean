@@ -778,7 +778,7 @@ theorem retag_reserved_runtime {s next : Sparse.State} {loc : Location} {call : 
 
 -- Paired call opening and preservation of the old protector witnesses.
 
-private theorem initial_fresh {s : Sparse.State} (wf : Source.StateWF s) : NoProtector s s.nextCall := by
+theorem next_call_no_protector {s : Sparse.State} (wf : Source.StateWF s) : NoProtector s s.nextCall := by
   intro b tree lookup item mem prot
   have below := ((wf.metadata.treeValid _ _ (layout_at lookup)).2.2.2 item.info
     (List.mem_map_of_mem mem)).2.1
@@ -792,7 +792,7 @@ private theorem init_call_fresh {scalarRel : OpenCall.ScalarRel} {view : Heaplet
     {t s : Sparse.State} (related : StateRel scalarRel view owners t s) (wf : Source.StateWF s) :
     owners s.nextCall = none ∧
       FreshEntryCall (ownCall owners s.nextCall []) (initCall s) s.nextCall := by
-  refine ⟨?_, ⟨by simp [ownCall], initial_fresh wf⟩⟩
+  refine ⟨?_, ⟨by simp [ownCall], next_call_no_protector wf⟩⟩
   cases h : owners s.nextCall with
   | none => rfl
   | some p =>
@@ -814,7 +814,7 @@ private theorem calls_after_init {s : Sparse.State} (wf : Source.StateWF s)
     {item : Sparse.Item} (mem : item ∈ tree) :
     protectorActive (initCall s).calls item.info.protector =
       protectorActive s.calls item.info.protector :=
-  protector_after_init (initial_fresh wf b tree lookup item mem)
+  protector_after_init (next_call_no_protector wf b tree lookup item mem)
 
 theorem write_after_init {s : Sparse.State} {p : Sparse.Place} {tree : Sparse.Tree}
     (wf : Source.StateWF s) (lookup : s.blocks p.location.1 = some tree) :
