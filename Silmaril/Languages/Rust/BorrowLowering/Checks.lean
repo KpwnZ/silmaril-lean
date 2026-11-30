@@ -222,6 +222,7 @@ private def sourceError (source : String) : Option ErrorKind :=
 
 #guard (["loop {}", "'r#λ: loop {}", "break 'missing 1", "continue 'missing",
     "while p {}", "while let Some(x) = y {}", "for x in r#in {}",
+    "for _ in xs {}", "for mut x in xs {}", "for C(Some(x), _) in xs {}",
     "break", "break 1", "continue"] : List String).all
     fun expr =>
       sourceDiagnostic ("fn f(){let mut cell=0;" ++ expr ++ "}") ==
