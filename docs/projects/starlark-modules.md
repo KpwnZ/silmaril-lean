@@ -1338,11 +1338,12 @@ through the consumer wrapper.
 The UTF-8 adapter compiles normalized modules in manifest order and feeds
 the final linked table to the loader. The source theorem starts at
 normalized commands. The checked wrapper header admits required and
-defaulted positional parameters, a named positional collector, and
-required and defaulted keyword-only formals. Defaults use the existing
+defaulted positional parameters, a named positional collector,
+required and defaulted keyword-only formals, and a terminal keyword
+collector. Defaults use the existing
 lexical operand profile of reads, integer literals, singleton list
-allocation and indexing. Definition-time calls, keyword collectors and
-broader wrapper bodies remain separate.
+allocation and indexing. Definition-time calls and broader wrapper
+bodies remain separate.
 [Suite theorems](../../Silmaril/Languages/Starlark/Modules/Resolve/Capture/Trace/Published/Imports/Thms.lean) · [Lean controls](../../Silmaril/Languages/Starlark/Modules/Resolve/Capture/Trace/Published/ReturnChecks.lean) · [Pinned Go controls](../../scripts/starlark/imported-checked/check.go)
 
 ### Composing checked imports
@@ -1446,15 +1447,38 @@ validation. Failed binding exposes no tuple through the Go API, so the Go
 controls compare observable outcomes and reached operand effects.
 [Wrapper preparation theorem](../../Silmaril/Languages/Starlark/Modules/Resolve/Capture/Trace/Published/Imports/Thms.lean) · [Pinned Go binder](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1430-L1499)
 
-The UTF-8 frontend also accepts `*rest` and uses this normalized collector
-path. [Frontend coverage](starlark-frontend.md#named-positional-collectors)
+With terminal `**kwargs`, the same checked wrapper layout places the
+keyword collector after the ordinary formals and any positional collector.
+The preparation theorem uses the saved defaults and actual capture vector.
+It assigns recognized names to the ordinary formals and preserves the
+unmatched keys and their original value references in encounter order.
+Successful preparation gives the collector a fresh unfrozen dictionary,
+including when empty. With both collectors, Lean allocates the tuple first
+and the dictionary next. The checked loader graph theorem gives exact
+source, operational and denotational agreement through publication and
+actual preloads. The regressions check that a returned dictionary and its
+reachable shared list freeze on publication. Binding and operand failures
+skip collection. A reached wrapper-body failure retains both collector
+allocations and leaves the residual consumer cells unfrozen. All failures
+preserve earlier publications and restore the caller.
+[Wrapper preparation theorem](../../Silmaril/Languages/Starlark/Modules/Resolve/Capture/Trace/Published/Imports/Thms.lean) · [Lean controls](../../Silmaril/Languages/Starlark/Modules/Resolve/Capture/Trace/Published/ReturnChecks.lean)
+
+Pinned Go privately allocates the keyword dictionary before the positional
+tuple and can populate it before a later binding failure. The oracle checks
+ordered keys and shared identity on success, plus visible prior bindings,
+operand effects and unwound calls on failure. The private collector cells
+on failed calls are outside that comparison.
+[Pinned Go binder](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1420-L1499)
+
+The wrapper theorem starts at normalized syntax. The UTF-8 frontend guide
+tracks accepted header forms.
+[Frontend coverage](starlark-frontend.md)
 The general checked UTF-8 loader also supports direct-call defaults through
 the ordinary normalized definition rule. The specialized wrapper trace in
 this section continues to use lexical defaults.
 [Direct-call defaults](starlark-frontend.md#direct-calls-in-defaults)
-Arbitrary incoming caches, calls in defaults, `**kwargs` collectors,
-untracked exports and calls through parameter values remain outside the
-checked wrapper profile.
+Arbitrary incoming caches, calls in defaults, untracked exports and calls
+through parameter values remain outside the checked wrapper profile.
 
 [Chain theorems](../../Silmaril/Languages/Starlark/Modules/Resolve/Capture/Trace/Published/Imports/Chain/Thms.lean)
 
