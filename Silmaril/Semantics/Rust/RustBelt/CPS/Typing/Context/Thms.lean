@@ -64,6 +64,28 @@ theorem tctx_extract_hasty_further (E : ExternalCtx) (L : LocalCtx) (p : Expr)
     TypeCtxExtractHasty E L p own (x :: T) (x :: rest) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.tctx_extract_hasty_further E L p own x extract
 
+/-- Source [`copy_tctx_incl`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v#L204-206).
+The `Copy` ownership field permits two hasty entries at the same path. -/
+theorem copy_tctx_incl (E : ExternalCtx) (L : LocalCtx) (p : Expr)
+    (own : Ownership GF) (copy : OwnershipCopy own) :
+    TypeCtxIncl E L [.hasty p own] [.hasty p own, .hasty p own] :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.copy_tctx_incl E L p own copy
+
+/-- The reflexive-subtype case of source
+[`tctx_extract_hasty_here_copy`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v#L233-240).
+The extracted entry uses the same ownership as the retained entry. -/
+theorem tctx_extract_hasty_here_copy (E : ExternalCtx) (L : LocalCtx) (p p' : Expr)
+    (own : Ownership GF) (rest : TypeCtx GF) (eq : p = p') (copy : OwnershipCopy own) :
+    TypeCtxExtractHasty E L p own (.hasty p' own :: rest) (.hasty p' own :: rest) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.tctx_extract_hasty_here_copy E L p p' own rest eq copy
+
+/-- Source [`copy_elem_of_tctx_incl`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v#L208-215).
+Copy a hasty entry from any position while retaining the original context in order. -/
+theorem copy_elem_of_tctx_incl (E : ExternalCtx) (L : LocalCtx) (T : TypeCtx GF) (p : Expr)
+    (own : Ownership GF) (copy : OwnershipCopy own) (mem : .hasty p own ∈ T) :
+    TypeCtxIncl E L T (.hasty p own :: T) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.copy_elem_of_tctx_incl E L T p own copy mem
+
 theorem tctx_extract_ctx_nil (E : ExternalCtx) (L : LocalCtx) (T : TypeCtx GF) :
     TypeCtxExtractCtx E L [] T T := tctx_incl_perm E L (List.Perm.refl _)
 

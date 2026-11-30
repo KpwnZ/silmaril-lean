@@ -195,9 +195,18 @@ with the other half, and recombines them into the full token at `κ`.
   and copied integer to a continuation using the original local context.
   [Source assignment][source-assign] · [Source dereference][source-deref] ·
   [Heap WP][lean-heap-wp] · [Typed client][unique-checks]
-- The extraction constructors above rearrange exact entries. Copying and
-  subtype-directed extraction have separate source rules. Executable
-  block operations use the separate memcpy rules.
+- `copy_tctx_incl` and `copy_elem_of_tctx_incl` derive an extra hasty
+  entry from `Copy.copy_persistent`. Both entries refer to the same
+  evaluated value and the remaining context stays in its original order.
+  `tctx_extract_hasty_here_copy` checks the reflexive-subtype case of the
+  source head rule. The checked `type_letpath` client extracts a Copy
+  entry past an arbitrary frame and passes the resulting value to a
+  continuation that requires the retained path, the frame, and the
+  original local context.
+  [Source Copy extraction][source-copy-extract] · [Checked client][context-checks]
+- Extraction across different ownership predicates needs the source's
+  subtype entailment. Executable block operations use the separate
+  memcpy rules.
   [Source extraction][source-extract] · [Source memcpy][source-memcpy]
 - `uniq_mono` uses `bor_shorten` for the ownership arm and `bor_iff` to
   change the pointee proof. The shared arm uses intersection monotonicity
@@ -354,6 +363,8 @@ scripts/check-layout.sh
 [context-thms]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Context/Thms.lean
 [source-path]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v#L25-106
 [source-extract]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v#L225-271
+[source-copy-extract]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v#L204-240
+[context-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Context/Checks.lean
 [source-letpath]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L177-190
 [source-copy]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L392-402
 [source-deref]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L218-242

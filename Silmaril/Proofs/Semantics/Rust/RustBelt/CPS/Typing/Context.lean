@@ -181,6 +181,45 @@ theorem tctx_extract_hasty_further (E : ExternalCtx) (L : LocalCtx) (p : Expr)
   tctx_incl_trans E L (tctx_incl_cons E L x extract)
     (tctx_incl_perm E L (List.Perm.swap (.hasty p own) x rest))
 
+-- Frame the entire tail while duplicating the selected hasty entry.
+private theorem copy_tctx_incl_head (E : ExternalCtx) (L : LocalCtx) (p : Expr)
+    (own : Ownership GF) (copy : OwnershipCopy own) (rest : TypeCtx GF) :
+    TypeCtxIncl E L (.hasty p own :: rest) (.hasty p own :: .hasty p own :: rest) := by
+  intro tid q
+  simp only [typeCtx, typeCtxEntry]
+  iintro _ _ HL ⟨⟨%v, %eval, Hown⟩, HT⟩
+  letI : Persistent (own tid [v]) := copy tid [v]
+  ihave #Hown := Hown
+  imodintro
+  iframe HL HT
+  isplitl []
+  all_goals
+    iexists v
+    iframe Hown
+    ipureintro
+    exact eval
+
+theorem copy_tctx_incl (E : ExternalCtx) (L : LocalCtx) (p : Expr)
+    (own : Ownership GF) (copy : OwnershipCopy own) :
+    TypeCtxIncl E L [.hasty p own] [.hasty p own, .hasty p own] :=
+  copy_tctx_incl_head E L p own copy []
+
+theorem tctx_extract_hasty_here_copy (E : ExternalCtx) (L : LocalCtx) (p p' : Expr)
+    (own : Ownership GF) (rest : TypeCtx GF) (eq : p = p') (copy : OwnershipCopy own) :
+    TypeCtxExtractHasty E L p own (.hasty p' own :: rest) (.hasty p' own :: rest) :=
+  eq ▸ copy_tctx_incl_head E L p own copy rest
+
+theorem copy_elem_of_tctx_incl (E : ExternalCtx) (L : LocalCtx) (T : TypeCtx GF) (p : Expr)
+    (own : Ownership GF) (copy : OwnershipCopy own) (mem : .hasty p own ∈ T) :
+    TypeCtxIncl E L T (.hasty p own :: T) := by
+  induction T with
+  | nil => cases mem
+  | cons x T ih =>
+    rcases List.mem_cons.mp mem with eq | mem
+    · subst x
+      exact tctx_extract_hasty_here_copy E L p p own T rfl copy
+    · exact tctx_extract_hasty_further E L p own x (ih mem)
+
 theorem tctx_extract_ctx_hasty (E : ExternalCtx) (L : LocalCtx) (p : Expr) (own : Ownership GF)
     {input T middle rest : TypeCtx GF}
     (head : TypeCtxExtractHasty E L p own T middle)
