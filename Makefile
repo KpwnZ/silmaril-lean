@@ -34,6 +34,8 @@ CERBERUS_TARGETS := CerberusTests cerb-lean ail-lean core-lean core-elab cfront 
 # The C compiler's executables (docs/projects/ccomp.md).
 CCOMP_TARGETS := ccomp ccomp-legacy ccomp-verified csem decompile
 CHECK_TARGETS ?= sqlite_file_format_compatibility sqlite_lean sqlite_image_lean Silmaril SilmarilSpecTec SilmarilSpecTecMeta SilmarilWasiWit SilmarilWasmProject SilmarilLogicGraphData ProjectSelfTest wasm-pages elf-pages wasm-region-map $(WASM_TOOLS) wasm-shell-lean $(CERBERUS_TARGETS) SysVTvExample CompilesToExamples cexplorer-export $(CCOMP_TARGETS)
+# Redis typed choice-trace proofs and executable fixture.
+CHECK_TARGETS += +Silmaril.Servers.Redis.Trace.Typed.Thms
 CHECK_TARGETS += sqlite-result-csv-regression +Silmaril.Formats.Sqlite.ResultInterop.Csv.Checks
 CHECK_TARGETS += sqlite-result-parquet-regression +Silmaril.Formats.Sqlite.ResultInterop.Parquet.Checks
 CHECK_TARGETS += sqlite-result-text-regression +Silmaril.Formats.Sqlite.ResultInterop.Utf8.Checks
@@ -286,6 +288,8 @@ check-runtime-core:
 	$(MAKE) process-gates
 	$(if $(filter Silmaril +Silmaril.Servers.Redis.Trace.% +Silmaril.Proofs.Servers.Redis.Trace,$(CHECK_TARGETS)),\
 		$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true --run tools/redis-trace/Demo.lean)
+	$(if $(filter Silmaril +Silmaril.Servers.Redis.Trace.Typed.% +Silmaril.Proofs.Servers.Redis.Trace.Typed,$(CHECK_TARGETS)),\
+		$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true --run tools/redis-trace/TypedDemo.lean)
 	examples/layout/gen-lean.sh --check
 	$(if $(filter Silmaril +Silmaril.Numeric.TimeZone.% +Silmaril.Proofs.Numeric.TimeZone.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.Numeric.TimeZone.Thms +Silmaril.Numeric.TimeZone.Named.Thms +Silmaril.Numeric.TimeZone.Database.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/numeric/datetime-falsehoods/Policy.lean)
 	$(if $(filter Silmaril +Silmaril.Numeric.TimeZone.% +Silmaril.Proofs.Numeric.TimeZone.% +Silmaril.Formats.TZif.LocalTypes.% +Silmaril.Formats.TZif.Defs,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.Numeric.TimeZone.Policy.Thms +Silmaril.Formats.TZif.LocalTypes.Defs +Silmaril.Data.IncludeBytes && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/numeric/daylight-saving/Regression.lean)

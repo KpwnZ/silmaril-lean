@@ -1,0 +1,21 @@
+schema = 1
+status = "experimental"
+reference = "../reference.json"
+documentation = "typed-choice-trace.md"
+projection = ["admissible-histories.toml", "wire-admissible-histories.toml"]
+upstream_refinement = "unproved"
+
+[profile]
+fragment = ["HGETALL key", "SPOP key count with 0 <= count < 2^63"]
+initial_store = "Finite list of typed byte-key bindings, last binding wins, other keys absent"
+schedule = "Valid finite completed histories in client program order, with an index into the remaining calls per step"
+local_witnesses = ["Hash field/value permutation", "Distinct live set sample of size min(count, cardinality)"]
+observations = ["Identified serial log", "Exact recorded errors and ordered bulk arrays", "Entire final typed store"]
+exclusions = ["Byte framing", "EXEC", "Expiry", "Timing", "Cluster", "Network delivery", "Sampling distributions"]
+
+[evidence]
+defs = "Silmaril/Servers/Redis/Trace/Typed/Defs.lean"
+theorems = "Silmaril/Servers/Redis/Trace/Typed/Thms.lean"
+demo = "tools/redis-trace/TypedDemo.lean"
+bridge = ["initialStore_snoc", "run_replay", "run_sound", "run_complete", "run_choice_count"]
+fixture = ["Two hash orders and two surviving sets", "Alternate client schedule", "Rejected duplicate and removed members", "Rejected reply mismatch, client-order violation and trailing witness"]

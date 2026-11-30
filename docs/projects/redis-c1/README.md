@@ -45,6 +45,9 @@ documentation, image and module identities are in [reference.json](reference.jso
 - [Experimental clean typed EXEC](experimental/typed-exec.md) runs admitted
   transaction FIFOs as whole actions in completed histories.
   [Evidence shard](experimental/typed-exec.toml)
+- The experimental typed choice-trace VM replays completed HGETALL and counted SPOP calls
+  with explicit reply-order and sampling witnesses. [Profile](experimental/typed-choice-trace.md) ·
+  [Evidence shard](experimental/typed-choice-trace.toml)
 - [Experimental architecture, composition, and coverage guide](experimental/architecture-and-coverage.md)
   traces binary framing through typed handlers to client histories, compares
   consistency and composition boundaries, and records a reproducible coverage
