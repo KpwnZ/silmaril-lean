@@ -272,6 +272,10 @@ inductive Code : Core.Closure.Layout → Type where
   | discardCall {layout} (callee : Expr layout) (arguments : List (Expr layout)) (next : Code layout) : Code layout
   | defineClass {layout} (destination : Slot layout) (plan : Class.Plan layout (Expr layout))
       (next : Code layout) : Code layout
+  | defineClassMethod {layout} (destination : Slot layout) (plan : Class.Plan layout (Expr layout))
+      (after : Class.Assignments layout) (name : Name) (path : BlockPath) (methodLayout : Core.Closure.Layout)
+      (parameters : Parameters methodLayout) (captures : Fin methodLayout.captures → CaptureSlot layout)
+      (body : Code methodLayout) (next : Code layout) : Code layout
   | mutate {layout} (mutation : Class.Mutation (Expr layout)) (next : Code layout) : Code layout
   | tryExcept {layout} (plan : TryPlan layout) (next : Code layout) : Code layout
   | assign {layout} (destination : Slot layout) (value : Expr layout) (next : Code layout) : Code layout
@@ -290,7 +294,8 @@ def Code.childPaths {layout : Core.Closure.Layout} : Code layout → List BlockP
   | .assign _ _ next | .assert _ next | .assertFreeVars _ _ _ next
   | .assertCellVars _ _ next | .assertCodeNames _ _ next | .discardCall _ _ next
   | .tryExcept _ next | .defineClass _ _ next | .mutate _ next => next.childPaths
-  | .closure _ path _ _ _ child next => path :: (child.childPaths ++ next.childPaths)
+  | .closure _ path _ _ _ child next | .defineClassMethod _ _ _ _ path _ _ _ child next =>
+    path :: (child.childPaths ++ next.childPaths)
   | .returnClosure path _ _ _ child _ => path :: child.childPaths
 
 def fixed (parameter : Source.Parameter) : Bool :=
@@ -561,7 +566,40 @@ def classPlan? (parent child : Scope) (allowGlobals : Bool) (name : Name)
   if child.context.kind != .class_ || Class.reserved name then none else
     let base ← classBase? parent allowGlobals bases
     let assignments ← classAssignments? parent child body
-    return ⟨name, base, assignments⟩
+    return ⟨name, base, assignments, none⟩
+
+structure ClassMethodSource (source : List Source.Stmt) where
+  before : List Source.Stmt
+  name : Name
+  parameters : List Source.Parameter
+  body : List Source.Stmt
+  after : List Source.Stmt
+  shape : source = before ++ .functionDef name parameters body [] none :: after
+
+theorem ClassMethodSource.body_lt {source : List Source.Stmt} (method : ClassMethodSource source) :
+    sizeOf method.body < sizeOf source := by
+  obtain ⟨before, name, parameters, body, after, rfl⟩ := method
+  have member : Source.Stmt.functionDef name parameters body [] none ∈
+      before ++ .functionDef name parameters body [] none :: after := by simp
+  have smaller := List.sizeOf_lt_of_mem member
+  simp at smaller ⊢
+  omega
+
+def classMethod? : (source : List Source.Stmt) → Option (ClassMethodSource source)
+  | [] => none
+  | .functionDef name parameters body [] none :: rest => some ⟨[], name, parameters, body, rest, rfl⟩
+  | statement :: rest => (classMethod? rest).map fun method =>
+      ⟨statement :: method.before, method.name, method.parameters, method.body, method.after,
+        congrArg (List.cons statement) method.shape⟩
+
+def methodPlan? (parent child : Scope) (allowGlobals : Bool) (name : Name) (bases : List Source.Expr)
+    {source : List Source.Stmt} (method : ClassMethodSource source) :
+    Option (Class.Plan (frameLayout parent) (Expr (frameLayout parent)) × Class.Assignments (frameLayout parent)) := do
+  if (Class.reserved method.name && method.name != "__init__") || child.access method.name != some .className then none
+  else
+    let plan ← classPlan? parent child allowGlobals name bases method.before
+    let after ← classAssignments? parent child method.after
+    return (plan, after)
 
 def mutationOperand? (scope : Scope) (allowGlobals : Bool) :
     Source.Expr → Option (Expr (frameLayout scope))
@@ -664,6 +702,21 @@ inductive Translation : (tree : ScopeTree) → Nat → List Source.Stmt →
       (checked : mutation? tree.scope allowGlobals statement = some mutation)
       (tail : Translation tree index rest next) :
       Translation tree index (statement :: rest) (.mutate mutation next)
+  | defineClassMethod {tree index name bases body rest child method slot plan after parameters code next allowGlobals}
+      (found : tree.children[index]? = some child)
+      (methodChild : child.children = [method])
+      (definition : ClassMethodSource body)
+      (methodPath : method.scope.context.path = tree.scope.context.path ++ [index, 0])
+      (methodKind : method.scope.context.kind = .function)
+      (destination : SlotTranslation tree.scope name slot)
+      (checked : methodPlan? tree.scope child.scope allowGlobals name bases definition = some (plan, after))
+      (profile : definition.parameters.all fixed = true)
+      (order : parameters.slots.map (parameterName method.scope) = definition.parameters.map Source.Parameter.name)
+      (captures : Source.Closure.Layout tree.scope method.scope.captures)
+      (inner : Translation method 0 definition.body code) (tail : Translation tree (index + 1) rest next) :
+      Translation tree index (.classDef name bases body [] [] :: rest)
+        (.defineClassMethod slot plan after definition.name method.scope.context.path (frameLayout method.scope)
+          parameters (captureOperands captures) code next)
   | defineClass {tree index name bases body rest child slot plan next allowGlobals}
       (found : tree.children[index]? = some child) (emptyChildren : child.children = [])
       (path : child.scope.context.path = tree.scope.context.path ++ [index])
@@ -772,15 +825,38 @@ private def lowerOrdinaryBody (tree : ScopeTree) (allowGlobals : Bool)
     match found : tree.children[childIndex]? with
     | none => throw (.scopeTree path)
     | some child =>
-      if shape : child.children = [] ∧ child.scope.context.path = path then
-        let destination ← lowerSlot tree.scope name
-        match checked : classPlan? tree.scope child.scope allowGlobals name bases body with
-        | none => throw .bodyShape
-        | some plan =>
-          let tail ← lowerOrdinaryBody tree allowGlobals ordinary (childIndex + 1) rest
-          return ⟨.defineClass destination.val plan tail.val,
-            .defineClass found shape.1 shape.2 destination.property checked tail.property⟩
-      else throw .bodyShape
+      match children : child.children with
+      | [] =>
+        if located : child.scope.context.path = path then
+          let destination ← lowerSlot tree.scope name
+          match checked : classPlan? tree.scope child.scope allowGlobals name bases body with
+          | none => throw .bodyShape
+          | some plan =>
+            let tail ← lowerOrdinaryBody tree allowGlobals ordinary (childIndex + 1) rest
+            return ⟨.defineClass destination.val plan tail.val,
+              .defineClass found children located destination.property checked tail.property⟩
+        else throw .bodyShape
+      | [method] =>
+        let some definition := classMethod? body | throw .bodyShape
+        if located : method.scope.context.path = tree.scope.context.path ++ [childIndex, 0] ∧
+            method.scope.context.kind = .function then
+          let clear ← if checked : method.scope.context.containsYield = false then pure (PLift.up checked)
+            else throw (.unsupportedGenerator method.scope.context.path)
+          let destination ← lowerSlot tree.scope name
+          let parameters ← checkParameters method.scope definition.parameters
+          let some captures := Source.Closure.layout? tree.scope method.scope.captures
+            | throw (.captureLayout method.scope.context.path)
+          match checked : methodPlan? tree.scope child.scope allowGlobals name bases definition with
+          | none => throw .bodyShape
+          | some (plan, after) =>
+            let code ← lowerOrdinaryBody method allowGlobals clear.down 0 definition.body
+            let tail ← lowerOrdinaryBody tree allowGlobals ordinary (childIndex + 1) rest
+            return ⟨.defineClassMethod destination.val plan after definition.name method.scope.context.path
+              (frameLayout method.scope) parameters.val (captureOperands captures) code.val tail.val,
+              .defineClassMethod found children definition located.1 located.2 destination.property checked
+                parameters.property.1 parameters.property.2 captures code.property tail.property⟩
+        else throw .bodyShape
+      | _ => throw .bodyShape
   | .functionDef name declaration body [] none :: rest => do
     let path := tree.scope.context.path ++ [childIndex]
     match found : tree.children[childIndex]? with
@@ -819,7 +895,7 @@ private def lowerOrdinaryBody (tree : ScopeTree) (allowGlobals : Bool)
 termination_by body => sizeOf body
 decreasing_by
   all_goals simp_wf
-  all_goals first | omega | have smaller := shape.body_lt; omega
+  all_goals first | omega | have smaller := shape.body_lt; omega | have smaller := definition.body_lt; omega
 
 end
 

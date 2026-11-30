@@ -104,7 +104,7 @@ def pin_cases(upstream):
   [("test_object_class", .error (.raised (.runtime (.nameError "object"))))]"""
 
     yield "".join(lines[:20]) + "\n" + lines[-1], "#guard (compile pythonSource).isOk"
-    for source in ("".join(lines[:33]) + "\n" + lines[-1], raw):
+    for source in ("".join(lines[:35]) + "\n" + lines[-1], raw):
         yield source, """#guard match compile pythonSource with
   | .error (.source (.functionBody .bodyShape)) => true
   | _ => false"""
@@ -329,5 +329,5 @@ if __name__ == "__main__":
         STOCK["INTAKE"]["check_lean_batch"](fixture, fixture.with_suffix(".lean"), cases, LEAN,
                                             extra_imports=STOCK["IMPORTS"])
     print(json.dumps({"cpython": "3.13.5", "controls": len(focused), "allocation_controls": len(allocating),
-                      "matched_pin_prefix": 17, "first_rejected_statement": 30,
+                      "matched_pin_prefix": 17, "first_rejected_statement": 35,
                       "full_pin_admitted": False, "full_pin_completed_cpython": True}))

@@ -44,14 +44,62 @@ private def classSpace (placement : Seeded.SeedPlacement) (builder : String) (mo
     else space.unbindGlobal "__name__"
   globals.foldl (fun current (name, value) => current.bindGlobal name value) space
 
+private def initReturns (heap : Core.Closure.Heap) (events : List Core.Closure.Executor.Event) :
+    List (Option (Except Core.Closure.RuntimeError Value)) :=
+  (events.zip events.tail).filterMap fun (enter, next) =>
+    match enter with
+    | .enter (.function fn) =>
+      if (List.range heap.next).any (fun address =>
+          match heap.contents address with
+          | some (.linkedClass definition) => definition.method.any fun (name, method) =>
+              name == "__init__" && decide (method = fn)
+          | _ => false) then
+        some (match next with
+          | .resume result => some (result.map Seeded.seededValue)
+          | _ => none)
+      else none
+    | _ => none
+
+open Core.Closure.Finite (HeapTable)
+open Core.Closure.Finite.Executor (CodeRows)
+
+private def firstInvocation {scope : Source.Scope} (table : Core.Closure.Executor.CodeTable) :
+    Nat → Compile.ModuleEntry.Functions.Run.State scope → Option Core.Module.Functions.Invocation
+  | _, .calling invocation _ => some invocation
+  | 0, _ => none
+  | fuel + 1, state => firstInvocation table fuel (advance table state).2
+
+private def eventView : Core.Closure.Executor.Event → String
+  | .enter value => "enter " ++ reprStr (Seeded.seededValue value)
+  | .resume result => "resume " ++ reprStr (result.map Seeded.seededValue)
+  | .complete result => "complete " ++ reprStr (result.map Seeded.seededValue)
+  | .fault failure => "fault " ++ reprStr failure
+
+private def finiteMatches {source : Source.Module} (compiled : Compiled source) (space : Namespace) : Bool := Id.run do
+  let some invocation := firstInvocation compiled.table 512
+    (.ready (Seeded.callbackSession space startingHeap) compiled.instructions) | return false
+  let .running initial frame body stack := invocation.state | return false
+  let heap := (HeapTable.empty.reserve 1).bind ⟨0⟩ (.int 37) (by decide)
+  if initial.next != heap.next || heapView initial != heapView heap.project then return false
+  let rows := compiled.entries.zipIdx.foldl (fun (rows : CodeRows) (entry, key) => rows.insert key entry) ∅
+  let (ordinaryEvents, ordinary) := invocation.runPrefix compiled.table 512
+  let (finiteEvents, finite) := Core.Closure.Finite.Executor.runPrefixWith
+    rows invocation.globals invocation.classBuilder 512 (.running ⟨heap, frame⟩ body stack)
+  let .finished ordinaryHeap ordinaryResult := ordinary.state | return false
+  let .finished finiteHeap finiteResult := finite | return false
+  return ordinaryEvents.map eventView == finiteEvents.map eventView &&
+    reprStr (ordinaryResult.map Seeded.seededValue) == reprStr (finiteResult.map Seeded.seededValue) &&
+    ordinaryHeap.next == finiteHeap.next && heapView ordinaryHeap == heapView finiteHeap.project
+
 private def classRun (source : Source.Module) (entry builder : String) (moduleName : Bool)
     (expected : Completion) (outcome : Result) (frontier : Nat) (classes : List ClassView)
     (cells : List (Nat × Value) := []) (earlier : List (String × Result) := [])
-    (globals : Bindings := []) : Bool := Id.run do
+    (globals : Bindings := [])
+    (initializers : Option (List (Option (Except Core.Closure.RuntimeError Value))) := none) : Bool := Id.run do
   let .ok compiled := compile source | return false
   let verify (placement : Seeded.SeedPlacement) : Bool := Id.run do
     let space := classSpace placement builder moduleName globals
-    let (_, state) := runPrefix compiled.table 512
+    let (events, state) := runPrefix compiled.table 512
       (.ready (Seeded.callbackSession space startingHeap) compiled.instructions)
     let .finished ordinary completion := state | return false
     let seeded := Seeded.run space compiled startingHeap
@@ -60,6 +108,7 @@ private def classRun (source : Source.Module) (entry builder : String) (moduleNa
       ordinary.heap.next == frontier && seeded.heap.next == frontier &&
       heapView ordinary.heap == heapView seeded.heap &&
       classView seeded.heap == classes &&
+      (initializers.map (· == initReturns ordinary.heap events && finiteMatches compiled space)).getD true &&
       (seeded.heap.contents 0).map Seeded.seededValue == some (.int 37) &&
       cells.all (fun (address, value) => (seeded.heap.contents address).map Seeded.seededValue == some value) &&
       seeded.residual.builtins == space.builtins &&
@@ -77,7 +126,8 @@ def control_source(body, setup=""):
     ) + "\nexercise()\ntail = 9\n"
 
 
-def run_python(source, helpers, preamble, *, builder="stock", module_name=True, globals=None):
+def run_python(source, helpers, preamble, *, builder="stock", module_name=True, globals=None,
+               construction=None):
     stock = {"object": object, "type": type, "hasattr": hasattr,
              "AttributeError": AttributeError, "TypeError": TypeError}
     if builder == "stock":
@@ -96,6 +146,9 @@ def run_python(source, helpers, preamble, *, builder="stock", module_name=True, 
     class_bodies, receipts, allocations, reached = [], [], [], []
 
     def trace(frame, event, arg):
+        if (construction is not None and frame.f_code.co_filename == filename and
+                frame.f_code.co_name == "__init__" and event in ("call", "return", "exception")):
+            construction.append((event, dict(frame.f_locals), arg))
         if event == "call" and frame.f_code in helper_codes:
             receipts.append(tuple(frame.f_locals[n] for n in helper_codes[frame.f_code]))
         if frame.f_code.co_filename == filename and event == "return":
@@ -109,6 +162,11 @@ def run_python(source, helpers, preamble, *, builder="stock", module_name=True, 
         if code.co_filename == filename and callee is object:
             assert first_argument is sys.monitoring.MISSING
             allocations.append(code.co_name)
+            if construction is not None:
+                construction.append(("object", code.co_name))
+        elif (construction is not None and code.co_filename == filename and
+              isinstance(callee, type) and callee.__module__ == "checked_classes"):
+            construction.append(("construct", callee.__name__))
 
     saved = sys.gettrace()
     sys.monitoring.use_tool_id(4, "linked class operands")
@@ -177,10 +235,39 @@ def pin_cases(upstream, placements):
             cells += f", (8, .dictionaryData {entries})"
         yield source, f"""#guard classRun pythonSource "test_object_class" "stock" true .normal (.ok .none)
   {9 if end >= 28 else 8} [(4, "Cdict", none, [])] [{cells}]"""
+    for end in (32, 33, 34):
+        source = "".join(lines[:end]) + "\n" + lines[-1]
+        for helpers, preamble in placements:
+            construction = []
+            outcome, _, bodies, calls, count, reached = run_python(source, helpers, preamble,
+                                                                  construction=construction)
+            assert outcome is None and count == 3 and [name for name, _ in bodies] == ["Cdict", "F"]
+            cls = reached[0]["F"]
+            assert cls.__init__.__qualname__ == "test_object_class.<locals>.F.__init__"
+            assert calls[-1] == ({"foo": 1}, {"foo": 1})
+            if end == 34:
+                instance = reached[0]["m"]
+                assert type(instance) is cls and instance.__dict__ == {"name": "a"}
+                assert [event[0] for event in construction] == [
+                    "object", "object", "object", "construct", "construct", "call", "return"]
+                enter, leave = construction[-2:]
+                assert enter[1] == {"self": instance, "name": "a"}
+                assert leave[1] == enter[1] and leave[2] is None
+            else:
+                assert [event[0] for event in construction] == ["object", "object", "object", "construct"]
+        cells = f"""[(5, .linkedInstance ⟨⟨5⟩, ⟨4⟩, ⟨6⟩⟩),
+    (6, .dictionaryData {dictionary_entries({"foo": 1})}),
+    (7, .dictionaryData []), (8, .dictionaryData {dictionary_entries({"foo": 1})})"""
+        if end == 34:
+            cells += """, (10, .linkedInstance ⟨⟨10⟩, ⟨9⟩, ⟨11⟩⟩),
+    (11, .dictionaryData [(.text (Core.Text.ofString "name"), .text (Core.Text.ofString "a"))])"""
+        returns = "[some (.ok .none)]" if end == 34 else "[]"
+        yield source, f"""#guard classRun pythonSource "test_object_class" "stock" true .normal (.ok .none)
+  {12 if end == 34 else 10} [(4, "Cdict", none, []), (9, "F", none, [])] {cells}] [] [] (some {returns})"""
     yield source, """#guard stockRun pythonSource false (.raised (.nameError "object"))
   (.error (.raised (.runtime (.nameError "object")))) 0 []
   [("test_object_class", .error (.raised (.runtime (.nameError "object"))))]"""
-    for rejected in ("".join(lines[:33]) + "\n" + lines[-1], raw):
+    for rejected in ("".join(lines[:35]) + "\n" + lines[-1], raw):
         yield rejected, """#guard match compile pythonSource with
   | .error (.source (.functionBody .bodyShape)) => true
   | _ => false"""
@@ -314,7 +401,7 @@ def controls(placements):
         "@decorator\nclass C:\n    pass",
         "class C(metaclass=builder):\n    pass",
         "class C(object, object):\n    pass",
-        "class C:\n    def method(self):\n        pass",
+        "class C:\n    def method(self, default=1):\n        pass",
         "class C:\n    __slots__ = ()",
     ):
         yield control_source(body), "#guard !(compile pythonSource).isOk"
@@ -418,6 +505,157 @@ def mutation_controls(placements):
         yield control_source(f"class C:\n    pass\nx = C()\n{statement}"), "#guard !(compile pythonSource).isOk"
 
 
+def initializer_controls(placements):
+    source = control_source("""
+        captured = 4
+        class Parent:
+            captured = 50
+            before = captured
+            def __init__(receiver, value, ignored):
+                receiver.value = value
+                receiver.from_outer = captured
+            after = before
+        class Child(Parent):
+            def ordinary(self):
+                return 91
+        captured = 7
+        factory = Child
+        made = factory(12, object())
+        ___assertEqual(made.value, 12)
+        ___assertEqual(made.from_outer, 7)
+        """)
+    for helpers, preamble in placements:
+        construction = []
+        outcome, scope, bodies, calls, count, reached = run_python(source, helpers, preamble,
+                                                                 construction=construction)
+        assert outcome is None and count == 1 and scope["tail"] == 9 and calls == [(12, 12), (7, 7)]
+        parent = bodies[0][1]
+        assert (parent["captured"], parent["before"], parent["after"]) == (50, 50, 50)
+        made = reached[0]["made"]
+        assert type(made) is reached[0]["Child"] and made.__dict__ == {"value": 12, "from_outer": 7}
+        assert [event[0] for event in construction] == ["object", "construct", "call", "return"]
+        assert construction[1] == ("construct", "Child")
+        assert construction[2][1]["receiver"] is made and construction[2][1]["value"] == 12
+        assert type(construction[2][1]["ignored"]) is object and construction[2][1]["captured"] == 7
+        assert construction[3][2] is None
+    yield source, f"""#guard classRun pythonSource "exercise" "stock" true .normal (.ok .none)
+  7 [(2, "Parent", none, [("captured", .int 50), ("before", .int 50), ("after", .int 50)]),
+     (3, "Child", some 2, [])]
+  [(1, .int 7), (4, .stockObject ⟨4⟩), (5, .linkedInstance ⟨⟨5⟩, ⟨3⟩, ⟨6⟩⟩),
+   (6, .dictionaryData {dictionary_entries({"value": 12, "from_outer": 7})})]
+  [] [] (some [some (.ok .none)])"""
+
+    source = control_source("""
+        class Saved:
+            field = 4
+            def field(self):
+                return 0
+            field = 9
+        made = Saved()
+        ___assertEqual(made.field, 9)
+        """)
+    for helpers, preamble in placements:
+        construction = []
+        outcome, _, bodies, calls, _, _ = run_python(source, helpers, preamble, construction=construction)
+        assert outcome is None and calls == [(9, 9)] and bodies[0][1]["field"] == 9
+        assert construction == [("construct", "Saved")]
+    yield source, """#guard classRun pythonSource "exercise" "stock" true .normal (.ok .none)
+  4 [(1, "Saved", none, [("field", .int 9)])] [(3, .dictionaryData [])] [] [] (some [])"""
+
+    for tail, py_kind, py_message, error, observation, events in (
+        ("return 5", "TypeError", "__init__() should return None, not 'int'",
+         '(Core.Closure.Class.typeError "__init__() should return None, not \'int\'")',
+         ".raised (.runtime ERROR)", "[some (.ok (.int 5))]"),
+        ("return receiver", "TypeError", "__init__() should return None, not 'C'",
+         '(Core.Closure.Class.typeError "__init__() should return None, not \'C\'")',
+         ".raised (.runtime ERROR)", "[some (.ok (.linkedInstance ⟨⟨3⟩, ⟨2⟩, ⟨4⟩⟩))]"),
+        ("return absent", "NameError", "name 'absent' is not defined",
+         '(.nameError "absent")', ".raised (.runtime ERROR)", "[some (.error ERROR)]"),
+        ("assert False", "AssertionError", "",
+         ".assertionError", ".raised (.assertionError .empty)", "[some (.error ERROR)]"),
+    ):
+        source = control_source(f"""
+            result = 17
+            def keep():
+                return result
+            class C:
+                def __init__(receiver, value):
+                    receiver.saved = value
+                    {tail}
+            result = C(6)
+            """)
+        for helpers, preamble in placements:
+            construction = []
+            outcome, scope, _, calls, count, reached = run_python(source, helpers, preamble,
+                                                                  construction=construction)
+            assert outcome == (py_kind, py_message) and "tail" not in scope and not calls and count == 0
+            assert reached[0]["result"] == 17
+            enters = [event for event in construction if event[0] == "call"]
+            assert len(enters) == 1
+            receiver = enters[0][1]["receiver"]
+            assert receiver.__dict__ == {"saved": 6}
+            if py_kind == "TypeError":
+                assert construction[-1][0] == "return"
+                assert construction[-1][2] == (5 if tail == "return 5" else receiver)
+            else:
+                assert [event[0] for event in construction] == ["construct", "call", "exception", "return"]
+        yield source, f"""#guard classRun pythonSource "exercise" "stock" true (.raised {error})
+  (.error ({observation.replace('ERROR', error)})) 5 [(2, "C", none, [])]
+  [(1, .int 17), (3, .linkedInstance ⟨⟨3⟩, ⟨2⟩, ⟨4⟩⟩),
+   (4, .dictionaryData {dictionary_entries({"saved": 6})})]
+  [] [] (some {events.replace('ERROR', error)})"""
+
+    for call, expected, error, trace, frontier, cells in (
+        ("missingCtor(object())", ("NameError", "name 'missingCtor' is not defined"),
+         '(.nameError "missingCtor")', [], 2, "[]"),
+        ("C(object(), missingArg)", ("NameError", "name 'missingArg' is not defined"),
+         '(.nameError "missingArg")', ["object"], 3, "[(2, .stockObject ⟨2⟩)]"),
+        ("C(object())", ("TypeError", "exercise.<locals>.C.__init__() missing 1 required positional argument: 'second'"),
+         "(.positionalArity 3 2)", ["object", "construct"], 5,
+         "[(2, .stockObject ⟨2⟩), (3, .linkedInstance ⟨⟨3⟩, ⟨1⟩, ⟨4⟩⟩), (4, .dictionaryData [])]"),
+    ):
+        source = control_source(f"""
+            class C:
+                def __init__(receiver, first, second):
+                    def kept():
+                        return first
+            {call}
+            """)
+        for helpers, preamble in placements:
+            construction = []
+            outcome, scope, _, calls, count, _ = run_python(source, helpers, preamble, construction=construction)
+            assert (outcome, [event[0] for event in construction]) == (expected, trace), (call, outcome, construction)
+            assert "tail" not in scope and not calls and count == trace.count("object")
+        yield source, f"""#guard classRun pythonSource "exercise" "stock" true (.raised {error})
+  (.error (.raised (.runtime {error}))) {frontier} [(1, "C", none, [])] {cells}
+  [] [] (some [])"""
+
+    # A CPython-only observer sees the default allocation even when argument
+    # binding rejects before the first initializer instruction.
+    observed = []
+
+    class BindingProbe:
+        def __init__(self, argument):
+            observed.append("body")
+
+        def __del__(self):
+            observed.append(("allocated", type(self).__name__, self.__dict__))
+
+    try:
+        BindingProbe()
+    except TypeError:
+        observed.append("bind rejected")
+    assert observed == [("allocated", "BindingProbe", {}), "bind rejected"]
+
+    for body in (
+        "class C:\n    def __init__(self, arg=4):\n        pass",
+        "class C:\n    def __new__(self):\n        pass",
+        "class C:\n    def __init__(self):\n        return __class__",
+        "class C:\n    def first(self):\n        pass\n    def second(self):\n        pass",
+    ):
+        yield control_source(body), "#guard !(compile pythonSource).isOk"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--upstream", type=Path, required=True)
@@ -429,14 +667,17 @@ def main():
     placements = ((builtin, False), (preamble, True))
     cases = list(controls(placements))
     mutations = list(mutation_controls(placements))
-    fixtures = list(pin_cases(args.upstream, placements)) + cases + mutations
+    initializers = list(initializer_controls(placements))
+    fixtures = list(pin_cases(args.upstream, placements)) + cases + mutations + initializers
+    finite = "Silmaril.Languages.Python.Core.Closure.Finite.Executor.Defs"
+    imports = (*STOCK["IMPORTS"], f"import {finite}", f"meta import {finite}")
     with tempfile.TemporaryDirectory() as temporary:
         fixture = Path(temporary) / "Fixture.py"
         STOCK["INTAKE"]["check_lean_batch"](fixture, fixture.with_suffix(".lean"), fixtures, LEAN,
-                                            extra_imports=STOCK["IMPORTS"])
+                                            extra_imports=imports)
     print(json.dumps({"cpython": "3.13.5", "class_controls": len(cases), "mutation_controls": len(mutations),
-                      "matched_pin_prefix": 29, "last_effect_line": 28,
-                      "first_rejected_statement": 30, "full_pin_admitted": False,
+                      "initializer_controls": len(initializers), "matched_pin_prefix": 34,
+                      "first_rejected_statement": 35, "full_pin_admitted": False,
                       "full_pin_completed_cpython": True, "fixed_profiles_prefix_error": "NameError: object"}))
 
 

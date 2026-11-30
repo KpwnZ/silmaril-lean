@@ -18,6 +18,7 @@ theorem ordinary {tree : Source.ScopeTree} {start : Nat} {source : List Source.S
   | assertCellVars _ _ _ tail | assertCodeNames _ _ _ tail | discardCall _ _ _ tail
   | tryExcept _ _ _ _ _ tail | mutate _ _ tail => exact tail
   | closure _ _ _ _ _ _ _ _ _ _ tail | defineClass _ _ _ _ _ _ tail => exact tail
+  | defineClassMethod _ _ _ _ _ _ _ _ _ _ _ _ _ tail => exact tail
   | returnLambda _ clear _ _ _ _ _ _ _ _ _ => exact clear
 
 theorem ordinaryChild {tree : Source.ScopeTree} {start : Nat} {source : List Source.Stmt}
@@ -42,6 +43,17 @@ theorem ordinaryChild {tree : Source.ScopeTree} {start : Nat} {source : List Sou
       refine ⟨start :: relative, block, ?_, ?_, clear⟩
       · simpa [Source.ScopeTree.atPath, found] using located
       · simpa only [path, List.append_assoc, List.singleton_append] using emitted
+    · exact nextOrdinary later
+  | @defineClassMethod tree start name bases body rest child method slot plan after parameters code next _
+      found methodFound definition methodPath _ _ _ _ _ _ inner tail childOrdinary nextOrdinary =>
+    simp only [Code.childPaths, List.mem_cons, List.mem_append] at member
+    rcases member with direct | nested | later
+    · exact ⟨[start, 0], method.scope, by simp [Source.ScopeTree.atPath, found, methodFound],
+        direct.trans methodPath, ordinary inner⟩
+    · obtain ⟨relative, block, located, emitted, clear⟩ := childOrdinary nested
+      refine ⟨start :: 0 :: relative, block, ?_, ?_, clear⟩
+      · simpa [Source.ScopeTree.atPath, found, methodFound] using located
+      · simpa only [methodPath, List.append_assoc, List.cons_append, List.nil_append] using emitted
     · exact nextOrdinary later
   | @returnLambda tree start source declaration body child params code arguments _ _ _ found path _ _ _ _
       childTranslation childOrdinary =>
@@ -101,6 +113,39 @@ theorem childPaths {tree : Source.ScopeTree} {start : Nat} {source : List Source
       exact ⟨start, suffix, Nat.le_refl _, located⟩
     · obtain ⟨index, suffix, later, located⟩ := laterPath tailMember
       exact ⟨index, suffix, Nat.le_of_lt later, located⟩
+  | @defineClassMethod tree start name bases body rest child method slot plan after parameters code next _
+      _ _ _ methodPath _ _ _ _ _ _ _ _ inner tail =>
+    let parent := tree.scope.context.path
+    have nestedPath {nested : Source.BlockPath} (member : nested ∈ code.childPaths) :
+        ∃ index suffix, nested = parent ++ start :: 0 :: index :: suffix := by
+      obtain ⟨index, suffix, _, located⟩ := inner.2 nested member
+      exact ⟨index, suffix, by
+        simpa only [methodPath, List.append_assoc, List.cons_append, List.nil_append] using located⟩
+    have laterPath {later : Source.BlockPath} (member : later ∈ next.childPaths) :
+        ∃ index suffix, start < index ∧ later = parent ++ index :: suffix :=
+      tail.2 later member
+    have separate : List.Disjoint code.childPaths next.childPaths := by
+      intro candidate inside later
+      obtain ⟨index, suffix, found⟩ := nestedPath inside
+      obtain ⟨other, rest, larger, elsewhere⟩ := laterPath later
+      exact (Nat.ne_of_lt larger) (List.cons.inj (List.append_cancel_left (found.symm.trans elsewhere))).1
+    have distinct : method.scope.context.path ∉ code.childPaths ++ next.childPaths := by
+      intro member
+      rcases List.mem_append.mp member with inside | later
+      · obtain ⟨index, suffix, found⟩ := nestedPath inside
+        have clash := List.append_cancel_left (methodPath.symm.trans found)
+        simp at clash
+      · obtain ⟨index, suffix, larger, found⟩ := laterPath later
+        exact (Nat.ne_of_lt larger) (List.cons.inj (List.append_cancel_left (methodPath.symm.trans found))).1
+    refine ⟨List.nodup_cons.mpr ⟨distinct, inner.1.append tail.1 separate⟩, ?_⟩
+    intro candidate member
+    rcases List.mem_cons.mp member with own | others
+    · exact ⟨start, [0], Nat.le_refl _, own.trans methodPath⟩
+    rcases List.mem_append.mp others with inside | later
+    · obtain ⟨index, suffix, located⟩ := nestedPath inside
+      exact ⟨start, 0 :: index :: suffix, Nat.le_refl _, located⟩
+    · obtain ⟨index, suffix, larger, located⟩ := laterPath later
+      exact ⟨index, suffix, Nat.le_of_lt larger, located⟩
   | @returnLambda tree start source declaration body child params code arguments _ _ _ _ path _ _ _ _ _ inner =>
     let parent := tree.scope.context.path
     have nestedPath {nested : Source.BlockPath} (member : nested ∈ code.childPaths) :

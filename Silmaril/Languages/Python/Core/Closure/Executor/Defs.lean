@@ -72,6 +72,7 @@ abbrev Operand.addInt {layout : Layout} := @Operand.binaryInt layout .add
 inductive Destination (layout : Layout) where
   | store (slot : Slot layout)
   | discard
+  | initializer (instanceValue : LinkedInstance) (destination : Option (Destination layout))
 
 /-- A body ends in a return or a final call. Continuing calls can store
 or discard their returned value. -/
@@ -105,6 +106,19 @@ abbrev Body.returnCall {layout : Layout} (callee : Operand layout) (arguments : 
 abbrev Body.call {layout : Layout} (destination : Slot layout) (callee : Operand layout)
     (arguments : List (Operand layout)) (next : Body layout) : Body layout :=
   .callTo (.store destination) callee arguments next
+
+/-- Keep the constructor's original continuation while the initializer
+runs as an ordinary Python frame. -/
+def initializerCaller (caller : Call.Saved Continuation) (instanceValue : LinkedInstance) :
+    Call.Saved Continuation :=
+  { caller with continuation :=
+      match caller.continuation with
+      | some (destination, body) => some (.initializer instanceValue (some destination), body)
+      | none => some (.initializer instanceValue none, .ret (.literal .none)) }
+
+def afterInitializerCaller (caller : Call.Saved Continuation) (destination : Option (Destination caller.layout))
+    (body : Body caller.layout) : Call.Saved Continuation :=
+  { caller with continuation := destination.map fun target => (target, body) }
 
 abbrev Stack := List (Call.Saved Continuation)
 abbrev CodeTable := Dispatch.CodeTable Body
@@ -286,16 +300,26 @@ def preparationResult {H α : Type} : EStateM.Result Failure H α → Except Fai
   | .ok value _ => .ok value
   | .error failure _ => .error failure
 
+def prepareLinkedClass {H : Type} (ops : Preparation H) (heap : H) (definition : LinkedClass)
+    (arity : Nat) (enterInitializer : Bool) : EStateM.Result Failure H (LinkedInstance × Option Function) :=
+  match Class.initializer (ops.project heap) definition with
+  | .error failure => .error failure heap
+  | .ok init =>
+    if init.isSome && !enterInitializer then .error .unsupportedPreparedCall heap
+    else if init.isNone && arity != 0 then .error (.defined (Class.typeError s!"{definition.name}() takes no arguments")) heap
+    else
+      let identity : CellId := ⟨(ops.project heap).next⟩
+      let dictionary : Core.Module.Dictionary.Object := ⟨identity.address + 1⟩
+      let instanceValue : LinkedInstance := ⟨identity, definition.identity, dictionary⟩
+      let reached := ops.allocate (ops.allocate heap (.linkedInstance instanceValue)) (.dictionaryData [])
+      .ok (instanceValue, init) reached
+
+/-- Prepared operands cannot enter an initializer frame. -/
 def callLinkedClass {H : Type} (ops : Preparation H) (heap : H) (definition : LinkedClass) (arity : Nat) :
     EStateM.Result Failure H Value :=
-  if !Class.Heap.liveClass (ops.project heap) definition then .error .unsupportedClass heap
-  else if arity != 0 then .error (.defined (Class.typeError s!"{definition.name}() takes no arguments")) heap
-  else
-    let identity : CellId := ⟨(ops.project heap).next⟩
-    let dictionary : Core.Module.Dictionary.Object := ⟨identity.address + 1⟩
-    let instanceValue := Value.linkedInstance ⟨identity, definition.identity, dictionary⟩
-    let reached := ops.allocate (ops.allocate heap instanceValue) (.dictionaryData [])
-    .ok instanceValue reached
+  match prepareLinkedClass ops heap definition arity false with
+  | .ok (instanceValue, _) reached => .ok (.linkedInstance instanceValue) reached
+  | .error failure reached => .error failure reached
 
 def invokePrepared {H : Type} (ops : Preparation H) (heap : H) (callee : Value)
     (arguments : List Value) : EStateM.Result Failure H Value :=
@@ -440,7 +464,7 @@ def evalClassWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
       | .unsupported => .error .unsupportedClass reached
       | .missing => .error (.defined .missingBuildClass) reached
       | .stock =>
-        match Class.build globals (ops.project reached) frame plan.name value plan.assignments with
+        match Class.build globals (ops.project reached) frame plan.name value plan.assignments plan.method with
         | .ok definition => .ok (.linkedClass definition) (ops.allocate reached (.linkedClass definition))
         | .error failure => .error failure reached
 
@@ -520,17 +544,31 @@ def callStockObject (heap : Heap) (caller : Call.Saved Continuation) (stack : St
   | .ok value reached => (none, .receiving reached caller stack (.ok value))
   | .error error reached => fail reached stack error
 
-def invokeNative (heap : Heap) (caller : Call.Saved Continuation) (stack : Stack)
+def invokeNative (table : CodeTable) (heap : Heap) (caller : Call.Saved Continuation) (stack : Stack)
     (arguments : List Value) : NativeCallable → Transition
   | .stockObject => callStockObject heap caller stack arguments.length
   | .linkedClass definition =>
-    match callLinkedClass Preparation.ordinary heap definition arguments.length with
-    | .ok value reached => (none, .receiving reached caller stack (.ok value))
-    | .error error reached => fail reached stack error
+    match prepareLinkedClass Preparation.ordinary heap definition arguments.length true with
+    | .error failure reached => fail reached stack failure
+    | .ok (instanceValue, none) reached =>
+      (none, .receiving reached caller stack (.ok (.linkedInstance instanceValue)))
+    | .ok (instanceValue, some fn) reached =>
+      let callee := Value.function fn
+      match Dispatch.dispatch table callee (.linkedInstance instanceValue :: arguments) reached
+          (initializerCaller caller instanceValue) stack with
+      | .ok active => (some (.enter callee), enter active)
+      | .error failure => failDispatch reached stack failure
   | native =>
     match native.invokePure heap arguments with
     | .ok value => (none, .receiving heap caller stack (.ok value))
     | .error error => fail heap stack error
+
+def receiveInitializer (heap : Heap) (caller : Call.Saved Continuation) (stack : Stack)
+    (instanceValue : LinkedInstance) (destination : Option (Destination caller.layout))
+    (body : Body caller.layout) (value : Value) : Transition :=
+  match Class.finishInitializer heap instanceValue value with
+  | .ok result => (none, .receiving heap (afterInitializerCaller caller destination body) stack (.ok result))
+  | .error failure => fail heap stack failure
 
 def tryOperations (globals : GlobalLookup) :
     Try.Operations layout (Call.Environment layout) (Operand layout) (NameRead layout) where
@@ -607,7 +645,7 @@ def advanceWith (table : CodeTable) (globals : GlobalLookup) (builder : Class.Bu
     | .ok (value, values) reached =>
       let caller := ⟨_, frame, continuation⟩
       match value.nativeCallable? with
-      | some native => invokeNative reached caller stack values native
+      | some native => invokeNative table reached caller stack values native
       | none =>
         match Dispatch.dispatch table value values reached caller stack with
         | .ok active => (some (.enter value), enter active)
@@ -621,6 +659,8 @@ def advanceWith (table : CodeTable) (globals : GlobalLookup) (builder : Class.Bu
     some <| match caller.continuation with
     | some (.store slot, body) => resumeStore heap caller.frame slot value body stack
     | some (.discard, body) => (none, .running heap caller.frame body stack)
+    | some (.initializer instanceValue destination, body) =>
+      receiveInitializer heap caller stack instanceValue destination body value
     | none => (none, .delivering heap stack (.ok value))
   | .receiving heap _ stack (.error error) => some (none, .delivering heap stack (.error error))
   | .finished .. | .faulted .. => none
@@ -874,8 +914,8 @@ inductive StepWith (table : CodeTable) (globals : GlobalLookup) (builder : Class
   | nativeCall {heap reached stack layout} {frame : Frame layout} {callee arguments continuation values native} :
       InputsIn globals frame heap callee arguments (.ok (NativeCallable.value native, values) reached) →
       StepWith table globals builder (.running heap frame (.invoke callee arguments continuation) stack)
-        (invokeNative reached ⟨layout, frame, continuation⟩ stack values native).1
-        (invokeNative reached ⟨layout, frame, continuation⟩ stack values native).2
+        (invokeNative table reached ⟨layout, frame, continuation⟩ stack values native).1
+        (invokeNative table reached ⟨layout, frame, continuation⟩ stack values native).2
   | callError {heap reached stack layout} {frame : Frame layout} {callee arguments continuation error} :
       InputsIn globals frame heap callee arguments (.error error reached) →
       StepWith table globals builder (.running heap frame (.invoke callee arguments continuation) stack)
@@ -900,6 +940,11 @@ inductive StepWith (table : CodeTable) (globals : GlobalLookup) (builder : Class
   | receiveReturn {heap caller stack value} :
       caller.continuation = none →
       StepWith table globals builder (.receiving heap caller stack (.ok value)) none (.delivering heap stack (.ok value))
+  | receiveInitializer {heap caller stack value instanceValue destination body} :
+      caller.continuation = some (.initializer instanceValue destination, body) →
+      StepWith table globals builder (.receiving heap caller stack (.ok value))
+        (receiveInitializer heap caller stack instanceValue destination body value).1
+        (receiveInitializer heap caller stack instanceValue destination body value).2
   | receiveError (heap : Heap) (caller : Call.Saved Continuation) (stack : Stack) (error : RuntimeError) :
       StepWith table globals builder (.receiving heap caller stack (.error error)) none (.delivering heap stack (.error error))
 
