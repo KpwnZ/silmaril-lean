@@ -3,6 +3,11 @@ lean:
   - 'Silmaril/**'
   - '*.lean'
   - 'tools/**'
+  - 'tests/languages/python/source-scope/check_intake.py'
+  - 'tests/semantics/tla-acp-source-acceptance/**'
+  - 'tests/formats/arrow-ipc/**'
+  - 'tests/numeric/datetime-falsehoods/Zone.lean'
+  - 'tests/formats/sqlite-lemon/**'
   - 'scripts/**'
   - 'apps/**'
   - 'examples/**'
@@ -36,6 +41,7 @@ environments:
   - '.github/**'
 
 rust:
+  - 'tools/wiki-cas/**'
   - 'tools/silmaril-project/**'
   # the Wasmtime acceptor harness, its suites and the component bytes they run
   - 'tools/wasm-acceptor-harness/**'
@@ -50,6 +56,8 @@ rust:
 # What `make project-registry` reads: the project manifest, registry and records, the Lake
 # manifests `sil project` loads, the files the registry names, and the tool itself.
 project:
+  - 'corpus/**'
+  - 'scripts/corpus/**'
   - 'silmaril.toml'
   - 'examples/wasm-components/**'
   - 'Silmaril/Project/WasmComponents/**'

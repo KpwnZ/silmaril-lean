@@ -5,7 +5,7 @@ public import Silmaril.Cerberus.Core.CallReach.Defs
 public import Silmaril.Cerberus.Elaboration.Functions.Defs
 public import Silmaril.Compiler.Native.TargetCoherence.Defs
 public import Silmaril.Compiler.Native.Frontend.Defs
-public import Silmaril.Compiler.Core.ParameterCallReturn.Defs
+public import Silmaril.Project.Shapes.C.Runtime.Defs
 public import Silmaril.Compiler.Core.Verified.StateMem.Defs
 
 /-!
@@ -65,9 +65,9 @@ not support counts as undefined, which is the conservative reading for the row's
 ## Assumptions
 
 * `ElabAil`: the Lean elaborator for the LP64 target configuration
-  `Silmaril.Compiler.Native.TargetCoherence.linuxLP64`, with no enums, the explicitly constructed
-  conversion runtime of `Silmaril.Compiler.Core.ParameterCallReturn` (not Cerberus's `std.core`)
-  and fresh symbols from 100. It is kernel-computable.
+  `Silmaril.Compiler.Native.TargetCoherence.linuxLP64`, with no enums, the constructed
+  integer conversion runtime `Silmaril.Project.Shapes.C.Runtime.linuxLP64` and fresh symbols
+  from 100. It is kernel-computable.
 * C text to typed Ail: `FrontendAil` runs the Lean port of Cerberus's frontend; its typing pass
   uses `partial` definitions, so a row checks that step by compiled evaluation (`#guard`), and
   the shapes take the typed Ail as data.
@@ -169,12 +169,12 @@ def FrontendAil (text : String) : Except String Ail.TypedProgram :=
 
 /-- **The elaborator** (`Silmaril.Cerberus.Elaboration.Functions.elaborate`), from typed Ail to
 Core, for the LP64 configuration `TargetCoherence.linuxLP64` with no enums, the conversion
-runtime of `Silmaril.Compiler.Core.ParameterCallReturn` and fresh symbols from 100. -/
+runtime `Runtime.linuxLP64` and fresh symbols from 100. -/
 def ElabAil (ail : Ail.TypedProgram) :
     Except Silmaril.Cerberus.Elaboration.State.Error Codec.FileBindings :=
   (Silmaril.Cerberus.Elaboration.Functions.elaborate
     Silmaril.Compiler.Native.TargetCoherence.linuxLP64 ⟨Map.ofList []⟩
-    Silmaril.Compiler.Core.ParameterCallReturn.Example.runtime ail ⟨⟨[]⟩, 100, 100000⟩).1
+    Runtime.linuxLP64 ail ⟨⟨[]⟩, 100, 100000⟩).1
 
 /-- The procedure named `name` (by its C identifier) of an elaborated file. -/
 def procedureNamed (b : Codec.FileBindings) (name : String) :
@@ -189,6 +189,30 @@ types, as the file's function information records them) and body. -/
 def ElaboratesTo {sig : Signature} (ail : Ail.TypedProgram) (name : String) (F : CFn sig) :
     Prop :=
   ∃ b, ElabAil ail = .ok b ∧ F.file = b.toFile ∧
+    ∃ sym loc marker ret, procedureNamed b name =
+      some (sym, .procedure loc marker ret (F.params.map fun x => (x.1, BaseType.object .pointer))
+        F.body) ∧
+      ∃ info, b.funInfo.find? (fun e => e.1.key == sym.key) = some (sym, info) ∧
+        info.2.2.2.1 = F.params.map fun x => (some x.1, x.2)
+
+/-- Explicit elaboration data, including support for a corpus function's exported runtime.
+Inputs contain no correctness law. -/
+structure ElaborationInputs where
+  target : Silmaril.Cerberus.Target.Config
+  types : Silmaril.Cerberus.Target.Environment
+  runtime : Silmaril.Cerberus.Elaboration.Functions.RuntimeInputs
+  freshness : Silmaril.Cerberus.Elaboration.Freshness.Context
+
+def ElaborationInputs.run (inputs : ElaborationInputs) (ail : Ail.TypedProgram) :
+    Except Silmaril.Cerberus.Elaboration.State.Error Codec.FileBindings :=
+  (Silmaril.Cerberus.Elaboration.Functions.elaborate inputs.target inputs.types
+    inputs.runtime ail inputs.freshness).1
+
+/-- The actual fixed elaborator, procedure body, parameter objects and function
+information must agree. This accepts data, not an assumed refinement relation. -/
+def ElaboratesWith {sig : Signature} (inputs : ElaborationInputs)
+    (ail : Ail.TypedProgram) (name : String) (F : CFn sig) : Prop :=
+  ∃ b, inputs.run ail = .ok b ∧ F.file = b.toFile ∧
     ∃ sym loc marker ret, procedureNamed b name =
       some (sym, .procedure loc marker ret (F.params.map fun x => (x.1, BaseType.object .pointer))
         F.body) ∧

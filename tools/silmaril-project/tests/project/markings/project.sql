@@ -234,6 +234,49 @@ CREATE TABLE corridors(
   origin TEXT NOT NULL,
   UNIQUE(name)
 );
+CREATE TABLE ir_families(
+  sid TEXT NOT NULL PRIMARY KEY,
+  name TEXT NOT NULL,
+  title TEXT NOT NULL,
+  doc TEXT,
+  module TEXT NOT NULL,
+  origin TEXT NOT NULL,
+  UNIQUE(name)
+);
+CREATE TABLE ir_syntax_kinds(
+  sid TEXT NOT NULL PRIMARY KEY,
+  name TEXT NOT NULL,
+  title TEXT NOT NULL,
+  doc TEXT,
+  module TEXT NOT NULL,
+  origin TEXT NOT NULL,
+  UNIQUE(name)
+);
+CREATE TABLE ir_subsets(
+  sid TEXT NOT NULL PRIMARY KEY,
+  name TEXT NOT NULL,
+  family TEXT NOT NULL,
+  syntax_kind TEXT NOT NULL,
+  decl TEXT NOT NULL,
+  title TEXT NOT NULL,
+  doc TEXT,
+  module TEXT NOT NULL,
+  origin TEXT NOT NULL,
+  UNIQUE(name)
+);
+CREATE TABLE ir_models(
+  sid TEXT NOT NULL PRIMARY KEY,
+  name TEXT NOT NULL,
+  subset TEXT NOT NULL,
+  semantics TEXT NOT NULL,
+  decl TEXT NOT NULL,
+  institution TEXT,
+  title TEXT NOT NULL,
+  doc TEXT,
+  module TEXT NOT NULL,
+  origin TEXT NOT NULL,
+  UNIQUE(name)
+);
 CREATE TABLE logic_edge_kinds(
   kind TEXT NOT NULL PRIMARY KEY,
   level TEXT NOT NULL,
@@ -317,6 +360,103 @@ CREATE TABLE logic_exclusions(
   modules TEXT NOT NULL,
   count INTEGER NOT NULL,
   reason TEXT NOT NULL,
+  module TEXT NOT NULL,
+  origin TEXT NOT NULL
+);
+CREATE TABLE presentations(
+  name TEXT NOT NULL PRIMARY KEY,
+  decl TEXT NOT NULL,
+  abstract_type TEXT NOT NULL,
+  codec_name TEXT NOT NULL,
+  codec_version TEXT NOT NULL,
+  is_default INTEGER NOT NULL,
+  title TEXT,
+  doc TEXT,
+  module TEXT NOT NULL,
+  origin TEXT NOT NULL
+);
+CREATE TABLE logic_properties(
+  name TEXT NOT NULL PRIMARY KEY,
+  decl TEXT NOT NULL,
+  role TEXT NOT NULL CHECK(role IN ('soundness','consistency','nontriviality','satisfiability','inclusion')),
+  system TEXT,
+  target TEXT,
+  arg TEXT,
+  statement TEXT NOT NULL,
+  interpretation TEXT,
+  falsity TEXT,
+  context TEXT,
+  axioms TEXT NOT NULL,
+  title TEXT,
+  doc TEXT,
+  module TEXT NOT NULL,
+  origin TEXT NOT NULL
+);
+CREATE TABLE logic_problems(
+  name TEXT NOT NULL PRIMARY KEY,
+  decl TEXT NOT NULL,
+  presentation TEXT NOT NULL,
+  sexp TEXT NOT NULL,
+  renderings TEXT NOT NULL,
+  sentence TEXT NOT NULL,
+  system TEXT,
+  entailed_by TEXT,
+  interpretation TEXT,
+  derived TEXT NOT NULL,
+  entailed TEXT NOT NULL,
+  truth TEXT NOT NULL,
+  title TEXT,
+  doc TEXT,
+  module TEXT NOT NULL,
+  origin TEXT NOT NULL
+);
+CREATE TABLE logic_rows(
+  name TEXT NOT NULL PRIMARY KEY,
+  title TEXT NOT NULL,
+  variant TEXT,
+  institution TEXT,
+  systems TEXT NOT NULL,
+  interpretations TEXT NOT NULL,
+  presentations TEXT NOT NULL,
+  properties TEXT NOT NULL,
+  problems TEXT NOT NULL,
+  derivation_systems TEXT NOT NULL,
+  derivations TEXT NOT NULL,
+  row_order INTEGER,
+  doc TEXT,
+  module TEXT NOT NULL,
+  origin TEXT NOT NULL
+);
+CREATE TABLE derivation_systems(
+  name TEXT NOT NULL PRIMARY KEY,
+  decl TEXT NOT NULL,
+  arg TEXT,
+  judgment TEXT NOT NULL,
+  judgments TEXT,
+  formats TEXT NOT NULL,
+  system TEXT,
+  locally_sound TEXT,
+  agrees TEXT,
+  claims TEXT NOT NULL,
+  title TEXT,
+  doc TEXT,
+  module TEXT NOT NULL,
+  origin TEXT NOT NULL
+);
+CREATE TABLE derivations(
+  name TEXT NOT NULL PRIMARY KEY,
+  decl TEXT NOT NULL,
+  presentation TEXT NOT NULL,
+  system TEXT NOT NULL,
+  sexp TEXT NOT NULL,
+  renderings TEXT NOT NULL,
+  conclusion TEXT NOT NULL,
+  steps TEXT NOT NULL,
+  verdicts TEXT NOT NULL,
+  derives TEXT NOT NULL,
+  derives_system TEXT,
+  title TEXT,
+  doc TEXT,
   module TEXT NOT NULL,
   origin TEXT NOT NULL
 );
