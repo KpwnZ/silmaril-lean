@@ -56,14 +56,23 @@ noncomputable def joinHandleType (ty : PackedType GF) : PackedType GF :=
 def joinHandleWf (ty : PackedType GF) (wf : TyWf ty) : TyWf (joinHandleType ty) :=
   ⟨wf.lfts, wf.wfE⟩
 
-def boxHandleTail (handle : Expr) : Expr :=
+def boxHandleOutput (ret : Option Expr) (box : Expr) : Expr :=
+  match ret with
+  | none => box
+  | some k => .app k [box]
+
+def boxHandleTailWith (ret : Option Expr) (handle : Expr) : Expr :=
   .letIn (.named "r") (newExpr 1)
-    (.letIn .anon (.write .na1 (.var "r") handle) (.var "r"))
+    (.letIn .anon (.write .na1 (.var "r") handle) (boxHandleOutput ret (.var "r")))
+
+def boxHandleTail (handle : Expr) : Expr := boxHandleTailWith none handle
 
 /-- The allocating fragment of the frozen typed wrapper's `letalloc`
 (`lang/lib/new_delete.v:44–46`). -/
-def spawnBoxExpr (child : Value) : Expr :=
-  .letIn (.named "join") (spawnExpr child) (boxHandleTail (.var "join"))
+def spawnBoxWith (ret : Option Expr) (child : Expr) : Expr :=
+  .letIn (.named "join") (.app spawnFn.toExpr [child]) (boxHandleTailWith ret (.var "join"))
+
+def spawnBoxExpr (child : Value) : Expr := spawnBoxWith none child.toExpr
 
 def joinBoxAfterLoad (k box handle : Expr) : Expr :=
   .letIn (.named "r") (.app joinFn.toExpr [handle])

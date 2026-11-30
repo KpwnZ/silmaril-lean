@@ -114,6 +114,36 @@ private theorem finish_handoff (ty : Packed.PackedType GF) (send : Packed.Send t
   iunfold packedBox
   iapply box_ownership_send ty.size ty.own send child parent [r] $$ Hresult
 
+theorem wp_call_once_in_child (E : ExternalCtx) (sig : FunctionParams GF 1)
+    (parent child : NaInvPoolName) (f arg k : Value)
+    (env : ∀ κ, ExternalCtxSat (GF := GF) E [] (sig.external κ))
+    (sendArg : Send sig.args[0]) :
+    ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own child ⊤ -∗
+      functionOwnership (fun _ : Unit => sig) parent [f] -∗ packedBox sig.args[0] parent [arg] -∗
+      callResult sig.result 1 k -∗ WP (callValues f (Vector.singleton arg) k) {{ _v, True }} := by
+  iintro #HLft #HE Hchild Hfn Harg Hret
+  have fnSend : functionOwnership (fun _ : Unit => sig) parent [f] =
+      functionOwnership (fun _ : Unit => sig) child [f] := rfl
+  isimp only [fnSend] at Hfn
+  iapply type_call_iris_values E () (fun _ => sig) (Vector.singleton arg) 1 child f k env $$
+    HLft HE Hchild [] Hfn [Harg] Hret
+  · iapply lft_tok_static
+  · have single : sig.args = Vector.singleton sig.args[0] := by
+      apply Vector.ext
+      intro i hi
+      obtain rfl : i = 0 := by omega
+      exact (Vector.getElem_singleton _).symm
+    have inputs : functionInputs sig (Vector.singleton arg) =
+        [.hasty arg.toExpr (packedBox sig.args[0])] := by
+      unfold functionInputs
+      rw [show sig.args.toList = [sig.args[0]] from congrArg Vector.toList single]
+      rfl
+    isimp only [inputs]
+    iapply (type_ctx_value child arg (packedBox sig.args[0])).mpr
+    iunfold packedBox at Harg
+    iunfold packedBox
+    iapply box_ownership_send _ _ sendArg parent child [arg] $$ Harg
+
 theorem wp_fork_call_once (E : ExternalCtx) (sig : FunctionParams GF 1) (parent : NaInvPoolName)
     (f arg finish handle : Value) (frame : IProp GF)
     (env : ∀ κ, Packed.ExternalCtxSat (GF := GF) E [] (sig.external κ))
@@ -130,28 +160,9 @@ theorem wp_fork_call_once (E : ExternalCtx) (sig : FunctionParams GF 1) (parent 
   imodintro
   isplitl [Hchild Hfn Harg Hfinish]
   · let k := spawnFinishCont finish handle
-    have fnSend : functionOwnership (fun _ : Unit => sig) parent [f] =
-        functionOwnership (fun _ : Unit => sig) child [f] := rfl
-    isimp only [fnSend] at Hfn
-    iapply type_call_iris_values E () (fun _ => sig) (Vector.singleton arg) 1 child f k env $$
-      HLft HE Hchild [] Hfn [Harg] [Hfinish]
-    · iapply lft_tok_static
-    · have single : sig.args = Vector.singleton sig.args[0] := by
-        apply Vector.ext
-        intro i hi
-        obtain rfl : i = 0 := by omega
-        exact (Vector.getElem_singleton _).symm
-      have inputs : functionInputs sig (Vector.singleton arg) =
-          [.hasty arg.toExpr (packedBox sig.args[0])] := by
-        unfold functionInputs
-        rw [show sig.args.toList = [sig.args[0]] from congrArg Vector.toList single]
-        rfl
-      isimp only [inputs]
-      iapply (type_ctx_value child arg (packedBox sig.args[0])).mpr
-      iunfold packedBox at Harg
-      iunfold packedBox
-      iapply box_ownership_send _ _ sendArg parent child [arg] $$ Harg
-    · iapply finish_handoff sig.result sendResult parent finish handle $$ Hfinish
+    iapply wp_call_once_in_child E sig parent child f arg k env sendArg $$
+      HLft HE Hchild Hfn Harg [Hfinish]
+    iapply finish_handoff sig.result sendResult parent finish handle $$ Hfinish
   · iframe Hparent Hframe
     ipureintro
     rfl

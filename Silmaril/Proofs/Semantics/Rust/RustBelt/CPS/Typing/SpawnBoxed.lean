@@ -18,7 +18,7 @@ variable {GF : BundledGFunctors} [TypeG GF] [TokenG GF]
 local bi (IProp GF)
 
 omit [TokenG GF] in
-private theorem wp_spawn_let (binder : Binder) (left body : Expr)
+theorem wp_spawn_let (binder : Binder) (left body : Expr)
     (closed : body.Closed (Binder.names [.anon, binder])) (post : Value → IProp GF) :
     (WP left {{ v, ▷ WP (Expr.substBinder binder v.toExpr body) {{ post }} }}) ⊢
       WP (Expr.letIn binder left body) {{ post }} := by
@@ -107,14 +107,25 @@ theorem wp_spawn (child : Value) (result post : Value → IProp GF) :
     iapply Hreturn $$ %c Hjoin
 
 private theorem wp_box_protocol_handle (E : ExternalCtx) (L : LocalCtx) (tid : NaInvPoolName)
-    (ty : Packed.PackedType GF) (c : Location) :
+    (ty : Packed.PackedType GF) (c : Location) (ret : Option Value) (post : Value → IProp GF) :
     ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗
-      joinHandle c (fun r => packedBox ty tid [r]) -∗ WP (boxHandleTail (.lit (.loc c))) {{ b,
-        NonAtomicInvariant.own tid ⊤ ∗ localCtx L ∗ packedBox (joinHandleType ty) tid [b] }} := by
-  let body := Expr.letIn .anon (.write .na1 (.var "r") (.lit (.loc c))) (.var "r")
-  iintro #HLft #HE Hpool Hlocal Hjoin
-  iunfold boxHandleTail
-  iapply wp_spawn_let (.named "r") (newExpr 1) body rfl
+      joinHandle c (fun r => packedBox ty tid [r]) -∗
+      (∀ b : Value, NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗
+        packedBox (joinHandleType ty) tid [b] -∗
+        WP (boxHandleOutput (ret.map Value.toExpr) b.toExpr) {{ post }}) -∗
+      WP (boxHandleTailWith (ret.map Value.toExpr) (.lit (.loc c))) {{ post }} := by
+  let out := fun e => boxHandleOutput (ret.map Value.toExpr) e
+  let body := Expr.letIn .anon (.write .na1 (.var "r") (.lit (.loc c))) (out (.var "r"))
+  have closed : body.Closed (Binder.names [.anon, .named "r"]) := by
+    cases ret with
+    | none => rfl
+    | some k =>
+      have fixed := closed_weaken _ k.closed (larger := ["r"]) (by simp)
+      simpa [body, out, boxHandleOutput, Expr.letIn, Expr.Closed, Expr.isClosed, Expr.areClosed,
+        Binder.names, Binder.name?, List.filterMap] using fixed
+  iintro #HLft #HE Hpool Hlocal Hjoin Hret
+  iunfold boxHandleTailWith
+  iapply wp_spawn_let (.named "r") (newExpr 1) body closed
   ihave Hnew := type_new_instr (GF := GF) E L 1 (by decide)
   iunfold typedInstruction at Hnew
   ihave Hnew := Hnew $$ %tid HLft HE Hpool Hlocal []
@@ -137,10 +148,24 @@ private theorem wp_box_protocol_handle (E : ExternalCtx) (L : LocalCtx) (tid : N
     obtain ⟨old, rfl⟩ := List.length_eq_one_iff.mp size
     iunfold mapstoVec at Hcells
     icases Hcells with ⟨Hcell, _⟩
-    have code : Expr.substBinder (.named "r") (Value.lit (.loc l)).toExpr body =
-        .letIn .anon (.write .na1 (.lit (.loc l)) (.lit (.loc c))) (.lit (.loc l)) := rfl
+    let address : Value := .lit (.loc l)
+    have code : Expr.substBinder (.named "r") address.toExpr body =
+        .letIn .anon (.write .na1 (.lit (.loc l)) (.lit (.loc c))) (out (.lit (.loc l))) := by
+      cases ret with
+      | none => rfl
+      | some k =>
+        have fixed := subst_eq_self_of_closed _ "r" address.toExpr k.closed (by simp)
+        simpa [body, out, boxHandleOutput, Expr.letIn, Expr.substBinder, Expr.subst, Expr.substEach,
+          Binder.names, Binder.name?, List.filterMap] using And.intro fixed (show address.toExpr = Expr.lit (.loc l) from rfl)
+    have outClosed : (out address.toExpr).Closed (Binder.names [.anon, .anon]) := by
+      cases ret with
+      | none => rfl
+      | some k =>
+        simpa [out, boxHandleOutput, address, Value.toExpr, Expr.Closed, Expr.isClosed, Expr.areClosed,
+          Binder.names, Binder.name?, List.filterMap] using k.closed
+    simp only [address] at code
     isimp only [code]
-    iapply wp_spawn_let .anon (.write .na1 (.lit (.loc l)) (.lit (.loc c))) (.lit (.loc l)) rfl
+    iapply wp_spawn_let .anon (.write .na1 (.lit (.loc l)) (.lit (.loc c))) (out (.lit (.loc l))) outClosed
     ihave Hwrite := wp_write_na (GF := GF) ⊤ l old
       (show (Expr.lit (.loc c)).toValue = some (.lit (.loc c)) from rfl) $$ [Hcell]
     · iapply later_intro $$ Hcell
@@ -148,8 +173,10 @@ private theorem wp_box_protocol_handle (E : ExternalCtx) (L : LocalCtx) (tid : N
     iintro %_ ⟨_, Hcell⟩
     inext
     iunfold Expr.substBinder
-    iapply wp_value (show Language.IntoVal (Expr.lit (.loc l)) (Value.lit (.loc l)) from ⟨rfl⟩)
-    iframe Hpool Hlocal
+    isimp only [out]
+    ihave Hret := Hret $$ %address Hpool Hlocal
+    isimp only [address, Value.toExpr] at Hret
+    iapply Hret
     have packed : packedBox (joinHandleType ty) tid [.lit (.loc l)] =
         boxOwnership 1 (joinHandleOwnership ty) tid [.lit (.loc l)] := rfl
     isimp only [packed, boxOwnership]
@@ -165,17 +192,27 @@ private theorem wp_box_protocol_handle (E : ExternalCtx) (L : LocalCtx) (tid : N
     iunfold boxOwnership at Hnew
     icases Hnew with ⟨⟩
 
-theorem wp_spawn_box (E : ExternalCtx) (L : LocalCtx) (tid : NaInvPoolName)
-    (ty : Packed.PackedType GF) (child : Value) (frame : IProp GF) :
+theorem wp_spawn_box_with (E : ExternalCtx) (L : LocalCtx) (tid : NaInvPoolName)
+    (ty : Packed.PackedType GF) (child : Value) (ret : Option Value) (post : Value → IProp GF) :
     ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗
       (∀ c : Location, finishHandle c (fun r => packedBox ty tid [r]) -∗
-        WP (Expr.app child.toExpr [Expr.lit (.loc c)]) {{ _v, True }}) -∗ frame -∗
-      WP (spawnBoxExpr child) {{ b, NonAtomicInvariant.own tid ⊤ ∗ localCtx L ∗
-        packedBox (joinHandleType ty) tid [b] ∗ frame }} := by
+        WP (Expr.app child.toExpr [Expr.lit (.loc c)]) {{ _v, True }}) -∗
+      (∀ b : Value, NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗
+        packedBox (joinHandleType ty) tid [b] -∗
+        WP (boxHandleOutput (ret.map Value.toExpr) b.toExpr) {{ post }}) -∗
+      WP (spawnBoxWith (ret.map Value.toExpr) child.toExpr) {{ post }} := by
   let result := fun r => packedBox ty tid [r]
-  iintro #HLft #HE Hpool Hlocal Hchild Hframe
-  iunfold spawnBoxExpr
-  iapply wp_spawn_let (.named "join") (spawnExpr child) (boxHandleTail (.var "join")) rfl
+  let tail := boxHandleTailWith (ret.map Value.toExpr) (.var "join")
+  have closed : tail.Closed (Binder.names [.anon, .named "join"]) := by
+    cases ret with
+    | none => rfl
+    | some k =>
+      have fixed := closed_weaken _ k.closed (larger := ["r", "join"]) (by simp)
+      simpa [tail, boxHandleTailWith, boxHandleOutput, Expr.letIn, Expr.Closed, Expr.isClosed,
+        Expr.areClosed, Binder.names, Binder.name?, List.filterMap, newExpr, newFn, Value.toExpr] using fixed
+  iintro #HLft #HE Hpool Hlocal Hchild Hret
+  iunfold spawnBoxWith
+  iapply wp_spawn_let (.named "join") (Expr.app spawnFn.toExpr [child.toExpr]) tail closed
   ihave Hspawn := wp_spawn child result
     (fun w => iprop(∃ c : Location, ⌜w = .lit (.loc c)⌝ ∗ joinHandle c result)) $$ Hchild []
   · iintro %c Hjoin
@@ -183,16 +220,38 @@ theorem wp_spawn_box (E : ExternalCtx) (L : LocalCtx) (tid : NaInvPoolName)
     iframe Hjoin
     ipureintro
     rfl
+  iunfold spawnExpr at Hspawn
   iapply wp_wand $$ Hspawn
   iintro %w ⟨%c, %eq, Hjoin⟩
   subst w
   inext
-  have code : Expr.substBinder (.named "join") (Value.lit (.loc c)).toExpr
-      (boxHandleTail (.var "join")) = boxHandleTail (.lit (.loc c)) := rfl
+  have code : Expr.substBinder (.named "join") (Value.lit (.loc c)).toExpr tail =
+      boxHandleTailWith (ret.map Value.toExpr) (.lit (.loc c)) := by
+    cases ret with
+    | none => rfl
+    | some k =>
+      have fixed := subst_eq_self_of_closed _ "join" (.lit (.loc c)) k.closed (by simp)
+      simpa [tail, boxHandleTailWith, boxHandleOutput, Expr.letIn, Expr.substBinder, Expr.subst,
+        Expr.substEach, Binder.names, Binder.name?, List.filterMap, newExpr, newFn, Value.toExpr] using fixed
   isimp only [code]
-  ihave Hbox := wp_box_protocol_handle E L tid ty c $$ HLft HE Hpool Hlocal Hjoin
-  iapply wp_wand $$ Hbox
-  iintro %b ⟨Hpool, Hlocal, Hbox⟩
+  iapply wp_box_protocol_handle E L tid ty c ret post $$ HLft HE Hpool Hlocal Hjoin Hret
+
+theorem wp_spawn_box (E : ExternalCtx) (L : LocalCtx) (tid : NaInvPoolName)
+    (ty : Packed.PackedType GF) (child : Value) (frame : IProp GF) :
+    ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗
+      (∀ c : Location, finishHandle c (fun r => packedBox ty tid [r]) -∗
+        WP (Expr.app child.toExpr [Expr.lit (.loc c)]) {{ _v, True }}) -∗ frame -∗
+      WP (spawnBoxExpr child) {{ b, NonAtomicInvariant.own tid ⊤ ∗ localCtx L ∗
+        packedBox (joinHandleType ty) tid [b] ∗ frame }} := by
+  iintro #HLft #HE Hpool Hlocal Hchild Hframe
+  iunfold spawnBoxExpr
+  have run := wp_spawn_box_with E L tid ty child none
+    (fun b => iprop(NonAtomicInvariant.own tid ⊤ ∗ localCtx L ∗
+      packedBox (joinHandleType ty) tid [b] ∗ frame))
+  simp only [Option.map_none, boxHandleOutput] at run
+  iapply run $$ HLft HE Hpool Hlocal Hchild [Hframe]
+  iintro %b Hpool Hlocal Hbox
+  iapply wp_value (show Language.IntoVal b.toExpr b from ⟨rfl⟩)
   iframe
 
 theorem wp_join_box_body (E : ExternalCtx) (L : LocalCtx) (tid : NaInvPoolName)

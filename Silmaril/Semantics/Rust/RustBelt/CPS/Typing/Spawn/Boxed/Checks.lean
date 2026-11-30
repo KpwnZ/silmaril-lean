@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Spawn.Boxed.Thms
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Spawn.TypedSpawn.Thms
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Spawn.CallOnce.Checks
 
 public section
@@ -14,78 +14,14 @@ open Packed (boolPacked)
 variable {GF : BundledGFunctors} [G : TypeG GF] [TokenG GF]
 local bi (IProp GF)
 
-private def boolWorkerCall (arg : Value) (k : Expr) : Expr :=
-  .app boolCallOnce.toExpr
-    [.recursive .anon [.named "_r"] (.letIn .anon endLifetimeExpr (.app k [.var "_r"])), arg.toExpr]
-
-private def boolWorkerBody (arg : Value) : Expr :=
-  .letCont (.named "_k") [.named "r"] (.app finishFn.toExpr [.var "c", .var "r"])
-    (boolWorkerCall arg (.var "_k"))
-
-private theorem workerCallClosed (arg : Value) (scope : List String) (mem : "_k" ∈ scope) :
-    (boolWorkerCall arg (.var "_k")).Closed scope := by
-  have f := closed_weaken _ boolCallOnce.closed (larger := scope) (by simp)
-  have a := closed_weaken _ arg.closed (larger := scope) (by simp)
-  simp [boolWorkerCall, endLifetimeExpr, Expr.letIn, Expr.Closed, Expr.isClosed, Expr.areClosed,
-    Binder.names, Binder.name?, List.filterMap, f, a, mem]
-
-private theorem workerClosed (arg : Value) :
-    (boolWorkerBody arg).Closed (Binder.names [.anon, .named "c"]) := by
-  have body := workerCallClosed arg ["_k", "c"] (by simp)
-  have f := closed_weaken _ finishFn.closed (larger := ["_k", "r", "c"]) (by simp)
-  simp [boolWorkerBody, Expr.letCont, Expr.letIn, Expr.Closed, Expr.isClosed, Expr.areClosed,
-    Binder.names, Binder.name?, List.filterMap, body, f]
-
 /-- The actual spawned closure takes the fresh protocol address and
 executes the frozen `letcall` shape on the boxed Boolean environment. -/
-def boxedBoolWorker (arg : Value) : Value :=
-  .recursive .anon [.named "c"] (boolWorkerBody arg) (workerClosed arg)
+def boxedBoolWorker (arg : Value) : Value := spawnWorker boolCallOnce arg
 
 private theorem wp_bool_worker (E : ExternalCtx) (parent : NaInvPoolName) (arg : Value) :
     ⊢ lftCtx -∗ externalCtx E -∗ packedBox (boolPacked (GF := GF)) parent [arg] -∗
       ∀ c : Location, finishHandle c (fun r => packedBox boolPacked parent [r]) -∗
         WP (Expr.app (boxedBoolWorker arg).toExpr [Expr.lit (.loc c)]) {{ _v, True }} := by
-  iintro #HLft #HE Harg %c Hfinish
-  let h : Value := .lit (.loc c)
-  let finishBodyAt := spawnFinishBody finishFn h
-  let k : Value := .recursive (.named "_k") [.named "r"] finishBodyAt (by
-    have f := closed_weaken _ finishFn.closed (larger := ["_k", "r"]) (by simp)
-    simpa [finishBodyAt, h, spawnFinishBody, Value.toExpr, Expr.Closed, Expr.isClosed, Expr.areClosed,
-      Binder.names, Binder.name?, List.filterMap] using f)
-  let pending := boolWorkerCall arg (.var "_k")
-  have pendingClosed : pending.Closed (Binder.names [.anon, .named "_k"]) :=
-    workerCallClosed arg ["_k"] (by simp)
-  have code : unaryBody .anon (.named "c") (boolWorkerBody arg) h =
-      Expr.app (Value.recursive .anon [.named "_k"] pending pendingClosed).toExpr [k.toExpr] := by
-    have f := subst_eq_self_of_closed _ "c" (Value.lit (.loc c)).toExpr finishFn.closed (by simp)
-    have b := subst_eq_self_of_closed _ "c" (Value.lit (.loc c)).toExpr boolCallOnce.closed (by simp)
-    have a := subst_eq_self_of_closed _ "c" (Value.lit (.loc c)).toExpr arg.closed (by simp)
-    simp [boolWorkerBody, boolWorkerCall, Expr.letCont, Expr.letIn, unaryBody, Expr.substBinder,
-      Expr.subst, Expr.substEach, Binder.names, Binder.name?, List.filterMap,
-      h, k, pending, finishBodyAt, spawnFinishBody, endLifetimeExpr, f, b, a]
-    exact ⟨rfl, rfl⟩
-  have address : h.toExpr = Expr.lit (.loc c) := rfl
-  have enter := wp_rec_one (GF := GF) .anon (.named "c") (boolWorkerBody arg) (workerClosed arg) h
-    (fun _ => iprop(True))
-  rw [address] at enter
-  iunfold boxedBoolWorker
-  iapply enter
-  inext
-  isimp only [code]
-  iapply wp_rec_one .anon (.named "_k") pending pendingClosed k
-  inext
-  have resume : unaryBody .anon (.named "_k") pending k =
-      callValues boolCallOnce (Vector.singleton arg) k := by
-    have b := subst_eq_self_of_closed _ "_k" k.toExpr boolCallOnce.closed (by simp)
-    have a := subst_eq_self_of_closed _ "_k" k.toExpr arg.closed (by simp)
-    simp [pending, boolWorkerCall, callValues, endCallCont, endCallBody, endLifetimeExpr,
-      Expr.letIn, unaryBody, Expr.substBinder, Expr.subst, Expr.substEach,
-      Binder.names, Binder.name?, List.filterMap, b, a]
-    rfl
-  isimp only [resume]
-  iapply fupd_wp
-  imod NonAtomicInvariant.alloc (GF := GF) with ⟨%child, Hpool⟩
-  imodintro
   let sig := boolCallSignature (GF := GF)
   have env (κ : Lft) : Packed.ExternalCtxSat (GF := GF) E [] (sig.external κ) := by
     intro q
@@ -93,39 +29,15 @@ private theorem wp_bool_worker (E : ExternalCtx) (parent : NaInvPoolName) (arg :
     isimp only [sig, boolCallSignature]
     iunfold externalCtx
     itrivial
-  have inputs : functionInputs sig (Vector.singleton arg) =
-      [.hasty arg.toExpr (packedBox (boolPacked (GF := GF)))] := rfl
-  have out : sig.result = boolPacked := rfl
-  have run := type_call_iris_values E () (fun _ => sig) (Vector.singleton arg) 1 child boolCallOnce k env
-  rw [inputs, out] at run
+  have input : sig.args[0] = boolPacked := rfl
+  have output : sig.result = boolPacked := rfl
   have send : Packed.Send (boolPacked (GF := GF)) := fun _ _ _ => .rfl
-  iapply run $$ HLft HE Hpool [] [] [Harg] [Hfinish]
-  · iapply lft_tok_static
-  · iapply bool_call_once_own
-  · iapply (type_ctx_value child arg (packedBox boolPacked)).mpr
-    iunfold packedBox at Harg
-    iunfold packedBox
-    iapply box_ownership_send _ _ send parent child [arg] $$ Harg
-  · iunfold callResult
-    iintro %receiver %r Hreceiver _ Hresult
-    iunfold k
-    iapply wp_rec_one (.named "_k") (.named "r") finishBodyAt _ r
-    inext
-    have finishCode : unaryBody (.named "_k") (.named "r") finishBodyAt r =
-        .app finishFn.toExpr [h.toExpr, r.toExpr] := by
-      have f := subst_eq_self_of_closed _ "r" r.toExpr finishFn.closed (by simp)
-      let self := Expr.recursive (.named "_k") [.named "r"] finishBodyAt
-      have f' := subst_eq_self_of_closed _ "_k" self finishFn.closed (by simp)
-      have v := subst_eq_self_of_closed _ "_k" self r.closed (by simp)
-      simp [finishBodyAt, spawnFinishBody, unaryBody, Expr.substBinder, Expr.subst, Expr.substEach, h, f]
-      exact ⟨f', rfl, v⟩
-    isimp only [finishCode, h]
-    ihave Hfinish := finish_result_publication boolPacked parent c $$ Hfinish
-    iunfold spawnFinishResult at Hfinish
-    iapply Hfinish $$ %receiver %r Hreceiver
-    iunfold packedBox at Hresult
-    iunfold packedBox
-    iapply box_ownership_send _ _ send receiver parent [r] $$ Hresult
+  have run := wp_spawn_worker E sig parent boolCallOnce arg env send send
+  rw [input, output] at run
+  iunfold boxedBoolWorker
+  iintro HLft HE Harg
+  iapply run $$ HLft HE [] Harg
+  iapply bool_call_once_own
 
 /-- Allocate the protocol and boxed handle, publish by the real child
 closure, then invoke the boxed join wrapper and return to the parent.
