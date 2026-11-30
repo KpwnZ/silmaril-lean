@@ -131,17 +131,61 @@ def Statement.compile (source : Program) {Label : Type} : Statement (Symbol sour
   | .branch test yes no => .branch (fun v => test v.2) (compile source yes) (compile source no)
   | .goto label => .goto fun _ => label.elim (.inr source.tm.main) Sum.inl
 
-/-- Preparation for the deadline `coefficient * (size + 1)^degree`. -/
-def setup (source : Program) (coefficient degree : Nat) : Setup (FuelSimulation.program source) where
+/-- The three-stack preparation code runs before the fuel simulator. -/
+structure Preparation (α Label : Type) where
+  finite : Fintype Label
+  entry : Label
+  code : Label → Statement α Label
+
+abbrev Configuration (α Label : Type) := Option Label × Memory α × Contents α
+
+/-- One preparation transition. `none` is the handoff to the source simulator. -/
+def Preparation.Edge {α Label : Type} (prep : Preparation α Label)
+    (start final : Configuration α Label) : Prop :=
+  ∃ label, start.1 = some label ∧ (prep.code label).eval start.2.1 start.2.2 = final
+
+/-- Relabel each jump, including the handoff. -/
+def Statement.mapGoto {α L R : Type} (f : Option L → Option R) : Statement α L → Statement α R
+  | .push k symbol next => .push k symbol (mapGoto f next)
+  | .pop k read next => .pop k read (mapGoto f next)
+  | .branch check yes no => .branch check (mapGoto f yes) (mapGoto f no)
+  | .goto label => .goto (f label)
+
+def Configuration.mapLabel {α L R : Type} (f : Option L → Option R)
+    (cfg : Configuration α L) : Configuration α R := (f cfg.1, cfg.2)
+
+/-- The first preparation's handoff becomes the second preparation's entry. -/
+def Preparation.then {α L R : Type} (left : Preparation α L) (right : Preparation α R) :
+    Preparation α (L ⊕ R) :=
+  letI := left.finite
+  letI := right.finite
+  { finite := inferInstance
+    entry := .inl left.entry
+    code := fun
+      | .inl label => (left.code label).mapGoto (fun next => some (next.elim (.inr right.entry) Sum.inl))
+      | .inr label => (right.code label).mapGoto (Option.map Sum.inr) }
+
+/-- Execute the finite preparation code before the existing fuel simulator. -/
+def Preparation.setup (source : Program) {L : Type} (prep : Preparation (Symbol source) L) :
+    Setup (FuelSimulation.program source) where
   Scratch := Scratch (Symbol source)
   scratchFinite := letI := source.finiteAlphabet source.tm.k₀; inferInstance
   Memory := Memory (Symbol source)
   memoryFinite := letI := source.finiteAlphabet source.tm.k₀; inferInstance
   initialMemory := none
-  Phase := Label degree
-  phaseFinite := inferInstance
+  Phase := L
+  phaseFinite := prep.finite
+  entry := prep.entry
+  statement label := (prep.code label).compile source
+
+def polynomial {α : Type} (token : α) (coefficient degree : Nat) : Preparation α (Label degree) where
+  finite := inferInstance
   entry := (.save, first degree)
-  statement label := (statement (source.inputSymbol false) coefficient label).compile source
+  code := statement token coefficient
+
+/-- Preparation for the deadline `coefficient * (size + 1)^degree`. -/
+def setup (source : Program) (coefficient degree : Nat) : Setup (FuelSimulation.program source) :=
+  (polynomial (source.inputSymbol false) coefficient degree).setup source
 
 def preparationBound (degree size fuel : Nat) : Nat := (6 * degree + 12) * (size + fuel + 1)
 

@@ -34,9 +34,8 @@ count is bounded by a polynomial in `size + fuel`. The checked overhead theorem
 absorbs that polynomial into a clock of the original kind. The equivalence
 uses a `ClockCompiler` supplying these certificates for every source and clock.
 A single certificate suffices for `hasTimeDecider_of_clockedSimulation`.
-The library proves the TM2 transformation and supplies a concrete compiler for
-the polynomial case. The exponential case still uses the `ClockCompiler`
-hypothesis. The statements concern canonical Nat inputs. Corresponding
+The library proves the TM2 transformation and supplies concrete compilers for
+both clock kinds. The statements concern canonical Nat inputs. Corresponding
 word-language class results would also need to account for noncanonical words
 and the cost comparison with the chosen standard machine model.
 [Closure contract](../../Silmaril/Computability/UniformHaltingClock/Defs.lean) ·
@@ -132,4 +131,28 @@ transition count.
 
 ```sh
 lake build --wfail +Silmaril.Computability.UniformHaltingClock.PolynomialTally.Examples
+```
+
+## Exponential tally compiler
+
+The exponential compiler first uses the polynomial tally routine to build
+`p = c * (size + 1)^k` countdown ticks. The doubling routine saves the raw word,
+seeds a unary tally with one token, and doubles it once per countdown tick.
+It transfers exactly `2^p` tokens to the fuel stack, restores the raw word in
+order, and clears scratch. Sequencing the two routines adds their checked
+transition counts. In the concrete TM2 lift, both routines preserve source
+control and all other source stacks.
+[Construction and compiler](../../Silmaril/Computability/UniformHaltingClock/ExponentialTally/Thms.lean)
+
+At tally size `a`, one round takes exactly `3*a + 3` TM2 transitions. Summing the
+round costs gives `3*(2^p - 1) + 3*p`. The doubling routine's exact total adds
+`2*(size + 1)` for the raw-word scans and `2^p + 2` for testing the exhausted
+countdown and transferring the tally. Since `p ≤ 2^p`, the total preparation
+and simulation cost is bounded by `(6*k + 20) * (size + 2^p + 1)` transitions.
+The resulting exponential clock equivalence applies to canonical binary and
+unary Nat inputs in fixed finite TM2.
+[Geometric-series proof](../../Silmaril/Proofs/Computability/UniformHaltingClock/ExponentialTally/Doubling.lean)
+
+```sh
+lake build --wfail +Silmaril.Computability.UniformHaltingClock.ExponentialTally.Examples
 ```
