@@ -4,6 +4,7 @@ import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Gua
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Identity.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.Thms
 import Silmaril.SSA.Isotope.Institution.UndefinedBehaviour.LambdaSSA.Overlay.Shape.Separation.DependentRequestTree.Native.OpenOperands.Step.Silent.Dispatch.Product.Thms
+import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.Product.Thms
 import Mathlib.Tactic.FinCases
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.LiveBit.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Recognize.Thms
@@ -1334,8 +1335,8 @@ private def keys : Fin 6 ≃ Labels := Equiv.ulift.symm
 
 -- A successful reply supplies false to row 1. The finishing variant
 -- revisits row 1 with true before returning from row 2.
-private def source (cycle : Bool) (target : Fin 6 := 2) (wrongDecoder : Bool := false) :
-    CFG Reg Labels signature.Instr :=
+private def source (cycle : Bool) (target : Fin 6 := 2) (wrongDecoder : Bool := false)
+    (fixedSecond : Bool := false) : CFG Reg Labels signature.Instr :=
   let branch (discriminator : Reg) := .term (.case (.val (.var discriminator))
     .left (.br (keys 1) (.var .alt))
     .right (.br (keys target) (.var .again)))
@@ -1348,13 +1349,15 @@ private def source (cycle : Bool) (target : Fin 6 := 2) (wrongDecoder : Bool := 
           .right (.br (keys 3) (.var .right)) .impossible (.br (keys 3) .unit))))⟩),
      (keys 1, ⟨.again, .let1 .alt (.app (.literal (!cycle)) .unit)
        (branch (if wrongDecoder then .alt else .again))⟩),
-     (keys 2, ⟨.left, .let1 .alt (.app (.literal true) .unit) (.term (.br (keys 4) .unit))⟩),
+     (keys 2, ⟨.left, .let1 .alt (.app (.literal true) .unit)
+       (if fixedSecond then .let1 .left (.app (.literal false) .unit) (.term (.br (keys 4) .unit))
+        else .term (.br (keys 4) .unit))⟩),
      (keys 3, ⟨.arg, .let1 .alt (.app (.literal true) .unit)
        (.let1 .left (.app (.literal false) .unit) (.term (.br (keys 5) .unit)))⟩)]⟩
 
-private def inferred? (cycle : Bool) (target : Fin 6 := 2) (wrongDecoder : Bool := false) :=
+private def inferred? (cycle : Bool) (target : Fin 6 := 2) (wrongDecoder : Bool := false) (fixedSecond : Bool := false) :=
   admit? (P := signature) (slots := slots) (seed := Reg.seed) (first := Reg.alt) (second := Reg.left)
-    (names := keys) (source cycle target wrongDecoder) literalValues
+    (names := keys) (source cycle target wrongDecoder fixedSecond) literalValues
 
 private def checked (cycle : Bool) :
     FixedCarrier.OrderedLiveOut.PacketDispatch.Checked (P := signature) (slots := slots) (seed := Reg.seed)
@@ -1420,6 +1423,56 @@ private def callers : CallerEnumeration Bit :=
 example : (native true).checkEntries? (native false) (native true).native (native false).native
     callers id id replies configurations configurations = some false := by
   rfl
+
+private def fixed? := inferred? false 2 false true
+
+private def fixed : FixedCarrier.OrderedLiveOut.PacketDispatch.Checked
+    (P := signature) (slots := slots) (seed := Reg.seed) (first := Reg.alt) (second := Reg.left)
+    (names := keys) (source false 2 false true) literalValues :=
+  fixed?.get (by decide +kernel)
+
+private abbrev nativeFixed := fixed.profile.control noSelection
+
+example : (native false).checkEntries? nativeFixed (native false).native nativeFixed.native
+    callers id id replies configurations configurations = some true := by
+  rfl
+
+private theorem tupleMismatch :
+    FixedCarrier.OrderedLiveOut.PacketDispatch.compare? (some (checked false)) (some fixed)
+      configurations replies leftBit seedStore seedStore noSelection noSelection = some false := by
+  decide +kernel
+
+example : FixedCarrier.OrderedLiveOut.PacketDispatch.compare? (some (checked true)) (some (checked false))
+    configurations replies leftBit seedStore seedStore noSelection noSelection = some false := by
+  decide +kernel
+
+example : FixedCarrier.OrderedLiveOut.PacketDispatch.compare? (some (checked false)) (some fixed)
+    configurations replies leftBit seedStore seedStore noSelection firstSelected = some true := by
+  rfl
+
+example : FixedCarrier.OrderedLiveOut.PacketDispatch.compare? (some (checked false)) (some fixed)
+    configurations replies leftBit seedStore (fun _ => .inr .unit) noSelection noSelection = none := by
+  rfl
+
+private noncomputable def fixedObserved {σ : Type} (prim : Syntax.StatePrimitives signature.Instr σ) (s : σ) :=
+  observeNamedNumbered (source false 2 false true) keys .alt .left seedStore literalValues prim s noSelection
+
+-- The ordinary exit, first field and handler state coincide with changed_returns.
+example : fixedObserved handler 0 =
+    WithTop.some {Outcome.ret (0 : Tag) (projected 0 true false).2.val (1 : Nat)} := by
+  unfold fixedObserved
+  rw [fixed.observe_normalized seedStore leftBit configurations rfl,
+    fixed.profile.observe_step leftBit configurations ⟨0, leftBit⟩]
+  change fixed.profile.observeAt configurations leftBit ⟨1, leftBit⟩ handler 1 noSelection = _
+  rw [fixed.profile.observe_step leftBit configurations ⟨1, leftBit⟩]
+  rfl
+
+example : ∃ (σ : Type) (prim : Syntax.StatePrimitives signature.Instr σ) (s : σ),
+    ¬ observeNamedNumbered (source false) keys .alt .left seedStore literalValues prim s noSelection ≤
+      fixedObserved prim s := by
+  obtain ⟨prim, s, bad⟩ := compare_rejection_witness configurations leftBit
+    (checked false) fixed replies seedStore seedStore noSelection noSelection tupleMismatch
+  exact ⟨_, prim, s, bad⟩
 
 -- The alternate discriminator passes typed packet-local admission.
 example : (PacketLocal.admit (P := signature) (Recognize.numberedInterface Reg.seed keys)
