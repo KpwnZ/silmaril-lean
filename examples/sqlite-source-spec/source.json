@@ -1,0 +1,44 @@
+{
+  "source": "corpus/sqlite/upstream/sqlite-amalgamation-3540100/sqlite3.c",
+  "clangSha256": "0a3c55936ac43954fbe4914e6e73b577ca9e35e75d89ef13d3e28c187f41ca1a",
+  "flags": [
+    "--target=x86_64-unknown-linux-gnu",
+    "-std=gnu17",
+    "-pthread",
+    "-DNDEBUG",
+    "-DSQLITE_THREADSAFE=1",
+    "-DSQLITE_OMIT_LOAD_EXTENSION=1",
+    "-DSQLITE_MAX_MMAP_SIZE=0",
+    "-DSQLITE_DEFAULT_MMAP_SIZE=0"
+  ],
+  "provenance": {
+    "sourceSha256": "0c657666d819f261cc4007526ad57e1669de9949df7a8ea847aa284a2bf0ee52",
+    "headerCount": 159,
+    "headerInventorySha256": "0c8c61813290f9988c1291aaa37ab5265a9df7f5dc0df95ba8bc467bfaaeebcb",
+    "macrosSha256": "dec0857e23f828a628de29585063695ad112dfccd569b968daa416c436e993e6",
+    "preprocessedSha256": "117b9403680074eca52b53bf316bbf618cf43c4b9b455dcf084e692318529f82"
+  },
+  "functions": [
+    {
+      "symbol": "sqlite3_threadsafe",
+      "bytes": [
+        6914190,
+        6914247
+      ]
+    },
+    {
+      "symbol": "validJulianDay",
+      "bytes": [
+        1188493,
+        1188585
+      ]
+    },
+    {
+      "symbol": "sqlite3AbsInt32",
+      "bytes": [
+        1569217,
+        1569343
+      ]
+    }
+  ]
+}
