@@ -423,4 +423,14 @@ theorem bor_acc (γa γ : GName) (κ : Lft) (P : IProp GF) (q : Qp)
   imodintro
   iexact HP
 
+theorem bor_persistent_tok (γa γ : GName) (κ : Lft) (P : IProp GF) [Persistent P] (q : Qp)
+    (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ bor γa γ κ P -∗ lft_tok γa q κ ={E}=∗
+      ▷ P ∗ lft_tok γa q κ := by
+  iintro Hctx Hbor Htok
+  imod bor_acc γa γ κ P q E hE $$ Hctx Hbor Htok with ⟨#HP, Hclose⟩
+  imod Hclose $$ HP with ⟨_, Htok⟩
+  imodintro
+  iframe HP Htok
+
 end Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime
