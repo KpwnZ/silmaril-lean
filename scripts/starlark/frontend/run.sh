@@ -19,6 +19,8 @@ lake build --wfail +Silmaril.Languages.Starlark.Frontend.Checks \
   +Silmaril.Languages.Starlark.Frontend.Module.ReturnCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.AssignmentCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.PatternAssignmentChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.GlobalPatternChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.SubscriptAssignmentChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.CallStatementChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.LogicalCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ConditionalCallChecks \

@@ -28,6 +28,7 @@ type moduleControl struct {
 	Phase  string
 	Want   string
 	Events string
+	Store  *storeControl
 }
 
 type loaderControl struct {
@@ -42,6 +43,46 @@ type loaderControl struct {
 	Tuple     *tupleControl
 	Published []string
 	Prints    []string
+	Store     *storeControl
+}
+
+type storeControl struct {
+	Trace    string
+	Contents string
+	Released bool
+}
+
+func checkReachedStore(globals starlark.StringDict, thread *starlark.Thread, control *storeControl) error {
+	if control == nil {
+		return nil
+	}
+	events, ok := globals["events"].(*starlark.List)
+	if !ok || events.String() != control.Trace || thread.CallStackDepth() != 0 {
+		return fmt.Errorf("want events %s and an empty call stack, got %v at depth %d",
+			control.Trace, globals["events"], thread.CallStackDepth())
+	}
+	target := globals["target"]
+	switch target.(type) {
+	case *starlark.List, *starlark.Dict:
+	default:
+		return fmt.Errorf("want a reached store container, got %v", target)
+	}
+	if target != globals["alias"] || target.String() != control.Contents {
+		return fmt.Errorf("want target and alias to share %s, got %v and %v", control.Contents, target, globals["alias"])
+	}
+	if control.Released {
+		var err error
+		switch target := target.(type) {
+		case *starlark.List:
+			err = target.Append(starlark.None)
+		case *starlark.Dict:
+			err = target.SetKey(starlark.String("probe"), starlark.None)
+		}
+		if err != nil {
+			return fmt.Errorf("store left an iterator guard active: %w", err)
+		}
+	}
+	return nil
 }
 
 type tupleControl struct {
@@ -210,7 +251,11 @@ func checkModule(file *syntax.File, control moduleControl) error {
 		return fmt.Errorf("unexpected validation error: %w", err)
 	}
 
-	globals, err := program.Init(new(starlark.Thread), nil)
+	thread := new(starlark.Thread)
+	globals, err := program.Init(thread, nil)
+	if err := checkReachedStore(globals, thread, control.Store); err != nil {
+		return err
+	}
 	if control.Events != "" {
 		events, ok := globals["events"].(*starlark.List)
 		if !ok || events.String() != control.Events {
@@ -285,7 +330,11 @@ func checkLoader(file *syntax.File, parseError error, control loaderControl) err
 			return fmt.Errorf("preload %q: %w", control.Preload, err)
 		}
 	}
-	globals, err := program.Init(&starlark.Thread{Load: load, Print: print}, nil)
+	thread := &starlark.Thread{Load: load, Print: print}
+	globals, err := program.Init(thread, nil)
+	if err := checkReachedStore(globals, thread, control.Store); err != nil {
+		return err
+	}
 	if !slices.Equal(requested, control.Requests) {
 		return fmt.Errorf("want load order %v, got %v", control.Requests, requested)
 	}

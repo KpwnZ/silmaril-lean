@@ -35,7 +35,7 @@ def check_coverage(source, shard, reference):
     for path, symbols in shard["source"].items():
         code = git("show", f"{commit}:{path}")
         for symbol in symbols:
-            if not re.search(rf"^\w[\w *]*\b{re.escape(symbol)}\([^\n]*\) *{{", code, re.M):
+            if not re.search(rf"^\w[\w *]*\b{re.escape(symbol)}\([^;{{}}]*\)\s*{{", code, re.M):
                 raise ValueError(f"{path}: definition for {symbol} is missing")
     for path in shard["evidence"]["upstream_tests"]:
         git("cat-file", "-e", f"{commit}:{path}")
@@ -44,8 +44,8 @@ def check_coverage(source, shard, reference):
             raise ValueError(f"missing predecessor shard {path}")
     for field in ("defs", "theorems", "checks", "probe"):
         if not (HERE.parents[3] / shard["evidence"][field]).is_file():
-            raise ValueError(f"missing timed-session evidence: {field}")
-    print(f"Timed-session shard matches {len(forms)} command entries and their pinned sources")
+            raise ValueError(f"missing coverage evidence: {field}")
+    print(f"Coverage shard matches {len(forms)} command entries and their pinned sources")
 
 
 class Client:
@@ -59,6 +59,12 @@ class Client:
             f"${len(part)}\r\n".encode() + part + b"\r\n" for part in parts
         )
         self.connection.sendall(request)
+        result = self.read_reply(arguments)
+        if not (wanted(result) if callable(wanted) else wanted == result):
+            raise AssertionError(f"{arguments}: expected {wanted!r}, got {result!r}")
+        return result
+
+    def read_reply(self, arguments):
         line = self.input.readline()
         if not line.endswith(b"\r\n"):
             raise ValueError(f"truncated Redis response to {arguments}: {line!r}")
@@ -74,10 +80,11 @@ class Client:
                 result = None
         elif kind == b":":
             result = int(payload)
+        elif kind == b"*":
+            length = int(payload)
+            result = [self.read_reply(arguments) for _ in range(length)] if length >= 0 else (kind, payload)
         else:
             result = (kind, payload)
-        if not (wanted(result) if callable(wanted) else wanted == result):
-            raise AssertionError(f"{arguments}: expected {wanted!r}, got {result!r}")
         return result
 
 
@@ -146,16 +153,9 @@ def probe(a, b, release):
     print("Active expiry removed DB 1's retained key while DB 0 kept the same key name")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, help="also check the shard against a pinned Redis checkout")
-    args = parser.parse_args()
-    shard = tomllib.loads((HERE / "timed-session.toml").read_text())
-    reference = json.loads((HERE / shard["reference"]).read_text())
-    if args.source:
-        check_coverage(args.source, shard, reference)
+def run_probe(reference, probe):
     runtime = reference["runtime"]
-    with tempfile.TemporaryDirectory(prefix="redis-timed-session-") as directory:
+    with tempfile.TemporaryDirectory(prefix="redis-c1-") as directory:
         server = subprocess.Popen([
             "docker", "run", "--rm", "--network", "host", "--platform", runtime["platform"],
             "--mount", f"type=bind,src={directory},dst=/probe", "--entrypoint", "redis-server",
@@ -176,6 +176,17 @@ def main():
             if server.poll() is None:
                 server.terminate()
             server.wait(timeout=10)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", type=Path, help="also check the shard against a pinned Redis checkout")
+    args = parser.parse_args()
+    shard = tomllib.loads((HERE / "timed-session.toml").read_text())
+    reference = json.loads((HERE / shard["reference"]).read_text())
+    if args.source:
+        check_coverage(args.source, shard, reference)
+    run_probe(reference, probe)
 
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@ variable {Q A : Type} [Inhabited Q] [Inhabited A] [DecidableEq Q] [DecidableEq A
 private theorem decode_mem {X : Type} [Inhabited X] (xs : List X)
     (i : Fin (xs.length + 1)) : decode xs i ∈ default :: xs := List.get_mem _ _
 
-private theorem decode_encode {X : Type} [Inhabited X] [DecidableEq X] (xs : List X)
+theorem decode_encode {X : Type} [Inhabited X] [DecidableEq X] (xs : List X)
     (x : X) (h : x ∈ default :: xs) : decode xs (encode xs x) = x := by
   have hi : (default :: xs).idxOf x < xs.length + 1 := List.idxOf_lt_length_iff.mpr h
   rw [encode, dite_eq_left hi]

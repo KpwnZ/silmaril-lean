@@ -33,12 +33,18 @@ structure Poll where
 def Poll.exit (a : Poll) (right : Bool) : Fin 3 :=
   if right == a.exitSwap then 1 else 2
 
-def Poll.finish (a : Poll) : Normal 3 3 :=
+/-- The local schedule can run over any nonempty live context. It uses
+the newest Bit and leaves the retained slots untouched. -/
+def Poll.finishAt (a : Poll) (n : Nat) : Normal 3 (n + 1) :=
   .ask a.second 0 (.ret (a.exit false) 0) (.ret (a.exit true) 0)
 
-def Poll.normal (a : Poll) : Normal 3 2 :=
-  if a.repeatRight then .ask a.first 0 a.finish (.ret 0 0)
-  else .ask a.first 0 (.ret 0 0) a.finish
+def Poll.normalAt (a : Poll) (n : Nat) : Normal 3 (n + 1) :=
+  if a.repeatRight then .ask a.first 0 (a.finishAt (n + 1)) (.ret 0 0)
+  else .ask a.first 0 (.ret 0 0) (a.finishAt (n + 1))
+
+def Poll.finish (a : Poll) : Normal 3 3 := a.finishAt 2
+
+def Poll.normal (a : Poll) : Normal 3 2 := a.normalAt 1
 
 /-- The checked scoped body is allowed to contain the existing administrative
 syntax, with a certificate for its literal one-round normal form. -/

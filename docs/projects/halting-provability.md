@@ -97,10 +97,46 @@ have ZFC proofs at that numeral. Existential introduction packages these local p
 closed halting derivation. The certificate assumptions concern syntactic proofs and are separate
 from `StandardInterpretation`, which concerns model truth. [Numerical certificates](../../Silmaril/Logic/Halting/ZFC/Thms.lean)
 
-A concrete instantiation still needs an executable decoder for scoped ZFC derivations and a
-Gödel coding for that decoder and the finite scan. It also needs the ZFC proofs of the open code
-rules, the standard-model interpretation of the formulas, and a diagonalization and derivability
-argument for applicability of Löb's rule. The existing native Metamath arithmetic interpretation
-supplies a separate soundness result for its own translated sentences and proof relation. The
-checked scan is parameterized by these obligations, so it supplies no link to a specific machine
-artifact or machine catalogue entry. [Native Metamath arithmetic interpretation](../../Silmaril/Logic/Metamath/Peano/ZFCSound.lean) · [Exact scoped hypotheses](../../Silmaril/Logic/Halting/ZFC/Defs.lean)
+### Native finite proof certificates
+
+The executable checker takes a finite tree, an undischarged context and a scoped goal.
+It checks all constructors of the native classical derivation type, all nine named ZF
+schemas and the scoped choice schema. The axiom leaves check the native distinctness
+and freshness side conditions and lower names through a finite partial assignment.
+Quantifier rules use native weakening and capture-avoiding instantiation.
+[Certificate format and checker](../../Silmaril/Logic/Halting/ZFC/Certificates/Defs.lean)
+
+`check_complete` recovers every native derivation object exactly from some certificate.
+`exists_checkRefutation_iff` says that an accepted closed certificate of bottom exists
+exactly when the scoped theory derives bottom.
+[Certificate theorems and scan adapter](../../Silmaril/Logic/Halting/ZFC/Certificates/Thms.lean)
+
+### Natural codes and the abstract refutation scan
+
+`certificateCodec n` round-trips certificates at every scope size. The scoped and named
+formulas, names, partial assignments, and schema and axiom payloads have their own
+decode-after-encode laws. Tagged syntax nodes use `32 * payload + tag`, with the tag
+starting at one in each syntactic category and multi-field payloads paired to the right.
+Variable indices must fit their scope and assignment list lengths must match the name count.
+In recursive syntax, paired child codes lie below their enclosing tagged code, which
+makes the outer input code a sufficient recursion bound.
+[Natural code format](../../Silmaril/Logic/Halting/ZFC/Certificates/Godel/Defs.lean) · [Round-trip theorems](../../Silmaril/Logic/Halting/ZFC/Certificates/Godel/Thms.lean)
+
+`Godel.coding` supplies the concrete decoder to the existing natural-number scan.
+Lean proves `(computation Godel.coding).Halts () ↔ Provable .bot` without premises.
+The decoder and per-candidate check run as Lean functions. Mathlib `Primrec` results
+cover tag and payload extraction, numerical indices with a varying scope, and
+list-form assignment decoding and length checking at a fixed scope.
+[Scan and halting theorem](../../Silmaril/Logic/Halting/ZFC/Certificates/Godel/Thms.lean) · [Primitive recursive operations](../../Silmaril/Logic/Halting/ZFC/Certificates/Godel/Effective/Thms.lean)
+
+The full coded decoder and checker still need a Mathlib effectiveness proof. A sufficient
+interface for the next machine step is `Computable (fun code : Nat => Godel.coding.check code)`.
+With that proof, unbounded minimization provides a `Nat.Partrec` program that halts
+exactly when the scan finds a code. A matching `Nat.Partrec.Code` can then use the
+uniform halting-preserving reduction from #6097 to obtain a blank-start typed table.
+Producing a concrete table requires an explicit search code.
+[Uniform Partrec reduction](../../Silmaril/Computability/BusyBeaver/Uniform/Thms.lean) · [PR #6097](https://github.com/hiloopai/silmaril-lean/pull/6097)
+
+Internal arithmetization still needs concrete open formulas with the local ZFC proofs,
+the standard-model interpretation, and the derivability conditions and diagonalization
+for the Löb argument. [Scoped interfaces](../../Silmaril/Logic/Halting/ZFC/Defs.lean)
