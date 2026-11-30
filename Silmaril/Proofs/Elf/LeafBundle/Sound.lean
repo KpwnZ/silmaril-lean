@@ -28,6 +28,9 @@ private theorem buffer_syntax {slice : Slice} {rule : BufferLeaf.Rule} {body : B
   | recipe ir =>
     simpa [checkBufferBody, BufferSyntax, BufferLeaf.checkObject, Slice.bufferObject,
       BufferLeaf.Rule.encoding] using h
+  | spilled ir =>
+    obtain ⟨pinned, recipe⟩ := Bool.and_eq_true_iff.mp h
+    exact ⟨FramedLeaf.Spill.check_iff.mp pinned, of_decide_eq_true recipe⟩
 
 theorem checkBody_sound {signature : Signature} {slice : Slice} {body : Body signature}
     (h : checkBody signature slice body = true) : BodySyntax signature slice body := by
@@ -52,6 +55,11 @@ private theorem buffer_runtime {slice : Slice} {rule : BufferLeaf.Rule} {body : 
     obtain ⟨object, recipe⟩ := Bool.and_eq_true_iff.mp h
     rw [BufferRuntime, of_decide_eq_true recipe]
     exact ⟨BufferLeaf.checkObject_sound object, BufferLeaf.IR.recipe_sound rule⟩
+  | spilled ir =>
+    obtain ⟨pinned, recipe⟩ := Bool.and_eq_true_iff.mp h
+    rw [BufferRuntime, of_decide_eq_true recipe]
+    exact ⟨FramedLeaf.Spill.check_iff.mp pinned, FramedLeaf.Spill.correct _,
+      BufferLeaf.IR.recipe_sound rule⟩
 
 theorem checkBody_runtime {signature : Signature} {slice : Slice} {body : Body signature}
     (h : checkBody signature slice body = true) : BodyRuntime signature slice body := by

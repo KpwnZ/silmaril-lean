@@ -64,7 +64,14 @@ realizes it. -/
 inductive BufferBody where
   /-- The whole-function `BufferLeaf` recipe. -/
   | recipe (ir : BufferLeaf.IR.Body)
+  /-- The rule's pinned `-O0` body, which spills its arguments to the frame. -/
+  | spilled (ir : BufferLeaf.IR.Body)
   deriving DecidableEq
+
+/-- The pinned `-O0` spill rule of each buffer rule. -/
+def bufferSpill : BufferLeaf.Rule → FramedLeaf.Spill.Rule
+  | .get4 => .get4
+  | .put4 => .put4
 
 /-- The recipe form under the IR's constructor names, as the producer writes it. -/
 def BufferBody.result (value : BufferLeaf.IR.Expr) : BufferBody := .recipe (.result value)
@@ -188,6 +195,8 @@ def checkRegisterBody (f : PureLeaf.FunctionObject) : RegisterBody → Bool
 def checkBufferBody (slice : Slice) (rule : BufferLeaf.Rule) : BufferBody → Bool
   | .recipe ir =>
     BufferLeaf.checkObject rule slice.bufferObject && decide (ir = BufferLeaf.IR.recipe rule)
+  | .spilled ir =>
+    FramedLeaf.Spill.check (bufferSpill rule) slice.bytes && decide (ir = BufferLeaf.IR.recipe rule)
 
 /-- Check the exact, relocation-free whole body against the proposed typed IR. -/
 def checkBody (signature : Signature) (slice : Slice) (body : Body signature) : Bool :=
@@ -274,6 +283,7 @@ def RegisterSyntax (f : PureLeaf.FunctionObject) : RegisterBody → Prop
 
 def BufferSyntax (slice : Slice) (rule : BufferLeaf.Rule) : BufferBody → Prop
   | .recipe ir => slice.bytes = rule.bytes ∧ ir = BufferLeaf.IR.recipe rule
+  | .spilled ir => slice.bytes = (bufferSpill rule).bytes ∧ ir = BufferLeaf.IR.recipe rule
 
 /-- Syntactic correctness quantifies over no runtime state or placement. -/
 def BodySyntax (signature : Signature) (slice : Slice) (body : Body signature) : Prop :=
@@ -292,6 +302,8 @@ def translation : Source ⟶ Target :=
 
 def BufferRuntime (slice : Slice) (rule : BufferLeaf.Rule) : BufferBody → Prop
   | .recipe ir => BufferLeaf.ObjectCorrect rule slice.bufferObject ∧ BufferLeaf.IR.Implements ir rule
+  | .spilled ir => slice.bytes = (bufferSpill rule).bytes ∧
+      (∀ entry, FramedLeaf.Spill.Correct (bufferSpill rule) entry) ∧ BufferLeaf.IR.Implements ir rule
 
 /-- The semantic contracts preserve their original entry and memory premises.
 For buffers the candidate IR also implements the endian data effect. -/
