@@ -8,7 +8,7 @@ public section
 namespace Silmaril.Wasm.Game.HandleAccept.Wit.Stored.OwnedMemory.Claims.Core
 
 open Silmaril.Wasm Silmaril.Wasm.Game Silmaril.Wasm.Component.Engine Silmaril.Wasm.Component.Canon
-open Silmaril.Wasm.Execution.Core
+open Silmaril.Wasm.Execution.Core Silmaril.Wasm.Component.Runtime
 open Silmaril.Wasm.Game.HandleAccept.Wit.Stored.Endpoints.Core (Contract)
 
 variable {sig : Signature} {grow : SingleThreaded.GrowOracle} {contract : Contract sig}

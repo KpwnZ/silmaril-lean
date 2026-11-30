@@ -108,7 +108,7 @@ theorem atCursor (site : Site) {origin : (core3 grow).Store (CanonHost (core3 gr
   cases prepared : Record.prepare left.store left.host.writer (Field.listObjects site.entries) with
   | error issue =>
     have sameStores : storePair left = storePair right := by
-      simpa only using congrArg (fun cfg : State grow sig => storePair cfg) same
+      simpa only [storePair] using congrArg (fun cfg : State grow sig => storePair cfg) same
     have stopped := dynamic_refused_before_allocation (profile := profile) (ready := ready) (dispatch := dispatch)
       site.destination site.inst (.list site.element) site.element site.entries (.memory site.address) site.index
       left right cursor cursor checkHeadNext canonHeadNext sameStores issue prepared checkHead (keep := keep)
@@ -147,7 +147,7 @@ theorem atCursor (site : Site) {origin : (core3 grow).Store (CanonHost (core3 gr
       obtain ⟨checkedLabels, canonicalLabels, other, checkedRun, canonicalRun, related, checkedSeen, canonicalSeen⟩ :=
         path.replay paired
       have sameStores : storePair left = storePair right := by
-        simpa only using congrArg (fun cfg : State grow sig => storePair cfg) same
+        simpa only [storePair] using congrArg (fun cfg : State grow sig => storePair cfg) same
       have grown : keep (storePair last) := ((show left.core = right.core from congrArg Prod.snd sameStores) ▸ growth).trans checkedRun.grows
       exact ⟨_, _, other, appendSteps checkedInstall checkedRun.steps, .cons read (appendSteps canonicalInstall canonicalRun.steps),
         related, checkedSeen, canonicalSeen, grown⟩
@@ -305,7 +305,7 @@ theorem flatAtCursor (site : FlatSite) {origin : (core3 grow).Store (CanonHost (
     exact (flat_fields_prepend site.destination site.inst site.following following (site.index + 1) words
       entered reference stores checkCursor canonCursor thread checkFinish canonFinish checked canonical).remember_true
   have sameStores : storePair left = storePair right := by
-    simpa only using congrArg (fun cfg : State grow sig => storePair cfg) same
+    simpa only [storePair] using congrArg (fun cfg : State grow sig => storePair cfg) same
   unfold FlatSite.Outcome
   cases prepared : Record.prepare left.store left.host.writer (Field.listObjects site.entries) with
   | error issue =>

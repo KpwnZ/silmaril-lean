@@ -103,7 +103,8 @@ theorem stopped (site : PayloadRoot.Site grow sig route) (linked : site.Linked b
     (roots : incoming.writer.accepted = start.host.writer.accepted)
     (entry : Transition profile ready (hostWithComponent bindings callees) site.start (.give route .entered) entryLabels site.checked)
     {check : PayloadPrefix.Cursor (E := core3 grow) (HostState sig)}
-    (stop : GiveStop site check phase canonLabels reached reference) (sameStore : reached.store = reference.store)
+    (stop : GiveStop site check phase canonLabels reached reference)
+    (sameStore : PayloadPrefix.storePair reached = PayloadPrefix.storePair reference)
     (seen : PayloadPrefix.visible checkLabels = PayloadPrefix.visible canonLabels)
     (checked : Steps profile ready (Dispatch.coreOnly ready bindings) site.checked checkLabels reached)
     (canonical : Steps profile ready (Dispatch.coreOnly ready bindings) (site.reference site.referenceReply) canonLabels reference)
@@ -120,7 +121,7 @@ theorem stopped (site : PayloadRoot.Site grow sig route) (linked : site.Linked b
   obtain ⟨checkPath, canonPath⟩ := agreement stop sameStore seen checked canonical
   obtain ⟨installed, after, checkRun, canonRun, visible⟩ := episode site linked between roots entry
     (.giveStopped site rfl checkPath canonPath seen sameStore stop) canonPath.steps seen observes
-  exact ⟨installed, after, checkRun, canonRun, visible, sameStore⟩
+  exact ⟨installed, after, checkRun, canonRun, visible, congrArg Prod.fst sameStore⟩
 
 theorem sessionRuns {incoming actions finish} (session : LiveSession profile ready bindings callees start incoming actions finish) :
     ∃ checkLabels canonLabels reference,

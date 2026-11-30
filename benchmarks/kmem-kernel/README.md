@@ -7,7 +7,7 @@
   acceptor over `core3K neverFail`, whose memories are `KMem` trees), then `acceptedK_hi`,
   `hi_mem_of_progRel` and `hi_mem`.
 * `bytearray`: a generated file that checks `runHi = true` (the same run over the `ByteArray`
-  engine `core3 neverFail`) by `decide +kernel`. This case is expected to fail. It is a
+  engine `core3 neverFail`) by `decide +kernel`. The historical run predates `Memory.writeSlice`. It is a
   measurement, not a test, and CI does not run it.
 
 See `docs/projects/wasm-memrep.md` for what the checks prove.

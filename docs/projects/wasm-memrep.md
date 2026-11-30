@@ -365,7 +365,7 @@ listed keeps its shape.
 * No new `axiom`, no `sorry`, no `native_decide`, and no `@[csimp]`, `@[implemented_by]` or
   `@[extern]` in the stack. `#print axioms` on `hi_mem_direct`, `hi_mem`, `runHiK_true`, `acceptedK_hi`,
   `accepted_of_storeSim`, `Machine.Transfer.steps_sim`, `stepI_toBytes`, `runI_toBytes`,
-  `core3On_steps` and `KMem.lawful` gives `[propext, Classical.choice, Quot.sound]` (some a subset).
+  `core3On_steps` and `Silmaril.Wasm.Execution.instLawfulMemRepKMem` gives `[propext, Classical.choice, Quot.sound]` (some a subset).
 * `runHiK_true` and the `MemRep` examples use `decide +kernel`: the kernel evaluates the
   `Decidable` instance.
 * Two tactics only assign a term whose type check is left to the kernel. `prog_rel_refl` (and its

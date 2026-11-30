@@ -49,7 +49,8 @@ theorem JournalInterleaving.live_stopped_give (site : PayloadRoot.Site grow sig 
     (roots : incoming.writer.accepted = start.host.writer.accepted)
     (entry : Transition profile ready (hostWithComponent bindings callees) site.start (.give route .entered) entryLabels site.checked)
     {check : PayloadPrefix.Cursor (E := core3 grow) (HostState sig)}
-    (stop : GiveStop site check phase canonLabels reached reference) (sameStore : reached.store = reference.store)
+    (stop : GiveStop site check phase canonLabels reached reference)
+    (sameStore : PayloadPrefix.storePair reached = PayloadPrefix.storePair reference)
     (seen : PayloadPrefix.visible checkLabels = PayloadPrefix.visible canonLabels)
     (checked : Steps profile ready (Dispatch.coreOnly ready bindings) site.checked checkLabels reached)
     (canonical : Steps profile ready (Dispatch.coreOnly ready bindings) (site.reference site.referenceReply) canonLabels reference)
