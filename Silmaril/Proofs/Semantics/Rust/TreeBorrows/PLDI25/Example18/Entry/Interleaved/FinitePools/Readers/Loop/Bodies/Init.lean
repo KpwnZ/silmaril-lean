@@ -1,0 +1,77 @@
+module
+
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Bodies.Defs
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Thms
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Init
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Client
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Pool
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Bodies.Caller
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Peer
+
+public section
+namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Bodies
+
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18
+open Example18.Entry
+open Example18.Entry.Interleaved.FinitePools
+open Example18.Entry.Interleaved.FinitePools.Readers (ReadSites)
+open Example18.Entry.Interleaved.FinitePools.Readers.Loop (Peers Tables CallerCode)
+open Example18.Entry.Interleaved.FinitePools.Readers.Loop.Bodies
+open Scheduled (model initial)
+open PhaseScheduler (Model)
+open PhaseScheduler.Peer.Adapter (PoolSimulation Observes MatchesSchedule roundSchedule)
+open Concurrent (PoolSafe ScheduledRun)
+
+theorem literal_related {programT programS : OpenCall.Program}
+    {rel : OpenCall.ScalarRel} {view : HeapletView} {owners : CallMap} {t s : Sparse.State}
+    {loc : Location} {old : Sparse.NumericTag} {placesF placesG : Sparse.Place → Prop}
+    {spin : Sparse.Place} {v w : Sparse.Scalar} {argFT argFS argGT argGS : Source.Result}
+    {footprints : List Footprint} {peersT peersS : List Thread}
+    (related : StateRel rel view owners t s) (wfT : Source.StateWF t) (wfS : Source.StateWF s)
+    (rootT : RootWithAliases t loc old) (rootS : RootWithAliases s loc old)
+    (publicByte : PublicAt rel t.heap s.heap loc) (bounds : OwnersBelow owners s.nextTag)
+    (bodyF : Callee.Read.CallCertificate programT programS "f" placesF rel)
+    (bodyG : Callee.Read.CallCertificate programT programS "g" placesG rel)
+    (sitesF : ReadSites placesF view owners loc t s) (sitesG : ReadSites placesG view owners loc t s)
+    (zero : rel (.integer 0) (.integer 0))
+    (frames : FramesFor (Peers rel spin v w) footprints (pool (initial t loc old argFT argGT true) peersT)
+      (pool (initial s loc old argFS argGS false) peersS))
+    (publicPeers : ∀ {j : Nat} {footprint : Footprint}, footprints[j]? = some footprint →
+      ∀ {q : Sparse.Place}, q ∈ footprint → q.location.1 ≠ loc.1 ∧ ¬ view.privateAt owners q.location)
+    (pairwise : ∀ {i j : Nat} {left right : Footprint}, footprints[i]? = some left →
+      footprints[j]? = some right → i ≠ j →
+      ∀ {q r : Sparse.Place}, q ∈ left → r ∈ right → q.location.1 ≠ r.location.1) :
+    ∃ block,
+      let m := model programT programS (fun _ => False) rel Eq view owners s loc old block argFT argFS argGT argGS
+      let target := pool (initial t loc old argFT argGT true) peersT
+      let source := pool (initial s loc old argFS argGS false) peersS
+      Policy m footprints ∧ Programs m placesF placesG ∧
+        Related m placesF placesG spin v w footprints target source := by
+  obtain ⟨block, _, _, fresh, preT, preS, held, keep⟩ :=
+    Interleaved.Init.literal_alias_prefixes (programT := programT) (programS := programS)
+      (allowed := fun _ => False) (resultRel := Eq) (argFT := argFT) (argFS := argFS)
+      (argGT := argGT) (argGS := argGS) related wfT wfS rootT rootS publicByte bounds
+      (fun _ no => no.elim) (fun _ no => no.elim)
+  refine ⟨block, ⟨?_, pairwise⟩, ⟨bodyF, bodyG, fun _ no => no.elim, zero⟩,
+    _, _, rfl, rfl, frames, .inl ⟨11, .pair preT preS (.f .dispatch ⟨held, ?_, ?_⟩)⟩⟩
+  · intro j footprint atPeer p member
+    obtain ⟨_, _, _, _, _, _, permit⟩ := frames.atPeer atPeer
+    obtain ⟨outside, bytePublic⟩ := publicPeers atPeer member
+    exact Interleaved.Client.entry_policy fresh (permit p member) outside bytePublic (fun _ never => never.elim)
+  · intro p hp
+    exact ⟨keep p (sitesF p hp).store (sitesF p hp).separate, (sitesF p hp).separate⟩
+  · intro p hp
+    exact ⟨keep p (sitesG p hp).store (sitesG p hp).separate, (sitesG p hp).separate⟩
+
+theorem synchronous {m : Model} {placesF placesG : Sparse.Place → Prop} {spin : Sparse.Place}
+    {v w : Sparse.Scalar} {footprints : List Footprint} {target source : Pool}
+    {i : Nat} {value : Source.Result} {e : Source.Expr}
+    (programs : Programs m placesF placesG) (loop : Tables m spin v w)
+    (related : Related m placesF placesG spin v w footprints target source)
+    (atT : target.threads[i]? = some (.inr value)) (atS : source.threads[i]? = some (.inl e)) : False := by
+  obtain ⟨_, found, _⟩ := returnsUsing (Loop.machine loop) (caller programs).returned related atT
+  rw [found] at atS
+  cases atS
+
+end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Bodies

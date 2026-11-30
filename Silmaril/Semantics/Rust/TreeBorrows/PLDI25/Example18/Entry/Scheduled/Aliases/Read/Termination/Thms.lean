@@ -24,6 +24,24 @@ theorem finite_step {program : OpenCall.Program} {pF pG : Sparse.Place}
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Termination.finite_step
     tables code actual
 
+/-- Closure of the caller grammar only needs the installed bodies to
+belong to that grammar. Their lengths need not match the single-read budget. -/
+theorem finite_closes {program : OpenCall.Program}
+    (dispatch : ∀ name fn arg, program name = some fn → FiniteCode (OpenCall.callExpr name arg) →
+      FiniteCode (fn.apply arg))
+    {e : Source.Expr} {s s' : Sparse.State} {next : Thread}
+    (code : FiniteCode e) (actual : Step program s e next s') :
+    ∀ out, next = .inl out → FiniteCode out :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Termination.finite_closes
+    dispatch code actual
+
+/-- Every actual combined-runtime transition from the admitted caller
+grammar is also a step of the post-entry semantics. -/
+theorem finite_covered {program : OpenCall.Program} {e : Source.Expr} {s s' : Sparse.State}
+    {next : Thread} (code : FiniteCode e) (step : Step program s e next s') :
+    Activation.Step program s e next s' :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Termination.finite_covered code step
+
 /-- All four ranked reader redexes and the resumed continuation are admitted. -/
 theorem reader_code {name : String} (known : name = "f" ∨ name = "g")
     {p : Sparse.Place} {arg : Source.Result} {rest : Source.Expr} {value : Sparse.Scalar}

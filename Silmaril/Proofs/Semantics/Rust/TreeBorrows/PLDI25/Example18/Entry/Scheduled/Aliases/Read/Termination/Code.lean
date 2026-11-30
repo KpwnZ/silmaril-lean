@@ -23,25 +23,27 @@ private theorem result_expr {r : Source.Result} {e : Source.Expr} (result : e.to
 
 private theorem fill_rank {a b : Source.Expr} (frames : List Source.Frame)
     (running : a.toResult = none) (code : FiniteCode (Source.fill frames a)) :
-    FiniteCode a ∧ (FiniteCode b → codeRank b + 1 = codeRank a →
-      FiniteCode (Source.fill frames b) ∧ codeRank (Source.fill frames b) + 1 = codeRank (Source.fill frames a)) := by
+    FiniteCode a ∧ (FiniteCode b → FiniteCode (Source.fill frames b) ∧
+      (codeRank b + 1 = codeRank a → codeRank (Source.fill frames b) + 1 = codeRank (Source.fill frames a))) := by
   induction frames generalizing a b with
-  | nil => exact ⟨code, fun h drop => ⟨h, drop⟩⟩
+  | nil => exact ⟨code, fun h => ⟨h, id⟩⟩
   | cons frame outer ih =>
     have frameRunning : (frame.fill a).toResult = none := by cases frame <;> rfl
     obtain ⟨inside, restore⟩ := ih (b := frame.fill b) frameRunning code
-    have subframe : FiniteCode a ∧ (FiniteCode b → codeRank b + 1 = codeRank a →
-        FiniteCode (frame.fill b) ∧ codeRank (frame.fill b) + 1 = codeRank (frame.fill a)) := by
+    have subframe : FiniteCode a ∧ (FiniteCode b → FiniteCode (frame.fill b) ∧
+        (codeRank b + 1 = codeRank a → codeRank (frame.fill b) + 1 = codeRank (frame.fill a))) := by
       cases frame <;> simp only [Source.Frame.fill, FiniteCode, codeRank] at inside ⊢
       case callL => rcases inside.1 with rfl | rfl <;> cases running
       case callR => simp [running] at inside
-      case writeL => exact ⟨inside.1, fun h dec => ⟨⟨h, inside.2⟩, by omega⟩⟩
-      case writeR => exact ⟨inside.2, fun h dec => ⟨⟨inside.1, h⟩, by omega⟩⟩
+      case writeL => exact ⟨inside.1, fun h => ⟨⟨h, inside.2⟩, by omega⟩⟩
+      case writeR => exact ⟨inside.2, fun h => ⟨⟨inside.1, h⟩, by omega⟩⟩
       case letRhs binder body =>
         cases binder <;> simp only [FiniteCode] at inside ⊢ <;>
-          exact ⟨inside.1, fun h dec => ⟨⟨h, inside.2⟩, by omega⟩⟩
-      all_goals exact ⟨inside, fun h dec => ⟨h, by omega⟩⟩
-    exact ⟨subframe.1, fun h dec => (restore (subframe.2 h dec).1 (subframe.2 h dec).2)⟩
+          exact ⟨inside.1, fun h => ⟨⟨h, inside.2⟩, by omega⟩⟩
+      all_goals exact ⟨inside, fun h => ⟨h, by omega⟩⟩
+    refine ⟨subframe.1, fun h => ?_⟩
+    obtain ⟨admitted, drop⟩ := subframe.2 h
+    exact ⟨(restore admitted).1, fun dec => (restore admitted).2 (drop dec)⟩
 
 private theorem bind_rank {binder : Option String} {rhs rest : Source.Expr} {r : Source.Result}
     (result : rhs.toResult = some r) (code : FiniteCode (.letE binder rhs rest)) :
@@ -78,33 +80,63 @@ private theorem call_rank {program : OpenCall.Program} {pF pG : Sparse.Place}
     cases lookup
     simp [Callee.Read.fn, Callee.Read.body, OpenCall.Function.apply, Expr.subst, FiniteCode, codeRank, callExpr]
 
-private theorem head_rank {program : OpenCall.Program} {pF pG : Sparse.Place}
-    (tables : ReaderTables program pF pG) {a b : Source.Expr} {s next : Sparse.State}
+private theorem head_cases {program : OpenCall.Program} {a b : Source.Expr} {s next : Sparse.State}
     (rule : Head program a s b next []) (code : FiniteCode a) :
-    FiniteCode b ∧ codeRank b + 1 = codeRank a := by
+    (FiniteCode b ∧ codeRank b + 1 = codeRank a) ∨
+      ∃ name arg fn, program name = some fn ∧ a = callExpr name arg ∧ b = fn.apply arg := by
   rcases rule with rule | (rule | rule) | rule
   · cases rule with
     | alloc => exact code.elim
     | entry rule =>
       cases rule with
       | initCallIS | retagIS => exact code.elim
-      | copyBind copy => exact copy_bind_rank copy code
+      | copyBind copy => exact .inl (copy_bind_rank copy code)
       | openCall rule =>
         cases rule with
         | pure pureRule =>
           cases pureRule with
-          | callPS lookup => exact call_rank tables lookup code
-          | letPS result => exact bind_rank result code
-        | write => exact ⟨trivial, rfl⟩
+          | callPS lookup => exact .inr ⟨_, _, _, lookup, rfl, rfl⟩
+          | letPS result => exact .inl (bind_rank result code)
+        | write => exact .inl ⟨trivial, rfl⟩
   · cases rule with
-    | letPS result => exact bind_rank result code
-    | headImpure exp _ => cases exp <;> exact ⟨trivial, rfl⟩
+    | letPS result => exact .inl (bind_rank result code)
+    | headImpure exp _ => cases exp <;> exact .inl ⟨trivial, rfl⟩
   · cases rule with
-    | letPS result => exact bind_rank result code
-    | headImpure exp _ => cases exp; exact ⟨trivial, rfl⟩
+    | letPS result => exact .inl (bind_rank result code)
+    | headImpure exp _ => cases exp; exact .inl ⟨trivial, rfl⟩
   · cases rule with
-    | copyBind copy => exact copy_bind_rank copy code
-    | derefPS => exact ⟨trivial, rfl⟩
+    | copyBind copy => exact .inl (copy_bind_rank copy code)
+    | derefPS => exact .inl ⟨trivial, rfl⟩
+
+
+private theorem head_rank {program : OpenCall.Program} {pF pG : Sparse.Place}
+    (tables : ReaderTables program pF pG) {a b : Source.Expr} {s next : Sparse.State}
+    (rule : Head program a s b next []) (code : FiniteCode a) :
+    FiniteCode b ∧ codeRank b + 1 = codeRank a := by
+  rcases head_cases rule code with kept | ⟨name, arg, fn, lookup, rfl, rfl⟩
+  · exact kept
+  · exact call_rank tables lookup code
+
+theorem finite_closes {program : OpenCall.Program}
+    (dispatch : ∀ name fn arg, program name = some fn → FiniteCode (callExpr name arg) →
+      FiniteCode (fn.apply arg))
+    {e : Source.Expr} {s s' : Sparse.State} {next : Thread}
+    (code : FiniteCode e) (actual : Step program s e next s') :
+    ∀ out, next = .inl out → FiniteCode out := by
+  obtain ⟨_, ⟨k, redex, reduct, rfl, rfl, rule⟩, rfl⟩ := actual
+  have running : redex.toResult = none := Source.prim_step_result_stuck (bounds program) ⟨[], _, _, rfl, rfl, rule⟩
+  obtain ⟨before, restore⟩ := fill_rank (b := reduct) k running code
+  have after : FiniteCode reduct := by
+    rcases head_cases rule before with kept | ⟨name, arg, fn, lookup, rfl, rfl⟩
+    · exact kept.1
+    · exact dispatch name fn arg lookup before
+  have closed := (restore after).1
+  intro out h
+  cases res : (Source.fill k reduct).toResult with
+  | none =>
+    simp only [asThread, res, Sum.inl.injEq] at h
+    exact h ▸ closed
+  | some r => simp [asThread, res] at h
 
 theorem finite_step {program : OpenCall.Program} {pF pG : Sparse.Place}
     (tables : ReaderTables program pF pG) {e : Source.Expr} {s s' : Sparse.State} {next : Thread}
@@ -114,7 +146,8 @@ theorem finite_step {program : OpenCall.Program} {pF pG : Sparse.Place}
   have running : redex.toResult = none := Source.prim_step_result_stuck (bounds program) ⟨[], _, _, rfl, rfl, rule⟩
   obtain ⟨before, close⟩ := fill_rank (b := reduct) k running code
   obtain ⟨after, drops⟩ := head_rank tables rule before
-  obtain ⟨code', rank⟩ := close after drops
+  obtain ⟨code', decreases⟩ := close after
+  have rank := decreases drops
   cases result : (Source.fill k reduct).toResult with
   | none => simpa [asThread, result, threadRank] using And.intro code' rank
   | some r =>

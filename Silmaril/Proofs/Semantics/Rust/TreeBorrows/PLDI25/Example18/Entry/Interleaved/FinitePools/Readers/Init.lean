@@ -64,8 +64,9 @@ theorem literal_relatedUsing {peerRel : Footprint → Thread → Thread → Prop
     ⟨Scheduled.Read.installed_tables programT pF pG, Scheduled.Read.installed_tables programS pF pG,
       fun _ no => no.elim, zero⟩,
     _, _, rfl, rfl, frames, .inl ⟨11, .pair preT preS
-      (.f .dispatch ⟨held, ⟨keep pF readerF.store readerF.separate, readerF.separate⟩,
-        ⟨keep pG readerG.store readerG.separate, readerG.separate⟩⟩)⟩⟩
+      (.f .dispatch ⟨held,
+        fun p equal => equal.symm ▸ ⟨keep pF readerF.store readerF.separate, readerF.separate⟩,
+        fun p equal => equal.symm ▸ ⟨keep pG readerG.store readerG.separate, readerG.separate⟩⟩)⟩⟩
   intro j footprint atPeer p member
   obtain ⟨_, _, _, _, _, _, permit⟩ := frames.atPeer atPeer
   obtain ⟨outside, publicByte⟩ := publicPeers atPeer member

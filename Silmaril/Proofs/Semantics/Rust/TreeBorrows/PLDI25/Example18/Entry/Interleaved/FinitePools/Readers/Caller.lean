@@ -25,32 +25,16 @@ open PhaseScheduler.Peer (Policy Keeps Unprotected)
 open OpenCall (seq overwrite)
 open Concurrent (LocalSteps Reducible PoolSafe)
 
-private theorem next_f {m : Model} {pF pG : Sparse.Place} {et es : Source.Expr} {t s : Sparse.State}
-    (programs : Programs m pF pG) (held : ReservedReaders m pF pG t s)
-    (pending : ReaderAt m.scalarRel "f" pF m.argFT m.argFS et es) :
-    ReaderAdvance m.targetProgram m.sourceProgram m.scalarRel "f" pF m.argFT m.argFS
-      m.restFT m.restFS et es t s :=
-  reader_next (Or.inl rfl) programs.target.installedF programs.source.installedF
-    (restT := m.restFT) (restS := m.restFS) (Scheduled.Read.after_f_code _ _ _ true) (Scheduled.Read.after_f_code _ _ _ false)
-    rfl rfl held.held.world.framed.related held.f pending
+variable {f g : Source.Expr → Source.Expr → Prop} {sitesF sitesG : Sparse.Place → Prop}
 
-private theorem next_g {m : Model} {pF pG : Sparse.Place} {et es : Source.Expr} {t s : Sparse.State}
-    (programs : Programs m pF pG) (held : ActiveReader m pG t s)
-    (pending : ReaderAt m.scalarRel "g" pG m.argGT m.argGS et es) :
-    ReaderAdvance m.targetProgram m.sourceProgram m.scalarRel "g" pG m.argGT m.argGS
-      m.restGT m.restGS et es t s :=
-  reader_next (Or.inr rfl) programs.target.installedG programs.source.installedG
-    (restT := m.restGT) (restS := m.restGS) (Scheduled.Read.after_g_code _ _ true) (Scheduled.Read.after_g_code _ _ false)
-    rfl rfl held.held.world.framed.related held.g pending
-
-private theorem activation_store {m : Model} {pF pG : Sparse.Place} {t s : Sparse.State}
-    (programs : Programs m pF pG) (held : ReservedReaders m pF pG t s)
+private theorem activation_store {m : Model} {t s : Sparse.State}
+    (programs : CallSteps m f g sitesF sitesG) (held : ReservedReadersUsing m sitesF sitesG t s)
     (ready : Reducible (Activation.Step m.sourceProgram) s (atStore m false)) :
     let target := Activation.activatedCousinState t m.loc m.root m.via 0
     let source := Activation.activatedCousinState s m.loc m.root m.via 10
     Activation.Step m.targetProgram t (atStore m true) (.inl (afterStore m true)) target ∧
     Activation.Step m.sourceProgram s (atStore m false) (.inl (afterStore m false)) source ∧
-    ActiveReader m pG target source := by
+    ActiveReaderUsing m sitesG target source := by
   obtain ⟨_, _, actual⟩ := ready
   obtain ⟨rfl, rfl, stepT, framed, _, owned, cleanup, zero⟩ :=
     Activation.cousin_store_of_step (programT := m.targetProgram) m.atGT m.atGS
@@ -58,16 +42,17 @@ private theorem activation_store {m : Model} {pF pG : Sparse.Place} {t s : Spars
   have writes p (allowed : m.allowed p) :=
     Scheduled.preserve_public_store (m := m) (held.held.world.writes p allowed) (programs.otherBlock p allowed)
   exact ⟨stepT, actual, ⟨⟨⟨framed, writes⟩, owned, cleanup, zero, held.held.size⟩,
-    ⟨Scheduled.preserve_public_store (m := m) held.g.store held.g.separate, held.g.separate⟩⟩⟩
+    fun p hp => ⟨Scheduled.preserve_public_store (m := m) (held.g p hp).store (held.g p hp).separate,
+      (held.g p hp).separate⟩⟩⟩
 
-private theorem progress {m : Model} {pF pG : Sparse.Place} {t s : Slot} {e : Source.Expr}
-    (programs : Programs m pF pG) (phase : Phase m pF pG t s) (running : t.1 = .inl e)
+private theorem progress {m : Model} {t s : Slot} {e : Source.Expr}
+    (programs : CallSteps m f g sitesF sitesG) (phase : PhaseUsing m f g sitesF sitesG t s) (running : t.1 = .inl e)
     (safe : PoolSafe (Activation.Step m.sourceProgram) (runtimePool s)) :
     Reducible (Activation.Step m.targetProgram) t.2 e := by
   cases phase with
   | f pending held =>
     cases running
-    obtain ⟨_, _, step, _⟩ := next_f programs held pending
+    obtain ⟨_, _, step, _⟩ := programs.nextF held pending
     exact ⟨_, _, step⟩
   | copy held =>
     cases running
@@ -84,22 +69,22 @@ private theorem progress {m : Model} {pF pG : Sparse.Place} {t s : Slot} {e : So
     exact ⟨_, _, PhaseScheduler.Steps.let_step _ _⟩
   | g pending held =>
     cases running
-    obtain ⟨_, _, step, _⟩ := next_g programs held pending
+    obtain ⟨_, _, step, _⟩ := programs.nextG held pending
     exact ⟨_, _, step⟩
   | cleanup phase => exact PhaseScheduler.cleanup_progress programs.zero phase running
 
-private theorem match_step {m : Model} {pF pG : Sparse.Place} {t s : Slot} {e : Source.Expr}
+private theorem match_step {m : Model} {t s : Slot} {e : Source.Expr}
     {next : Thread} {t' : Sparse.State}
-    (programs : Programs m pF pG) (phase : Phase m pF pG t s) (running : t.1 = .inl e)
+    (programs : CallSteps m f g sitesF sitesG) (phase : PhaseUsing m f g sitesF sitesG t s) (running : t.1 = .inl e)
     (safe : PoolSafe (Activation.Step m.sourceProgram) (runtimePool s))
     (actual : Activation.Step m.targetProgram t.2 e next t') :
     ∃ n peer s', LocalSteps (Activation.Step m.sourceProgram) n s.1 s.2 peer s' ∧
-      Phase m pF pG (next, t') (peer, s') ∧ (n = 0 → Callee.rank next < Callee.rank t.1) ∧
+      PhaseUsing m f g sitesF sitesG (next, t') (peer, s') ∧ (n = 0 → Callee.rank next < Callee.rank t.1) ∧
       ∀ p, Policy m p → Unprotected p t.2 → Unprotected p s.2 → Keeps p t.2 t' ∧ Keeps p s.2 s' := by
   cases phase with
   | f pending held =>
     cases running
-    obtain ⟨_, _, _, unique, source, after⟩ := next_f programs held pending
+    obtain ⟨_, _, _, unique, source, after⟩ := programs.nextF held pending
     obtain ⟨rfl, rfl⟩ := unique actual
     refine ⟨1, _, _, .cons source .refl, ?_, nofun, fun _ _ _ _ => ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩⟩
     cases after with
@@ -127,11 +112,11 @@ private theorem match_step {m : Model} {pF pG : Sparse.Place} {t s : Slot} {e : 
   | discard held =>
     cases running
     obtain ⟨rfl, rfl⟩ := PhaseScheduler.Steps.let_step_inv actual
-    exact ⟨1, _, _, .cons (PhaseScheduler.Steps.let_step _ _) .refl, .g .dispatch held,
+    exact ⟨1, _, _, .cons (PhaseScheduler.Steps.let_step _ _) .refl, .g programs.dispatchG held,
       nofun, fun _ _ _ _ => ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩⟩
   | g pending held =>
     cases running
-    obtain ⟨_, _, _, unique, source, after⟩ := next_g programs held pending
+    obtain ⟨_, _, _, unique, source, after⟩ := programs.nextG held pending
     obtain ⟨rfl, rfl⟩ := unique actual
     refine ⟨1, _, _, .cons source .refl, ?_, nofun, fun _ _ _ _ => ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩⟩
     cases after with
@@ -142,24 +127,24 @@ private theorem match_step {m : Model} {pF pG : Sparse.Place} {t s : Slot} {e : 
       PhaseScheduler.cleanup_step_effect programs.zero phase running actual
     exact ⟨n, peer, source, run, .cleanup after, rank, keeps⟩
 
-theorem overwrite_phase {m : Model} {pF pG : Sparse.Place} {p : Sparse.Place} {t s : Slot}
+theorem overwrite_phase {m : Model} {p : Sparse.Place} {t s : Slot}
     {v w oldT oldS : Sparse.Scalar}
     (policy : Policy m p) (values : m.scalarRel v w)
     (allocatedT : t.2.heap p.location = some oldT) (allocatedS : s.2.heap p.location = some oldS)
-    (phase : Phase m pF pG t s) :
-    Phase m pF pG (t.1, overwrite t.2 p.location v) (s.1, overwrite s.2 p.location w) := by
+    (phase : PhaseUsing m f g sitesF sitesG t s) :
+    PhaseUsing m f g sitesF sitesG (t.1, overwrite t.2 p.location v) (s.1, overwrite s.2 p.location w) := by
   have reserved {t s : Sparse.State} {ot os : Sparse.Scalar}
       (atT : t.heap p.location = some ot) (atS : s.heap p.location = some os)
-      (held : ReservedReaders m pF pG t s) :
-      ReservedReaders m pF pG (overwrite t p.location v) (overwrite s p.location w) :=
+      (held : ReservedReadersUsing m sitesF sitesG t s) :
+      ReservedReadersUsing m sitesF sitesG (overwrite t p.location v) (overwrite s p.location w) :=
     ⟨Aliases.overwrite_reserved policy values atT atS held.held,
-      overwrite_read atT atS held.f, overwrite_read atT atS held.g⟩
+      fun q hq => overwrite_read atT atS (held.f q hq), fun q hq => overwrite_read atT atS (held.g q hq)⟩
   have active {t s : Sparse.State} {ot os : Sparse.Scalar}
       (atT : t.heap p.location = some ot) (atS : s.heap p.location = some os)
-      (held : ActiveReader m pG t s) :
-      ActiveReader m pG (overwrite t p.location v) (overwrite s p.location w) :=
+      (held : ActiveReaderUsing m sitesG t s) :
+      ActiveReaderUsing m sitesG (overwrite t p.location v) (overwrite s p.location w) :=
     ⟨PhaseScheduler.Peer.overwrite_active policy.toSeparate values atT atS held.held,
-      overwrite_read atT atS held.g⟩
+      fun q hq => overwrite_read atT atS (held.g q hq)⟩
   cases phase with
   | f pending held => exact .f pending (reserved allocatedT allocatedS held)
   | copy held => exact .copy (reserved allocatedT allocatedS held)
@@ -170,8 +155,8 @@ theorem overwrite_phase {m : Model} {pF pG : Sparse.Place} {p : Sparse.Place} {t
   | cleanup phase =>
     exact .cleanup (PhaseScheduler.Peer.overwrite_cleanup policy.toSeparate values allocatedT allocatedS phase)
 
-private theorem returned {m : Model} {pF pG : Sparse.Place} {t s : Slot} {v : Source.Result}
-    (phase : Phase m pF pG t s) (hasReturned : t.1 = .inr v) :
+private theorem returned {m : Model} {t s : Slot} {v : Source.Result}
+    (phase : PhaseUsing m f g sitesF sitesG t s) (hasReturned : t.1 = .inr v) :
     v = .val [] ∧ s.1 = .inr (.val []) ∧ PostExit m t.2 s.2 := by
   cases phase with
   | cleanup phase =>
@@ -182,8 +167,21 @@ private theorem returned {m : Model} {pF pG : Sparse.Place} {t s : Slot} {v : So
     | _ => cases hasReturned
   | _ => cases hasReturned
 
-theorem caller {m : Model} {pF pG : Sparse.Place} (programs : Programs m pF pG) :
-    Caller m (Phase m pF pG) :=
+theorem callerUsing {m : Model} (programs : CallSteps m f g sitesF sitesG) :
+    Caller m (PhaseUsing m f g sitesF sitesG) :=
   ⟨progress programs, match_step programs, overwrite_phase, returned⟩
+
+theorem caller {m : Model} {pF pG : Sparse.Place} (programs : Programs m pF pG) :
+    Caller m (Phase m pF pG) := by
+  apply callerUsing
+  refine ⟨programs.otherBlock, programs.zero, .dispatch, ?_, ?_⟩
+  · intro _ _ _ _ held pending
+    exact reader_next (Or.inl rfl) programs.target.installedF programs.source.installedF
+      (Scheduled.Read.after_f_code _ _ _ true) (Scheduled.Read.after_f_code _ _ _ false)
+      rfl rfl held.held.world.framed.related (held.f pF rfl) pending
+  · intro _ _ _ _ held pending
+    exact reader_next (Or.inr rfl) programs.target.installedG programs.source.installedG
+      (Scheduled.Read.after_g_code _ _ true) (Scheduled.Read.after_g_code _ _ false)
+      rfl rfl held.held.world.framed.related (held.g pG rfl) pending
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers
