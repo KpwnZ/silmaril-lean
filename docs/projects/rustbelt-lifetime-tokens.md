@@ -243,8 +243,9 @@ with the other half, and recombines them into the full token at `κ`.
   entry recovers the longer reference upon shorter-lifetime death.
   [Lean declaration][borrow-thms] · [Unique reborrow][unique-reborrow]
 - `type_deref_uniq_uniq_instr` uses `bor_acc` for the pointer cell and
-  `bor_shorten` for the unnested borrow. It also needs `bor_exists`,
-  `bor_sep`, `bor_persistent_tok`, `bor_unnest`, and `lft_incl_glb`.
+  `bor_unnest`, `lft_incl_glb`, and `bor_shorten` for the nested borrow.
+  Its other lifetime dependencies include `bor_exists`, `bor_sep`, and
+  `bor_persistent_tok`.
   [Borrow and dereference typing][reference-typing] · [Unique reborrow][unique-reborrow]
 
 At the frozen revision, the checked unique-reference source files have these
@@ -333,15 +334,38 @@ the longer reference with its full token and the blocked box.
 | [`lifetime/lifetime.v`][source-rebor] | `7f814e0f4580ddd7ba164d9a54eaebba71a6d2537bf898d30fee88db71f2e0d7` |
 | [`lifetime/model/reborrow.v`][source-raw-transfer] | `b852f30ef651c4a9cf0df8933f1043ee1b4330f7102ab4fc5dc491852bcb6997` |
 
+## Nested ordinary borrows
+
+`bor_unfold_idx` factors an ordinary borrow into a persistent indexed
+descriptor and the full stored index fragment. `idx_bor_unnest` accepts an
+outer borrow of that fragment at any backing key. A nonstatic outer
+backing uses raw shortening and the checked transfer to the intersection
+of the backing keys. Monotonicity combines the two persistent inclusions
+from the public lifetimes to their backing keys. For a static outer
+backing, the static token opens the index borrow and the left projection
+shortens the inner borrow to the public intersection. The public
+`rebor` proof uses this indexed rule with its original statement.
+[Indexed signature][source-idx-sig] · [Backing cases][source-idx-unnest] ·
+[Intersection monotonicity][source-intersect-mono]
+
+`bor_unnest` fuses the source's existential selection and persistent
+extraction into one registry update. For a live outer entry, it empties
+and removes the outer slice, keeps the inner descriptor under a later,
+and fills a new outer slice with the exclusive inner index. Its revised
+death continuation reconstructs the original nested payload. It closes
+management before taking one logical step under the same caller mask
+`E`, then applies the indexed rule. For a dead outer entry, it reads
+the authoritative death fragment, transports death to the public
+lifetime, and allocates an empty borrow at the dead intersection. The
+public-header clients cover distinct backing keys, a repeated atom in the
+public intersection, static backing, and an already-dead outer lifetime.
+[Ordinary rule][source-bor-unnest] · [Coq Iris pin][coq-iris-pin] ·
+[Step mask notation][coq-step-mask] · [Clients][nested-checks]
+
 ## Remaining lifetime rules and adequacy
 
-- The remaining inclusion algebra includes the right intersection projection
-  and monotonicity.
-  [Inclusion and intersection signatures][inclusion]
-- The general `idx_bor_unnest` and nested ordinary `bor_unnest`,
-  standalone `bor_fake`, and the atomic and shared accessor rules remain.
-  [Indexed unnest][source-idx-unnest] · [Nested unnest][source-bor-unnest] ·
-  [Lifetime signatures][borrow-sig]
+- General borrow splitting, combining, and existential extraction, and the
+  atomic and shared accessor rules remain. [Lifetime signatures][borrow-sig]
 - The CPS model has a WP adequacy bridge and closed soundness from semantic
   typing of `main`. Semantic typing proofs for the remaining language rules,
   including lifetime creation and ending, are needed to cover the source
@@ -352,6 +376,7 @@ the longer reference with its full token and the blocked box.
 
 ```sh
 lake build --wfail +Silmaril.Semantics.Rust.RustBelt.Lifetime.Checks \
+  +Silmaril.Semantics.Rust.RustBelt.Lifetime.NestedChecks \
   +Silmaril.Semantics.Rust.RustBelt.Lifetime.ReborChecks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Checks
@@ -412,6 +437,11 @@ scripts/check-layout.sh
 [source-raw-unnest]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/reborrow.v#L101-146
 [source-raw-shorten]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/reborrow.v#L148-159
 [source-idx-unnest]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/reborrow.v#L161-182
+[source-idx-sig]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime_sig.v#L110-116
+[source-intersect-mono]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/primitive.v#L376-382
+[coq-iris-pin]: https://gitlab.mpi-sws.org/iris/opam/-/blob/0e130281f7369e967cad2099d6a75210b1705d83/packages/coq-iris/coq-iris.dev.2017-11-14.0/url
+[coq-step-mask]: https://gitlab.mpi-sws.org/iris/iris/-/blob/24ea529ae1482999ee248292c263049f5ce74711/theories/base_logic/lib/fancy_updates.v#L231-242
+[nested-checks]: ../../Silmaril/Semantics/Rust/RustBelt/Lifetime/NestedChecks.lean
 [source-glb]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/primitive.v#L354-374
 [rebor-checks]: ../../Silmaril/Semantics/Rust/RustBelt/Lifetime/ReborChecks.lean
 [borrow-thms]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Borrow/Thms.lean

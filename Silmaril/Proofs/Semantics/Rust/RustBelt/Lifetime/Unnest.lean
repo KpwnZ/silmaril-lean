@@ -119,7 +119,7 @@ theorem raw_bor_unnest (γa γ : GName) (κ target : Lft) (m n : IntersectionNam
 
 omit [ElemG GF (constOF (Auth AtomicMap))] [ElemG GF (constOF (Auth IntersectionGhostMap))]
   [ElemG GF (constOF (Auth Nat))] [ElemG GF (constOF (Auth InheritanceGhost))] [BoxG GF] in
-private theorem delete_stored_fragment (n : IntersectionNames) (B : BorrowMap) (j : SliceName) :
+theorem delete_stored_fragment (n : IntersectionNames) (B : BorrowMap) (j : SliceName) :
     ⊢ own_borrow (GF := GF) n (● to_borrow_map B) -∗ full_fragment n j .stored ==∗
       own_borrow n (● to_borrow_map (delete B j)) := by
   iintro HB Hj

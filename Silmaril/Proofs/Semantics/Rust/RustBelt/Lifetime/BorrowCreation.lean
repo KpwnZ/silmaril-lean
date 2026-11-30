@@ -25,7 +25,7 @@ section Ghost
 
 variable [ElemG GF (constOF (Auth AtomicMap))]
 
-private theorem death_excludes_live_phase (γa : GName) (A : AtomicMapF Bool)
+theorem death_excludes_live_phase (γa : GName) (A : AtomicMapF Bool)
     (κ : Lft) (hlive : lft_alive_in A κ) :
     ⊢ own_atomic (GF := GF) γa (● to_atomic_map A) -∗ lft_dead γa κ -∗ False := by
   unfold lft_dead
