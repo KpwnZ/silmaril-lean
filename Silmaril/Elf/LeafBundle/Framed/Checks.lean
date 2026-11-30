@@ -4,19 +4,22 @@ public import Silmaril.Elf.LeafBundle.Thms
 public import Silmaril.X86.FramedLeaf.Thms
 public import Silmaril.Elf.Corpus.SqliteBuildQueries.Equivalence.Thms
 
-/-! # A framed `sqlite3_threadsafe` row in the gcc `-O0` leaf bundle
+/-! # Translated register rows in the gcc `-O0` leaf bundle
 
 The artifact, extents, bytes and abstention reasons are those that the host
 reader and producer of `tools/sqlite-leaf-bundle/check.py` report for the gcc
 `-O0` build of `tools/sqlite-leaf-bundle/profile.json`. Here
-`sqlite3_threadsafe` is offered as a framed register body. The other three
-rows keep the producer's abstentions: their bodies spill arguments to the
-frame, access a buffer, or branch.
+`sqlite3_threadsafe` is offered as a framed register body and
+`sqlite3_setlk_timeout` as the pinned spilled body. The two buffer rows keep
+the producer's abstentions: the ledger-pinned DASL checks assert that the leaf
+checker rejects them with the buffer recipes. Their machine contracts are
+`FramedLeaf.Spill.get4_correct` and `put4_correct`.
 
 The replayed fixture still abstains on every `-O0` row, because the SQLite
 replay ledger pins that producer, profile and expected statuses. As in the
 replay, the bundle check is relative to the supplied inventory.
-`threadsafe_in_file` additionally binds the row's bytes to the pinned ELF.
+`threadsafe_in_file` and `timeout_in_file` additionally bind the translated
+rows' bytes to the pinned ELF.
 -/
 
 @[expose] public section
@@ -25,6 +28,7 @@ namespace Silmaril.Elf.LeafBundle.Framed.Checks
 
 open Silmaril.X86
 open Silmaril.X86.PureLeaf (evalRegisterOps)
+open Silmaril.Elf.Staged.Reader
 
 def sha : String := "0b067388f3f4f5c644dbebd9b832ec18b16fcfa0e857b0b7fa558fb3549bd4f4"
 
@@ -70,9 +74,11 @@ def getOffer : OfferedRow :=
   ⟨getRow, getReceipt, .unsupported getSlice.extent "no whole-function MOV/BSWAP/RET recipe"⟩
 def putOffer : OfferedRow :=
   ⟨putRow, putReceipt, .unsupported putSlice.extent "no whole-function MOV/BSWAP/RET recipe"⟩
+/-- The pinned spilled `sqlite3_setlk_timeout` body. -/
+def timeoutBody : Body .registers := RegisterBody.spilled .setlkTimeout
+
 def timeoutOffer : OfferedRow :=
-  ⟨timeoutRow, timeoutReceipt, .unsupported timeoutSlice.extent
-    "at +0: unsupported instruction: Silmaril.X86.Ext.Instr.push (Silmaril.X86.Reg.rbp)"⟩
+  ⟨timeoutRow, timeoutReceipt, .translated timeoutSlice.extent timeoutBody⟩
 
 def build : Build := ⟨artifact, [threadsafeOffer, getOffer, putOffer, timeoutOffer]⟩
 
@@ -99,11 +105,32 @@ theorem threadsafe_result :
   FramedLeaf.Correct.result (ops := [.move32 .eax 1]) (result := fun _ => 1) threadsafe_runtime
     fun s => by simp [evalRegisterOps, PureLeaf.RegisterOp.eval, PureLeaf.WriteReg32.reg]
 
+/-- The checked timeout row carries the pinned spill contract. -/
+theorem timeout_runtime : BodyRuntime .registers timeoutSlice timeoutBody :=
+  @checkBody_runtime .registers timeoutSlice timeoutBody
+    (Bundle.row_checked (build := build) (offer := timeoutOffer) reflected
+      (by simp [bundle]) (by simp [build])
+      (show timeoutOffer.Binds timeoutSlice timeoutSlice.extent timeoutBody
+        from ⟨rfl, rfl⟩)).2.2
+
+/-- Every admitted call returns 25 when ESI is below -1 and 0 otherwise,
+restores RBP and writes only its 24-byte frame. -/
+theorem timeout_correct (entry : Word) : FramedLeaf.Spill.Correct .setlkTimeout entry :=
+  timeout_runtime.2 entry
+
 /-- The row's bytes are the code at its address in the pinned `-O0` shared object. -/
 theorem threadsafe_in_file :
     Silmaril.Elf.CodeAt
       Silmaril.Elf.Staged.CorpusVariants.Sqlite.N3541.Default.X8664.O0.Unstripped.Libsqlite3So.F
       threadsafeSlice.extent.address threadsafeSlice.bytes :=
   Silmaril.Elf.Corpus.SqliteBuildQueries.Equivalence.defaultO0Threadsafe_at
+
+open Silmaril.Elf.Staged.CorpusVariants.Sqlite.N3541.Default.X8664.O0.Unstripped.Libsqlite3So in
+/-- The timeout row's bytes are the code at its address in the pinned `-O0`
+shared object. -/
+theorem timeout_in_file :
+    Silmaril.Elf.CodeAt F timeoutSlice.extent.address timeoutSlice.bytes :=
+  codeAt_of_kbytes K.wf_true K.toByteArray_eq parses (ph := ph1) (by decide +kernel)
+    (by decide +kernel)
 
 end Silmaril.Elf.LeafBundle.Framed.Checks
