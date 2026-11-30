@@ -29,13 +29,7 @@ In this SC signature, identity is the only pure instruction. The
 
 A variable returns immediately. Instantiating it with the pure term
 `let₁ unit unit` produces a canonical entry that must first take a
-silent dispatch, so the two `Lowered` values differ. The general
-substitution and let-beta theorems in this module concern completed
-words. A raw-divergence proof for arbitrary total silent images needs
-a step comparison that composes through bind, parallel scheduling, and
-feedback while preventing the erasure of an infinite run. In particular,
-a newly invoked feedback body can reset its local image budget only
-after a matched feedback step. See the [ranked simulation interface][simulation].
+silent dispatch, so the two `Lowered` values differ.
 
 The [consumer regression][regression] checks a parallel identity,
 a let-beta body with a load and store, immediate substitution under
@@ -49,7 +43,58 @@ covers both in scoped and full CI.
 make check CHECK_TARGETS='+Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Substitution.Thms +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Substitution.Axioms'
 ```
 
+## Raw divergence
+
+Import [`Transport.Substitution.Simulation.Thms`][raw] for substitution
+and the shared [contextual relation][contextual]. Given the
+value of each substitution image, use `lower_bsubst_pullValue` to
+compare the substituted body with the original body at `pullValue v`.
+The premise gives a bilateral ranked simulation between each image
+and the immediate return of its value at the supplied environments.
+An environment-uniform image proof can be applied at those arguments.
+`lower_bsubst_mutuallySimulates_of` accepts the same simulations when
+the source bound environment has already been constructed.
+
+`lower_bsubst_mutuallySimulates` derives the image simulations from
+total silent certificates. `lower_bsubst_pure` obtains both the values
+and certificates from syntactically pure images. In all cases the body
+may contain effects, parallel scheduling, and feedback.
+`lower_letBeta_mutuallySimulates` uses a certificate for the
+right-hand side. The theorem `lower_letBeta_pure` uses the syntactic
+purity guard on the exact generated equation.
+
+`Lowered.MutuallySimulates.observations` gives both inclusions of
+completed open words, productive raw prefix families, and raw silent
+divergence. The simulations preserve each literal visible label,
+including a load whose store is unchanged. Erasing a step of a silent
+image spends one unit of its remaining budget. The
+[combinator congruence][congruence] requires an actual target dispatch
+when bind or feedback starts another phase, which permits a fresh
+local budget. For the single initial dispatch that let-beta removes,
+the rank drops from one to zero.
+[Ranked simulation foundation][simulation]
+
+The [raw regression][raw-regression] transports an actual infinite
+silent loop with a non-immediate substitution image at each feedback
+invocation. It also checks both productive-observation directions for
+let-beta with a load loop and a parallel writer. The [raw audit][raw-audit]
+checks the transitive axioms of the ranked statements and builds a
+[smoke module][import-smoke] that imports both public headers. The smoke module
+combines pure substitution with exact body equality through the shared
+iterator and composes let-beta with a parallel peer.
+
+```sh
+make check CHECK_TARGETS='+Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Substitution.Simulation.Thms +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Substitution.Simulation.Axioms'
+lake env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/BrookesLetParIterLowerRawSubstitution.lean
+```
+
 [transport]: ../../Silmaril/SSA/Isotope/BrookesLetParIter/Divergence/Transport/Substitution/Thms.lean
 [regression]: ../../Silmaril/Proofs/SSA/Isotope/BrookesLetParIter/Divergence/Transport/Substitution/Regression.lean
 [audit]: ../../Silmaril/Proofs/SSA/Isotope/BrookesLetParIter/Divergence/Transport/Substitution/Axioms.lean
 [simulation]: https://github.com/hiloopai/silmaril-lean/pull/5865
+[raw]: ../../Silmaril/SSA/Isotope/BrookesLetParIter/Divergence/Transport/Substitution/Simulation/Thms.lean
+[raw-regression]: ../../tests/ssa/BrookesLetParIterLowerRawSubstitution.lean
+[raw-audit]: ../../Silmaril/Proofs/SSA/Isotope/BrookesLetParIter/Divergence/Transport/Substitution/Simulation/Axioms.lean
+[congruence]: https://github.com/hiloopai/silmaril-lean/pull/5885
+[contextual]: https://github.com/hiloopai/silmaril-lean/pull/5917
+[import-smoke]: ../../Silmaril/Proofs/SSA/Isotope/BrookesLetParIter/Divergence/Transport/Substitution/Simulation/ImportSmoke.lean

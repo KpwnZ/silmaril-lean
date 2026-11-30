@@ -34,11 +34,10 @@ count is bounded by a polynomial in `size + fuel`. The checked overhead theorem
 absorbs that polynomial into a clock of the original kind. The equivalence
 uses a `ClockCompiler` supplying these certificates for every source and clock.
 A single certificate suffices for `hasTimeDecider_of_clockedSimulation`.
-The library proves the TM2 transformation and a representative clock-and-scan
-implementation. General forward closure in TM2 remains a hypothesis, and the
-statements concern canonical Nat inputs. A result about the corresponding
-standard word-language classes would also need to account for noncanonical
-words and the comparison with the chosen standard machine model.
+The library proves the TM2 transformation and supplies concrete compilers for
+both clock kinds. The statements concern canonical Nat inputs. Corresponding
+word-language class results would also need to account for noncanonical words
+and the cost comparison with the chosen standard machine model.
 [Closure contract](../../Silmaril/Computability/UniformHaltingClock/Defs.lean) ·
 [Forward proof](../../Silmaril/Proofs/Computability/UniformHaltingClock/Equivalence.lean)
 
@@ -75,13 +74,85 @@ that the compiled program's Boolean flag agrees with the measured-family
 bounded test, which returns true for either kind of source halt.
 [Contracts and theorems](../../Silmaril/Computability/UniformHaltingClock/FuelSimulation/Thms.lean)
 
-The transition bound starts at the prepared configuration. A TM2 initializer
-that constructs the tally while preserving the source input, and a checked
-composition with that initializer, are still needed for a general clock
-compiler. The checked examples cover accepting and rejecting halts on the last
-tick, a short deadline, and both live and terminal configurations at zero fuel.
+The simulator's transition bound starts at the prepared configuration. The
+checked examples cover accepting and rejecting halts on the last tick, a short
+deadline, and both live and terminal configurations at zero fuel.
 [Checked examples](../../Silmaril/Computability/UniformHaltingClock/FuelSimulation/Examples.lean)
 
 ```sh
 lake build --wfail +Silmaril.Computability.UniformHaltingClock.FuelSimulation.Examples
+```
+
+## Input-preserving linear initialization
+
+`linearSetup` moves the input to a scratch stack while adding one unary tick
+per symbol and one extra tick at the end of the pass. A second pass moves the
+symbols back. `linear_prepares` proves the handoff has exactly `size + 1` ticks,
+the original input order and source control, the original contents of every
+other source stack, and empty scratch. It takes exactly `2 * (size + 1)` TM2
+transitions, including the two boundary transitions on empty input.
+[Initializer](../../Silmaril/Computability/UniformHaltingClock/Initialization/Defs.lean) ·
+[Handoff and composition](../../Silmaril/Computability/UniformHaltingClock/Initialization/Thms.lean)
+
+`Setup.clockedSimulation` composes any initializer satisfying `Setup.Prepares`
+with the fuel-fed simulator. Its transition bound adds the preparation cost
+and `fuel + 1`; lifting the simulator into the combined program adds no
+transitions. `compileLinear` supplies a `ClockedSimulation` for the fixed
+deadline `size + 1`, for arbitrary fixed source code and either input encoding.
+The `ClockCompiler` interface requires a certificate for every clock of a
+given kind.
+[Checked examples](../../Silmaril/Computability/UniformHaltingClock/Initialization/Examples.lean)
+
+```sh
+lake build --wfail +Silmaril.Computability.UniformHaltingClock.Initialization.Examples
+```
+
+## Polynomial tally compiler
+
+For a fixed positive coefficient `c` and degree `k`, `PolynomialTally.setup`
+materializes exactly `c * (size + 1)^k` unary ticks. It saves the raw word on
+scratch and borrows the input stack for a unary copy of the base `size + 1`.
+Each multiplication copies and restores the base once per current-power token.
+The fixed coefficient is a sequence of pushes in a TM2 statement. Preparation
+then restores the raw word in order, clears scratch, and transfers control to
+the simulator. The other source stacks and source control are preserved.
+[Construction](../../Silmaril/Computability/UniformHaltingClock/PolynomialTally/Defs.lean)
+
+The preparation bound is `(6*k + 12) * (size + fuel + 1)` TM2 transitions.
+`PolynomialTally.compiler` uses the verified handoff and the simulator's
+`fuel + 1` bound to instantiate `ClockCompiler` for every polynomial clock.
+`hasPolynomialClock_iff_hasPolynomialDecider` therefore holds without compiler
+hypotheses for either canonical encoding. `polynomial_majorant` also covers
+deadlines given by arbitrary `Polynomial Nat` evaluations, including the zero
+polynomial and size zero. These theorems use fixed finite TM2 and the repository's
+transition count.
+[Theorems](../../Silmaril/Computability/UniformHaltingClock/PolynomialTally/Thms.lean) ·
+[Checked examples](../../Silmaril/Computability/UniformHaltingClock/PolynomialTally/Examples.lean)
+
+```sh
+lake build --wfail +Silmaril.Computability.UniformHaltingClock.PolynomialTally.Examples
+```
+
+## Exponential tally compiler
+
+The exponential compiler first uses the polynomial tally routine to build
+`p = c * (size + 1)^k` countdown ticks. The doubling routine saves the raw word,
+seeds a unary tally with one token, and doubles it once per countdown tick.
+It transfers exactly `2^p` tokens to the fuel stack, restores the raw word in
+order, and clears scratch. Sequencing the two routines adds their checked
+transition counts. In the concrete TM2 lift, both routines preserve source
+control and all other source stacks.
+[Construction and compiler](../../Silmaril/Computability/UniformHaltingClock/ExponentialTally/Thms.lean)
+
+At tally size `a`, one round takes exactly `3*a + 3` TM2 transitions. Summing the
+round costs gives `3*(2^p - 1) + 3*p`. The doubling routine's exact total adds
+`2*(size + 1)` for the raw-word scans and `2^p + 2` for testing the exhausted
+countdown and transferring the tally. Since `p ≤ 2^p`, the total preparation
+and simulation cost is bounded by `(6*k + 20) * (size + 2^p + 1)` transitions.
+The resulting exponential clock equivalence applies to canonical binary and
+unary Nat inputs in fixed finite TM2.
+[Geometric-series proof](../../Silmaril/Proofs/Computability/UniformHaltingClock/ExponentialTally/Doubling.lean)
+
+```sh
+lake build --wfail +Silmaril.Computability.UniformHaltingClock.ExponentialTally.Examples
 ```

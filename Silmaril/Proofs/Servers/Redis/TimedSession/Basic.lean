@@ -179,7 +179,7 @@ private theorem sweep_ofSession (now : Lifetime.Millis) (s : Session.ServerState
       exact congrArg some cleanup
     · simp [ho]
 
-private theorem command_ofSession (now : Lifetime.Millis) (s : Session.ServerState Store)
+theorem command_ofSession (now : Lifetime.Millis) (s : Session.ServerState Store)
     (req : Request) (core : Session.Request Command)
     (h : (Event.request req).toSession = some core) :
     (Server.ofSession now s).command req =
