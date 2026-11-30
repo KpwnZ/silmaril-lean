@@ -87,7 +87,7 @@ function parser. Its expressions, defaults, and call operands use integer
 literals, names, `and`, `or`, and conditional expressions. Unary and binary
 operators produce an unsupported diagnostic spanning the containing statement,
 default, or argument. Module functions admit calls at the root of a return,
-name assignment RHS, or expression statement.
+assignment RHS, or expression statement.
 
 ### Scalar defaults
 
@@ -356,9 +356,9 @@ have no callbacks during unpacking. Dictionaries are admitted as unpack
 items in the Go-compatible profile.
 
 Text coverage is limited to name leaves and indented suites inside
-module functions. The standalone scalar parser, inline suites, standalone
-text destructuring assignments, and attribute and subscript targets
-remain separate.
+module functions. The standalone scalar parser, inline suites, and
+attribute and subscript targets remain separate. Function suites also
+use these patterns in [standalone assignments](#standalone-pattern-assignments).
 [Loop agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Normalized binder](starlark-functions.md#loop-target-patterns) · [Lean controls](../../Silmaril/Languages/Starlark/Frontend/Module/ForChecks.lean) · [Go guard and write controls](../../scripts/starlark/frontend/loops.go) · [Pinned prose](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#for-statements) · [Pinned Go target grammar](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/syntax/parse.go#L282-L301) · [Pinned Go unpack instruction](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L508-L533)
 
 ### Postfix applications
@@ -450,6 +450,39 @@ A Go-only mutation control observes the effect of the first assignment's
 operand and confirms that the next RHS is skipped. The assignment targets
 in this profile are bare names.
 [Assignment call checks](../../Silmaril/Languages/Starlark/Frontend/Module/AssignmentCallChecks.lean) · [Go effect controls](../../scripts/starlark/frontend/spreads.go)
+
+### Standalone pattern assignments
+
+An indented module function suite can assign to the same grouped,
+bare tuple, parenthesized tuple, and list patterns as a `for` target.
+The syntax works inside branches and loops. Bare tuple right-hand
+sides are admitted here, so `a, b = b, a` evaluates both reads before
+writing either name. A trailing comma requires delimiters on either
+side of the assignment. The RHS uses the existing module operand
+grammar, with the restricted dictionary display also admitted at the
+root. The direct simple-name assignment path still handles `name = expr`.
+
+Lowering emits `Statement.assignTarget`. `assignTarget_localNames`
+collects name leaves across the entire function, including inactive
+branches. A leaf can shadow a global in the RHS itself, and repeated
+leaves reuse a single slot. `assignTarget_agrees` composes successful
+RHS lowering and resolution in the collected block with the native
+assignment rule and exact denotation. The RHS runs once before any
+target write. An RHS error keeps reached effects and skips the binder.
+Each sequence node first checks its arity and then assigns its children
+left to right. A nested failure keeps earlier sibling writes and skips
+later writes and statements.
+
+Shared Lean and pinned Go fixtures cover swap, repeated targets, nested
+suites, dictionary key order, shadowing and first errors. Lean also
+checks reached local values, allocation order and the existing iterator
+stack before frame restoration. The pinned Go function oracle uses
+mutation and an escaped reader to observe once-only effects and local
+state after failure. Module-top-level text patterns, the standalone
+scalar parser, and attribute or subscript target leaves remain outside
+this text route. The normalized module assignment rules have their own
+[coverage](starlark-functions.md#standalone-pattern-assignment).
+[Agreement theorem](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Shared fixtures and Lean state checks](../../Silmaril/Languages/Starlark/Frontend/Module/PatternAssignmentChecks.lean) · [Pinned assignments](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#assignments) · [Go assignment target compilation](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/internal/compile/compile.go#L1247-L1293)
 
 ### Call expression statements
 
@@ -745,6 +778,7 @@ lake build --wfail +Silmaril.Languages.Starlark.Frontend.Checks \
   +Silmaril.Languages.Starlark.Frontend.Module.ComputedCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ReturnCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.AssignmentCallChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.PatternAssignmentChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.CallStatementChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.LogicalCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ConditionalCallChecks \
@@ -791,7 +825,7 @@ reports those errors at its source boundary.
 ## Next parser boundary
 
 - Add inline suites and nested definitions. Reuse the name pattern path
-  for standalone text destructuring assignments.
+  for module-top-level text destructuring and its global validation.
   Extend the normalized module adapter with additional call positions.
   Broader load spellings and
   positions can extend the leading-load profile.

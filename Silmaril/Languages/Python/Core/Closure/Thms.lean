@@ -77,7 +77,7 @@ theorem readStockClass_allocated (heap : Heap) :
   simp [Value.readStockClass, Heap.materializeStockObject_live]
 
 theorem stockHasattr_live {heap : Heap} {identity : CellId} {name : Core.Text} {present : Bool}
-    (live : heap.hasStockObject identity = true) (checked : stockHasattrName name = some present) :
+    (live : heap.hasStockObject identity = true) (checked : stockHasattrQuery name = some present) :
     invokeStockHasattr heap [.stockObject identity, .text name] = .ok (.bool present) := by
   simp [invokeStockHasattr, live, checked]
 

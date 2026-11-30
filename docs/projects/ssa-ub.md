@@ -1727,6 +1727,22 @@ Maps that change reply codes or identify opcodes lie outside this
 theorem.
 [Whole-input verdict under opcode rebinding][ssa-ub-named-dispatch-opcode-verdict]
 
+`Checked.compileRenameOpcode` derives the paired admission directly
+from the original for its literal `CFG.mapOp` image under the transported
+signature. Live-out attachment, the empty-record versioner and lexical
+elaboration commute with the opcode map. The certificate carries packet
+closure, the original argument types, and exact first-match numbering
+for the original internal labels and ordered exits. The selectors are
+the same ordered list. The existing rebind checker is also available
+for a separately supplied admission.
+
+`compareCallers_compileRenameOpcode` specializes the verdict equality
+to those compiler outputs. Literal opcode translation uses the same
+caller stores and seed register, so the aggregate checks agree even on
+failure. The poll/flip regression computes acceptance, rejection and
+unknown from the derived admissions.
+[Literal opcode compilation][ssa-ub-named-dispatch-opcode-compilation]
+
 ## Coverage and gaps
 
 | Language | Refinement and institutions in the repository | UB construction and remaining hypotheses |
@@ -1904,6 +1920,7 @@ lake build --wfail +Silmaril.SSA.Isotope.Institution.UndefinedBehaviour.LambdaSS
 [ssa-ub-named-ordered-liveout-silent]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Thms.lean
 [ssa-ub-named-ordered-identity]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Identity/Thms.lean
 [ssa-ub-open-guarded-silent]: ../../Silmaril/SSA/Isotope/Institution/UndefinedBehaviour/LambdaSSA/Overlay/Shape/Separation/DependentRequestTree/Native/OpenOperands/Step/Silent/Thms.lean
+[ssa-ub-named-dispatch-opcode-compilation]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Opcode/Compilation/Thms.lean
 [ssa-ub-named-dispatch-opcode-verdict]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Opcode/Verdict/Thms.lean
 [ssa-ub-named-dispatch-opcode]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Opcode/Thms.lean
 [ssa-ub-named-dispatch-state]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/State/Thms.lean
