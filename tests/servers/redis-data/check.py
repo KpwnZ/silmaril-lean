@@ -63,8 +63,9 @@ class Client:
             case "list":
                 return {"list": [item["bulk"] for item in self.request(b"LRANGE", key, b"0", b"-1")]}
             case "hash":
-                fields = [item["bulk"] for item in self.request(b"HGETALL", key)]
-                return {"hash": sorted([field, value] for field, value in zip(fields[::2], fields[1::2]))}
+                entries = self.request(b"HGETALL", key)
+                return {"hash": sorted([field["bulk"], value["bulk"]]
+                                       for field, value in zip(entries[::2], entries[1::2], strict=True))}
             case _:
                 raise ValueError(f"unexpected value type for {key!r}: {kind!r}")
 
@@ -128,6 +129,8 @@ def check_model(cases, path, reference):
             assert actual_count == expected_count, (index, argv, actual_count, expected_count)
             for item in case["store"]:
                 key, expected = bytes(item["key"]), item["value"]
+                if expected is not None and "hash" in expected:
+                    expected = {"hash": sorted(expected["hash"])}
                 actual = client.lookup(key)
                 assert actual == expected, (index, argv, key, actual, expected)
 

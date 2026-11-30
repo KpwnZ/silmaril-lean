@@ -16,7 +16,7 @@ belong to the surrounding `MacroInvocationSemi` production.
 
 namespace Silmaril.Languages.Rust
 
-/-- The delimiter pair and opaque token trees of one invocation. -/
+/-- The delimiter pair and opaque token trees of a macro invocation or definition. -/
 structure MacroPayload where
   delimiter : Delimiter
   openSpan : Span

@@ -2,10 +2,12 @@ module
 
 public import Silmaril.Languages.Starlark.Frontend.Module.Defs
 public import Silmaril.Languages.Starlark.Modules.Resolve.Thms
+public import Silmaril.Languages.Starlark.Modules.Thms
 public import Silmaril.Languages.Starlark.Functions.Lowering.Denotation.Thms
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.Branch
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.CallArguments
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.SequenceDisplay
+import Silmaril.Proofs.Languages.Starlark.Frontend.Module.Target
 
 public section
 
@@ -15,6 +17,16 @@ namespace Silmaril.Languages.Starlark.Frontend.Module
 theorem initializes_iff_run (parsed : ParsedModule) (out : Modules.Resolve.Result) :
     Modules.Resolve.Initializes parsed.toCommands (fun _ => none) {} #[] out ↔ parsed.run = out :=
   Modules.Resolve.initializes_iff_runModule parsed.toCommands (fun _ => none) {} #[] out
+
+/-- After successful UTF-8 intake, the module judgment covers validation,
+publication and the exact residual state of the public entry point. -/
+theorem initializes_iff_runUtf8 {bytes : ByteArray} {parsed : ParsedModule}
+    (parsedBytes : parseUtf8 bytes = .ok parsed) (out : Modules.Resolve.Result) :
+    Modules.Resolve.Initializes parsed.toCommands (fun _ => none) {} #[] out ↔
+      runUtf8 bytes = out.mapError IntakeError.validation := by
+  rw [initializes_iff_run, runUtf8, parsedBytes]
+  change _ ↔ parsed.run.mapError IntakeError.validation = out.mapError IntakeError.validation
+  cases parsed.run <;> cases out <;> simp [Except.mapError]
 
 /-- Successful lowering preserves explicit keyword names in source order,
 including any repetitions for normalized validation. -/
@@ -48,10 +60,311 @@ theorem lowerApplication_parts {span : Span} {callee : CallOperand}
 
 open Functions.Lowering
 
-/-- A located name-target loop lowers and resolves compositionally. The native
-loop uses the exact iterable outcome, and restores that outcome's iterator
-stack on every exit of the suite. -/
-theorem forIn_agrees (span targetSpan : Span) (target : String) (iterable : CallOperand)
+/-- Subscript lowering and lexical resolution compose with the exact
+operational outcome in any expression position. -/
+theorem index_agrees (span : Span) (receiver subscript : CallOperand)
+    (target key : LoweredOperand)
+    (targetLowered : lowerOperand receiver = .ok target)
+    (keyLowered : lowerOperand subscript = .ok key)
+    (context : Resolve.Context) (targetCode keyCode : Functions.Lowering.Expr)
+    (before targetReads keyReads : List Binding)
+    (targetRead : Resolve.resolveExpr context target.expression before = .ok (targetCode, targetReads))
+    (keyRead : Resolve.resolveExpr context key.expression targetReads = .ok (keyCode, keyReads))
+    (program : Functions.Program) (available : List Functions.DeclarationId)
+    (state : Lists.State) (out : Lists.Outcome Lists.Value) :
+    let source := Resolve.SourceExpr.index target.expression key.expression
+    let code := Functions.Lowering.Expr.index targetCode keyCode
+    lowerOperand (.index span receiver subscript) = .ok ⟨source, target.applications ++ key.applications⟩ ∧
+      Resolve.resolveExpr context source before = .ok (code, keyReads) ∧
+      (Functions.ExecExpr program available state code out ↔
+        (Lists.Outcome.resume (denoteExpr program available targetCode state) fun target next =>
+          Lists.Outcome.resume (denoteExpr program available keyCode next) (Lists.readIndex target)) = out) := by
+  refine ⟨by simp [lowerOperand_index, targetLowered, keyLowered, bind, Except.bind, pure, Except.pure],
+    by simp [Resolve.resolveExpr, bind, StateT.bind, Except.bind, targetRead, keyRead, pure, StateT.pure, Except.pure],
+    execExpr_index_iff_denoteExpr _ _ _ _ _ _⟩
+
+/-- Slice elaboration preserves omission and threads lexical reads in
+operand order. The reached outcome is the exact checked slice denotation. -/
+theorem slice_agrees (span : Span) (receiver : CallOperand) (start stop stride : Option CallOperand)
+    (target : LoweredOperand) (lo hi step : Option LoweredOperand)
+    (targetLowered : lowerOperand receiver = .ok target)
+    (startLowered : start.mapM lowerOperand = .ok lo)
+    (stopLowered : stop.mapM lowerOperand = .ok hi)
+    (strideLowered : stride.mapM lowerOperand = .ok step)
+    (context : Resolve.Context) (targetCode : Functions.Lowering.Expr)
+    (loCode hiCode stepCode : Option Functions.Lowering.Expr)
+    (before targetReads loReads hiReads stepReads : List Binding)
+    (targetRead : Resolve.resolveExpr context target.expression before = .ok (targetCode, targetReads))
+    (startRead : ((lo.map LoweredOperand.expression).mapM (Resolve.resolveExpr context)) targetReads =
+      .ok (loCode, loReads))
+    (stopRead : ((hi.map LoweredOperand.expression).mapM (Resolve.resolveExpr context)) loReads =
+      .ok (hiCode, hiReads))
+    (strideRead : ((step.map LoweredOperand.expression).mapM (Resolve.resolveExpr context)) hiReads =
+      .ok (stepCode, stepReads))
+    (program : Functions.Program) (available : List Functions.DeclarationId)
+    (state : Lists.State) (out : Lists.Outcome Lists.Value) :
+    let source := Resolve.SourceExpr.slice target.expression (lo.map LoweredOperand.expression)
+      (hi.map LoweredOperand.expression) (step.map LoweredOperand.expression)
+    let omitted : Functions.Lowering.Expr := .atom (.scalar .none)
+    let beginCode := loCode.getD omitted
+    let endCode := hiCode.getD omitted
+    let strideCode := stepCode.getD omitted
+    let code := Functions.Lowering.Expr.slice targetCode beginCode endCode strideCode
+    lowerOperand (.slice span receiver start stop stride) = .ok ⟨source, target.applications ++
+      (lo.toList ++ hi.toList ++ step.toList).flatMap LoweredOperand.applications⟩ ∧
+      Resolve.resolveExpr context source before = .ok (code, stepReads) ∧
+      (Functions.ExecExpr program available state code out ↔
+        Lists.Outcome.resume (([targetCode, beginCode, endCode, strideCode].mapM
+          (denoteExpr program available)) state) Lists.readSliceOperands = out) := by
+  refine ⟨by simp [lowerOperand_slice, targetLowered, startLowered, stopLowered, strideLowered,
+      bind, Except.bind, pure, Except.pure],
+    by simp [Resolve.resolveExpr, bind, StateT.bind, Except.bind, targetRead, startRead, stopRead, strideRead,
+      pure, StateT.pure, Except.pure],
+    execExpr_slice_iff_denoteExpr _ _ _ _ _ _ _ _⟩
+
+/-- Resolving a lowered name pattern recovers its ordered lexical writes,
+including repeated names. Tuple and list spellings have the same binder. -/
+theorem resolveTarget_lowerTarget (slot : String → Binding) (unsupported : Modules.Resolve.Error)
+    (target : TargetPattern) :
+    Modules.Resolve.resolveTarget slot unsupported (lowerTarget target) = .ok (targetLayout slot target) :=
+  Silmaril.Proofs.Languages.Starlark.Frontend.Module.resolveTarget_lowerTarget slot unsupported target
+
+/-- Module target leaves enter the global occurrence list at the command's
+position, retaining repetitions for the collision check. -/
+theorem assignTarget_globalNames (before after : List Modules.Resolve.Command)
+    (target : TargetPattern) (rhs : Resolve.SourceExpr) :
+    Modules.Resolve.globalNames (before ++ .assignTarget (lowerTarget target) rhs :: after) =
+      Modules.Resolve.globalNames before ++ (targetLayout Modules.globalSlot target).2 ++
+        Modules.Resolve.globalNames after := by
+  simp [Modules.Resolve.globalNames, resolveTarget_lowerTarget, List.append_assoc]
+  rfl
+
+/-- A reached global pattern assignment uses one RHS result and the same
+ordered binder as function suites. Its effects precede module publication. -/
+theorem assignModuleTarget_agrees (span : Span) (target : TargetPattern) (value : CallOperand)
+    (rhs : LoweredOperand) (lowered : lowerOperand value = .ok rhs)
+    (block : Modules.Resolve.BlockContext) (program : Functions.Program)
+    (resolved : Functions.Lowering.Expr) (reads : List Binding)
+    (operand : Resolve.resolveTracked block.reads rhs.expression = .ok (resolved, reads))
+    (host : Modules.Catalog) (state : Lists.State) (out : Modules.Result Unit) :
+    let command := Modules.Resolve.Command.assignTarget (lowerTarget target) rhs.expression
+    let pattern := (targetLayout Modules.globalSlot target).1
+    let code := Modules.Command.exec (.assignTargetExpr pattern resolved)
+    lowerCommand ⟨span, .assignTarget target value⟩ = .ok (some ⟨span, command, rhs.applications⟩) ∧
+      Modules.Resolve.elaborateCommand block command program = .ok (code, program) ∧
+      (Modules.Executes program host state code out ↔
+        Modules.afterCode (Lists.Outcome.resume (denoteExpr program (List.range program.size) resolved state)
+          fun value next => Lists.Outcome.resume (Lists.Iteration.bindTarget pattern value next) fun () =>
+            pure .next) = out) := by
+  refine ⟨by simp [lowerCommand_assignTarget, lowered, bind, Except.bind, pure, Except.pure],
+    Modules.Resolve.elaborateCommand_patternAssignment _ _ _ _ _ _ _
+      (resolveTarget_lowerTarget _ _ _) operand, ?_⟩
+  rw [Modules.executes_iff_runCommand]
+  simp only [Modules.runCommand, Modules.TopCode.body, Functions.run, Functions.denoteBody, denoteExpr]
+
+/-- Indexed commands contribute no global or file-local declarations. -/
+theorem moduleIndex_preserves_declarations (before after : List Modules.Resolve.Command)
+    (op : Option AugmentedOp) (receiver subscript rhs : Resolve.SourceExpr) :
+    let command := op.elim Modules.Resolve.Command.setIndex Modules.Resolve.Command.augmentIndex
+      receiver subscript rhs
+    Modules.Resolve.globalNames (before ++ command :: after) = Modules.Resolve.globalNames (before ++ after) ∧
+      Modules.Resolve.fileNames (before ++ command :: after) = Modules.Resolve.fileNames (before ++ after) := by
+  cases op <;> simp [Modules.Resolve.globalNames, Modules.Resolve.fileNames]
+
+/-- After successful operand elaboration, a simple module store reaches the
+same exact outcome as its RHS-first denotation, before publication. -/
+theorem setModuleIndex_agrees (span : Span) (receiver subscript value : CallOperand)
+    (target key rhs : LoweredOperand)
+    (targetLowered : lowerOperand receiver = .ok target)
+    (keyLowered : lowerOperand subscript = .ok key)
+    (rhsLowered : lowerOperand value = .ok rhs)
+    (block : Modules.Resolve.BlockContext) (program : Functions.Program)
+    (targetCode keyCode rhsCode : Functions.Lowering.Expr)
+    (targetReads keyReads rhsReads : List Binding)
+    (targetRead : Resolve.resolveTracked block.reads target.expression = .ok (targetCode, targetReads))
+    (keyRead : Resolve.resolveTracked block.reads key.expression = .ok (keyCode, keyReads))
+    (rhsRead : Resolve.resolveTracked block.reads rhs.expression = .ok (rhsCode, rhsReads))
+    (host : Modules.Catalog) (state : Lists.State) (out : Modules.Result Unit) :
+    let command := Modules.Resolve.Command.setIndex target.expression key.expression rhs.expression
+    let code := Modules.Command.exec (.setIndexExpr targetCode keyCode rhsCode)
+    let eval := denoteExpr program (List.range program.size)
+    lowerCommand ⟨span, .setIndex receiver subscript value⟩ =
+        .ok (some ⟨span, command, target.applications ++ key.applications ++ rhs.applications⟩) ∧
+      Modules.Resolve.elaborateCommand block command program = .ok (code, program) ∧
+      (Modules.Executes program host state code out ↔
+        Modules.afterCode (Lists.Outcome.resume (eval rhsCode state) fun value next =>
+          Lists.Outcome.resume (eval targetCode next) fun target next =>
+            Lists.Outcome.resume (eval keyCode next) fun index next =>
+              Lists.Outcome.resume (Lists.writeIndex target index value next) fun () => pure .next) = out) := by
+  refine ⟨by simp [lowerCommand_setIndex, rhsLowered, targetLowered, keyLowered, bind, Except.bind, pure, Except.pure],
+    Modules.Resolve.elaborateCommand_setIndex _ _ _ _ _ _ _ _ _ _ _ rhsRead targetRead keyRead, ?_⟩
+  rw [Modules.executes_iff_runCommand]
+  simp only [Modules.runCommand, Modules.TopCode.body, Functions.run, Functions.denoteBody, denoteExpr]
+
+/-- Augmented module stores save the reached target and old value before the
+RHS and pass the operation's exact state to write-back. -/
+theorem augmentModuleIndex_agrees (span : Span) (op : AugmentedOp) (receiver subscript value : CallOperand)
+    (target key rhs : LoweredOperand)
+    (targetLowered : lowerOperand receiver = .ok target)
+    (keyLowered : lowerOperand subscript = .ok key)
+    (rhsLowered : lowerOperand value = .ok rhs)
+    (block : Modules.Resolve.BlockContext) (program : Functions.Program)
+    (targetCode keyCode rhsCode : Functions.Lowering.Expr)
+    (targetReads keyReads rhsReads : List Binding)
+    (targetRead : Resolve.resolveTracked block.reads target.expression = .ok (targetCode, targetReads))
+    (keyRead : Resolve.resolveTracked block.reads key.expression = .ok (keyCode, keyReads))
+    (rhsRead : Resolve.resolveTracked block.reads rhs.expression = .ok (rhsCode, rhsReads))
+    (host : Modules.Catalog) (state : Lists.State) (out : Modules.Result Unit) :
+    let command := Modules.Resolve.Command.augmentIndex op target.expression key.expression rhs.expression
+    let code := Modules.Command.exec (.augmentIndexExpr op targetCode keyCode rhsCode)
+    let eval := denoteExpr program (List.range program.size)
+    lowerCommand ⟨span, .augmentIndex op receiver subscript value⟩ =
+        .ok (some ⟨span, command, target.applications ++ key.applications ++ rhs.applications⟩) ∧
+      Modules.Resolve.elaborateCommand block command program = .ok (code, program) ∧
+      (Modules.Executes program host state code out ↔
+        Modules.afterCode (Lists.Outcome.resume (eval targetCode state) fun target next =>
+          Lists.Outcome.resume (eval keyCode next) fun index next =>
+            Lists.Outcome.resume (Lists.readIndex target index next) fun previous next =>
+              Lists.Outcome.resume (eval rhsCode next) fun value next =>
+                Lists.Outcome.resume (Functions.applyAugmented op previous value next) fun result next =>
+                  Lists.Outcome.resume (Lists.writeIndex target index result next) fun () => pure .next) = out) := by
+  refine ⟨by simp [lowerCommand_augmentIndex, targetLowered, keyLowered, rhsLowered, bind, Except.bind, pure, Except.pure],
+    Modules.Resolve.elaborateCommand_augmentIndex _ _ _ _ _ _ _ _ _ _ _ _ targetRead keyRead rhsRead, ?_⟩
+  rw [Modules.executes_iff_runCommand]
+  simp only [Modules.runCommand, Modules.TopCode.body, Functions.run, Functions.denoteBody, denoteExpr]
+
+/-- Every target leaf is a binder in the whole function, even when the
+statement is unreachable. -/
+theorem assignTarget_localNames (target : TargetPattern) (rhs : Resolve.SourceExpr) :
+    (Modules.Resolve.Statement.assignTarget (lowerTarget target) rhs).localNames =
+      .ok (targetLayout Modules.fileSlot target).2 := by
+  simp [Modules.Resolve.Statement.localNames, resolveTarget_lowerTarget, bind, Except.bind, pure, Except.pure]
+
+/-- Pattern assignment evaluates the RHS once before binding. An RHS
+failure skips all writes and a failed nested target keeps reached writes. -/
+theorem assignTarget_agrees (span : Span) (target : TargetPattern) (value : CallOperand)
+    (rhs : LoweredOperand) (lowered : lowerOperand value = .ok rhs)
+    (block : Modules.Resolve.BlockContext) (program : Functions.Program)
+    (resolved : Functions.Lowering.Expr) (reads : List Binding)
+    (operand : Resolve.resolveTracked block.reads rhs.expression = .ok (resolved, reads))
+    (available : List Functions.DeclarationId) (state : Lists.State)
+    (out : Lists.Outcome Lists.Iteration.Flow) :
+    let statement := Modules.Resolve.Statement.assignTarget (lowerTarget target) rhs.expression
+    let pattern := (targetLayout Modules.fileSlot target).1
+    let code := Functions.Body.assignTargetExpr pattern resolved
+    lowerBodyStmt span (.assignTarget target value) = .ok ⟨statement, rhs.applications⟩ ∧
+      Modules.Resolve.compileBody block statement program = .ok (⟨code, reads⟩, program) ∧
+      (Functions.Exec program available state code out ↔
+        (Lists.Outcome.resume (denoteExpr program available resolved state) fun value next =>
+          Lists.Outcome.resume (Lists.Iteration.bindTarget pattern value next) fun () => pure .next) = out) := by
+  refine ⟨?_, Modules.Resolve.compileBody_patternAssignment _ _ _ _ _ _ _
+      (resolveTarget_lowerTarget _ _ _) operand, exec_assignTargetExpr_iff_denoteExpr _ _ _ _ _ _⟩
+  simp [lowerBodyStmt_assignTarget, lowered, bind, Except.bind, pure, Except.pure]
+
+/-- A located simple indexed store declares no names. After elaboration,
+its exact outcome uses one RHS, receiver and index evaluation in that order,
+then performs the shared write in the resulting heap. -/
+theorem setIndex_agrees (span : Span) (receiver subscript value : CallOperand)
+    (target key rhs : LoweredOperand)
+    (targetLowered : lowerOperand receiver = .ok target)
+    (keyLowered : lowerOperand subscript = .ok key)
+    (rhsLowered : lowerOperand value = .ok rhs)
+    (block : Modules.Resolve.BlockContext) (program : Functions.Program)
+    (targetCode keyCode rhsCode : Functions.Lowering.Expr)
+    (targetReads keyReads rhsReads : List Binding)
+    (targetRead : Resolve.resolveTracked block.reads target.expression = .ok (targetCode, targetReads))
+    (keyRead : Resolve.resolveTracked block.reads key.expression = .ok (keyCode, keyReads))
+    (rhsRead : Resolve.resolveTracked block.reads rhs.expression = .ok (rhsCode, rhsReads))
+    (available : List Functions.DeclarationId) (state : Lists.State)
+    (out : Lists.Outcome Lists.Iteration.Flow) :
+    let statement := Modules.Resolve.Statement.setIndex target.expression key.expression rhs.expression
+    let code := Functions.Body.setIndexExpr targetCode keyCode rhsCode
+    lowerBodyStmt span (.setIndex receiver subscript value) =
+        .ok ⟨statement, target.applications ++ key.applications ++ rhs.applications⟩ ∧
+      statement.localNames = .ok [] ∧
+      Modules.Resolve.compileBody block statement program =
+        .ok (⟨code, rhsReads ++ (targetReads ++ keyReads)⟩, program) ∧
+      (Functions.Exec program available state code out ↔
+        (Lists.Outcome.resume (denoteExpr program available rhsCode state) fun value next =>
+          Lists.Outcome.resume (denoteExpr program available targetCode next) fun receiver next =>
+            Lists.Outcome.resume (denoteExpr program available keyCode next) fun index next =>
+              Lists.Outcome.resume (Lists.writeIndex receiver index value next) fun () => pure .next) = out) := by
+  refine ⟨?_, rfl, Modules.Resolve.compileBody_setIndex _ _ _ _ _ _ _ _ _ _ _ rhsRead targetRead keyRead,
+    exec_setIndexExpr_iff_denoteExpr _ _ _ _ _ _ _⟩
+  simp [lowerBodyStmt_setIndex, rhsLowered, targetLowered, keyLowered, bind, Except.bind, pure, Except.pure]
+
+/-- Each indexed augmented operation uses one receiver and raw index
+across the old-value read and the write-back. -/
+theorem augmentIndex_agrees (span : Span) (op : AugmentedOp) (receiver subscript value : CallOperand)
+    (target key rhs : LoweredOperand)
+    (targetLowered : lowerOperand receiver = .ok target)
+    (keyLowered : lowerOperand subscript = .ok key)
+    (rhsLowered : lowerOperand value = .ok rhs)
+    (block : Modules.Resolve.BlockContext) (program : Functions.Program)
+    (targetCode keyCode rhsCode : Functions.Lowering.Expr)
+    (targetReads keyReads rhsReads : List Binding)
+    (targetRead : Resolve.resolveTracked block.reads target.expression = .ok (targetCode, targetReads))
+    (keyRead : Resolve.resolveTracked block.reads key.expression = .ok (keyCode, keyReads))
+    (rhsRead : Resolve.resolveTracked block.reads rhs.expression = .ok (rhsCode, rhsReads))
+    (available : List Functions.DeclarationId) (state : Lists.State)
+    (out : Lists.Outcome Lists.Iteration.Flow) :
+    let statement := Modules.Resolve.Statement.augmentIndex op target.expression key.expression rhs.expression
+    let code := Functions.Body.augmentIndexExpr op targetCode keyCode rhsCode
+    lowerBodyStmt span (.augmentIndex op receiver subscript value) =
+        .ok ⟨statement, target.applications ++ key.applications ++ rhs.applications⟩ ∧
+      statement.localNames = .ok [] ∧
+      Modules.Resolve.compileBody block statement program =
+        .ok (⟨code, targetReads ++ keyReads ++ rhsReads⟩, program) ∧
+      (Functions.Exec program available state code out ↔
+        (Lists.Outcome.resume (denoteExpr program available targetCode state) fun target next =>
+          Lists.Outcome.resume (denoteExpr program available keyCode next) fun index next =>
+            Lists.Outcome.resume (Lists.readIndex target index next) fun previous next =>
+              Lists.Outcome.resume (denoteExpr program available rhsCode next) fun value next =>
+                Lists.Outcome.resume (Functions.applyIndexedAugment op previous value next) fun result next =>
+                  Lists.Outcome.resume (Lists.writeIndex target index result next) fun () => pure .next) = out) := by
+  refine ⟨?_, rfl, Modules.Resolve.compileBody_augmentIndex _ _ _ _ _ _ _ _ _ _ _ _ targetRead keyRead rhsRead,
+    exec_augmentIndexExpr_iff_denoteExpr _ _ _ _ _ _ _ _⟩
+  simp [lowerBodyStmt_augmentIndex, targetLowered, keyLowered, rhsLowered, bind, Except.bind, pure, Except.pure]
+
+abbrev addIndex_agrees (span : Span) := augmentIndex_agrees span .add
+
+/-- The name is a local declaration. Its old slot is read before the RHS,
+and the write uses the exact state reached by the operation. -/
+theorem augmentName_agrees (span : Span) (op : AugmentedOp) (name : String) (value : CallOperand)
+    (rhs : LoweredOperand) (lowered : lowerOperand value = .ok rhs)
+    (block : Modules.Resolve.BlockContext) (program : Functions.Program)
+    (resolved : Functions.Lowering.Expr) (reads : List Binding)
+    (rhsRead : Resolve.resolveTracked block.reads rhs.expression = .ok (resolved, reads))
+    (available : List Functions.DeclarationId) (state : Lists.State)
+    (out : Lists.Outcome Lists.Iteration.Flow) :
+    let statement := Modules.Resolve.Statement.augmentName op name rhs.expression
+    let slot := Modules.fileSlot name
+    let code := Functions.Body.augmentNameExpr op slot resolved
+    lowerBodyStmt span (.augmentName op name value) = .ok ⟨statement, rhs.applications⟩ ∧
+      statement.localNames = .ok [name] ∧
+      Modules.Resolve.compileBody block statement program = .ok (⟨code, slot :: reads⟩, program) ∧
+      (Functions.Exec program available state code out ↔
+        (Lists.Outcome.resume (state.read (.bound slot)) fun previous next =>
+          Lists.Outcome.resume (denoteExpr program available resolved next) fun value next =>
+            Lists.Outcome.resume (Functions.applyAugmented op previous value next) fun result next =>
+              .ok .next (next.write slot result)) = out) := by
+  refine ⟨?_, rfl, Modules.Resolve.compileBody_augmentName _ _ _ _ _ _ _ rhsRead,
+    exec_augmentNameExpr_iff_denoteExpr _ _ _ _ _ _ _⟩
+  simp [lowerBodyStmt_augmentName, lowered, bind, Except.bind, pure, Except.pure]
+
+/-- The collected loop binders are the target leaves followed by the suite's
+binders. The iterable contributes reads only. -/
+theorem forIn_localNames (target : TargetPattern) (iterable : Resolve.SourceExpr)
+    (body : Modules.Resolve.Statement) :
+    (Modules.Resolve.Statement.forInTarget (lowerTarget target) iterable body).localNames =
+      body.localNames.map (fun names => (targetLayout Modules.fileSlot target).2 ++ names) := by
+  simp [Modules.Resolve.Statement.localNames, resolveTarget_lowerTarget, bind, Except.bind, pure, Except.pure]
+  cases body.localNames <;> rfl
+
+/-- A located loop lowers and resolves compositionally. The native loop
+retains writes reached during binding and restores the iterable's guard
+stack on every exit, including failed unpacking before the suite. -/
+theorem forIn_agrees (span : Span) (target : TargetPattern) (iterable : CallOperand)
     (body : List (LocatedStmt FunctionStmt)) (operand : LoweredOperand) (suite : List LoweredBody)
     (operandLowered : lowerOperand iterable = .ok operand)
     (suiteLowered : body.mapM (fun stmt => lowerBodyStmt stmt.span stmt.stmt) = .ok suite)
@@ -61,18 +374,20 @@ theorem forIn_agrees (span targetSpan : Span) (target : String) (iterable : Call
     (suiteResolved : Modules.Resolve.compileBody block (LoweredBody.sequence suite) initial = .ok (compiled, final))
     (available : List Functions.DeclarationId) (state : Lists.State)
     (out : Lists.Outcome Lists.Iteration.Flow) :
-    let statement := Modules.Resolve.Statement.forIn target operand.expression (LoweredBody.sequence suite)
-    let slot := Lists.Iteration.LoopTarget.name (Modules.fileSlot target)
-    let loop := Functions.Body.forInExpr slot resolved compiled.code
-    lowerBodyStmt span (.forIn target targetSpan iterable body) =
+    let statement := Modules.Resolve.Statement.forInTarget (lowerTarget target) operand.expression
+      (LoweredBody.sequence suite)
+    let layout := targetLayout Modules.fileSlot target
+    let loop := Functions.Body.forInExpr layout.1 resolved compiled.code
+    lowerBodyStmt span (.forIn target iterable body) =
         .ok ⟨statement, operand.applications ++ suite.flatMap LoweredBody.applications⟩ ∧
       Modules.Resolve.compileBody block statement initial = .ok (⟨loop, reads ++ compiled.reads⟩, final) ∧
       (Functions.Exec final available state loop out ↔
-        Lists.Iteration.denoteForIn slot (Functions.denoteBody final available compiled.code)
+        Lists.Iteration.denoteForIn layout.1 (Functions.denoteBody final available compiled.code)
           (denoteExpr final available resolved state) = out) ∧
       (Lists.Iteration.finishState (Functions.denoteBody final available loop state)).iterators =
         (Lists.Iteration.finishState (denoteExpr final available resolved state)).iterators := by
-  refine ⟨?_, Modules.Resolve.compileBody_plainFor _ _ _ _ _ _ _ _ _ operandResolved suiteResolved,
+  refine ⟨?_, Modules.Resolve.compileBody_patternFor _ _ _ _ _ _ _ _ _ _
+      (resolveTarget_lowerTarget _ _ _) operandResolved suiteResolved,
     exec_forInExpr_iff_denoteExpr _ _ _ _ _ _ _, iterators_forInExpr _ _ _ _ _ _⟩
   simp [lowerBodyStmt_forIn, operandLowered, suiteLowered, bind, Except.bind, pure, Except.pure]
 

@@ -193,7 +193,9 @@ def pin_cases(upstream):
 
     yield "".join(lines[:4]), "#guard (compile pythonSource).isOk"
     yield "".join(lines[:5]), "#guard (compile pythonSource).isOk"
-    yield source, "#guard !(compile pythonSource).isOk"
+    yield source, """#guard stockRun pythonSource false (.raised (.nameError "object"))
+  (.error (.raised (.runtime (.nameError "object")))) 0 []
+  [("test_object_class", .error (.raised (.runtime (.nameError "object"))))]"""
     yield prefix, """#guard stockRun pythonSource false (.raised (.nameError "object"))
   (.error (.raised (.runtime (.nameError "object")))) 0 []
   [("test_object_class", .error (.raised (.runtime (.nameError "object"))))]

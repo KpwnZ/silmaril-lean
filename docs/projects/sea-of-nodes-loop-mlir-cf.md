@@ -194,6 +194,35 @@ An invariant of the typed transfer proves that these executions have
 undefined denotations.
 [Checked fixtures](../../Silmaril/Proofs/SSA/SeaOfNodes/Quads/Loop/Tail/TwoBackedges/MLIR/CF/Phi/Regression.lean)
 
+### Partial denotation of the typed CFG
+
+`GCM.Execution.denoteFrom` runs partial Elgot iteration on `evalAt`, the same
+one-block transfer used by the CFG execution prefixes. It keeps the external
+input fixed and iterates over the anonymous entry or a successor frame carrying
+its label and typed arguments. `mem_denote_iff_run` and
+`mem_denoteFrom_iff_runFrom` identify membership of the full typed result with
+a finite native return from the same entry or frame.
+[Definition](../../Silmaril/SSA/SeaOfNodes/GCM/Execution/Denotation/Defs.lean) ·
+[Adequacy laws](../../Silmaril/SSA/SeaOfNodes/GCM/Execution/Denotation/Thms.lean)
+
+The CFG provides a block for every label, and its evaluator always branches
+or returns. Each bounded `none` is exhaustion. Undefined denotation means
+every finite budget is exhausted, equivalently there is an infinite sequence
+of taken typed edges. The laws are independent of label cardinality or a
+finite inventory. The fixture uses a natural-number family of loop labels
+and a differently typed return label. One input takes a backedge and returns
+both result fields after four visits, while changing the input bit makes the
+same CFG loop indefinitely.
+[Checked fixture](../../Silmaril/Proofs/SSA/SeaOfNodes/GCM/Execution/Denotation/Regression.lean)
+
+For TwoBackedges, the entry and site equations identify the emitter's transfers
+with the source blocks and their complete typed destination frames. A source
+return passes its word to the synthetic CF return block, whose next transfer
+returns the singleton environment. `denote_lower_eq` equates the generic
+denotation of the emitted CFG with the native denotation mapped into that
+singleton environment.
+[Transfer and denotation bridge](../../Silmaril/SSA/SeaOfNodes/Quads/Loop/Tail/TwoBackedges/MLIR/CF/Denotation/Thms.lean)
+
 ### Comparing finite returns with coloured Petri firing
 
 `rows.returns_iff_petri input word` compares the Φ runner with the coloured

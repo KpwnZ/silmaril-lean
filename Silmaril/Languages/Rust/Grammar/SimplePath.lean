@@ -57,14 +57,43 @@ private def pathSegment (description : String) (tree : TokenTree) :
     if isPathSegment spelling then return ⟨span, spelling⟩
   throw (expectedPathSegment tree.span description)
 
-private def pathTail (eofByte : Nat) (description : String) : List TokenTree →
+private def pathSeparatorSpan : TokenTree → TokenTree → Option Span
+  | .leaf left (.punct ':' .joint), .leaf right (.punct ':' _) =>
+    some ⟨left.startByte, right.endByte⟩
+  | _, _ => none
+
+/-- Take a joint `::` from the front of a source sibling list, if present. -/
+public def splitSimplePathSeparator : List TokenTree → Option (Span × List TokenTree)
+  | left :: right :: rest => (pathSeparatorSpan left right).map (·, rest)
+  | _ => none
+
+private def pathTail (eofByte : Nat) (description : String) (isTerminal : TokenTree → Bool) :
+    List TokenTree →
     Except Diagnostic (List SimplePathStep × List TokenTree)
-  | .leaf left (.punct ':' .joint) :: .leaf right (.punct ':' _) :: rest => do
+  | left :: right :: rest => do
+    let some separatorSpan := pathSeparatorSpan left right | return ([], left :: right :: rest)
     let tree :: rest := rest | throw (expectedPathSegment ⟨eofByte, eofByte⟩ description)
+    if isTerminal tree then return ([], left :: right :: tree :: rest)
     let segment ← pathSegment description tree
-    let (tail, suffix) ← pathTail eofByte description rest
-    return (⟨⟨left.startByte, right.endByte⟩, segment⟩ :: tail, suffix)
+    let (tail, suffix) ← pathTail eofByte description isTerminal rest
+    return (⟨separatorSpan, segment⟩ :: tail, suffix)
   | rest => .ok ([], rest)
+
+/-- Like `parseSimplePathPrefix`, but leaves a joint `::` and the remaining
+siblings untouched when it follows a segment and the next tree is a terminal.
+A leading `::` still requires a first segment. -/
+public def parseSimplePathPrefixBefore (eofByte : Nat) (trees : List TokenTree)
+    (isTerminal : TokenTree → Bool) (segmentDescription : String) :
+    Except Diagnostic (SimplePath × List TokenTree) := do
+  let (leading, rest) := match splitSimplePathSeparator trees with
+    | some (span, rest) => (some span, rest)
+    | none => (none, trees)
+  let tree :: rest := rest | throw (expectedPathSegment ⟨eofByte, eofByte⟩ segmentDescription)
+  let head ← pathSegment segmentDescription tree
+  let (tail, rest) ← pathTail eofByte segmentDescription isTerminal rest
+  let startByte := leading.elim head.span.startByte Span.startByte
+  let endByte := tail.getLast?.elim head.span.endByte (fun step => step.segment.span.endByte)
+  return (⟨⟨startByte, endByte⟩, leading, head, tail⟩, rest)
 
 /-- Parse one simple path and return its original remaining siblings. The
 caller supplies grouped source siblings and the EOF byte offset for the list.
@@ -72,16 +101,7 @@ Once a joint `::` is consumed, a following segment is required. The description
 names the expected segment in a diagnostic. -/
 public def parseSimplePathPrefix (eofByte : Nat) (trees : List TokenTree)
     (segmentDescription : String := "simple path segment") :
-    Except Diagnostic (SimplePath × List TokenTree) := do
-  let (leading, rest) := match trees with
-    | .leaf left (.punct ':' .joint) :: .leaf right (.punct ':' _) :: rest =>
-      (some (⟨left.startByte, right.endByte⟩ : Span), rest)
-    | _ => (none, trees)
-  let tree :: rest := rest | throw (expectedPathSegment ⟨eofByte, eofByte⟩ segmentDescription)
-  let head ← pathSegment segmentDescription tree
-  let (tail, rest) ← pathTail eofByte segmentDescription rest
-  let startByte := leading.elim head.span.startByte Span.startByte
-  let endByte := tail.getLast?.elim head.span.endByte (fun step => step.segment.span.endByte)
-  return (⟨⟨startByte, endByte⟩, leading, head, tail⟩, rest)
+    Except Diagnostic (SimplePath × List TokenTree) :=
+  parseSimplePathPrefixBefore eofByte trees (fun _ => false) segmentDescription
 
 end Silmaril.Languages.Rust.Grammar

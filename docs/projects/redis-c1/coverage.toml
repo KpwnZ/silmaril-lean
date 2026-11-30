@@ -1,6 +1,6 @@
 schema = 1
 status = "obligations-only"
-shards = ["lifetime.toml", "data-bindings-hyperloglog.toml"]
+shards = ["lifetime.toml", "blocking-lists.toml", "pubsub-coverage.toml", "pattern-pubsub-coverage.toml", "experimental/atomic-script.toml", "experimental/stable-cluster.toml", "experimental/slot-migration.toml", "data-bindings-hyperloglog.toml"]
 
 [claim]
 unit = "Pinned release × build × loaded components × mode and role × initial settings × environment assumptions × observation boundary"

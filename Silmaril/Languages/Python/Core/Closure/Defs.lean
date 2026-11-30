@@ -67,6 +67,7 @@ inductive ExceptionClass where
   | exception
   | assertionError
   | attributeError
+  | keyError
   | nameError
   | unboundLocalError
   | typeError
@@ -96,6 +97,23 @@ def ExceptionInstance.classify : ExceptionInstance → ExceptionClass
   | .text _ => .exception
   | .message kind _ => kind
 
+/-- Immutable class data for the ordinary linked class profile. The heap
+contains the same value at its identity while references can be copied. -/
+structure LinkedClass where
+  identity : CellId
+  name : String
+  moduleName : Core.Text
+  base : Option CellId
+  attributes : List (String × Core.Module.TupleDispatch.Element)
+  method : Option (String × Function) := none
+  deriving DecidableEq, Repr
+
+/-- A copied instance reference carries only its stable identity and class. -/
+structure LinkedInstance where
+  identity : CellId
+  classId : CellId
+  deriving DecidableEq, Repr
+
 inductive Value where
   | none
   | int (value : Int)
@@ -112,6 +130,10 @@ inductive Value where
   | stockObjectClass
   | stockTypeClass
   | stockObject (identity : CellId)
+  | linkedClass (value : LinkedClass)
+  | linkedInstance (value : LinkedInstance)
+  /-- Stored only at the instance's identity. No dictionary denotes a lazy empty namespace. -/
+  | linkedInstanceData (instanceValue : LinkedInstance) (dictionary : Option Core.Module.Dictionary.Object)
   | assertEqualHelper
   | assertTrueHelper
   | assertFalseHelper
@@ -119,6 +141,7 @@ inductive Value where
   deriving Repr
 
 inductive NativeCallable where
+  | linkedClass (value : LinkedClass)
   | stockObject
   | stockType
   | assertEqual
@@ -127,6 +150,7 @@ inductive NativeCallable where
   | stockHasattr
 
 def NativeCallable.value : NativeCallable → Value
+  | .linkedClass value => .linkedClass value
   | .stockObject => .stockObjectClass
   | .stockType => .stockTypeClass
   | .assertEqual => .assertEqualHelper
@@ -135,6 +159,7 @@ def NativeCallable.value : NativeCallable → Value
   | .stockHasattr => .stockHasattr
 
 def Value.nativeCallable? : Value → Option NativeCallable
+  | .linkedClass value => some (.linkedClass value)
   | .stockObjectClass => some .stockObject
   | .stockTypeClass => some .stockType
   | .assertEqualHelper => some .assertEqual
@@ -150,7 +175,7 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .bool value => some (.bool value)
   | .none => some .none
   | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
-  | .dictionary _ | .dictionaryData _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => Option.none
+  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => Option.none
 
 def Value.ofScalar : Core.Module.Value → Value
   | .int value => .int value
@@ -224,6 +249,9 @@ inductive RuntimeError where
   | assertionError
   | assertionBoolean (value : Bool)
   | unequalIntegers (left right : Int)
+  | unequalDictionaries (left right : List Core.Module.Dictionary.Entry)
+  | missingBuildClass
+  | missingDictionaryKey (key : Core.Module.Dictionary.Atom)
   | raisedInstance (value : ExceptionInstance)
   | invalidRaiseOperand
   | invalidHandlerClass
@@ -236,9 +264,10 @@ inductive RuntimeError where
   .raisedInstance (.text message)
 
 @[simp] def RuntimeError.classify : RuntimeError → ExceptionClass
-  | .assertionError | .assertionBoolean _ | .unequalIntegers .. => .assertionError
+  | .assertionError | .assertionBoolean _ | .unequalIntegers .. | .unequalDictionaries .. => .assertionError
   | .unboundLocal _ | .unboundOwned _ => .unboundLocalError
-  | .unboundCapture _ | .nameError _ => .nameError
+  | .unboundCapture _ | .nameError _ | .missingBuildClass => .nameError
+  | .missingDictionaryKey _ => .keyError
   | .positionalArity .. | .typeArity _ | .integerAttributeName | .notCallable | .additionTypeError | .multiplicationTypeError
   | .tupleArgumentNotIterable | .invalidHandlerClass | .invalidRaiseOperand => .typeError
   | .zeroSliceStep => .valueError
@@ -269,6 +298,7 @@ inductive Failure where
   | unsupportedStockAttributeStore
   | unsupportedAssertionMessage
   | unsupportedCallable
+  | unsupportedClass
   deriving DecidableEq, Repr
 
 /-- Integer-like values in the closed closure value profile. -/
@@ -277,7 +307,7 @@ def Value.asInt? : Value → Option Int
   | .bool false => some 0
   | .bool true => some 1
   | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
-  | .dictionary _ | .dictionaryData _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => Option.none
+  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => Option.none
 
 /-- Integer equality is checked before a comparison can consume a float. -/
 def Value.equalInt : Value → Int → Except Failure Value
@@ -287,7 +317,7 @@ def Value.equalInt : Value → Int → Except Failure Value
   | .bool true, right => .ok (.bool (decide (1 = right)))
   | .none, _ | .text _, _ | .exceptionClass _, _ | .exceptionInstance _, _ | .function _, _ | .tuple _, _ | .tupleObject _, _
   | .dictionary _, _ | .dictionaryData _, _ | .stockObjectClass, _ | .stockTypeClass, _
-  | .stockObject _, _
+  | .stockObject _, _ | .linkedClass _, _ | .linkedInstance _, _ | .linkedInstanceData .., _
   | .assertEqualHelper, _ | .assertTrueHelper, _ | .assertFalseHelper, _ | .stockHasattr, _ => .ok (.bool false)
 
 inductive IntegerOp where
@@ -426,6 +456,28 @@ def Heap.callStockObject (heap : Heap) (arity : Nat) : Except RuntimeError Value
     (.ok (.stockObject identity), reached)
   | count + 1 => (.error (.positionalArity 0 (count + 1)), heap)
 
+/-- The namespace carries an address. Only the allocated slot carries the
+entries, so rebinding or copying a handle does not copy the dictionary. -/
+def Heap.materializeDictionary (heap : Heap) (display : List Core.Module.Dictionary.Entry) :
+    Core.Module.Dictionary.Object × Heap :=
+  let (cell, reached) := heap.allocate (.dictionaryData (Core.Module.Dictionary.build display))
+  (⟨cell.address⟩, reached)
+
+def Heap.dictionaryEntries? (heap : Heap) (object : Core.Module.Dictionary.Object) :
+    Option (List Core.Module.Dictionary.Entry) :=
+  match heap.lookup ⟨object.address⟩ with
+  | some (some (.dictionaryData entries)) => some entries
+  | _ => none
+
+/-- Compare the live dictionary payloads through the common dictionary rule. -/
+def Heap.compareDictionaries (heap : Heap) (left right : Core.Module.Dictionary.Object) :
+    Except Failure Unit :=
+  match heap.dictionaryEntries? left, heap.dictionaryEntries? right with
+  | some lhs, some rhs =>
+    if Core.Module.Dictionary.equalContents lhs rhs then .ok ()
+    else .error (.defined (.unequalDictionaries lhs rhs))
+  | _, _ => .error .unsupportedEqualityOperands
+
 /-- The linked equality helper admits the stock class pair and the existing
 exact integer comparison. The result is shared with the seeded helper. -/
 def assertEqualIntegers (left right : Int) : Except RuntimeError Unit :=
@@ -433,10 +485,11 @@ def assertEqualIntegers (left right : Int) : Except RuntimeError Unit :=
 
 def assertEqualStockClass : Except RuntimeError Unit := .ok ()
 
-def invokeAssertEqual (arguments : List Value) : Except Failure Value :=
+def invokeAssertEqual (heap : Heap) (arguments : List Value) : Except Failure Value :=
   match arguments with
   | [.int left, .int right] =>
     (assertEqualIntegers left right).map (fun _ => Value.none) |>.mapError .defined
+  | [.dictionary left, .dictionary right] => (heap.compareDictionaries left right).map fun _ => .none
   | [.stockObjectClass, .stockObjectClass] =>
     assertEqualStockClass.map (fun _ => Value.none) |>.mapError .defined
   | [_, _] => .error .unsupportedEqualityOperands
@@ -483,6 +536,10 @@ def Value.rejectStockAttributeStore (heap : Heap) (name : String) : Value → Fa
     else .unsupportedStockAttributeStore
   | _ => .unsupportedStockAttributeStore
 
+/-- A live exact stock object also lacks an instance dictionary. -/
+def stockHasattrQuery (name : Core.Text) : Option Bool :=
+  if name = Core.Text.ofString "__dict__" then some false else stockHasattrName name
+
 /-- Argument evaluation has already completed. CPython validates the name
 before querying the receiver. Exact integer names have a defined TypeError. -/
 def invokeStockHasattr (heap : Heap) (arguments : List Value) : Except Failure Value :=
@@ -490,34 +547,20 @@ def invokeStockHasattr (heap : Heap) (arguments : List Value) : Except Failure V
   | [_, .int _] => .error (.defined .integerAttributeName)
   | [.stockObject identity, .text name] =>
     if heap.hasStockObject identity then
-      (stockHasattrName name).elim (.error .unsupportedPreparedCall) (fun result => .ok (.bool result))
+      (stockHasattrQuery name).elim (.error .unsupportedPreparedCall) (fun result => .ok (.bool result))
     else .error .unsupportedPreparedCall
   | [_, _] => .error .unsupportedPreparedCall
   | _ => .error (.defined (.positionalArity 2 arguments.length))
 
-/-- Prepared operands can invoke a native callable only if its entire
-checked transition leaves the heap unchanged. -/
+/-- Native callable operations that read the heap without changing it. -/
 def NativeCallable.invokePure (heap : Heap) (arguments : List Value) : NativeCallable → Except Failure Value
   | .stockType =>
     invokeStockType heap (fun | .stockObject identity => some identity | _ => none) arguments
-  | .assertEqual => invokeAssertEqual arguments
+  | .assertEqual => invokeAssertEqual heap arguments
   | .assertTrue => invokeAssertBoolean true arguments
   | .assertFalse => invokeAssertBoolean false arguments
   | .stockHasattr => invokeStockHasattr heap arguments
-  | .stockObject => .error .unsupportedPreparedCall
-
-/-- The namespace carries an address. Only the allocated slot carries the
-entries, so rebinding or copying a handle does not copy the dictionary. -/
-def Heap.materializeDictionary (heap : Heap) (display : List Core.Module.Dictionary.Entry) :
-    Core.Module.Dictionary.Object × Heap :=
-  let (cell, reached) := heap.allocate (.dictionaryData (Core.Module.Dictionary.build display))
-  (⟨cell.address⟩, reached)
-
-def Heap.dictionaryEntries? (heap : Heap) (object : Core.Module.Dictionary.Object) :
-    Option (List Core.Module.Dictionary.Entry) :=
-  match heap.lookup ⟨object.address⟩ with
-  | some (some (.dictionaryData entries)) => some entries
-  | _ => none
+  | .stockObject | .linkedClass _ => .error .unsupportedPreparedCall
 
 def Value.truth (value : Value) (heap : Heap) : Bool :=
   match value with
@@ -526,12 +569,12 @@ def Value.truth (value : Value) (heap : Heap) : Bool :=
   | .bool value => value
   | .float64 value => !value.val.isZero
   | .text value => value.truth
-  | .exceptionClass _ | .exceptionInstance _ | .function _ | .stockObjectClass | .stockTypeClass | .stockObject _
+  | .exceptionClass _ | .exceptionInstance _ | .function _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _
   | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => true
   | .tuple items => !items.isEmpty
   | .tupleObject object => !object.contents.isEmpty
   | .dictionary object => (heap.dictionaryEntries? object).any (!·.isEmpty)
-  | .dictionaryData .. => false
+  | .dictionaryData .. | .linkedInstanceData .. => false
 
 def dictionaryFailure : Core.Module.Dictionary.Failure → Failure
   | .missingName name => .defined (.nameError name)

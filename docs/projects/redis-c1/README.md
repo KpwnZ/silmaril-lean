@@ -17,6 +17,41 @@ documentation, image and module identities are in [reference.json](reference.jso
   implementation batches. `server`, `docs` and `modules` paths are relative to
   the repositories and commits in [reference.json](reference.json). The ledger
   gives the criteria for claiming coverage of a named profile.
+- The [experimental blocking-list scheduler](blocking-lists.md) covers a
+  scoped set of list-pop, producer, cancellation and timeout traces. Its
+  [coverage shard](blocking-lists.toml) records the admitted forms and exclusions.
+- [Standalone direct-channel Pub/Sub](pubsub.md) describes the experimental
+  decoded RESP2/RESP3 model, its proof boundary and pinned multi-client probe.
+  [Coverage shard](pubsub-coverage.toml)
+- [Standalone pattern Pub/Sub](pattern-pubsub.md) extends the direct profile
+  with decoded pattern subscriptions, a pinned byte-glob subset and delivery
+  counting across both kinds. [Coverage shard](pattern-pubsub-coverage.toml)
+- [Experimental hash-field deadlines](experimental/hash-field-deadlines.md)
+  covers the decoded deadline family for one listpack hash.
+- [Experimental counted hash commands with field deadlines](experimental/counted-hash-deadlines.md)
+  covers HGETEX PERSIST/PXAT and HSETEX KEEPTTL/PXAT on listpack hashes.
+  [Evidence shard](experimental/counted-hash-deadlines.toml)
+- [Experimental atomic EVAL effects](experimental/atomic-script.md) links the
+  decoded Lean model and the pinned standalone source and runtime checks.
+- [Experimental stable-slot Cluster routing](experimental/stable-cluster.md)
+  covers the decoded five-command core on a fixed owner map, with proofs
+  and three-primary routing probes.
+- [Experimental single-slot migration](experimental/slot-migration.md)
+  extends that core with ASK, one-shot ASKING and TRYAGAIN during a legacy
+  slot migration.
+- [Experimental typed admissible histories](experimental/admissible-histories.md)
+  connect completed client histories to exact serial replies and ending stores.
+  [Evidence shard](experimental/admissible-histories.toml)
+- [Experimental clean typed EXEC](experimental/typed-exec.md) runs admitted
+  transaction FIFOs as whole actions in completed histories.
+  [Evidence shard](experimental/typed-exec.toml)
+- [Experimental architecture, composition, and coverage guide](experimental/architecture-and-coverage.md)
+  traces binary framing through typed handlers to client histories, compares
+  consistency and composition boundaries, and records a reproducible coverage
+  snapshot.
+- [Experimental dense bitmaps](data-bindings-bitmaps.toml) covers decoded
+  GETBIT, SETBIT, BITCOUNT, BITPOS and BITOP on the shared store with
+  `bitmap-default-roaring no`.
 
 ## Inventory scope
 
@@ -50,9 +85,9 @@ such as `CLUSTER MIGRATION STATUS` within their registry entry.
 - **Deployment modes.** Sentinel has 22 entries absent from server modes.
   The two core registry sets for standalone and cluster are identical.
   Cluster admissibility, replication roles, loading, ACLs and protected
-  commands are runtime guards. The cluster probes boot a single node without
-  peers or slots. Replication, failover, routing, persistence and event traces
-  are obligations in the coverage ledger. [Command dispatch][dispatch] · [Cluster routing][cluster]
+  commands are runtime guards. The inventory probes boot a single Cluster node
+  without peers or slots. The coverage ledger records the remaining obligations
+  for replication, failover, routing, persistence and event traces. [Command dispatch][dispatch] · [Cluster routing][cluster]
 
 Rows use lowercase names with `|` for registered subcommands.
 `reported_name` preserves differing `COMMAND INFO` spelling. A row's
@@ -99,6 +134,24 @@ shipped libraries. Cluster requires a temporary loopback-only bus port.
 The probe acknowledges that local bus boundary with
 `cluster-bus-port-protected-mode no`. Each profile starts from a fresh directory.
 
+## Experimental timed WATCH
+
+The standalone decoded profile combines the five core data commands, key
+lifetime, per-DB sessions and watched transactions. A caught expiry at EXEC
+preflight leaves the retained key in place. Active and passive cleanup can
+remove the key and send separate WATCH signals. The Lean fixtures exercise
+lookup and active expiry at exact deadline equality using supplied timestamps,
+and the runtime probe tests the fixed EXEC snapshot with a queued delay.
+[Coverage, cases and exclusions](experimental/timed-watch.toml) ·
+[Pinned WATCH implementation][multi] · [Pinned expiry implementation][expire]
+
+Run from the repository root with the pinned checkout and Docker available.
+
+```sh
+lake build --wfail +Silmaril.Servers.Redis.SessionTransaction.TimedWatch.Checks
+python3 -B docs/projects/redis-c1/experimental/check_timed_watch.py --source /tmp/redis-8.12.0
+```
+
 [release]: https://github.com/redis/redis/releases/tag/8.12.0
 [server]: https://github.com/redis/redis/tree/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2
 [docs]: https://github.com/redis/docs/tree/6a3fc1a8cfd79f58a63859f1823da66946b8b74f/content
@@ -112,3 +165,5 @@ The probe acknowledges that local bus boundary with
 [cluster]: https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/cluster.c
 [image]: https://github.com/redis/docker-library-redis/blob/e41cf8112292226a063b81737c5478952488da76/debian/Dockerfile
 [tarball]: https://github.com/redis/redis/releases/download/8.12.0/redis-full-8.12.0.tar.gz
+[multi]: https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/multi.c
+[expire]: https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/expire.c

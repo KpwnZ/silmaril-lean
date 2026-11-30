@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithCaseReturns.BinaryFold.Defs
+public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.Category.Singleton.Iteration.Phases.Defs
 public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.Extension.Singleton.Iteration.Chosen.Defs
 public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithCaseReturns.Thms
 import Silmaril.Proofs.SSA.Isotope.LambdaSSA.Rewrite.Paper.BinaryFold
@@ -83,6 +84,16 @@ theorem local_square (hp : ValueBranches [T] p [T, B])
     Paper.WithCaseReturns.Eqv pe [T] (p.lsubst (liftLSubstVars (boundLocalMap foldTerm)))
       ((Region.br 0 foldTerm).bindBranchArguments.lsubst (liftLSubstVars (fun _ => q))) [A, B] :=
   Silmaril.Proofs.SSA.Isotope.LambdaSSA.Rewrite.Paper.BinaryFold.local_square pe hp hq comm
+
+/-- An ordinary Paper simulation along the two-to-one phase fold gives
+uniformity in the existing typed binary-fold extension. -/
+theorem phase_fold_uniform {B : τ}
+    (f : ofType (Φ := Φ) (phaseType A 1) ⟶ ofType B ⨿ ofType (phaseType A 1))
+    (g : ofType (Φ := Φ) A ⟶ ofType B ⨿ ofType A)
+    (square : f ≫ coprod.map (𝟙 _) (phaseFold A 1) = phaseFold A 1 ≫ g) :
+    (Paper.Extension.Singleton.projection E).map (iterate f) =
+      (Paper.Extension.Singleton.projection E).map (phaseFold A 1 ≫ iterate g) :=
+  Silmaril.Proofs.SSA.Isotope.LambdaSSA.Rewrite.Paper.BinaryFold.phase_fold_uniform pe f g square
 
 /-- Two consecutive steps have the same iteration as one step in the binary-fold quotient. -/
 theorem double_step {A B : Q} (g : A ⟶ B ⨿ A) :

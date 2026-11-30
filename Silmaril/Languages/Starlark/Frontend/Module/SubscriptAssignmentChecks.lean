@@ -1,0 +1,617 @@
+module
+
+public import Silmaril.Languages.Starlark.Frontend.Module.Checks
+import all Silmaril.Languages.Starlark.Frontend.Module.Checks
+import Silmaril.Languages.Starlark.Frontend.Module.Loader.Defs
+meta import Silmaril.Languages.Starlark.Frontend.Module.Loader.Defs
+
+namespace Silmaril.Languages.Starlark.Frontend.Module
+
+open Modules (globalSlot)
+open Lists (State)
+
+public inductive StoreResult where
+  | published (value : Int)
+  | operandFailure | invalidReceiver | indexType | unhashableKey
+  | bounds (index : Int) (length : Nat)
+  | sliceTarget | sliceStartType | sliceStopType | sliceStrideType | zeroSliceStride
+  | missingKey (key : String)
+  | additionFailure (previous : Int)
+  | unboundLocal (name : String)
+  | zeroDivisor (op : AugmentedOp)
+  | listSubtraction
+  | immutableTuple
+  | guarded (frozen : Bool)
+  | guardedValue (frozen : Bool)
+
+public inductive StoreTarget where
+  | list (values : List Int)
+  | dict (entries : List (String × Int))
+  | listValue (values : List (Int ⊕ String))
+  | dictValue (key : String) (values : List (Int ⊕ String))
+
+public structure StoreControl where
+  name : String
+  source : String
+  expected : StoreResult
+  target : StoreTarget
+  events : List Int
+  released : Bool := false
+
+private def note :=
+  "events=[0]\ndef note(mark,value):\n  events[0]=events[0],mark\n  return value\n"
+private def listTarget := "[7,8]"
+private def dictTarget := "{'b':7,'a':8}"
+private def listContents : StoreTarget := .list [7,8]
+private def dictContents : StoreTarget := .dict [("b",7),("a",8)]
+
+private def setup (target : String) : String := note ++ "target=" ++ target ++ "\nalias=target\n"
+private def runStore (stmt : String) : String :=
+  "def store():\n  " ++ stmt ++ "\n  return len(target)\nout=store()"
+private def lastValue := "\n  for item in target:\n    last=item\n  return last\nout=store()"
+private def operands := "note(2,alias)[note(3,1)] = note(1,9)"
+private def badKey := "note(2,alias)[note(3,[])] = note(1,9)"
+
+public def subscriptControls : List StoreControl := [
+  ⟨"subscript-once-and-live-receiver", setup listTarget ++
+    "def choose():\n  alias[0]=77\n  return note(3,1)\n" ++
+    "def store():\n  note(2,alias)[choose()] = note(1,9)" ++ lastValue,
+    .published 9, .list [77,9], [1,2,3], false⟩,
+  ⟨"subscript-negative-and-chained", setup listTarget ++
+    "def store():\n  if True:\n    ([alias][0][-1]) = 14" ++ lastValue,
+    .published 14, .list [7,14], [], false⟩,
+  ⟨"subscript-dict-replace-and-insert", setup dictTarget ++
+    runStore "alias['b'] = note(1,9); alias[\"c\"] = note(2,10)",
+    .published 3, .dict [("b",9),("a",8),("c",10)], [1,2], false⟩,
+  ⟨"subscript-rhs-fails-first", setup listTarget ++
+    runStore "note(2,alias)[note(3,1)] = len(note(1,9))", .operandFailure, listContents, [1], false⟩,
+  ⟨"subscript-receiver-fails-second", setup listTarget ++
+    runStore "len(note(2,9))[note(3,1)] = note(1,9)", .operandFailure, listContents, [1,2], false⟩,
+  ⟨"subscript-index-fails-third", setup listTarget ++
+    runStore "note(2,alias)[len(note(3,9))] = note(1,9)", .operandFailure, listContents, [1,2,3], false⟩,
+  ⟨"subscript-invalid-receiver-after-operands", setup listTarget ++
+    runStore "note(2,7)[note(3,1)] = note(1,9)", .invalidReceiver, listContents, [1,2,3], false⟩,
+  ⟨"subscript-invalid-list-index", setup listTarget ++ runStore badKey, .indexType, listContents, [1,2,3], false⟩,
+  ⟨"subscript-negative-bounds", setup listTarget ++
+    runStore "note(2,alias)[-3] = note(1,9)", .bounds (-3) 2, listContents, [1,2], false⟩,
+  ⟨"subscript-mutable-dict-key-check", setup dictTarget ++ runStore badKey,
+    .unhashableKey, dictContents, [1,2,3], false⟩,
+  ⟨"subscript-active-list", setup listTarget ++ runStore ("for item in target:\n    " ++ operands),
+    .guarded false, listContents, [1,2,3], true⟩,
+  ⟨"subscript-active-dict-before-hash", setup dictTarget ++ runStore ("for item in target:\n    " ++ badKey),
+    .guarded false, dictContents, [1,2,3], true⟩]
+
+public def frozenStoreLabel := "pkg:frozen-store"
+public def frozenStoreSource := "items=" ++ listTarget ++ "\ntable=" ++ dictTarget ++ "\npayload=[7]\nboxed=[payload]"
+
+private def loadedSetup (exported : String) : String :=
+  "load('pkg:frozen-store', imported='" ++ exported ++ "')\n" ++ note ++ "target=imported\nalias=target\n"
+
+private def loadedValueSetup : String :=
+  "load('pkg:frozen-store', imported='boxed', saved='payload')\n" ++ note ++
+    "target=imported\nalias=target\nvalue=saved\n"
+
+public def frozenStoreControls : List StoreControl := [
+  ⟨"subscript-frozen-list", loadedSetup "items" ++ runStore operands,
+    .guarded true, listContents, [1,2,3], false⟩,
+  ⟨"subscript-list-bounds-before-freeze", loadedSetup "items" ++
+    runStore "note(2,alias)[note(3,9)] = note(1,9)", .bounds 9 2, listContents, [1,2,3], false⟩,
+  ⟨"subscript-frozen-dict-before-hash", loadedSetup "table" ++ runStore badKey,
+    .guarded true, dictContents, [1,2,3], false⟩]
+
+private def boxedSetup (container : String) : String :=
+  note ++ "value=[7]\ntarget=" ++ container ++ "\nalias=target\n"
+
+private def indexedPlus := "note(1,alias)[note(2,0)] += note(3,[9])"
+
+public def addIndexControls : List StoreControl := [
+  ⟨"indexed-plus-integer-list", setup listTarget ++
+    "def store():\n  note(1,alias)[note(2,1)] += note(3,9)" ++ lastValue,
+    .published 17, .list [7,17], [1,2,3], false⟩,
+  ⟨"indexed-plus-integer-dict", setup dictTarget ++ runStore "note(1,alias)['b'] += note(3,9)",
+    .published 2, .dict [("b",16),("a",8)], [1,3], false⟩,
+  ⟨"indexed-plus-saves-old-value-and-negative-index", setup "[7]" ++
+    "holder=[target]\ndef grow():\n  alias[0]=101\n  holder[0]+=[77]\n  return note(3,9)\n" ++
+    "def store():\n  note(1,alias)[-1] += grow()" ++ lastValue,
+    .published 16, .list [101,16], [1,3], false⟩,
+  ⟨"indexed-plus-self-extension", boxedSetup "[value]" ++
+    "def store():\n  note(1,alias)[note(2,0)] += note(3,value)\n  return len(value)\nout=store()",
+    .published 2, .listValue [.inl 7, .inl 7], [1,2,3], false⟩,
+  ⟨"indexed-plus-tuple-and-range", boxedSetup "{'b':value}" ++
+    "def store():\n  alias['b'] += (8,9)\n  alias['b'] += range(10,12)\n  return len(value)\nout=store()",
+    .published 5, .dictValue "b" [.inl 7, .inl 8, .inl 9, .inl 10, .inl 11], [], false⟩,
+  ⟨"indexed-plus-dictionary-keys", boxedSetup "[value]" ++
+    "def store():\n  alias[0] += {'z':1,'aa':2}\n  return len(value)\nout=store()",
+    .published 3, .listValue [.inl 7, .inr "z", .inr "aa"], [], false⟩,
+  ⟨"indexed-plus-receiver-fails-first", setup listTarget ++
+    runStore "len(note(1,9))[note(2,0)] += note(3,9)", .operandFailure, listContents, [1], false⟩,
+  ⟨"indexed-plus-index-fails-second", setup listTarget ++
+    runStore "note(1,alias)[len(note(2,9))] += note(3,9)", .operandFailure, listContents, [1,2], false⟩,
+  ⟨"indexed-plus-rhs-fails-after-old-read", setup listTarget ++
+    "def fail():\n  alias[0]=100\n  return len(note(3,9))\n" ++
+    runStore "note(1,alias)[note(2,0)] += fail()", .operandFailure, .list [100,8], [1,2,3], false⟩,
+  ⟨"indexed-plus-list-change-survives-active-store", boxedSetup "[value]" ++
+    runStore ("for item in target:\n    " ++ indexedPlus),
+    .guarded false, .listValue [.inl 7, .inl 9], [1,2,3], true⟩,
+  ⟨"indexed-plus-dict-value-change-survives-active-store", boxedSetup "{'b':value}" ++
+    runStore "for item in target:\n    note(1,alias)[note(2,item)] += note(3,[9])",
+    .guarded false, .dictValue "b" [.inl 7, .inl 9], [1,2,3], true⟩,
+  ⟨"indexed-plus-active-list-value-stops-before-store", boxedSetup "[value]" ++
+    runStore ("for item in value:\n    " ++ indexedPlus),
+    .guardedValue false, .listValue [.inl 7], [1,2,3], true⟩]
+
+public def frozenAddIndexControls : List StoreControl := [
+  ⟨"indexed-plus-frozen-integer-write", loadedSetup "items" ++
+    runStore "note(1,alias)[note(2,0)] += note(3,9)", .guarded true, listContents, [1,2,3], false⟩,
+  ⟨"indexed-plus-operation-before-frozen-write", loadedSetup "items" ++
+    runStore "note(1,alias)[note(2,0)] += note(3,True)", .additionFailure 7, listContents, [1,2,3], false⟩,
+  ⟨"indexed-plus-bounds-before-rhs", loadedSetup "items" ++
+    runStore "note(1,alias)[note(2,9)] += note(3,9)", .bounds 9 2, listContents, [1,2], false⟩,
+  ⟨"indexed-plus-missing-key-before-rhs", loadedSetup "table" ++
+    runStore "note(1,alias)['absent'] += note(3,9)", .missingKey "absent", dictContents, [1], false⟩,
+  ⟨"indexed-plus-frozen-list-value-stops-before-store",
+    loadedValueSetup ++ runStore indexedPlus,
+    .guardedValue true, .listValue [.inl 7], [1,2,3], false⟩]
+
+public def indexedArithmeticControls : List StoreControl := [
+  ⟨"indexed-subtraction-list", setup listTarget ++ runStore "note(1,alias)[note(2,0)] -= note(3,9)",
+    .published 2, .list [-2,8], [1,2,3], false⟩,
+  ⟨"indexed-multiplication-dict", setup dictTarget ++ runStore "note(1,alias)['a'] *= note(3,6)",
+    .published 2, .dict [("b",7),("a",48)], [1,3], false⟩,
+  ⟨"indexed-floor-division-negative-dividend", setup listTarget ++
+    runStore "alias[0] = -7\n  note(1,alias)[note(2,0)] //= note(3,3)",
+    .published 2, .list [-3,8], [1,2,3], false⟩,
+  ⟨"indexed-modulo-negative-divisor", setup dictTarget ++ runStore "note(1,alias)['b'] %= -3",
+    .published 2, .dict [("b",-2),("a",8)], [1], false⟩,
+  ⟨"indexed-multiplication-saves-old-value-and-index", setup "[7]" ++
+    "holder=[target]\ndef grow():\n  alias[0]=101\n  holder[0]+=[77]\n  return note(3,2)\n" ++
+    "def store():\n  note(1,alias)[-1] *= grow()" ++ lastValue,
+    .published 14, .list [101,14], [1,3], false⟩,
+  ⟨"indexed-multiplication-active-write", setup listTarget ++
+    runStore "for item in target:\n    note(1,alias)[note(2,0)] *= note(3,2)",
+    .guarded false, listContents, [1,2,3], true⟩,
+  ⟨"indexed-plus-extends-before-immutable-tuple-write", boxedSetup "[value]" ++
+    runStore "note(1,(value,))[note(2,0)] += note(3,[9])",
+    .immutableTuple, .listValue [.inl 7, .inl 9], [1,2,3], false⟩]
+
+public def frozenIndexedArithmeticControls : List StoreControl := [
+  ⟨"indexed-floor-zero-before-frozen-write", loadedSetup "items" ++
+    runStore "note(1,alias)[note(2,0)] //= note(3,0)", .zeroDivisor .floorDiv, listContents, [1,2,3], false⟩,
+  ⟨"indexed-modulo-zero-before-frozen-write", loadedSetup "table" ++
+    runStore "note(1,alias)['b'] %= note(3,0)", .zeroDivisor .mod, dictContents, [1,3], false⟩,
+  ⟨"indexed-missing-key-before-operation", loadedSetup "table" ++
+    runStore "note(1,alias)['absent'] -= note(3,9)", .missingKey "absent", dictContents, [1], false⟩,
+  ⟨"indexed-subtraction-does-not-extend-frozen-value", loadedValueSetup ++
+    runStore "note(1,alias)[note(2,0)] -= note(3,9)", .listSubtraction, .listValue [.inl 7], [1,2,3], false⟩]
+
+public def nameAugmentControls : List StoreControl := [
+  ⟨"name-augment-integer-operators", setup "[0,0,0,0,0]" ++
+    "def store(n):\n  n += note(1,3); target[0]=n\n  (n) -= note(2,14); target[1]=n\n" ++
+    "  n *= note(3,3); target[2]=n\n  n //= note(4,5); target[3]=n\n" ++
+    "  n %= note(5,2); target[4]=n\n  return n\nout=store(7)",
+    .published 1, .list [10,-4,-12,-3,1], [1,2,3,4,5], false⟩,
+  ⟨"name-augment-declares-unbound-local", setup listTarget ++ "n=27\n" ++
+    runStore "n += note(1,9)",
+    .unboundLocal "n", listContents, [], false⟩,
+  ⟨"name-augment-in-unreached-branch-shadows-global", setup listTarget ++ "n=27\n" ++
+    runStore "note(1,n)\n  if False:\n    n *= note(2,9)",
+    .unboundLocal "n", listContents, [], false⟩,
+  ⟨"name-augment-rhs-error-retains-effects", setup listTarget ++
+    "def fail():\n  alias[0]=100\n  return len(note(1,9))\n" ++
+    runStore "n=7; n *= fail(); alias[1]=99",
+    .operandFailure, .list [100,8], [1], false⟩,
+  ⟨"name-augment-zero-divisor-retains-rhs-effects", setup listTarget ++
+    "def divisor():\n  alias[0]=100\n  return note(1,0)\n" ++
+    runStore "n=7; n //= divisor(); alias[1]=99",
+    .zeroDivisor .floorDiv, .list [100,8], [1], false⟩,
+  ⟨"name-augment-self-extension", setup listTarget ++
+    "def store(xs):\n  if True:\n    xs += note(1,alias)\n  return len(xs)\nout=store(target)",
+    .published 4, .list [7,8,7,8], [1], false⟩,
+  ⟨"name-augment-saved-list-sees-rhs-mutation", setup listTarget ++
+    "def rhs():\n  alias[0]=100\n  return note(1,(9,))\n" ++
+    "def store():\n  xs=target; xs += rhs()\n  return len(xs)\nout=store()",
+    .published 3, .list [100,8,9], [1], false⟩,
+  ⟨"name-augment-active-list-blocks-in-place-write", boxedSetup "[value]" ++
+    runStore "xs=value\n  for item in value:\n    xs += note(1,[9])\n  alias[0]=[99]",
+    .guardedValue false, .listValue [.inl 7], [1], true⟩,
+  ⟨"name-augment-active-list-does-not-block-lexical-write", setup listTarget ++
+    "def store():\n  n=0\n  for item in target:\n    n += note(item,item)\n  return n\nout=store()",
+    .published 15, listContents, [7,8], false⟩]
+
+public def frozenNameAugmentControls : List StoreControl := [
+  ⟨"name-augment-frozen-list-blocks-in-place-write", loadedValueSetup ++
+    runStore "xs=value; xs += note(1,[9]); note(2,0)",
+    .guardedValue true, .listValue [.inl 7], [1], false⟩]
+
+public def moduleIndexedControls : List StoreControl := [
+  ⟨"module-indexed-rhs-before-target", setup listTarget ++
+    "(note(2,alias)[note(3,1)]) = note(1,9)\nout=len(alias)",
+    .published 2, .list [7,9], [1,2,3], false⟩,
+  ⟨"module-indexed-dict-write-and-augmentation", setup dictTarget ++
+    "alias['c']=note(1,9); note(2,alias)['b'] *= note(3,4)\n" ++
+    "alias['a'] %= note(4,3)\nout=len(target)",
+    .published 3, .dict [("b",28),("a",2),("c",9)], [1,2,3,4], false⟩,
+  ⟨"module-indexed-rhs-error-preempts-target", setup listTarget ++
+    "def fail():\n  alias[0]=100\n  return len(note(1,9))\n" ++
+    "note(2,alias)[note(3,0)] = fail()\nalias[1]=99\nout=len(alias)",
+    .operandFailure, .list [100,8], [1], true⟩,
+  ⟨"module-indexed-augmented-read-error-preempts-rhs", setup dictTarget ++
+    "note(1,alias)['absent'] -= note(3,9)\nalias['b']=99\nout=len(alias)",
+    .missingKey "absent", dictContents, [1], true⟩,
+  ⟨"module-indexed-inner-extension-survives-write-error", boxedSetup "[value]" ++
+    "note(1,(value,))[note(2,0)] += note(3,[9])\nalias[0]=[99]\nout=len(value)",
+    .immutableTuple, .listValue [.inl 7, .inl 9], [1,2,3], true⟩]
+
+public def loadedModuleIndexedControls : List StoreControl := [
+  ⟨"module-indexed-publishes-mutated-copy", "load('pkg:frozen-store', imported='items')\n" ++
+    setup "list(imported)" ++
+    "note(2,alias)[note(3,1)] = note(1,9)\n" ++
+    "note(4,alias)[note(5,0)] //= note(6,2)\nout=len(alias)",
+    .published 2, .list [3,9], [1,2,3,4,5,6], false⟩,
+  ⟨"module-indexed-frozen-import-write", loadedSetup "items" ++
+    "note(2,alias)[note(3,0)] = note(1,9)\nnote(4,0)\nout=len(alias)",
+    .guarded true, listContents, [1,2,3], false⟩,
+  ⟨"module-indexed-frozen-import-augmented-write", loadedSetup "table" ++
+    "note(1,alias)['b'] += note(3,9)\nnote(4,0)\nout=len(alias)",
+    .guarded true, dictContents, [1,3], false⟩,
+  ⟨"module-indexed-operation-error-preempts-frozen-write", loadedSetup "items" ++
+    "note(1,alias)[0] //= note(3,0)\nnote(4,0)\nout=len(alias)",
+    .zeroDivisor .floorDiv, listContents, [1,3], false⟩]
+
+public def subscriptReadControls : List StoreControl := [
+  ⟨"subscript-read-function-contexts", setup listTarget ++ "def id(x):\n  return x\n" ++
+    "def pick(xs):\n  saved=[note(1,xs)[0], (note(2,xs)[-1],)]\n  if saved[0]:\n" ++
+    "    return id(x=saved[-1][0])\n  return 0\nout=pick(alias)",
+    .published 8, listContents, [1,2], false⟩,
+  ⟨"subscript-read-alternates-with-calls", setup listTarget ++
+    "def carry(x):\n  return (x,)\ndef functions():\n  return [carry]\n" ++
+    "out=(functions()[note(1,0)])(note(2,alias)[0])[note(3,0)]",
+    .published 7, listContents, [1,2,3], false⟩,
+  ⟨"subscript-read-dict-values-and-byte-string", setup listTarget ++
+    "out={'a': 0, 'b': note(1,alias)[-1]}['ab'[-1]]",
+    .published 8, listContents, [1], false⟩,
+  ⟨"subscript-read-range-negative", setup listTarget ++ "out=range(2,9,2)[-2]",
+    .published 6, listContents, [], false⟩,
+  ⟨"subscript-read-after-index-side-effect", setup listTarget ++
+    "def key():\n  alias[0]=77\n  return note(2,0)\nout=note(1,alias)[key()]",
+    .published 77, .list [77,8], [1,2], false⟩,
+  ⟨"subscript-read-receiver-error-skips-index", setup listTarget ++
+    "out=len(note(1,9))[note(2,0)]\nalias[0]=99",
+    .operandFailure, listContents, [1], true⟩,
+  ⟨"subscript-read-index-error-skips-later-index", setup listTarget ++
+    "out=note(1,alias)[len(note(2,9))][note(3,0)]\nalias[0]=99",
+    .operandFailure, listContents, [1,2], true⟩,
+  ⟨"subscript-read-missing-key-skips-call-operands", setup dictTarget ++
+    "def key():\n  alias['a']=100\n  return note(2,'absent')\n" ++
+    "out=note(1,alias)[key()](note(3,0))\nalias['b']=99",
+    .missingKey "absent", .dict [("b",7),("a",100)], [1,2], true⟩,
+  ⟨"subscript-read-out-of-range-skips-display-tail", setup listTarget ++
+    "out=[note(1,9), note(2,alias)[note(3,8)], note(4,99)]\nalias[0]=99",
+    .bounds 8 2, listContents, [1,2,3], true⟩,
+  ⟨"subscript-read-unhashable-key", setup dictTarget ++
+    "out=note(1,alias)[note(2,[])]\nalias['b']=99",
+    .unhashableKey, dictContents, [1,2], true⟩]
+
+private def wideSubscript := "out=range(-2147483648,2147483647)[2147483648]"
+private def incompleteUTF8Subscript := "out=len('é'[0])"
+
+/-- The Go side of two intentional differences, on the exact sources checked below. -/
+public def subscriptReadProfileControls : List (String × String × String × String) := [
+  ("subscript-read-exact-range-offset", wideSubscript, "runtime", "range index: 2147483648 out of range"),
+  ("subscript-read-incomplete-utf8-byte", incompleteUTF8Subscript, "publication", "1")]
+
+private def sliceFreshness : StoreControl :=
+  ⟨"slice-read-fresh-outer-shared-elements", boxedSetup "[value]" ++
+    "copy=alias[:]; empty=alias[:0]; empty2=empty[:]\nwhole=(value,); part=whole[::]\n" ++
+    "copy[0][0]=9; seen=target[0][0]\ncopy[0]=[11]; part[0][0]=10\nout=seen",
+    .published 9, .listValue [.inl 10], [], false⟩
+
+public def sliceReadControls : List StoreControl := [
+  ⟨"slice-read-reached-heap-and-operand-order", setup listTarget ++
+    "def end():\n  alias[0]=77\n  return note(3,2)\n" ++
+    "out=note(1,alias)[note(2,0):end():note(4,1)][0]",
+    .published 77, .list [77,8], [1,2,3,4], false⟩,
+  ⟨"slice-read-function-contexts", setup "[7,8,9,10]" ++
+    "def pick(xs):\n  saved=xs[-4:-1:2]\n  if saved[::-1]:\n    return saved[::-1][0]\n" ++
+    "  return 0\nout=pick(alias)",
+    .published 9, .list [7,8,9,10], [], false⟩,
+  ⟨"slice-read-chain-with-calls-and-indices", setup listTarget ++
+    "def carry(x):\n  return x\ndef functions():\n  return (carry,)\n" ++
+    "out=(functions()[::][0])(note(1,alias)[::-1])[note(2,0)]",
+    .published 8, listContents, [1,2], false⟩,
+  ⟨"slice-read-none-and-explicit-reverse-stop", setup listTarget ++
+    "out=len(alias[None:None:None][:-1:-1])",
+    .published 0, listContents, [], false⟩,
+  ⟨"slice-read-string-byte-endpoints", setup listTarget ++ "out=len('aé🙂z'[1:-1])",
+    .published 6, listContents, [], false⟩,
+  ⟨"slice-read-string-stride", setup listTarget ++ "out={'za':7}['aéz'[::-3]]",
+    .published 7, listContents, [], false⟩,
+  ⟨"slice-read-lazy-range", setup listTarget ++ "out=range(2,20,3)[1:-1:2][::-1][-1]",
+    .published 5, listContents, [], false⟩,
+  sliceFreshness,
+  ⟨"slice-read-receiver-error-skips-bounds", setup listTarget ++
+    "out=len(note(1,9))[note(2,0):note(3,1):note(4,0)]\nalias[0]=99",
+    .operandFailure, listContents, [1], true⟩,
+  ⟨"slice-read-start-error-skips-later-bounds", setup listTarget ++
+    "out=note(1,alias)[len(note(2,9)):note(3,1):note(4,0)]\nalias[0]=99",
+    .operandFailure, listContents, [1,2], true⟩,
+  ⟨"slice-read-stop-failure-preempts-bound-validation", setup listTarget ++
+    "def end():\n  alias[0]=99\n  return len(note(3,9))\n" ++
+    "out=note(1,alias)[note(2,True):end():note(4,0)][note(5,0)]\nalias[1]=99",
+    .operandFailure, .list [99,8], [1,2,3], true⟩,
+  ⟨"slice-read-target-check-follows-all-operands", setup dictTarget ++
+    "out=note(1,alias)[note(2,True):note(3,True):note(4,0)]\nnote(5,0)",
+    .sliceTarget, dictContents, [1,2,3,4], true⟩,
+  ⟨"slice-read-zero-stride-preempts-bound-types", setup listTarget ++
+    "out=note(1,alias)[note(2,True):note(3,True):note(4,0)]\nnote(5,0)",
+    .zeroSliceStride, listContents, [1,2,3,4], true⟩,
+  ⟨"slice-read-stride-type-before-start-type", setup listTarget ++
+    "out=note(1,alias)[note(2,True):note(3,True):note(4,True)]",
+    .sliceStrideType, listContents, [1,2,3,4], true⟩,
+  ⟨"slice-read-start-type-before-stop-type", setup listTarget ++
+    "out=note(1,alias)[note(2,True):note(3,True):note(4,None)]",
+    .sliceStartType, listContents, [1,2,3,4], true⟩,
+  ⟨"slice-read-stop-type-with-reverse-stride", setup listTarget ++
+    "out=note(1,alias)[:note(2,True):note(3,-1)]",
+    .sliceStopType, listContents, [1,2,3], true⟩]
+
+private def wideSliceStart := "out=len([1,2,3][2147483648:])"
+private def wideSliceStride := "out=len(range(9)[::2147483648])"
+private def incompleteUTF8Slice := "out=len('é'[:1])"
+
+/-- The Go side of profile differences on sources checked in Lean below. -/
+public def sliceReadProfileControls : List (String × String × String × String) := [
+  ("slice-read-exact-start", wideSliceStart, "runtime", "invalid start index: 2147483648 out of range"),
+  ("slice-read-exact-stride", wideSliceStride, "runtime", "invalid slice step: 2147483648 out of range"),
+  ("slice-read-incomplete-utf8", incompleteUTF8Slice, "publication", "1")]
+
+private def int (n : Int) : Lists.Value := .scalar (.int n)
+
+-- Each event stores the previous event chain alongside the new marker.
+private def trace (state : State) : Nat → Lists.Value → Option (List Int)
+  | 0, _ => none
+  | _ + 1, .scalar (.int 0) => some []
+  | fuel + 1, .tuple address => do
+    let some ⟨.tuple [prior, .scalar (.int marker)] _, _⟩ := state.heap[address]? | none
+    return (← trace state fuel prior) ++ [marker]
+  | _ + 1, _ => none
+
+private def listMatches (state : State) (address : Lists.Address) (values : List Lists.Value) (frozen : Bool) : Bool :=
+  state.heap[address]? == some ⟨.list values, frozen⟩
+
+private def dictMatches (state : State) (address : Lists.Address)
+    (entries : List (Lists.Value × Lists.Value)) (frozen : Bool) : Bool :=
+  match state.heap[address]? with
+  | some ⟨.dict actual, locked⟩ =>
+    locked == frozen && actual.map (fun entry => (entry.key, entry.value)) == entries
+  | _ => false
+
+private def targetMatches (state : State) (target : Lists.Value) (expected : StoreTarget)
+    (frozen : Bool) (value : Option Lists.Value) : Bool :=
+  match target, expected with
+  | .list address, .list values => listMatches state address (values.map int) frozen
+  | .dict address, .dict entries =>
+    dictMatches state address (entries.map fun (key, value) => (.string key, int value)) frozen
+  | .list address, .listValue values =>
+    match value with
+    | some (.list payload) =>
+      listMatches state address [.list payload] frozen &&
+        listMatches state payload (values.map (Sum.elim int Lists.Value.string)) frozen
+    | _ => false
+  | .dict address, .dictValue key values =>
+    match value with
+    | some (.list payload) =>
+      dictMatches state address [(.string key, .list payload)] frozen &&
+        listMatches state payload (values.map (Sum.elim int Lists.Value.string)) frozen
+    | _ => false
+  | _, _ => false
+
+private def errorMatches (target : Lists.Value) (value : Option Lists.Value)
+    (result : StoreResult) (actual : Lists.Error) : Bool :=
+  match result, actual with
+  | .operandFailure, .builtinType .len (.scalar (.int 9)) => true
+  | .invalidReceiver, .assignmentTarget | .indexType, .indexType | .unhashableKey, .unhashableKey (.list _) => true
+  | .bounds want size, .indexRange actual length => actual == want && length == size
+  | .sliceTarget, .sliceTarget | .zeroSliceStride, .zeroSliceStride => true
+  | .sliceStartType, .sliceStartType (.scalar (.bool true))
+  | .sliceStopType, .sliceStopType (.scalar (.bool true))
+  | .sliceStrideType, .sliceStrideType (.scalar (.bool true)) => true
+  | .missingKey want, .missingKey (.string actual) => actual == want
+  | .additionFailure want, .integerAddType (.scalar (.int old)) (.scalar (.bool true)) => old == want
+  | .unboundLocal name, .uninitialized slot => slot == Modules.fileSlot name
+  | .zeroDivisor want, .augmentedArithmetic (.zeroDivisor actual) => actual == want.binaryOp
+  | .listSubtraction, .augmentedType .sub (.list address) (.scalar (.int 9)) => value == some (.list address)
+  | .immutableTuple, .assignmentTarget => true
+  | .guarded true, .frozen address | .guarded false, .activeIteration address => target.address? == some address
+  | .guardedValue true, .frozen address | .guardedValue false, .activeIteration address =>
+    value.bind Lists.Value.address? == some address
+  | _, _ => false
+
+private def caller : State :=
+  ({ heap := #[⟨.list [int 63], false⟩], iterators := [0] } : State).write (globalSlot "marker") (int 42)
+
+private def reached (control : StoreControl) (source : Modules.Source)
+    (outcome : Modules.Result Modules.Published) (initiallyFrozen : Bool)
+    (entry : State := caller) : Bool := Id.run do
+  let final := match outcome with
+    | .ok _ state | .error _ state => state
+  let frame := { final with slots := (Modules.enter source entry).slots }
+  let .ok target := frame.bindingValue (globalSlot "target") | return false
+  let .ok (.list events) := frame.bindingValue (globalSlot "events") | return false
+  let some ⟨.list [history], _⟩ := final.heap[events]? | return false
+  let restored := final.iterators == [0] &&
+    (final.bindingValue (globalSlot "marker")).toOption == some (int 42)
+  let sameAlias := (frame.bindingValue (globalSlot "alias")).toOption == some target
+  let payload := (frame.bindingValue (globalSlot "value")).toOption
+  let agrees := match control.expected, outcome with
+    | .published value, .ok published _ =>
+      published.exports.lookup "out" == some (int value) &&
+        published.exports.lookup "target" == some target && published.exports.lookup "alias" == some target &&
+        targetMatches final target control.target true payload
+    | expected, .error (.runtime error) _ =>
+      errorMatches target payload expected error && targetMatches final target control.target initiallyFrozen payload &&
+        (frame.bindingValue (globalSlot "out")).toOption.isNone
+    | _, _ => false
+  return restored && sameAlias && agrees && trace final (control.events.length + 2) history == some control.events
+
+private def runPlain (control : StoreControl) : Bool := Id.run do
+  let .ok parsed := parseUtf8 control.source.toUTF8 | return false
+  let .ok resolved := Modules.Resolve.resolve parsed.toCommands | return false
+  return reached control resolved.source
+    (Modules.initializeModule resolved.program (fun _ => none) resolved.source caller) false
+
+private def runFrozen (control : StoreControl) : Bool := Id.run do
+  let sources : Array Loader.TextEntry :=
+    #[⟨frozenStoreSource.toUTF8, []⟩, ⟨control.source.toUTF8, [(frozenStoreLabel, 0)]⟩]
+  let .ok prepared := Loader.prepare sources | return false
+  let some consumer := prepared.manifest[1]? | return false
+  match prepared.load 1 ⟨caller, []⟩ with
+  | .error (.initialization 1 error) session =>
+    return session.cache.map Prod.fst == [0] && reached control consumer.source (.error error session.runtime) true
+  | _ => return false
+
+private def runLoadedModuleIndex (control : StoreControl) (preload : Bool) : Bool := Id.run do
+  let sources : Array Loader.TextEntry :=
+    #[⟨frozenStoreSource.toUTF8, []⟩, ⟨control.source.toUTF8, [(frozenStoreLabel, 0)]⟩]
+  let .ok prepared := Loader.prepare sources | return false
+  let some consumer := prepared.manifest[1]? | return false
+  let cold : Modules.Loader.Session := ⟨caller, []⟩
+  let start ← if preload then
+    match prepared.load 0 cold with
+    | .ok _ next => pure next
+    | .error .. => return false
+    else pure cold
+  let result := prepared.load 1 start
+  let session := match result with
+    | .ok _ session | .error _ session => session
+  let some dependency := session.cache.lookup 0 | return false
+  let importName := match control.target with
+    | .dict _ => "table"
+    | _ => "items"
+  let some imported := dependency.exports.lookup importName | return false
+  let frame := { session.runtime with slots := (Modules.enter consumer.source start.runtime).slots }
+  let importMatches := (frame.bindingValue (Modules.fileSlot "imported")).toOption == some imported &&
+    targetMatches session.runtime imported
+      (if importName = "table" then dictContents else listContents) true none
+  let cached := !preload || (start.cache.lookup 0).map Modules.Published.exports == some dependency.exports
+  return importMatches && cached && match result with
+    | .ok published next =>
+      next.cache.map Prod.fst == [1,0] &&
+        (next.cache.lookup 1).map Modules.Published.exports == some published.exports &&
+        (published.exports.lookup "imported").isNone &&
+        reached control consumer.source (.ok published next.runtime) false start.runtime
+    | .error (.initialization 1 error) next =>
+      next.cache.map Prod.fst == [0] &&
+        (frame.bindingValue (globalSlot "target")).toOption == some imported &&
+        reached control consumer.source (.error error next.runtime) true start.runtime
+    | .error .. => false
+
+#guard subscriptControls.all runPlain && frozenStoreControls.all runFrozen
+#guard addIndexControls.all runPlain && frozenAddIndexControls.all runFrozen
+#guard indexedArithmeticControls.all runPlain && frozenIndexedArithmeticControls.all runFrozen
+#guard nameAugmentControls.all runPlain && frozenNameAugmentControls.all runFrozen
+#guard moduleIndexedControls.all runPlain
+#guard loadedModuleIndexedControls.all fun control =>
+  runLoadedModuleIndex control false && runLoadedModuleIndex control true
+#guard subscriptReadControls.all runPlain
+#guard sliceReadControls.all runPlain
+#guard match runUtf8 wideSubscript.toUTF8 with
+  | .ok (.ok published _) => published.exports.lookup "out" == some (int 0)
+  | _ => false
+#guard match runUtf8 incompleteUTF8Subscript.toUTF8 with
+  | .ok (.error (.runtime .invalidIndexUTF8) _) => true
+  | _ => false
+
+private def publishesInt (source : String) (result : Int) : Bool :=
+  match runUtf8 source.toUTF8 with
+  | .ok (.ok published _) => published.exports.lookup "out" == some (int result)
+  | _ => false
+
+#guard publishesInt wideSliceStart 0 && publishesInt wideSliceStride 1
+#guard match runUtf8 incompleteUTF8Slice.toUTF8 with
+  | .ok (.error (.runtime .invalidSliceUTF8) _) => true
+  | _ => false
+
+private def sliceHeapIdentity : Bool := Id.run do
+  let .ok (.ok published state) := runUtf8 sliceFreshness.source.toUTF8 | return false
+  let some (.list target) := published.exports.lookup "target" | return false
+  let some (.list copy) := published.exports.lookup "copy" | return false
+  let some (.list empty) := published.exports.lookup "empty" | return false
+  let some (.list empty2) := published.exports.lookup "empty2" | return false
+  let some (.list value) := published.exports.lookup "value" | return false
+  let some (.tuple whole) := published.exports.lookup "whole" | return false
+  let some (.tuple part) := published.exports.lookup "part" | return false
+  let some ⟨.tuple [.list original] _, true⟩ := state.heap[whole]? | return false
+  let some ⟨.tuple [.list selected] _, true⟩ := state.heap[part]? | return false
+  return target != copy && empty != empty2 && whole != part &&
+    original == value && selected == value &&
+    listMatches state empty [] true && listMatches state empty2 [] true
+
+#guard sliceHeapIdentity
+
+private def normalizedPostfixRead : Bool := Id.run do
+  let .ok parsed := parseUtf8 "# 雪\r\nout=f()[g()](h())[i()]".toUTF8 | return false
+  let [command] := parsed.commands | return false
+  match command.command with
+  | .assign "out" (.index (.call
+      (.index (.call (.scalar (.read "f")) [] [] none none)
+        (.call (.scalar (.read "g")) [] [] none none))
+      [.call (.scalar (.read "h")) [] [] none none] [] none none)
+      (.call (.scalar (.read "i")) [] [] none none)) =>
+    return command.application.isNone && command.nestedCalls.length == 5
+  | _ => return false
+
+#guard normalizedPostfixRead
+
+private def normalizedPostfixSlice : Bool := Id.run do
+  let .ok parsed := parseUtf8 "# 雪\r\nout=f()[g():][::-1][h():i():j()]".toUTF8 | return false
+  let [command] := parsed.commands | return false
+  match command.command with
+  | .assign "out" (.slice (.slice (.slice (.call (.scalar (.read "f")) [] [] none none)
+      (some (.call (.scalar (.read "g")) [] [] none none)) none none)
+      none none (some (.scalar (.int (-1)))))
+      (some (.call (.scalar (.read "h")) [] [] none none))
+      (some (.call (.scalar (.read "i")) [] [] none none))
+      (some (.call (.scalar (.read "j")) [] [] none none))) =>
+    return command.application.isNone && command.nestedCalls.length == 5
+  | _ => return false
+
+#guard normalizedPostfixSlice
+
+private def normalizedStore : Bool := Id.run do
+  let .ok parsed := parseUtf8 "def f():\n  receive()[key()] = rhs()".toUTF8 | return false
+  let [command] := parsed.commands | return false
+  match command.command with
+  | .define "f" _ (.setIndex (.call (.scalar (.read "receive")) [] [] none none)
+      (.call (.scalar (.read "key")) [] [] none none) (.call (.scalar (.read "rhs")) [] [] none none)) =>
+    return command.applications.map (fun app => app.span.start.column) == [3, 13, 22]
+  | _ => return false
+
+#guard normalizedStore
+
+/-- Boundary controls paired with pinned Go syntax acceptance. -/
+public def subscriptAssignmentSyntax : List (String × String × Bool) := [
+  ("subscript-true-division-outside-profile", "def f(xs):\n  xs[0]/=2", true),
+  ("subscript-bitwise-and-outside-profile", "def f(xs):\n  xs[0]&=2", true),
+  ("subscript-bitwise-or-outside-profile", "def f(xs):\n  xs[0]|=2", true),
+  ("subscript-bitwise-xor-outside-profile", "def f(xs):\n  xs[0]^=2", true),
+  ("subscript-left-shift-outside-profile", "def f(xs):\n  xs[0]<<=2", true),
+  ("subscript-right-shift-outside-profile", "def f(xs):\n  xs[0]>>=2", true),
+  ("name-module-augmented-outside-profile", "n=1\nn+=2", true),
+  ("name-true-division-outside-profile", "def f(n):\n  n/=2", true),
+  ("subscript-mixed-pattern-outside-profile", "def f(xs):\n  a,xs[0]=(1,2)", true),
+  ("subscript-field-outside-profile", "def f(xs):\n  xs.field=2", true),
+  ("slice-too-many-colons", "out=xs[:::]", false),
+  ("subscript-missing-key-expression", "def f(xs):\n  xs[]=2", false)]
+
+#guard subscriptAssignmentSyntax.all fun (_, source, _) => (frontendDiagnostic source).isSome
+
+/-- Go parses these targets and rejects them in resolution. Lean rejects them at intake. -/
+public def sliceTargetControls : List (String × String) := [
+  ("slice-function-target-rejected", "def f(xs):\n  xs[:1]=2"),
+  ("slice-module-target-rejected", "xs=[1]\nxs[:]=[2]"),
+  ("slice-augmented-target-rejected", "def f(xs):\n  (xs[:]) += [2]")]
+
+#guard sliceTargetControls.all fun (_, source) => (frontendDiagnostic source).isSome
+
+end Silmaril.Languages.Starlark.Frontend.Module

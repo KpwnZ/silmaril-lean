@@ -11,7 +11,7 @@ variable {layout : Layout} {first second operand read : Type}
   {project : first → second}
 
 theorem run_project
-    (eval : ∀ env, left.eval env = right.eval (project env))
+    (eval : ∀ env input, mapReached project (left.eval env input) = right.eval (project env) input)
     (reads : ∀ env, left.readName env = right.readName (project env))
     (heaps : ∀ env, left.heap env = right.heap (project env))
     (write : ∀ env slot value, (left.write env slot value).map project = right.write (project env) slot value)
@@ -21,26 +21,26 @@ theorem run_project
 
 theorem storeAttribute_rhs_failure
     (ops : Operations layout first operand read) (active : Option RuntimeError)
-    (before : first) (receiver source : operand) (name : String) (failure : Failure)
-    (rhs : ops.eval before source = .error failure) :
-    step ops active before (.storeAttribute receiver name source) = .error failure := by
-  simp [step, rhs, Except.bind]
+    (before reached : first) (receiver source : operand) (name : String) (failure : Failure)
+    (rhs : ops.eval before source = .error failure reached) :
+    step ops active before (.storeAttribute receiver name source) = .error failure reached := by
+  simp [step, rhs]
 
 theorem assert_message_skipped
     (ops : Operations layout first operand read) (active : Option RuntimeError)
-    (before : first) (test : operand) (message : Option operand) (value : Value)
-    (evaluated : ops.eval before test = .ok value) (truth : value.truth (ops.heap before) = true) :
-    step ops active before (.assert test message) = .ok before := by
-  simp [step, evaluated, Except.bind, truth]
+    (before reached : first) (test : operand) (message : Option operand) (value : Value)
+    (evaluated : ops.eval before test = .ok value reached) (truth : value.truth (ops.heap reached) = true) :
+    step ops active before (.assert test message) = .ok () reached := by
+  simp [step, evaluated, truth]
 
 theorem assert_message_raised
-    (ops : Operations layout first operand read) (active : Option RuntimeError) (before : first)
+    (ops : Operations layout first operand read) (active : Option RuntimeError) (before reached after : first)
     (test message : operand) (value : Value) (text : Core.Text)
-    (evaluated : ops.eval before test = .ok value) (truth : value.truth (ops.heap before) = false)
-    (payload : ops.eval before message = .ok (.text text)) :
+    (evaluated : ops.eval before test = .ok value reached) (truth : value.truth (ops.heap reached) = false)
+    (payload : ops.eval reached message = .ok (.text text) after) :
     step ops active before (.assert test (some message)) =
-      .error (.defined (.raisedInstance (.message .assertionError text))) := by
-  simp [step, evaluated, Except.bind, truth, assertionFailure, payload]
+      .error (.defined (.raisedInstance (.message .assertionError text))) after := by
+  simp [step, evaluated, truth, assertionFailure, payload]
 
 theorem run_selected
     (ops : Operations layout first operand read) (before reached : first)

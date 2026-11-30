@@ -8,19 +8,21 @@ namespace Silmaril.Proofs.Servers.Redis.Trace
 
 open Silmaril.Servers.Redis Silmaril.Servers
 
-private theorem perm_of_split {remaining before after : History} {index : Nat} {first : Invocation}
+private theorem perm_of_split {Call : Type} {remaining before after : List Call}
+    {index : Nat} {first : Call}
     (found : List.splitAt index remaining = (before, first :: after)) :
     (first :: (before ++ after)).Perm remaining := by
   rw [List.splitAt_eq] at found
-  have joined := congrArg (fun parts : History × History => parts.1 ++ parts.2) found
+  have joined := congrArg (fun parts : List Call × List Call => parts.1 ++ parts.2) found
   change remaining.take index ++ remaining.drop index = before ++ first :: after at joined
   rw [List.take_append_drop] at joined
   rw [joined]
   exact List.perm_middle.symm
 
-private theorem schedule_sound {remaining order : History} {choices : List Nat}
-    (accepted : Redis.Trace.schedule? remaining choices = some order) :
-    order.Perm remaining ∧ order.Pairwise (fun first second => ¬ second.Precedes first) ∧
+theorem scheduleBy_sound {Call : Type} {precedes : Call → Call → Prop} [DecidableRel precedes]
+    {remaining order : List Call} {choices : List Nat}
+    (accepted : Redis.Trace.scheduleBy? precedes remaining choices = some order) :
+    order.Perm remaining ∧ order.Pairwise (fun first second => ¬ precedes second first) ∧
       choices.length = order.length := by
   induction choices generalizing remaining order with
   | nil =>
@@ -37,10 +39,10 @@ private theorem schedule_sound {remaining order : History} {choices : List Nat}
     | mk before suffix =>
       cases suffix with
       | nil =>
-        simp only [Redis.Trace.schedule?, found] at accepted
+        simp only [Redis.Trace.scheduleBy?, found] at accepted
         cases accepted
       | cons first after =>
-        simp only [Redis.Trace.schedule?, found] at accepted
+        simp only [Redis.Trace.scheduleBy?, found] at accepted
         split at accepted
         next enabled =>
           obtain ⟨tail, decoded, rfl⟩ := Option.map_eq_some_iff.mp accepted
@@ -50,9 +52,10 @@ private theorem schedule_sound {remaining order : History} {choices : List Nat}
             congrArg (· + 1) count⟩
         next _ => cases accepted
 
-private theorem schedule_complete {remaining order : History} (perm : order.Perm remaining)
-    (ordered : order.Pairwise (fun first second => ¬ second.Precedes first)) :
-    ∃ choices, Redis.Trace.schedule? remaining choices = some order := by
+theorem scheduleBy_complete {Call : Type} (precedes : Call → Call → Prop) [DecidableRel precedes]
+    {remaining order : List Call} (perm : order.Perm remaining)
+    (ordered : order.Pairwise (fun first second => ¬ precedes second first)) :
+    ∃ choices, Redis.Trace.scheduleBy? precedes remaining choices = some order := by
   induction order generalizing remaining with
   | nil =>
     have empty := perm.symm.eq_nil
@@ -63,12 +66,29 @@ private theorem schedule_complete {remaining order : History} (perm : order.Perm
     obtain ⟨before, after, rfl⟩ := List.append_of_mem member
     have tailPerm : tail.Perm (before ++ after) := (perm.trans List.perm_middle).cons_inv
     obtain ⟨respectsHead, respectsTail⟩ := List.pairwise_cons.mp ordered
-    have enabled : ∀ later ∈ before ++ after, ¬ later.Precedes first :=
+    have enabled : ∀ later ∈ before ++ after, ¬ precedes later first :=
       fun later member => respectsHead later (tailPerm.mem_iff.mpr member)
     obtain ⟨choices, accepted⟩ := ih tailPerm respectsTail
     refine ⟨before.length :: choices, ?_⟩
-    simp only [Redis.Trace.schedule?, List.splitAt_eq, List.take_left, List.drop_left,
+    simp only [Redis.Trace.scheduleBy?, List.splitAt_eq, List.take_left, List.drop_left,
       ite_eq_left enabled, accepted, Option.map_some]
+
+theorem scSchedule_sound {Req : Type} {history order : History Req} {choices : List Nat}
+    (accepted : Redis.Trace.scSchedule? history choices = some order) :
+    SCOrder history order ∧ choices.length = history.length := by
+  unfold Redis.Trace.scSchedule? at accepted
+  split at accepted
+  next valid =>
+    obtain ⟨perm, ordered, count⟩ := scheduleBy_sound accepted
+    exact ⟨⟨valid, perm, ordered⟩, count.trans perm.length_eq⟩
+  next _ => cases accepted
+
+theorem scSchedule_complete {Req : Type} {history order : History Req}
+    (ordered : SCOrder history order) :
+    ∃ choices, Redis.Trace.scSchedule? history choices = some order := by
+  unfold Redis.Trace.scSchedule?
+  simp only [ite_eq_left ordered.1]
+  exact scheduleBy_complete Invocation.ClientBefore ordered.2.1 ordered.2.2
 
 theorem run_sound {store : Store} {history : History} {choices : List Nat} {outcome : Observation}
     (accepted : Redis.Trace.run store history choices = some outcome) :
@@ -77,7 +97,8 @@ theorem run_sound {store : Store} {history : History} {choices : List Nat} {outc
   split at accepted
   next valid =>
     obtain ⟨order, decoded, observed⟩ := Option.map_eq_some_iff.mp accepted
-    obtain ⟨perm, ordered, count⟩ := schedule_sound decoded
+    unfold Redis.Trace.schedule? at decoded
+    obtain ⟨perm, ordered, count⟩ := scheduleBy_sound decoded
     exact ⟨⟨order, ⟨valid, perm, ordered⟩, observed⟩, count.trans perm.length_eq⟩
   next _ => cases accepted
 
@@ -85,7 +106,10 @@ theorem run_complete {store : Store} {history : History} {outcome : Observation}
     (observed : concurrent store history outcome) :
     ∃ choices, Redis.Trace.run store history choices = some outcome := by
   obtain ⟨order, ⟨valid, perm, ordered⟩, result⟩ := observed
-  obtain ⟨choices, decoded⟩ := schedule_complete perm ordered
+  have existsChoices : ∃ choices, Redis.Trace.schedule? history choices = some order := by
+    unfold Redis.Trace.schedule?
+    exact scheduleBy_complete Invocation.Precedes perm ordered
+  obtain ⟨choices, decoded⟩ := existsChoices
   exact ⟨choices, by simp [Redis.Trace.run, valid, decoded, result]⟩
 
 end Silmaril.Proofs.Servers.Redis.Trace

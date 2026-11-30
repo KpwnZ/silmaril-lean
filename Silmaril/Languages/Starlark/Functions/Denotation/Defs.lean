@@ -42,13 +42,17 @@ def denoteBody (program : Program) (available : List DeclarationId) (body : Body
       Outcome.resume (evalExpr receiver next) fun target next =>
         Outcome.resume (evalExpr subscript next) fun index next =>
           Outcome.resume (writeIndex target index value next) fun _ => pure .next
-  | .addIndexExpr receiver subscript rhs =>
+  | .augmentIndexExpr op receiver subscript rhs =>
     Outcome.resume (evalExpr receiver state) fun target next =>
       Outcome.resume (evalExpr subscript next) fun index next =>
         Outcome.resume (readIndex target index next) fun previous next =>
           Outcome.resume (evalExpr rhs next) fun value next =>
-            Outcome.resume (fromExcept (applyIntegerAdd previous value) next) fun sum next =>
-              Outcome.resume (writeIndex target index sum next) fun _ => pure .next
+            Outcome.resume (applyIndexedAugment op previous value next) fun result next =>
+              Outcome.resume (writeIndex target index result next) fun _ => pure .next
+  | .augmentNameExpr op target rhs =>
+    Outcome.resume (state.read (.bound target)) fun previous next =>
+      Outcome.resume (evalExpr rhs next) fun value next =>
+        Outcome.resume (applyAugmented op previous value next) fun result next => .ok .next (next.write target result)
   | .assignIntegerAdd target left right => assignIntegerAdd target left right state
   | .evalExpr value => Outcome.resume (evalExpr value state) (fun _ => pure .next)
   | .evalScoped code => completeCall state none (denoteBody program available code state)

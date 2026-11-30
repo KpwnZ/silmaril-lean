@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Check stock attribute-store rejection and lazy linked assertion messages."""
+"""Compare checked stock attributes and allocating linked operands with CPython 3.13.5."""
 
 import argparse
 import json
@@ -77,15 +77,110 @@ def pin_cases(upstream):
 #guard stockRun pythonSource false (.raised (.nameError "object"))
   (.error (.raised (.runtime (.nameError "object")))) 0 []
   [("test_object_class", .error (.raised (.runtime (.nameError "object"))))]"""
-    next_prefix = "".join(lines[:17]) + "\n" + lines[-1]
+    prefix = "".join(lines[:17]) + "\n" + lines[-1]
+    expected_calls = [(object, object), (object, object), (True,), (False,), (False,)]
     for helpers, placement in placements:
-        status, _, calls = ATTR["EQUALITY"]["execute"](next_prefix, helpers, placement, supply_type=True,
-            extra_builtins={"hasattr": hasattr, **classes})
-        assert status is None and calls == [(object, object), (object, object), (True,), (False,), (False,)]
-    yield next_prefix, """#guard match compile pythonSource with
-  | .error (.functionBody (.bodyProfile _)) => true
-  | _ => false"""
-    yield raw, "#guard !(compile pythonSource).isOk"
+        (status, _, calls), allocations = execute_counting_objects(prefix, helpers, placement,
+            {"hasattr": hasattr, **classes})
+        assert status is None and calls == expected_calls and allocations == 3
+        status, _, calls = ATTR["EQUALITY"]["execute"](raw, helpers, placement, supply_type=True,
+            extra_builtins={"hasattr": hasattr, **classes, "__build_class__": __build_class__, "__name__": "__main__"})
+        assert status is None and calls[:5] == expected_calls and len(calls) == 12
+
+    fixed_namespaces = ({"__builtins__": {}}, {"__builtins__": basis}, {"__builtins__": {}, **preamble})
+    for source in (prefix, raw):
+        for fixed in fixed_namespaces:
+            try:
+                exec(compile(source, "<fixed object profile>", "exec"), dict(fixed))
+            except NameError as error:
+                assert (error.name, error.__traceback__.tb_next.tb_next.tb_lineno) == ("object", 3)
+            else:
+                raise AssertionError("fixed profile unexpectedly reached object")
+    yield prefix, """#guard attrRun pythonSource "test_object_class" true true .normal (.ok ())
+  [] [("test_object_class", .ok .none)]
+  [("AttributeError", .exceptionClass .attributeError), ("TypeError", .exceptionClass .typeError)] 3
+#guard stockRun pythonSource false (.raised (.nameError "object"))
+  (.error (.raised (.runtime (.nameError "object")))) 0 []
+  [("test_object_class", .error (.raised (.runtime (.nameError "object"))))]"""
+
+    yield "".join(lines[:20]) + "\n" + lines[-1], "#guard (compile pythonSource).isOk"
+    yield raw, """#guard stockRun pythonSource false (.raised (.nameError "object"))
+  (.error (.raised (.runtime (.nameError "object")))) 0 []
+  [("test_object_class", .error (.raised (.runtime (.nameError "object"))))]"""
+
+
+def execute_counting_objects(source, helpers, preamble, builtins):
+    monitoring = sys.monitoring
+    tool_id = 4
+    allocations = 0
+
+    def count(code, offset, callee, first_argument):
+        nonlocal allocations
+        if code.co_filename == "<linked equality>" and callee is object:
+            assert first_argument is monitoring.MISSING
+            allocations += 1
+
+    monitoring.use_tool_id(tool_id, "stock constructor observations")
+    monitoring.register_callback(tool_id, monitoring.events.CALL, count)
+    monitoring.set_events(tool_id, monitoring.events.CALL)
+    try:
+        result = ATTR["EQUALITY"]["execute"](source, helpers, preamble, supply_type=True, extra_builtins=builtins)
+    finally:
+        monitoring.set_events(tool_id, 0)
+        monitoring.register_callback(tool_id, monitoring.events.CALL, None)
+        monitoring.free_tool_id(tool_id)
+    return result, allocations
+
+
+def allocation_controls(upstream):
+    basis, preamble = STOCK["PRIOR"]["pinned_helpers"](upstream, ("___assertTrue", "___assertFalse"))
+    cases = [
+        ("Alias = object\nprobe = hasattr\nreject = ___assertFalse\nobject = 7\nhasattr = 8\n___assertFalse = 9\n",
+         'reject(probe(Alias(), "__dict__"))', None, None, 2, [(False,)]),
+        ("", 'missingOuter(hasattr(object(), "__dict__"))',
+         ("name", "missingOuter"), '.nameError "missingOuter"', 1, []),
+        ("", '___assertFalse(missingProbe(object(), "__dict__"))',
+         ("name", "missingProbe"), '.nameError "missingProbe"', 1, []),
+        ("", '___assertEqual(missing, hasattr(object(), "__dict__"))',
+         ("name", "missing"), '.nameError "missing"', 1, []),
+        ("", '___assertFalse(hasattr(missingObject(), missingName))',
+         ("name", "missingObject"), '.nameError "missingObject"', 1, []),
+        ("object = 7\n", '___assertFalse(hasattr(object(), missingName))',
+         ("type", "'int' object is not callable"), ".notCallable", 1, []),
+        ("", '___assertFalse(hasattr(object(), missingName))',
+         ("name", "missingName"), '.nameError "missingName"', 2, []),
+        ("", '___assertEqual(hasattr(object(), "__dict__"), missing)',
+         ("name", "missing"), '.nameError "missing"', 2, []),
+        ("___assertFalse = 7\n", '___assertFalse(hasattr(object(), "__dict__"))',
+         ("type", "'int' object is not callable"), ".notCallable", 2, []),
+        ("hasattr = 7\n", '___assertFalse(hasattr(object(), missingName))',
+         ("name", "missingName"), '.nameError "missingName"', 2, []),
+        ("", 'name = 7\n    ___assertFalse(hasattr(object(), name))',
+         ("type", "attribute name must be string, not 'int'"), ".integerAttributeName", 2, []),
+        ("", '___assertTrue(hasattr(object(), "__class__"))\n    ___assertFalse(hasattr(object(), "__dict__"))',
+         None, None, 3, [(True,), (False,)]),
+        ("", 'try:\n        missingReceiver.foo = object()\n    except NameError:\n        pass',
+         None, None, 2, []),
+    ]
+    for setup, body, expected, error, objects, helper_calls in cases:
+        source = ("prior = object()\n" + setup + "def exercise():\n    " +
+                  body + "\nexercise()\ntail = 9\n")
+        for helpers, placement in ((basis, False), (preamble, True)):
+            (status, namespace, calls), count = execute_counting_objects(source, helpers, placement,
+                {"hasattr": hasattr, "NameError": NameError})
+            assert (status, count, calls) == (expected, objects, helper_calls), (body, status, count, calls)
+            assert type(namespace["prior"]) is object
+            assert namespace.get("tail") == (9 if expected is None else None)
+
+        if error is None:
+            ordinary, seeded, receipt = ".normal", ".ok ()", ".ok .none"
+        else:
+            ordinary = f".raised ({error})"
+            receipt = f".error (.raised (.runtime ({error})))"
+            seeded = f"({receipt} : Result).map (fun _ => ()) |>.mapError Seeded.ModuleFailure.ofCall"
+        yield source, f"""#guard attrRun pythonSource "exercise" true true ({ordinary}) ({seeded})
+  [("prior", .stockObject ⟨1⟩)] [("object", .ok (.stockObject ⟨1⟩)), ("exercise", {receipt})]
+  [("NameError", .exceptionClass .nameError)] {objects}"""
 
 
 def controls():
@@ -226,10 +321,11 @@ if __name__ == "__main__":
     revision = subprocess.check_output(["git", "-C", str(args.upstream), "rev-parse", "HEAD"], text=True).strip()
     assert revision == STOCK["SUITE"]["UPSTREAM_REVISION"]
     focused = list(controls())
-    cases = list(pin_cases(args.upstream)) + focused
+    allocating = list(allocation_controls(args.upstream))
+    cases = list(pin_cases(args.upstream)) + focused + allocating
     with tempfile.TemporaryDirectory() as temporary:
         fixture = Path(temporary) / "Fixture.py"
         STOCK["INTAKE"]["check_lean_batch"](fixture, fixture.with_suffix(".lean"), cases, LEAN,
                                             extra_imports=STOCK["IMPORTS"])
-    print(json.dumps({"cpython": "3.13.5", "controls": len(focused), "matched_pin_prefix": 16,
-                      "first_rejected_prefix": 17, "full_pin_admitted": False}))
+    print(json.dumps({"cpython": "3.13.5", "controls": len(focused), "allocation_controls": len(allocating),
+                      "matched_pin_prefix": 17, "full_pin_admitted": True, "full_pin_completed_cpython": True}))

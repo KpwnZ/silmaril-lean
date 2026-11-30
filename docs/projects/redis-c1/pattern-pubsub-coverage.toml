@@ -1,0 +1,57 @@
+schema = 1
+area = "pubsub"
+reference = "reference.json"
+inventory = "inventory.json"
+extends = "pubsub-coverage.toml"
+status = "experimental-model"
+implementation_refinement = "open"
+
+[profile]
+inventory = "standalone-core"
+input = "Decoded global Pub/Sub commands after lookup and arity checks, in server execution order"
+connections = "Fixed live roster, each with fixed RESP2 or RESP3"
+observation = "Typed per-connection enqueue order, direct and raw-pattern membership, ordinary session projection"
+assumptions = ["Standalone primary", "Direct and pattern subscriptions with explicit PUBLISH",
+  "Unrestricted ACLs, enabled replies, no environmental dispatch gates, disconnect or eviction",
+  "PSUBSCRIBE admits the documented case-sensitive stringmatchlen byte grammar",
+  "C matcher lengths and PUBLISH receiver count fit Redis integer parameters"]
+out_of_scope = ["Registered patterns outside the admitted grammar", "Exact dictionary iteration order",
+  "Sharded and clustered Pub/Sub", "Other publish sources", "Network, faults and replay",
+  "Transactions and scripts", "RESP encoding, negotiation and exact error text",
+  "Ordinary and administrative command dispatch", "Inter-recipient enqueue order"]
+
+[form.psubscribe]
+arity = -2
+handler = "psubscribeCommand"
+source = "src/commands/psubscribe.json"
+cases = ["At least one admitted pattern", "Raw byte key identity", "Arguments and duplicate confirmations in order",
+  "Count distinct direct channels plus distinct raw patterns held by the connection", "Enter subscribed mode"]
+
+[form.punsubscribe]
+arity = -1
+handler = "punsubscribeCommand"
+source = "src/commands/punsubscribe.json"
+cases = ["Explicit raw arguments acknowledged in order, including missing, repeated and unsupported names",
+  "No-argument permutation of the client's current patterns, or a null name when empty",
+  "Direct membership contributes to counts and keeps RESP2 in subscribed mode"]
+
+[form.publish]
+arity = 3
+handler = "publishCommand"
+source = "src/commands/publish.json"
+cases = ["A direct or pattern subscription blocks RESP2 PUBLISH by its holder",
+  "Allow RESP3 self-publish and enqueue its integer before its notifications",
+  "One direct notification per subscribed client and one pattern notification per matching client-pattern pair",
+  "Integer counts notifications with multiplicity", "Zero recipients and no-match effects",
+  "Per-recipient direct-before-pattern and common pattern-order witness per publish"]
+
+[evidence]
+notes = "docs/projects/redis-c1/pattern-pubsub.md"
+defs = "Silmaril/Servers/Redis/PubSub/Pattern/Defs.lean"
+matcher = "Silmaril/Servers/Redis/PubSub/Pattern/Glob/Defs.lean"
+theorems = "Silmaril/Servers/Redis/PubSub/Pattern/Thms.lean"
+checks = "Silmaril/Servers/Redis/PubSub/Pattern/Checks.lean"
+audit = "tests/servers/redis-pattern-pubsub/Axioms.lean"
+probe = "tests/servers/redis-pattern-pubsub/probe.py"
+server = ["src/pubsub.c", "src/util.c", "src/server.c", "src/networking.c", "tests/unit/pubsub.tcl"]
+docs = ["content/develop/pubsub/_index.md"]

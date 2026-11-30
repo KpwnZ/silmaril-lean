@@ -50,8 +50,8 @@ language is claimed for it.
 `examples/wasm-acceptors/{sat,lrat,farkas}_accept.wasm`
 (`silmaril.wasm.examples.{sat,lrat,farkas}_accept.component`) are values read under
 `wasm.component.binary`. Their certificates (`….is`, by
-`Silmaril.Project.WasmComponents.is_of_encode`: one kernel evaluation of `Binary.encode` of the
-AST against the included file, then `Binary.parse_encode`) say that each file parses to
+`Silmaril.Project.WasmComponents.is_of_encode`: the kernel checks the list encoding against
+the included file, then `Binary.parse_encode` gives the parse) say that each file parses to
 `c.toAst coreBytes`, the component the soundness theorems are about (`satComp`, `lratComp`,
 `farkasComp`). The same evaluation shows that the file *is* the Lean value `bytes`
 (`sat_accept_bytes`, …). `sil project lock` (`registry-check.sh`) checks that each file has its
@@ -401,25 +401,34 @@ namespace ProjectSelfTest.WasmAcceptors
 
 @[expose] public section
 
-open Silmaril.Wasm.Component.Binary (encode)
+open Silmaril.Wasm.Component.Binary (Ast encode)
+
+/-- Transfer equality of the encoded lists to the byte arrays without kernel evaluation
+of the encoder's final array construction. -/
+private theorem encode_eq_of_list {c : Ast} {bytes : ByteArray}
+    (h : Silmaril.Wasm.Component.Binary.Encode.ast c = some bytes.data.toList) :
+    encode c = some bytes := by
+  unfold encode
+  rw [h]
+  simp
 
 /-- The encoder of the SAT component AST yields the registered file (kernel evaluation). -/
 theorem sat_accept_encode :
-    encode satAcceptCert = some silmaril.selftest.wasm_acceptors.sat_accept.bytes.data := by
-  decide +kernel
+    encode satAcceptCert = some silmaril.selftest.wasm_acceptors.sat_accept.bytes.data :=
+  encode_eq_of_list (by decide +kernel)
 
 -- the 3 KiB file exceeds the default recursion and heartbeat budgets (as `t_decodes` does)
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 /-- The encoder of the LRAT component AST yields the registered file (kernel evaluation). -/
 theorem lrat_accept_encode :
-    encode lratAcceptCert = some silmaril.selftest.wasm_acceptors.lrat_accept.bytes.data := by
-  decide +kernel
+    encode lratAcceptCert = some silmaril.selftest.wasm_acceptors.lrat_accept.bytes.data :=
+  encode_eq_of_list (by decide +kernel)
 
 /-- The encoder of the Farkas component AST yields the registered file (kernel evaluation). -/
 theorem farkas_accept_encode :
-    encode farkasAcceptCert = some silmaril.selftest.wasm_acceptors.farkas_accept.bytes.data := by
-  decide +kernel
+    encode farkasAcceptCert = some silmaril.selftest.wasm_acceptors.farkas_accept.bytes.data :=
+  encode_eq_of_list (by decide +kernel)
 
 end
 

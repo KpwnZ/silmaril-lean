@@ -84,6 +84,40 @@ theorem eval_request (atom : Unit → α) (query : Query (signature P.Instr) E)
   Proofs.SSA.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.Recognize.eval_request
     atom query instr destination 2 agrees env packet
 
+section LexicalNumbered
+
+variable {d : Nat} {keys : Fin (d + 2) ≃ K}
+  {graph : CFG V K P.Instr}
+  {code : FiniteCFG P.Instr d 2 1}
+
+/-- Recover the named entry transfer from evaluation of its exact numbered readback. -/
+theorem LexicalNumberedReadback.entry_eval (readback : LexicalNumberedReadback (P := P) (seed := seed) (names := keys) graph code) (instr : Primitive E P.Instr α)
+    (input : V → Value α) (env : Env α)
+    (agrees : ∀ i : Fin 1, env i.val = input seed) :
+    graph.entry.evalJump (treeModel instr) input =
+      (region instr env code.entry.erase >>= fun p => pure (restoreAt keys p)) :=
+  Proofs.SSA.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.Recognize.numbered_entry_eval
+    instr input readback env agrees
+
+/-- Recover a packet-local named step from its exact numbered row. -/
+theorem LexicalNumberedReadback.block_eval (readback : LexicalNumberedReadback (P := P) (seed := seed) (names := keys) graph code) (instr : Primitive E P.Instr α)
+    (input : V → Value α) (env : Env α) (p : Value α) (i : Fin d) :
+    CFG.Cyclic.stepSSA (treeModel instr) graph.blocks input (keys (i.castAdd 2), p) =
+      (region instr (extend env p) (code.block i).erase >>= fun q => pure (.inr (restoreAt keys q))) :=
+  Proofs.SSA.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.Recognize.numbered_block_eval
+    instr input readback env p i
+
+/-- A checked public exit returns its payload at the original ordered tag. -/
+theorem LexicalNumberedReadback.exit_eval (readback : LexicalNumberedReadback (P := P) (seed := seed) (names := keys) graph code) (instr : Primitive E P.Instr α)
+    (input : V → Value α) (p : Value α) (i : TwoRequest.Tag) :
+    mapReturn (CFG.Cyclic.stepSSA (treeModel instr) graph.blocks input)
+      (liftPure fun t => FiniteCFG.packedTreeOutput (treeExitNumber (numberedInterface (κ := κ) seed keys).exits t)) (keys (i.natAdd d), p) =
+      pure (.inl (FiniteCFG.packedTreeOutput (i.val, p))) :=
+  Proofs.SSA.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.Recognize.numbered_exit_eval
+    instr input readback p i
+
+end LexicalNumbered
+
 section Numbered
 
 variable {d : Nat} {keys : Fin (d + 2) ≃ K}
@@ -97,7 +131,7 @@ theorem NumberedReadback.entry_eval (readback : NumberedReadback admission code)
     admission.versioned.source.entry.evalJump (treeModel instr) input =
       (region instr env code.entry.erase >>= fun p => pure (restoreAt keys p)) :=
   Proofs.SSA.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.Recognize.numbered_entry_eval
-    instr input readback env agrees
+    instr input readback.lexical env agrees
 
 /-- Recover a packet-local named step from its exact numbered row. -/
 theorem NumberedReadback.block_eval (readback : NumberedReadback admission code) (instr : Primitive E P.Instr α)
@@ -105,7 +139,7 @@ theorem NumberedReadback.block_eval (readback : NumberedReadback admission code)
     CFG.Cyclic.stepSSA (treeModel instr) admission.versioned.source.blocks input (keys (i.castAdd 2), p) =
       (region instr (extend env p) (code.block i).erase >>= fun q => pure (.inr (restoreAt keys q))) :=
   Proofs.SSA.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.Recognize.numbered_block_eval
-    instr input readback env p i
+    instr input readback.lexical env p i
 
 /-- A checked public exit returns its payload at the original ordered tag. -/
 theorem NumberedReadback.exit_eval (readback : NumberedReadback admission code) (instr : Primitive E P.Instr α)
@@ -114,7 +148,7 @@ theorem NumberedReadback.exit_eval (readback : NumberedReadback admission code) 
       (liftPure fun t => FiniteCFG.packedTreeOutput (treeExitNumber (numberedInterface (κ := κ) seed keys).exits t)) (keys (i.natAdd d), p) =
       pure (.inl (FiniteCFG.packedTreeOutput (i.val, p))) :=
   Proofs.SSA.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.Recognize.numbered_exit_eval
-    instr input readback p i
+    instr input readback.lexical p i
 
 end Numbered
 
@@ -127,7 +161,7 @@ theorem Readback.entry_eval (readback : Readback a code) (instr : Primitive E P.
     a.versioned.source.entry.evalJump (treeModel instr) input =
       (region instr env code.entry.erase >>= fun p => pure (restore names p)) :=
   Proofs.SSA.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.Recognize.numbered_entry_eval
-    instr input readback env agrees
+    instr input readback.lexical env agrees
 
 /-- Recover a packet-local named step from its exact numbered row. -/
 theorem Readback.block_eval (readback : Readback a code) (instr : Primitive E P.Instr α)
@@ -135,7 +169,7 @@ theorem Readback.block_eval (readback : Readback a code) (instr : Primitive E P.
     CFG.Cyclic.stepSSA (treeModel instr) a.versioned.source.blocks input (names (i.castAdd 2), p) =
       (region instr (extend env p) (code.block i).erase >>= fun q => pure (.inr (restore names q))) :=
   Proofs.SSA.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.Recognize.numbered_block_eval
-    instr input readback env p i
+    instr input readback.lexical env p i
 
 /-- A checked public exit returns its payload at the original ordered tag. -/
 theorem Readback.exit_eval (readback : Readback a code) (instr : Primitive E P.Instr α)
@@ -144,6 +178,6 @@ theorem Readback.exit_eval (readback : Readback a code) (instr : Primitive E P.I
       (liftPure fun t => FiniteCFG.packedTreeOutput (treeExitNumber (interface (κ := κ) seed names).exits t)) (names (i.natAdd 3), p) =
       pure (.inl (FiniteCFG.packedTreeOutput (i.val, p))) :=
   Proofs.SSA.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.Recognize.numbered_exit_eval
-    instr input readback p i
+    instr input readback.lexical p i
 
 end Silmaril.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.Recognize
