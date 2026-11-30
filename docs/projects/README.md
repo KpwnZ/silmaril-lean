@@ -25,6 +25,7 @@
 | Compiler foundations | Semantic contracts, passes, checked transformations, translations and compiler categories | [Compiler APIs](compilers.md) |
 | Logics and institutions | HOL, Metamath, ZF/ZFC, arithmetic, proof translations and Hets-style development graphs | [Logic](logic.md) |
 | Lambda calculi | Eight cube corners, STLC categorical semantics, System F/Fω parametricity and institution graphs | [Lambda cube](lambda-cube.md) |
+| Duoidal calculus | Typed equations and directed refinement, Pos-enriched soundness, and a certified noninvertible interchange | [Duoidal calculus](duoidal-calculus.md) |
 | Finite concurrent traces | Swap congruence, trace monoid, saturated word languages, renamings and synchronization observations | [Concurrent traces](concurrent-traces.md) |
 | Multicore VM | Current-thread transitions, exact finite schedule correspondence, and an executable register machine with spawn | [Multicore VM](multicore-vm.md) |
 | Stream languages | Finite-or-infinite words and ∞-languages over Mathlib's `Language` and CSLib's `ωLanguage`; chunk streams with empty chunks, their unique limits, progress, rechunking and the relation to `ωSequence.flatten`; safety and liveness verdicts of chunk-boundary monitors | [Stream languages](stream-languages.md) |
