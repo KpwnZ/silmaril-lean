@@ -73,10 +73,13 @@ theorem returnsFor {m : Model} {phase : Slot → Slot → Prop} {footprints : Li
 
 /-- The fixed-pool scheduler accepts any number of listed peers. The
 per-slot rank is that of the original physical target expression. -/
-@[expose] def simulationPhysical (m : Model) (peerRel : Footprint → Thread → Thread → Prop) (phase : Slot → Slot → Prop) (grammar : Example18.Pool → Prop)
+@[expose] def simulationPhysicalFor (m : Model) (peerRel : Footprint → Thread → Thread → Prop) (phase : Slot → Slot → Prop) (grammar : Example18.Pool → Prop)
     (footprints : List Footprint)
     {ready : Slot → Prop} (peers : PeerMachine m peerRel) (admission : CallerAdmissionFor m peerRel grammar ready)
-    (caller : PhysicalCaller m phase ready) (policy : Policy m footprints) :
+    {peerSite : Sparse.Place → Prop} (caller : PhysicalCallerFor m phase ready peerSite)
+    (policy : Policy m footprints)
+    (permitted : ∀ {j : Nat} {footprint : Footprint} {p : Sparse.Place},
+      footprints[j]? = some footprint → p ∈ footprint → peerSite p) :
     PoolSimulation (Scheduled.Step m.targetProgram) (Scheduled.Step m.sourceProgram) (Observes m) where
   related := RelatedUsing m peerRel phase grammar footprints
   rank t _ i := physicalRank t i
@@ -90,7 +93,7 @@ per-slot rank is that of the original physical target expression. -/
     intro _ _ _ i related safe edge
     obtain ⟨n, last, run, after, keep, rank⟩ :=
       Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.match_stepPhysical
-        peers admission caller policy related (fun _ => safe) edge
+        peers admission caller policy permitted related (fun _ => safe) edge
     refine ⟨n, last, run, after, ?_⟩
     intro j omitted
     by_cases selected : j = i
@@ -114,6 +117,13 @@ per-slot rank is that of the original physical target expression. -/
         peers caller.returned related foundT
     rw [foundS] at done
     cases done
+
+@[expose] def simulationPhysical (m : Model) (peerRel : Footprint → Thread → Thread → Prop) (phase : Slot → Slot → Prop) (grammar : Example18.Pool → Prop)
+    (footprints : List Footprint)
+    {ready : Slot → Prop} (peers : PeerMachine m peerRel) (admission : CallerAdmissionFor m peerRel grammar ready)
+    (caller : PhysicalCaller m phase ready) (policy : Policy m footprints) :
+    PoolSimulation (Scheduled.Step m.targetProgram) (Scheduled.Step m.sourceProgram) (Observes m) :=
+  simulationPhysicalFor m peerRel phase grammar footprints peers admission caller policy (fun _ _ => trivial)
 
 /-- The fixed-pool scheduler accepts any number of listed peers. The
 per-slot rank is that of the original physical target expression. -/

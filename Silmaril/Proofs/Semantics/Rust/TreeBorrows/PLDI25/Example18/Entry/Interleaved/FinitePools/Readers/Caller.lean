@@ -199,7 +199,7 @@ private theorem store_ready {m : Model} {s : Slot}
 theorem physical_caller {m : Model} (programs : CallSteps m f g sitesF sitesG) :
     PhysicalCaller m (PhaseUsing m f g sitesF sitesG)
       (fun s => PoolSafe (Scheduled.Step m.sourceProgram) (runtimePool s)) := by
-  refine ⟨?_, ?_, overwrite_phase, returned⟩
+  refine ⟨?_, ?_, fun _ => overwrite_phase, returned⟩
   · intro _ _ _ phase running safe
     obtain ⟨_, _, edge⟩ := progress programs phase running (store_ready safe)
     exact ⟨_, _, lift_step edge⟩
@@ -207,7 +207,7 @@ theorem physical_caller {m : Model} (programs : CallSteps m f g sitesF sitesG) :
     have ready := store_ready safe
     obtain ⟨n, peer, s', run, after, rank, keeps⟩ := match_step programs phase running ready
       ((Scheduled.activation_step_iff (progress programs phase running ready)).mp actual)
-    exact ⟨n, peer, s', lift_local run, after, rank, keeps⟩
+    exact ⟨n, peer, s', lift_local run, after, rank, fun p _ => keeps p⟩
 
 theorem pure_advance {m : Model} {pending : Source.Expr → Source.Expr → Prop}
     {frame : Sparse.State → Sparse.State → Prop} {restT restS eT eS : Source.Expr} {t s : Sparse.State}

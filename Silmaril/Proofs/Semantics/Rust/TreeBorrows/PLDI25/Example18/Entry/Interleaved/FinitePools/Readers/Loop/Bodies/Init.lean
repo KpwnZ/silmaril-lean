@@ -45,19 +45,19 @@ theorem literal_frames {programT programS : OpenCall.Program}
       ∀ {q r : Sparse.Place}, q ∈ left → r ∈ right → q.location.1 ≠ r.location.1) :
     ∃ block,
       let m := model programT programS allowed rel Eq view owners s loc old block argFT argFS argGT argGS
-      Policy m footprints ∧ (∀ p, allowed p → PhaseScheduler.Peer.Separate m p) ∧
+      Allocation.FreshBlock s.heap block ∧ Policy m footprints ∧ (∀ p, allowed p → PhaseScheduler.Peer.Separate m p) ∧
       ∃ atFT atFS,
         Interleaved.Prefix m.targetProgram m.loc.1 m.cell.location.1 12 (initial t loc old argFT argGT true)
           (PhaseScheduler.entryT m atFT) ∧
         Interleaved.Prefix m.sourceProgram m.loc.1 m.cell.location.1 12 (initial s loc old argFS argGS false)
           (PhaseScheduler.entryS m atFS) ∧
-        Readers.ReservedReadersUsing m placesF placesG atFT atFS := by
-  obtain ⟨block, atFT, atFS, fresh, preT, preS, held, keep⟩ :=
-    Interleaved.Init.literal_alias_prefixes (programT := programT) (programS := programS)
+        Readers.ReservedReadersUsing m placesF placesG atFT atFS ∧ OwnersBelow m.owners atFS.nextTag := by
+  obtain ⟨block, atFT, atFS, fresh, preT, preS, held, bounded, keep⟩ :=
+    Interleaved.Init.literal_alias_prefixes_bounded (programT := programT) (programS := programS)
       (allowed := allowed) (resultRel := Eq) (argFT := argFT) (argFS := argFS)
       (argGT := argGT) (argGS := argGS) related wfT wfS rootT rootS publicByte bounds
       stores otherBlocks
-  refine ⟨block, ⟨?_, pairwise⟩, ?_, atFT, atFS, preT, preS, held, ?_, ?_⟩
+  refine ⟨block, fresh, ⟨?_, pairwise⟩, ?_, atFT, atFS, preT, preS, ⟨held, ?_, ?_⟩, bounded⟩
   · intro j footprint atPeer p member
     obtain ⟨_, _, _, _, _, _, permit⟩ := frames.atPeer atPeer
     obtain ⟨outside, bytePublic⟩ := publicPeers atPeer member
@@ -102,7 +102,7 @@ theorem literal_relatedAt {programT programS : OpenCall.Program}
       let source := pool (initial s loc old argFS argGS false) peersS
       Policy m footprints ∧ ProgramsAt m placesF placesG depth ∧
         RelatedAt m placesF placesG depth spin v w footprints target source := by
-  obtain ⟨block, policy, sites, _, _, preT, preS, held⟩ :=
+  obtain ⟨block, _, policy, sites, _, _, preT, preS, held, _⟩ :=
     literal_frames related wfT wfS rootT rootS publicByte bounds sitesF sitesG stores otherBlocks
       frames publicPeers storesApart pairwise
       (programT := programT) (programS := programS)
