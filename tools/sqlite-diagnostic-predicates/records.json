@@ -1,0 +1,293 @@
+{
+  "schema": 1,
+  "audit": "44cd86269f54efd2f34fc014b0ca02d03bee5c31",
+  "abi": "SysV AMD64",
+  "profiles": {
+    "diagnostic-gcc": {
+      "profile": {
+        "version": "3.54.1",
+        "recipe": "GCC -O2 -fno-inline, diagnostic",
+        "path": "no-inline/gcc.so",
+        "vendored": false,
+        "sha256": "3466c1e95e824cda0ac51cd4a350936aae50bcd9d7362e200eb66e4ac35e1f2d",
+        "counts": [
+          2612,
+          2597,
+          75,
+          9,
+          2528,
+          0
+        ]
+      },
+      "rows": {
+        "isFatalError": {
+          "extent": {
+            "sha256": "3466c1e95e824cda0ac51cd4a350936aae50bcd9d7362e200eb66e4ac35e1f2d",
+            "symbolTable": 26,
+            "symbolIndex": 255,
+            "sectionIndex": 12,
+            "fileOffset": 70304,
+            "address": 70304,
+            "size": 19
+          },
+          "bodyHex": "8d47fb83f8010f97c231c085ff0f95c021d0c3",
+          "bodySha256": "bf0079f83930b7dfceb7c01a6f53a17ebe98ef6d90843aeea27e9829a2003169",
+          "hasRelocation": false,
+          "censusClass": "A",
+          "stream": [
+            "lea eax,[rdi-0x5]",
+            "cmp eax,0x1",
+            "seta dl",
+            "xor eax,eax",
+            "test edi,edi",
+            "setne al",
+            "and eax,edx",
+            "ret"
+          ],
+          "maxRetirements": 8,
+          "theorem": "DiagnosticPredicateResults.fatalGcc",
+          "syntax": "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.fatalGcc_syntax",
+          "validation": "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.fatalGcc_validates"
+        },
+        "allowedOp": {
+          "extent": {
+            "sha256": "3466c1e95e824cda0ac51cd4a350936aae50bcd9d7362e200eb66e4ac35e1f2d",
+            "symbolTable": 26,
+            "symbolIndex": 443,
+            "sectionIndex": 12,
+            "fileOffset": 82512,
+            "address": 82512,
+            "size": 38
+          },
+          "bodyHex": "31c083ff3a7f1eb80100000083ff357f148d47ce83f8010f96c083ff2d0f94c209d00fb6c0c3",
+          "bodySha256": "a2880253bab55f619c1d4c16131706a53b4df66e3ec576e8cf51e9d8e58e0076",
+          "hasRelocation": false,
+          "censusClass": "B",
+          "stream": [
+            "xor eax,eax",
+            "cmp edi,0x3a",
+            "jg -> instruction 13",
+            "mov eax,0x1",
+            "cmp edi,0x35",
+            "jg -> instruction 13",
+            "lea eax,[rdi-0x32]",
+            "cmp eax,0x1",
+            "setbe al",
+            "cmp edi,0x2d",
+            "sete dl",
+            "or eax,edx",
+            "movzx eax,al",
+            "ret"
+          ],
+          "maxRetirements": 14,
+          "theorem": "DiagnosticPredicateResults.allowedGcc",
+          "syntax": "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.allowedGcc_syntax",
+          "validation": "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.allowedGcc_validates"
+        }
+      },
+      "deferred": {
+        "operatorMask": {
+          "extent": {
+            "sha256": "3466c1e95e824cda0ac51cd4a350936aae50bcd9d7362e200eb66e4ac35e1f2d",
+            "symbolTable": 26,
+            "symbolIndex": 444,
+            "sectionIndex": 12,
+            "fileOffset": 82560,
+            "address": 82560,
+            "size": 43
+          },
+          "bodyHex": "83ff357e0b8d4fcab802000000d3e0c3b80100000083ff32741083ff33b880000000ba000100000f44c2c3",
+          "bodySha256": "2f93b948346f2196ca218b57d2a321045e24cd9435df063b007b5c3b445b758b",
+          "hasRelocation": false,
+          "censusClass": "B",
+          "stream": [
+            "cmp edi,0x35",
+            "jle -> instruction 6",
+            "lea ecx,[rdi-0x36]",
+            "mov eax,0x2",
+            "shl eax,cl",
+            "ret",
+            "mov eax,0x1",
+            "cmp edi,0x32",
+            "je -> instruction 13",
+            "cmp edi,0x33",
+            "mov eax,0x80",
+            "mov edx,0x100",
+            "cmove eax,edx",
+            "ret"
+          ]
+        },
+        "countLeadingZeros": {
+          "extent": {
+            "sha256": "3466c1e95e824cda0ac51cd4a350936aae50bcd9d7362e200eb66e4ac35e1f2d",
+            "symbolTable": 26,
+            "symbolIndex": 618,
+            "sectionIndex": 12,
+            "fileOffset": 103248,
+            "address": 103248,
+            "size": 8
+          },
+          "bodyHex": "480fbdc783f03fc3",
+          "bodySha256": "8226a773e5c61374dcba81016022e87596e0e49809b4429704ccc9ec981444b3",
+          "hasRelocation": false,
+          "censusClass": "A",
+          "stream": [
+            "bsr rax,rdi",
+            "xor eax,0x3f",
+            "ret"
+          ]
+        }
+      }
+    },
+    "diagnostic-clang": {
+      "profile": {
+        "version": "3.54.1",
+        "recipe": "Clang -O2 -fno-inline, diagnostic",
+        "path": "no-inline/clang-19.so",
+        "vendored": false,
+        "sha256": "c4e727fbbcf703cf10bbcf9a0a1f4c65c749d4e234c8b6ec03f7edef69a96d5f",
+        "counts": [
+          2603,
+          2597,
+          43,
+          8,
+          2552,
+          0
+        ]
+      },
+      "rows": {
+        "isFatalError": {
+          "extent": {
+            "sha256": "c4e727fbbcf703cf10bbcf9a0a1f4c65c749d4e234c8b6ec03f7edef69a96d5f",
+            "symbolTable": 26,
+            "symbolIndex": 178,
+            "sectionIndex": 12,
+            "fileOffset": 74144,
+            "address": 74144,
+            "size": 20
+          },
+          "bodyHex": "31c085ff740d83ff05740831c083ff060f95c0c3",
+          "bodySha256": "b1a3a8574924cf2ccfa5b010ead329e46cabf21db2307feef5e45ac35d508052",
+          "hasRelocation": false,
+          "censusClass": "B",
+          "stream": [
+            "xor eax,eax",
+            "test edi,edi",
+            "je -> instruction 8",
+            "cmp edi,0x5",
+            "je -> instruction 8",
+            "xor eax,eax",
+            "cmp edi,0x6",
+            "setne al",
+            "ret"
+          ],
+          "maxRetirements": 9,
+          "theorem": "DiagnosticPredicateResults.fatalClang",
+          "syntax": "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.fatalClang_syntax",
+          "validation": "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.fatalClang_validates"
+        },
+        "allowedOp": {
+          "extent": {
+            "sha256": "c4e727fbbcf703cf10bbcf9a0a1f4c65c749d4e234c8b6ec03f7edef69a96d5f",
+            "symbolTable": 26,
+            "symbolIndex": 2123,
+            "sectionIndex": 12,
+            "fileOffset": 554864,
+            "address": 554864,
+            "size": 40
+          },
+          "bodyHex": "31c083ff3a7f20b80100000083ff357f1689f883e0fe83f8320f94c083ff2d0f94c108c10fb6c1c3",
+          "bodySha256": "1f0b2d84b80c2ea33182f50bac93db5afdd96752a2ae7ce801509bb83c2fb837",
+          "hasRelocation": false,
+          "censusClass": "B",
+          "stream": [
+            "xor eax,eax",
+            "cmp edi,0x3a",
+            "jg -> instruction 14",
+            "mov eax,0x1",
+            "cmp edi,0x35",
+            "jg -> instruction 14",
+            "mov eax,edi",
+            "and eax,0xfffffffe",
+            "cmp eax,0x32",
+            "sete al",
+            "cmp edi,0x2d",
+            "sete cl",
+            "or cl,al",
+            "movzx eax,cl",
+            "ret"
+          ],
+          "maxRetirements": 15,
+          "theorem": "DiagnosticPredicateResults.allowedClang",
+          "syntax": "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.allowedClang_syntax",
+          "validation": "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.allowedClang_validates"
+        }
+      },
+      "deferred": {
+        "operatorMask": {
+          "extent": {
+            "sha256": "c4e727fbbcf703cf10bbcf9a0a1f4c65c749d4e234c8b6ec03f7edef69a96d5f",
+            "symbolTable": 26,
+            "symbolIndex": 2129,
+            "sectionIndex": 12,
+            "fileOffset": 555056,
+            "address": 555056,
+            "size": 45
+          },
+          "bodyHex": "83ff367c0e4080c7cab80200000089f9d3e0c331c983ff330f94c1c1e10783e98083ff32b8010000000f45c1c3",
+          "bodySha256": "ff1de389b40f33ff1272fcd8dd9ea8f398ad57219db3ce0d802dbac6b2c8e2fe",
+          "hasRelocation": false,
+          "censusClass": "B",
+          "stream": [
+            "cmp edi,0x36",
+            "jl -> instruction 7",
+            "add dil,0xca",
+            "mov eax,0x2",
+            "mov ecx,edi",
+            "shl eax,cl",
+            "ret",
+            "xor ecx,ecx",
+            "cmp edi,0x33",
+            "sete cl",
+            "shl ecx,0x7",
+            "sub ecx,0xffffff80",
+            "cmp edi,0x32",
+            "mov eax,0x1",
+            "cmovne eax,ecx",
+            "ret"
+          ]
+        },
+        "countLeadingZeros": {
+          "extent": {
+            "sha256": "c4e727fbbcf703cf10bbcf9a0a1f4c65c749d4e234c8b6ec03f7edef69a96d5f",
+            "symbolTable": 26,
+            "symbolIndex": 88,
+            "sectionIndex": 12,
+            "fileOffset": 126576,
+            "address": 126576,
+            "size": 8
+          },
+          "bodyHex": "480fbdc783f03fc3",
+          "bodySha256": "8226a773e5c61374dcba81016022e87596e0e49809b4429704ccc9ec981444b3",
+          "hasRelocation": false,
+          "censusClass": "A",
+          "stream": [
+            "bsr rax,rdi",
+            "xor eax,0x3f",
+            "ret"
+          ]
+        }
+      }
+    }
+  },
+  "pairs": {
+    "isFatalError": {
+      "source": "Silmaril.Compiler.C.PureSpec.Sqlite.DiagnosticPredicates.isFatalErrorContract",
+      "sharedResultTheorem": "DiagnosticPredicateResults.fatalEval_sound"
+    },
+    "allowedOp": {
+      "source": "Silmaril.Compiler.C.PureSpec.Sqlite.DiagnosticPredicates.allowedOpContract",
+      "sharedResultTheorem": "DiagnosticPredicateResults.allowedEval_sound"
+    }
+  }
+}

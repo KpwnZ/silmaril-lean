@@ -95,11 +95,14 @@ private theorem grammar_fill {m : Model} (frames : List Source.Frame) (redex : S
   | nil => exact whole
   | cons frame rest ih => exact grammar_hole frame redex (ih (frame.fill redex) whole)
 
-private theorem ordinary_of_grammar {m : Model} {s q : Pool} {i : Nat} {spawned : List Source.Expr}
-    (grammar : SourceGrammar m s) (edge : Step m.sourceProgram s i spawned q) : spawned = [] := by
+theorem empty_of_grammar {m : Model} {s q : Pool} {i : Nat} {e : Source.Expr}
+    {spawned : List Source.Expr} (found : s.threads[i]? = some (.inl e))
+    (grammar : Scheduled.SourceContinuation m e) (edge : Step m.sourceProgram s i spawned q) :
+    spawned = [] := by
   rcases empty_or_focus edge with empty | ⟨frames, child, located⟩
   · exact empty
-  · exact (grammar_fill frames (.fork child) (grammar located)).elim
+  · have eq := Sum.inl.inj (Option.some.inj (found.symm.trans located))
+    exact (grammar_fill frames (.fork child) (eq ▸ grammar)).elim
 
 theorem scheduled_safe {m : Model} (programs : RelatedPrograms m) {s : Pool}
     (safe : Safe m.sourceProgram s) (grammar : SourceGrammar m s) :
@@ -107,7 +110,7 @@ theorem scheduled_safe {m : Model} (programs : RelatedPrograms m) {s : Pool}
   intro _ last run i e found
   have after : SourceGrammar m last := (transport_suffix programs grammar run).2
   obtain ⟨spawned, q, edge⟩ := safe (of_scheduled run) found
-  have empty := ordinary_of_grammar after edge
+  have empty := empty_of_grammar found (after found) edge
   subst spawned
   cases empty_step_iff.mp edge with
   | run lookup step =>
@@ -181,11 +184,7 @@ theorem masked_safe {m : Model} (programs : RelatedPrograms m) {p : Pool} {j : N
     rw [mask_self (length.symm ▸ bound)] at found
     cases found
   obtain ⟨spawned, q, edge⟩ := safe replay ((mask_other last apart).symm.trans found)
-  have empty : spawned = [] := by
-    rcases empty_or_focus edge with empty | ⟨frames, child, fork⟩
-    · exact empty
-    · have eq := Sum.inl.inj (Option.some.inj (found.symm.trans ((mask_other last apart).trans fork)))
-      exact (grammar_fill frames (.fork child) (eq ▸ after)).elim
+  have empty := empty_of_grammar ((mask_other last apart).symm.trans found) after edge
   subst spawned
   cases empty_step_iff.mp edge with
   | run lookup step =>

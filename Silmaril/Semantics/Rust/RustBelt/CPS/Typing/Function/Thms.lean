@@ -21,6 +21,15 @@ theorem wp_rec_values [LRustG GF] (self : Binder) (params : List Binder) (body :
       WP (Expr.app (Value.recursive self params body closed).toExpr (args.map Value.toExpr)) {{ post }} :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.wp_rec_values self params body closed args subst post
 
+/-- The evaluated arguments instantiate the genuine CPS function body. -/
+theorem functionBody_substitution {n : Nat} (self ret : Binder) (params : Vector Binder n)
+    (body : Expr) (closed : body.Closed (Binder.names (self :: ret :: params.toList)))
+    (k : Value) (args : Vector Value n) :
+    body.substValues (self :: ret :: params.toList)
+      (.recursive self (ret :: params.toList) body closed :: k :: args.toList) =
+        some (functionBody self ret params body closed k args) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.functionBody_substitution self ret params body closed k args
+
 variable [G : TypeG GF]
 
 /-- Introduce the guarded function ownership from checked bodies, at every thread index. -/
