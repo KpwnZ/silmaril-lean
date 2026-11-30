@@ -40,6 +40,7 @@ private def jsonFields (entries : List Field) : Json :=
 
 private def jsonReply : Reply → Json
   | .ok => .str "OK"
+  | .status text => .str text
   | .null => .null
   | .nullArray => Json.mkObj [("nullArray", .bool true)]
   | .bulk value => Json.mkObj [("bulk", jsonBytes value)]

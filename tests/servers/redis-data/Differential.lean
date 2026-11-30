@@ -28,6 +28,7 @@ private def jsonBytes (value : Bytes) : Json := toJson (value.map UInt8.toNat)
 
 private def jsonReply : Reply → Json
   | .ok => .str "OK"
+  | .status text => .str text
   | .null => .null
   | .bulk value => Json.mkObj [("bulk", jsonBytes value)]
   | .integer value => toJson value

@@ -1,0 +1,174 @@
+schema = 1
+reference = "reference.json"
+inventory = "inventory.json"
+coverage_ledger = "coverage.toml"
+foundation = "data-bindings.toml"
+status = "experimental"
+upstream_refinement = "unproved"
+
+[profile]
+release = "8.12.0"
+inventory_profile = "standalone-core"
+inherits = "data-bindings.toml#profile"
+assumptions = [
+  "Admitted byte arguments in one selected standalone primary database. Key, hash-field and set-member deadlines are absent, and no eviction, allocation failure or external mutation occurs.",
+  "Observed values satisfy the landed logical string, list, hash, set, sorted-set, sparse-array and stream invariants. A stored stream may have no live entries and retains its last-generated ID. Key equality is byte equality. Argument counts fit the upstream counters.",
+  "COPY receives the normalized REPLACE flag after option parsing and validation. The effective destination database is the selected database, including an explicit DB operand that resolves to it.",
+]
+observations = ["logical reply or handler error", "pointwise logical store contents"]
+excluded_observations = [
+  "Dispatch, ACL, transport and option-token errors, client selection, transactions, and active or passive expiration",
+  "Access time and frequency, lookup statistics, client tracking and keyspace notifications",
+  "Key and member metadata, encoding, accounting, object identity, and allocation or reclamation costs",
+  "Stream consumer groups, pending entries, tombstones, entry counters, and IDMP state",
+  "Dirty counters, WATCH, blocked-client wakeups, persistence, replication and module callbacks",
+]
+
+[model]
+defs = "Silmaril/Servers/Redis/Data/Keyspace/Defs.lean"
+kernel_examples = "Silmaril/Servers/Redis/Data/Keyspace/Checks.lean"
+namespace = "Silmaril.Servers.Redis.Data.Keyspace"
+adapter = "Silmaril.Servers.Redis.Data.Keyspace.step"
+atomic = "Silmaril.Servers.Redis.Data.Keyspace.atomic"
+store = "Silmaril.Servers.Redis.Data.Store"
+
+[integration]
+type_cases = { missing = "none", string = "string", list = "list", hash = "hash", memberSet = "set", sortedSet = "zset", stream = "stream", array = "array" }
+family_prs = { hash = 5977, memberSet = 6000, sortedSet = 6010, stream = 6029, array = 6045 }
+requirements = [
+  "Add an explicit TYPE arm and a TYPE regression for each new Data.Value constructor. The match is exhaustive, so a family addition requires updating it before the combined build succeeds.",
+  "Extend the fixture's exhaustive value serialization and the Redis lookup probe when exercising new families. Extend family fixtures that match Data.Reply with the status arm introduced here.",
+  "Check each new value family's COPY eligibility and value duplication in the pinned handler before extending the profile. Module values can have module-specific names and COPY behavior.",
+]
+
+[empirical]
+kind = "sample differential check"
+runtime_pin = "reference.json#runtime.image"
+fixture = "tests/servers/redis-data/KeyspaceDifferential.lean"
+runner = "tests/servers/redis-data/check_keyspace.py"
+command = "python3 -B tests/servers/redis-data/check_keyspace.py"
+list_max_listpack_size = [-2, 1]
+hash_max_listpack_entries = [512, 0]
+initial_database = "empty database 0"
+observations = ["RESP2 replies and exact error text", "type and logical contents of each fixture key, using the shared family projections", "live and retained-empty streams, including the last-generated ID after XDEL and COPY", "total key count as a fixture-only probe"]
+
+[[forms]]
+inventory_entry = "exists"
+form = "EXISTS key [key ...]"
+constructor = "exists"
+coverage = "full"
+redis_source = ["src/commands/exists.json", "src/db.c", "tests/unit/keyspace.tcl", "tests/unit/introspection-2.tcl"]
+semantics = "Counts each present argument occurrence, including repeated keys. LOOKUP_NOTOUCH avoids access-time changes but read lookup still handles expiry, hit/miss statistics and key-miss notifications."
+
+[[forms]]
+inventory_entry = "type"
+form = "TYPE key"
+constructor = "type"
+coverage = "full"
+redis_source = ["src/commands/type.json", "src/db.c", "src/t_stream.c", "tests/unit/introspection-2.tcl", "tests/unit/type/stream.tcl"]
+semantics = "Simple status reply containing none, string, list, hash, set, zset, array or stream. After XDEL removes the last live entry the key still has type stream. LOOKUP_NOTOUCH has the same access and lookup-observation boundary as EXISTS."
+
+[[forms]]
+inventory_entry = "rename"
+form = "RENAME source destination"
+constructor = "rename"
+coverage = "full"
+redis_source = ["src/commands/rename.json", "src/db.c", "src/keymeta.c", "tests/unit/keyspace.tcl", "tests/unit/moduleapi/keymeta.tcl", "tests/unit/info-keysizes.tcl", "tests/unit/pubsub.tcl"]
+semantics = "A missing source errors before same-name handling. An existing same-name source returns OK. A distinct destination is overwritten by the source value, and the source disappears."
+external_effects = ["Write lookups can update access metadata, including on logical no-ops.", "Redis moves the source key deadline and metadata, including no-evict state, and maintains member-expiry and stream tracking.", "Overwrite can reclaim the destination synchronously or lazily. Successful moves signal modifications and emit rename, overwrite and type-change notifications as applicable."]
+
+[[forms]]
+inventory_entry = "renamenx"
+form = "RENAMENX source destination"
+constructor = "renamenx"
+coverage = "full"
+redis_source = ["src/commands/renamenx.json", "src/db.c", "src/keymeta.c", "tests/unit/keyspace.tcl"]
+semantics = "A missing source errors even when the names coincide or the destination exists. An existing destination, including the source itself, gives 0. A successful move to an absent destination gives 1."
+external_effects = ["Shares RENAME's write lookup and successful move effects."]
+
+[[forms]]
+inventory_entry = "copy"
+form = "COPY source destination [DB current-db] [REPLACE]"
+constructor = "copy"
+coverage = "partial"
+excluded_forms = ["Effective destination in a different DB", "DB integer and range validation, missing DB operand and other malformed option sequences", "COPY of values outside the modeled families"]
+redis_source = ["src/commands/copy.json", "src/db.c", "src/keymeta.c", "src/server.c", "src/t_array.c", "src/t_stream.c", "tests/unit/keyspace.tcl", "tests/unit/moduleapi/keymeta.tcl", "tests/unit/info-keysizes.tcl", "tests/unit/pubsub.tcl"]
+semantics = "Equal source and destination bytes error before source lookup, with either REPLACE flag. For distinct names a missing source gives 0 and preserves the destination. An occupied destination gives 0 unless REPLACE is present. Success gives 1 and writes an independent logical value while retaining the source. Valid repeated REPLACE tokens normalize to true."
+external_effects = ["COPY can be denied at dispatch under OOM. The handler duplicates by object type before deleting a replaced destination.", "Reads and writes can touch source and destination access metadata. Redis copies source key metadata including key deadlines and no-evict state and maintains member-expiry and stream tracking.", "Successful copies signal destination modification and emit copy, overwrite and type-change notifications as applicable."]
+
+[[forms]]
+inventory_entry = "unlink"
+form = "UNLINK key [key ...]"
+constructor = "unlink"
+coverage = "full"
+redis_source = ["src/commands/unlink.json", "src/db.c", "src/lazyfree.c", "tests/unit/lazyfree.tcl", "tests/unit/info-keysizes.tcl"]
+semantics = "Reuses Data.deleteKeys, the logical DEL fold. An absent key contributes zero, and repeated keys contribute only for the first successful removal."
+external_effects = ["Redis unlinks entries immediately and can defer reclamation based on free effort and reference count. Deletion hooks, memory histograms, lazy-free counters and completion timing are outside this model."]
+
+[[forms]]
+inventory_entry = "touch"
+form = "TOUCH key [key ...]"
+constructor = "touch"
+coverage = "full"
+redis_source = ["src/commands/touch.json", "src/expire.c", "src/db.c", "tests/unit/introspection-2.tcl"]
+semantics = "Counts each present argument occurrence and preserves logical values."
+external_effects = ["Redis uses ordinary read lookup and overrides CLIENT NO-TOUCH. Access updates depend on the eviction policy and active child process; lookup statistics, expiry checks and miss notifications are also outside the profile."]
+
+[[deferred]]
+inventory_entry = "keys"
+form = "KEYS pattern"
+redis_source = ["src/commands/keys.json", "src/db.c", "src/util.c", "tests/unit/keyspace.tcl"]
+obligation = "Lift an exact finite support witness for Data.Store. Return a permutation of all supported keys matching Redis binary glob semantics, including the all-keys fast path."
+
+[[deferred]]
+inventory_entry = "randomkey"
+form = "RANDOMKEY"
+redis_source = ["src/commands/randomkey.json", "src/db.c", "tests/unit/keyspace.tcl"]
+obligation = "Use exact finite support to characterize null on an empty database and eligible key replies on a nonempty one. State any sampling abstraction and its relation to Redis's dictionary sampler."
+
+[[deferred]]
+inventory_entry = "dbsize"
+form = "DBSIZE"
+redis_source = ["src/commands/dbsize.json", "src/db.c", "tests/unit/keyspace.tcl"]
+obligation = "Use exact finite support to count distinct present keys. In an expiry-aware extension Redis counts physically stored keys, including ones whose deadlines have passed but which have not been removed."
+
+[[deferred]]
+inventory_entry = "flushdb"
+form = "FLUSHDB [ASYNC | SYNC]"
+redis_source = ["src/commands/flushdb.json", "src/db.c", "src/lazyfree.c", "tests/unit/lazyfree.tcl", "tests/unit/multi.tcl"]
+obligation = "Specify selected-database removal and its finite support invariant. Cover the configured default, argument rejection, and the boundary between logical emptying and ASYNC reclamation or SYNC completion. Redis may implement SYNC with a blocked client waiting on lazy-free."
+
+[[deferred]]
+inventory_entry = "flushall"
+form = "FLUSHALL [ASYNC | SYNC]"
+redis_source = ["src/commands/flushall.json", "src/db.c", "src/lazyfree.c", "tests/unit/lazyfree.tcl", "tests/unit/multi.tcl"]
+obligation = "Lift removal over every configured database through the parent database model. Include the same admission and completion distinctions as FLUSHDB and account for the separate persistence effects."
+
+[[deferred]]
+inventory_entry = "copy"
+form = "COPY source destination DB destination-db [REPLACE] (different effective database)"
+redis_source = ["src/commands/copy.json", "src/db.c", "tests/unit/keyspace.tcl"]
+obligation = "Use the parent database-selection model to validate every DB operand in order and resolve the final destination. Alias identity uses both database and binary key. Test equal names across distinct DBs, both REPLACE outcomes, and that the client retains its selected DB."
+
+[[deferred]]
+inventory_entry = "sort"
+form = "SORT key [BY pattern] [LIMIT offset count] [GET pattern ...] [ASC | DESC] [ALPHA] [STORE destination]"
+redis_source = ["src/commands/sort.json", "src/sort.c", "tests/unit/sort.tcl"]
+obligation = "Model list, set and sorted-set inputs, numeric and alpha comparison, BY without a wildcard, external lookup including hash field dereference, repeated GET including # and missing projections, LIMIT, and STORE including aliased destinations and empty-result removal. C reads collection members and pattern-derived keys rather than enumerating the database."
+
+[[deferred]]
+inventory_entry = "sort_ro"
+form = "SORT_RO key [BY pattern] [LIMIT offset count] [GET pattern ...] [ASC | DESC] [ALPHA]"
+redis_source = ["src/commands/sort_ro.json", "src/sort.c", "tests/unit/sort.tcl"]
+obligation = "Specify the read-only SORT subset with the same lookup, comparison and output rules and explicit STORE rejection."
+
+[[deferred]]
+inventory_entry = "scan"
+form = "SCAN cursor [MATCH pattern] [COUNT count] [TYPE type]"
+redis_source = ["src/commands/scan.json", "src/db.c", "src/kvstore.c", "tests/unit/scan.tcl"]
+obligation = "Lift finite support and model the cursor lifecycle and full-iteration guarantees under mutation. Cover binary MATCH, TYPE filtering including unknown names yielding no matches, positive COUNT as a work hint, empty nonterminal pages and allowed duplicates. Collection scans stay with their data families."
+
+[related]
+del = "Logical deletion is already bound in data-bindings.toml."
+multi_database = ["SELECT", "MOVE", "SWAPDB"]
+other_keyspace_families = ["expiry and persistence of deadlines", "OBJECT and BLESS metadata", "DUMP, RESTORE and MIGRATE", "WAIT and WAITAOF"]
