@@ -64,7 +64,7 @@ private theorem return_tag (q : Packet (layout slots)) (i : Tag) :
   · apply p.return_tag
   · apply p.fallback_tag
 
-private theorem observe_feedback {σ : Type v} (prim : StatePrimitives Φ σ)
+theorem observe_feedback {σ : Type v} (prim : StatePrimitives Φ σ)
     (selected : Tag → Bool) (q : Packet (layout slots)) (s : σ) :
     p.observeAt configs caller q prim s selected =
       (Feedback.close (p.feedback configs caller prim selected) (blockPoint q s)).bind

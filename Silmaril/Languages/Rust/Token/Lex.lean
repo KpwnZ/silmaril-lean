@@ -180,19 +180,40 @@ private def lifetimeStep : List Char → ScanStep
       .error (.unsupported, 1, "only ASCII lifetimes are admitted after an apostrophe")
     else .error (.invalidLexeme, 0, "expected a lifetime name after the apostrophe")
 
-private def decimalStep (rest : List Char) : ScanStep :=
-  let width := prefixWidth (fun c => c.isDigit || c == '_') rest 0
-  match rest.drop width with
-  | '.' :: c :: _ =>
-    if c == '.' || isWordStart c then .ok (.decimal, width)
+private def finishInteger (kind : RawKind) (rest : List Char) (width : Nat)
+    (suffixMessage : String) : ScanStep :=
+  match rest with
+  | '.' :: tail =>
+    if tail.head?.any (fun c => c == '.' || isWordStart c) then .ok (kind, width)
     else .error (.unsupported, width + 1, "floating-point literals are outside the source profile")
-  | ['.'] => .error (.unsupported, width + 1, "floating-point literals are outside the source profile")
   | c :: tail =>
     if isWordStart c then
       let suffixWidth := prefixWidth isWordContinue tail 1
-      .error (.unsupported, width + suffixWidth, "only unsuffixed decimal integers are admitted")
-    else .ok (.decimal, width)
-  | [] => .ok (.decimal, width)
+      .error (.unsupported, width + suffixWidth, suffixMessage)
+    else .ok (kind, width)
+  | [] => .ok (kind, width)
+
+private def decimalStep (rest : List Char) : ScanStep :=
+  let width := prefixWidth (fun c => c.isDigit || c == '_') rest 0
+  finishInteger .decimal (rest.drop width) width "only unsuffixed decimal integers are admitted"
+
+private def baseIntegerStep (radix : Nat) (kind : LiteralKind) (body : List Char)
+    (width : Nat) (hasDigit : Bool) : ScanStep :=
+  let finish (rest : List Char) : ScanStep :=
+    if hasDigit then
+      finishInteger (.literal kind) rest width "integer literal suffixes are outside the source profile"
+    else .error (.invalidLexeme, width, "expected at least one digit after the integer base prefix")
+  match body with
+  | [] => finish []
+  | c :: rest =>
+    if c == '_' then baseIntegerStep radix kind rest (width + 1) hasDigit
+    else if (hexDigit c).any (· < radix) then baseIntegerStep radix kind rest (width + 1) true
+    else if c.isDigit then
+      .error (.invalidLexeme, width + 1, s!"invalid digit for a base {radix} integer literal")
+    -- Hexadecimal consumes e and E above. In binary and octal they start a reserved number.
+    else if hasDigit && (c == 'e' || c == 'E') then
+      .error (.unsupported, width + 1, "floating-point literals are outside the source profile")
+    else finish body
 
 private def scanHead (first : Char) (rest : List Char) : ScanStep :=
   match first, rest with
@@ -210,6 +231,9 @@ private def scanHead (first : Char) (rest : List Char) : ScanStep :=
   | '\'', _ => lifetimeStep rest
   | '"', _ => stringStep rest 0 .body
   | '#', '#' :: _ | '#', '"' :: _ => .error (.unsupported, 1, "reserved Rust 2024 guard")
+  | '0', 'b' :: body => baseIntegerStep 2 .binary body 1 false
+  | '0', 'o' :: body => baseIntegerStep 8 .octal body 1 false
+  | '0', 'x' :: body => baseIntegerStep 16 .hexadecimal body 1 false
   | c, _ =>
     if isWhitespace c then .ok (.whitespace, prefixWidth isWhitespace rest 0)
     else if isWordStart c then wordStep c rest
@@ -269,6 +293,17 @@ The lexical reference is the pinned Rust 1.85.0 Reference on
 [strings](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#string-literals)
 including [raw strings](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#raw-string-literals),
 and [comments](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/comments.md).
+
+The profile also admits unsuffixed `0b`, `0o`, and `0x` integers. These prefixes
+require at least one digit of the corresponding radix and admit underscores
+anywhere after the prefix. A missing digit is diagnosed over the prefix and any
+underscores, including at EOF. An out-of-range decimal digit is diagnosed
+through that digit. The scanner retains spelling without decoding a value.
+Numeric suffixes and floats are unsupported, as are reserved base-prefixed forms
+using a float dot or a binary/octal exponent. A dot before another dot or a word
+start remains punctuation. See the pinned Reference on
+[integer literals](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#integer-literals)
+and [reserved number forms](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#reserved-forms-similar-to-number-literals).
 -/
 public def lex (source : String) : Except Diagnostic RawStream :=
   let chars := source.toList
