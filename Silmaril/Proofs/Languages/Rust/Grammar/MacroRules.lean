@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Rust.Grammar.MacroRules
 import all Silmaril.Languages.Rust.Grammar.MacroRules
+import Silmaril.Languages.Rust.Token.CompoundPunctuation.Thms
 
 namespace Silmaril.Proofs.Languages.Rust.Grammar
 
@@ -36,7 +37,9 @@ private theorem parseRule_sound {eof : Nat} {trees rest : List TokenTree} {rule 
     cases left
     simp only [leftEq, bind, Except.bind] at h
     split at h
-    · rename_i eqSpan gtSpan spacing afterArrow
+    · rename_i eqSpan gtSpan spacing afterArrow arrowEq
+      have written := parseCompoundPunctuationPrefix_iff.mp arrowEq
+      cases written
       cases rightEq : parseRuleGroup .transcriber eof "a grouped macro transcriber" afterArrow with
       | error err => simp [rightEq] at h
       | ok right =>
@@ -54,7 +57,8 @@ private theorem parseRule_complete {eof : Nat} {trees rest : List TokenTree} {ru
   cases h with
   | arm left right =>
     unfold ParsedMacroRuleContents at left right
-    simp [parseRule, parseRuleGroup, bind, Except.bind, pure, Except.pure, left, right]
+    simp [parseRule, parseRuleGroup, parseCompoundPunctuationPrefix,
+      bind, Except.bind, pure, Except.pure, left, right]
 
 private theorem rule_progress {trees rest : List TokenTree} {rule : MacroRule}
     {Contents : MacroRuleContents} (h : MacroRulePrefix Contents trees rule rest) :
@@ -229,26 +233,39 @@ private theorem parseRepetitionSeparator_iff {eof : Nat} {trees rest : List Toke
   constructor
   · intro h
     unfold parseRepetitionSeparator at h
-    cases eq : lifetimeSeparator trees with
+    cases compoundEq : parseCompoundPunctuationPrefix trees with
     | some parsed =>
-      obtain ⟨written, suffix⟩ := parsed
-      simp [eq] at h
+      obtain ⟨punctuation, suffix⟩ := parsed
+      simp [compoundEq] at h
       obtain ⟨rfl, rfl⟩ := h
-      exact .lifetime (lifetimeSeparator_iff.mp eq)
+      exact .compound (parseCompoundPunctuationPrefix_iff.mp compoundEq)
     | none =>
-      simp only [eq] at h
-      split at h
-      · contradiction
-      · rename_i sepSpan token suffix notDollar
-        cases h
-        exact .leaf notDollar (noLifetimeSeparator_iff.mp eq)
-      · contradiction
+      simp only [compoundEq] at h
+      cases lifetimeEq : lifetimeSeparator trees with
+      | some parsed =>
+        obtain ⟨written, suffix⟩ := parsed
+        simp [lifetimeEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        exact .lifetime (lifetimeSeparator_iff.mp lifetimeEq)
+      | none =>
+        simp only [lifetimeEq] at h
+        split at h
+        · contradiction
+        · rename_i sepSpan token suffix notDollar
+          cases h
+          exact .leaf notDollar (noLifetimeSeparator_iff.mp lifetimeEq)
+            (parseCompoundPunctuationPrefix_eq_none_iff.mp compoundEq)
+        · contradiction
   · intro h
     cases h with
     | lifetime written =>
-      simp [parseRepetitionSeparator, lifetimeSeparator_iff.mpr written]
-    | leaf notDollar noLifetime =>
-      simp [parseRepetitionSeparator, noLifetimeSeparator_iff.mpr noLifetime]
+      cases written with
+      | lifetime adjacent => simp [parseRepetitionSeparator, parseCompoundPunctuationPrefix, lifetimeSeparator, adjacent]
+    | compound written =>
+      simp [parseRepetitionSeparator, parseCompoundPunctuationPrefix_iff.mpr written]
+    | leaf notDollar noLifetime noCompound =>
+      simp [parseRepetitionSeparator, noLifetimeSeparator_iff.mpr noLifetime,
+        parseCompoundPunctuationPrefix_eq_none_iff.mpr noCompound]
 
 public theorem parseMacroRepetitionTail_iff {eof : Nat} {trees rest : List TokenTree}
     {separator : Option MacroRepetitionSeparator} {op : MacroRepetitionOp} {span : Span} :
