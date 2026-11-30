@@ -141,6 +141,17 @@ private theorem terminal_row {Φ : Type} {slots : List Bool} {lit : Φ → Optio
     encodeValue ULift.up (packet body.tag (body.output.eval ((Syntax.emptyBindings.push caller).push incoming))).2.val)) : Tree (Request Φ) _) = _
   rw [packet_value]
 
+theorem row_replay {κ : Type 1} {P : FlatInstitution.Signature.{0, 0} κ}
+    {slots : List Bool} {literals : P.Instr → Option Bool} {k : Nat}
+    (p : Profile slots literals k) (caller : Payload Bit)
+    (names : Fin ((layout slots).length + 2) ≃ K) (i : Fin (layout slots).length) :
+    p.machine.RowReplay caller names literals i ((p i).code) := by
+  cases row : p i with
+  | transfer control supported agrees =>
+    exact PacketDispatch.transfer_replay (P := P) p.machine caller names literals i control supported agrees
+      (by change (p i).control = _; rw [row]; rfl)
+  | terminal body => exact terminal_row p caller names i body row
+
 section Named
 
 variable {κ V K : Type 1} [DecidableEq V] [DecidableEq K]
@@ -155,15 +166,8 @@ theorem named_tree
     LiveOut.observeRaw (rawWithLiterals literals) (numberedInterface (κ := κ) seed names).exits
       (fun _ => registers) source store =
       ck.profile.machine.tree configs caller ⟨0, caller⟩ := by
-  have rows (i : Fin (layout slots).length) :
-      ck.profile.machine.RowReplay caller names literals i ((ck.profile i).code) := by
-    cases row : ck.profile i with
-    | transfer control supported agrees =>
-      exact PacketDispatch.transfer_replay ck.profile.machine caller names literals i control supported agrees
-        (by change (ck.profile i).control = _; rw [row]; rfl)
-    | terminal body => exact terminal_row ck.profile caller names i body row
   have eq := PacketDispatch.named_tree_of_readback ck.profile.machine ck.admitted _ ck.readback store caller
-    configs seedValue rows
+    configs seedValue (row_replay (P := P) ck.profile caller names)
   simpa [PacketDispatch.LiveOutList.fields, List.map_map, Function.comp_def] using eq
 
 theorem observes

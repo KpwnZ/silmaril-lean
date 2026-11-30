@@ -84,11 +84,10 @@ private theorem bind_injective {X Y : Type 1} (f : X → Y) (g : Y → X) (inv :
 section Numbered
 
 variable {d : Nat} {keys : Fin (d + 2) ≃ K}
-  {admission : Admission P (numberedInterface (κ := κ) seed keys) fields source}
+  {g : CFG V K P.Instr}
 local notation "J" => (numberedInterface (κ := κ) seed keys)
-local notation "g" => admission.versioned.source
 
-private theorem treeNumber_eq {code : FiniteCFG P.Instr d 2 1} (readback : NumberedReadback admission code) (p : K × Value α) :
+private theorem treeNumber_eq {code : FiniteCFG P.Instr d 2 1} (readback : LexicalNumberedReadback (P := P) (seed := seed) (names := keys) g code) (p : K × Value α) :
     treeNumber (labelIndex (g).blocks (J).exits) p = number keys p := by
   have atName := readback.numbered (keys.symm p.1)
   rw [Equiv.apply_symm_apply] at atName
@@ -96,7 +95,7 @@ private theorem treeNumber_eq {code : FiniteCFG P.Instr d 2 1} (readback : Numbe
   rw [atName]
   rfl
 
-private theorem block_hit {code : FiniteCFG P.Instr d 2 1} (readback : NumberedReadback admission code) (i : Fin d) :
+private theorem block_hit {code : FiniteCFG P.Instr d 2 1} (readback : LexicalNumberedReadback (P := P) (seed := seed) (names := keys) g code) (i : Fin d) :
     (g).blocks.findFinIdx? (fun item => keys (i.castAdd 2) == item.1) =
       some (Fin.cast readback.count.symm i) := by
   have numbered := readback.numbered (i.castAdd 2)
@@ -111,7 +110,7 @@ private theorem block_hit {code : FiniteCFG P.Instr d 2 1} (readback : NumberedR
       simp [labelIndex, hit, ext, readback.count] at numbered
       omega
 
-private theorem exit_miss {code : FiniteCFG P.Instr d 2 1} (readback : NumberedReadback admission code) (i : TwoRequest.Tag) :
+private theorem exit_miss {code : FiniteCFG P.Instr d 2 1} (readback : LexicalNumberedReadback (P := P) (seed := seed) (names := keys) g code) (i : TwoRequest.Tag) :
     (g).blocks.lookup (keys (i.natAdd d)) = none := by
   apply List.lookup_eq_none_iff.mpr
   have noHit : (g).blocks.findFinIdx? (fun item => keys (i.natAdd d) == item.1) = none := by
@@ -233,7 +232,7 @@ private theorem entry_eq (caller : Syntax.Payload Bit) (seedValue : input (seed,
   let env : Env α := fun _ => encodeValue atom caller.val
   have read := entryAt lexical (I).exits (I).version.names checked.count checked.accepted instr input env
     (fun _ => seedValue.symm)
-  simp only [treeNumber_eq (checked.readback)] at read
+  simp only [treeNumber_eq checked.readback.lexical] at read
   apply bind_injective (E := E) (number names) (restore names) (restore_number names)
   change ((lexical).entry.evalJump m input >>= fun p => pure (number names p)) = _
   rw [read]
@@ -248,9 +247,9 @@ private theorem block_eq (agrees : QueryAgreement opcode atom query instr)
   let payload := Value.pair (encodeValue atom p.2.val) .unit
   let env : Env α := fun _ => .unit
   have read := stepAt lexical (I).exits (I).version.names checked.count checked.accepted instr input env
-    payload (names (index.castAdd 2)) index (block_hit (checked.readback) index)
+    payload (names (index.castAdd 2)) index (block_hit checked.readback.lexical index)
   have numberFn : treeNumber (labelIndex (lexical).blocks (I).exits) = (number (α := α) names) :=
-    funext (treeNumber_eq (checked.readback))
+    funext (treeNumber_eq checked.readback.lexical)
   rw [numberFn] at read
   apply bind_injective (E := E) (Sum.map id (number names)) (Sum.map id (restore names)) (by
     intro out
@@ -280,7 +279,7 @@ theorem localStep (agrees : QueryAgreement opcode atom query instr)
   rcases state with ⟨i | p⟩
   · let pending := encodeCursorWith (liveValues profile) names atom (atExit i)
     have miss : CFG.Cyclic.stepSSA m (lexical).blocks input pending = pure (.inl pending) := by
-      simp only [CFG.Cyclic.stepSSA, pending, encodeCursorWith, atExit, exit_miss (checked.readback) i]
+      simp only [CFG.Cyclic.stepSSA, pending, encodeCursorWith, atExit, exit_miss checked.readback.lexical i]
     change (pure (Sum.inl (exitResult (liveValues profile) i : Transfer α) : Transfer α ⊕ Cursor Packets) >>= _) = mapReturn _ _ pending
     simp only [mapReturn, miss, pure_bind, liftPure, Function.comp_apply, Sum.map_inl, id_eq, Sum.elim_inl]
     have out := finish_number names i (exitPayload (α := α) (liveValues profile i))
@@ -300,25 +299,24 @@ omit checked
 section Readback
 
 variable {d : Nat} {keys : Fin (d + 2) ≃ K}
-  {admission : Admission P (numberedInterface (κ := κ) seed keys) fields source}
-  {target : FiniteCFG P.Instr d 2 1} (readback : NumberedReadback admission target)
+  {g : CFG V K P.Instr} (envStore : V → Value α)
+  {target : FiniteCFG P.Instr d 2 1} (readback : LexicalNumberedReadback (P := P) (seed := seed) (names := keys) g target)
 local notation "J" => (numberedInterface (κ := κ) seed keys)
-local notation "g" => admission.versioned.source
 include readback
 
-theorem numbered_entry_eval (env : Env α) (agrees : ∀ i, env i.val = input ((J).version.names i)) :
-    ((g)).entry.evalJump m input =
+theorem numbered_entry_eval (env : Env α) (agrees : ∀ i : Fin 1, env i.val = envStore seed) :
+    ((g)).entry.evalJump m envStore =
       (region instr env target.entry.erase >>= fun p => pure (restoreAt keys p)) := by
-  have read := entryAt (g) (J).exits (J).version.names readback.count readback.accepted instr input env agrees
+  have read := entryAt (g) (J).exits (fun _ => seed) readback.count readback.accepted instr envStore env agrees
   simp only [treeNumber_eq readback] at read
   have decoded := congrArg (fun t : Tree E (Transfer α) => t >>= fun p => pure (restoreAt keys p)) read
   have inverse (q : K × Value α) : restoreAt keys (number keys q) = q := restore_number keys q
   simpa only [bind_assoc, pure_bind, inverse, bind_pure] using! decoded
 
 theorem numbered_block_eval (env : Env α) (p : Value α) (i : Fin d) :
-    CFG.Cyclic.stepSSA m ((g)).blocks input (keys (i.castAdd 2), p) =
+    CFG.Cyclic.stepSSA m g.blocks envStore (keys (i.castAdd 2), p) =
       (region instr (extend env p) (target.block i).erase >>= fun q => pure (.inr (restoreAt keys q))) := by
-  have read := stepAt (g) (J).exits (J).version.names readback.count readback.accepted instr input env
+  have read := stepAt (g) (J).exits (fun _ => seed) readback.count readback.accepted instr envStore env
     p (keys (i.castAdd 2)) i (block_hit readback i)
   have numberFn : treeNumber (labelIndex ((g)).blocks (J).exits) = (number (α := α) keys) :=
     funext (treeNumber_eq readback)
@@ -333,7 +331,7 @@ theorem numbered_block_eval (env : Env α) (p : Value α) (i : Fin d) :
   simpa only [bind_assoc, pure_bind, inverse, bind_pure, Sum.map_inr] using! decoded
 
 theorem numbered_exit_eval (p : Value α) (i : TwoRequest.Tag) :
-    mapReturn (CFG.Cyclic.stepSSA m ((g)).blocks input)
+    mapReturn (CFG.Cyclic.stepSSA m g.blocks envStore)
       (liftPure fun t => FiniteCFG.packedTreeOutput (treeExitNumber (J).exits t)) (keys (i.natAdd d), p) =
       pure (.inl (FiniteCFG.packedTreeOutput (i.val, p))) := by
   simp [mapReturn, liftPure, CFG.Cyclic.stepSSA, exit_miss readback i, finish_number]
