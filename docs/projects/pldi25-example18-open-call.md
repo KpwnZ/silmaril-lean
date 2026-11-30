@@ -199,3 +199,45 @@ scope rules are `tree_borrows/expr_semantics.v:460–488` and
 open-call relation at `mutable_reorder_write_up_activated_paper.v:94–114`.
 This theorem uses the stated fixed-pool certificates at those boundaries.
 [Frozen artifact](https://zenodo.org/records/15002703/files/coq_artifact.zip)
+
+## An explicit child with one Initialized Reserved protector
+
+`Callee.Read.Scoped.Protected.open_child` opens a fresh child with an
+empty owner token. `acquire` then proves the literal mutable
+function-entry retag of a common allocated public root. The child
+allocation is separate from the parent's referent and pointer cell,
+and certified stores and peer footprints use other blocks. The retag
+inserts the fresh path `[old, nextTag]`, performs its initializing read,
+and records the one-byte strong protector in the runtime and the
+singleton payload in the owner map. The whole-state relation and
+parent frame extend across the reborrow.
+
+`match_peer` inverts an actual certified peer transition while the
+child is live. It retains the Reserved snapshot, the parent world,
+and the peer's permits. The snapshot at close contains one implicit
+read, which leaves the Active root and Reserved child entries equal
+to their pre-close entries. `close` runs that covering plan and
+inverts any actual target close. The live child ID is removed, which
+makes its strong protector inactive. The tree retains the child item
+and its historical protector ID. The public relation at the protected
+byte justifies restoring the parent owner map after erasing the child
+payload.
+
+The literal two-slot check selects `h`, binds its fresh pointer result,
+runs the existing recursive peer on a separate byte while the child
+is live, and resumes the original parent after the close.
+`resume_reserved` recovers the parent cleanup cell and cousin trees
+at the checked post-close states. The ranked adapter still needs a
+phase for the nonempty child payload and transport of its admitted
+read sites into the resumed caller. The existing empty-scope phase
+requires the absence of a runtime child protector.
+[Protected scope theorem header](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Callee/Read/Body/Scoped/Protected/Thms.lean)
+[Concrete pool check](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/FinitePools/Checks.lean)
+
+The pinned retag anchors are `tree_borrows/expr_semantics.v:529–533`,
+`tree_borrows/tree.v:141–151`, and `tree_borrows/bor_semantics.v:780–809,934–946`.
+The close calculation uses `bor_semantics.v:381–389,480–500,839–878,965–977`
+and `expr_semantics.v:480–488`. The frozen `sim_endcall_own` takes an empty
+logical payload. The model-local close uses the independently checked
+public relation for its singleton protected byte.
+[Frozen artifact](https://zenodo.org/records/15002703/files/coq_artifact.zip)
