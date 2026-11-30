@@ -3,7 +3,12 @@ module
 public import Silmaril.Numeric.Ieee754.Rounding.ScalarError
 public import Silmaril.SSA.MLIR.Tensor.Defs
 
-/-! # Pointwise numeric addition on static tensor indices -/
+/-! # Pointwise numeric addition on static tensor indices
+
+Flag-free `arith.addi` keeps its wrapping semantics when the signed fit guard fails.
+The rounded tensor operation models pointwise addition and supplies no floating-point
+execution, layout lowering, or proof of a particular adapter's observation law.
+-/
 
 @[expose] public section
 
