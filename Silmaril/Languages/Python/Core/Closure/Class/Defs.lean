@@ -196,8 +196,8 @@ def linkedInstanceLineage (heap : Heap) (instanceValue : LinkedInstance) : Excep
   let (definition, _, _) ← instanceParts heap instanceValue
   checkedLineage heap definition
 
-/-- Stock instance tests over the checked single-base profile compare live
-class identities. Scalar classinfo errors are delivered after preparation. -/
+/-- Stock instance tests use live linked class identities or the ancestry
+of a represented stock exception. Classinfo errors follow operand preparation. -/
 def invokeStockIsinstance (heap : Heap) : List Value → Except Failure Value
   | [.linkedInstance instanceValue, .linkedClass expected] => do
     let actual ← linkedInstanceLineage heap instanceValue
@@ -205,6 +205,12 @@ def invokeStockIsinstance (heap : Heap) : List Value → Except Failure Value
     return .bool (actual.contains expected.identity)
   | [.linkedInstance instanceValue, .stockObjectClass] =>
     (linkedInstanceLineage heap instanceValue).map fun _ => .bool true
+  | [.exceptionInstance value, .exceptionClass expected] =>
+    .ok (.bool (decide (expected.catches value.classify)))
+  | [.exceptionInstance _, .stockObjectClass] => .ok (.bool true)
+  | [.exceptionInstance _, .stockStrClass] | [.exceptionInstance _, .stockTypeClass] => .ok (.bool false)
+  | [.exceptionInstance _, .int _] | [.exceptionInstance _, .bool _] | [.exceptionInstance _, .none]
+  | [.exceptionInstance _, .float64 _] | [.exceptionInstance _, .text _]
   | [.linkedInstance _, .int _] | [.linkedInstance _, .bool _] | [.linkedInstance _, .none]
   | [.linkedInstance _, .float64 _] | [.linkedInstance _, .text _] =>
     .error (.defined (typeError "isinstance() arg 2 must be a type, a tuple of types, or a union"))
@@ -255,13 +261,13 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .float64 _ => some "float"
   | .text _ => some "str"
   | .none => some "NoneType"
-  | .function _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper => some "function"
+  | .function _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .assertInHelper => some "function"
   | .boundMethod _ => some "method"
   | .tuple _ | .tupleObject _ => some "tuple"
   | .dictionary _ => some "dict"
   | .stockHasattr | .stockIsinstance => some "builtin_function_or_method"
   | .stockObject _ => some "object"
-  | .stockObjectClass | .stockTypeClass | .linkedClass _ | .exceptionClass _ => some "type"
+  | .stockObjectClass | .stockTypeClass | .stockStrClass | .linkedClass _ | .exceptionClass _ => some "type"
   | .linkedInstance instanceValue => (instanceParts heap instanceValue).toOption.map
       fun (definition, _, _) => definition.name
   | .exceptionInstance exception => some (exceptionTypeName exception.classify)
