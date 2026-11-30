@@ -46,3 +46,56 @@ private meta def bytes (s : String) : Bytes := s.toUTF8.data.toList
 #guard decode (bytes "a\nb") = Silmaril.Formats.Csv.decode (bytes "a\nb")
 #guard encode [[bytes "a,b", []]] = Silmaril.Formats.Csv.encode [[bytes "a,b", []]]
 #guard Silmaril.Formats.Csv.decode (bytes "café") = none
+
+-- Tab is structural in TSV and is data inside quotes. Comma is ordinary data.
+#guard decode (bytes "α,β\t\"a\tb\"\t\"x\"\"y\r\nz\"\t\r\n\t") .tsv =
+  some [[bytes "α,β", bytes "a\tb", bytes "x\"y\r\nz", []], [[], []]]
+#guard encode [[bytes "α,β", bytes "a\tb", bytes "x\"y\r\nz", []]] .tsv =
+  some (bytes "\"α,β\"\t\"a\tb\"\t\"x\"\"y\r\nz\"\t\"\"\r\n")
+#guard decode [] .tsv = some []
+#guard decode (bytes "\r\n") .tsv = some [[[]]]
+#guard decode (bytes "a\tb\n") .tsv = none
+#guard decode (bytes "a\rb") .tsv = none
+#guard decode (bytes "\"a\"x\tb") .tsv = none
+#guard decode (bytes "\"a\tb") .tsv = none
+#guard decode (bytes "a\"b\t") .tsv = none
+#guard decode [0xC3, 0x09, 0xA9] .tsv = none
+#guard encode [[]] .tsv = none
+#guard encode [[[0x00]]] .tsv = none
+
+-- Runtime selection rejects collisions and invalid byte classes.
+#guard ([0x22, 0x0D, 0x0A, 0x00, 0x1F, 0x7F, 0x80] : List UInt8).all
+  (fun separator => (Dialect.ofSeparator separator).isNone)
+#guard (Dialect.ofSeparator 0x3B).bind (decode (bytes "a,b;\"c;d\";") ·) =
+  some [[bytes "a,b", bytes "c;d", []]]
+#guard (Dialect.ofSeparator 0x20).bind (decode (bytes "a  b") ·) =
+  some [[bytes "a", [], bytes "b"]]
+#guard decode (bytes "a\\b\tc") .tsv = some [[bytes "a\\b", bytes "c"]]
+
+private meta def lfCsv : Dialect := { Dialect.csv with recordEnding := .lf }
+private meta def lfTsv : Dialect := { Dialect.tsv with recordEnding := .lf }
+
+-- LF is exact outside quotes. CR, LF and CRLF survive inside them.
+#guard decode (bytes "a\nb") lfCsv = some [[bytes "a"], [bytes "b"]]
+#guard decode (bytes "a\nb\n") lfCsv = decode (bytes "a\nb") lfCsv
+#guard decode [] lfCsv = some []
+#guard decode (bytes "\n") lfCsv = some [[[]]]
+#guard decode (bytes "a,\n\n") lfCsv = some [[bytes "a", []], [[]]]
+#guard decode (bytes "\"é\r\nβ\"\"\"\t\"a\rb\nc\"\t\n") lfTsv =
+  some [[bytes "é\r\nβ\"", bytes "a\rb\nc", []]]
+#guard encode [[bytes "é\r\nβ\"", bytes "a\rb\nc", []]] lfTsv =
+  some (bytes "\"é\r\nβ\"\"\"\t\"a\rb\nc\"\t\"\"\n")
+#guard decode (bytes "a\r\nb") lfCsv = none
+#guard decode (bytes "a\nb\r\n") lfCsv = none
+#guard decode (bytes "a\r\nb\n") lfCsv = none
+#guard decode (bytes "\"a\"\r\n") lfCsv = none
+#guard decode (bytes "a\r") lfCsv = none
+#guard decode (bytes "\"a\nb") lfCsv = none
+#guard decode (bytes "\"a\"x\n") lfCsv = none
+#guard decode [0xC3, 0x0A, 0xA9] lfCsv = none
+
+-- The CRLF presets still require CRLF and still preserve quoted LF.
+#guard decode (bytes "a\r\nb\n") = none
+#guard decode (bytes "\"a\nb\"\r\n") = some [[bytes "a\nb"]]
+#guard decode (bytes "a\r\nb\r\n") = some [[bytes "a"], [bytes "b"]]
+#guard encode [[bytes "a"], [bytes "b"]] = some (bytes "\"a\"\r\n\"b\"\r\n")
