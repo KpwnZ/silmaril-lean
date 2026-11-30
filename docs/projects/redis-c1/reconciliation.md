@@ -5,6 +5,9 @@ subsequent increment, current cumulative counts and the LCS boundary.
 
 Reconciles the pinned Redis Open Source **8.12.0 GA** baseline ([reference.json](reference.json), [inventory.json](inventory.json), [coverage.toml](coverage.toml)) against `origin/main` (`618a17eccf`; last Redis merge `#6541` at `64a869059d`) after three cumulative A2 increments merged on top of the [#6494](https://github.com/hiloopai/silmaril-lean/pull/6494) reconciliation (`b5acfa25cf`):
 
+The [LCS wire profile](experimental/wire-lcs.md) records the latest cumulative
+totals and coverage boundaries after the PFADD profile.
+
 - **A2 Phase 7 — [#6503](https://github.com/hiloopai/silmaril-lean/pull/6503)** (`Data.ResponseAdapter`, `ArrayArgv`, `WireHistory.Arrays`, `WireExec.Arrays`): response-error adapter seam + bounded sparse arrays `ARSET`/`ARMSET`/`ARGET`/`ARMGET`/`ARGETRANGE`/`ARDEL`/`ARDELRANGE`/`ARLEN`/`ARCOUNT` (+9 first-byte routes, +9 argv shapes, +9 typed entries).
 - **A2 Phase 8 — [#6527](https://github.com/hiloopai/silmaril-lean/pull/6527)** (`HashArgv`, `WireHistory.Arrays`, `WireExec.Arrays`): remaining typed hash routes `HGETEX` (option-free counted), `HINCRBY`, `HRANDFIELD` (+3 first-byte routes, +5 argv shapes; already in `Data.AdmissibleHistory.Request`, moving 3 entries from typed-only to argv-routed across `HashArgv` and all stacked `WireHistory`/`WireExec` routers).
 - **A2 Phase 9 — [#6541](https://github.com/hiloopai/silmaril-lean/pull/6541)** (`PackedBitfieldArgv`, `WireHistory.PackedBitfields`, `WireExec.PackedBitfields`): adapter-backed dense packed bitfields `BITFIELD`/`BITFIELD_RO` (+2 first-byte routes with bounded 0–128 post-key token group grammar, +2 typed entries).
