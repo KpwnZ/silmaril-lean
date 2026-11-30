@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.NativeFeedback.Uniformity.Defs
+public import Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Native.Comparison.Plan.Defs
 public import Silmaril.Semantics.Brookes.Divergence.Context.Defs
 import Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Native.Comparison.Thms
 import Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Native.Renaming.Thms
@@ -117,13 +117,13 @@ private def normalizeLeft (hh : HasType Instr Γ (.snoc β A) h A')
         returningRefl (Sum.inr (α := value B) v))
 
 set_option backward.isDefEq.respectTransparency false in
-public theorem iterUniformity_compares_of (ha : HasType Instr Γ β a A)
+public theorem iterUniformity_compares (ha : HasType Instr Γ β a A)
     (hh : HasType Instr Γ (.snoc β A) h A') (hp : Pure (⊥ : Bool) h)
     (hb : HasType Instr Γ (.snoc β A) b (coprod B A))
     (hb' : HasType Instr Γ (.snoc β A') b' (coprod B A'))
     (square : Deriv (⊥ : Bool) Γ (.case hb (.inl HasType.newest) (.inr hh.underBinder))
       (hb'.underBinder.instantiate hh))
-    (ih : Native.Compares square) (subst : Native.UniformitySubstitution hh hb') :
+    (ih : Native.Compares square) :
     Native.Compares (.iterUniformity ha hh hp hb hb' square) := by
   intro γ ρ
   choose steps f returns using fun x : value A => Native.pure_lowerNative_silentReturn hh hp γ (ρ, x)
@@ -131,26 +131,31 @@ public theorem iterUniformity_compares_of (ha : HasType Instr Γ β a A)
   let seed := lowerNative ha γ ρ
   let body x := lowerNative hb γ (ρ, x)
   let body' x := lowerNative hb' γ (ρ, x)
+  have rightAt (x : value A) :
+      (lowerNative (hb'.underBinder.instantiate hh) γ (ρ, x)).MutuallySimulates (body' (f x)) := by
+    have opened := Native.lowerNative_instantiate hh (hb'.underBinder (X := A)) γ (ρ, x) (returns x)
+    change Lowered.MutuallySimulates _ (lowerNative hb' γ (ρ, f x))
+    exact (Native.lowerNative_underBinder hb' γ ρ x (f x)) ▸ opened
   let squareAt (x : value A) :=
     ((normalizeLeft hh hb γ ρ f pureMap x).trans (bilateralOf (ih γ (ρ, x)))).trans
-      (bilateralOf (subst γ ρ x (returns x)))
+      (bilateralOf (rightAt x))
   let seedSquare := mapThen seed f (fun x => lowerNative hh γ (ρ, x)) fun x => (pureMap x).symm
   exact mutuallySimulates (Machine.Bilateral.iterateMap
     (body := fun x => (body x).machine) (body' := fun x => (body' x).machine)
     (enter := fun x => (body x).entry) (enter' := fun x => (body' x).entry)
     seedSquare squareAt)
 
-public theorem iterUniformity_parallelEquivalent_of (ha : HasType Instr Γ β a A)
+public theorem iterUniformity_parallelEquivalent (ha : HasType Instr Γ β a A)
     (hh : HasType Instr Γ (.snoc β A) h A') (hp : Pure (⊥ : Bool) h)
     (hb : HasType Instr Γ (.snoc β A) b (coprod B A))
     (hb' : HasType Instr Γ (.snoc β A') b' (coprod B A'))
     (square : Deriv (⊥ : Bool) Γ (.case hb (.inl HasType.newest) (.inr hh.underBinder))
       (hb'.underBinder.instantiate hh))
-    (ih : Native.Compares square) (subst : Native.UniformitySubstitution hh hb')
+    (ih : Native.Compares square)
     (γ : CtxDen Γ) (ρ : BoundDen β) :
     let p := lowerNative (.iter ha hb) γ ρ
     let q := lowerNative (.iter (.let₁ ha hh) hb') γ ρ
     p.machine.ParallelEquivalent p.entry q.machine q.entry :=
-  (bilateralOf (iterUniformity_compares_of ha hh hp hb hb' square ih subst γ ρ)).parallelEquivalent
+  (bilateralOf (iterUniformity_compares ha hh hp hb hb' square ih γ ρ)).parallelEquivalent
 
 end Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.NativeFeedback.Uniformity

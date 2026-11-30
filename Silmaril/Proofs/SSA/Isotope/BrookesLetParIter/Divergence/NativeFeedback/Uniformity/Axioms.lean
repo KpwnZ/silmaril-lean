@@ -8,7 +8,7 @@ open Lean Elab Command
 open Silmaril.Isotope.BrookesLetParIter.Divergence.Native
 
 run_cmd do
-  for decl in [``iterUniformity_compares_of, ``iterUniformity_parallelEquivalent_of] do
+  for decl in [``iterUniformity_compares, ``iterUniformity_parallelEquivalent] do
     let axioms ← collectAxioms decl
     for name in axioms do
       unless [`propext, `Classical.choice, `Quot.sound].contains name do
