@@ -54,6 +54,16 @@ theorem tctx_incl_perm (E : ExternalCtx) (L : LocalCtx) {T U : TypeCtx GF}
     (perm : T.Perm U) : TypeCtxIncl E L T U :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.tctx_incl_perm E L perm
 
+/-- Compose semantic context inclusions while returning the original local fraction. -/
+theorem tctx_incl_trans (E : ExternalCtx) (L : LocalCtx) {T U V : TypeCtx GF}
+    (first : TypeCtxIncl E L T U) (second : TypeCtxIncl E L U V) : TypeCtxIncl E L T V :=
+  Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.tctx_incl_trans E L first second
+
+/-- Preserve the exact suffix of a context inclusion. -/
+theorem tctx_incl_frame_r (E : ExternalCtx) (L : LocalCtx) (frame : TypeCtx GF) {T U : TypeCtx GF}
+    (incl : TypeCtxIncl E L T U) : TypeCtxIncl E L (T ++ frame) (U ++ frame) :=
+  Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.tctx_incl_frame_r E L frame incl
+
 /-- Source `tctx_extract_hasty_here_eq`. Select the head entry at the same
 path and ownership. -/
 theorem tctx_extract_hasty_here_eq (E : ExternalCtx) (L : LocalCtx)
