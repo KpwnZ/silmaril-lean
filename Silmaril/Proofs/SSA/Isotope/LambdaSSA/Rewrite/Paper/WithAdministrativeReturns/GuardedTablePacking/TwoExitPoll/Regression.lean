@@ -1,6 +1,7 @@
 module
 
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.MinimalRepair.Thms
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.ReplyDispatch.Thms
 
 namespace Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll.Tests
 
@@ -57,5 +58,65 @@ example : ¬ Valid direct.written_typed.hasType swapped.written_typed.hasType :=
   intro h
   have eq := direct.poll_eq_of_observe swapped (observe_eq_of_valid h false)
   cases eq
+
+namespace ReplyDispatch
+
+private def forward : Poll := ⟨false, true, true, false⟩
+private def reverse : Poll := ⟨true, false, false, true⟩
+
+private def shared : TwoExitPoll.ReplyDispatch.Schedule := ⟨true, forward, forward⟩
+private def branched : TwoExitPoll.ReplyDispatch.Schedule := ⟨true, forward, reverse⟩
+
+private def forwardCode {n : Nat} : Code 3 (n + 1) :=
+  .ask false (.read 0) (.ask true (.read 0) (.ret 1 0) (.ret 2 0)) (.ret 0 0)
+
+private def reverseCode {n : Nat} : Code 3 (n + 1) :=
+  .ask true (.read 0) (.ret 0 0) (.ask false (.read 0) (.ret 2 0) (.ret 1 0))
+
+/-- Each reply arm of the producer returns the actual payload to the same
+continuation. The first visible request is inside the term scrutinee. -/
+private def withProducer : TwoExitPoll.ReplyDispatch.Spelling shared :=
+  ⟨.letBit (.ask true (.read 0) (.ret 0 0) (.ret 0 0)) forwardCode, rfl⟩
+
+private def withSplit : TwoExitPoll.ReplyDispatch.Spelling shared :=
+  ⟨.ask true (.read 0) forwardCode forwardCode, rfl⟩
+
+private def withDifferentRight : TwoExitPoll.ReplyDispatch.Spelling branched :=
+  ⟨.ask true (.read 0) forwardCode reverseCode, rfl⟩
+
+example : ¬ (withProducer.body.normalize id).exitOrder.Nodup := by decide
+
+example : WithAdministrativeReturns.Eqv false [Bit] withProducer.written withSplit.written Exits :=
+  (withProducer.replay_iff_observe withSplit).2
+    (funext fun g => (withProducer.observe_eq_iter g).trans (withSplit.observe_eq_iter g).symm)
+
+example : ¬ Valid withProducer.written_typed.hasType withDifferentRight.written_typed.hasType := by
+  intro h
+  have eq := withProducer.schedule_eq_of_observe withDifferentRight (observe_eq_of_valid h false)
+  have right := congrArg TwoExitPoll.ReplyDispatch.Schedule.right eq
+  cases right
+
+example {a : Poll} (p : Spelling a) : observe withProducer.written false ≠ observe p.written false := by
+  intro equal
+  have short := p.accept_mem false false false false
+  rw [← equal] at short
+  have long := withProducer.trace_length_ge short
+  simp at long
+
+/-- The request inside the producer runs once per round. The first round
+changes the state on the backedge, and the next round starts the dispatch
+again on that new state. The last reply selects either same-typed exit. -/
+example (out : Bool) :
+    (.ok ((if out then 1 else 0), encodeBit (bit false)),
+      (FreeMonoid.of (event true false (false, true)) *
+        FreeMonoid.of (event false true (true, true))) *
+      (FreeMonoid.of (event true true (true, false)) *
+        (FreeMonoid.of (event false false (false, true)) * FreeMonoid.of (event true true (out, false))))) ∈
+      (observe withProducer.written false).outcomes := by
+  cases out
+  · exact withProducer.backedge_mem false false true true true false true false false
+  · exact withProducer.backedge_mem false false true true true false true true false
+
+end ReplyDispatch
 
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll.Tests
