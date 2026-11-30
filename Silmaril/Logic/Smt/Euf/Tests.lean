@@ -2,7 +2,7 @@ module
 
 import Silmaril.Logic.Smt.Euf.Thms
 import all Silmaril.Logic.Smt.Euf.Finite.Thms
-import all Silmaril.Proofs.Logic.Smt.Euf.Finite.Policy
+meta import Silmaril.Logic.Smt.Euf.Finite.Thms
 import Silmaril.Logic.Smt.DPLLT.Euf.Thms
 
 namespace Silmaril.Logic.Smt.Euf.Tests
@@ -62,6 +62,8 @@ private def resultIndex {p : Problem sig} : Finite.Result p → Option Nat
 -- ordered congruence are needed to close the second.
 example : resultIndex (Finite.solve matchOp matchOp_self problem problem_user) = some 1 := by
   decide +kernel
+
+#guard resultIndex (Finite.solve matchOp matchOp_self problem problem_user) == some 1
 
 private def table : Array (Atom sig) := (problem.equalities ++ problem.disequalities).toArray
 private def atomMap : DPLLT.AtomMap sig := ⟨table.map Atom.toSmt⟩
