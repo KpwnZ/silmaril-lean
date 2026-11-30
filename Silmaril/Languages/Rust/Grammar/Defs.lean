@@ -55,6 +55,12 @@ def parseFnTypeParams (fuel eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (List Ident × List TokenTree) :=
   Parser.fnTypeParams fuel eofByte trees
 
+/-- Parse one free function starting at `fn`, leaving its following sibling trees
+unconsumed. The trees and `eofByte` follow the `TokenStream` source contract. -/
+def parseFnPrefix (eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (FnItem × List TokenTree) :=
+  Parser.functionPrefix eofByte trees
+
 /-- Parse a complete file from explicit trees and an original-source EOF byte offset.
 The caller supplies the lexical, grouping, and span guarantees of `TokenStream`. -/
 def parseFileTrees (eofByte : Nat) (trees : List TokenTree) : Except Diagnostic File :=
