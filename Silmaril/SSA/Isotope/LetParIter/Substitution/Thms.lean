@@ -17,6 +17,10 @@ universe u v w q r
 variable {τ : Type u} [TypeFormers τ] [Subtyping τ] [TypeModel.{u, v} τ]
   {n k : Nat} {β : BoundCtx τ n} {δ : BoundCtx τ k}
 
+@[simp] theorem get_envOf (β : BoundCtx τ n)
+    (f : (i : Fin n) → TyDen (β.get i)) (i : Fin n) : BoundDen.get (envOf β f) i = f i :=
+  Proofs.get_envOf β f i
+
 @[simp] theorem get_pullBound (r : BoundCtx.Renaming β δ) (ρ : BoundDen δ) (i : Fin n) :
     BoundDen.get (pullBound r ρ) i = r.typed i ▸ BoundDen.get ρ (r.toFun i) :=
   Proofs.get_envOf β _ i

@@ -29,13 +29,7 @@ In this SC signature, identity is the only pure instruction. The
 
 A variable returns immediately. Instantiating it with the pure term
 `let₁ unit unit` produces a canonical entry that must first take a
-silent dispatch, so the two `Lowered` values differ. The general
-substitution and let-beta theorems in this module concern completed
-words. A raw-divergence proof for arbitrary total silent images needs
-a step comparison that composes through bind, parallel scheduling, and
-feedback while preventing the erasure of an infinite run. In particular,
-a newly invoked feedback body can reset its local image budget only
-after a matched feedback step. See the [ranked simulation interface][simulation].
+silent dispatch, so the two `Lowered` values differ.
 
 The [consumer regression][regression] checks a parallel identity,
 a let-beta body with a load and store, immediate substitution under
@@ -47,7 +41,43 @@ transitive axioms of the public statements.
 make check CHECK_TARGETS='+Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Substitution.Thms +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Substitution.Axioms'
 ```
 
+## Raw divergence
+
+Import [`Transport.Substitution.Simulation.Thms`][raw]. Use
+`lower_bsubst_mutuallySimulates` with total silent certificates for
+the values in the source bound environment, or `lower_bsubst_pure`
+to obtain the bound environment from syntactically pure images.
+The body may contain effects, parallel scheduling, and feedback.
+`lower_letBeta_mutuallySimulates` uses a certificate for the
+right-hand side. The theorem `lower_letBeta_pure` uses the syntactic
+purity guard on the exact generated equation.
+
+`Lowered.MutuallySimulates.observations` gives both inclusions of
+completed open words, productive raw prefix families, and raw silent
+divergence. The simulations preserve each literal visible label,
+including a load whose store is unchanged. Erasing a step of a silent
+image spends one unit of its remaining budget. The
+[combinator congruence][congruence] requires an actual target dispatch
+when bind or feedback starts another phase, which permits a fresh
+local budget. For the single initial dispatch that let-beta removes,
+the rank drops from one to zero.
+[Ranked simulation foundation][simulation]
+
+The [raw regression][raw-regression] transports an actual infinite
+silent loop with a non-immediate substitution image at each feedback
+invocation. It also checks both productive-observation directions for
+let-beta with a load loop and a parallel writer. The [raw audit][raw-audit]
+checks the transitive axioms of the ranked statements.
+
+```sh
+make check CHECK_TARGETS='+Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Substitution.Simulation.Thms +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Substitution.Simulation.Axioms'
+```
+
 [transport]: ../../Silmaril/SSA/Isotope/BrookesLetParIter/Divergence/Transport/Substitution/Thms.lean
 [regression]: ../../tests/ssa/BrookesLetParIterLowerSubstitution.lean
 [audit]: ../../Silmaril/Proofs/SSA/Isotope/BrookesLetParIter/Divergence/Transport/Substitution/Axioms.lean
 [simulation]: https://github.com/hiloopai/silmaril-lean/pull/5865
+[raw]: ../../Silmaril/SSA/Isotope/BrookesLetParIter/Divergence/Transport/Substitution/Simulation/Thms.lean
+[raw-regression]: ../../tests/ssa/BrookesLetParIterLowerRawSubstitution.lean
+[raw-audit]: ../../Silmaril/Proofs/SSA/Isotope/BrookesLetParIter/Divergence/Transport/Substitution/Simulation/Axioms.lean
+[congruence]: https://github.com/hiloopai/silmaril-lean/pull/5885
