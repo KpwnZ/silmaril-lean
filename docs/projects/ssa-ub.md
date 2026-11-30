@@ -1837,6 +1837,20 @@ returns an ordered pair of live-outs after changing handler state.
 This is the block-argument form of φ in the packet-local grammar.
 [Independent named SSA admission][ssa-ub-named-dispatch-independent-ssa]
 
+`compareLexicalCallers?` feeds two independent admissions into the same
+all-caller product and seed checks as named RTL. The maximum of the two
+existing reachable-pair cutoffs supplies the finite state carrier.
+Acceptance is equivalent to agreement of both caller seeds at both
+endpoints and satisfaction of the decorated packed sentence at both
+caller Bits for every supported deterministic handler on that cutoff.
+Rejection yields a caller, handler and initial state that falsify
+satisfaction and separate the actual handled lexical runners.
+A missing admission or invalid seed yields unknown, including when
+the other caller already gives a separating observation. The literal
+lexical regression reaches a differing second live-out only through
+the left caller's polling branch.
+[Whole-input lexical comparison][ssa-ub-named-dispatch-lexical-callers]
+
 ## Coverage and gaps
 
 | Language | Refinement and institutions in the repository | UB construction and remaining hypotheses |
@@ -2014,6 +2028,7 @@ lake build --wfail +Silmaril.SSA.Isotope.Institution.UndefinedBehaviour.LambdaSS
 [ssa-ub-named-ordered-liveout-silent]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Thms.lean
 [ssa-ub-named-ordered-identity]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Identity/Thms.lean
 [ssa-ub-open-guarded-silent]: ../../Silmaril/SSA/Isotope/Institution/UndefinedBehaviour/LambdaSSA/Overlay/Shape/Separation/DependentRequestTree/Native/OpenOperands/Step/Silent/Thms.lean
+[ssa-ub-named-dispatch-lexical-callers]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Handled/NamedSSA/Callers/Thms.lean
 [ssa-ub-named-dispatch-independent-ssa]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Handled/NamedSSA/Thms.lean
 [ssa-ub-named-dispatch-versioned-opcodes]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Opcode/Versioned/Thms.lean
 [ssa-ub-named-dispatch-versioned]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Handled/Versioned/Thms.lean

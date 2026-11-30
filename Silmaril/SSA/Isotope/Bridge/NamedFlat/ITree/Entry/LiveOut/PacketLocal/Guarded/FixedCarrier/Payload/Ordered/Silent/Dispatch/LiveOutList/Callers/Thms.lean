@@ -15,6 +15,7 @@ open LambdaSSA.UB.Overlay.Shape.DependentRequestTree.NativeExtraction.OpenOperan
 open LambdaSSA.UB.Overlay.Shape.TwoRequest (Tag)
 open Recognize (Bit numberedInterface requestTypes encodeValue)
 open Identity (layout)
+open PacketDispatch (Machine)
 open LiveBit (rawWithLiterals)
 open Syntax (Payload StatePrimitives Primitives)
 
@@ -26,6 +27,49 @@ universe v
 theorem seedsMatch_iff {V : Type 1} (seed : V) (stores : CallerStores V) :
     seedsMatch seed stores = true ↔ ∀ caller, stores caller seed = encodeValue ULift.up caller.val :=
   Silmaril.Proofs.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.OrderedLiveOut.PacketDispatch.LiveOutList.seeds_match_iff seed stores
+
+section Machine
+
+variable {Φ : Type} {V : Type 1} {slots : List Bool} {A : Syntax.Ty} [DecidableEq Φ]
+  (seed : V) (lower upper : Machine Φ slots A)
+  (configs : ConfigurationEnumeration (layout slots)) (replies : ReplyEnumeration (Recognize.signature Φ))
+  (stores stores' : CallerStores V) (selected selected' : Tag → Bool)
+
+local notation "answer" =>
+  compareMachineCallers? seed (some lower) (some upper) configs replies stores stores' selected selected'
+local notation "cutoff" => machineCallersCutoff lower upper configs replies selected selected'
+
+/-- For two present machines, unknown is precisely a failed caller binding. -/
+theorem compareMachineCallers_none_iff :
+    answer = none ↔ ¬ (∀ caller : Payload Bit,
+      stores caller seed = encodeValue ULift.up caller.val ∧ stores' caller seed = encodeValue ULift.up caller.val) :=
+  Silmaril.Proofs.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.OrderedLiveOut.PacketDispatch.LiveOutList.machine_none_iff
+    seed lower upper configs replies stores stores' selected selected'
+
+theorem compareMachineCallers_seeds {b : Bool} (known : answer = some b) :
+    ∀ caller : Payload Bit,
+      stores caller seed = encodeValue ULift.up caller.val ∧ stores' caller seed = encodeValue ULift.up caller.val :=
+  Silmaril.Proofs.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.OrderedLiveOut.PacketDispatch.LiveOutList.machine_seeds
+    seed lower upper configs replies stores stores' selected selected' known
+
+theorem compareMachineCallers_acceptance_sound {σ : Type v} (yes : answer = some true)
+    (caller : Payload Bit) (prim : StatePrimitives Φ σ) (s : σ) :
+    lower.observeAt configs caller ⟨0, caller⟩ prim s selected ≤
+      upper.observeAt configs caller ⟨0, caller⟩ prim s selected' :=
+  Silmaril.Proofs.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.OrderedLiveOut.PacketDispatch.LiveOutList.machine_accepts
+    seed lower upper configs replies stores stores' selected selected' yes caller prim s
+
+/-- Keep the failed caller check and a separating observation on the common
+cutoff, so either admitted language can transport the same witness. -/
+theorem compareMachineCallers_rejection_witness (no : answer = some false) :
+    ∃ (caller : Payload Bit) (prim : Primitives Φ cutoff) (s : Fin cutoff),
+      lower.checkProduct configs caller upper replies selected selected' = false ∧
+      ¬ lower.observeAt configs caller ⟨0, caller⟩ prim s selected ≤
+        upper.observeAt configs caller ⟨0, caller⟩ prim s selected' :=
+  Silmaril.Proofs.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.OrderedLiveOut.PacketDispatch.LiveOutList.machine_rejects
+    seed lower upper configs replies stores stores' selected selected' no
+
+end Machine
 
 variable {κ V K : Type 1} [DecidableEq V] [DecidableEq K]
   {P : FlatInstitution.Signature.{0, 0} κ} [DecidableEq P.Instr]
