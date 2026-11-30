@@ -4,6 +4,7 @@ public import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLo
 public import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Thms
 
 import Silmaril.Proofs.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Institution
+import Silmaril.Proofs.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Observation
 import Silmaril.Proofs.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Readback
 
 /-! # Satisfaction under checked opcode rebinding of admitted dispatchers -/
@@ -52,6 +53,19 @@ theorem reduct_inverse {Φ Ψ : Type} (e : Φ ≃ Ψ) (M : CodedModel.{0,v} Φ B
     reduct e (reduct e.symm M) = M :=
   Silmaril.Proofs.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.OrderedLiveOut.PacketDispatch.LiveOutList.Opcode.reduct_inverse
     e M
+
+/-- The existing packed opcode equation depends only on the installed
+profile and keeps the same exit selection. -/
+theorem Profile.observe_codedEntry_renameOpcode {Φ Ψ : Type} {slots : List Bool}
+    {lit : Φ → Option Bool} {k : Nat} (p : Profile slots lit k) (e : Φ ≃ Ψ)
+    (configs : ConfigurationEnumeration (layout slots)) (selected : Tag → Bool)
+    (M : CodedModel.{0,v} Ψ Bit) (s : M.store) :
+    let newEntry := (p.renameOpcode e).codedEntry selected
+    let oldEntry := p.codedEntry selected
+    LambdaSSA.UB.Overlay.denote newEntry.region (M.atEntry newEntry) s =
+      LambdaSSA.UB.Overlay.denote oldEntry.region ((reduct e M).atEntry oldEntry) s :=
+  Silmaril.Proofs.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.OrderedLiveOut.PacketDispatch.LiveOutList.Opcode.packed_rename
+    e p configs selected M s
 
 variable {κ V K : Type 1} [DecidableEq V] [DecidableEq K]
   {P Q : FlatInstitution.Signature.{0,0} κ} {slots : List Bool} {seed : V}

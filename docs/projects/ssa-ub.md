@@ -1865,6 +1865,20 @@ a second-field mismatch and the two directions when the mutable
 endpoint's differing exit is selected as UB.
 [Mixed named RTL and lexical SSA comparison][ssa-ub-named-dispatch-mixed]
 
+For opcode bijections at the same typed reply interface,
+`LexicalChecked.renameOpcode` derives the exact numbered readback of
+the literal renamed SSA table from its lexical certificate. The mixed
+translation uses that path for SSA and the existing literal compiler
+translation for RTL. At agreeing caller seeds, the renamed handled
+runners under the inverse-rebound handler give the original decorated
+observations, including the ordered live-out tuple and final state on
+returns. The existing sentence satisfaction square thus applies in
+either orientation. An original shared-checker rejection transports
+its caller and initial state on the original cutoff. The poll/flip
+regression checks the renamed lexical backedge and both directions
+with the mutable return selected as UB.
+[Opcode transport for mixed endpoints][ssa-ub-named-dispatch-mixed-opcode]
+
 ## Coverage and gaps
 
 | Language | Refinement and institutions in the repository | UB construction and remaining hypotheses |
@@ -2043,6 +2057,7 @@ lake build --wfail +Silmaril.SSA.Isotope.Institution.UndefinedBehaviour.LambdaSS
 [ssa-ub-named-ordered-identity]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Identity/Thms.lean
 [ssa-ub-open-guarded-silent]: ../../Silmaril/SSA/Isotope/Institution/UndefinedBehaviour/LambdaSSA/Overlay/Shape/Separation/DependentRequestTree/Native/OpenOperands/Step/Silent/Thms.lean
 [ssa-ub-named-dispatch-mixed]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Handled/Mixed/Thms.lean
+[ssa-ub-named-dispatch-mixed-opcode]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Opcode/Mixed/Thms.lean
 [ssa-ub-named-dispatch-lexical-callers]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Handled/NamedSSA/Callers/Thms.lean
 [ssa-ub-named-dispatch-independent-ssa]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Handled/NamedSSA/Thms.lean
 [ssa-ub-named-dispatch-versioned-opcodes]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Opcode/Versioned/Thms.lean
