@@ -108,10 +108,10 @@ structure LinkedClass where
   method : Option (String × Function) := none
   deriving DecidableEq, Repr
 
+/-- A copied instance reference carries only its stable identity and class. -/
 structure LinkedInstance where
   identity : CellId
   classId : CellId
-  dictionary : Core.Module.Dictionary.Object
   deriving DecidableEq, Repr
 
 inductive Value where
@@ -132,6 +132,8 @@ inductive Value where
   | stockObject (identity : CellId)
   | linkedClass (value : LinkedClass)
   | linkedInstance (value : LinkedInstance)
+  /-- Stored only at the instance's identity. No dictionary denotes a lazy empty namespace. -/
+  | linkedInstanceData (instanceValue : LinkedInstance) (dictionary : Option Core.Module.Dictionary.Object)
   | assertEqualHelper
   | assertTrueHelper
   | assertFalseHelper
@@ -173,7 +175,7 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .bool value => some (.bool value)
   | .none => some .none
   | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
-  | .dictionary _ | .dictionaryData _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => Option.none
+  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => Option.none
 
 def Value.ofScalar : Core.Module.Value → Value
   | .int value => .int value
@@ -305,7 +307,7 @@ def Value.asInt? : Value → Option Int
   | .bool false => some 0
   | .bool true => some 1
   | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
-  | .dictionary _ | .dictionaryData _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => Option.none
+  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => Option.none
 
 /-- Integer equality is checked before a comparison can consume a float. -/
 def Value.equalInt : Value → Int → Except Failure Value
@@ -315,7 +317,7 @@ def Value.equalInt : Value → Int → Except Failure Value
   | .bool true, right => .ok (.bool (decide (1 = right)))
   | .none, _ | .text _, _ | .exceptionClass _, _ | .exceptionInstance _, _ | .function _, _ | .tuple _, _ | .tupleObject _, _
   | .dictionary _, _ | .dictionaryData _, _ | .stockObjectClass, _ | .stockTypeClass, _
-  | .stockObject _, _ | .linkedClass _, _ | .linkedInstance _, _
+  | .stockObject _, _ | .linkedClass _, _ | .linkedInstance _, _ | .linkedInstanceData .., _
   | .assertEqualHelper, _ | .assertTrueHelper, _ | .assertFalseHelper, _ | .stockHasattr, _ => .ok (.bool false)
 
 inductive IntegerOp where
@@ -550,8 +552,7 @@ def invokeStockHasattr (heap : Heap) (arguments : List Value) : Except Failure V
   | [_, _] => .error .unsupportedPreparedCall
   | _ => .error (.defined (.positionalArity 2 arguments.length))
 
-/-- Prepared operands can invoke a native callable only if its entire
-checked transition leaves the heap unchanged. -/
+/-- Native callable operations that read the heap without changing it. -/
 def NativeCallable.invokePure (heap : Heap) (arguments : List Value) : NativeCallable → Except Failure Value
   | .stockType =>
     invokeStockType heap (fun | .stockObject identity => some identity | _ => none) arguments
@@ -573,7 +574,7 @@ def Value.truth (value : Value) (heap : Heap) : Bool :=
   | .tuple items => !items.isEmpty
   | .tupleObject object => !object.contents.isEmpty
   | .dictionary object => (heap.dictionaryEntries? object).any (!·.isEmpty)
-  | .dictionaryData .. => false
+  | .dictionaryData .. | .linkedInstanceData .. => false
 
 def dictionaryFailure : Core.Module.Dictionary.Failure → Failure
   | .missingName name => .defined (.nameError name)

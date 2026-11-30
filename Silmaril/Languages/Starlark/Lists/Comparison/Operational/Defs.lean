@@ -130,5 +130,6 @@ inductive Tests (heap : Heap) (left right : Value) : ComparisonOp → Except Err
       ContainsAt heap defaultDepth left right out → Tests heap left right .mem out
   | notMem {out : Except Error Bool} :
       ContainsAt heap defaultDepth left right out → Tests heap left right .notMem ((! ·) <$> out)
+  | ordered (op : OrderOp) : Tests heap left right (.ordered op) (ordered op left right)
 
 end Silmaril.Languages.Starlark.Lists.Comparison

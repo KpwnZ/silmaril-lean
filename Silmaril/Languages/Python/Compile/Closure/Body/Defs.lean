@@ -614,6 +614,15 @@ def mutationOperand? (scope : Scope) (allowGlobals : Bool) :
 
 def mutation? (scope : Scope) (allowGlobals : Bool) :
     Source.Stmt → Option (Class.Mutation (Expr (frameLayout scope)))
+  | .assignTargets [.attribute target "__dict__"] source => do
+    let value ← match source with
+      | .dictionary entries => (lowerDictionaryArgument scope entries).toOption.map Subtype.val
+      | _ => mutationOperand? scope allowGlobals source
+    let receiver ← mutationOperand? scope allowGlobals target
+    return .replaceDictionary receiver value
+  | .deleteTargets [.attribute target "__dict__"] => do
+    let receiver ← mutationOperand? scope allowGlobals target
+    return .deleteDictionary receiver
   | .assignTargets [.attribute (.name name) field] source => do
     if Class.reserved field then none else
       let value ← mutationOperand? scope allowGlobals source

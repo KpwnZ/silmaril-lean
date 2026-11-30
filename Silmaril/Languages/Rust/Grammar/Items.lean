@@ -196,19 +196,39 @@ private def parseModule (eofByte : Nat)
     | .inline _ closeSpan _ _ => closeSpan
   return (⟨⟨keywordSpan.startByte, endSpan.endByte⟩, keywordSpan, name, body⟩, rest)
 
-private def parseMacroItem (eofByte : Nat) (visibility : Option Visibility)
-    (trees : List TokenTree) : Except Diagnostic (MacroItem × List TokenTree) := do
-  let (invocation, rest) ← parseBareMacroInvocationPrefix eofByte trees
+private def rejectMacroVisibility (visibility : Option Visibility) (context : String) :
+    Except Diagnostic Unit := do
   if let some visibility := visibility then
     let span := match visibility with
       | .pub span => span
       | .restricted pubSpan _ _ _ closeSpan | .restrictedIn pubSpan _ _ _ closeSpan =>
         ⟨pubSpan.startByte, closeSpan.endByte⟩
-    throw ⟨.parse, .unsupported, span, none, "visibility is not allowed on macro invocation items"⟩
-  match invocation.payload.delimiter, rest with
-  | .brace, _ => return (⟨invocation, none⟩, rest)
-  | _, .leaf semiSpan (.punct ';' _) :: rest => return (⟨invocation, some semiSpan⟩, rest)
-  | _, _ => throw (expectedItemSyntax eofByte rest "; after macro invocation")
+    throw ⟨.parse, .unsupported, span, none, "visibility is not allowed on " ++ context⟩
+
+private def parseMacroItemTerminator (eofByte : Nat) (delimiter : Delimiter)
+    (trees : List TokenTree) (context : String) : Except Diagnostic (Option Span × List TokenTree) :=
+  match delimiter, trees with
+  | .brace, _ => .ok (none, trees)
+  | _, .leaf semiSpan (.punct ';' _) :: rest => .ok (some semiSpan, rest)
+  | _, _ => .error (expectedItemSyntax eofByte trees ("; after " ++ context))
+
+private def parseMacroItem (eofByte : Nat) (visibility : Option Visibility)
+    (trees : List TokenTree) : Except Diagnostic (MacroItem × List TokenTree) := do
+  let (invocation, rest) ← parseBareMacroInvocationPrefix eofByte trees
+  rejectMacroVisibility visibility "macro invocation items"
+  let (semiSpan, rest) ← parseMacroItemTerminator eofByte invocation.payload.delimiter rest "macro invocation"
+  return (⟨invocation, semiSpan⟩, rest)
+
+private def parseMacroRulesItem (eofByte : Nat) (visibility : Option Visibility)
+    (keywordSpan bangSpan : Span) (trees : List TokenTree) :
+    Except Diagnostic (MacroRulesItem × List TokenTree) := do
+  let (name, rest) ← parseIdentPrefix eofByte trees
+  let .group delimiter openSpan closeSpan children :: rest := rest
+    | throw (expectedItemSyntax eofByte rest "macro_rules definition delimiter group")
+  rejectMacroVisibility visibility "macro_rules definitions"
+  let (semiSpan, rest) ← parseMacroItemTerminator eofByte delimiter rest "macro_rules definition"
+  let span := ⟨keywordSpan.startByte, (semiSpan.getD closeSpan).endByte⟩
+  return (⟨span, keywordSpan, bangSpan, name, ⟨delimiter, openSpan, closeSpan, children⟩, semiSpan⟩, rest)
 
 private def parseAssociatedBody (eofByte : Nat) (allowDeclaration : Bool) (trees : List TokenTree) :
     Except Diagnostic (AssociatedBody × List TokenTree) := do
@@ -271,10 +291,14 @@ private def parseItemBody (eofByte : Nat)
     (parseTrait eofByte span rest).map fun (item, rest) => (.traitItem item, rest)
   | .leaf span (.word "unsafe") :: .leaf _ (.word "mod") :: _ =>
     .error ⟨.parse, .unsupported, span, none, "unsafe modules are outside this fragment"⟩
+  -- Look ahead for a word, including an invalid name, before committing to the definition.
+  | .leaf span (.word "macro_rules") :: .leaf bangSpan (.punct '!' _) :: (name@(.leaf _ (.word _)) :: rest) =>
+    (parseMacroRulesItem eofByte visibility span bangSpan (name :: rest)).map
+      fun (item, rest) => (.macroRulesItem item, rest)
   | .leaf _ (.word _) :: _ | .leaf _ (.punct ':' _) :: _ =>
     (parseMacroItem eofByte visibility trees).map fun (item, rest) => (.macroItem item, rest)
   | _ => .error (expectedItemSyntax eofByte trees
-      "fn, struct, use, enum, mod, impl, trait, or macro invocation item")
+      "fn, struct, use, enum, mod, impl, trait, macro invocation, or macro_rules definition")
 
 private def parseDecoratedItem (eofByte : Nat) :
     Nat → List Attribute → List TokenTree → Except Diagnostic (Decorated Item × List TokenTree)

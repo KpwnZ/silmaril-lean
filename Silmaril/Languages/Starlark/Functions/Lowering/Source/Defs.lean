@@ -80,11 +80,12 @@ export AppliesWith (expansionError expanded)
 end Applies
 
 namespace Admitted
-export AdmittedWith (atom list tuple dict index slice call branch logical)
+export AdmittedWith (atom list tuple dict index slice call branch logical compare)
 end Admitted
 
 namespace Evaluates
-export EvaluatesWith (atom list tuple dict index indexReceiverError slice call callError branch branchError logical shortCircuit logicalError rec)
+export EvaluatesWith (atom list tuple dict index indexReceiverError slice call callError branch branchError
+  logical shortCircuit logicalError compare compareLeftError rec)
 end Evaluates
 
 namespace EvaluatesMany

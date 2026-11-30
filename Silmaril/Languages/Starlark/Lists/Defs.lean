@@ -495,6 +495,7 @@ def appendAt (address : Address) (value : Value) : Meaning Value := do
 
 inductive ComparisonOp where
   | eq | ne | mem | notMem
+  | ordered (op : OrderOp)
   deriving DecidableEq, Repr
 
 /-- Resolved syntax indexed by the type of its result. The list element spine,

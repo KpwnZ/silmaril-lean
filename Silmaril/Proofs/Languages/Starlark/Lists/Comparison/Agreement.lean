@@ -298,6 +298,7 @@ theorem tests_iff_evaluate (heap : Heap) (left right : Value) (op : ComparisonOp
     | ne runs => simp only [evaluate, (eq _).mp runs]
     | mem runs => exact (mem _).mp runs
     | notMem runs => simp only [evaluate, (mem _).mp runs]
+    | ordered => rfl
   · intro runs
     subst out
     cases op with
@@ -305,5 +306,6 @@ theorem tests_iff_evaluate (heap : Heap) (left right : Value) (op : ComparisonOp
     | ne => exact .ne ((eq _).mpr rfl)
     | mem => exact .mem ((mem _).mpr rfl)
     | notMem => exact .notMem ((mem _).mpr rfl)
+    | ordered op => exact .ordered op
 
 end Silmaril.Proofs.Languages.Starlark.Lists.Comparison

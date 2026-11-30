@@ -54,11 +54,11 @@ no address literal.
 
 ## List and tuple equality and membership
 
-`Code.compare` admits `==`, `!=`, `in` and `not in` as resolved collection
-expressions. Both operands are evaluated left to right, and an operand failure
-retains its reached state. `AtomSafe.compare` admits a comparison of two
-call-free atoms to the existing function lowering theorem. The text and checked
-module source profiles have their own operator admission rules.
+`Code.compare` admits equality, membership and ordered comparisons. Both
+operands evaluate left to right, and an operand failure retains its
+reached state. `AtomSafe.compare` admits a comparison of two call-free
+atoms. The native expression rule supports general operands, including
+calls, and the lowering theorem stages these operands once.
 [Comparisons][comparisons] · [Membership][membership] · [Resolved code](../../Silmaril/Languages/Starlark/Lists/Defs.lean)
 
 An equality test admits nested lists, tuples and dictionaries, strings and scalar values
@@ -83,9 +83,9 @@ operators. `eval_iff_denote` covers the exact result and whole reached state
 after evaluating both operands. A fixture compares and looks up separately
 allocated nested tuples with equal numeric leaves, and checks that their
 canonical key encodings agree. Comparison reads the actual fields, independently
-of the dictionary cache. Aggregate ordering, membership in other containers
-and source admission for these operators remain open.
-[Theorems](../../Silmaril/Languages/Starlark/Lists/Comparison/Thms.lean) · [Lean fixtures](../../Silmaril/Languages/Starlark/Lists/Comparison/Checks.lean)
+of the dictionary cache. Ordering covers numeric, Boolean and string pairs.
+Aggregate ordering and membership in other containers remain open.
+[Theorems](../../Silmaril/Languages/Starlark/Lists/Comparison/Thms.lean) · [Lean fixtures](../../Silmaril/Languages/Starlark/Lists/Comparison/Checks.lean) · [UTF-8 coverage](starlark-frontend.md#comparison-membership-and-negation)
 
 The comparison budget models the pinned Go default of 10. Every reached
 equality comparison needs a positive budget, and each nested pair of sequence

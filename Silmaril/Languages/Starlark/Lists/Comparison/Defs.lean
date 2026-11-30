@@ -165,12 +165,24 @@ def containsAt (heap : Heap) (depth : Nat) (needle target : Value) : Except Erro
   | .dictionary address => Option.isSome <$> lookupDictionary heap address needle
   | .unsupported => .error (.membershipTarget target)
 
+/-- Scalar order shares the exact numeric and Boolean comparator. Strings
+use lexicographic order in the well-formed UTF-8 profile. -/
+def ordered (op : OrderOp) (left right : Value) : Except Error Bool :=
+  match left, right with
+  | .scalar a, .scalar b =>
+    match a.orderedCompare b with
+    | some order => .ok (op.test order)
+    | none => .error (.comparisonType left right)
+  | .string a, .string b => .ok (op.test (compare a b))
+  | _, _ => .error (.comparisonType left right)
+
 def evaluate (heap : Heap) (op : ComparisonOp) (left right : Value) : Except Error Bool :=
   match op with
   | .eq => equalAt heap defaultDepth left right
   | .ne => (! ·) <$> equalAt heap defaultDepth left right
   | .mem => containsAt heap defaultDepth left right
   | .notMem => (! ·) <$> containsAt heap defaultDepth left right
+  | .ordered op => ordered op left right
 
 def finish (out : Except Error Bool) : Meaning Value :=
   fromExcept (out.map fun flag => .scalar (.bool flag))

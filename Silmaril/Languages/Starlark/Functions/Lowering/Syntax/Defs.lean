@@ -76,7 +76,7 @@ theorem entrySize {α β : Type} [SizeOf α] [SizeOf β] {entries : List (α × 
     test.validateCalls
     yes.validateCalls
     no.validateCalls
-  | .logical _ left right => do
+  | .logical _ left right | .compare _ left right => do
     left.validateCalls
     right.validateCalls
 termination_by expression => sizeOf expression

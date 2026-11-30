@@ -113,9 +113,9 @@ def invokeNative (rows : CodeRows) (heap : HeapTable) (caller : Call.Saved Closu
       | .ok active => (some (.enter callee), enter active)
       | .error failure => failDispatch reached stack failure
   | native =>
-    match native.invokePure heap.project arguments with
-    | .ok value => (none, .receiving heap caller stack (.ok value))
-    | .error error => fail heap stack error
+    match Closure.Executor.invokeImmediate preparation heap arguments native with
+    | .ok value reached => (none, .receiving reached caller stack (.ok value))
+    | .error error reached => fail reached stack error
 
 def receiveInitializer (heap : HeapTable) (caller : Call.Saved Closure.Executor.Continuation) (stack : Stack)
     (instanceValue : LinkedInstance) (destination : Option (Closure.Executor.Destination caller.layout))

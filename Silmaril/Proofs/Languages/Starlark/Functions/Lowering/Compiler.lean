@@ -88,7 +88,7 @@ private theorem advances_emit (expr : Expr) (target : Binding) :
       exact advances_entry dictionary (advances_emit key) (advances_emit value)
     · intro _
       exact advances_pure _
-  | index receiver subscript =>
+  | index receiver subscript | compare _ receiver subscript =>
     rw [emit]
     refine advances_bind (advances_stage (advances_emit receiver)) ?_
     rintro ⟨_, _⟩
@@ -223,6 +223,15 @@ theorem emit_index (receiver subscript : Expr) (target : Binding) (start : Nat) 
     let parts := ((stages [receiver, subscript]).run start).1
     let next := ((emit receiver (temporary start)).run (start + 1)).2
     (parts.map Prod.fst).foldr Body.seq (assign target (.index (scratchRead start) (scratchRead next))) := by
+  rw [emit]
+  simp only [stages_cons]
+  rfl
+
+theorem emit_compare (op : Languages.Starlark.Lists.ComparisonOp) (left right : Expr) (target : Binding) (start : Nat) :
+    ((emit (.compare op left right) target).run start).1 =
+    let parts := ((stages [left, right]).run start).1
+    let next := ((emit left (temporary start)).run (start + 1)).2
+    (parts.map Prod.fst).foldr Body.seq (assign target (.compare op (scratchRead start) (scratchRead next))) := by
   rw [emit]
   simp only [stages_cons]
   rfl

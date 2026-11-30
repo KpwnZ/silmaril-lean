@@ -83,6 +83,41 @@ theorem index_agrees (span : Span) (receiver subscript : CallOperand)
     by simp [Resolve.resolveExpr, bind, StateT.bind, Except.bind, targetRead, keyRead, pure, StateT.pure, Except.pure],
     execExpr_index_iff_denoteExpr _ _ _ _ _ _⟩
 
+/-- Comparison and membership each lower and resolve two ordered operands,
+then agree on the exact operational and denotational outcome. -/
+theorem compare_agrees (span : Span) (op : Lists.ComparisonOp) (left right : CallOperand)
+    (lhs rhs : LoweredOperand)
+    (leftLowered : lowerOperand left = .ok lhs)
+    (rightLowered : lowerOperand right = .ok rhs)
+    (context : Resolve.Context) (leftCode rightCode : Functions.Lowering.Expr)
+    (before leftReads rightReads : List Binding)
+    (leftRead : Resolve.resolveExpr context lhs.expression before = .ok (leftCode, leftReads))
+    (rightRead : Resolve.resolveExpr context rhs.expression leftReads = .ok (rightCode, rightReads))
+    (program : Functions.Program) (available : List Functions.DeclarationId)
+    (state : Lists.State) (out : Lists.Outcome Lists.Value) :
+    let source := Resolve.SourceExpr.compare op lhs.expression rhs.expression
+    let code := Functions.Lowering.Expr.compare op leftCode rightCode
+    lowerOperand (.compare span op left right) = .ok ⟨source, lhs.applications ++ rhs.applications⟩ ∧
+      Resolve.resolveExpr context source before = .ok (code, rightReads) ∧
+      (Functions.ExecExpr program available state code out ↔
+        (Lists.Outcome.resume (denoteExpr program available leftCode state) fun lhs next =>
+          Lists.Outcome.resume (denoteExpr program available rightCode next) (Lists.Comparison.apply op lhs)) = out) := by
+  refine ⟨by simp [lowerOperand_compare, leftLowered, rightLowered, bind, Except.bind, pure, Except.pure],
+    by simp [Resolve.resolveExpr, bind, StateT.bind, Except.bind, leftRead, rightRead, pure, StateT.pure, Except.pure],
+    execExpr_compare_iff_denoteExpr _ _ _ _ _ _ _⟩
+
+/-- Negation resolves to one truth test with intrinsic Boolean alternatives. -/
+theorem negate_elaborates (span : Span) (operand : CallOperand) (lowered : LoweredOperand)
+    (lowering : lowerOperand operand = .ok lowered)
+    (context : Resolve.Context) (code : Functions.Lowering.Expr) (before after : List Binding)
+    (resolved : Resolve.resolveExpr context lowered.expression before = .ok (code, after)) :
+    lowerOperand (.negate span operand) = .ok ⟨.negate lowered.expression, lowered.applications⟩ ∧
+      Resolve.resolveExpr context (.negate lowered.expression) before =
+        .ok (.branch code (.atom (.scalar (.bool false))) (.atom (.scalar (.bool true))), after) := by
+  constructor
+  · simp [lowerOperand_negate, lowering, bind, Except.bind, pure, Except.pure]
+  · simp [Resolve.resolveExpr, bind, StateT.bind, Except.bind, resolved, pure, StateT.pure, Except.pure]
+
 /-- Slice elaboration preserves omission and threads lexical reads in
 operand order. The reached outcome is the exact checked slice denotation. -/
 theorem slice_agrees (span : Span) (receiver : CallOperand) (start stop stride : Option CallOperand)

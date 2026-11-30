@@ -67,6 +67,8 @@ inductive Error where
   | setLimitOutOfRange
   | invalidBitValue
   | invalidBitOpSourceCount
+  | decrementOverflow
+  | invalidHyperLogLogString
   deriving DecidableEq, Repr
 
 /-- Logical reply, distinguishing a null scalar, a null array, and empty values. -/

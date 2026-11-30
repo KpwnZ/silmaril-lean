@@ -87,6 +87,9 @@ def denoteExprWith (program : Program) (available : List DeclarationId)
     let value ← denoteExprWith program available bodyMeaning left
     let flag ← truth value
     if (if op = .and then flag else !flag) then denoteExprWith program available bodyMeaning right else pure value
+  | .compare op left right => fun state =>
+    Outcome.resume (denoteExprWith program available bodyMeaning left state) fun lhs next =>
+      Outcome.resume (denoteExprWith program available bodyMeaning right next) (Lists.Comparison.apply op lhs)
 termination_by expression => sizeOf expression
 decreasing_by all_goals first | assumption | (simp_wf; omega)
 

@@ -1,0 +1,74 @@
+schema = 1
+reference = "reference.json"
+inventory = "inventory.json"
+coverage_ledger = "coverage.toml"
+foundation = "data-bindings.toml"
+batch = 1
+status = "experimental"
+upstream_refinement = "unproved"
+
+[profile]
+release = "8.12.0"
+inventory_profile = "standalone-core"
+inherits = "data-bindings.toml#profile"
+assumptions = [
+  "Decoded PFADD requests use the shared store and byte arguments. Lists and hashes produce the ordinary wrong-type error.",
+  "The profile uses a fixed hll-sparse-max-bytes in the upstream LP64 configuration range.",
+  "Allocation, resource limits and server side effects beyond the logical store are outside the profile.",
+]
+observations = ["handler reply or error", "logical key/type/byte contents after each step"]
+hll_sparse_max_bytes = { default = 3000, min = 0, max = 9223372036854775807 }
+configuration_source = "src/config.c"
+
+[model]
+defs = "Silmaril/Servers/Redis/Data/HyperLogLog/Defs.lean"
+kernel_examples = "Silmaril/Servers/Redis/Data/HyperLogLog/Checks.lean"
+namespace = "Silmaril.Servers.Redis.Data.HyperLogLog"
+adapter = "Silmaril.Servers.Redis.Data.HyperLogLog.step"
+atomic = "Silmaril.Servers.Redis.Data.HyperLogLog.atomic"
+
+[empirical]
+kind = "sample differential check"
+runtime_pin = "reference.json#runtime.image"
+fixture = "tests/servers/redis-data/HyperLogLogDifferential.lean"
+runner = "tests/servers/redis-data/check_hyperloglog.py"
+command = "python3 -B tests/servers/redis-data/check_hyperloglog.py"
+hll_sparse_max_bytes = [0, 20, 21, 3000]
+initial_database = "empty"
+observations = ["RESP2 replies including error text", "TYPE and complete GET bytes", "total key count"]
+
+[[forms]]
+inventory_entry = "pfadd"
+area = "scalars"
+form = "PFADD key [element ...]"
+constructor = "pfadd"
+coverage = "partial"
+excluded_forms = [
+  "PFADD with elements when an existing sparse header passes the upstream header check but the payload is truncated or fails to span exactly 16384 registers. Redis may succeed, or fail after prior mutations.",
+]
+redis_source = ["src/commands/pfadd.json", "src/hyperloglog.c", "tests/unit/hyperloglog.tcl"]
+
+[[deferred]]
+inventory_entry = "pfcount"
+form = "PFCOUNT key"
+reason = "Exact estimator and rounding, including the recomputation and write to the stored cache."
+
+[[deferred]]
+inventory_entry = "pfcount"
+form = "PFCOUNT key key [key ...]"
+reason = "Register union followed by the exact estimator and rounding."
+
+[[deferred]]
+inventory_entry = "pfmerge"
+form = "PFMERGE destkey [sourcekey ...]"
+reason = "Destination participates in the union and output encoding and cache mutation are observable."
+
+[[deferred]]
+inventory_entry = "pfdebug"
+form = "PFDEBUG subcommand [argument ...]"
+reason = "Debug operations can change the stored encoding and have separate availability rules."
+
+[[deferred]]
+inventory_entry = "pfselftest"
+form = "PFSELFTEST"
+reason = "Internal self-test and its availability rules."
