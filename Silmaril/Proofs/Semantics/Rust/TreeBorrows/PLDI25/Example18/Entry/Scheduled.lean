@@ -42,7 +42,7 @@ private theorem summarize {program : OpenCall.Program} {e e' : Source.Expr} {s s
     | copyBind rule => exact Or.inl rule
     | derefPS => exact Or.inr (.deref ..)
 
-private theorem bounds (program : OpenCall.Program) : Source.HeadBounds (Head program) :=
+theorem bounds (program : OpenCall.Program) : Source.HeadBounds (Head program) :=
   ⟨fun step => Or.inr (Or.inr (.copyBind step)), summarize⟩
 
 private theorem result_roundtrip (r : Source.Result) : r.toExpr.toResult = some r := by
