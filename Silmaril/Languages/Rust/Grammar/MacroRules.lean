@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Languages.Rust.Syntax.MacroRules
+public import Silmaril.Languages.Rust.Grammar.MacroRules.Defs
 import Silmaril.Languages.Rust.Grammar.Rules
 
 /-! # Checked `macro_rules!` rule bodies over grouped tokens
@@ -10,10 +10,6 @@ for the admitted grammar and the pinned compiler probes.
 -/
 
 namespace Silmaril.Languages.Rust.Grammar
-
-private inductive RuleSide where
-  | matcher
-  | transcriber
 
 private def expected (endByte : Nat) (trees : List TokenTree) (what : String) : Diagnostic :=
   ⟨.parse, .expected, trees.head?.elim ⟨endByte, endByte⟩ TokenTree.span, none, "expected " ++ what⟩
@@ -38,7 +34,7 @@ private def parseBinding (endByte : Nat) (dollarSpan nameSpan : Span) (name : St
     throw (unsupported fragmentSpan "unknown matcher fragment specifier")
   return (.binding dollarSpan nameSpan name colonSpan fragmentSpan fragment, rest)
 
-private def parseMetavariable (side : RuleSide) (endByte : Nat) (dollarSpan : Span)
+private def parseMetavariable (side : MacroRuleSide) (endByte : Nat) (dollarSpan : Span)
     (trees : List TokenTree) : Except Diagnostic (MacroRuleTree × List TokenTree) := do
   match trees with
   | .leaf nameSpan (.word "crate") :: _ =>
@@ -53,18 +49,24 @@ private def parseMetavariable (side : RuleSide) (endByte : Nat) (dollarSpan : Sp
     throw (unsupported ⟨dollarSpan.startByte, closeSpan.endByte⟩ "metavariable expressions are outside this rule grammar")
   | _ => throw (expected endByte trees "a metavariable name or parenthesized repetition after `$`")
 
+private def hasJointEquals (spacing : Spacing) (rest : List TokenTree) : Bool :=
+  match spacing, rest with
+  | .joint, .leaf _ (.punct '=' _) :: _ => true
+  | _, _ => false
+
 private def repetitionOp (trees : List TokenTree) : Option (MacroRepetitionOp × Span × List TokenTree) :=
   match trees with
-  -- The grouped lexer splits compound punctuation into leaves. Neither
-  -- assignment token is a repetition operator.
-  | .leaf _ (.punct '*' .joint) :: .leaf _ (.punct '=' _) :: _
-  | .leaf _ (.punct '+' .joint) :: .leaf _ (.punct '=' _) :: _ => none
-  | .leaf span (.punct '*' _) :: rest => some (.zeroOrMore, span, rest)
-  | .leaf span (.punct '+' _) :: rest => some (.oneOrMore, span, rest)
+  -- The grouped lexer splits assignment tokens into leaves.
+  | .leaf span (.punct '*' spacing) :: rest =>
+    if hasJointEquals spacing rest then none else some (.zeroOrMore, span, rest)
+  | .leaf span (.punct '+' spacing) :: rest =>
+    if hasJointEquals spacing rest then none else some (.oneOrMore, span, rest)
   | .leaf span (.punct '?' _) :: rest => some (.zeroOrOne, span, rest)
   | _ => none
 
-private def parseRepetitionTail (endByte : Nat) (trees : List TokenTree) :
+/-- Read the operator and optional separator after a parenthesized repetition.
+Leave the following siblings in source order. -/
+public def parseMacroRepetitionTail (endByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (Option MacroRuleToken × MacroRepetitionOp × Span × List TokenTree) := do
   if let some (op, span, rest) := repetitionOp trees then
     return (none, op, span, rest)
@@ -91,7 +93,7 @@ end
 
 -- Each recursive call descends into a child list or consumes at least one
 -- sibling. The number of trees bounds either kind of descent.
-private def parseTrees (side : RuleSide) (endByte : Nat) :
+private def parseTrees (side : MacroRuleSide) (endByte : Nat) :
     Nat → List TokenTree → Except Diagnostic (List MacroRuleTree)
   | _, [] => .ok []
   | 0, tree :: _ => .error (unsupported tree.span "macro rule recursion budget exhausted")
@@ -102,7 +104,7 @@ private def parseTrees (side : RuleSide) (endByte : Nat) :
           if children.isEmpty then
             throw (expected closeSpan.startByte [] "a nonempty matcher repetition")
         let children ← parseTrees side closeSpan.startByte fuel children
-        let (sep, op, opSpan, rest) ← parseRepetitionTail endByte afterGroup
+        let (sep, op, opSpan, rest) ← parseMacroRepetitionTail endByte afterGroup
         pure (.repetition dollarSpan openSpan closeSpan children sep op opSpan, rest)
       | .leaf dollarSpan (.punct '$' _), rest => parseMetavariable side endByte dollarSpan rest
       | .leaf span token, rest => pure (.token ⟨span, token⟩, rest)
@@ -111,11 +113,21 @@ private def parseTrees (side : RuleSide) (endByte : Nat) :
         pure (.group delimiter openSpan closeSpan children, rest)
     return node :: (← parseTrees side endByte fuel rest)
 
-private def parseRuleGroup (side : RuleSide) (endByte : Nat) (what : String)
+/-- Parse one group's complete child forest. For a written group, pass the
+start byte of its closing delimiter as `closeByte`. -/
+public def parseMacroRuleContents (side : MacroRuleSide) (closeByte : Nat)
+    (children : List TokenTree) : Except Diagnostic (List MacroRuleTree) :=
+  parseTrees side closeByte (forestCount children) children
+
+/-- The production child-forest success premise for the declarative rule envelope. -/
+@[expose] public def ParsedMacroRuleContents : MacroRuleContents :=
+  fun side closeByte trees result => parseMacroRuleContents side closeByte trees = .ok result
+
+private def parseRuleGroup (side : MacroRuleSide) (endByte : Nat) (what : String)
     (trees : List TokenTree) : Except Diagnostic (MacroRuleGroup × List TokenTree) := do
   let .group delimiter openSpan closeSpan children :: rest := trees
     | throw (expected endByte trees what)
-  let children ← parseTrees side closeSpan.startByte (forestCount children) children
+  let children ← parseMacroRuleContents side closeSpan.startByte children
   return (⟨delimiter, openSpan, closeSpan, children⟩, rest)
 
 private def parseRule (endByte : Nat) (trees : List TokenTree) :

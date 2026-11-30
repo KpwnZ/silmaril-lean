@@ -59,6 +59,37 @@ expansion, hygiene and scoping are outside this API. `$$`, `$crate`,
 The pinned Reference gives the rule syntax, repetition and follow-set rules.
 [Rust Reference snapshot](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/macros-by-example.md)
 
+## Declarative grammar and correspondence
+
+`MacroRulesGrammar` derives a nonempty definition through
+`MacroRulePrefix` for the first arm and `MacroRuleTail` for all remaining
+siblings. The constructors require the two written groups, joint arrow,
+inter-arm semicolons and optional trailing semicolon, and build the exact
+result directly from those tokens. Each group uses its own closing
+delimiter's start byte for its child-forest premise. The definition carries
+the original opaque item and consumes the complete payload.
+[Independent grammar](../../Silmaril/Languages/Rust/Grammar/MacroRules/Defs.lean)
+
+`parseMacroRulesDefinition_sound` and `parseMacroRulesDefinition_complete`
+instantiate the grammar's child-forest premise with
+`ParsedMacroRuleContents`, which records a successful production child parse.
+This delegates recursive groups, captures, references and repetition bodies.
+Arm-list soundness follows the decreasing parser fuel. For completeness,
+each arm consumes four sibling trees, so the remainder fits the original
+sibling-count budget after the parser spends one step on a semicolon and the
+following arm. The nested parser separately uses a tree-count budget.
+[Theorem interface](../../Silmaril/Languages/Rust/Grammar/MacroRules/Thms.lean)
+
+`MacroRepetitionTailPrefix` independently specifies the portion after a
+repetition's closing parenthesis. A leading operator consumes one leaf and
+leaves all later siblings. Otherwise a single non-dollar leaf and a `*`
+or `+` consume two leaves. A joint `*=` or `+=` cannot supply the operator.
+`parseMacroRepetitionTail_iff` proves this correspondence for the production
+helper with exact separator and operator spans, separator spacing, and
+unchanged sibling suffix. The source fixtures exercise the opaque and checked
+frontends and print the axioms of the correspondence theorems.
+[Frontend fixtures](../../Silmaril/Languages/Rust/Frontend/MacroRulesChecks.lean)
+
 ## Pinned compiler observations
 
 Rust 1.85.0 (`4d91de4e48198da2e33413efdcd9cd2cc0c46688`), Edition 2024, was

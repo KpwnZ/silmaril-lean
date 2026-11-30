@@ -10,6 +10,7 @@ import all Silmaril.Languages.Rust.Grammar.Items
 import all Silmaril.Languages.Rust.Grammar.ItemSequence
 import all Silmaril.Languages.Rust.Grammar.MacroInvocation
 import all Silmaril.Languages.Rust.Grammar.MacroRules
+import Silmaril.Languages.Rust.Grammar.MacroRules.Thms
 import all Silmaril.Languages.Rust.Grammar.ModuleBody.Defs
 import all Silmaril.Languages.Rust.Grammar.Parser
 import all Silmaril.Languages.Rust.Grammar.SimplePath
@@ -20,7 +21,12 @@ import all Silmaril.Languages.Rust.Token.UnicodeXid
 
 namespace Silmaril.Languages.Rust.Frontend.MacroRulesChecks
 
-open Grammar (parseMacroRulesDefinition)
+open Grammar (MacroRulesGrammar ParsedMacroRuleContents parseMacroRulesDefinition
+  parseMacroRulesDefinition_sound parseMacroRulesDefinition_complete parseMacroRepetitionTail_iff)
+
+#print axioms parseMacroRulesDefinition_sound
+#print axioms parseMacroRulesDefinition_complete
+#print axioms parseMacroRepetitionTail_iff
 
 private def nestedSource : String :=
   "mod outer { #[a] macro_rules! r#m [([$($( $r#é:ident ),+);*] $($gen:expr_2021)?;$_:tt) => " ++
@@ -74,10 +80,38 @@ example :
       .bracket, ⟨34, 35⟩, ⟨147, 148⟩, some ⟨148, 149⟩, firstRule,
       [(⟨134, 135⟩, secondRule)], some ⟨146, 147⟩, "Tail", "After") := by cbv
 
-private def checked (source : String) : Option (Except Diagnostic MacroRulesDefinition) :=
+private def opaqueDefinition (source : String) : Option MacroRulesItem :=
   match parseItemFile source with
-  | .ok ⟨_, _, [⟨_, .macroRulesItem item⟩]⟩ => some (parseMacroRulesDefinition item)
+  | .ok ⟨_, _, [⟨_, .macroRulesItem item⟩]⟩ => some item
   | _ => none
+
+private def checked (source : String) : Option (Except Diagnostic MacroRulesDefinition) :=
+  (opaqueDefinition source).map parseMacroRulesDefinition
+
+private def envelopeItem : MacroRulesItem :=
+  ⟨⟨0, 32⟩, ⟨0, 11⟩, ⟨11, 12⟩, ⟨⟨13, 14⟩, "m", false⟩,
+    ⟨.bracket, ⟨15, 16⟩, ⟨30, 31⟩,
+      [.group .paren ⟨16, 17⟩ ⟨17, 18⟩ [],
+       .leaf ⟨18, 19⟩ (.punct '=' .joint), .leaf ⟨19, 20⟩ (.punct '>' .alone),
+       .group .brace ⟨20, 21⟩ ⟨21, 22⟩ [], .leaf ⟨22, 23⟩ (.punct ';' .alone),
+       .group .bracket ⟨23, 24⟩ ⟨24, 25⟩ [],
+       .leaf ⟨25, 26⟩ (.punct '=' .joint), .leaf ⟨26, 27⟩ (.punct '>' .alone),
+       .group .paren ⟨27, 28⟩ ⟨28, 29⟩ [], .leaf ⟨29, 30⟩ (.punct ';' .alone)]⟩,
+    some ⟨31, 32⟩⟩
+
+private def envelopeResult : MacroRulesDefinition :=
+  ⟨envelopeItem,
+    ⟨⟨.paren, ⟨16, 17⟩, ⟨17, 18⟩, []⟩, ⟨18, 19⟩, ⟨19, 20⟩,
+     ⟨.brace, ⟨20, 21⟩, ⟨21, 22⟩, []⟩⟩,
+    [(⟨22, 23⟩, ⟨⟨.bracket, ⟨23, 24⟩, ⟨24, 25⟩, []⟩, ⟨25, 26⟩, ⟨26, 27⟩,
+                 ⟨.paren, ⟨27, 28⟩, ⟨28, 29⟩, []⟩⟩)],
+    some ⟨29, 30⟩⟩
+
+example : checked "macro_rules! m [()=>{};[]=>();];" = some (.ok envelopeResult) := by
+  have source : opaqueDefinition "macro_rules! m [()=>{};[]=>();];" = some envelopeItem := by cbv
+  have derivation : MacroRulesGrammar ParsedMacroRuleContents envelopeItem envelopeResult :=
+    .definition (.arm (by cbv) (by cbv)) (.next (.arm (by cbv) (by cbv)) .trailing)
+  simp [checked, source, parseMacroRulesDefinition_complete derivation]
 
 -- A strict keyword can be a metavariable name. Raw fragment spellings are
 -- retained, and a colon after a transcriber reference is an ordinary leaf.
@@ -94,6 +128,25 @@ example :
 private def inBody (body : String) : String :=
   "macro_rules! m {" ++ body ++ "}"
 
+private def rejectedEnvelope (body : String) : Prop :=
+  match opaqueDefinition (inBody body) with
+  | some item => ∀ result, ¬ MacroRulesGrammar ParsedMacroRuleContents item result
+  | none => False
+
+example : rejectedEnvelope "() = > {}" := by
+  cbv
+  intro result derives
+  have parsed := parseMacroRulesDefinition_complete derives
+  cbv at parsed
+  cases parsed
+
+example : rejectedEnvelope "() => {} [] => []" := by
+  cbv
+  intro result derives
+  have parsed := parseMacroRulesDefinition_complete derives
+  cbv at parsed
+  cases parsed
+
 private def issue (body : String) : Option (Phase × ErrorCode × Span × Option Span) :=
   match checked (inBody body) with
   | some (.error d) => some (d.phase, d.code, d.span, d.relatedSpan)
@@ -109,10 +162,20 @@ example : [
     ("($x:) => {}", ⟨20, 20⟩), ("() => {$}", ⟨24, 24⟩), ("() => {$1}", ⟨24, 25⟩),
     ("($[x]+) => {}", ⟨18, 21⟩), ("($()*) => {}", ⟨19, 19⟩),
     ("($($x:ident),) => {}", ⟨29, 29⟩), ("($($x:ident)*=) => {}", ⟨29, 30⟩),
+    ("($($x:ident)+=) => {}", ⟨29, 30⟩),
     ("($($x:ident)::+) => {}", ⟨29, 30⟩)].all
       (fun (body, span) => issue body == some (.parse, .expected, span, none)) = true := by cbv
 
 example : issue "($($x:ident),?) => {}" = some (.parse, .expected, ⟨28, 29⟩, some ⟨29, 30⟩) := by cbv
+
+-- A standalone operator consumes one leaf and leaves the following plus.
+example :
+    (match checked (inBody "($($x:ident)* +)=>{}") with
+    | some (.ok defn) => some defn.first.matcher.children
+    | _ => none) =
+    some [.repetition ⟨17, 18⟩ ⟨18, 19⟩ ⟨27, 28⟩
+      [.binding ⟨19, 20⟩ ⟨20, 21⟩ "x" ⟨21, 22⟩ ⟨22, 27⟩ "ident"] none .zeroOrMore ⟨28, 29⟩,
+      punct 30 '+'] := by cbv
 
 example : [
     ("($x:made_up) => {}", ⟨20, 27⟩), ("() => {$$}", ⟨23, 25⟩),
