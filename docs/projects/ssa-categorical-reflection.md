@@ -67,19 +67,32 @@ Their denotations are images of value maps in every model quantified by
 `Valid`. The closure's `pack_eq_iff` still applies at every exact input and
 ordered-exit interface. [Native closure][uniformity-defs] · [Quotient law][uniformity-law] · [Joined instance and soundness][uniformity-instance]
 
-To obtain the existing `StructuralUniformity` field, the next obligation
-is to give every central, copy- and discard-preserving arrow in this
-quotient a representative covered by the rule. If the certified state-map
-class needs to grow, each added map needs a value-functor witness in every
-`Valid` model. The chosen graph coherence lemma covers determined typing.
-Admission of the whole syntax model still requires unrestricted
-`RegionTypingCoherent` and the locally small universe comparison, followed
-by reflection at the packed interfaces. [Coverage criterion][uniformity-law] · [Chosen-model coherence][syntax-coherence]
+The full structural inclusion would still need coverage of every central,
+copy- and discard-preserving quotient arrow. The existing `Valid` quantifier
+also permits a chosen value category. `WithInstructionFreeUniformity.Values`
+uses the certified-return subcategory with every instruction marked impure.
+It has the exact guarded unit and products, finite coproducts preserved by
+the faithful inclusion, and uniformity for every chosen value map and
+commuting quotient square. [Chosen values][chosen-values]
+
+`valueDistributive_iff` and `distributorReturns_iff` reduce value-side
+distributivity exactly to instruction-free return representatives for the
+guarded map `X × (A + B) → (X × A) + (X × B)` at arbitrary types.
+`distributorReturn_rewrite_of_unpack` reduces the explicit `distributorTerm`
+candidate to one instance of moving an outer product destructure into a
+term return. The joined case-return and branch-binding equations handle
+the arms. With a representative, the inclusion has all the strong
+Elgot Freyd fields, central unit and shared tensor required by `Valid`.
+`denote_eq_of_valid` applies the original quantifier at `Type 1` type
+objects and a `Type` instruction signature, conditional on unrestricted
+`RegionTypingCoherent`. Signatures whose types live in `Type` still need object
+universe transport. `eqv_of_valid_of_packed_readback` states the remaining
+readback comparison at arbitrary exact inputs and ordered exits. [Chosen value theorems][chosen-values-law] · [Exact model class][ssa-valid]
 
 ```sh
 lake build --wfail \
   +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.EntryLet.Obstruction.Categorical.Validity.Thms \
-  +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.WithBoundEntryEta.WithInstructionFreeUniformity.Thms \
+  +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.WithBoundEntryEta.WithInstructionFreeUniformity.Values.Thms \
   +Silmaril.SSA.Isotope.LetIter.Categorical.Equations.Thms \
   +Silmaril.SSA.Isotope.LetIter.Categorical.Empty.Validity.Thms \
   +Silmaril.SSA.Isotope.LetIter.AbortSequence.Intrinsic.Model.Default.Thms
@@ -104,3 +117,5 @@ lake build --wfail \
 [uniformity-law]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/Extension/Singleton/Uniformity/Thms.lean
 [uniformity-instance]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/WithAdministrativeReturns/WithGuardedTablePacking/WithPhaseUniformity/WithBoundEntryEta/WithInstructionFreeUniformity/Thms.lean
 [syntax-coherence]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/Extension/Singleton/StructuralValues/Freyd/Iteration/Coherence/Thms.lean
+[chosen-values]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/WithAdministrativeReturns/WithGuardedTablePacking/WithPhaseUniformity/WithBoundEntryEta/WithInstructionFreeUniformity/Values/Defs.lean
+[chosen-values-law]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/WithAdministrativeReturns/WithGuardedTablePacking/WithPhaseUniformity/WithBoundEntryEta/WithInstructionFreeUniformity/Values/Thms.lean
