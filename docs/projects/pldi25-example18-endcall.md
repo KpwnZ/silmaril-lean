@@ -144,11 +144,12 @@ use the finite no-fork interface. [#5959](https://github.com/hiloopai/silmaril-l
   and well-formedness preservation from `steps_refl_endcall.v:46–95`. The
   pure payload and heaplet view cover the liveness, disjointness and
   public/private clauses used here.
-- Complete the open-call simulation and its framing through unknown code, then
-  connect the thread and shared-state evidence to Simuliris. Forks and the
-  scheduler and divergence obligations belong to adequacy, beyond the
-  finite no-fork pool lift. The frozen proof uses
+- The checked open-call fragment carries the ownership, heaplets and
+  protector footprint through the two call continuations with admitted
+  public effects. General callees still need the open-call interpretation
+  across every reduction and schedule, including forks. The frozen proof uses
   `simulation/closed_sim.v:open_to_closed_call`,
   `simulation/adequacy.v:slsls_adequacy`, and
   `tree_borrows/adequacy.v:log_rel_adequacy` to pass from the logical
   relation to `ctx_ref`.
+  [Open-call framing proof note](pldi25-example18-open-call.md)

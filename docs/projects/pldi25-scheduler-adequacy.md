@@ -62,7 +62,10 @@ The ZIP SHA-256 is
   selected slot's simulation. Lines 216–235 (`msim_fair_divergence`) give
   the divergence sublemma specialized here. `simulation/fairness.v:17–46,
   202–207` gives both fairness presentations.
-- Open-call framing still needs `closed_sim.v:629–693`
+- Example 18 has a finite selected-slot frame for its two call
+  continuations with admitted public effects.
+  [Open-call framing proof note](pldi25-example18-open-call.md)
+  General open-call framing still needs `closed_sim.v:629–693`
   (`open_to_closed`, `open_to_closed_call`). Source safety in the filled
   evaluation context must justify source function lookup. The related
   program tables must furnish the target body and related argument
