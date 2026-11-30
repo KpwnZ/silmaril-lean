@@ -56,6 +56,7 @@ inductive Error where
   | zeroRank
   | invalidPositionCount
   | invalidMaxLen
+  | invalidHyperLogLogString
   deriving DecidableEq, Repr
 
 /-- Logical reply, distinguishing a null scalar, a null array, and empty values. -/

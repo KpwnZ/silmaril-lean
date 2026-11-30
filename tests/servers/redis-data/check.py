@@ -62,6 +62,9 @@ class Client:
                 return {"string": self.request(b"GET", key)["bulk"]}
             case "list":
                 return {"list": [item["bulk"] for item in self.request(b"LRANGE", key, b"0", b"-1")]}
+            case "hash":
+                fields = [item["bulk"] for item in self.request(b"HGETALL", key)]
+                return {"hash": sorted([field, value] for field, value in zip(fields[::2], fields[1::2]))}
             case _:
                 raise ValueError(f"unexpected value type for {key!r}: {kind!r}")
 
