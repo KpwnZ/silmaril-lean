@@ -2,9 +2,10 @@
 
 This ledger records the C1 source inventory, C4 bridges and supporting
 Sea of Nodes results. The original ledger used Silmaril `main` at
-`08337a41d017aeec6653dcaeb39b5a24ae0f62b5`. The coverage below credits
-merged results through the [theorem cutoff][coverage-cutoff] at
-`6e351345b6f5497ed986813c6abda35742b83ea5`.
+`08337a41d017aeec6653dcaeb39b5a24ae0f62b5`. The [theorem cutoff][coverage-cutoff]
+at `6e351345b6f5497ed986813c6abda35742b83ea5` identifies the snapshot used for
+the baseline coverage audit. Later targeted updates cover the results described
+below.
 Each source row keeps its full obligation. The coverage column names the
 proved portion and records the remaining scope. The [proof sequence](#proof-sequence)
 continues to track the broader work. The initial Lean comparison used
@@ -30,6 +31,11 @@ it previously credited here. The §§2/2.1–2.4 rows below now cite it. This pa
 still does not re-audit the rest of the ledger against current `main`; in
 particular `GCM.Hoist`, `GCM.Sink` and the thesis/Quads/Simple rows beyond
 §§2–2.4 were not re-checked.
+
+The thesis row for §§3.6–3.9 credits a later SCCP increment.
+[`Global.Prune.runPrefix_eq`][sccp-prune] proves exact-fuel execution agreement
+for checked conditional-arm pruning on the pure typed CFG with seed-covered
+inputs.
 
 ## Start here
 
