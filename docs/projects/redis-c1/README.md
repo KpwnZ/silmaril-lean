@@ -54,12 +54,14 @@ documentation, image and module identities are in [reference.json](reference.jso
 - The experimental typed choice-trace VM replays completed HGETALL and counted SPOP calls
   with explicit reply-order and sampling witnesses. [Profile](experimental/typed-choice-trace.md) ·
   [Evidence shard](experimental/typed-choice-trace.toml)
-- **[Post-#6305 / #6349 / #6379 / #6404 coverage reconciliation](reconciliation.md)** reconciles
-  this pinned `8.12.0` baseline against `main` (`ecdc29dfb0`), separating
+- **[Post-#6439 / #6459 / #6480 coverage reconciliation](reconciliation.md)** reconciles
+  this pinned `8.12.0` baseline against `main` (`b5acfa25cf`), separating
   formal models, argv grammars, wire drivers, typed histories/EXEC (including
-  A1 `#6305` and cumulative A2 phases `#6349` foundation, `#6379` keyspace,
-  and `#6404` dense bitmaps vs. backward-compatible profiles), runnable VMs,
-  empirical probes, upstream refinement, and grouped residual gaps.
+  A1 `#6305` and cumulative A2 Phases 1–6: `#6349` foundation, `#6379` keyspace,
+  `#6404` dense bitmaps, `#6439` dense `BITPOS`/`BITOP`, `#6459` score-free
+  sorted sets, and `#6480` bounded explicit-ID streams vs. backward-compatible
+  profiles), runnable VMs, empirical probes, upstream refinement, and grouped
+  residual gaps.
 - [Experimental architecture, composition, and coverage guide](experimental/architecture-and-coverage.md)
   traces binary framing through typed handlers to client histories and compares
   consistency and composition boundaries (historical snapshot at `a5d72da9e`;
