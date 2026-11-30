@@ -8,6 +8,7 @@ import Silmaril.Proofs.Languages.Starlark.Lists.Dictionary
 import Silmaril.Proofs.Languages.Starlark.Lists.Eval
 import Silmaril.Proofs.Languages.Starlark.Lists.Freeze
 import Silmaril.Proofs.Languages.Starlark.Lists.Range
+import Silmaril.Proofs.Languages.Starlark.Lists.Sequence
 
 public section
 
@@ -65,5 +66,36 @@ theorem editCell_frozen (state : State) (address : Address)
     (found : state.heap[address]? = some cell) (frozen : cell.frozen = true) :
     editCell address edit state = .error (.frozen address) state :=
   Proofs.Languages.Starlark.Lists.editCell_frozen state address edit found frozen
+
+/-- Successful count checking bounds the number of result units before copying. -/
+theorem checkedRepeatCount_ok_bound {size : Nat} {count : Int} {copies : Nat}
+    (checked : checkedRepeatCount size count = .ok copies) :
+    size * copies ≤ sequenceSizeLimit :=
+  Proofs.Languages.Starlark.Lists.checkedRepeatCount_ok_bound checked
+
+theorem repeatFields_length {α : Type} (fields : List α) (copies : Nat) :
+    (repeatFields fields copies).length = fields.length * copies :=
+  Proofs.Languages.Starlark.Lists.repeatFields_length fields copies
+
+/-- Concatenation passes the original ordered values to the allocator on
+success. An excessive size leaves the reached state untouched. -/
+theorem concatenateContainers_of_fields {elements : Address → Meaning (List Value)}
+    (pack : List Value → Meaning Value) (left right : Address) (state : State) (lhs rhs : List Value)
+    (readLeft : elements left state = .ok lhs state) (readRight : elements right state = .ok rhs state) :
+    concatenateContainers elements pack left right state =
+      if lhs.length + rhs.length ≤ sequenceSizeLimit then pack (lhs ++ rhs) state
+      else .error (.sequenceSizeLimit (lhs.length + rhs.length)) state :=
+  Proofs.Languages.Starlark.Lists.concatenateContainers_of_fields pack left right state lhs rhs readLeft readRight
+
+/-- Repetition checks the count before calling the allocator. The copied
+fields are the same values from the reached heap, including references. -/
+theorem repeatContainer_of_fields {elements : Address → Meaning (List Value)}
+    (pack : List Value → Meaning Value) (address : Address) (count : Int) (state : State) (fields : List Value)
+    (read : elements address state = .ok fields state) :
+    repeatContainer elements pack address count state =
+      match checkedRepeatCount fields.length count with
+      | .ok copies => pack (repeatFields fields copies) state
+      | .error error => .error error state :=
+  Proofs.Languages.Starlark.Lists.repeatContainer_of_fields pack address count state fields read
 
 end Silmaril.Languages.Starlark.Lists

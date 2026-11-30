@@ -25,6 +25,8 @@ public inductive StoreResult where
   | zeroDivisor (op : AugmentedOp)
   | expressionArithmetic (error : RuntimeError) (diagnostic : String)
   | augmentedArithmetic (error : RuntimeError) (diagnostic : String)
+  | repeatCountOutOfRange (count : Int)
+  | sequenceSizeLimit (size : Nat)
   | listSubtraction
   | immutableTuple
   | guarded (frozen : Bool)
@@ -542,10 +544,85 @@ public def arithmeticExpressionControls : List StoreControl := [
     "out=note(1,True) + len(note(2,9))\nalias[0]=99",
     .operandFailure, listContents, [1,2], true⟩]
 
-private def collectionArithmeticExpression := "out=7 if [1] + [2] == [1,2] else 0"
+public def sequenceArithmeticControls : List StoreControl := [
+  ⟨"sequence-strings-use-utf8-bytes-and-both-multiplier-positions", setup listTarget ++
+    "def f():\n  left=note(1,'猫') + note(2,'é')\n  right=note(3,2)*note(4,'λ')\n" ++
+    "  return len(left + right*2) if left=='猫é' and right=='λλ' else 0\nout=f()",
+    .published 13, listContents, [1,2,3,4], false⟩,
+  ⟨"sequence-list-concatenation-copies-slots-and-keeps-child-aliases", boxedSetup "[value]" ++
+    "def f():\n  joined=note(1,alias) + note(2,[value])\n" ++
+    "  joined[0][0]=9\n  joined[1]=[77]\n  return len(joined)\nout=f()",
+    .published 2, .listValue [.inl 9], [1,2], false⟩,
+  ⟨"sequence-list-repetition-copies-slots-and-keeps-child-aliases", boxedSetup "[value]" ++
+    "def f():\n  copies=note(1,2)*note(2,alias)\n  copies[1][0]=11\n" ++
+    "  copies[0]=[99]\n  return len(copies)\nout=f()",
+    .published 2, .listValue [.inl 11], [1,2], false⟩,
+  ⟨"sequence-empty-suffix-and-unit-count-still-create-fresh-lists", setup listTarget ++
+    "a=alias+[]\nb=alias*1\na[0]=10\nb[1]=11\nout=a[0]+b[1]+alias[0]+alias[1]",
+    .published 36, listContents, [], false⟩,
+  ⟨"sequence-tuple-operations-keep-shared-mutable-fields", boxedSetup "[value]" ++
+    "def f():\n  pair=note(1,(value,))+note(2,(value,))\n  copies=pair*2\n" ++
+    "  copies[3][0]=10\n  return len(copies)\nout=f()",
+    .published 4, .listValue [.inl 10], [1,2], false⟩,
+  ⟨"sequence-tuple-results-have-their-canonical-keys", setup listTarget ++
+    "keys={}\nkeys[(1,2)+(3,)]=7\nkeys[2*(4,)]=11\nout=keys[(1,2,3)]+keys[(4,4)]",
+    .published 18, listContents, [], false⟩,
+  ⟨"sequence-reads-live-left-after-rhs-mutation", setup listTarget ++
+    "def rhs():\n  alias[0]=99\n  return note(2,[10])\n" ++
+    "result=note(1,alias)+rhs()\nout=result[0]+result[2]",
+    .published 109, .list [99,8], [1,2], false⟩,
+  ⟨"sequence-rhs-error-preempts-combination", setup listTarget ++
+    "def rhs():\n  alias[0]=99\n  return len(note(2,9))\n" ++
+    "out=note(1,alias)+rhs()\nalias[1]=99",
+    .operandFailure, .list [99,8], [1,2], true⟩,
+  ⟨"sequence-nonpositive-and-empty-counts", setup listTarget ++
+    "huge=1<<100\nout=7 if ''*huge=='' and huge*[]==[] and ()*(-huge)==() " ++
+    "and alias*(-2147483648)==[] and (1,)*0==() and 'é'*(-1)=='' else 0",
+    .published 7, listContents, [], false⟩,
+  ⟨"sequence-boolean-rejected-even-for-empty-list", setup listTarget ++
+    "out=note(1,[])*note(2,True)\nalias[0]=99",
+    .expressionArithmetic (.binaryType .mul) "unknown binary op: list * bool", listContents, [1,2], true⟩,
+  ⟨"sequence-float-count-is-not-coerced", setup listTarget ++
+    "out=note(1,2.0)*note(2,'x')\nalias[0]=99",
+    .expressionArithmetic (.binaryType .mul) "unknown binary op: float * string", listContents, [1,2], true⟩,
+  ⟨"sequence-distinct-containers-reject-concatenation", setup listTarget ++
+    "out=note(1,alias)+note(2,(3,))\nalias[0]=99",
+    .expressionArithmetic (.binaryType .add) "unknown binary op: list + tuple", listContents, [1,2], true⟩,
+  ⟨"sequence-positive-count-outside-signed-width", setup listTarget ++
+    "out=note(1,(1,))*note(2,2147483648)\nalias[0]=99",
+    .repeatCountOutOfRange 2147483648, listContents, [1,2], true⟩,
+  ⟨"sequence-negative-count-outside-signed-width-before-empty-result", setup listTarget ++
+    "out=note(1,-2147483649)*note(2,'x')\nalias[0]=99",
+    .repeatCountOutOfRange (-2147483649), listContents, [1,2], true⟩,
+  ⟨"sequence-result-limit-retains-rhs-mutation", setup listTarget ++
+    "def count():\n  alias[0]=100\n  return note(2,1073741824)\n" ++
+    "out=note(1,'x')*count()\nalias[1]=99",
+    .sequenceSizeLimit 1073741824, .list [100,8], [1,2], true⟩,
+  ⟨"sequence-result-limit-counts-container-slots", setup listTarget ++
+    "out=note(1,(1,2))*note(2,536870912)\nalias[0]=99",
+    .sequenceSizeLimit 1073741824, listContents, [1,2], true⟩,
+  ⟨"sequence-utf8-result-limit-inclusive", setup listTarget ++ "out=len('é'*32768)",
+    .published 65536, listContents, [], false⟩]
+
+public def loadedSequenceArithmeticControls : List StoreControl := [
+  ⟨"sequence-from-frozen-list-produces-editable-result",
+    "load('pkg:frozen-store', imported='items')\n" ++ setup "(imported+[9])*2" ++
+    "alias[0]=note(1,99)\nout=len(alias)",
+    .published 6, .list [99,8,9,7,8,9], [1], false⟩,
+  ⟨"sequence-repetition-keeps-frozen-child-reference", loadedSetup "items" ++
+    "holder=note(1,[alias])*2\nholder[1][0]=note(2,100)\nout=len(alias)",
+    .guarded true, listContents, [1,2], false⟩]
+
+private def wideStringRepetition := "out=len('é'*32769)"
+private def wideStringConcatenation := "out=len(('é'*32768)+'x')"
+private def stringAugmentation := "def f(s):\n  s+='b'\n  s*=2\n  return len(s)\nout=f('a')"
+
+public def sequenceArithmeticProfileControls : List (String × String × String × String) := [
+  ("sequence-go-allows-wider-utf8-repetition", wideStringRepetition, "publication", "65538"),
+  ("sequence-go-allows-wider-utf8-concatenation", wideStringConcatenation, "publication", "65537"),
+  ("sequence-go-string-augmentation", stringAugmentation, "publication", "4")]
 
 public def arithmeticExpressionProfileControls : List (String × String × String × String) := [
-  ("arithmetic-go-list-concatenation", collectionArithmeticExpression, "publication", "7"),
   ("arithmetic-go-tiny-decimal-outside-checked-budget", "out=7 if 1e-5000 == 0 else 0", "publication", "7")]
 
 private def hugeFloatInput := "huge=(1<<400)<<400<<300\n"
@@ -881,6 +958,8 @@ private def errorMatches (target : Lists.Value) (value : Option Lists.Value)
   | .zeroDivisor want, .augmentedArithmetic (.zeroDivisor actual) => actual == want.binaryOp
   | .expressionArithmetic want _, .scalarOperation actual => actual == want
   | .augmentedArithmetic want _, .augmentedArithmetic actual => actual == want
+  | .repeatCountOutOfRange want, .repeatCountOutOfRange actual => actual == want
+  | .sequenceSizeLimit want, .sequenceSizeLimit actual => actual == want
   | .listSubtraction, .augmentedType .sub (.list address) (.scalar (.int 9)) => value == some (.list address)
   | .immutableTuple, .assignmentTarget => true
   | .guarded true, .frozen address | .guarded false, .activeIteration address => target.address? == some address
@@ -974,7 +1053,7 @@ private def runLoadedModuleIndex (control : StoreControl) (preload : Bool) : Boo
 #guard nameAugmentControls.all runPlain && frozenNameAugmentControls.all runFrozen
 #guard moduleIndexedControls.all runPlain
 #guard numericAugmentControls.all runPlain
-#guard (loadedModuleIndexedControls ++ loadedNumericAugmentControls).all fun control =>
+#guard (loadedModuleIndexedControls ++ loadedNumericAugmentControls ++ loadedSequenceArithmeticControls).all fun control =>
   runLoadedModuleIndex control false && runLoadedModuleIndex control true
 #guard subscriptReadControls.all runPlain
 #guard sliceReadControls.all runPlain
@@ -982,14 +1061,38 @@ private def runLoadedModuleIndex (control : StoreControl) (preload : Bool) : Boo
 #guard stringRangeMembershipControls.all runPlain
 #guard sequenceOrderingControls.all runPlain
 #guard arithmeticExpressionControls.all runPlain
+#guard sequenceArithmeticControls.all runPlain
+
+-- The sequence primitive allocates only the result cell, even for frozen
+-- sources and an active iterator. A rejected size allocates no result.
+#guard
+  let state : State :=
+    { heap := #[⟨.list [int 7], true⟩, ⟨.tuple [.list 0] none, true⟩], iterators := [0] }
+  match (Lists.ScalarOp.binary .add).apply [.list 0, .list 0] state,
+      (Lists.ScalarOp.binary .mul).apply [.tuple 1, int 2] state,
+      (Lists.ScalarOp.binary .mul).apply [.tuple 1, int 65537] state with
+  | .ok (.list 2) lists, .ok (.tuple 2) tuples, .error (.sequenceSizeLimit 65537) failed =>
+    decide (lists.heap = state.heap.push ⟨.list [int 7, int 7], false⟩) &&
+      decide (tuples.heap = state.heap.push ⟨.tuple [.list 0, .list 0] none, false⟩) &&
+      decide (failed.heap = state.heap) &&
+      lists.iterators == [0] && tuples.iterators == [0] && failed.iterators == [0]
+  | _, _, _ => false
+
 #guard floatExpressionControls.all runPlain
 #guard bitwiseExpressionControls.all runPlain
 #guard match runUtf8 dictUnionExpression.toUTF8 with
   | .ok (.error (.runtime (.scalarOperation (.binaryType .bitOr))) _) => true
   | _ => false
-#guard match runUtf8 collectionArithmeticExpression.toUTF8, runUtf8 "out=1e-5000".toUTF8 with
-  | .ok (.error (.runtime (.scalarOperation (.binaryType .add))) _), .error (.frontend ⟨.invalidFloat, _⟩) => true
-  | _, _ => false
+#guard match runUtf8 "out=1e-5000".toUTF8 with
+  | .error (.frontend ⟨.invalidFloat, _⟩) => true
+  | _ => false
+
+#guard match runUtf8 wideStringRepetition.toUTF8, runUtf8 wideStringConcatenation.toUTF8,
+    runUtf8 stringAugmentation.toUTF8 with
+  | .ok (.error (.runtime (.sequenceSizeLimit 65538)) _),
+    .ok (.error (.runtime (.sequenceSizeLimit 65537)) _),
+    .ok (.error (.runtime (.integerAddType (.string "a") (.string "b"))) _) => true
+  | _, _, _ => false
 #guard match runUtf8 unhashableMembership.toUTF8 with
   | .ok (.error (.runtime (.unhashableKey (.list _))) _) => true
   | _ => false

@@ -393,12 +393,13 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
   into collection expressions still open.
   [Lexical calls](starlark-functions.md) · [Functions][functions]
 - **Collection operations.** General equality and ordering, `hash`,
-  concatenation, slicing of bytes, other methods, augmented forms beyond
+  byte operators and slicing, other methods, augmented forms beyond
   [indexed augmentation](starlark-functions.md#indexed-augmented-subscript-assignment),
   destructuring with subscript or field leaves,
   general comprehension expression positions,
   and other iterable types remain open. The supported
   collection truth tests apply in the resolved suite conditional.
+  [Checked sequence concatenation and repetition](starlark-frontend.md#sequence-concatenation-and-repetition)
 - **Module initialization and loading.** The finite manifest loads modules
   in their own lexical frames, freezes successful publication roots and
   preserves heap identities in the cache. Effectful host resolution and

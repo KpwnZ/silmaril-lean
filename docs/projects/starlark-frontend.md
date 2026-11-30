@@ -860,8 +860,8 @@ strongest to weakest. Parentheses can group subexpressions at any level.
 | Level | Operators | Checked operands |
 | --- | --- | --- |
 | Unary | `+x`, `-x`, `~x` | An integer or float for signs, an integer for complement |
-| Multiplicative | `*`, `/`, `//`, `%` | Two numeric operands |
-| Additive | `+`, `-` | Two numeric operands |
+| Multiplicative | `*`, `/`, `//`, `%` | Numeric operands, or a [sequence and integer](#sequence-concatenation-and-repetition) for `*` |
+| Additive | `+`, `-` | Numeric operands, or [two sequences of the same carrier](#sequence-concatenation-and-repetition) for `+` |
 | Shift | `<<`, `>>` | An integer and a checked integer count |
 | Bitwise AND | `&` | Two integers |
 | Bitwise XOR | `^` | Two integers |
@@ -878,8 +878,8 @@ expanded scalar expressions.
 [Frontend controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Go precedence](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/syntax/parse.go#L628-L698)
 
 `scalarOp_agrees` connects ordered operand lowering and lexical resolution
-to the native operational and denotational results. The shared scalar
-primitive runs after its operands succeed once, left to right. An operand
+to the native operational and denotational results. The shared operator
+runs after its operands succeed once, left to right. An operand
 error skips the remaining operands and the primitive. A type or zero-divisor
 error preserves the heap and caller state reached by the operands. Integer
 results are exact, including beyond machine width. Floor division rounds
@@ -932,11 +932,47 @@ coercion, type and zero-divisor errors. The pinned Go controls compare all
 non-NaN results as raw 64-bit encodings, including signed zeros and
 subnormals. They compare NaNs by classification because the checked model
 uses a canonical encoding for binary arithmetic and Go's NaN sign and payload
-can differ. String and collection concatenation and repetition, string
-`%` formatting, and set and dictionary carriers of bitwise tokens are
-outside this scalar matrix. Indexed and name augmentation share the scalar arithmetic rules and retain
-in-place list extension for `+=`.
+can differ. String `%` formatting and set and dictionary carriers of bitwise
+tokens remain open. Indexed and name augmentation share the scalar arithmetic
+rules and retain in-place list extension for `+=`.
 [Core spec](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#arithmetic-operations) · [Pinned Go operators](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L748-L1025) · [Pinned Go remainder](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L534-L552) · [Numeric proofs](../../Silmaril/Languages/Starlark/Binary64/Arithmetic/Thms.lean) · [Binary64 value profile](starlark-builtins.md#resolved-binary64-values)
+
+### Sequence concatenation and repetition
+
+The same operator route admits `+` on two strings, two tuples or two lists.
+`*` repeats any of these carriers when the other operand is an integer,
+in either order. Booleans and floats reach a type error even for an empty
+carrier. An empty sequence bypasses the signed-32-bit count check. For a
+nonempty sequence the check precedes the rule that zero and negative
+counts yield an empty result.
+
+Both operands run once in source order. A later operand can mutate the
+list referenced by an earlier operand, and the operator reads its reached
+fields. List and tuple results get one fresh outer cell with the original
+fields in order. Repetition copies references, including references to
+frozen children. An active iterator or freeze on an operand permits the
+read. A list result starts mutable, and a tuple result uses the existing
+tuple key cache. Strings contain valid UTF-8 and live directly in values.
+Go may reuse private immutable storage for empty values. The Lean heap
+records each reached tuple result as a cell.
+
+The checked limit is 65,536 result bytes for strings or immediate slots
+for lists and tuples, inclusive, for both operations. It is checked
+before constructing the result. The bound counts the outer slots and
+the direct string bytes. Tuple key caching uses the existing allocator,
+and operand effects have their own allocation rules. Go rejects
+repetitions at 2³⁰ bytes or slots and has no matching concatenation
+guard. Same-source controls exercise the stricter UTF-8 byte limit and
+the common signed count errors without allocating large Go products.
+
+`scalarOp_agrees` covers the result and exact reached state. The sequence
+lemmas identify the input fields passed to the allocator, the count
+bound and the unchanged state when the size check fails. Separate
+controls exercise cold and preloaded frozen operands, mutation visible
+through shared children, and an earlier operand failure. The augmentation
+path retains its in-place list `+=`. String and tuple augmentation, bytes,
+and other carriers are outside this slice.
+[Exact expression agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Sequence lemmas](../../Silmaril/Languages/Starlark/Lists/Thms.lean) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Pinned Go dispatch](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L770-L901) · [Pinned Go size and count policy](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1143-L1194)
 
 ### Calls in list displays
 
