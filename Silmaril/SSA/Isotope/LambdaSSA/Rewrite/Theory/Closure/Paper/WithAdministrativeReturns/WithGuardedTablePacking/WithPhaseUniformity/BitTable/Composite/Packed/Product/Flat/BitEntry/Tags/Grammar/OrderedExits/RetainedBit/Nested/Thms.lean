@@ -4,6 +4,8 @@ public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAd
 public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.Complete.Thms
 import Silmaril.Proofs.SSA.Isotope.LambdaSSA.Rewrite.Paper.WithAdministrativeReturns.GuardedTablePacking.PhaseUniformity.RetainedBit.Nested.Reflection
 
+import Silmaril.Proofs.SSA.Isotope.LambdaSSA.Rewrite.Paper.WithAdministrativeReturns.GuardedTablePacking.PhaseUniformity.RetainedBit.Nested.Transfer
+
 /-! # Native outlining and prefix completeness for two requests per row
 
 The first reply tag selects whether to request again. On that path the
@@ -56,5 +58,15 @@ theorem replay_iff_valid :
     WithPhaseUniformity.Eqv false [Bit] t.source u.source (Bits m) ↔
       Valid t.source_typed.hasType u.source_typed.hasType :=
   prefix_eq_iff_replay.symm.trans prefix_eq_iff_valid
+
+/-- Reflect observations between Unit-row graphs when the two public
+entries of each graph share an opcode. Their queries and actions may differ. -/
+theorem residual_prefix_replay {N M : Nat}
+    {g : ResidualGraph N m} {h : ResidualGraph M m}
+    {a : Bool → Fin (N+1)} {b : Bool → Fin (M+1)}
+    (ag : g.opcode (a false) = g.opcode (a true)) (bh : h.opcode (b false) = h.opcode (b true))
+    (obs : ∀ q, prefixObserve (g.enter a) q = prefixObserve (h.enter b) q) :
+    WithPhaseUniformity.Eqv false [Bit] (g.enter a) (h.enter b) (Bits m) :=
+  residual_prefix_replay_proof ag bh obs
 
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RetainedBit.Nested

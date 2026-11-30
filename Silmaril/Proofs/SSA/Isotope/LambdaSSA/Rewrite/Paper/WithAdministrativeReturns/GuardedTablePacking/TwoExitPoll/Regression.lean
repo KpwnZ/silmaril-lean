@@ -1,5 +1,6 @@
 module
 
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.Nested.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.MinimalRepair.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.Complete.Thms
@@ -810,6 +811,55 @@ example (q : Bool) : prefixObserve loop.source q = prefixObserve (loop.outlined 
   loop.prefix_outlined 0 q
 
 end NestedRequests
+
+namespace FiniteRequestTrees
+
+open RetainedBit.FiniteTrees (rootEntry)
+
+-- Only the left/left path makes all three requests. With all replies
+-- in scope, position 2 is the first payload, not the latest reply.
+private def loop : RetainedBit.FiniteTrees.Table 0 3 where
+  start := 0
+  opcode _ := false
+  query _ h := h 0
+  left _ := .ask true (fun h => h 0 != h 1)
+    (.ask false (fun h => h 0 != (h 1 != h 2))
+      (.stop fun h => .jump 0 (h 2))
+      (.stop fun h => .exit 1 (h 2)))
+    (.stop fun h => .exit 0 (h 1))
+  right _ := .stop fun h => .exit 2 (h 1)
+
+private def target {N m : Nat} : RetainedBit.ResidualAction N m → Fin (N+1)
+  | .jump j => j
+  | .exit _ _ => 0
+
+private def second (first : Bool) :=
+  target (loop.residual.action (rootEntry loop 0 false) false first)
+
+private def third (first : Bool) :=
+  target (loop.residual.action (second first) false false)
+
+example : loop.residual.action (rootEntry loop 0 false) false true = .jump (second true) := rfl
+example : loop.residual.opcode (second true) = true := rfl
+example : loop.residual.query (second true) = true := rfl
+example : loop.residual.action (second true) false false = .jump (third true) := rfl
+example : loop.residual.opcode (third true) = false := rfl
+example : loop.residual.query (third true) = true := rfl
+example : loop.residual.action (third true) false false = .jump (rootEntry loop 0 true) := rfl
+example : loop.residual.action (rootEntry loop 0 true) true false = .exit 2 true := rfl
+
+-- The same second and third replies return different Bits at the
+-- same ordered position when only the first payload changes.
+example : loop.residual.action (third true) true false = .exit 1 true := rfl
+example : loop.residual.action (third false) true false = .exit 1 false := rfl
+
+example : WithGuardedTablePacking.Eqv false [Bit] loop.source (loop.outlined 0) (Bits 3) :=
+  loop.outline_replay 0
+
+example (q : Bool) : prefixObserve loop.source q = prefixObserve (loop.outlined 0) q :=
+  loop.prefix_outlined 0 q
+
+end FiniteRequestTrees
 
 end RetainedBitSpecialization
 

@@ -260,13 +260,17 @@ theorem dispatcher_square (t : Table K m) :
     _ = unitTag (i,b) ≫ newStep t := (newStep_at t (i,b)).symm
     _ = _ := by simpa only [Category.assoc] using reach.symm
 
-theorem request_ignores_unit (op q : Bool) (arm : Bool → Bool → Edge L m) :
-    dropUnit ≫ rowArrow (fourReplyTree (A := U) op q arm) =
-      rowArrow (fourReplyTree (A := U) op q arm) := by
-  rw [fourReplyTree, ask_arrow]
+theorem ask_ignores_unit (op q : Bool) (l r : Tree L m Bit) :
+    dropUnit ≫ rowArrow (.ask (A := U) op q l r) = rowArrow (.ask (A := U) op q l r) := by
+  rw [ask_arrow]
   have h : dropUnit ≫ choose q = choose (A := U) q :=
     const_comp .unit (literal_value _) (by rw [literal_rename, literal_subst]) (literal_value _)
   simp only [Category.assoc, ← Category.assoc dropUnit (choose _), h]
+
+theorem request_ignores_unit (op q : Bool) (arm : Bool → Bool → Edge L m) :
+    dropUnit ≫ rowArrow (fourReplyTree (A := U) op q arm) =
+      rowArrow (fourReplyTree (A := U) op q arm) :=
+  ask_ignores_unit _ _ _ _
 
 theorem newStep_ignores_unit (t : Table K m) (s : State K) :
     dropUnit ≫ unitTag s ≫ newStep t = unitTag s ≫ newStep t := by
