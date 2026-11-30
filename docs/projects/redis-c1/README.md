@@ -102,6 +102,24 @@ shipped libraries. Cluster requires a temporary loopback-only bus port.
 The probe acknowledges that local bus boundary with
 `cluster-bus-port-protected-mode no`. Each profile starts from a fresh directory.
 
+## Experimental timed WATCH
+
+The standalone decoded profile combines the five core data commands, key
+lifetime, per-DB sessions and watched transactions. A caught expiry at EXEC
+preflight leaves the retained key in place. Active and passive cleanup can
+remove the key and send separate WATCH signals. The Lean fixtures exercise
+lookup and active expiry at exact deadline equality using supplied timestamps,
+and the runtime probe tests the fixed EXEC snapshot with a queued delay.
+[Coverage, cases and exclusions](experimental/timed-watch.toml) ·
+[Pinned WATCH implementation][multi] · [Pinned expiry implementation][expire]
+
+Run from the repository root with the pinned checkout and Docker available.
+
+```sh
+lake build --wfail +Silmaril.Servers.Redis.SessionTransaction.TimedWatch.Checks
+python3 -B docs/projects/redis-c1/experimental/check_timed_watch.py --source /tmp/redis-8.12.0
+```
+
 [release]: https://github.com/redis/redis/releases/tag/8.12.0
 [server]: https://github.com/redis/redis/tree/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2
 [docs]: https://github.com/redis/docs/tree/6a3fc1a8cfd79f58a63859f1823da66946b8b74f/content
@@ -115,3 +133,5 @@ The probe acknowledges that local bus boundary with
 [cluster]: https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/cluster.c
 [image]: https://github.com/redis/docker-library-redis/blob/e41cf8112292226a063b81737c5478952488da76/debian/Dockerfile
 [tarball]: https://github.com/redis/redis/releases/download/8.12.0/redis-full-8.12.0.tar.gz
+[multi]: https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/multi.c
+[expire]: https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/expire.c
