@@ -29,9 +29,9 @@ theorem recursive_entry_alive_unfold (γa γ : GName) (κ : Lft) (n : Intersecti
   unfold recursive_entry_alive
   rw [WellFounded.fix_eq]
 
-theorem recursive_entry_alive_init (γa γ : GName) (κ : Lft) (E : CoPset) :
-    ⊢ |={E}=> ∃ n, recursive_entry_alive (GF := GF) γa γ κ n := by
-  imod lifetime_entry_init γa γ κ E with ⟨%n, Hentry⟩
+theorem recursive_entry_alive_init_bupd (γa γ : GName) (κ : Lft) :
+    ⊢ |==> ∃ n, recursive_entry_alive (GF := GF) γa γ κ n := by
+  imod lifetime_entry_init_bupd γa γ κ with ⟨%n, Hentry⟩
   iunfold entry_alive at Hentry
   icases Hentry with ⟨%Pb, %Pi, %count, Hbor, Hcount, Hshift, Hinh⟩
   imodintro
@@ -44,6 +44,24 @@ theorem recursive_entry_alive_init (γa γ : GName) (κ : Lft) (E : CoPset) :
   imod Hshift $$ HB HPb Hd with ⟨HB, HPi, Hfrag⟩
   imodintro
   iframe HI Hlive HB HPi Hfrag
+
+theorem recursive_entry_alive_init (γa γ : GName) (κ : Lft) (E : CoPset) :
+    ⊢ |={E}=> ∃ n, recursive_entry_alive (GF := GF) γa γ κ n := by
+  imod recursive_entry_alive_init_bupd (GF := GF) γa γ κ with Hentry
+  imodintro
+  iexact Hentry
+
+theorem phase_update (γa γ : GName) (A A' : AtomicMapF Bool) (κ : Lft) (n : IntersectionNames)
+    (live : lft_alive_in A κ → lft_alive_in A' κ) (dead : lft_dead_in A κ → lft_dead_in A' κ) :
+    recursive_lifetime_entry (GF := GF) γa γ A κ n ⊢ recursive_lifetime_entry γa γ A' κ n := by
+  unfold recursive_lifetime_entry
+  iintro (⟨Hentry, %h⟩ | ⟨Hentry, %h⟩)
+  · ileft
+    have hnew := live h
+    iframe Hentry %hnew
+  · iright
+    have hnew := dead h
+    iframe Hentry %hnew
 
 theorem strict_subintersections_lookup (I : IntersectionMap) (κ k : Lft) (m : IntersectionNames) :
     get? (strict_subintersections I κ) k = some m ↔ lft_strict k κ ∧ get? I k = some m := by

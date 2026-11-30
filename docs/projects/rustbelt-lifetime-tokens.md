@@ -204,22 +204,52 @@ SHA-256 hashes.
 | [`typing/int.v`][source-int] | `86977d35df74dd39495935e928ac1970f857a16e8ad795ddfbfa7748daf13571` |
 | [`lang/notation.v`][source-notation] | `9ad36eb70c713d97a9f35b46439cc0e96cc76c9dc548050b00852a1abc6c8ed7` |
 
+## Registration and borrow creation
+
+`ilft_create` takes the atomic authority, registry authority, and delayed
+entry family from the combined management invariant. An existing key yields
+its registered names. A fresh key allocates empty borrow and inheritance
+authorities and a zero count, then installs a live or dead entry according to
+the atomic phase. If a constituent is absent, registration inserts one absent
+atom as dead. Every previous phase witness remains valid because each uses an
+existing atomic lookup. The result returns the authorities and delayed entry
+family at the updated phase. `recursive_lifetime_register` closes management
+and returns the persistent registration. [Frozen registration][ilft-create]
+· [Phase test][registration-phase] · [Lean statements][thms]
+
+`raw_bor_create` registers the lifetime before opening its entry. For a live
+entry, it allocates a full borrow slice containing `▷ P` and an empty
+inheritance slice with an exclusive extraction fragment. The recursive death
+shift carries `P` from the borrow aggregate to the inheritance aggregate,
+preserving the predecessor's resources and count. After death, the return
+wand locates the same entry, consumes the fragment and removes the filled
+inheritance slice to recover `▷ P`. For a dead entry, creation allocates an
+empty borrow slice and keeps `▷ P` in the return wand. `bor_create` wraps
+the raw borrow with reflexive lifetime inclusion. Both creation and recovery
+restore the caller's mask `E` containing `↑lftN`.
+[Frozen creation][raw-bor-create] · [Inheritance and framing][inh-frame]
+· [Source signature][bor-create-sig]
+
+| Frozen source file | SHA-256 |
+| --- | --- |
+| [`model/faking.v`][ilft-create] | `e998770690c7447e7568182bf95d30ca310e6514df337afa3b021e372d8d8e9f` |
+| [`model/borrow.v`][raw-bor-create] | `d4135b7c9a639900bc4961abe2ccb630eb22c0fb732000e2a3db939299779442` |
+| [`model/primitive.v`][inh-frame] | `0d3ec2d22a8b7d9ecb5e68ee937bbfa813cbc04ef3cee46952e799b0785caabe` |
+
 ## Remaining lifetime rules and adequacy
 
 - The remaining inclusion algebra includes intersection projections, greatest
   lower bound and monotonicity. The token accessor for intersections with
   unequal fractions still needs a proof.
   [Inclusion and intersection signatures][inclusion]
-- Source registration (`ilft_create`) still needs atomic-authority phase
-  selection for arbitrary intersections, including inserting a dead atomic
-  constituent when one is absent, and allocating and registering the empty
-  dead entry. Inheritance extension and extraction and the full
-  `raw_bor_unnest` operation under the management invariant also remain.
+- The full `raw_bor_unnest` transition under the management invariant,
+  standalone `bor_fake`, and the atomic and shared accessor rules remain.
   The recursive predecessor construction operates on the indexed resources
-  furnished by the low-level rules. [Registration and faking][phase] ·
-  [Source reborrow creation][reborrow-creation]
-- Section 5 also needs general borrow creation and the atomic and shared
-  accessor rules. [Lifetime signatures][borrow-sig]
+  furnished by the low-level rules.
+  [Source reborrow creation][reborrow-creation] · [Lifetime signatures][borrow-sig]
+- The source `tctx_borrow` still needs to connect `bor_create` and its death
+  continuation to the unique-reference ownership and blocked context.
+  [Source reference creation][reference-typing]
 - The CPS model has a WP adequacy bridge and closed soundness from semantic
   typing of `main`. Semantic typing proofs for the remaining language rules,
   including lifetime creation and ending, are needed to cover the source
@@ -260,7 +290,11 @@ scripts/check-layout.sh
 [kill]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/creation.v#L13-56
 [reborrow-open]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/reborrow.v#L29-53
 [reborrow]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/reborrow.v#L70-98
-[phase]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/faking.v#L53-78
+[ilft-create]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/faking.v#L12-79
+[registration-phase]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/primitive.v#L173-196
+[raw-bor-create]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/borrow.v#L13-76
+[inh-frame]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/primitive.v#L434-490
+[bor-create-sig]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime_sig.v#L97-98
 [inclusion]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime_sig.v#L136-150
 [borrow]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/borrow.v#L70
 [borrow-insert]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/borrow.v#L25-47

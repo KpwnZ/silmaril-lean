@@ -2,10 +2,12 @@ module
 
 public import Silmaril.Semantics.Rust.RustBelt.Lifetime.Defs
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Accessors
+import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.BorrowCreation
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Entries
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.OrderedDeath
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Reborrow
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.RecursiveEntries
+import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Registration
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Registry
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Tokens
 
@@ -394,6 +396,41 @@ theorem recursive_lifetime_create (γa γ : GName) (E : CoPset) (hE : ↑lftN �
     ⊢ recursive_lifetime_ctx (GF := GF) γa γ ={E}=∗ ∃ a : AtomicLft, lft_tok γa 1 ({a} : Lft) ∗
       □ (lft_tok γa 1 ({a} : Lft) ={↑lftN}[∅]▷=∗ lft_dead γa ({a} : Lft)) :=
   Proofs.Semantics.Rust.RustBelt.Lifetime.recursive_lifetime_create γa γ E hE
+
+/-- Register any intersection in the recursive management body, preserving the
+delayed entry family at the returned atomic phase (`model/faking.v:12–79`). -/
+theorem ilft_create (γa γ : GName) (A : AtomicMapF Bool) (I : IntersectionMap) (κ : Lft) :
+    ⊢ own_atomic (GF := GF) γa (● to_atomic_map A) -∗ own_intersections γ I -∗
+      ▷ intersection_entries (recursive_lifetime_entry γa γ A) I ==∗
+      ∃ (A' : AtomicMapF Bool) (I' : IntersectionMap) (n : IntersectionNames),
+        ⌜Std.PartialMap.get? I' κ = some n⌝ ∗ intersection_registered γ κ n ∗
+        own_atomic γa (● to_atomic_map A') ∗ own_intersections γ I' ∗
+        ▷ intersection_entries (recursive_lifetime_entry γa γ A') I' :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.ilft_create γa γ A I κ
+
+/-- Open the combined management invariant, register the intersection and
+restore the caller's mask with a persistent registration fragment. -/
+theorem recursive_lifetime_register (γa γ : GName) (κ : Lft) (E : CoPset)
+    (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx (GF := GF) γa γ ={E}=∗
+      ∃ n, intersection_registered γ κ n :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.recursive_lifetime_register γa γ κ E hE
+
+/-- Allocate a borrow at the exact registry key and return its one-shot
+inheritance accessor (`model/borrow.v:13–68`). -/
+theorem raw_bor_create (γa γ : GName) (κ : Lft) (P : IProp GF) (E : CoPset)
+    (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ ▷ P ={E}=∗
+      raw_bor γ κ P ∗ (lft_dead γa κ ={E}=∗ ▷ P) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.raw_bor_create γa γ κ P E hE
+
+/-- Create a borrow and recover its delayed payload upon lifetime death
+(`model/borrow.v:70–76`). -/
+theorem bor_create (γa γ : GName) (κ : Lft) (P : IProp GF) (E : CoPset)
+    (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ ▷ P ={E}=∗
+      bor γa γ κ P ∗ (lft_dead γa κ ={E}=∗ ▷ P) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.bor_create γa γ κ P E hE
 
 /-- Open an exclusive borrow with a fractional lifetime token. Its close
 wand stores the delayed replacement and its delayed empty-mask death

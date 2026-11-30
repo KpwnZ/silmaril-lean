@@ -70,6 +70,20 @@ theorem borrow_state_update_at (n : IntersectionNames) (B : BorrowMap) (i : Slic
   imodintro
   iframe HB Hi
 
+theorem borrow_state_alloc (n : IntersectionNames) (B : BorrowMap) (i : SliceName)
+    (fresh : get? B i = none) :
+    ⊢ own_borrow (GF := GF) n (● to_borrow_map B) ==∗
+      own_borrow n (● to_borrow_map (insert B i .stored)) ∗
+      own_borrow n (◯ (PartialMap.singleton i (borrow_ghost_state 1 .stored) : BorrowGhostMap)) := by
+  iintro HB
+  have hghost : get? (to_borrow_map B) i = none := by
+    simp only [to_borrow_map, get?_map, fresh, Option.map_none]
+  have h := auth_update_alloc (Heap.alloc_singleton_local_update hghost (borrow_ghost_state_valid .stored))
+  imod iOwn_update h $$ HB with ⟨HB, Hi⟩
+  imodintro
+  simp only [to_borrow_map, map_insert]
+  iframe HB Hi
+
 variable [ElemG GF (constOF (Auth IntersectionGhostMap))]
 
 private theorem borrow_state_update (γ : GName) (κ : Lft) (n : IntersectionNames)
@@ -104,15 +118,10 @@ theorem indexed_borrow_insert (γa γ : GName) (κ : Lft) (n : IntersectionNames
   have hB : get? B i = none := by
     rw [get?_map, Option.map_eq_none_iff] at hflag
     exact hflag
-  have hghost : get? (to_borrow_map B) i = none := by
-    rw [to_borrow_map, get?_map, hB]
-    rfl
-  have hupdate := auth_update_alloc (Heap.alloc_singleton_local_update hghost
-    (borrow_ghost_state_valid .stored))
-  imod iOwn_update hupdate $$ HB with ⟨HB, Hi⟩
+  imod borrow_state_alloc n B i hB $$ HB with ⟨HB, Hi⟩
   imodintro
   iexists i
-  simp only [map_insert, to_borrow_map, borrow_filled, (bigSepM_insert hB).to_eq,
+  simp only [map_insert, borrow_filled, (bigSepM_insert hB).to_eq,
     borrow_accounting]
   iframe Hslice Hbox Haccount HB %hB
   unfold indexed_borrow_own

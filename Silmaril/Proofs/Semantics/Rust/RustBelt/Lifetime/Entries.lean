@@ -124,8 +124,12 @@ theorem lifetime_registry_init (γa : GName) (E : CoPset) :
     ⊢ |={E}=> ∃ γ, intersection_ctx γ (lifetime_entry (GF := GF) γa γ) :=
   intersection_ctx_init_named E (lifetime_entry γa)
 
-theorem lifetime_entry_init (γa γ : GName) (κ : Lft) (E : CoPset) :
-    ⊢ |={E}=> ∃ n, entry_alive (GF := GF) γa γ κ n ∅ := by
+omit [ElemG GF (constOF (Auth IntersectionGhostMap))]
+  [ElemG GF (constOF (Auth AtomicMap))] [BoxG GF] in
+theorem empty_entry_names :
+    ⊢ |==> ∃ n : IntersectionNames, own_borrow (GF := GF) n (● (∅ : BorrowGhostMap)) ∗
+      own_count n (● 0) ∗ own_count n (◯ 0) ∗
+      own_inheritance n (● DisjointLeibnizSet.valid (∅ : InheritanceSet)) := by
   imod iOwn_alloc (F := constOF (Auth BorrowGhostMap)) (● (∅ : BorrowGhostMap))
     (auth_valid.mpr unit_valid) with ⟨%γb, HB⟩
   imod iOwn_alloc (F := constOF (Auth Nat)) ((● (0 : Nat)) • (◯ (0 : Nat)))
@@ -136,6 +140,13 @@ theorem lifetime_entry_init (γa γ : GName) (κ : Lft) (E : CoPset) :
   icases iOwn_op $$ HC with ⟨HC, HCfrag⟩
   imodintro
   iexists (⟨γb, γc, γi⟩ : IntersectionNames)
+  iframe HB HC HCfrag HI
+
+theorem lifetime_entry_init_bupd (γa γ : GName) (κ : Lft) :
+    ⊢ |==> ∃ n, entry_alive (GF := GF) γa γ κ n ∅ := by
+  imod empty_entry_names (GF := GF) with ⟨%n, HB, HC, HCfrag, HI⟩
+  imodintro
+  iexists n
   unfold entry_alive
   iexists iprop(emp), iprop(emp), 0
   iframe HC
@@ -153,6 +164,12 @@ theorem lifetime_entry_init (γa γ : GName) (κ : Lft) (E : CoPset) :
     iexists (∅ : InheritanceSet)
     iframe HI
     exact box_alloc inhN
+
+theorem lifetime_entry_init (γa γ : GName) (κ : Lft) (E : CoPset) :
+    ⊢ |={E}=> ∃ n, entry_alive (GF := GF) γa γ κ n ∅ := by
+  imod lifetime_entry_init_bupd (GF := GF) γa γ κ with Hentry
+  imodintro
+  iexact Hentry
 
 theorem lifetime_entry_register (γa γ : GName) (E : CoPset) (κ : Lft)
     (hE : ↑intersectionN ⊆ E) :
