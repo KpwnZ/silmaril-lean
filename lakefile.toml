@@ -68,6 +68,12 @@ rev = "8b7e85ded4d5a9c560c042362cefdc2f1fb6d18d"
 subDir = "Iris"
 
 
+# Source-only port of the LeanTheory Life proof closure to these pins.
+[[require]]
+name = "LeanTheory"
+git = "https://github.com/hiloopai/silmaril-lean"
+rev = "ec6d5e7f0b3f13ebffc75ded568db5cd22d6e82b"
+
 [[lean_lib]]
 name = "Silmaril"
 # Every `Silmaril.*` module except the SpecTec trees, which are `SilmarilSpecTec` below. Lake
