@@ -25,9 +25,6 @@ documentation, image and module identities are in [reference.json](reference.jso
   [Coverage shard](pubsub-coverage.toml)
 - [Experimental hash-field deadlines](experimental/hash-field-deadlines.md)
   covers the decoded deadline family for one listpack hash.
-- [Experimental dense bitmaps](data-bindings-bitmaps.toml) covers decoded
-  GETBIT, SETBIT, BITCOUNT, BITPOS and BITOP on the shared store with
-  `bitmap-default-roaring no`.
 - [Experimental atomic EVAL effects](experimental/atomic-script.md) links the
   decoded Lean model and the pinned standalone source and runtime checks.
 - [Experimental stable-slot Cluster routing](experimental/stable-cluster.md)
@@ -46,6 +43,9 @@ documentation, image and module identities are in [reference.json](reference.jso
   traces binary framing through typed handlers to client histories, compares
   consistency and composition boundaries, and records a reproducible coverage
   snapshot.
+- [Experimental dense bitmaps](data-bindings-bitmaps.toml) covers decoded
+  GETBIT, SETBIT, BITCOUNT, BITPOS and BITOP on the shared store with
+  `bitmap-default-roaring no`.
 
 ## Inventory scope
 

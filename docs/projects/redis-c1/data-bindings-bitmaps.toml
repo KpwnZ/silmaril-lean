@@ -2,6 +2,7 @@ schema = 1
 reference = "reference.json"
 inventory = "inventory.json"
 coverage_ledger = "coverage.toml"
+queue = "experimental/sequential-queue.toml#bitmap"
 foundation = "data-bindings.toml"
 status = "experimental"
 upstream_refinement = "unproved"
