@@ -636,7 +636,7 @@ fn explore_root_output_isolates_docs_and_refuses_symlinks() {
         assert!(!d.join("_docs/.silmaril-explore-docs").exists());
     }
 
-    // Symlinked --out target is refused and its target is not modified
+    // Symlinked --out target is refused before docs staging and its target is not modified
     fs::remove_dir_all(d.join("_docs")).unwrap();
     let victim = d.join("victim.txt");
     fs::write(&victim, "untouched").unwrap();
@@ -644,4 +644,22 @@ fn explore_root_output_isolates_docs_and_refuses_symlinks() {
     let (ok_sym, out_sym) = sil(d, &["explore", "--out", "symlink-out.html"]);
     assert!(!ok_sym, "expected symlinked --out to fail: {out_sym}");
     assert_eq!(fs::read_to_string(&victim).unwrap(), "untouched");
+    assert!(
+        !d.join("_docs").exists(),
+        "symlinked --out must fail preflight before staging _docs/"
+    );
+
+    // Symlinked ancestor in --out path is refused before creating directories, staging docs,
+    // or cleaning any directory outside the chosen output.
+    let external_out = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(external_out.path(), d.join("linked-dir")).unwrap();
+    let (ok_anc, out_anc) = sil(d, &["explore", "--out", "linked-dir/sub/explore.html"]);
+    assert!(
+        !ok_anc,
+        "expected symlinked ancestor in --out to fail: {out_anc}"
+    );
+    assert!(
+        !external_out.path().join("sub").exists() && !external_out.path().join("_docs").exists(),
+        "symlinked ancestor target must not be touched"
+    );
 }

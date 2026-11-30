@@ -236,8 +236,109 @@ pub fn relative_url(from: &Path, target: &Path) -> Option<String> {
     Some(parts.join("/"))
 }
 
-/// Write `bytes` to `path` after verifying that neither `path` nor any existing parent component
-/// inside `base_dir` is a symlink.
+fn ensure_no_symlink_ancestors(dir: &Path) -> std::io::Result<()> {
+    let mut cur = std::path::PathBuf::new();
+    for comp in dir.components() {
+        match comp {
+            Component::Prefix(_) | Component::RootDir | Component::CurDir => {
+                cur.push(comp.as_os_str());
+            }
+            Component::ParentDir => {
+                cur.push(comp.as_os_str());
+                match std::fs::symlink_metadata(&cur) {
+                    Ok(meta) if !meta.is_dir() => {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::InvalidInput,
+                            format!("{} is not a directory", cur.display()),
+                        ));
+                    }
+                    Ok(_) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e),
+                }
+            }
+            Component::Normal(seg) => {
+                cur.push(seg);
+                match std::fs::symlink_metadata(&cur) {
+                    Ok(meta) => {
+                        if meta.file_type().is_symlink() {
+                            return Err(std::io::Error::new(
+                                std::io::ErrorKind::InvalidInput,
+                                format!("refusing to traverse symlink {}", cur.display()),
+                            ));
+                        }
+                        if !meta.is_dir() {
+                            return Err(std::io::Error::new(
+                                std::io::ErrorKind::AlreadyExists,
+                                format!("{} is not a directory", cur.display()),
+                            ));
+                        }
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Validate `out_path` before creating directories, staging docs, or writing explorer assets:
+/// every existing ancestor of `out_parent` must be a real directory (not a symlink or file),
+/// none of the generated explorer file destinations (`out_path`, `explore-sw.js`,
+/// `explore-mermaid.js`) may be a symlink or existing directory, and if `<out_parent>/_docs`
+/// already exists it must be our marked staging directory.
+pub fn preflight_explore_output(out_parent: &Path, out_path: &Path) -> std::io::Result<()> {
+    if out_path.file_name().is_none() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("invalid output file path {}", out_path.display()),
+        ));
+    }
+    ensure_no_symlink_ancestors(out_parent)?;
+    let sw = out_path.with_file_name(SERVICE_WORKER_NAME);
+    let mmd = out_path.with_file_name(MERMAID_BUNDLE_NAME);
+    for asset in [out_path, sw.as_path(), mmd.as_path()] {
+        let rel = asset.strip_prefix(out_parent).map_err(|_| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("{} is not under {}", asset.display(), out_parent.display()),
+            )
+        })?;
+        if !matches!(
+            rel.components().collect::<Vec<_>>()[..],
+            [Component::Normal(_)]
+        ) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("invalid output file path {}", asset.display()),
+            ));
+        }
+        match std::fs::symlink_metadata(asset) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        format!("refusing to overwrite symlink {}", asset.display()),
+                    ));
+                }
+                if meta.is_dir() {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::IsADirectory,
+                        format!("{} is a directory", asset.display()),
+                    ));
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    validate_staged_docs_dir(&out_parent.join("_docs"))?;
+    Ok(())
+}
+
+/// Write `bytes` to `path` after verifying that neither `path` nor any existing ancestor of
+/// `base_dir` or parent component inside `base_dir` is a symlink.
 pub fn write_regular_file_bounded(
     base_dir: &Path,
     path: &Path,
@@ -249,16 +350,15 @@ pub fn write_regular_file_bounded(
             format!("{} is not under {}", path.display(), base_dir.display()),
         )
     })?;
+    ensure_no_symlink_ancestors(base_dir)?;
     let mut cur = base_dir.to_path_buf();
-    if let Ok(meta) = std::fs::symlink_metadata(&cur)
-        && meta.file_type().is_symlink()
-    {
+    let comps: Vec<_> = rel.components().collect();
+    if comps.is_empty() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            format!("refusing to write through symlink {}", cur.display()),
+            format!("invalid empty relative path for {}", path.display()),
         ));
     }
-    let comps: Vec<_> = rel.components().collect();
     for (i, comp) in comps.iter().enumerate() {
         let Component::Normal(seg) = comp else {
             return Err(std::io::Error::new(
@@ -307,14 +407,13 @@ const DOCS_STAGE_MARKER: &str = ".silmaril-explore-docs";
 const MAX_RASTER_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_RASTER_DIMENSION: u32 = 16_384;
 
-/// Clean a previous `<out_dir>/_docs` directory if and only if it carries our staging marker.
-/// If `<out_dir>/_docs` does not exist, returns `Ok(())`.
-/// If `<out_dir>/_docs` exists without our marker (or is a symlink or non-directory), returns an
-/// error without adopting, marking, modifying, or deleting any existing user files.
-fn clean_staged_docs_dir(out_docs: &Path) -> std::io::Result<()> {
+/// Verify whether `<out_dir>/_docs` is absent (`Ok(false)`) or is our marked staging directory
+/// (`Ok(true)`). If `<out_dir>/_docs` exists without our marker (or is a symlink or non-directory),
+/// returns an error without adopting, marking, modifying, or deleting any existing user files.
+fn validate_staged_docs_dir(out_docs: &Path) -> std::io::Result<bool> {
     let meta = match std::fs::symlink_metadata(out_docs) {
         Ok(m) => m,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
         Err(e) => return Err(e),
     };
     if meta.file_type().is_symlink() {
@@ -351,7 +450,18 @@ fn clean_staged_docs_dir(out_docs: &Path) -> std::io::Result<()> {
             ),
         ));
     }
-    std::fs::remove_dir_all(out_docs)
+    Ok(true)
+}
+
+/// Clean a previous `<out_dir>/_docs` directory if and only if it carries our staging marker.
+/// If `<out_dir>/_docs` does not exist, returns `Ok(())`.
+/// If `<out_dir>/_docs` exists without our marker (or is a symlink or non-directory), returns an
+/// error without adopting, marking, modifying, or deleting any existing user files.
+fn clean_staged_docs_dir(out_docs: &Path) -> std::io::Result<()> {
+    if validate_staged_docs_dir(out_docs)? {
+        std::fs::remove_dir_all(out_docs)?;
+    }
+    Ok(())
 }
 
 #[derive(Debug)]
@@ -530,10 +640,9 @@ fn validate_png(bytes: &[u8]) -> bool {
         } else if chunk_type == b"IHDR" {
             return false;
         } else if chunk_type == b"IDAT" {
-            if len == 0 {
-                return false;
+            if len > 0 {
+                saw_idat = true;
             }
-            saw_idat = true;
         } else if chunk_type == b"IEND" {
             return len == 0 && saw_idat && pos == bytes.len();
         }
@@ -845,7 +954,9 @@ pub fn package_project_docs(
     out_dir: &Path,
     extra_doc: Option<&str>,
 ) -> std::io::Result<(Option<String>, Option<String>, Vec<String>)> {
+    ensure_no_symlink_ancestors(out_dir)?;
     let out_docs = out_dir.join("_docs");
+    validate_staged_docs_dir(&out_docs)?;
     let Ok(canon_root) = std::fs::canonicalize(project_dir) else {
         clean_staged_docs_dir(&out_docs)?;
         return Ok((None, None, Vec::new()));
@@ -1285,7 +1396,8 @@ mod tests {
         assert!(proj.path().join("docs/projects/README.md").is_file());
         assert!(proj.path().join("_docs/projects/README.md").is_file());
 
-        // Symlinked output files and symlinked directories are refused.
+        // Symlinked output files and symlinked ancestor directories are refused before any
+        // docs staging write or removal touches outside the chosen output.
         let target = proj.path().join("victim.txt");
         std::fs::write(&target, "keep").unwrap();
         let sym_out = out.path().join("sym-explore.html");
@@ -1294,7 +1406,30 @@ mod tests {
             write_regular_file_bounded(out.path(), &sym_out, b"overwrite").is_err(),
             "symlinked --out must be refused"
         );
+        assert!(
+            preflight_explore_output(out.path(), &sym_out).is_err(),
+            "preflight must refuse symlinked output file"
+        );
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "keep");
+
+        let external_dir = tempfile::tempdir().unwrap();
+        let sym_parent = out.path().join("linked-out");
+        std::os::unix::fs::symlink(external_dir.path(), &sym_parent).unwrap();
+        let nested_under_sym = sym_parent.join("sub");
+        assert!(
+            preflight_explore_output(&nested_under_sym, &nested_under_sym.join("explore.html"))
+                .is_err(),
+            "preflight must refuse symlinked ancestor directory"
+        );
+        assert!(
+            package_project_docs(proj.path(), &nested_under_sym, None).is_err(),
+            "package_project_docs must refuse symlinked ancestor directory"
+        );
+        assert!(
+            !external_dir.path().join("sub").exists()
+                && !external_dir.path().join("_docs").exists(),
+            "symlinked ancestor target must not be modified"
+        );
     }
 
     #[test]
@@ -1465,15 +1600,41 @@ mod tests {
         std::fs::create_dir_all(proj.path().join("docs/projects")).unwrap();
         std::fs::write(proj.path().join("docs/projects/README.md"), "# Images\n").unwrap();
 
-        // Valid raster fixtures
+        // Valid raster fixtures (including a PNG with a zero-length IDAT chunk intermixed with a
+        // normal nonempty IDAT chunk, as permitted by the PNG specification).
+        let empty_idat_crc = png_crc32(b"IDAT", &[]).to_be_bytes();
+        let mut png_with_empty_idat = Vec::from(&TINY_PNG[..33]);
+        png_with_empty_idat.extend_from_slice(&0u32.to_be_bytes());
+        png_with_empty_idat.extend_from_slice(b"IDAT");
+        png_with_empty_idat.extend_from_slice(&empty_idat_crc);
+        png_with_empty_idat.extend_from_slice(&TINY_PNG[33..]);
+
+        // A PNG whose only IDAT chunk is zero-length has no aggregate IDAT data and must fail.
+        let mut png_only_empty_idat = Vec::from(&TINY_PNG[..33]);
+        png_only_empty_idat.extend_from_slice(&0u32.to_be_bytes());
+        png_only_empty_idat.extend_from_slice(b"IDAT");
+        png_only_empty_idat.extend_from_slice(&empty_idat_crc);
+        png_only_empty_idat.extend_from_slice(&TINY_PNG[TINY_PNG.len() - 12..]);
+
         std::fs::write(proj.path().join("docs/projects/ok.png"), TINY_PNG).unwrap();
+        std::fs::write(
+            proj.path()
+                .join("docs/projects/ok-intermixed-empty-idat.png"),
+            &png_with_empty_idat,
+        )
+        .unwrap();
         std::fs::write(proj.path().join("docs/projects/ok.jpg"), TINY_JPEG).unwrap();
         std::fs::write(proj.path().join("docs/projects/ok.jpeg"), TINY_JPEG).unwrap();
         std::fs::write(proj.path().join("docs/projects/ok.gif"), TINY_GIF).unwrap();
         std::fs::write(proj.path().join("docs/projects/ok.webp"), TINY_WEBP).unwrap();
 
         // Benign invalid / mismatched fixtures: HTML/SVG text with .png/.jpg/.gif/.webp suffix,
-        // truncated headers, and extension mismatch (PNG bytes named .jpg).
+        // truncated headers, zero-only IDAT PNG, and extension mismatch (PNG bytes named .jpg).
+        std::fs::write(
+            proj.path().join("docs/projects/only-empty-idat.png"),
+            &png_only_empty_idat,
+        )
+        .unwrap();
         std::fs::write(
             proj.path().join("docs/projects/html-as-png.png"),
             b"<!doctype html><html><body>not a png</body></html>",
@@ -1503,13 +1664,21 @@ mod tests {
 
         let (idx, _, _) = package_project_docs(proj.path(), out.path(), None).unwrap();
         assert_eq!(idx.as_deref(), Some("projects/README.md"));
-        for good in ["ok.png", "ok.jpg", "ok.jpeg", "ok.gif", "ok.webp"] {
+        for good in [
+            "ok.png",
+            "ok-intermixed-empty-idat.png",
+            "ok.jpg",
+            "ok.jpeg",
+            "ok.gif",
+            "ok.webp",
+        ] {
             assert!(
                 out.path().join("_docs/projects").join(good).is_file(),
                 "expected valid raster image {good} to be packaged"
             );
         }
         for bad in [
+            "only-empty-idat.png",
             "html-as-png.png",
             "svg-as-gif.gif",
             "trunc.png",

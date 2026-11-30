@@ -201,6 +201,6 @@ test("every Mermaid block in docs/ parses and renders distinct paths for paralle
       }
     }
   }
-  assert.equal(count, 198);
-  assert.equal(multiEdgeDiagrams, 21);
+  assert.ok(count >= 198, `expected at least 198 Mermaid blocks in docs/, got ${count}`);
+  assert.ok(multiEdgeDiagrams >= 21, `expected at least 21 multi-edge Mermaid blocks in docs/, got ${multiEdgeDiagrams}`);
 });

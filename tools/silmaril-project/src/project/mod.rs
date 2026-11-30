@@ -1578,6 +1578,7 @@ pub fn run(command: Command) -> Result<()> {
             let shown = shown(&dir, &out);
             let out_path = dir.join(&out);
             let out_parent = out_path.parent().unwrap_or(Path::new("."));
+            explore::preflight_explore_output(out_parent, &out_path).into_diagnostic()?;
             fs::create_dir_all(out_parent).into_diagnostic()?;
             let manifest_help = p
                 .manifest
