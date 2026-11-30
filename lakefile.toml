@@ -79,8 +79,7 @@ name = "Silmaril"
 roots = ["Silmaril.Prelude"]
 globs = [
   "Silmaril", "Silmaril.Apps.+", "Silmaril.Automata.+", "Silmaril.Proofs.Automata.+",
-  "Silmaril.Computability.+", "Silmaril.Proofs.Computability.+",
-  "Silmaril.Calculi.*", "Silmaril.Cli.*", "Silmaril.Compile.+",
+  "Silmaril.Calculi.*", "Silmaril.Cli.*", "Silmaril.Compile.+", "Silmaril.Computability.+",
   "Silmaril.Containers.+", "Silmaril.Courses.+", "Silmaril.Papers.Calco2019.+", "Silmaril.Crypto.+", "Silmaril.Proofs.Crypto.+", "Silmaril.Data.+", "Silmaril.Elf.+", "Silmaril.Encoding.*",
   "Silmaril.Formats.+", "Silmaril.Foundations.+", "Silmaril.Games.+", "Silmaril.Sim.+", "Silmaril.Libc.+", "Silmaril.Logic.*", "Silmaril.LogicGraph.Nodes.+", "Silmaril.LogicGraph.Edges.+", "Silmaril.LogicGraph.Audit.+", "Silmaril.LogicGraph.Consequence.+",
   "Silmaril.Languages.+", "Silmaril.Machine.+", "Silmaril.Numeric.+", "Silmaril.Parse.+", "Silmaril.Prelude.+", "Silmaril.ProofFormats.*", "Silmaril.Science.+",
@@ -92,7 +91,7 @@ globs = [
   "Silmaril.Project.Core.+", "Silmaril.Project.Formats.+", "Silmaril.Project.Languages.+",
   "Silmaril.Project.Registry.+",
   "Silmaril.Project.Room.+", "Silmaril.Project.Shapes.+",
-  "Silmaril.Proofs.Calculi.+",
+  "Silmaril.Proofs.Calculi.+", "Silmaril.Proofs.Computability.+",
   "Silmaril.Proofs.Cli.+", "Silmaril.Proofs.Containers.+", "Silmaril.Proofs.Compile.+", "Silmaril.Proofs.Data.+", "Silmaril.Proofs.Prelude.+", "Silmaril.Proofs.Elf.+",
   "Silmaril.Proofs.Formats.+", "Silmaril.Proofs.Languages.+", "Silmaril.Proofs.Libc.+", "Silmaril.Proofs.Numeric.+",
   "Silmaril.Proofs.Games.+", "Silmaril.Proofs.Sim.+", "Silmaril.Proofs.Logic.+", "Silmaril.Raw.Logic.+", "Silmaril.Proofs.Problems.+",
@@ -974,6 +973,24 @@ path = "tools/parquet-page/fixtures/datapage_v2.snappy.parquet"
 [[lean_exe]]
 name = "parquet-physical-writer-regression"
 root = "tests.formats.ParquetPhysicalWriter"
+
+[[lean_exe]]
+name = "parquet-timestamp-required-lz4-regression"
+srcDir = "tools/parquet-timestamp-required-lz4"
+root = "ParquetTimestampRequiredLz4Regression"
+needs = ["parquetTimestampRequiredLz4V1", "parquetTimestampRequiredLz4V2", "parquetTimestampRequiredLz4Nulls"]
+
+[[input_file]]
+name = "parquetTimestampRequiredLz4V1"
+path = "tools/parquet-timestamp-required-lz4/v1_us_UTC.parquet"
+
+[[input_file]]
+name = "parquetTimestampRequiredLz4V2"
+path = "tools/parquet-timestamp-required-lz4/v2_ns_local.parquet"
+
+[[input_file]]
+name = "parquetTimestampRequiredLz4Nulls"
+path = "tools/parquet-timestamp-required-lz4/v2_nulls.parquet"
 
 [[lean_exe]]
 name = "hive-parquet-discovery-stress"

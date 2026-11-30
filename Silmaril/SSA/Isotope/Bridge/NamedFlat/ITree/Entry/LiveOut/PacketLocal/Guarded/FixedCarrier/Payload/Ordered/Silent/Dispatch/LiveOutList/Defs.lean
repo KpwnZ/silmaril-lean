@@ -152,21 +152,25 @@ def Profile.expected {Φ : Type} {slots : List Bool} {lit : Φ → Option Bool} 
     (p : Profile slots lit k) : FiniteCFG Φ (layout slots).length 2 1 :=
   ⟨.br 0 (.pair (.bv 0) .unit), fun i => (p i).code⟩
 
+/-- Only the terminal row reads this expression. At other rows the value
+is unused by the native installer. -/
+def Profile.output {Φ : Type} {slots : List Bool} {literals : Φ → Option Bool} {k : Nat}
+    (p : Profile slots literals k) (i : Fin (layout slots).length) :
+    Syntax.Expr [(layout slots).get i, Bit] (resultType k) :=
+  match p i with
+  | .terminal body => body.output
+  | .transfer .. => .pair .unit (zeros k)
+
 def Profile.returnPacket {Φ : Type} {slots : List Bool} {lit : Φ → Option Bool} {k : Nat}
     (p : Profile slots lit k) (caller : Payload Bit) (q : Packet (layout slots)) (tag : Tag) :
     Packet (Exits (resultType k)) :=
-  match p q.1 with
-  | .terminal body => packet tag (body.output.eval ((Syntax.emptyBindings.push caller).push q.2))
-  | .transfer .. => fallback k tag
+  packet tag ((p.output q.1).eval ((Syntax.emptyBindings.push caller).push q.2))
 
 def Profile.machine {Φ : Type} {slots : List Bool} {lit : Φ → Option Bool} {k : Nat}
     (p : Profile slots lit k) : PacketDispatch.Machine Φ slots (resultType k) where
   row i := (p i).control
   returnPacket := p.returnPacket
-  return_tag := by
-    intro caller q tag
-    unfold Profile.returnPacket
-    split <;> rfl
+  return_tag _ _ _ := rfl
   fallback := fallback k
   fallback_tag _ := rfl
 

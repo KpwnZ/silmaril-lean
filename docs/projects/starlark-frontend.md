@@ -281,6 +281,27 @@ named/expanded binding collision, and the single allocation from evaluating
 `list(xs)` as a spread operand. A general parser or
 source-to-normalized adequacy theorem remains open. [Theorems](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean)
 
+The checked text-loader route covers a three-module example whose published
+wrapper forwards its own `*rest` and `**kw` through a captured import. Lean
+checks the exact normalized commands for the literal UTF-8 files against
+the independent producer, wrapper and consumer plans. The prepared
+manifest and linked declaration table then use the existing checked graph
+theorem for cold loads and histories of actual preload requests. This
+gives the same source trace, operational result and loader denotation for
+the shared-reference success and explicit-key overlap cases.
+
+Additional text-loader controls distinguish operand evaluation from
+expansion. An uninitialized `*` read wins over a later uninitialized
+`**` read. When only the mapping read fails, that error wins over an
+already evaluated noniterable positional value. When both reads succeed
+with invalid values, mapping validation wins. The warning-clean Lean
+checks inspect the reached allocations, binding cells and restored
+caller. Pinned Go uses the same literal files to check the observed
+errors, load requests and frozen result identity. The checked graph
+claim uses its existing operand grammar. The additional error controls
+run through the general normalized loader.
+[Live spread loader checks](../../Silmaril/Languages/Starlark/Frontend/Module/Loader/LiveSpreadChecks.lean) · [Prepared loader correspondence](../../Silmaril/Languages/Starlark/Frontend/Module/Loader/Thms.lean)
+
 ### Postfix applications
 
 A postfix chain can appear directly or within logical and conditional
@@ -659,6 +680,7 @@ lake build --wfail +Silmaril.Languages.Starlark.Frontend.Checks \
   +Silmaril.Languages.Starlark.Frontend.Module.Loader.Checks \
   +Silmaril.Languages.Starlark.Frontend.Module.Loader.KeywordOnlyChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.Loader.PositionalCollectorChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.Loader.LiveSpreadChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.Loader.DefaultCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.SpreadChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ComputedCallChecks \
