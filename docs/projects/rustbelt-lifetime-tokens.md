@@ -676,12 +676,44 @@ frozen `arc_send` and `arc_sync` use both traits of the pointee. The
 checked milestone supplies recursive trait evidence for such premises.
 [Frozen spawn interface][source-spawn-type] · [Frozen Arc traits][source-arc-traits]
 
+## Typed fork and child initialization
+
+The CPS fork head step preserves the heap, returns poison to the
+parent, and emits one child. `wp_fork_fupd` lifts that step and splits
+the post-step resources between the child WP at the full mask and the
+parent postcondition at its original mask.
+[Frozen fork step][source-spawn-fork-step] ·
+[Frozen fork WP][source-spawn-fork-wp] · [Lean WP][spawn-fork-wp]
+
+`type_fork_instr` realizes the child-entry portion of `spawn_type` for
+one Send-owned value and an independently typed child body. At the fork
+step, `alloc_child_pool` allocates a full non-atomic pool and proves
+its name differs from the parent's by full-pool disjointness. The child
+receives that pool and the value at the child index, with the same
+persistent external context and empty local and continuation contexts.
+The parent recovers its original pool, local lifetimes, and residual
+type context. `box_ownership_send` transports a box's delayed contents
+while preserving its full cell vector and freeability.
+[Frozen child entry][source-spawn-type] ·
+[Frozen box ownership transport][source-spawn-own-send] · [Lean typing][spawn-typing]
+
+The checked CPS client forks a child that deletes its boxed Boolean.
+The parent continues through a real continuation call with a separate
+boxed Boolean and its original local lifetime.
+[Lean client][spawn-typing-checks]
+
 ## Remaining lifetime rules and adequacy
 
 - The source's recursive `Copy` instance remains open. Its limit step
   must preserve both persistent ownership and shared access with the
   layout-dependent masks, pool, and lifetime token.
   [Frozen Copy record][source-recursive-copy-judgment] · [Frozen Copy induction][source-fixpoint-traits]
+- The spawn library proof still needs the two-cell join state, distinct
+  finish and join handles, and the finishing thread's result transfer
+  back to the caller. The full library theorem must compose that
+  protocol with the typed unary `call_once` call, its outlives-static
+  premises, and join-handle boxing.
+  [Frozen spawn, finish, and join protocol][source-spawn-protocol]
 - The CPS model has a WP adequacy bridge and closed soundness from semantic
   typing of `main`. Semantic typing proofs for the remaining language rules,
   including lifetime creation and ending, are needed to cover the source
@@ -703,6 +735,7 @@ lake build --wfail +Silmaril.Semantics.Rust.RustBelt.Lifetime.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.PackedType.Recursive.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.PackedType.Recursive.Monotone.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.PackedType.Recursive.Traits.Checks \
+  +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Spawn.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Checks
 scripts/check-layout.sh
@@ -789,6 +822,13 @@ scripts/check-layout.sh
 [source-type-sync]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L503-520
 [source-shr-send]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/shr_bor.v#L47-58
 [source-spawn-type]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lib/spawn.v#L84-109
+[source-spawn-fork-step]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lang/lang.v#L350-351
+[source-spawn-fork-wp]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lang/lifting.v#L79-85
+[source-spawn-own-send]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/own.v#L131-137
+[source-spawn-protocol]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lang/lib/spawn.v#L30-116
+[spawn-fork-wp]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Operational/Iris/Fork/Thms.lean
+[spawn-typing]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/Thms.lean
+[spawn-typing-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/Checks.lean
 [source-arc-traits]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lib/arc.v#L201-216
 [source-shr-contractive]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/shr_bor.v#L10-54
 [source-type-bool]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/bool.v#L10-19
