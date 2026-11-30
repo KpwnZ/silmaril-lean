@@ -24,13 +24,13 @@ local notation "StateObj" n => Obj (ClassMaps.Tags U n)
 local notation "Q" => WithPhaseUniformity.Step (τ := Ty Empty) (Φ := Instr) false
 local notation "Proj" => WithPhaseUniformity.projection (τ := Ty Empty) (Φ := Instr) false
 
-private abbrev rowsTree (p : Plan N m) : SplitReplay.Tree (Units (N+1)) m U :=
+abbrev rowsTree (p : Plan N m) : SplitReplay.Tree (Units (N+1)) m U :=
   p.tree (unitEdge ∘ unitAction)
 
 private theorem leaf_written (a : ResidualAction N m) : (unitEdge a).written = a.render := by
   cases a <;> simp [unitEdge, ResidualAction.render, SplitReplay.Edge.written, SplitReplay.Payload.term, Units]
 
-private theorem row_written (p : Plan N m) : (rowsTree p).written = unitBlock p := by
+theorem row_written (p : Plan N m) : (rowsTree p).written = unitBlock p := by
   induction p with
   | stop a =>
     simpa only [Plan.tree, SplitReplay.Tree.written, SplitReplay.Tree.render, Function.comp_apply, unitBlock]
@@ -44,17 +44,17 @@ theorem unit_cfg_typed_proof (rows : Fin (N+1) → Plan N m) (entry : Bool → F
     ValueBranches [Bit] (unitCFG rows entry) (Bits m) :=
   .cfg (fun _ => U) (residualEntry_typed entry) (fun j => row_written (rows j) ▸ (rowsTree (rows j)).written_typed)
 
-private theorem jump_row (j : Fin (N+1)) (b : Bool) :
+theorem jump_row (j : Fin (N+1)) (b : Bool) :
     rowArrow (rowsTree (.stop (.jump j b) : Plan N m)) =
       dropUnit ≫ posTag j ≫ coprod.inr :=
   SplitReplay.next_arrow (ClassMaps.atPos (X := U) j) .unit
 
-private theorem exit_row (e : Fin m) (b : Bool) :
+theorem exit_row (e : Fin m) (b : Bool) :
     rowArrow (rowsTree (.stop (.exit e b) : Plan N m)) =
       choose b ≫ tag (fun _ : Fin m => Bit) e ≫ coprod.inl :=
   SplitReplay.out_arrow e b
 
-private theorem ignores_unit (p : Plan N m) :
+theorem ignores_unit (p : Plan N m) :
     dropUnit ≫ rowArrow (rowsTree p) = rowArrow (rowsTree p) := by
   cases p with
   | stop a =>
@@ -66,11 +66,11 @@ private theorem ignores_unit (p : Plan N m) :
       rw [jump_row, ← Category.assoc dropUnit dropUnit, SplitReplay.dropUnit_idem]
   | ask op q a b c d => exact SplitReplay.ask_ignores_unit _ _ _ _
 
-private noncomputable abbrev unitStep (rows : Fin (N+1) → Plan N m) :
+noncomputable abbrev unitStep (rows : Fin (N+1) → Plan N m) :
     (StateObj N) ⟶ Obj Y ⨿ (StateObj N) :=
   SplitReplay.unitsStep (fun j => rowsTree (rows j))
 
-private theorem unit_at (rows : Fin (N+1) → Plan N m) (j : Fin (N+1)) :
+theorem unit_at (rows : Fin (N+1) → Plan N m) (j : Fin (N+1)) :
     posTag j ≫ unitStep rows = rowArrow (rowsTree (rows j)) :=
   SplitReplay.free_at (fun _ => U) _ j
 
@@ -131,17 +131,17 @@ private theorem projected_enter {g : (StateObj N) ⟶ Obj Y ⨿ (StateObj N)}
   rw [(Proj).map_comp, ClassMaps.packedMap_uniform f _ _ square, ← (Proj).map_comp,
     ← Category.assoc, ClassMaps.packedMap_at]
 
-private noncomputable def unitReadback (rows : Fin (N+1) → Plan N m) (entry : Bool → Fin (N+1)) :=
+@[expose] noncomputable def unitReadback (rows : Fin (N+1) → Plan N m) (entry : Bool → Fin (N+1)) :=
   SplitReplay.unitsReadback entry (fun j => row_written (rows j) ▸ (rowsTree (rows j)).written_typed)
 
-private theorem unit_entered (rows : Fin (N+1) → Plan N m) (entry : Bool → Fin (N+1)) (b : Bool) :
+theorem unit_entered (rows : Fin (N+1) → Plan N m) (entry : Bool → Fin (N+1)) (b : Bool) :
     injectBit b ≫ ofRegion (unitReadback rows entry).property = posTag (entry b) ≫ iterate (unitStep rows) := by
   apply SplitReplay.literal_units_entry entry (fun j => rowsTree (rows j)) _ (fun j => row_written (rows j))
   change dropUnit ≫ posTag (entry b) ≫ unitStep rows = posTag (entry b) ≫ unitStep rows
   rw [unit_at]
   exact ignores_unit _
 
-private theorem readbacks_eqv {r s : Region Instr} (hr : ValueBranches [Bit] r [ResultTy m])
+theorem readbacks_eqv {r s : Region Instr} (hr : ValueBranches [Bit] r [ResultTy m])
     (hs : ValueBranches [Bit] s [ResultTy m])
     (h : (Proj).map (ofRegion hr) = (Proj).map (ofRegion hs)) :
     WithPhaseUniformity.Eqv false [Bit] (r.lsubst (fun _ => unpackExits (Bits m)))
@@ -149,7 +149,7 @@ private theorem readbacks_eqv {r s : Region Instr} (hr : ValueBranches [Bit] r [
   ((Paper.Extension.Singleton.ofRegion_eq_iff Q hr hs).1 h).lsubstPost hr hs
     (fun _ _ hi => ((unpackExits_valueFamily [Bit] (Bits m)) hi).hasType)
 
-private theorem retract_unit (rows : Fin (N+1) → Plan N m) (entry : Bool → Fin (N+1)) :
+theorem retract_unit (rows : Fin (N+1) → Plan N m) (entry : Bool → Fin (N+1)) :
     WithPhaseUniformity.Eqv false [Bit] (unitCFG rows entry)
       ((unitReadback rows entry).val.lsubst (fun _ => unpackExits (Bits m))) (Bits m) :=
   WithPhaseUniformity.ofTablePacking false (WithGuardedTablePacking.retraction false (fun _ => U)

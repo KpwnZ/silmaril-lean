@@ -124,11 +124,16 @@ private theorem selected_route (a : Bool → ResidualAction N m) (b : Bool) :
   | .exit e b => choose b ≫ tag (fun _ : Fin m => Bit) e
   | .jump j => dropUnit ≫ posTag j ≫ iterate (graphStep g)
 
-theorem literal_selected_entry (g : ResidualGraph N m) (a : Bool → ResidualAction N m) (b : Bool) :
-    injectBit b ≫ ofRegion (selectedReadback g a).property = rightLeg g (a b) := by
-  unfold selectedReadback
-  rw [SplitReplay.units_readback_factor (selectedEntry_typed a) (unitRow g)
-    g.block_typed (unit_row_written g), ← Category.assoc, selected_route]
+theorem literal_units_selected (a : Bool → ResidualAction N m)
+    (rows : Fin (N+1) → SplitReplay.Tree (Units (N+1)) m U)
+    {blocks : Fin (N+1) → Region Instr} (hb : ∀ j, ValueBranches [U,Bit] (blocks j) (Units (N+1) ++ Bits m))
+    (written : ∀ j, (rows j).written = blocks j) (b : Bool) :
+    injectBit b ≫ ofRegion (unitsReadbackFor (selectedEntry_typed a) hb).property =
+      (match a b with
+      | .exit e v => choose v ≫ tag (fun _ : Fin m => Bit) e
+      | .jump j => dropUnit ≫ posTag j ≫ iterate (SplitReplay.unitsStep rows)) := by
+  rw [SplitReplay.units_readback_factor (selectedEntry_typed a) rows hb written,
+    ← Category.assoc, selected_route]
   cases h : a b with
   | exit e v =>
     have hv := tag_value (SSA.FiniteSum.at_ofFn (fun _ : Fin m => Bit) e)
@@ -142,9 +147,12 @@ theorem literal_selected_entry (g : ResidualGraph N m) (a : Bool → ResidualAct
     let hv := tag_value (SSA.FiniteSum.at_ofFn (unitParams (N+1)) j)
       (.unit : Tm.BranchValue [U] (.unit : Tm Instr) U)
     let p : Tm.BranchValue [U] _ C := .pair (constructorBit_value b (.var (i := 0) rfl)) hv
-    change emit (.inr p) ≫ _ = dropUnit ≫ posTag j ≫ iterate (graphStep g)
+    change emit (.inr p) ≫ _ = dropUnit ≫ posTag j ≫ iterate (SplitReplay.unitsStep rows)
     rw [show emit (.inr p) = emit p ≫ sumInr Y C from branch_inr_arrow (A := Y) p,
       Category.assoc, sumInr_sumDesc, ← Category.assoc, SplitReplay.drop_entry (fun _ => j) b, Category.assoc]
-    rfl
+
+theorem literal_selected_entry (g : ResidualGraph N m) (a : Bool → ResidualAction N m) (b : Bool) :
+    injectBit b ≫ ofRegion (selectedReadback g a).property = rightLeg g (a b) :=
+  literal_units_selected a (unitRow g) g.block_typed (unit_row_written g) b
 
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RetainedBit.FiniteTrees.Silent
