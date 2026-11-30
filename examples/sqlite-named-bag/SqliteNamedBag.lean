@@ -4,6 +4,7 @@ public import Silmaril.Semantics.FunctionBag.Spec.Typed.Defs
 public import DiagnosticPredicateResults
 public import SqliteSourceSpec.Checks
 public import Silmaril.X86.SqliteGetters.Guarded.Stock35401.Thms
+public import Silmaril.Elf.Corpus.SqliteLinkedFatalCall.Thms
 
 @[expose] public section
 
@@ -201,6 +202,62 @@ example (slot : Nat) (effects : List Event) :
 
 end Retained
 
+namespace Linked
+
+open Silmaril.Elf.Corpus.SqliteLinkedFatalCall
+
+/-- The flattened backupUpdate cut publishes the same scalar leaf contract.
+Its internal wire and three open calls are visible on the boundary. -/
+def api (profile : Profile) (slot : Nat) :
+    TypedView (profile.link slot).flatten (fun _ => true) Unit where
+  roots := [()]
+  port _ := profile.leafExport slot
+  covers := by
+    unfold Spec.ambient Shape.restrictAPI
+    rw [(flattened profile slot).2.1]
+    rfl
+  contract _ := predicate .isFatalError
+
+theorem internalEdge (profile : Profile) (slot : Nat) :
+    (profile.link slot).flatten.wires =
+      [⟨profile.caller, profile.site.offset, ((api profile slot).port ()).cut.target⟩] :=
+  (flattened profile slot).2.2
+
+theorem openImports (profile : Profile) (slot : Nat) :
+    (api profile slot).obligations = profile.openCalls.map Spec.obligation := by
+  unfold TypedView.obligations
+  rw [(flattened profile slot).1]
+
+example (profile : Profile) (slot : Nat) :
+    (api profile slot).obligations.map (·.name) =
+      ["backupUpdate:sqlite3_mutex_enter@plt", "backupUpdate:backupOnePage",
+       "backupUpdate:sqlite3_mutex_leave@plt"] := by rw [openImports]; rfl
+
+example (profile : Profile) (slot : Nat) :
+    (api profile slot).find? "isFatalError" = some () := rfl
+
+example : ¬ Profile.gcc.Bound gccArtifact fatalGccSlice
+    { gccSite with
+      callBytes := [0xe8, 0xb6, 0xbb, 0xfa, 0xff]
+      displacement := 0xfffabbb6 } := by decide
+
+example : ¬ Profile.gcc.Bound gccArtifact fatalClangSlice gccSite := by decide
+example : ¬ Profile.gcc.Bound clangArtifact fatalGccSlice gccSite := by decide
+
+/-- At the CALL, low EDI already holds the input. Execution reaches the exact
+continuation with the generated C result in low EAX and the modeled stack trace. -/
+theorem backupUpdate_returns_generated {profile : Profile} {bias : Nat} {pre : MState}
+    (ready : Ready profile bias pre) :
+    ∃ final, Returned profile bias pre [store (stackSlot pre), load (stackSlot pre)]
+      (((api profile (stackSlot pre)).contract ()).result (input pre)) final ∧
+      (isFatalErrorBody.run [(input pre).toInt]).map (BitVec.ofInt 32) =
+        .ok ((final.core.read .rax).setWidth 32) := by
+  obtain ⟨final, run⟩ := linkedCut ready
+  rw [DiagnosticPredicateResults.fatalEval_sound] at run
+  exact ⟨final, run, (sourceReturns .isFatalError (input pre)).trans (congrArg Except.ok run.eax.symm)⟩
+
+end Linked
+
 namespace Getter
 
 open Silmaril.X86.SqliteGetters.Guarded.Stock35401
@@ -227,5 +284,8 @@ end SqliteNamedBag
 #print axioms SqliteNamedBag.clang_verified
 #print axioms SqliteNamedBag.Retained.openImports
 #print axioms SqliteSourceSpec.Retained.linked_edge_returns_generated
+#print axioms SqliteNamedBag.Linked.internalEdge
+#print axioms SqliteNamedBag.Linked.openImports
+#print axioms SqliteNamedBag.Linked.backupUpdate_returns_generated
 #print axioms SqliteNamedBag.Getter.readonly_pair
 #print axioms SqliteNamedBag.Getter.readonly_read_sizes
