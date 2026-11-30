@@ -94,6 +94,7 @@ private def jsonReply : Reply → Json
   | .bulk value => Json.mkObj [("bulk", jsonBytes value)]
   | .integer value => toJson value
   | .array items => toJson (items.attach.map fun ⟨item, _⟩ => jsonReply item)
+  | .score value => Json.mkObj [("binary64", toJson value.bits.toNat)]
 
 private def jsonResponse : Response → Json
   | .ok reply => jsonReply reply
@@ -108,6 +109,7 @@ private def jsonValue : Option Value → Json
   | some (.hash hash) =>
     Json.mkObj [("hash", toJson (hash.entries.map fun (f, v) => [jsonBytes f, jsonBytes v]))]
   | some (.memberSet set) => Json.mkObj [("set", toJson (set.members.map jsonBytes))]
+  | some value => Json.mkObj [("unexpectedValue", .str (reprStr value))]
 
 public def main : IO Unit := do
   let mut store := Store.empty

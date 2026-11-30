@@ -42,6 +42,7 @@ private def jsonReply : Reply → Json
   | .integer value => toJson value
   | .array items => toJson (items.attach.map fun ⟨item, _⟩ => jsonReply item)
   | .nullArray => Json.mkObj [("nullArray", .bool true)]
+  | .score value => Json.mkObj [("binary64", toJson value.bits.toNat)]
 
 private def jsonError : Error → String
   | .incrementOverflow => "ERR increment or decrement would overflow"

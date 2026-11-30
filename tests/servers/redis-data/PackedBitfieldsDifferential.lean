@@ -53,6 +53,7 @@ private def jsonReply : Reply → Json
   | .bulk value => Json.mkObj [("bulk", jsonBytes value)]
   | .integer value => toJson value
   | .array items => toJson (items.attach.map fun ⟨item, _⟩ => jsonReply item)
+  | .score value => Json.mkObj [("binary64", toJson value.bits.toNat)]
 
 private def errorResponse (message : String) : Json := Json.mkObj [("error", .str message)]
 

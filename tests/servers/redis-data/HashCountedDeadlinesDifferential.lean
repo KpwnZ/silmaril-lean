@@ -96,6 +96,7 @@ private def jsonReply : Reply → Json
   | .array items => toJson (items.attach.map fun ⟨item, _⟩ => jsonReply item)
   | .ok => .str "OK"
   | .nullArray => Json.mkObj [("nullArray", .bool true)]
+  | .score value => Json.mkObj [("binary64", toJson value.bits.toNat)]
 
 private def jsonCase (test : Case) : Json :=
   let (response, next) := step cutoff.val test.slot test.command

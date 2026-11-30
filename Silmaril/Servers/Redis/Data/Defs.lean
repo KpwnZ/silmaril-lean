@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Servers.Redis.Defs
 public import Silmaril.Servers.Redis.Data.Hash.Value
+public import Silmaril.Servers.Redis.Data.SortedSets.Value.Defs
 
 @[expose] public section
 
@@ -20,6 +21,7 @@ inductive Value where
   | list (head : Bytes) (tail : List Bytes)
   | hash (value : HashValue)
   | memberSet (value : SetMembers)
+  | sortedSet (value : SortedSets.SortedSet)
   deriving DecidableEq, Repr
 
 abbrev Store := Key → Option Value
@@ -69,6 +71,11 @@ inductive Error where
   | invalidBitOpSourceCount
   | decrementOverflow
   | invalidHyperLogLogString
+  | invalidScore
+  | nanScoreResult
+  | zaddNXAndXX
+  | zaddNXGTOrLT
+  | zaddIncrArity
   deriving DecidableEq, Repr
 
 /-- Logical reply, distinguishing a null scalar, a null array, and empty values. -/
@@ -79,6 +86,7 @@ inductive Reply where
   | integer (value : Int)
   | array (items : List Reply)
   | nullArray
+  | score (value : SortedSets.Score)
   deriving BEq, Repr
 
 abbrev Response := Except Error Reply

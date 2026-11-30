@@ -50,6 +50,7 @@ private def jsonReply : Reply → Json
   | .integer value => toJson value
   | .array items => toJson (items.attach.map fun ⟨item, _⟩ => jsonReply item)
   | .nullArray => Json.mkObj [("nullArray", .bool true)]
+  | .score value => Json.mkObj [("binary64", toJson value.bits.toNat)]
 
 private def jsonError : Error → String
   | .wrongType => "WRONGTYPE Operation against a key holding the wrong kind of value"
@@ -71,6 +72,7 @@ private def jsonValue : Option Value → Json
   | some (.hash value) => Json.mkObj [("hash", toJson (value.entries.map fun (field, item) =>
       [jsonBytes field, jsonBytes item]))]
   | some (.memberSet value) => Json.mkObj [("set", toJson (value.members.map jsonBytes))]
+  | some value => Json.mkObj [("unexpectedValue", .str (reprStr value))]
 
 private def a : Key := [0, 255]
 private def b : Key := []
