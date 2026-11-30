@@ -44,15 +44,22 @@ def OrderOp.test : OrderOp → Ordering → Bool
 
 /-- Arithmetic operators admitted by the checked augmented-assignment path. -/
 inductive AugmentedOp where
-  | add | sub | mul | floorDiv | mod
+  | add | sub | mul | div | floorDiv | mod
+  | shiftLeft | shiftRight | bitAnd | bitXor | bitOr
   deriving DecidableEq, Repr
 
 def AugmentedOp.binaryOp : AugmentedOp → BinaryOp
   | .add => .add
   | .sub => .sub
   | .mul => .mul
+  | .div => .div
   | .floorDiv => .floorDiv
   | .mod => .mod
+  | .shiftLeft => .shiftLeft
+  | .shiftRight => .shiftRight
+  | .bitAnd => .bitAnd
+  | .bitXor => .bitXor
+  | .bitOr => .bitOr
 
 inductive LogicalOp where
   | and | or

@@ -37,6 +37,7 @@ type moduleControl struct {
 type loaderControl struct {
 	Phase     string
 	Want      string
+	FloatBits string
 	Sources   map[string]string
 	Requests  []string
 	Preload   string
@@ -54,6 +55,52 @@ type storeControl struct {
 	Contents   string
 	Released   bool
 	ValueAlias bool
+	Numeric    bool
+}
+
+func floatEncoding(f starlark.Float) string {
+	if math.IsNaN(float64(f)) {
+		return "nan"
+	}
+	return strconv.FormatUint(math.Float64bits(float64(f)), 10)
+}
+
+func numericStoreItem(value starlark.Value) (string, error) {
+	switch value := value.(type) {
+	case starlark.Int:
+		return value.String(), nil
+	case starlark.Float:
+		return "float(" + floatEncoding(value) + ")", nil
+	default:
+		return "", fmt.Errorf("want a numeric store item, got %v", value)
+	}
+}
+
+func numericStoreContents(target starlark.Value) (string, error) {
+	switch target := target.(type) {
+	case *starlark.List:
+		items := make([]string, 0, target.Len())
+		for i := 0; i < target.Len(); i++ {
+			item, err := numericStoreItem(target.Index(i))
+			if err != nil {
+				return "", err
+			}
+			items = append(items, item)
+		}
+		return "[" + strings.Join(items, ", ") + "]", nil
+	case *starlark.Dict:
+		items := make([]string, 0, target.Len())
+		for _, entry := range target.Items() {
+			item, err := numericStoreItem(entry[1])
+			if err != nil {
+				return "", err
+			}
+			items = append(items, entry[0].String()+": "+item)
+		}
+		return "{" + strings.Join(items, ", ") + "}", nil
+	default:
+		return "", fmt.Errorf("want a list or dictionary store, got %v", target)
+	}
 }
 
 func checkReachedStore(globals starlark.StringDict, thread *starlark.Thread, control *storeControl) error {
@@ -71,8 +118,21 @@ func checkReachedStore(globals starlark.StringDict, thread *starlark.Thread, con
 	default:
 		return fmt.Errorf("want a reached store container, got %v", target)
 	}
-	if target != globals["alias"] || target.String() != control.Contents {
-		return fmt.Errorf("want target and alias to share %s, got %v and %v", control.Contents, target, globals["alias"])
+	if target != globals["alias"] {
+		return fmt.Errorf("want target and alias to share a container, got %v and %v", target, globals["alias"])
+	}
+	var contents string
+	if control.Numeric {
+		var err error
+		contents, err = numericStoreContents(target)
+		if err != nil {
+			return err
+		}
+	} else {
+		contents = target.String()
+	}
+	if contents != control.Contents {
+		return fmt.Errorf("want reached store %s, got %s", control.Contents, contents)
 	}
 	var value *starlark.List
 	if control.ValueAlias {
@@ -112,8 +172,23 @@ func checkReachedStore(globals starlark.StringDict, thread *starlark.Thread, con
 	return nil
 }
 
-func checkStorePublication(globals starlark.StringDict, want string) error {
-	if !isInteger(globals["out"], want) {
+func checkFloatOut(value starlark.Value, want string) error {
+	f, ok := value.(starlark.Float)
+	if !ok {
+		return fmt.Errorf("want float out, got %v", value)
+	}
+	if bits := floatEncoding(f); bits != want {
+		return fmt.Errorf("want float out encoding %s, got %s", want, bits)
+	}
+	return nil
+}
+
+func checkStorePublication(globals starlark.StringDict, want, floatBits string) error {
+	if floatBits != "" {
+		if err := checkFloatOut(globals["out"], floatBits); err != nil {
+			return err
+		}
+	} else if !isInteger(globals["out"], want) {
 		return fmt.Errorf("want out = %s, got %v", want, globals["out"])
 	}
 	return checkFrozenStore(globals)
@@ -324,25 +399,11 @@ func checkModule(file *syntax.File, control moduleControl) error {
 		return fmt.Errorf("unexpected runtime error: %w", err)
 	}
 	globals.Freeze()
-	if control.FloatBits != "" {
-		f, ok := globals["out"].(starlark.Float)
-		if !ok {
-			return fmt.Errorf("want float out, got %v", globals["out"])
-		}
-		bits := strconv.FormatUint(math.Float64bits(float64(f)), 10)
-		if math.IsNaN(float64(f)) {
-			bits = "nan"
-		}
-		if bits != control.FloatBits {
-			return fmt.Errorf("want float out encoding %s, got %s", control.FloatBits, bits)
-		}
-		if control.Store != nil {
-			return checkFrozenStore(globals)
-		}
-		return nil
-	}
 	if control.Store != nil {
-		return checkStorePublication(globals, control.Want)
+		return checkStorePublication(globals, control.Want, control.FloatBits)
+	}
+	if control.FloatBits != "" {
+		return checkFloatOut(globals["out"], control.FloatBits)
 	}
 	if !isInteger(globals["out"], control.Want) {
 		return fmt.Errorf("want out to be integer %s, got %v", control.Want, globals["out"])
@@ -429,7 +490,7 @@ func checkLoader(file *syntax.File, parseError error, control loaderControl) err
 	}
 	globals.Freeze()
 	if control.Store != nil {
-		return checkStorePublication(globals, control.Want)
+		return checkStorePublication(globals, control.Want, control.FloatBits)
 	}
 	wantCount := 1
 	if control.Wrapper != "" {

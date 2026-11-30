@@ -24,6 +24,7 @@ public inductive StoreResult where
   | unboundLocal (name : String)
   | zeroDivisor (op : AugmentedOp)
   | expressionArithmetic (error : RuntimeError) (diagnostic : String)
+  | augmentedArithmetic (error : RuntimeError) (diagnostic : String)
   | listSubtraction
   | immutableTuple
   | guarded (frozen : Bool)
@@ -32,6 +33,8 @@ public inductive StoreResult where
 public inductive StoreTarget where
   | list (values : List Int)
   | dict (entries : List (String × Int))
+  | numericList (values : List (Int ⊕ UInt64))
+  | numericDict (entries : List (String × (Int ⊕ UInt64)))
   | listValue (values : List (Int ⊕ String))
   | dictValue (key : String) (values : List (Int ⊕ String))
 
@@ -262,6 +265,89 @@ public def loadedModuleIndexedControls : List StoreControl := [
   ⟨"module-indexed-operation-error-preempts-frozen-write", loadedSetup "items" ++
     "note(1,alias)[0] //= note(3,0)\nnote(4,0)\nout=len(alias)",
     .zeroDivisor .floorDiv, listContents, [1,3], false⟩]
+
+public def numericAugmentControls : List StoreControl := [
+  ⟨"name-augment-binary64-matrix-and-shadowing", setup "[0,0,0,0,0,0]" ++
+    "seed=99\ndef store(seed):\n  seed += note(1,.5); alias[0]=seed\n" ++
+    "  (seed) -= note(2,1); alias[1]=seed\n  seed *= note(3,-0.0); alias[2]=seed\n" ++
+    "  seed /= note(4,2); alias[3]=seed\n  seed //= note(5,2.0); alias[4]=seed\n" ++
+    "  seed %= note(6,3); alias[5]=seed\n  return seed\n" ++
+    "result=store(3)\nout=result if seed==99 else 99",
+    .publishedFloat 0x8000000000000000,
+    .numericList [.inr 0x400c000000000000, .inr 0x4004000000000000, .inr 0x8000000000000000,
+      .inr 0x8000000000000000, .inr 0x8000000000000000, .inr 0x8000000000000000],
+    [1,2,3,4,5,6], false⟩,
+  ⟨"name-augment-signed-bitwise-and-shift-matrix", setup "[0,0,0,0,0]" ++
+    "def store(n):\n  n &= note(1,14); alias[0]=n\n  n ^= note(2,-2); alias[1]=n\n" ++
+    "  n |= note(3,2); alias[2]=n\n  n <<= note(4,2); alias[3]=n\n" ++
+    "  n >>= note(5,3); alias[4]=n\n  return n\nout=store(-9)",
+    .published (-3), .list [6,-8,-6,-24,-3], [1,2,3,4,5], false⟩,
+  ⟨"name-augmented-division-reads-shadowing-slot-before-rhs", setup listTarget ++
+    "n=42\n" ++ runStore "(n) /= note(1,2)",
+    .unboundLocal "n", listContents, [], false⟩,
+  ⟨"name-augmented-division-conversion-before-type-error", setup listTarget ++
+    "def rhs():\n  alias[0]=100\n  return note(1,True)\n" ++
+    "def store(n):\n  n /= rhs()\n  alias[1]=99\n  return n\nout=store((1<<400)<<400<<300)",
+    .augmentedArithmetic (.floatConversionOverflow (1 <<< 1100)) "int too large to convert to float",
+    .list [100,8], [1], true⟩,
+  ⟨"name-augmented-add-conversion-failure-preempts-write", setup listTarget ++
+    "def rhs():\n  alias[0]=100\n  return note(1,.5)\n" ++
+    "def store(n):\n  n += rhs()\n  alias[1]=99\n  return n\nout=store((1<<400)<<400<<300)",
+    .augmentedArithmetic (.floatConversionOverflow (1 <<< 1100)) "int too large to convert to float",
+    .list [100,8], [1], true⟩,
+  ⟨"indexed-augmented-division-saves-old-value-and-raw-index", setup "[-0.0]" ++
+    "holder=[alias]\ndef grow():\n  alias[0]=100\n  holder[0]+=[77]\n  return note(3,2)\n" ++
+    "def store():\n  note(1,alias)[note(2,-1)] /= grow()\n  return alias[-1]\nout=store()",
+    .publishedFloat 0x8000000000000000, .numericList [.inl 100, .inr 0x8000000000000000], [1,2,3], false⟩,
+  ⟨"indexed-augmented-zero-preserves-rhs-mutation-and-skips-store", setup listTarget ++
+    "def divisor():\n  alias[0]=100\n  return note(3,-0.0)\n" ++
+    runStore "note(1,alias)[note(2,0)] /= divisor()\n  alias[1]=99",
+    .augmentedArithmetic (.zeroDivisor .div) "floating-point division by zero", .list [100,8], [1,2,3], true⟩,
+  ⟨"indexed-augmented-rhs-error-preempts-division-conversion", setup listTarget ++
+    "alias[0]=(1<<400)<<400<<300\n" ++
+    "def rhs():\n  alias[0]=100\n  return len(note(3,9))\n" ++
+    runStore "note(1,alias)[note(2,0)] /= rhs()\n  alias[1]=99",
+    .operandFailure, .list [100,8], [1,2,3], true⟩,
+  ⟨"indexed-augmented-division-active-write-releases-iterator", setup listTarget ++
+    runStore "for item in target:\n    note(1,alias)[note(2,0)] /= note(3,2)",
+    .guarded false, listContents, [1,2,3], true⟩,
+  ⟨"indexed-augmented-left-shift-dict", setup dictTarget ++
+    runStore "note(1,alias)[note(2,'b')] <<= note(3,5)",
+    .published 2, .dict [("b",224),("a",8)], [1,2,3], false⟩,
+  ⟨"indexed-augmented-left-shift-resource-limit", setup dictTarget ++
+    runStore "note(1,alias)[note(2,'b')] <<= note(3,512)",
+    .augmentedArithmetic (.leftShiftTooLarge 512) "shift count too large", dictContents, [1,2,3], true⟩,
+  ⟨"module-indexed-augmented-numeric-dict", setup dictTarget ++
+    "alias['b'] -= note(1,.25)\nnote(2,alias)['a'] /= note(3,4)\nalias['a'] %= note(4,-1.5)\nout=alias['a']",
+    .publishedFloat 0xbff0000000000000,
+    .numericDict [("b",.inr 0x401b000000000000),("a",.inr 0xbff0000000000000)], [1,2,3,4], false⟩,
+  ⟨"module-indexed-augmented-bitwise-or-and-shift", setup listTarget ++
+    "note(1,alias)[0] |= note(2,8)\nalias[0] >>= note(3,2)\nout=alias[0]",
+    .published 3, .list [3,8], [1,2,3], false⟩,
+  ⟨"module-indexed-augmented-negative-count-retains-effects", setup listTarget ++
+    "def count():\n  alias[0]=100\n  return note(2,-1)\n" ++
+    "note(1,alias)[0] >>= count()\nalias[1]=99\nout=len(alias)",
+    .augmentedArithmetic (.negativeShiftCount (-1)) "negative shift count", .list [100,8], [1,2], true⟩]
+
+public def loadedNumericAugmentControls : List StoreControl := [
+  ⟨"module-indexed-augmented-division-freezes-mutable-copy",
+    "load('pkg:frozen-store', imported='items')\n" ++ setup "list(imported)" ++
+    "note(1,alias)[0] /= note(2,2)\nout=alias[0]",
+    .publishedFloat 0x400c000000000000, .numericList [.inr 0x400c000000000000,.inl 8], [1,2], false⟩,
+  ⟨"module-indexed-augmented-binary64-result-before-frozen-write", loadedSetup "items" ++
+    "note(1,alias)[0] /= note(2,2)\nnote(3,0)\nout=len(alias)",
+    .guarded true, listContents, [1,2], false⟩,
+  ⟨"module-indexed-augmented-float-zero-before-frozen-write", loadedSetup "table" ++
+    "note(1,alias)['b'] /= note(2,-0.0)\nnote(3,0)\nout=len(alias)",
+    .augmentedArithmetic (.zeroDivisor .div) "floating-point division by zero", dictContents, [1,2], false⟩]
+
+private def moduleNameDivision := "n=1\nn/=2"
+private def dictInPlaceUnion := "def f():\n  d={'x':1}; alias=d; d|={'y':7}\n  return alias['y']\nout=f()"
+
+public def numericAugmentProfileControls : List (String × String × String × String) := [
+  ("numeric-augment-go-rejects-module-name-rebinding", moduleNameDivision,
+    "validation", "cannot reassign global n"),
+  ("numeric-augment-go-dict-in-place-union", dictInPlaceUnion, "publication", "7")]
 
 public def subscriptReadControls : List StoreControl := [
   ⟨"subscript-read-function-contexts", setup listTarget ++ "def id(x):\n  return x\n" ++
@@ -746,12 +832,18 @@ private def dictMatches (state : State) (address : Lists.Address)
     locked == frozen && actual.map (fun entry => (entry.key, entry.value)) == entries
   | _ => false
 
+private def number : Int ⊕ UInt64 → Lists.Value :=
+  Sum.elim int fun bits => .scalar (.float bits)
+
 private def targetMatches (state : State) (target : Lists.Value) (expected : StoreTarget)
     (frozen : Bool) (value : Option Lists.Value) : Bool :=
   match target, expected with
   | .list address, .list values => listMatches state address (values.map int) frozen
   | .dict address, .dict entries =>
     dictMatches state address (entries.map fun (key, value) => (.string key, int value)) frozen
+  | .list address, .numericList values => listMatches state address (values.map number) frozen
+  | .dict address, .numericDict entries =>
+    dictMatches state address (entries.map fun (key, value) => (.string key, number value)) frozen
   | .list address, .listValue values =>
     match value with
     | some (.list payload) =>
@@ -788,6 +880,7 @@ private def errorMatches (target : Lists.Value) (value : Option Lists.Value)
   | .unboundLocal name, .uninitialized slot => slot == Modules.fileSlot name
   | .zeroDivisor want, .augmentedArithmetic (.zeroDivisor actual) => actual == want.binaryOp
   | .expressionArithmetic want _, .scalarOperation actual => actual == want
+  | .augmentedArithmetic want _, .augmentedArithmetic actual => actual == want
   | .listSubtraction, .augmentedType .sub (.list address) (.scalar (.int 9)) => value == some (.list address)
   | .immutableTuple, .assignmentTarget => true
   | .guarded true, .frozen address | .guarded false, .activeIteration address => target.address? == some address
@@ -855,7 +948,7 @@ private def runLoadedModuleIndex (control : StoreControl) (preload : Bool) : Boo
     | .ok _ session | .error _ session => session
   let some dependency := session.cache.lookup 0 | return false
   let importName := match control.target with
-    | .dict _ => "table"
+    | .dict _ | .numericDict _ => "table"
     | _ => "items"
   let some imported := dependency.exports.lookup importName | return false
   let frame := { session.runtime with slots := (Modules.enter consumer.source start.runtime).slots }
@@ -880,7 +973,8 @@ private def runLoadedModuleIndex (control : StoreControl) (preload : Bool) : Boo
 #guard indexedArithmeticControls.all runPlain && frozenIndexedArithmeticControls.all runFrozen
 #guard nameAugmentControls.all runPlain && frozenNameAugmentControls.all runFrozen
 #guard moduleIndexedControls.all runPlain
-#guard loadedModuleIndexedControls.all fun control =>
+#guard numericAugmentControls.all runPlain
+#guard (loadedModuleIndexedControls ++ loadedNumericAugmentControls).all fun control =>
   runLoadedModuleIndex control false && runLoadedModuleIndex control true
 #guard subscriptReadControls.all runPlain
 #guard sliceReadControls.all runPlain
@@ -977,22 +1071,29 @@ private def normalizedStore : Bool := Id.run do
 
 #guard normalizedStore
 
+private def normalizedNumericAugmentation : Bool :=
+  match parseUtf8 "def f(n):\n  (n)^=2\nxs=[1]\n(xs[0])/=3".toUTF8 with
+  | .ok parsed => match parsed.toCommands with
+    | [.define "f" _ (.augmentName .bitXor "n" (.scalar (.int 2))), .assign "xs" _,
+        .augmentIndex .div (.scalar (.read "xs")) (.scalar (.int 0)) (.scalar (.int 3))] => true
+    | _ => false
+  | .error _ => false
+
+example : normalizedNumericAugmentation = true := by decide +kernel
+
 /-- Boundary controls paired with pinned Go syntax acceptance. -/
 public def subscriptAssignmentSyntax : List (String × String × Bool) := [
-  ("subscript-true-division-outside-profile", "def f(xs):\n  xs[0]/=2", true),
-  ("subscript-bitwise-and-outside-profile", "def f(xs):\n  xs[0]&=2", true),
-  ("subscript-bitwise-or-outside-profile", "def f(xs):\n  xs[0]|=2", true),
-  ("subscript-bitwise-xor-outside-profile", "def f(xs):\n  xs[0]^=2", true),
-  ("subscript-left-shift-outside-profile", "def f(xs):\n  xs[0]<<=2", true),
-  ("subscript-right-shift-outside-profile", "def f(xs):\n  xs[0]>>=2", true),
   ("name-module-augmented-outside-profile", "n=1\nn+=2", true),
-  ("name-true-division-outside-profile", "def f(n):\n  n/=2", true),
   ("subscript-mixed-pattern-outside-profile", "def f(xs):\n  a,xs[0]=(1,2)", true),
   ("subscript-field-outside-profile", "def f(xs):\n  xs.field=2", true),
   ("slice-too-many-colons", "out=xs[:::]", false),
   ("subscript-missing-key-expression", "def f(xs):\n  xs[]=2", false)]
 
 #guard subscriptAssignmentSyntax.all fun (_, source, _) => (frontendDiagnostic source).isSome
+#guard (frontendDiagnostic moduleNameDivision).isSome
+#guard match runUtf8 dictInPlaceUnion.toUTF8 with
+  | .ok (.error (.runtime (.augmentedType .bitOr (.dict _) (.dict _))) _) => true
+  | _ => false
 
 /-- Go parses these targets and rejects them in resolution. Lean rejects them at intake. -/
 public def sliceTargetControls : List (String × String) := [
