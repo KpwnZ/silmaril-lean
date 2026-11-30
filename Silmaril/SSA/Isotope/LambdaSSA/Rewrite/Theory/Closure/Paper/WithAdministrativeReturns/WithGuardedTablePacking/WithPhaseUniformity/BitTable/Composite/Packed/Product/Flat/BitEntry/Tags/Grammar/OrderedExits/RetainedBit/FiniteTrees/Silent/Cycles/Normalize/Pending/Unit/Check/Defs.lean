@@ -128,13 +128,16 @@ def counterexample (g : UnitTable N m) (h : UnitTable M m)
   | .mismatch item => witnessAt g h item
   | _ => none
 
-def Witness.Distinguishes (w : Witness m) (g : UnitTable N m) (h : UnitTable M m)
-    (a : Bool → ResidualAction N m) (b : Bool → ResidualAction M m) : Prop :=
+def Witness.DistinguishesRegions (w : Witness m) (left right : Region Instr) : Prop :=
   let result := (w.observation.outcome,w.word)
   if w.onLeft then
-    result ∈ (observe (g.enter a) w.input).outcomes ∧ result ∉ (observe (h.enter b) w.input).outcomes
+    result ∈ (observe left w.input).outcomes ∧ result ∉ (observe right w.input).outcomes
   else
-    result ∈ (observe (h.enter b) w.input).outcomes ∧ result ∉ (observe (g.enter a) w.input).outcomes
+    result ∈ (observe right w.input).outcomes ∧ result ∉ (observe left w.input).outcomes
+
+def Witness.Distinguishes (w : Witness m) (g : UnitTable N m) (h : UnitTable M m)
+    (a : Bool → ResidualAction N m) (b : Bool → ResidualAction M m) : Prop :=
+  w.DistinguishesRegions (g.enter a) (h.enter b)
 
 
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RetainedBit.FiniteTrees.Silent.Cycles.Pending.Check

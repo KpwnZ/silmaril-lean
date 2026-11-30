@@ -3,7 +3,8 @@ module
 public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Outline.Defs
 public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Thms
 import Silmaril.Proofs.SSA.Isotope.LambdaSSA.Rewrite.Paper.WithAdministrativeReturns.GuardedTablePacking.PhaseUniformity.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Outline.Replay
-import Silmaril.Proofs.SSA.Isotope.LambdaSSA.Rewrite.Paper.WithAdministrativeReturns.GuardedTablePacking.PhaseUniformity.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Outline.Trim
+public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Outline.Trim.Thms
+public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Orbit.Normalize.Thms
 
 public section
 
@@ -126,23 +127,38 @@ private theorem flat_closed (rows : Fin (N+1) → Plan N m) (safe : ∀ i, Safe 
     · intro p hp; exact available (by simpa only [properRequests, List.mem_append, or_assoc] using (Or.inr (.inr (.inr hp)) :
         p ∈ a.requests ∨ p ∈ b.requests ∨ p ∈ c.requests ∨ p ∈ d.requests))
 
-theorem safe_outline_proof (rows : Fin (N+1) → Plan N m) (a : Bool → ResidualAction N m)
+private theorem flat_selector_target (rows : Fin (N+1) → Plan N m) {a : ResidualAction N m}
+    (entry : Safe rows (.stop (ResidualAction.toTransfer a))) :
+    Target (flat rows) (a.map (baseTag rows)) := by
+  cases a with
+  | exit e b => exact trivial
+  | jump j => exact base_request rows entry
+
+theorem compact_select_map_proof (rows : Fin (N+1) → Plan N m) (a : Bool → ResidualAction N m) (b : Bool)
+    (entry : Safe rows (.stop (ResidualAction.toTransfer (a b)))) :
+    ((compact rows a).select b).map (Trim.place (flat rows)) = (a b).map (baseTag rows) :=
+  Trim.lift_map (flat_selector_target rows entry)
+
+theorem safe_compact_proof (rows : Fin (N+1) → Plan N m) (a : Bool → ResidualAction N m)
     (spin : rows 0 = spinPlan N m) (safe : ∀ j, Safe rows (rows j))
     (entry : ∀ b, Safe rows (.stop (ResidualAction.toTransfer (a b)))) :
-    ∃ (k : Nat) (g : UnitTable k m) (b : Bool → ResidualAction k m),
-      WithPhaseUniformity.Eqv false [Bit] (selectedUnitCFG rows a) (g.enter b) (Bits m) := by
+    WithPhaseUniformity.Eqv false [Bit] (selectedUnitCFG rows a)
+      (compact rows a).enter (Bits m) := by
   have zero : flat rows 0 = .terminal (.jump 0) := by
     conv_lhs => rw [← base_zero rows]
     rw [flat, at_base, spin]
     rfl
-  have targets (b : Bool) : Target (flat rows) ((a b).map (baseTag rows)) := by
-    have h := entry b
-    cases eq : a b with
-    | exit e v => exact trivial
-    | jump j => rw [eq] at h; exact base_request rows h
-  obtain ⟨k,g,b,eq⟩ := trim_proof (flat rows) (fun b => (a b).map (baseTag rows)) zero targets
-    (fun _ _ _ _ row tag pl => flat_closed rows safe row tag pl)
-  exact ⟨k,g,b,(WithPhaseUniformity.ofTablePacking false (outline_proof rows a)).trans eq⟩
+  exact (WithPhaseUniformity.ofTablePacking false (outline_proof rows a)).trans
+    (Trim.replay (flat rows) (fun b => (a b).map (baseTag rows)) zero
+      (fun b => flat_selector_target rows (entry b))
+      (fun _ _ _ _ row tag pl => flat_closed rows safe row tag pl))
+
+theorem safe_outline_proof (rows : Fin (N+1) → Plan N m) (a : Bool → ResidualAction N m)
+    (spin : rows 0 = spinPlan N m) (safe : ∀ j, Safe rows (rows j))
+    (entry : ∀ b, Safe rows (.stop (ResidualAction.toTransfer (a b)))) :
+    ∃ (k : Nat) (g : UnitTable k m) (b : Bool → ResidualAction k m),
+      WithPhaseUniformity.Eqv false [Bit] (selectedUnitCFG rows a) (g.enter b) (Bits m) :=
+  ⟨_,_,_,safe_compact_proof rows a spin safe entry⟩
 
 private theorem safe_redirect {rows : Fin (N+1) → Plan N m} (h : RankedHops rows) (p : Plan N m) :
     Safe h.normalRows (mapPlan h.redirect p) := by
@@ -157,11 +173,11 @@ private theorem safe_redirect {rows : Fin (N+1) → Plan N m} (h : RankedHops ro
       | jump k => exact h.resolve_jump e
   | ask op q a b c d ha hb hc hd => exact ⟨ha,hb,hc,hd⟩
 
-theorem ranked_outline_proof {rows : Fin (N+1) → Plan N m} (h : RankedHops rows)
+theorem ranked_compact_proof {rows : Fin (N+1) → Plan N m} (h : RankedHops rows)
     (entry : Bool → Fin (N+1)) :
-    ∃ (k : Nat) (g : UnitTable k m) (a : Bool → ResidualAction k m),
-      WithPhaseUniformity.Eqv false [Bit] (h.normalized entry) (g.enter a) (Bits m) := by
-  refine safe_outline_proof h.normalRows (h.resolve ∘ entry) h.normalRows_spin
+    WithPhaseUniformity.Eqv false [Bit] (h.normalized entry)
+      (compact h.normalRows (h.resolve ∘ entry)).enter (Bits m) := by
+  refine safe_compact_proof h.normalRows (h.resolve ∘ entry) h.normalRows_spin
     (fun j => safe_redirect h (rows j)) ?_
   intro b
   change Safe h.normalRows (.stop (ResidualAction.toTransfer (h.resolve (entry b))))
@@ -169,11 +185,23 @@ theorem ranked_outline_proof {rows : Fin (N+1) → Plan N m} (h : RankedHops row
   | exit i v => exact trivial
   | jump j => exact h.resolve_jump e
 
+theorem ranked_outline_proof {rows : Fin (N+1) → Plan N m} (h : RankedHops rows)
+    (entry : Bool → Fin (N+1)) :
+    ∃ (k : Nat) (g : UnitTable k m) (a : Bool → ResidualAction k m),
+      WithPhaseUniformity.Eqv false [Bit] (h.normalized entry) (g.enter a) (Bits m) :=
+  ⟨_,_,_,ranked_compact_proof h entry⟩
+
+theorem compile_replay_proof (t : Table K m) (i : Fin (K+1)) :
+    WithPhaseUniformity.Eqv false [Bit] (t.enter i)
+      (compile t i).enter (Bits m) := by
+  refine (t.computedNormalized_replay i).trans ?_
+  simpa only [RankedHops.normalized, Function.comp_def, t.computedRows_agree,
+    t.computedAction_agrees, Table.computedNormalized, compile] using
+    ranked_compact_proof t.computedHops (fun b => t.computedClosed.index (i,b))
+
 theorem original_outline_proof (t : Table K m) (i : Fin (K+1)) :
     ∃ (k : Nat) (g : UnitTable k m) (a : Bool → ResidualAction k m),
-      WithPhaseUniformity.Eqv false [Bit] (t.enter i) (g.enter a) (Bits m) := by
-  obtain ⟨c,h,_,eq⟩ := t.exists_normalization
-  obtain ⟨k,g,a,replay⟩ := ranked_outline_proof h (fun b => c.index (i,b))
-  exact ⟨k,g,a,(eq i).trans replay⟩
+      WithPhaseUniformity.Eqv false [Bit] (t.enter i) (g.enter a) (Bits m) :=
+  ⟨_,_,_,compile_replay_proof t i⟩
 
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RetainedBit.FiniteTrees.Silent.Cycles.Pending.Outline

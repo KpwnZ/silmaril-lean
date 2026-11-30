@@ -179,14 +179,14 @@ private theorem witnessAt_spec {item : Item N M m} (paths : Follows g h a b item
     | none => exact (different (left.trans right.symm)).elim
     | some observed =>
       refine ⟨⟨item.input,item.word,observed,false⟩,by simp [witnessAt,left,right],?_⟩
-      simp only [Witness.Distinguishes, Bool.false_eq_true, ite_false, UnitTable.enter, selected_observe]
+      simp only [Witness.Distinguishes, Witness.DistinguishesRegions, Bool.false_eq_true, ite_false, UnitTable.enter, selected_observe]
       have word := paths observed.outcome 1
       rw [mul_one] at word
       rw [word.2, word.1, peek_spec, peek_spec, left, right]
       simp
   | some observed =>
     refine ⟨⟨item.input,item.word,observed,true⟩,by simp [witnessAt,left],?_⟩
-    simp only [Witness.Distinguishes, ↓reduceIte, UnitTable.enter, selected_observe]
+    simp only [Witness.Distinguishes, Witness.DistinguishesRegions, ↓reduceIte, UnitTable.enter, selected_observe]
     have word := paths observed.outcome 1
     rw [mul_one] at word
     rw [word.1, word.2, peek_spec, peek_spec]
