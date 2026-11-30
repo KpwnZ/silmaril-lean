@@ -335,4 +335,20 @@ private def stockObjectEvidence : Bool := Id.run do
 
 #guard stockObjectEvidence
 
+private def linkedEqualityEvidence (placement : SeedPlacement) : Bool := Id.run do
+  let source : Source.Module := ⟨[
+    .functionDef "compare" [] [
+      .assign "a" (.call (.name "object") []),
+      .expression (.call (.name "___assertEqual") [.attribute (.name "a") "__class__", .name "object"])] [] none,
+    .expression (.call (.name "compare") [])]⟩
+  let .ok compiled := Run.compile source | return false
+  let space := stockObjectSeed (legacySeed placement)
+  let reached := run space compiled
+  return reached.completion.isOk && reached.heap.next == 1 && reached.heap.hasStockObject ⟨0⟩ &&
+    reached.residual.builtins == space.builtins &&
+    reached.calls.map (fun call => (call.callee, call.observation.result)) == [("compare", .ok .none)]
+
+#guard linkedEqualityEvidence .builtin
+#guard linkedEqualityEvidence .preamble
+
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded

@@ -48,6 +48,7 @@ def fail (heap : HeapTable) (stack : Stack) : Failure → Transition
   | .unsupportedFloatOperand => fault heap stack .unsupportedFloatOperand
   | .unsupportedDictionaryOperand => fault heap stack .unsupportedDictionaryOperand
   | .unsupportedStockClassReceiver => fault heap stack .unsupportedStockClassReceiver
+  | .unsupportedEqualityOperands => fault heap stack .unsupportedEqualityOperands
   | .unsupportedCallable => fault heap stack .unsupportedCallable
 
 def failDispatch (heap : HeapTable) (stack : Stack) : Closure.Dispatch.Failure → Transition
@@ -81,6 +82,14 @@ def callStockObject (heap : HeapTable) (caller : Call.Saved Closure.Executor.Con
     let reached := (heap.reserve 1).bind identity value (Nat.lt_succ_self heap.next)
     (none, .receiving reached caller stack (.ok value))
   | count + 1 => (none, .delivering heap stack (.error (.positionalArity 0 (count + 1))))
+
+def invokeNative (heap : HeapTable) (caller : Call.Saved Closure.Executor.Continuation)
+    (stack : Stack) (arguments : List Value) : NativeCallable → Transition
+  | .stockObject => callStockObject heap caller stack arguments.length
+  | .assertEqual =>
+    match invokeAssertEqual arguments with
+    | .ok value => (none, .receiving heap caller stack (.ok value))
+    | .error error => fail heap stack error
 
 /-- The operand selectors run on the projected lookup. Store updates and
 call entry use the finite heap operations and code table. -/
@@ -124,8 +133,9 @@ def advanceIn (rows : CodeRows) (globals : GlobalLookup) : State → Option Tran
     | .error error => fail source.heap stack error
     | .ok (value, values) =>
       let caller := ⟨_, source.frame, continuation⟩
-      if value.isStockObjectClass then callStockObject source.heap caller stack values.length
-      else
+      match value.nativeCallable? with
+      | some native => invokeNative source.heap caller stack values native
+      | none =>
         match Dispatch.dispatch rows value values source.heap caller stack with
         | .ok active => (some (.enter value), enter active)
         | .error error => failDispatch source.heap stack error
