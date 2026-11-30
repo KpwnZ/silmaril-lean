@@ -23,17 +23,12 @@ private theorem reader_prefix {m : Model} {p : Sparse.Place} {t s : Sparse.State
     Prefix (installReadF m.targetProgram p) 4 (entryT m t) (.inl m.restFT, t) ∧
     Prefix (installReadF m.sourceProgram p) 4 (entryS m s) (.inl m.restFS, s) := by
   obtain ⟨_, _, _, _, _, next⟩ := reader_ranked hand
-  obtain ⟨t0, s0⟩ := next 0 (by decide)
-  obtain ⟨t1, s1⟩ := next 1 (by decide)
-  obtain ⟨t2, s2⟩ := next 2 (by decide)
-  obtain ⟨t3, s3⟩ := next 3 (by decide)
-  exact ⟨prefix_append t3 (prefix_append t2 (prefix_append t1 t0)),
-    prefix_append s3 (prefix_append s2 (prefix_append s1 s0))⟩
+  exact ⟨reader_run (fun n rank => (next n rank).1), reader_run (fun n rank => (next n rank).2)⟩
 
 private theorem singleton_index {a : Thread} {i : Nat} {e : Source.Expr}
     (lookup : [a][i]? = some (.inl e)) : i = 0 := by cases i <;> simp_all
 
-private theorem prefix_safe {program : OpenCall.Program} {a b : Slot} {n : Nat}
+theorem prefix_safe {program : OpenCall.Program} {a b : Slot} {n : Nat}
     (pre : Prefix program n a b) (safe : PoolSafe (Step program) (runtimePool b)) :
     PoolSafe (Step program) (runtimePool a) := by
   induction pre with

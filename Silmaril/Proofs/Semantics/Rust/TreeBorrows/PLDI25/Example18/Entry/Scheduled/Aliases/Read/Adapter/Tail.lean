@@ -38,32 +38,38 @@ theorem afterF_tail (cell : Sparse.Place) (call : CallId) (arg : Source.Result) 
 private theorem result_roundtrip (r : Source.Result) : r.toExpr.toResult = some r := by
   cases r <;> rfl
 
-private theorem fill_tail {argG : Source.Result} {a b : Source.Expr} (k : List Source.Frame)
-    (running : a.toResult = none) (input : Tail argG (Source.fill k a)) :
-    Tail argG a ∧ (Tail argG b → Tail argG (Source.fill k b)) := by
+private theorem fill_tail {argG : Option Source.Result} {a b : Source.Expr} (k : List Source.Frame)
+    (running : a.toResult = none) (input : Continuation argG (Source.fill k a)) :
+    Continuation argG a ∧ (Continuation argG b → Continuation argG (Source.fill k b)) := by
   induction k generalizing a b with
   | nil => exact ⟨input, id⟩
   | cons frame rest ih =>
     have frameRunning : (frame.fill a).toResult = none := by cases frame <;> rfl
     obtain ⟨input, restore⟩ := ih (b := frame.fill b) frameRunning input
-    change Tail argG a ∧ (Tail argG b → Tail argG (Source.fill rest (frame.fill b)))
+    change Continuation argG a ∧ (Continuation argG b → Continuation argG (Source.fill rest (frame.fill b)))
     apply And.imp_right (fun within => restore ∘ within)
-    cases frame <;> simp only [Source.Frame.fill, Tail] at input ⊢
+    cases frame <;> simp only [Source.Frame.fill, Continuation] at input ⊢
     case callL => rw [input.1] at running; cases running
-    case callR => rw [input.2, result_roundtrip] at running; cases running
+    case callR =>
+      cases argG with
+      | none => cases input.2
+      | some arg =>
+        have exactArg : a = arg.toExpr := (Option.some.inj input.2).symm
+        rw [exactArg, result_roundtrip] at running
+        cases running
     case writeL => exact ⟨input.1, fun h => ⟨h, input.2⟩⟩
     case writeR => exact ⟨input.2, fun h => ⟨input.1, h⟩⟩
     case letRhs => exact ⟨input.2.1, fun h => ⟨input.1, h, input.2.2⟩⟩
     all_goals exact ⟨input, id⟩
 
-private theorem bind_tail {argG : Source.Result} {binder : Option String}
-    {rhs rest : Source.Expr} {r : Source.Result} (input : Tail argG (.letE binder rhs rest)) :
-    Tail argG (rest.bindResult binder r) := by
+private theorem bind_tail {argG : Option Source.Result} {binder : Option String}
+    {rhs rest : Source.Expr} {r : Source.Result} (input : Continuation argG (.letE binder rhs rest)) :
+    Continuation argG (rest.bindResult binder r) := by
   obtain ⟨rfl, _, tail⟩ := input
   exact tail
 
-private theorem copy_bind_tail {argG : Source.Result} {a b : Source.Expr} {s next : Sparse.State}
-    (rule : Source.CopyBindHead a s b next []) (input : Tail argG a) : Tail argG b := by
+private theorem copy_bind_tail {argG : Option Source.Result} {a b : Source.Expr} {s next : Sparse.State}
+    (rule : Source.CopyBindHead a s b next []) (input : Continuation argG a) : Continuation argG b := by
   cases rule with
   | bind => exact bind_tail input
   | copyPositive | copyZero => trivial
@@ -72,12 +78,12 @@ private abbrev TailHead (program : OpenCall.Program) : Source.HeadRelation :=
   fun e s out s' spawned =>
     OpenCall.Head program e s out s' spawned ∨ SuffixHead e s out s' spawned ∨ LoadHead e s out s' spawned
 
-private theorem head_tail {program other : OpenCall.Program} {argG : Source.Result}
-    (agree : program "g" = other "g")
-    (body : ∀ fn, program "g" = some fn → Tail argG (fn.apply argG))
+private theorem head_tail {program other : OpenCall.Program} {argG : Option Source.Result}
+    (agree : ∀ arg, argG = some arg → program "g" = other "g")
+    (body : ∀ arg fn, argG = some arg → program "g" = some fn → Continuation argG (fn.apply arg))
     {a b : Source.Expr} {s next : Sparse.State}
-    (rule : Head program a s b next []) (input : Tail argG a) :
-    TailHead other a s b next [] ∧ Tail argG b := by
+    (rule : Head program a s b next []) (input : Continuation argG a) :
+    TailHead other a s b next [] ∧ Continuation argG b := by
   rcases rule with rule | (rule | rule) | rule
   · cases rule with
     | alloc => exact input.elim
@@ -91,13 +97,18 @@ private theorem head_tail {program other : OpenCall.Program} {argG : Source.Resu
           cases pureRule with
           | @callPS name arg fn lookup =>
             have nameEq : name = "g" := by
-              simpa only [OpenCall.callExpr, Tail, Expr.val.injEq, List.cons.injEq,
+              simpa only [OpenCall.callExpr, Continuation, Expr.val.injEq, List.cons.injEq,
                 Sparse.Scalar.function.injEq, and_true] using input.1
             subst name
-            have eq : arg = argG := by
-              simpa only [result_roundtrip, Option.some.injEq] using congrArg Expr.toResult input.2
-            subst arg
-            exact ⟨Or.inl (.pure (.callPS (agree ▸ lookup))), body fn lookup⟩
+            cases permitted : argG with
+            | none => rw [permitted] at input; cases input.2
+            | some allowed =>
+              have exactArg : allowed.toExpr = arg.toExpr := by
+                simpa only [permitted, Option.map_some, Option.some.injEq] using input.2
+              have eq : allowed = arg := by
+                simpa only [result_roundtrip, Option.some.injEq] using congrArg Expr.toResult exactArg
+              subst allowed
+              exact ⟨Or.inl (.pure (.callPS ((agree arg permitted) ▸ lookup))), permitted ▸ body arg fn permitted lookup⟩
           | letPS result => exact ⟨Or.inl (.pure (.letPS result)), bind_tail input⟩
         | write size heap tree access => exact ⟨Or.inl (.write size heap tree access), trivial⟩
   · refine ⟨Or.inr (Or.inl (Or.inl rule)), ?_⟩
@@ -113,12 +124,12 @@ private theorem head_tail {program other : OpenCall.Program} {argG : Source.Resu
     | copyBind copy => exact copy_bind_tail copy input
     | derefPS => trivial
 
-theorem tail_step {program other : OpenCall.Program} {argG : Source.Result}
-    (agree : program "g" = other "g")
-    (body : ∀ fn, program "g" = some fn → Tail argG (fn.apply argG))
+private theorem continuation_step {program other : OpenCall.Program} {argG : Option Source.Result}
+    (agree : ∀ arg, argG = some arg → program "g" = other "g")
+    (body : ∀ arg fn, argG = some arg → program "g" = some fn → Continuation argG (fn.apply arg))
     {e : Source.Expr} {s next : Sparse.State} {thread : Thread}
-    (input : Tail argG e) (step : Step program s e thread next) :
-    Activation.Step other s e thread next ∧ ∀ e', thread = .inl e' → Tail argG e' := by
+    (input : Continuation argG e) (step : Step program s e thread next) :
+    Activation.Step other s e thread next ∧ ∀ e', thread = .inl e' → Continuation argG e' := by
   obtain ⟨out, ⟨k, redex, reduct, rfl, rfl, rule⟩, rfl⟩ := step
   have running : redex.toResult = none :=
     Source.prim_step_result_stuck (bounds program) ⟨[], _, _, rfl, rfl, rule⟩
@@ -136,19 +147,19 @@ theorem tail_step {program other : OpenCall.Program} {argG : Source.Result}
       exact shape ▸ restore after
     | some result => simp [asThread, h] at eq
 
-private def PoolTail (argG : Source.Result) (pool : Pool) : Prop :=
-  ∀ {i : Nat} {e : Source.Expr}, pool.threads[i]? = some (.inl e) → Tail argG e
+private def PoolTail (argG : Option Source.Result) (pool : Pool) : Prop :=
+  ∀ {i : Nat} {e : Source.Expr}, pool.threads[i]? = some (.inl e) → Continuation argG e
 
-private theorem singleton_tail {argG : Source.Result} {e : Source.Expr} {s : Sparse.State}
-    (input : Tail argG e) : PoolTail argG (runtimePool (.inl e, s)) := by
+private theorem singleton_tail {argG : Option Source.Result} {e : Source.Expr} {s : Sparse.State}
+    (input : Continuation argG e) : PoolTail argG (runtimePool (.inl e, s)) := by
   intro i expr lookup
   cases i with
   | zero => cases lookup; exact input
   | succ i => simp [runtimePool] at lookup
 
-private theorem transport {argG : Source.Result} {before after : OpenCall.LeafStep}
-    (one : ∀ {s e next state}, Tail argG e → before s e next state →
-      after s e next state ∧ ∀ e', next = .inl e' → Tail argG e')
+private theorem transport {argG : Option Source.Result} {before after : OpenCall.LeafStep}
+    (one : ∀ {s e next state}, Continuation argG e → before s e next state →
+      after s e next state ∧ ∀ e', next = .inl e' → Continuation argG e')
     {first last : Pool} {schedule : List Nat} (input : PoolTail argG first)
     (run : PoolSteps before first schedule last) :
     PoolSteps after first schedule last ∧ PoolTail argG last := by
@@ -170,6 +181,40 @@ private theorem transport {argG : Source.Result} {before after : OpenCall.LeafSt
       obtain ⟨suffix, out⟩ := ih after
       exact ⟨.cons (.run lookup matched) suffix, out⟩
 
+private theorem continuation_runs_iff {program other : OpenCall.Program} {argG : Option Source.Result}
+    (agree : ∀ arg, argG = some arg → program "g" = other "g")
+    (body : ∀ arg fn, argG = some arg → program "g" = some fn → Continuation argG (fn.apply arg))
+    {e : Source.Expr} {s : Sparse.State} (input : Continuation argG e)
+    {last : Pool} {schedule : List Nat} :
+    PoolSteps (Step program) (runtimePool (.inl e, s)) schedule last ↔
+      PoolSteps (Activation.Step other) (runtimePool (.inl e, s)) schedule last := by
+  have reverseBody arg fn (eq : argG = some arg) (lookup : other "g" = some fn) :=
+    body arg fn eq ((agree arg eq).symm ▸ lookup)
+  exact ⟨fun run => (transport (continuation_step agree body) (singleton_tail input) run).1,
+    fun run => (transport (fun ok step =>
+      let ⟨matched, closed⟩ := continuation_step (fun arg eq => (agree arg eq).symm)
+        reverseBody ok (of_activation step)
+      ⟨of_activation matched, closed⟩) (singleton_tail input) run).1⟩
+
+private theorem continuation_safe_iff {program other : OpenCall.Program} {argG : Option Source.Result}
+    (agree : ∀ arg, argG = some arg → program "g" = other "g")
+    (body : ∀ arg fn, argG = some arg → program "g" = some fn → Continuation argG (fn.apply arg))
+    {e : Source.Expr} {s : Sparse.State} (input : Continuation argG e) :
+    PoolSafe (Step program) (runtimePool (.inl e, s)) ↔
+      PoolSafe (Activation.Step other) (runtimePool (.inl e, s)) := by
+  have reverseBody arg fn (eq : argG = some arg) (lookup : other "g" = some fn) :=
+    body arg fn eq ((agree arg eq).symm ▸ lookup)
+  constructor <;> intro safe schedule last run i expr lookup
+  · have installed := (continuation_runs_iff agree body input).mpr run
+    have closed : PoolTail argG last :=
+      (transport (continuation_step agree body) (singleton_tail input) installed).2
+    obtain ⟨next, state, step⟩ := safe installed lookup
+    exact ⟨next, state, (continuation_step agree body (closed lookup) step).1⟩
+  · obtain ⟨matched, closed⟩ := transport (continuation_step agree body) (singleton_tail input) run
+    obtain ⟨next, state, step⟩ := safe matched lookup
+    exact ⟨next, state, of_activation (continuation_step (fun arg eq => (agree arg eq).symm)
+      reverseBody (closed lookup) (of_activation step)).1⟩
+
 private theorem install_agrees (program : OpenCall.Program) (p : Sparse.Place) :
     installReadF program p "g" = program "g" := by simp [installReadF]
 
@@ -178,30 +223,45 @@ theorem tail_runs_iff {program : OpenCall.Program} {p : Sparse.Place} {argG : So
     {e : Source.Expr} {s : Sparse.State} (input : Tail argG e)
     {last : Pool} {schedule : List Nat} :
     PoolSteps (Step (installReadF program p)) (runtimePool (.inl e, s)) schedule last ↔
-      PoolSteps (Activation.Step program) (runtimePool (.inl e, s)) schedule last := by
-  have agree := install_agrees program p
-  have installedBody : ∀ fn, installReadF program p "g" = some fn → Tail argG (fn.apply argG) :=
-    fun fn lookup => body fn (agree.symm ▸ lookup)
-  exact ⟨fun run => (transport (tail_step agree installedBody) (singleton_tail input) run).1,
-    fun run => (transport (fun ok step =>
-      let ⟨matchStep, closure⟩ := tail_step agree.symm body ok (of_activation step)
-      ⟨of_activation matchStep, closure⟩) (singleton_tail input) run).1⟩
+      PoolSteps (Activation.Step program) (runtimePool (.inl e, s)) schedule last :=
+  continuation_runs_iff (argG := some argG) (fun _ _ => install_agrees program p)
+    (fun _ fn eq lookup => by cases eq; exact body fn ((install_agrees program p).symm ▸ lookup)) input
 
 theorem tail_safe_iff {program : OpenCall.Program} {p : Sparse.Place} {argG : Source.Result}
     (body : ∀ fn, program "g" = some fn → Tail argG (fn.apply argG))
     {e : Source.Expr} {s : Sparse.State} (input : Tail argG e) :
     PoolSafe (Step (installReadF program p)) (runtimePool (.inl e, s)) ↔
-      PoolSafe (Activation.Step program) (runtimePool (.inl e, s)) := by
-  have agree := install_agrees program p
-  have installedBody : ∀ fn, installReadF program p "g" = some fn → Tail argG (fn.apply argG) :=
-    fun fn lookup => body fn (agree.symm ▸ lookup)
-  constructor <;> intro safe schedule last run i expr lookup
-  · have installed := (tail_runs_iff (p := p) body input).mpr run
-    have closed : PoolTail argG last := (transport (tail_step agree installedBody) (singleton_tail input) installed).2
-    obtain ⟨next, state, step⟩ := safe installed lookup
-    exact ⟨next, state, (tail_step agree installedBody (closed lookup) step).1⟩
-  · obtain ⟨matched, closed⟩ := transport (tail_step agree installedBody) (singleton_tail input) run
-    obtain ⟨next, state, step⟩ := safe matched lookup
-    exact ⟨next, state, of_activation (tail_step agree.symm body (closed lookup) (of_activation step)).1⟩
+      PoolSafe (Activation.Step program) (runtimePool (.inl e, s)) :=
+  continuation_safe_iff (argG := some argG) (fun _ _ => install_agrees program p)
+    (fun _ fn eq lookup => by cases eq; exact body fn ((install_agrees program p).symm ▸ lookup)) input
+
+theorem afterG_local (cell : Sparse.Place) (call : CallId) (side : Bool) :
+    Continuation none (OpenCall.afterG cell call side) := by
+  cases side with
+  | false => exact ⟨rfl, ⟨trivial, trivial⟩, rfl, trivial, rfl, trivial, trivial⟩
+  | true => exact ⟨rfl, trivial, rfl, trivial, trivial⟩
+
+theorem continuation_covered {program : OpenCall.Program} {argG : Option Source.Result}
+    {e : Source.Expr} {s s' : Sparse.State} {next : Thread}
+    (input : Continuation argG e) (step : Step program s e next s') :
+    Activation.Step program s e next s' := by
+  rcases step_coverage step with active | ⟨⟨frames, redex, rfl, event⟩, _⟩
+  · exact active
+  · have running : redex.toResult = none := by cases event <;> rfl
+    have admitted := (fill_tail (b := redex) frames running input).1
+    cases event <;> exact admitted.elim
+
+theorem local_runs_iff {program other : OpenCall.Program}
+    {e : Source.Expr} {s : Sparse.State} (input : Continuation none e)
+    {last : Pool} {schedule : List Nat} :
+    PoolSteps (Step program) (runtimePool (.inl e, s)) schedule last ↔
+      PoolSteps (Activation.Step other) (runtimePool (.inl e, s)) schedule last :=
+  continuation_runs_iff (argG := none) (fun _ h => by cases h) (fun _ _ h => by cases h) input
+
+theorem local_safe_iff {program other : OpenCall.Program}
+    {e : Source.Expr} {s : Sparse.State} (input : Continuation none e) :
+    PoolSafe (Step program) (runtimePool (.inl e, s)) ↔
+      PoolSafe (Activation.Step other) (runtimePool (.inl e, s)) :=
+  continuation_safe_iff (argG := none) (fun _ h => by cases h) (fun _ _ h => by cases h) input
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read
