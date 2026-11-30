@@ -33,13 +33,14 @@ about which ones a running SQLite would choose.
 Fields are read through `byte`, which is total (0 past the end of the
 `ByteArray`, via `getD`). Recovery guards its reads with explicit bounds
 (`32 < size` before the header, `frameCount` before each frame), so there the
-default never decides a verdict. `Snapshot` does not: it accepts any header,
-end mark and base image, and with a mark past the complete frames, a header
-that is not the file's, or a base shorter than the pages it must supply, the
-0 default does enter page numbers, sizes and page images. `Snapshot.Coherent`
-names the parameters for which every read a snapshot makes is in bounds: WAL
-reads by `Snapshot.Coherent.frameEnd_le` (in `Thms`), base reads by its
-`BaseCovers` field. -/
+default never decides a verdict. `Snapshot` does not guard its WAL reads: it
+accepts any header and end mark, and with a mark past the complete frames, or
+a header whose page size does not fit the file, the 0 default does enter page
+numbers, the commit size and frame page images. (Base reads are guarded by
+`basePage`, which answers `none` for a page the base lacks.)
+`Snapshot.Coherent` is a sufficient condition for in-bounds WAL reads
+(`Snapshot.Coherent.frameEnd_le` in `Thms`); its `BaseCovers` field rules out
+`none` pages. -/
 @[expose] public section
 namespace Silmaril.Formats.Sqlite.Wal
 
@@ -144,7 +145,8 @@ Frames are numbered from 1, as in SQLite; frame number 0 stands for "no
 frame". -/
 
 def frameSize (h : Header) : Nat := h.pageSize + frameHeaderSize
-/-- `walFrameOffset`: where frame `k`'s header starts. -/
+/-- `walFrameOffset`: where frame `k`'s header starts. Frame `0` is not a
+frame; by truncated subtraction its offset is frame 1's. -/
 def frameOffset (h : Header) (k : Nat) : Nat := headerSize + (k - 1) * frameSize h
 /-- Where the frames `1..m` end: the WAL truncated to its first `m` frames. -/
 def frameEnd (h : Header) (m : Nat) : Nat := headerSize + m * frameSize h

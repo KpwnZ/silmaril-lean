@@ -26,13 +26,16 @@ import Silmaril.Proofs.Formats.Sqlite.Wal.Coherent
   commit point, base covering every page the log does not supply):
   `recover_snapshot_coherent` builds coherent parameters from a recovered log
   given an explicit base premise, and `Snapshot.Coherent.eq_snapshot`
-  identifies coherent parameters at the greatest commit point with
-  recovery's. `Snapshot.Coherent.recover`: recovery of a coherent WAL is never
-  `ignored` or `cantOpen`, and the mark is at most its last commit.
+  identifies coherent parameters at the greatest commit point of a WAL longer
+  than its header with recovery's. `Snapshot.Coherent.recover`: recovery of a
+  coherent WAL is never `ignored` or `cantOpen`; it is `absent` only for a
+  header-only file at mark 0, and otherwise the mark is at most its last
+  commit.
 * At a coherent mark every read is in bounds (`Snapshot.Coherent.frameEnd_le`),
   each page is the byte range of its last frame or of the base
   (`Snapshot.Coherent.page?_frame`, `Snapshot.Coherent.page?_base`, stated
-  with `ByteArray.extract`), and the image has `size * pageSize` bytes.
+  with `ByteArray.extract`), every page `1..size` exists with `pageSize`
+  bytes, and the image has `size * pageSize` bytes.
   Trimming the WAL at the mark keeps coherence and the image, and recovery of
   the trimmed WAL reads exactly to the mark with an empty tail.
 
@@ -140,7 +143,8 @@ theorem recover_snapshot_coherent (b : ByteArray) (l : Log) (h : recover b = .lo
     (l.snapshot b base).Coherent :=
   Silmaril.Proofs.Formats.Sqlite.Wal.recover_snapshot_coherent b l h base covers
 
-/-- The base premise for a nonempty last commit, in recovery's own terms. -/
+/-- For a nonempty last commit, the snapshot's size (the `n` of the
+`BaseCovers` premise) is recovery's `dbSize`. -/
 theorem Log.snapshot_size (b : ByteArray) (l : Log) (h : recover b = .log l)
     (base : ByteArray) (pos : 0 < l.lastCommit) : (l.snapshot b base).size = l.dbSize := by
   have := (recover_log_sound b l h).2.2.2.2.2.2
@@ -176,7 +180,8 @@ theorem recover :
       ∃ l, Wal.recover s.wal = .log l ∧ l.header = s.header ∧ s.mark ≤ l.lastCommit :=
   Silmaril.Proofs.Formats.Sqlite.Wal.coherent_recover c
 
-/-- Coherent parameters at the greatest commit point are recovery's. -/
+/-- Coherent parameters at the greatest commit point of a WAL longer than its
+header are recovery's. (A header-only WAL recovers as `absent`.) -/
 theorem eq_snapshot (gt : headerSize < s.wal.size) (last : LastCommit s.wal s.header s.mark) :
     ∃ l, Wal.recover s.wal = .log l ∧ s = l.snapshot s.wal s.base :=
   Silmaril.Proofs.Formats.Sqlite.Wal.coherent_lastCommit c gt last
@@ -197,6 +202,11 @@ theorem page?_base {p : Nat} (lo : 1 ≤ p) (hi : p ≤ s.size)
     (miss : ¬ InLog s.wal s.header s.mark p) :
     s.page? p = some (s.base.extract ((p - 1) * s.header.pageSize) (p * s.header.pageSize)) :=
   Silmaril.Proofs.Formats.Sqlite.Wal.coherent_page?_base c lo hi miss
+
+/-- Every page `1..size` exists and has `pageSize` bytes. -/
+theorem page?_size {p : Nat} (lo : 1 ≤ p) (hi : p ≤ s.size) :
+    ∃ img, s.page? p = some img ∧ img.size = s.header.pageSize :=
+  Silmaril.Proofs.Formats.Sqlite.Wal.coherent_page?_size c lo hi
 
 theorem page?_eq_none_iff (p : Nat) : s.page? p = none ↔ p = 0 ∨ s.size < p :=
   Silmaril.Proofs.Formats.Sqlite.Wal.page?_eq_none_iff s p c

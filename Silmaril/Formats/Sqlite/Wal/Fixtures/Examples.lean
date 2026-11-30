@@ -117,8 +117,13 @@ def truncate (b : ByteArray) (size : Nat) : ByteArray := b.extract 0 size
     let t := ((logOf wal).snapshot wal base).trimmed
     snapshotMatches t.wal base expected &&
       (logOf t.wal).tail t.wal == ⟨0, .endOfFile, 0, 0⟩
--- An older commit point is a coherent mark too: `commit` at frame 3, trimmed.
+-- An older commit point is a coherent mark too: `commit` at frame 3 (inside the
+-- valid prefix of 4, a commit frame; frames 1..3 hold pages 1, 2, 2, so the
+-- one-page base covers page 1), trimmed.
 #guard commitSize commitWal (logOf commitWal).header 3 != 0
+#guard (List.range 3).map (pageNumber commitWal (logOf commitWal).header <| · + 1) == [1, 2, 2]
+#guard commitDb.size == 512
+#guard (Snapshot.image? ⟨commitWal, (logOf commitWal).header, 3, commitDb⟩).isSome
 #guard ((⟨commitWal, (logOf commitWal).header, 3, commitDb⟩ : Snapshot).trimmed.image?.map
     (·.toList)) == (Snapshot.image? ⟨commitWal, (logOf commitWal).header, 3, commitDb⟩).map
     (·.toList)

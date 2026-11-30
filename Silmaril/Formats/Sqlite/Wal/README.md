@@ -118,17 +118,21 @@ of it and not proved.
   the explicit premise `BaseCovers … base` (`Log.snapshot_size` restates its
   size as `dbSize` for a nonempty commit). Conversely
   `Snapshot.Coherent.eq_snapshot`: coherent parameters whose mark is the
-  greatest commit point are recovery's. `Snapshot.Coherent.recover`: recovery
+  greatest commit point of a WAL longer than its header are recovery's. `Snapshot.Coherent.recover`: recovery
   of a coherent WAL is never `ignored` or `cantOpen`; it is `absent` only for
   a header-only file at mark 0, and otherwise the mark is at most the last
   commit, so a coherent reader never reads an ignored tail.
 * **Bounds.** `Snapshot.Coherent.frameEnd_le`: every frame the snapshot reads
-  lies within the WAL, and `frameValid` says each is valid. With
-  `BaseCovers`, no read of a coherent snapshot hits `byte`'s 0 default.
+  lies within the WAL, so no WAL read of a coherent snapshot hits `byte`'s 0
+  default, and `frameValid` says each of those frames is valid. Base reads
+  are always guarded by `basePage` (a missing page is `none`); `BaseCovers`
+  is what rules such `none`s out. Coherence is sufficient for these bounds,
+  not necessary.
 * **Overlay, stated independently.** `Snapshot.Coherent.page?_frame` and
   `page?_base` give each page `1..size` as a `ByteArray.extract` range: the
   page bytes of the last frame up to the mark that names it, or else the
   base's bytes for it. `InLog.exists_last` makes the two cases exhaustive,
+  `page?_size` gives every page `1..size` with `pageSize` bytes,
   `page?_eq_none_iff` says there are no other `none`s, and `image?_size` says
   the image exists and has `size * pageSize` bytes. These do not mention
   `latest`, `framePage` or `basePage`.
@@ -187,7 +191,8 @@ guards cover in-memory prefix truncations of stock WAL files: a torn final
 frame in `commit` and `vacuum`, a header-only WAL, and `spill` cut right after
 its last commit. Each WAL trimmed at its last commit (`Snapshot.trimmed`) gives
 the same checkpoint and an empty tail, and `commit` trimmed at its older commit
-point 3 gives the same image as untrimmed. These are evaluated `#guard`
+point 3 (a commit frame inside the valid prefix; its uncovered page 1 is in
+the one-page base) gives the same, present, image as untrimmed. These are evaluated `#guard`
 checks, not kernel proofs.
 Kernel evaluation of one fixture's recovery took about 150 s, which is too
 slow for the library build. The generator, hashes and native verdicts are in
