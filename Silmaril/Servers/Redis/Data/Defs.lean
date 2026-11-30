@@ -49,15 +49,24 @@ inductive Error where
   | integerOutsideRange (min max : Int)
   | offsetOutOfRange
   | stringTooLarge
+  | noSuchKey
+  | indexOutOfRange
+  | signedMagnitudeOutOfRange
+  | nonnegativeRequired
+  | positiveCountRequired
+  | zeroRank
+  | invalidPositionCount
+  | invalidMaxLen
   deriving DecidableEq, Repr
 
-/-- Logical reply, with null distinct from an empty bulk string. -/
+/-- Logical reply, distinguishing a null scalar, a null array, and empty values. -/
 inductive Reply where
   | ok
   | null
   | bulk (bytes : Bytes)
   | integer (value : Int)
   | array (items : List Reply)
+  | nullArray
   deriving BEq, Repr
 
 abbrev Response := Except Error Reply
