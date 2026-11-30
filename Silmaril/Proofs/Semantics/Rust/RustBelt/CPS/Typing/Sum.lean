@@ -78,10 +78,15 @@ theorem sum_ownership_has_size (types : List (PackedType GF)) :
     ipureintro
     exact len
 
-theorem split_sum_mt (types : List (PackedType GF)) (tid : NaInvPoolName) (l : Location) :
-    ownedCells l (sumOwnership types) tid ⊣⊢ ∃ i : Nat, sumSplitPayload types tid l i := by
+theorem split_sum_copy_cells (types : List (PackedType GF)) (tid : NaInvPoolName) (l : Location)
+    (q : Qp) :
+    copyCellsAt (sumOwnership types) l q tid ⊣⊢
+      ∃ i : Nat, match types[i]? with
+        | none => False
+        | some ty => sumHeader l i ty.size (sumPayloadSize types) q ∗
+            copyCellsAt ty.own (l.shift 1) q tid := by
   constructor
-  · iunfold ownedCells, sumOwnership
+  · iunfold copyCellsAt, sumOwnership
     iintro ⟨%vs, Hcells, %i, H⟩
     cases lookup : types[i]? with
     | none =>
@@ -96,10 +101,10 @@ theorem split_sum_mt (types : List (PackedType GF)) (tid : NaInvPoolName) (l : L
       subst vs
       isimp only [List.cons_append, mapstoVec] at Hcells
       icases Hcells with ⟨Htag, Hcells⟩
-      icases (mapstoVec_append (l.shift 1) 1 payload padding).mp $$ Hcells with ⟨Hpayload, Hpad⟩
+      icases (mapstoVec_append (l.shift 1) q payload padding).mp $$ Hcells with ⟨Hpayload, Hpad⟩
       isimp only [shift_shift, size] at Hpad
       iexists i
-      isimp only [sumSplitPayload, lookup, sumHeader, ownedCells]
+      isimp only [lookup, sumHeader, copyCellsAt]
       isplitl [Htag Hpad]
       · iframe Htag
         iexists padding
@@ -112,23 +117,23 @@ theorem split_sum_mt (types : List (PackedType GF)) (tid : NaInvPoolName) (l : L
   · iintro ⟨%i, H⟩
     cases lookup : types[i]? with
     | none =>
-      isimp only [sumSplitPayload, lookup] at H
+      isimp only [lookup] at H
       iexfalso
       iexact H
     | some ty =>
-      isimp only [sumSplitPayload, lookup, sumHeader, ownedCells] at H
+      isimp only [lookup, sumHeader, copyCellsAt] at H
       icases H with ⟨⟨Htag, %padding, %paddingSize, Hpad⟩, ⟨%payload, Hpayload, Hown⟩⟩
       have sized : ty.own tid payload ⊢ ⌜payload.length = ty.size⌝ := ty.property.2.1 tid payload
       ihave %size := sized $$ Hown
       have address : l.shift (1 + (ty.size : Int)) = (l.shift 1).shift payload.length := by
         rw [shift_shift, size]
       isimp only [address] at Hpad
-      iunfold ownedCells
+      iunfold copyCellsAt
       iexists (.lit (.int i) :: payload ++ padding)
       isplitl [Htag Hpad Hpayload]
       · isimp only [List.cons_append, mapstoVec]
         iframe Htag
-        iapply (mapstoVec_append (l.shift 1) 1 payload padding).mpr
+        iapply (mapstoVec_append (l.shift 1) q payload padding).mpr
         iframe Hpayload Hpad
       · iunfold sumOwnership
         iexists i
@@ -141,6 +146,10 @@ theorem split_sum_mt (types : List (PackedType GF)) (tid : NaInvPoolName) (l : L
         · ipureintro
           simp only [List.length_cons, List.length_append]
           omega
+
+theorem split_sum_mt (types : List (PackedType GF)) (tid : NaInvPoolName) (l : Location) :
+    ownedCells l (sumOwnership types) tid ⊣⊢ ∃ i : Nat, sumSplitPayload types tid l i :=
+  split_sum_copy_cells types tid l 1
 
 theorem sum_shared_persistent (types : List (PackedType GF)) (κ : Lft) (tid : NaInvPoolName)
     (l : Location) : Persistent (sumShared types κ tid l) := by
