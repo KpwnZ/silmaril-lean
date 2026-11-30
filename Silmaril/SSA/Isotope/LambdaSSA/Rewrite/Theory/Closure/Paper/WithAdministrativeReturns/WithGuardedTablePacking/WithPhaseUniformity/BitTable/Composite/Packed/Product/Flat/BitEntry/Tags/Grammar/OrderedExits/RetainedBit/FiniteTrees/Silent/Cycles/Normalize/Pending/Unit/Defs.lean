@@ -50,6 +50,13 @@ structure UnitMap (g : UnitTable N m) (h : UnitTable M m) (f : Fin N → Fin M) 
   query : ∀ i, g.query i = h.query (f i)
   reply : ∀ i tag pl, (g.reply i tag pl).map (withSpin f) = h.reply (f i) tag pl
 
+/-- Terminal observations match exactly. A request pair can be
+related by any supplied relation on the finite product. -/
+inductive ActionMatch (R : Fin N → Fin M → Prop) : ResidualAction N m → ResidualAction M m → Prop
+  | spin : ActionMatch R (.jump 0) (.jump 0)
+  | exit (e : Fin m) (b : Bool) : ActionMatch R (.exit e b) (.exit e b)
+  | request (i : Fin N) (j : Fin M) (related : R i j) : ActionMatch R (.jump i.succ) (.jump j.succ)
+
 /-- The same finite graph compares both public selectors. Its two maps
 can omit rows in the original tables. -/
 structure CommonUnit (g : UnitTable N m) (h : UnitTable M m)

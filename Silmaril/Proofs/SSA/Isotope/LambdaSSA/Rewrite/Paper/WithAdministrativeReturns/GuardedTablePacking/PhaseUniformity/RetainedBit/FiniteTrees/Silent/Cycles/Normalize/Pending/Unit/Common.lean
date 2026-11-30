@@ -74,19 +74,14 @@ private theorem head_eq {a : ResidualAction N m} {b : ResidualAction M m}
     | some r => cases e.symm.trans ((heads r).2 e')
   | some r => exact ((heads r).1 e).symm
 
-private def Matched (i : Fin N) (j : Fin M) : Prop :=
+def Matched (i : Fin N) (j : Fin M) : Prop :=
   action g.row (.jump i.succ) = action h.row (.jump j.succ)
-
-private inductive Match : ResidualAction N m → ResidualAction M m → Prop
-  | spin : Match (.jump 0) (.jump 0)
-  | exit (e : Fin m) (b : Bool) : Match (.exit e b) (.exit e b)
-  | request (i : Fin N) (j : Fin M) (same : Matched g h i j) : Match (.jump i.succ) (.jump j.succ)
 
 private theorem bit_inj {b c : Bool} (eq : encodeBit (bit b) = encodeBit (bit c)) : b = c := by
   cases b <;> cases c <;> first | rfl | cases eq
 
-private theorem matching {a : ResidualAction N m} {b : ResidualAction M m}
-    (same : action g.row a = action h.row b) : Match g h a b := by
+theorem matching {a : ResidualAction N m} {b : ResidualAction M m}
+    (same : action g.row a = action h.row b) : ActionMatch (Matched g h) a b := by
   have heads := head_eq g h same
   cases a with
   | exit e q =>
@@ -109,7 +104,7 @@ private theorem matching {a : ResidualAction N m} {b : ResidualAction M m}
 private theorem toTransfer_unit (a : ResidualAction N m) : unitAction (ResidualAction.toTransfer a) = a := by
   cases a <;> rfl
 
-private theorem step_match {i : Fin N} {j : Fin M} (same : Matched g h i j) :
+theorem step_match {i : Fin N} {j : Fin M} (same : Matched g h i j) :
     g.opcode i = h.opcode j ∧ g.query i = h.query j ∧
       ∀ tag pl, action g.row (g.reply i tag pl) = action h.row (h.reply j tag pl) := by
   unfold Matched at same
@@ -128,21 +123,32 @@ private inductive Reached (a : Bool → ResidualAction N m) (b : Bool → Residu
       (left : g.reply i tag pl = .jump i'.succ) (right : h.reply j tag pl = .jump j'.succ) :
       Reached a b i' j'
 
-private theorem reached_matched
+private theorem related_at_jump {R : Fin N → Fin M → Prop} {a : ResidualAction N m}
+    {b : ResidualAction M m} (related : ActionMatch R a b) (i : Fin N) (j : Fin M)
+    (left : a = .jump i.succ) (right : b = .jump j.succ) : R i j := by
+  cases related with
+  | spin => exact (Fin.succ_ne_zero i (ResidualAction.jump.inj left).symm).elim
+  | exit => cases left
+  | request u v rel =>
+    have hi := Fin.succ_inj.1 (ResidualAction.jump.inj left)
+    have hj := Fin.succ_inj.1 (ResidualAction.jump.inj right)
+    exact hi ▸ hj ▸ rel
+
+private theorem reached_related {R : Fin N → Fin M → Prop}
     {a : Bool → ResidualAction N m} {b : Bool → ResidualAction M m}
-    (same : ∀ q, action g.row (a q) = action h.row (b q))
-    {i : Fin N} {j : Fin M} (reached : Reached g h a b i j) : Matched g h i j := by
+    (roots : ∀ q, ActionMatch R (a q) (b q))
+    (step : ∀ i j, R i j → ∀ tag pl, ActionMatch R (g.reply i tag pl) (h.reply j tag pl))
+    {i : Fin N} {j : Fin M} (reached : Reached g h a b i j) : R i j := by
   induction reached with
-  | seed q left right => simpa only [Matched, left, right] using same q
-  | next _ tag pl left right ih =>
-    simpa only [Matched, left, right] using (step_match g h ih).2.2 tag pl
+  | seed q left right => exact related_at_jump (roots q) _ _ left right
+  | next _ tag pl left right ih => exact related_at_jump (step _ _ ih tag pl) _ _ left right
 
 private abbrev Pair (a : Bool → ResidualAction N m) (b : Bool → ResidualAction M m) :=
   {p : Fin N × Fin M // Reached g h a b p.1 p.2}
 
-private theorem zip {P : Nat} {entry : Bool → ResidualAction N m} {entry' : Bool → ResidualAction M m}
+private theorem zip {P : Nat} {R : Fin N → Fin M → Prop} {entry : Bool → ResidualAction N m} {entry' : Bool → ResidualAction M m}
     (index : Pair g h entry entry' ≃ Fin P)
-    {a : ResidualAction N m} {b : ResidualAction M m} (related : Match g h a b)
+    {a : ResidualAction N m} {b : ResidualAction M m} (related : ActionMatch R a b)
     (reach : ∀ i j, a = .jump i.succ → b = .jump j.succ → Reached g h entry entry' i j) :
     ∃ x : ResidualAction P m,
       x.map (withSpin (fun i => (index.symm i).val.1)) = a ∧
@@ -154,19 +160,22 @@ private theorem zip {P : Nat} {entry : Bool → ResidualAction N m} {entry' : Bo
     refine ⟨.jump (index ⟨(i,j),reach i j rfl rfl⟩).succ, ?_, ?_⟩ <;>
       simp [ResidualAction.map, withSpin, Function.comp_def]
 
-theorem common_of_observe_proof (a : Bool → ResidualAction N m) (b : Bool → ResidualAction M m)
-    (same : ∀ q, observe (g.enter a) q = observe (h.enter b) q) : Nonempty (CommonUnit g h a b) := by
+theorem common_of_relation_proof {R : Fin N → Fin M → Prop}
+    (a : Bool → ResidualAction N m) (b : Bool → ResidualAction M m)
+    (roots : ∀ q, ActionMatch R (a q) (b q))
+    (step : ∀ i j, R i j → g.opcode i = h.opcode j ∧ g.query i = h.query j ∧
+      ∀ tag pl, ActionMatch R (g.reply i tag pl) (h.reply j tag pl)) :
+    Nonempty (CommonUnit g h a b) := by
   classical
   let _ : Finite (Pair g h a b) := Finite.of_injective Subtype.val Subtype.val_injective
   let _ : Fintype (Pair g h a b) := Fintype.ofFinite _
   let index := Fintype.equivFin (Pair g h a b)
-  have root (q : Bool) : action g.row (a q) = action h.row (b q) := by
-    simpa only [UnitTable.enter, selected_observe] using same q
-  let step (p : Pair g h a b) := step_match g h (reached_matched g h root p.property)
+  let atPair (p : Pair g h a b) := step _ _ (reached_related g h roots
+    (fun i j rel => (step i j rel).2.2) p.property)
   let chooseReply (p : Pair g h a b) (tag pl : Bool) :=
-    zip g h index (matching g h ((step p).2.2 tag pl)) (fun _ _ => .next p.property tag pl)
+    zip g h index ((atPair p).2.2 tag pl) (fun _ _ => .next p.property tag pl)
   let chooseEntry (q : Bool) :=
-    zip g h index (matching g h (root q)) (fun _ _ => .seed q)
+    zip g h index (roots q) (fun _ _ => .seed q)
 
   let table : UnitTable (Fintype.card (Pair g h a b)) m :=
     ⟨fun i => g.opcode (index.symm i).val.1, fun i => g.query (index.symm i).val.1,
@@ -175,10 +184,20 @@ theorem common_of_observe_proof (a : Bool → ResidualAction N m) (b : Bool → 
     fun i => (index.symm i).val.1, fun i => (index.symm i).val.2, ?_, ?_, ?_, ?_⟩⟩
   · exact ⟨fun _ => rfl, fun _ => rfl,
       fun i tag pl => (Classical.choose_spec (chooseReply (index.symm i) tag pl)).1⟩
-  · exact ⟨fun i => (step (index.symm i)).1,
-      fun i => (step (index.symm i)).2.1,
+  · exact ⟨fun i => (atPair (index.symm i)).1,
+      fun i => (atPair (index.symm i)).2.1,
       fun i tag pl => (Classical.choose_spec (chooseReply (index.symm i) tag pl)).2⟩
   · exact fun q => (Classical.choose_spec (chooseEntry q)).1
   · exact fun q => (Classical.choose_spec (chooseEntry q)).2
+
+theorem common_of_observe_proof (a : Bool → ResidualAction N m) (b : Bool → ResidualAction M m)
+    (same : ∀ q, observe (g.enter a) q = observe (h.enter b) q) : Nonempty (CommonUnit g h a b) := by
+  apply common_of_relation_proof g h (R := Matched g h) a b
+  · intro q
+    apply matching
+    simpa only [UnitTable.enter, selected_observe] using same q
+  · intro i j rel
+    obtain ⟨op,q,next⟩ := step_match g h rel
+    exact ⟨op,q,fun tag pl => matching g h (next tag pl)⟩
 
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RetainedBit.FiniteTrees.Silent.Cycles.Pending
