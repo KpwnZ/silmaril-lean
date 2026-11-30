@@ -161,6 +161,13 @@ def lft_dead (γ : GName) (κ : Lft) : IProp GF :=
 
 variable {hlc : HasLC} [InvGS_gen hlc GF]
 
+/-- Persistent lifetime inclusion, with token and death updates at the lifetime
+mask (`model/definitions.v:187–190`). -/
+noncomputable def lft_incl (γ : GName) (κ κ' : Lft) : IProp GF :=
+  iprop(□ ((∀ q : Qp, lft_tok γ q κ ={↑lftN}=∗ ∃ q' : Qp,
+    lft_tok γ q' κ' ∗ (lft_tok γ q' κ' ={↑lftN}=∗ lft_tok γ q κ)) ∗
+    (lft_dead γ κ' ={↑lftN}=∗ lft_dead γ κ)))
+
 /-- The atomic authority in the management invariant from `model/definitions.v`. -/
 def atomic_ctx (γ : GName) : IProp GF :=
   inv mgmtN iprop(∃ A : AtomicMapF Bool, own_atomic γ (● (to_atomic_map A)))
@@ -369,6 +376,17 @@ noncomputable def recursive_lifetime_entry (γa γ : GName) (A : AtomicMapF Bool
     (entry_dead n ∗ ⌜lft_dead_in A κ⌝))
 
 variable {hlc : HasLC} [InvGS_gen hlc GF]
+
+/-- An exclusive stored slice at its registered lifetime
+(`model/definitions.v:198–199`). -/
+def raw_bor (γ : GName) (κ : Lft) (P : IProp GF) : IProp GF :=
+  iprop(∃ i : SliceName, indexed_borrow_own γ κ i 1 .stored ∗
+    ∃ P' : IProp GF, ▷ □ (P' ↔ P) ∗ slice borN i P')
+
+/-- A borrow may use a slice at any included lifetime
+(`model/definitions.v:200–201`). -/
+noncomputable def bor (γa γ : GName) (κ : Lft) (P : IProp GF) : IProp GF :=
+  iprop(∃ κ' : Lft, lft_incl γa κ κ' ∗ raw_bor γ κ' P)
 
 /-- Combined management invariant, with both authorities and the recursive
 entry family at the same atomic phase (`model/definitions.v:179–185`). -/
