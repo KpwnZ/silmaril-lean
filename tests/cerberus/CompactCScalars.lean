@@ -26,15 +26,15 @@ private def checked {α : Type} : Except String α → IO α
 private def check (label : String) (condition : Bool) : IO Unit :=
   unless condition do throw (IO.userError label)
 
-private def decodeFixture (text : String) : IO (List IntType × Expr) := do
-  let (scope, expr) ← checked (Expr.decode text)
+private def decodeFixture (text : String) : IO (List IntType × ErasedExpr) := do
+  let (scope, expr) ← checked (ErasedExpr.decode text)
   check "fixture wire bytes are noncanonical" (expr.encode scope == text)
   return (scope, expr)
 
 private def withInput (value : Int) (index : Nat) : Option Int :=
   if index = 0 then some value else none
 
-private def expectValue (expr : Expr) (input expected : Int) : IO Unit :=
+private def expectValue (expr : ErasedExpr) (input expected : Int) : IO Unit :=
   match expr.eval (withInput input) with
   | .ok actual => check s!"compact scalar at {input}: expected {expected}, observed {actual}"
       (actual == expected)
@@ -102,19 +102,23 @@ private def checkAilCore (ail : Ail.TypedProgram) (bindings : Codec.FileBindings
   expectCoreInt name ending expected
 
 private def casts (runtime : Functions.RuntimeInputs) : IO Unit := do
-  let (_, unsigned) ← decodeFixture (include_str "compact-c-scalars/cast-unsigned.sexp")
-  let (_, signed) ← decodeFixture (include_str "compact-c-scalars/cast-signed.sexp")
-  let (_, literal) ← decodeFixture (include_str "compact-c-scalars/literal.sexp")
-  let some projected := unsigned.asSignedInt
+  let (unsignedScope, unsigned) ← decodeFixture (include_str "compact-c-scalars/cast-unsigned.sexp")
+  let (signedScope, signed) ← decodeFixture (include_str "compact-c-scalars/cast-signed.sexp")
+  let (literalScope, literal) ← decodeFixture (include_str "compact-c-scalars/literal.sexp")
+  let .ok projected := unsigned.asSignedInt unsignedScope
     | throw (IO.userError "signed-int projection rejected an explicit int result")
-  check "signed-int projection changed the tree" (projected.val == unsigned)
+  check "signed-int projection changed the tree" (projected.erase == unsigned)
   check "projected evaluation did not preserve the result"
-    ((projected.eval (withInput 257)).toOption == some 1)
-  check "signed-int projection admitted a narrow or long result"
-    (literal.asSignedInt.isNone && signed.asSignedInt.isNone)
-  let casted := TypedExpr.cast .int literal.typed
+    ((projected.eval (Compact.Scalar.Env.ofRead (withInput 257))).toOption == some 1)
+  match literal.asSignedInt literalScope, signed.asSignedInt signedScope with
+  | .error (.unsupported "compact scalar result type mismatch"),
+    .error (.unsupported "compact scalar result type mismatch") => pure ()
+  | _, _ => throw (IO.userError "expected signed-int projection to refuse the narrow and long types")
+  let .ok narrow := literal.admit literalScope .uchar
+    | throw (IO.userError "expected the narrow result to pass typed admission")
+  let casted := Expr.cast .int narrow
   check "explicit typed cast did not produce an int result"
-    (casted.val.asSignedInt.isSome && (casted.eval (fun _ => none)).toOption == some 1)
+    ((casted.erase.asSignedInt literalScope).isOk && (casted.eval (fun _ => none)).toOption == some 1)
   expectValue literal 0 1
   let ail ← frontend (include_str "compact-c-scalars/cast.c")
   let bindings ← checked ((elaborate runtime ail).mapError reprStr)
@@ -138,10 +142,10 @@ private def casts (runtime : Functions.RuntimeInputs) : IO Unit := do
     ((IntType.uchar.cast (-1)).toOption == some 255)
   for (ty, upper) in [(IntType.int, 2147483647), (.uint, 4294967295),
       (.long, 9223372036854775807), (.ulong, 18446744073709551615)] do
-    let (_, boundary) ← decodeFixture ((Expr.literal ty upper).encode [])
+    let (_, boundary) ← decodeFixture ((ErasedExpr.literal ty upper).encode [])
     expectValue boundary 0 upper
     check "literal above its annotated range was admitted"
-      (!(Expr.decode ((Expr.literal ty (upper + 1)).encode [])).isOk)
+      (!(ErasedExpr.decode ((ErasedExpr.literal ty (upper + 1)).encode [])).isOk)
   for text in [
       "(compact-c-scalars-v1 ($list (i32)) (slot (u32) 0))",
       "(compact-c-scalars-v1 ($list (i32)) (slot (i32) 1))",
@@ -150,25 +154,44 @@ private def casts (runtime : Functions.RuntimeInputs) : IO Unit := do
       "(compact-c-scalars-v1 ($list) (lit (i32) -1))",
       "(compact-c-scalars-v1 ($list) (lit (f64) 1))",
       "(compact-c-scalars-v1 ($list) (lit (i32) 1)) trailing"] do
-    check s!"scalar wire unexpectedly admitted {text}" (!(Expr.decode text).isOk)
-  let depthLimit := (List.range 255).foldl (fun expr _ => Expr.cast .int expr) (.literal .int 1)
-  check "scalar reader rejected node 256" (Expr.decode (depthLimit.encode [])).isOk
-  check "scalar reader admitted node 257" (!(Expr.decode ((Expr.cast .int depthLimit).encode [])).isOk)
+    check s!"scalar wire unexpectedly admitted {text}" (!(ErasedExpr.decode text).isOk)
+  let depthLimit := (List.range 255).foldl (fun expr _ => ErasedExpr.cast .int expr) (.literal .int 1)
+  check "scalar reader rejected node 256" (ErasedExpr.decode (depthLimit.encode [])).isOk
+  check "scalar reader admitted node 257" (!(ErasedExpr.decode ((ErasedExpr.cast .int depthLimit).encode [])).isOk)
   check "scalar reader admitted 257 slots"
-    (!(Expr.decode (literal.encode (List.replicate 257 .int))).isOk)
+    (!(ErasedExpr.decode (literal.encode (List.replicate 257 .int))).isOk)
   check "scalar reader admitted more than 16 KiB"
-    (!(Expr.decode (String.ofList (List.replicate 16384 ' ') ++ literal.encode [])).isOk)
+    (!(ErasedExpr.decode (String.ofList (List.replicate 16384 ' ') ++ literal.encode [])).isOk)
   IO.println "PASS integer fixtures: nine compact/Ail/Core agreements and two signed range rejections with C0/Core wrap"
+
+private def typedRenaming : IO Unit := do
+  let shift : Renaming [.int] [.uchar, .int] := fun {_} index => index.there .uchar
+  let env : Compact.Scalar.Env [.uchar, .int] := Compact.Scalar.Env.ofRead
+    (fun index => (#[5, 257] : Array Int)[index]?)
+  let projected : Compact.Scalar.Env [.int] := Compact.Scalar.Env.project shift env
+  let operand : Expr [.int] .int := .slot Slot.here
+  let expr := Expr.cast .uchar operand
+  let renamed := expr.rename shift
+  check "typed renaming did not move the int slot past the inserted unsigned char"
+    (renamed.erase == .cast .uchar (.slot .int 1))
+  check "typed renaming changed the unsigned conversion"
+    ((renamed.eval env).toOption == some 1 && (expr.eval projected).toOption == some 1)
+  let refused := Expr.cast .schar operand
+  match ((refused.rename shift).eval env), refused.eval projected with
+  | .error (.unsupported "compact scalar signed cast outside destination range"),
+    .error (.unsupported "compact scalar signed cast outside destination range") => pure ()
+  | _, _ => throw (IO.userError "typed renaming changed signed cast refusal")
+  IO.println "PASS typed scalar renaming: shifted slot, projected value and projected cast refusal"
 
 private def flowBody : IO Unit := do
   let entry : Compact.Scalar.State := #[⟨.int, 257⟩]
-  let result : Expr := .slot .int 2
+  let result : ErasedExpr := .slot .int 2
   let .ok fill := result.admit [.int, .uchar, .int] .int
     | throw (IO.userError "expected the signed-int fill to pass admission")
-  let refused := Expr.cast .schar (.slot .int 0)
-  let body : Flow.Body Decl Expr :=
+  let refused := ErasedExpr.cast .schar (.slot .int 0)
+  let body : Flow.Body Decl ErasedExpr :=
     ⟨[(.uchar, .cast .uchar (.slot .int 0)), (.int, .cast .int (.slot .uchar 1))],
-      .branch result (.seq (.ret fill.val) (.ret refused)) (.ret (.literal .int 0))⟩
+      .branch result (.seq (.ret fill.erase) (.ret refused)) (.ret (.literal .int 0))⟩
   let finished := body.run semantics entry
   let .ok (.returned value, updated) := finished
     | throw (IO.userError "expected the Flow body to return")
@@ -179,18 +202,18 @@ private def flowBody : IO Unit := do
   | .error (.unsupported "compact scalar literal or slot outside typed scope"),
     .error (.unsupported "compact scalar result type mismatch") => pure ()
   | _, _ => throw (IO.userError "expected distinct admission refusals for scope and result type")
-  let refusedBody : Flow.Body Decl Expr := ⟨[], .ret refused⟩
+  let refusedBody : Flow.Body Decl ErasedExpr := ⟨[], .ret refused⟩
   let .ok checkedCast := refused.admit entry.scope .schar
     | throw (IO.userError "expected static admission before signed cast evaluation")
-  match observeSignedInt (refusedBody.run semantics entry), checkedCast.eval entry.read with
+  match observeSignedInt (refusedBody.run semantics entry), checkedCast.eval entry.env with
   | .error (.unsupported "compact scalar signed cast outside destination range"),
     .error (.unsupported "compact scalar signed cast outside destination range") => pure ()
   | _, _ => throw (IO.userError "expected the reached signed cast to refuse evaluation")
-  let narrowReturn : Flow.Body Decl Expr := ⟨[], .ret (.cast .uchar (.literal .int 1))⟩
+  let narrowReturn : Flow.Body Decl ErasedExpr := ⟨[], .ret (.cast .uchar (.literal .int 1))⟩
   match observeSignedInt (narrowReturn.run semantics entry) with
   | .error (.unsupported "compact scalar return is not a signed int") => pure ()
   | _ => throw (IO.userError "signed-int Flow observation admitted a different result type")
-  let mismatchedDecl : Flow.Body Decl Expr := ⟨[(.uchar, .literal .int 1)], .skip⟩
+  let mismatchedDecl : Flow.Body Decl ErasedExpr := ⟨[(.uchar, .literal .int 1)], .skip⟩
   match mismatchedDecl.run semantics entry with
   | .error (.unsupported "compact scalar declaration type or value mismatch") => pure ()
   | _ => throw (IO.userError "Flow initialization admitted a declaration without its explicit cast")
@@ -312,11 +335,12 @@ private def rejects (runtime : Functions.RuntimeInputs) : IO Unit := do
 
 def main : List String → IO Unit
   | ["--render", path] => do
-      let (scope, expr) ← checked (Expr.decode (← IO.FS.readFile path))
+      let (scope, expr) ← checked (ErasedExpr.decode (← IO.FS.readFile path))
       IO.print (expr.encode scope)
   | [] => do
       let runtime ← runtimeFromCapture
       casts runtime
+      typedRenaming
       flowBody
       integerBounds
       floating runtime

@@ -65,7 +65,8 @@ operand values or type metadata from the successful elaboration.
 
 | Claim | Evidence | Boundary |
 | --- | --- | --- |
-| In-range identity, unsigned residue, signed rejection, and successful results in their destination range | Kernel-checked `cast_inRange`, `cast_unsigned`, `cast_signed_rejected`, `TypedExpr.eval_inRange` | Six integer types |
+| In-range identity, unsigned residue, signed rejection, and successful results in their destination range | Kernel-checked `cast_inRange`, `cast_unsigned`, `cast_signed_rejected`, `Expr.eval_inRange` | Six integer types |
+| Typed renaming and erasure | Kernel-checked `Expr.eval_rename` and `Expr.eval_erase` agree on the full evaluation outcome. The fixture shifts a slot around a different integer type and checks both an unsigned result and a signed refusal. | Scope-indexed integer expressions |
 | Integer bounds | Executed Core's `ivmin` and `ivmax` for all six LP64 types. The compact range check accepts the twelve endpoints and rejects each immediate outside neighbor. | Concrete primitive and range checks |
 | Successful expression evaluation agrees with C0 and preserves its environment | Kernel-checked `eval_toAil` on canonical generated Ail, with matching reads and sufficient fuel | A bridge to an arbitrary original frontend Ail node and a generic Core correspondence remain open |
 | Integer values and boundary stops | Executed the [wire](../../../tests/cerberus/compact-c-scalars/cast-unsigned.sexp), [signed wire](../../../tests/cerberus/compact-c-scalars/cast-signed.sexp), and [source](../../../tests/cerberus/compact-c-scalars/cast.c) fixtures. Compact, frontend Ail/C0, and Core agree on a closed narrowing of 257, four unsigned inputs and four signed inputs. Two additional inputs (−129, 128) are rejected by compact and wrap to 127 and −128 in C0/Core. | Finite samples, including a 64-bit maximum and both signed-char boundaries |
@@ -78,15 +79,18 @@ operand values or type metadata from the successful elaboration.
 
 ## Flow bodies
 
-`Scalar.semantics : Flow.Semantics Scalar.Decl Scalar.Expr Scalar.State
+`Scalar.semantics : Flow.Semantics Scalar.Decl Scalar.ErasedExpr Scalar.State
 Scalar.Value Scalar.Stop` runs typed integer expressions in the shared
 [Flow shell](../../../Silmaril/Compiler/C/Flow/Defs.lean). A declaration
 names its integer type. The initializer must produce a representable value
 of that type, so conversions appear as explicit casts. State is a typed
 array of initialized slots. Declarations append slots, and later
-initializers can read them by index. Expression evaluation checks scope
-against the current slot types. A representable condition is true exactly
-when its integer value is nonzero.
+initializers can read them by index. Flow receives `Expr.erase` of a scoped
+expression and checks the erased scope against the current slot types.
+`Expr.eval_erase` relates that evaluator to the typed one for the same
+slot reads. The `Expr.eval_flow` theorem gives the resulting Flow step
+for a typed fill at the current entry within the limits. A representable
+condition is true exactly when its integer value is nonzero.
 
 Expressions and accessible scopes are capped at 256 nodes and 256 slots.
 Flow's finite syntax orders evaluations and stops on an early return. This
@@ -103,37 +107,39 @@ produces the explicit signed-range stop.
 
 `body_run_agrees` uses `Flow.Body.run_agrees` to lift same-type cast
 replacement through matched declaration lists and statements. Its local
-`Expr.Rel.castSelf` rule requires enough expression depth for the inserted
+`ErasedExpr.Rel.castSelf` rule requires enough expression depth for the inserted
 cast. The result relates typed returns, fallthrough, final slot states, and
 exact stops for all equal entries.
 
 ## Expression adapter
 
 The [theorem header](../../../Silmaril/Compiler/C/Compact/Scalar/Thms.lean)
-supports the local integer result family and a signed-`int` projection for
-consumers of the older compact fragment.
+exposes the following operations and conditions.
 
-- `TypedExpr : IntType → Type` indexes the fixture tree by its result type.
-  `Expr.typed` retains the tree with its inferred index, and `TypedExpr.cast`
-  builds an explicit cast to the destination index.
-- `Expr.asSignedInt : Expr → Option (TypedExpr .int)` admits an existing
-  signed-`int` result. `asSignedInt_of_type` proves it succeeds on that type,
-  and `asSignedInt_value` proves that success preserves the tree.
-- `Expr.admit : List IntType → (expected : IntType) → Expr → Except Stop (TypedExpr expected)`
-  takes the scope and expected type, checks limits and literal and slot scope,
-  and gives distinct refusals for capacity, scope and result type. The
-  `admit_sound` theorem preserves the input tree and establishes
-  `Expr.scoped scope` on success.
-- `Expr.eval : (Nat → Option Int) → Expr → Except C0.Stop Int` takes an
-  initialized-slot reader. After static admission, a template contract can
-  require `Expr.defined state.read expr` on each allowed entry. The
-  `defined_cast` theorem gives the operand success and destination
-  representability obligations for a cast.
-- `eval_toAil` takes a slot-to-symbol map, the C0 program, frame and
-  environment, matching reads, and `expr.depth ≤ fuel`. Its conclusion
-  describes `C0.evalE` on `Expr.toAil`. The `eval_result` theorem extracts
-  the matching scalar evaluation premise from a successful Flow
-  expression step and gives the result type and unchanged slot state.
+- `Expr scope ty` indexes an expression by its lexical scope and result
+  type. A `Slot scope ty` contains an index and a proof that the index
+  selects `ty` in that scope. `Slot.weaken` retains an index when later
+  declarations extend the scope.
+- A `Renaming source target` maps each source slot to a target slot of the
+  same type. `Env.project` reads an `Env target` through that map.
+  `Expr.eval_rename` equates evaluation of the renamed expression in the
+  target environment and evaluation of the original expression in the
+  projected environment, including stops. `Expr.defined_rename` transports
+  the corresponding definedness condition.
+- `ErasedExpr.admit scope expected tree` checks limits, literals, slots and
+  the expected result and returns `Expr scope expected`. `admit_sound`
+  proves that erasure recovers the input and its scope check succeeds.
+- Type and scope compatibility are static. A template contract can require
+  `Expr.defined env expr` on each allowed entry. `Expr.defined_cast` gives
+  the operand success and destination representability obligations for a
+  cast. Slot reads still check that a value is present and in range.
+- `ErasedExpr.asSignedInt scope tree` checks for a signed-`int` result.
+  A mismatched result produces a fragment refusal with
+  `C0.Stop.unsupported`. `Expr.eval_toAil` uses the resulting
+  `Expr scope .int`, a slot-to-symbol map, matching C0 reads and sufficient
+  fuel. It relates successful evaluation to `C0.evalE` on the canonical
+  Ail expression. `eval_result` also extracts the erased evaluation and
+  unchanged slot state from a successful Flow expression step.
 
 The shared expression adapter still needs to relate parent scope entries to Ail
 symbols and C0 locals, enforce distinct live C0 object numbers, and relate

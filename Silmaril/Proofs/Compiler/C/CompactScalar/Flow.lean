@@ -10,23 +10,7 @@ namespace Silmaril.Proofs.Compiler.C.CompactScalar
 open Silmaril.Compiler.C
 open Silmaril.Compiler.C.Compact.Scalar
 
-theorem admit_sound {scope : List IntType} {expected : IntType} {expr : Expr}
-    {typed : TypedExpr expected} (admitted : expr.admit scope expected = .ok typed) :
-    typed.val = expr ∧ expr.scoped scope = true := by
-  cases scopeResult : expr.checkScope scope with
-  | error failure => simp [Expr.admit, scopeResult, bind, Except.bind] at admitted
-  | ok result =>
-    have withinScope : expr.scoped scope = true := by
-      by_contra invalid
-      simp [Expr.checkScope, invalid] at scopeResult
-      split at scopeResult <;> contradiction
-    simp only [Expr.admit, scopeResult, bind, Except.bind, pure, Except.pure] at admitted
-    split at admitted
-    · cases admitted
-      exact ⟨rfl, withinScope⟩
-    · contradiction
-
-theorem eval_result {expr : Expr} {entry updated : State} {value : Value}
+theorem eval_result {expr : ErasedExpr} {entry updated : State} {value : Value}
     (evaluated : semantics.eval expr entry = .ok (value, updated)) :
     expr.eval entry.read = .ok value.integer ∧ value.type = expr.type ∧ updated = entry := by
   cases admitted : expr.checkScope entry.scope with
@@ -39,21 +23,21 @@ theorem eval_result {expr : Expr} {entry updated : State} {value : Value}
       obtain ⟨rfl, rfl⟩ := evaluated
       exact ⟨rfl, rfl, rfl⟩
 
-private theorem eval_cast_self (expr : Expr) (read : Nat → Option Int) :
-    (Expr.cast expr.type expr).eval read = expr.eval read := by
+private theorem eval_cast_self (expr : ErasedExpr) (read : Nat → Option Int) :
+    (ErasedExpr.cast expr.type expr).eval read = expr.eval read := by
   cases evaluated : expr.eval read with
-  | error failure => simp [Expr.eval, evaluated, bind, Except.bind]
+  | error failure => simp [ErasedExpr.eval, evaluated, bind, Except.bind]
   | ok value =>
     have inRange := eval_inRange read expr evaluated
-    simp [Expr.eval, evaluated, bind, Except.bind, cast_inRange inRange]
+    simp [ErasedExpr.eval, evaluated, bind, Except.bind, cast_inRange inRange]
 
-private theorem flow_cast_self (expr : Expr) (room : expr.depth < expressionLimit) :
+private theorem flow_cast_self (expr : ErasedExpr) (room : expr.depth < expressionLimit) :
     semantics.eval (.cast expr.type expr) = semantics.eval expr := by
   funext state
   have parentBound : expr.depth + 1 ≤ expressionLimit := room
   have childBound : expr.depth ≤ expressionLimit := Nat.le_of_lt room
   simp only [semantics, eval_cast_self]
-  simp [Expr.checkScope, Expr.scoped, Expr.type, Expr.depth, parentBound, childBound]
+  simp [ErasedExpr.checkScope, ErasedExpr.scoped, ErasedExpr.type, ErasedExpr.depth, parentBound, childBound]
   rfl
 
 private theorem step_eq {Result : Type} {left right : Flow.Step State Stop Result}
@@ -67,7 +51,7 @@ private theorem step_eq {Result : Type} {left right : Flow.Step State Stop Resul
     obtain ⟨value, updated⟩ := result
     exact ⟨rfl, rfl⟩
 
-theorem semantics_agrees : Flow.Semantics.Agrees semantics semantics Eq Expr.Rel Eq Eq Eq where
+theorem semantics_agrees : Flow.Semantics.Agrees semantics semantics Eq ErasedExpr.Rel Eq Eq Eq where
   eval := by
     intro lhs rhs related
     cases related with

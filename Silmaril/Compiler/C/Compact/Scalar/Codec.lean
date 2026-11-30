@@ -27,12 +27,12 @@ private def IntType.decode : Sx → Except String IntType
 
 private def IntType.emit (ty : IntType) : Out → Out := fun out => out |> open_ ty.tag |> close
 
-private def Expr.emit : Expr → Out → Out
+private def ErasedExpr.emit : ErasedExpr → Out → Out
   | .literal ty value => fun out => out |> open_ "lit" |> arg ty.emit |> arg (emitInt value) |> close
   | .slot ty index => fun out => out |> open_ "slot" |> arg ty.emit |> arg (emitNat index) |> close
   | .cast ty child => fun out => out |> open_ "cast" |> arg ty.emit |> arg child.emit |> close
 
-private def Expr.readTree : Nat → Sx → Except String Expr
+private def ErasedExpr.readTree : Nat → Sx → Except String ErasedExpr
   | fuel + 1, .node tag children =>
     match tag, children.toList with
     | "lit", [ty, value] => return .literal (← IntType.decode ty) (← decodeInt value)
@@ -42,13 +42,13 @@ private def Expr.readTree : Nat → Sx → Except String Expr
   | _, _ => .error "invalid compact scalar expression or depth exceeded"
 
 /-- Standalone scalar fixtures carry their slot types in the document. -/
-def Expr.encode (scope : List IntType) (expr : Expr) : String :=
+def ErasedExpr.encode (scope : List IntType) (expr : ErasedExpr) : String :=
   "" |> open_ "compact-c-scalars-v1" |> arg (emitList IntType.emit scope) |> arg expr.emit
     |> close |> (·.push '\n')
 
 /-- The wire reader admits at most 16 KiB, 256 slots and 256 expression nodes.
 Dynamic signed-cast representability is checked by evaluation. -/
-def Expr.decode (text : String) : Except String (List IntType × Expr) := do
+def ErasedExpr.decode (text : String) : Except String (List IntType × ErasedExpr) := do
   unless text.utf8ByteSize ≤ 16384 do throw "compact scalar wire size limit exceeded"
   let .node "compact-c-scalars-v1" #[scope, tree] ← read text.toUTF8
     | throw "expected compact-c-scalars-v1 document"

@@ -55,77 +55,133 @@ def IntType.suffix : IntType → Option IntegerSuffix
   | .ulong => some .ul
   | _ => none
 
-inductive Expr where
+inductive ErasedExpr where
   | literal (ty : IntType) (value : Int)
   | slot (ty : IntType) (index : Nat)
-  | cast (destination : IntType) (operand : Expr)
+  | cast (destination : IntType) (operand : ErasedExpr)
   deriving DecidableEq, Repr
 
-def Expr.type : Expr → IntType
+def ErasedExpr.type : ErasedExpr → IntType
   | .literal ty _ | .slot ty _ | .cast ty _ => ty
 
-/-- The integer result family over the same tree used by the fixture reader. -/
-abbrev TypedExpr (ty : IntType) := {expr : Expr // expr.type = ty}
+/-- A slot index whose lookup in the lexical scope has the stated integer type. -/
+abbrev Slot (scope : List IntType) (ty : IntType) := {index : Nat // scope[index]? = some ty}
 
-def Expr.typed (expr : Expr) : TypedExpr expr.type := ⟨expr, rfl⟩
+def Slot.here {scope : List IntType} {ty : IntType} : Slot (ty :: scope) ty := ⟨0, rfl⟩
 
-def TypedExpr.cast (destination : IntType) {source : IntType} (operand : TypedExpr source) :
-    TypedExpr destination :=
-  ⟨.cast destination operand.val, rfl⟩
+def Slot.there {scope : List IntType} {ty : IntType} (head : IntType)
+    (slot : Slot scope ty) : Slot (head :: scope) ty :=
+  ⟨slot.val + 1, by simpa using slot.property⟩
 
-/-- Check the result type for a signed-`int` consumer. Conversions are explicit
-cast nodes. Scope and dynamic definedness are checked separately. -/
-def Expr.asSignedInt (expr : Expr) : Option (TypedExpr .int) :=
-  if h : expr.type = .int then some ⟨expr, h⟩ else none
+def Slot.weaken {scope : List IntType} {ty : IntType} (extra : List IntType)
+    (slot : Slot scope ty) : Slot (scope ++ extra) ty :=
+  ⟨slot.val, (List.getElem?_append_left (List.getElem?_eq_some_iff.mp slot.property).1).trans
+    slot.property⟩
 
-def Expr.depth : Expr → Nat
+abbrev Renaming (source target : List IntType) :=
+  ∀ {ty : IntType}, Slot source ty → Slot target ty
+
+abbrev Env (scope : List IntType) := ∀ {ty : IntType}, Slot scope ty → Option Int
+
+def Env.ofRead {scope : List IntType} (read : Nat → Option Int) : Env scope :=
+  fun {_} slot => read slot.val
+
+def Env.project {source target : List IntType} (rename : Renaming source target)
+    (env : Env target) : Env source :=
+  fun {_} slot => env (rename slot)
+
+inductive Expr (scope : List IntType) : IntType → Type where
+  | literal (ty : IntType) (value : Int) (fits : ty.literalFits value = true) : Expr scope ty
+  | slot {ty : IntType} (index : Slot scope ty) : Expr scope ty
+  | cast (destination : IntType) {source : IntType} (operand : Expr scope source) : Expr scope destination
+
+def Expr.rename {source target : List IntType} (rename : Renaming source target) :
+    {ty : IntType} → Expr source ty → Expr target ty
+  | _, .literal ty value fits => .literal ty value fits
+  | _, .slot index => .slot (rename index)
+  | _, .cast ty operand => .cast ty (operand.rename rename)
+
+/-- Flow and the fixture codec carry the expression without its scope index. -/
+def Expr.erase {scope : List IntType} : {ty : IntType} → Expr scope ty → ErasedExpr
+  | _, .literal ty value _ => .literal ty value
+  | ty, .slot index => .slot ty index.val
+  | _, .cast ty operand => .cast ty operand.erase
+
+def ErasedExpr.depth : ErasedExpr → Nat
   | .literal .. | .slot .. => 1
   | .cast _ operand => operand.depth + 1
 
-def Expr.scoped (scope : List IntType) : Expr → Bool
+def ErasedExpr.scoped (scope : List IntType) : ErasedExpr → Bool
   | .literal ty value => ty.literalFits value
   | .slot ty index => scope[index]? == some ty
   | .cast _ operand => operand.scoped scope
 
-def Expr.checkScope (scope : List IntType) (expr : Expr) : Except Stop Unit :=
+def ErasedExpr.checkScope (scope : List IntType) (expr : ErasedExpr) : Except Stop Unit :=
   if scope.length ≤ slotLimit && expr.depth ≤ expressionLimit then
     if expr.scoped scope then .ok ()
     else .error (.unsupported "compact scalar literal or slot outside typed scope")
   else .error (.unsupported "compact scalar scope or expression limit")
 
-/-- Static admission for a template fill, including the declared result type. -/
-def Expr.admit (scope : List IntType) (expected : IntType) (expr : Expr) :
-    Except Stop (TypedExpr expected) := do
-  expr.checkScope scope
-  if typed : expr.type = expected then return ⟨expr, typed⟩
-  else throw (.unsupported "compact scalar result type mismatch")
+def ErasedExpr.reify (scope : List IntType) : (expr : ErasedExpr) →
+    Except Stop {typed : Expr scope expr.type // typed.erase = expr}
+  | .literal ty value =>
+    if fits : ty.literalFits value = true then .ok ⟨.literal ty value fits, rfl⟩
+    else .error (.unsupported "compact scalar literal or slot outside typed scope")
+  | .slot ty index =>
+    if found : scope[index]? = some ty then .ok ⟨.slot ⟨index, found⟩, rfl⟩
+    else .error (.unsupported "compact scalar literal or slot outside typed scope")
+  | .cast ty child => do
+    let typed ← child.reify scope
+    return ⟨.cast ty typed.val, congrArg (ErasedExpr.cast ty) typed.property⟩
+
+/-- Static admission for a template fill. The limits apply before reifying slots. -/
+def ErasedExpr.admit (scope : List IntType) (expected : IntType) (expr : ErasedExpr) :
+    Except Stop (Expr scope expected) :=
+  if scope.length ≤ slotLimit && expr.depth ≤ expressionLimit then do
+    let typed ← expr.reify scope
+    if same : expr.type = expected then return same ▸ typed.val
+    else throw (.unsupported "compact scalar result type mismatch")
+  else .error (.unsupported "compact scalar scope or expression limit")
+
+/-- Check the result for a signed-`int` consumer. A conversion is an explicit cast. -/
+def ErasedExpr.asSignedInt (scope : List IntType) (expr : ErasedExpr) :
+    Except Stop (Expr scope .int) :=
+  expr.admit scope .int
+
+def IntType.readSlot (ty : IntType) (input : Option Int) : Except Stop Int := do
+  let some value := input | throw (.unsupported "missing compact scalar slot")
+  if ty.inRange value then return value
+  else throw (.unsupported "compact scalar slot outside its type range")
 
 /-- A successful slot read supplies a value in its annotated type. A missing
 or ill-typed input and a rejected cast are fragment stops. -/
-def Expr.eval (read : Nat → Option Int) : Expr → Except C0.Stop Int
+def ErasedExpr.eval (read : Nat → Option Int) : ErasedExpr → Except C0.Stop Int
   | .literal ty value =>
       if ty.literalFits value then .ok value
       else .error (.unsupported "invalid compact scalar literal")
-  | .slot ty index => do
-      let some value := read index | throw (.unsupported "missing compact scalar slot")
-      if ty.inRange value then return value
-      else throw (.unsupported "compact scalar slot outside its type range")
+  | .slot ty index => ty.readSlot (read index)
   | .cast destination operand => do destination.cast (← operand.eval read)
 
-def TypedExpr.eval {ty : IntType} (read : Nat → Option Int) (expr : TypedExpr ty) :
-    Except C0.Stop Int :=
-  expr.val.eval read
+def Expr.eval {scope : List IntType} (env : Env scope) :
+    {ty : IntType} → Expr scope ty → Except Stop Int
+  | _, .literal _ value _ => .ok value
+  | ty, .slot index => ty.readSlot (env index)
+  | _, .cast ty operand => do ty.cast (← operand.eval env)
 
 /-- Candidate dynamic side condition for templates. Check scope separately. -/
-def Expr.defined (read : Nat → Option Int) (expr : Expr) : Prop :=
+def ErasedExpr.defined (read : Nat → Option Int) (expr : ErasedExpr) : Prop :=
   ∃ value, expr.eval read = .ok value
+
+def Expr.defined {scope : List IntType} {ty : IntType} (env : Env scope)
+    (expr : Expr scope ty) : Prop :=
+  ∃ value, expr.eval env = .ok value
 
 def IntType.ailCategory (ty : IntType) : GenTypeCategory :=
   .rvalue (.basic (.integer (.concrete ty.cInteger)))
 
 /-- Construct the canonical Ail expression for a scoped tree. The caller
 supplies the slot symbols and must relate their C0 values to slot reads. -/
-def Expr.toAil (symbol : Nat → Sym) : Expr → TypedExpression
+def ErasedExpr.toAil (symbol : Nat → Sym) : ErasedExpr → TypedExpression
   | .literal ty value => .mk ty.ailCategory [] .unknown
       (.const (.integer (.iconstant value .decimal ty.suffix)))
   | .slot ty index => .mk ty.ailCategory [] .unknown
@@ -145,10 +201,11 @@ abbrev State := Array Value
 
 def State.scope (state : State) : List IntType := state.toList.map (·.type)
 def State.read (state : State) (index : Nat) : Option Int := state[index]?.map (·.integer)
+def State.env (state : State) : Env state.scope := Env.ofRead state.read
 
 /-- Appending a declaration requires a representable value of the declared
 type. Put the cast in the initializer when a conversion is needed. -/
-def semantics : Flow.Semantics Decl Expr State Value Stop where
+def semantics : Flow.Semantics Decl ErasedExpr State Value Stop where
   eval expr state := do
     expr.checkScope state.scope
     let value ← expr.eval state.read
@@ -172,9 +229,9 @@ def observeSignedInt : Except Stop (Flow.Control Value × State) → Except Stop
 
 /-- A local expression replacement that preserves type, scope and evaluation.
 The bound leaves room for the inserted cast. -/
-inductive Expr.Rel : Expr → Expr → Prop where
-  | same (expr : Expr) : Rel expr expr
-  | castSelf {expr : Expr} (room : expr.depth < expressionLimit) :
+inductive ErasedExpr.Rel : ErasedExpr → ErasedExpr → Prop where
+  | same (expr : ErasedExpr) : Rel expr expr
+  | castSelf {expr : ErasedExpr} (room : expr.depth < expressionLimit) :
       Rel (.cast expr.type expr) expr
 
 end Silmaril.Compiler.C.Compact.Scalar

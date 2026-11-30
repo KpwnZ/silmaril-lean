@@ -9,14 +9,6 @@ open Silmaril.Compiler.C.Compact.Scalar
 open Silmaril.Compile.C Silmaril.Compile.C.Sem
 open Silmaril.Cerberus
 
-theorem asSignedInt_value {expr : Expr} {typed : TypedExpr .int}
-    (projected : expr.asSignedInt = some typed) : typed.val = expr := by
-  unfold Expr.asSignedInt at projected
-  split at projected
-  · cases projected
-    rfl
-  · contradiction
-
 private theorem modulus_twice (ty : IntType) :
     (2 : Int) ^ (8 * ty.bytes) = 2 * (2 : Int) ^ (8 * ty.bytes - 1) := by
   cases ty <;> decide
@@ -79,11 +71,21 @@ theorem cast_signed_rejected {ty : IntType} (signed : ty.signed = true) {value :
     ty.cast value = .error (.unsupported "compact scalar signed cast outside destination range") := by
   simp [IntType.cast, IntType.castDefined, signed, outside]
 
-theorem defined_cast (read : Nat → Option Int) (destination : IntType) (operand : Expr) :
-    (Expr.cast destination operand).defined read ↔
+theorem defined_cast (read : Nat → Option Int) (destination : IntType) (operand : ErasedExpr) :
+    (ErasedExpr.cast destination operand).defined read ↔
       ∃ value, operand.eval read = .ok value ∧ destination.castDefined value = true := by
   cases h : operand.eval read with
-  | error stop => simp [Expr.defined, Expr.eval, h, bind, Except.bind]
+  | error stop => simp [ErasedExpr.defined, ErasedExpr.eval, h, bind, Except.bind]
+  | ok value =>
+    cases accepted : destination.castDefined value <;>
+      simp [ErasedExpr.defined, ErasedExpr.eval, h, IntType.cast, accepted, c0_conv, bind, Except.bind]
+
+theorem typed_defined_cast {scope : List IntType} {source : IntType} (env : Env scope)
+    (destination : IntType) (operand : Expr scope source) :
+    (Expr.cast destination operand).defined env ↔
+      ∃ value, operand.eval env = .ok value ∧ destination.castDefined value = true := by
+  cases h : operand.eval env with
+  | error failure => simp [Expr.defined, Expr.eval, h, bind, Except.bind]
   | ok value =>
     cases accepted : destination.castDefined value <;>
       simp [Expr.defined, Expr.eval, h, IntType.cast, accepted, c0_conv, bind, Except.bind]
@@ -92,35 +94,57 @@ private theorem literal_range {ty : IntType} {value : Int} (valid : ty.literalFi
     ty.inRange value = true := by
   cases ty <;> simp only [IntType.literalFits, Bool.and_eq_true] at valid <;> simp_all
 
-theorem eval_inRange (read : Nat → Option Int) (expr : Expr) {value : Int}
+private theorem read_range {ty : IntType} {input : Option Int} {value : Int}
+    (evaluated : ty.readSlot input = .ok value) : ty.inRange value = true := by
+  unfold IntType.readSlot at evaluated
+  split at evaluated
+  · split at evaluated
+    · cases evaluated
+      assumption
+    · contradiction
+  · contradiction
+
+private theorem cast_range {ty : IntType} {input value : Int}
+    (evaluated : ty.cast input = .ok value) : ty.inRange value = true := by
+  unfold IntType.cast at evaluated
+  split at evaluated
+  · rw [c0_conv] at evaluated
+    cases evaluated
+    exact wrap_range _ _
+  · contradiction
+
+theorem eval_inRange (read : Nat → Option Int) (expr : ErasedExpr) {value : Int}
     (evaluated : expr.eval read = .ok value) : expr.type.inRange value = true := by
   cases expr with
   | literal ty input =>
-      simp only [Expr.eval] at evaluated
+      simp only [ErasedExpr.eval] at evaluated
       split at evaluated
       · cases evaluated
         exact literal_range (by assumption)
       · contradiction
-  | slot ty index =>
-      simp only [Expr.eval] at evaluated
-      split at evaluated
-      · split at evaluated
-        · cases evaluated
-          assumption
-        · contradiction
-      · contradiction
+  | slot ty index => exact read_range evaluated
   | cast ty operand =>
-      simp only [Expr.eval, bind, Except.bind] at evaluated
+      simp only [ErasedExpr.eval, bind, Except.bind] at evaluated
       split at evaluated
       · contradiction
-      · unfold IntType.cast at evaluated
-        split at evaluated
-        · rw [c0_conv] at evaluated
-          cases evaluated
-          exact wrap_range _ _
-        · contradiction
+      · exact cast_range evaluated
 
-private theorem type_toAil (symbol : Nat → Sym) (expr : Expr) :
+theorem typed_eval_inRange {scope : List IntType} {ty : IntType} (env : Env scope)
+    (expr : Expr scope ty) {value : Int} (evaluated : expr.eval env = .ok value) :
+    ty.inRange value = true := by
+  cases expr with
+  | literal _ input fits =>
+    change Except.ok input = Except.ok value at evaluated
+    cases evaluated
+    exact literal_range fits
+  | slot index => exact read_range evaluated
+  | cast destination operand =>
+    simp only [Expr.eval, bind, Except.bind] at evaluated
+    split at evaluated
+    · contradiction
+    · exact cast_range evaluated
+
+private theorem type_toAil (symbol : Nat → Sym) (expr : ErasedExpr) :
     typeOf (expr.toAil symbol) = ofIntegerType expr.type.cInteger := by
   cases expr <;> rename_i ty _ <;> cases ty <;> rfl
 
@@ -131,20 +155,20 @@ private theorem c0_inRange {ty : IntType} {value : Int} (valid : ty.inRange valu
 theorem eval_toAil (read : Nat → Option Int) (symbol : Nat → Sym)
     (program : C0.Prog) (fn : C0.FunDef) (env : C0.Env)
     (readAgrees : ∀ index value, read index = some value → C0.readVar fn env (symbol index) = .ok value)
-    (expr : Expr) (fuel : Nat) (enough : expr.depth ≤ fuel) {value : Int}
+    (expr : ErasedExpr) (fuel : Nat) (enough : expr.depth ≤ fuel) {value : Int}
     (evaluated : expr.eval read = .ok value) :
     C0.evalE program fuel fn (expr.toAil symbol) env = .ok (value, env) := by
   induction expr generalizing fuel value with
   | literal ty input =>
       cases fuel with
-      | zero => simp [Expr.depth] at enough
+      | zero => simp [ErasedExpr.depth] at enough
       | succ fuel =>
         have valid := eval_inRange _ _ evaluated
-        simp only [Expr.eval] at evaluated
+        simp only [ErasedExpr.eval] at evaluated
         split at evaluated
         · cases evaluated
           rw [C0.evalE.eq_2]
-          simp only [type_toAil, Expr.type]
+          simp only [type_toAil, ErasedExpr.type]
           change (do
             return (← C0.convTo (ofIntegerType ty.cInteger) input, env)) = _
           rw [c0_inRange (ty := ty) valid]
@@ -152,9 +176,9 @@ theorem eval_toAil (read : Nat → Option Int) (symbol : Nat → Sym)
         · contradiction
   | slot ty index =>
       cases fuel with
-      | zero => simp [Expr.depth] at enough
+      | zero => simp [ErasedExpr.depth] at enough
       | succ fuel =>
-        simp only [Expr.eval] at evaluated
+        simp only [ErasedExpr.eval, IntType.readSlot] at evaluated
         split at evaluated
         · rename_i input lookup
           split at evaluated
@@ -167,10 +191,10 @@ theorem eval_toAil (read : Nat → Option Int) (symbol : Nat → Sym)
         · contradiction
   | cast ty child ih =>
       cases fuel with
-      | zero => simp [Expr.depth] at enough
+      | zero => simp [ErasedExpr.depth] at enough
       | succ fuel =>
-        have childEnough : child.depth ≤ fuel := by simpa [Expr.depth] using enough
-        simp only [Expr.eval, bind, Except.bind] at evaluated
+        have childEnough : child.depth ≤ fuel := by simpa [ErasedExpr.depth] using enough
+        simp only [ErasedExpr.eval, bind, Except.bind] at evaluated
         split at evaluated
         · contradiction
         · rename_i input childValue
@@ -181,7 +205,7 @@ theorem eval_toAil (read : Nat → Option Int) (symbol : Nat → Sym)
             · exact evaluated
             · contradiction
           rw [C0.evalE.eq_2]
-          simp only [type_toAil, Expr.type]
+          simp only [type_toAil, ErasedExpr.type]
           change (do
             let result ← C0.evalE program fuel fn (child.toAil symbol) env
             return (← C0.convTo (ofIntegerType ty.cInteger)
