@@ -67,10 +67,12 @@ The [raw regression][raw-regression] transports an actual infinite
 silent loop with a non-immediate substitution image at each feedback
 invocation. It also checks both productive-observation directions for
 let-beta with a load loop and a parallel writer. The [raw audit][raw-audit]
-checks the transitive axioms of the ranked statements.
+checks the transitive axioms of the ranked statements. The ranked statements
+use the shared [contextual relation][contextual].
 
 ```sh
 make check CHECK_TARGETS='+Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Substitution.Simulation.Thms +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Substitution.Simulation.Axioms'
+lake env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/BrookesLetParIterLowerRawSubstitution.lean
 ```
 
 [transport]: ../../Silmaril/SSA/Isotope/BrookesLetParIter/Divergence/Transport/Substitution/Thms.lean
@@ -81,3 +83,4 @@ make check CHECK_TARGETS='+Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Tra
 [raw-regression]: ../../tests/ssa/BrookesLetParIterLowerRawSubstitution.lean
 [raw-audit]: ../../Silmaril/Proofs/SSA/Isotope/BrookesLetParIter/Divergence/Transport/Substitution/Simulation/Axioms.lean
 [congruence]: https://github.com/hiloopai/silmaril-lean/pull/5885
+[contextual]: https://github.com/hiloopai/silmaril-lean/pull/5917

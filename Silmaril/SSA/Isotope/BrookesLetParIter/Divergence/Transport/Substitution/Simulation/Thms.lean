@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Substitution.Simulation.Defs
 public import Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Substitution.Thms
+public import Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Contextual.Thms
 import Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Substitution.Simulation.Substitution
 
 /-! # Raw divergence transport for total silent SC substitution images -/
@@ -16,13 +17,6 @@ open Silmaril.Isotope.LetParIter
 theorem Lowered.Simulates.observationsLE {C : Type} {p q : Lowered C} (h : p.Simulates q) :
     p.machine.ObservationsLE p.entry q.machine q.entry :=
   Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Substitution.Simulation.Simulates.observationsLE h
-
-/-- Mutual simulation preserves completed words, productive raw prefixes,
-and raw silent divergence. -/
-theorem Lowered.MutuallySimulates.observations {C : Type} {p q : Lowered C} (h : p.MutuallySimulates q) :
-    p.machine.ObservationsLE p.entry q.machine q.entry ∧
-      q.machine.ObservationsLE q.entry p.machine p.entry :=
-  ⟨h.1.observationsLE, h.2.observationsLE⟩
 
 /-- A total silent machine and its immediate result simulate one another. -/
 theorem Lowered.SilentReturn.mutuallySimulates_returning {C : Type} {p : Lowered C}
