@@ -257,6 +257,47 @@ def probe_inner_attributes(output):
           "unsafe extern { #![allow(dead_code)] missed!(); }", output, later_error="cannot find macro")
 
 
+def probe_foreign_macros(output):
+    emit = "macro_rules! emit { ($($tokens:tt)*) => { $($tokens)* } } "
+    empty = "macro_rules! empty { () => {} } "
+    for name, source in [
+        ("parentheses emitting a function", emit + "unsafe extern { emit!(fn f();); static X: u8; } struct Tail;"),
+        ("brackets emitting a static", emit + "unsafe extern { emit![static X: u8;]; fn f(); }"),
+        ("braces followed by another member", emit + "unsafe extern { emit!{fn f();} fn tail(); }"),
+        ("empty expansion in each delimiter form", empty + "unsafe extern { empty!(); empty![]; empty!{} }"),
+        ("rooted raw macro path", "extern crate self as probe_alias; "
+         "#[macro_export] macro_rules! r#type { () => {} } "
+         "unsafe extern { ::probe_alias::r#type!(); }"),
+        ("inline module with attrs, contextual macro name and siblings",
+         "macro_rules! safe { () => {} } mod m { unsafe extern { #![allow(dead_code)] "
+         "/// doc\n #[allow(dead_code)] safe!{} pub(crate) safe fn f(); } struct Tail; } struct End;"),
+        ("cfg-disabled unresolved macro", "unsafe extern { #[cfg(any())] missing!(); }"),
+    ]:
+        probe(name, source, output)
+    for name, body, error in [
+        ("brace with semicolon", "empty!{}; fn tail();", "non-item in item list"),
+        ("paren without semicolon", "empty!() fn tail();", "braces or followed by a semicolon"),
+        ("bracket without semicolon", "empty![]", "braces or followed by a semicolon"),
+        ("doubled semicolon", "empty!();;", "non-item in item list"),
+        ("missing group", "empty!;", "expected one of `(`, `[`, or `{`"),
+        ("joint inequality in place of bang", "empty!=();", "found `!=`"),
+        ("public invocation", "pub empty!();", "can't qualify macro invocation with `pub`"),
+        ("restricted visibility after attr", "#[allow(dead_code)] pub(crate) empty!{}", "can't qualify macro invocation with `pub`"),
+        ("unsafe prefix on invocation", "unsafe empty!();", "non-item in item list"),
+        ("safe prefix on invocation", "safe empty!();", "expected one of `!` or `::`"),
+        ("named macro definition", "macro_rules! inner { () => {} }", "macro definition is not supported"),
+        ("late inner attr after invocation", "empty!(); #![allow(dead_code)] fn f();",
+         "an inner attribute is not permitted in this context"),
+    ]:
+        probe(name, empty + f"unsafe extern {{ {body} }} struct Tail;", output, parse_error=error)
+    probe("unresolved invocation", "unsafe extern { missing!(); }",
+          output, later_error="cannot find macro")
+    probe("invalid expansion to a struct", emit + "unsafe extern { emit!(struct S;); }",
+          output, later_error="struct is not supported in `extern` blocks")
+    probe("expansion to an unstable foreign type", emit + "unsafe extern { emit!(type F;); }",
+          output, metadata_error="E0658")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cross-targets", action="store_true",
@@ -304,6 +345,7 @@ def main():
         probe_variadics(output)
         probe_abi_literals(output, args.cross_targets)
         probe_inner_attributes(output)
+        probe_foreign_macros(output)
 
 
 if __name__ == "__main__":

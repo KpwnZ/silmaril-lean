@@ -9,11 +9,12 @@ namespace Silmaril.Languages.Rust.Grammar
 
 /-- A successful production parse derives the exact extern block and untouched
 siblings. `ExternInnerAttrs` delimits the leading inner attributes using the
-shared attribute parser for each carrier. The relation also accounts for
-parameter patterns, separators and the terminal variadic marker and its
-optional binder. The enclosing block supplies the literal spelling and
-`ExternAbiVariadic` eligibility. Members use `VisibilityPrefix` and the
-production outer attribute, identifier and type parsers. -/
+shared attribute parser for each carrier. `ForeignMemberPrefix` handles both
+declarations and macro invocations using `VisibilityPrefix`. Invocations also
+use `BareMacroInvocationPrefix` and `ForeignMacroTerminator`. The relation
+accounts for declaration parameters and the enclosing ABI spelling and
+variadic eligibility. Member outer attributes, identifiers and types use
+their production parsers. -/
 theorem parseExternBlockPrefix_sound {eofByte : Nat} {trees rest : List TokenTree}
     {block : ExternBlock} (h : parseExternBlockPrefix eofByte trees = .ok (block, rest)) :
     ExternBlockPrefix productionForeignMemberGrammar trees block rest :=

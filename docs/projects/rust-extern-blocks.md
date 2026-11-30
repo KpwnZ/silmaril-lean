@@ -31,7 +31,7 @@ so `x` and `r#x` count as the same name. Mutable bindings produce an
 parameter attributes, generics and `where` clauses are outside
 the fragment. Foreign function bodies are rejected at the brace group.
 Statics accept `static [mut] name: Ty;`, using the same type grammar as
-function parameters and returns. Foreign macros and foreign types are deferred.
+function parameters and returns. Foreign types are deferred.
 
 `ForeignDeclaration.function` now carries a `ForeignFnHeader`. It retains
 the keyword, name, parenthesis and return-type fields of the old
@@ -56,8 +56,34 @@ syntax such as `#![cfg(any())]` and all written members without evaluating it.
 
 The last field of `ExternBlock` is `innerAttrs : List Attribute := []`.
 Named construction can omit it. Anonymous constructor expressions and
-positional patterns take an eighth field. Existing member carriers and order
-are preserved.
+positional patterns take an eighth field.
+
+### Foreign macro invocations
+
+An external member may be `path!(…);`, `path![…];`, or `path!{…}`. The
+parenthesis and bracket forms consume one semicolon. The brace form ends
+at the closing delimiter and a following stray semicolon is rejected by
+the member sequence. An invocation may have outer attributes, including
+projected outer doc comments. A visibility qualifier or a separate
+`safe` or `unsafe` prefix is rejected. The contextual word `safe` may be
+a path segment, as in `safe!{}`.
+
+`ForeignMacroInvocation` stores the outer attributes, the shared
+`MacroInvocation` carrier and an optional semicolon span. The carrier
+keeps the exact simple path, bang, delimiter pair and opaque grouped
+payload, including nested groups, raw spellings and doc-comment projection
+from grouping. Its span ends at the closing delimiter. The foreign member's
+span starts at the path and includes the semicolon when present. The parser
+retains the written invocation and surrounding declarations, including
+invocations that Rust later removes under `cfg`.
+
+`ExternBlock.members : List ForeignMember` replaces the stored `items`
+field and records declarations and invocations in source order.
+The `ExternBlock.items` accessor returns the written declarations as
+`List ForeignItem` and preserves field-read syntax such as `block.items`.
+`ForeignItem` and its fields remain intact. Named construction now supplies
+`members`. The seventh positional argument has the new element type, and
+declaration entries in construction or patterns use `.declaration item`.
 
 ### C-variadic declarations
 
@@ -143,6 +169,16 @@ dot suffix. The declaration rule uses the enclosing block's ABI
 spelling policy from `ExternAbiVariadic`. Static declarations
 keep their optional unraw `mut`, colon, type and semicolon rules.
 
+`ForeignMemberPrefix` admits a declaration via `ForeignItemPrefix` or
+an invocation via the shared `BareMacroInvocationPrefix` and independent
+`ForeignMacroTerminator`. The latter specifies the exact semicolon leaf or
+brace suffix. The macro rule uses the shared `VisibilityPrefix` absence rule
+after outer attributes. The proofs use both directions of the shared bare
+invocation and visibility correspondences. The path and grouped payload
+are accounted for by the bare invocation derivation. The production
+declaration branch cannot consume a bare macro invocation, including one
+headed by `safe`.
+
 The opaque contracts in `ForeignMemberGrammar` are outer attributes
 (`ItemSequence.parseOuterAttrs`), identifiers (`Parser.identPrefix`) and
 types (`Parser.typePrefix`). `ExternInnerAttrs` separately delegates the
@@ -159,8 +195,9 @@ ABI, FFI, linking and lowering exclusions below still apply.
 
 `Grammar.ExternBlockChecks` instantiates soundness on a lexed and grouped
 block with a restricted wildcard declaration and applies completeness to an
-empty block, an inner-only block, and a public zero-fixed variadic function
-with a wildcard binder, each with arbitrary sibling suffixes.
+empty block, an inner-only block, a bracket macro invocation and a public
+zero-fixed variadic function with a wildcard binder, each with arbitrary
+sibling suffixes.
 It guards both theorems' axiom lists at `propext`,
 `Classical.choice` and `Quot.sound`. The standalone and
 `Frontend.ExternBlockChecks` fixtures exercise successful parses and
@@ -205,6 +242,26 @@ statements in the Lean frontend. [Landed matrix, Gap 2](https://github.com/hiloo
 | Missing, empty or wrong attribute brackets, or a dangling outer attribute | Rejects | Rejects | Rejects |
 | Unresolved inner attribute | Accepts | Resolution diagnostic | Resolution diagnostic |
 | Enclosing `pub` with a correctly placed inner attribute | Accepts | E0449 | E0449 |
+
+The next tractable extern/file remainder is foreign macro invocation syntax.
+The shared simple path and grouped invocation grammar already cover the
+payload boundary. Foreign types remain unstable and function-local blocks
+depend on item-statement integration. [Landed matrix #6552](https://github.com/hiloopai/silmaril-lean/blob/304f02ec648834d9ecf8af1f21a6fbc66f6162e8/docs/projects/rust-syntax-coverage.md#ranked-remaining-cross-layer-gaps)
+
+The pinned Reference permits outer attributes on external items and places
+visibility on the declaration alternative. Its `MacroInvocationSemi`
+production distinguishes the three delimiter forms.
+[External blocks](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/external-blocks.md) · [Macro invocation](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/macros.md#macro-invocation)
+
+| Foreign macro probe | Root parse only | Early checks | Metadata |
+| --- | --- | --- | --- |
+| Defined empty macro or one emitting a foreign function or static, using the required terminators | Accepts | Accepts | Accepts |
+| Rooted raw path or a decorated `safe!{}` in an inline module | Accepts | Accepts | Accepts, with possible unused attribute or doc warnings |
+| Missing paren or bracket semicolon, semicolon after braces, doubled semicolon, visibility or safety prefixes, named macro definition | Rejects | Rejects | Rejects |
+| Unresolved invocation | Accepts | Resolution diagnostic | Resolution diagnostic |
+| Invocation expanding to a struct | Accepts | Rejects expanded item | Rejects expanded item |
+| Invocation expanding to a foreign type | Accepts | Accepts | E0658 |
+| Unresolved invocation under `#[cfg(any())]` | Accepts | Accepts | Accepts |
 
 | Probe | Root parse only | Later result |
 | --- | --- | --- |
@@ -326,8 +383,8 @@ rustup target add --toolchain 1.85.0 i686-pc-windows-msvc wasm32-unknown-unknown
 python3 docs/projects/rust-extern-blocks-probe.py --cross-targets
 ```
 
-Foreign macros and types, generic signatures and `where` clauses remain
-deferred. Extern functions,
+Foreign types, named macro definitions in extern blocks, generic signatures
+and `where` clauses remain deferred. Extern functions,
 extern crate declarations and items in function
 bodies are outside the shared item frontend. The integration is source syntax
 only. Attribute resolution and validation, configuration and expansion,
