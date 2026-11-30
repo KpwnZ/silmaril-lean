@@ -82,10 +82,13 @@ inductive PreparedArgumentTranslation {layout : Layout} :
   | name {source target} (read : NameReadTranslation source target) :
       PreparedArgumentTranslation source (.name target)
   | text (value : Core.Text) : PreparedArgumentTranslation (.text value) (.text value)
+  | nullaryCall {source target} (callee : NameReadTranslation source target) :
+      PreparedArgumentTranslation (.call source []) (.nullaryCall target)
 
 def preparedArgument? {layout : Layout} : (source : Body.Expr layout) →
     Option {target // PreparedArgumentTranslation source target}
   | .text value => some ⟨.text value, .text value⟩
+  | .call callee [] => (nameRead? callee).map fun read => ⟨.nullaryCall read.val, .nullaryCall read.property⟩
   | source => (nameRead? source).map fun read => ⟨.name read.val, .name read.property⟩
 
 inductive PreparedArgumentsTranslation {layout : Layout} :
@@ -157,14 +160,28 @@ inductive TryActionTranslation {layout : Layout} :
     Body.TryAction layout → Action layout (Operand layout) → Prop where
   | store {slot source operand} (value : OperandTranslation source operand) :
       TryActionTranslation (.store slot source) (.store slot operand)
+  | storeAttribute {receiver target name source operand}
+      (rhs : ArgumentTranslation source operand) (object : OperandTranslation receiver target) :
+      TryActionTranslation (.storeAttribute receiver name source) (.storeAttribute target name operand)
   | assert {source operand} (test : OperandTranslation source operand) :
       TryActionTranslation (.assert source) (.assert operand)
+  | assertMessage {source operand message payload} (test : OperandTranslation source operand)
+      (text : ArgumentTranslation message payload) :
+      TryActionTranslation (.assert source (some message)) (.assert operand (some payload))
   | reraise : TryActionTranslation .reraise .reraise
 
 def tryAction? {layout : Layout} : (source : Body.TryAction layout) →
     Option {target // TryActionTranslation source target}
   | .store slot source => (operand? source).map fun value => ⟨.store slot value.val, .store value.property⟩
-  | .assert source => (operand? source).map fun test => ⟨.assert test.val, .assert test.property⟩
+  | .storeAttribute receiver name source => do
+    let value ← argument? source
+    let object ← operand? receiver
+    return ⟨.storeAttribute object.val name value.val, .storeAttribute value.property object.property⟩
+  | .assert source none => (operand? source).map fun test => ⟨.assert test.val, .assert test.property⟩
+  | .assert source (some message) => do
+    let test ← operand? source
+    let payload ← argument? message
+    return ⟨.assert test.val (some payload.val), .assertMessage test.property payload.property⟩
   | .reraise => some ⟨.reraise, .reraise⟩
 
 inductive TryFilterTranslation {layout : Layout} :
