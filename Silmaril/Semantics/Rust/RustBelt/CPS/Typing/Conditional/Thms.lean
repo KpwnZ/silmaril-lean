@@ -13,6 +13,13 @@ open Iris Iris.BI Packed
 variable {GF : BundledGFunctors} [TypeG GF]
 local bi (IProp GF)
 
+/-- The frozen case step for a known tag and successful branch lookup. -/
+theorem wp_case_literal {tag : Int} {branches : List Expr} {result : Expr}
+    (nonnegative : 0 ≤ tag) (lookup : branches[tag.toNat]? = some result)
+    (post : Value → IProp GF) :
+    (▷ WP result {{ post }}) ⊢ WP (Expr.case (.lit (.int tag)) branches) {{ post }} :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.wp_case_literal nonnegative lookup post
+
 /-- Frozen [`type_if`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/bool.v#L40-51).
 Read the Boolean from its hasty entry while retaining the context for the
 selected branch. The case table puts the zero branch first. -/

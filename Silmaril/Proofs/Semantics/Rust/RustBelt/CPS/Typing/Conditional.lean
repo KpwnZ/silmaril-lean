@@ -16,7 +16,7 @@ open Iris Iris.BI Iris.Std Iris.ProgramLogic
 variable {GF : BundledGFunctors} [TypeG GF]
 local bi (IProp GF)
 
-private theorem wp_case_literal {tag : Int} {branches : List Expr} {result : Expr}
+theorem wp_case_literal {tag : Int} {branches : List Expr} {result : Expr}
     (nonnegative : 0 ≤ tag) (lookup : branches[tag.toNat]? = some result)
     (post : Value → IProp GF) :
     (▷ WP result {{ post }}) ⊢ WP (Expr.case (.lit (.int tag)) branches) {{ post }} := by
