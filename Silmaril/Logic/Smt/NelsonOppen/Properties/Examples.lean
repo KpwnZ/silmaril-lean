@@ -91,8 +91,10 @@ private theorem equality_smooth : Smooth equalityTheory := by
     ⟨fun s => Equiv.refl (C s)⟩⟩
 
 -- The fresh variable makes the witness context nonempty even on a closed input.
-private def equalityWitness : WitnessTransform equality :=
-  fun {_ Γ} q => ⟨1, fun _ => (), q.rename (oldVars Γ (fun _ => ()))⟩
+private def equalityWitness : WitnessTransform equality := fun {_ Γ} q =>
+  let Θ : Fin 1 → Unit := fun _ => ()
+  let x := Arrangement.fiberTerm (Sg := equality.toFOL) (freshVars Γ Θ 0)
+  ⟨1, Θ, (q.rename (oldVars Γ Θ)).and ⟨.eq x x, trivial⟩⟩
 
 private theorem equality_strongWitnesses : StronglyFinitelyWitnessable equalityTheory equalityWitness := by
   constructor
@@ -102,8 +104,8 @@ private theorem equality_strongWitnesses : StronglyFinitelyWitnessable equalityT
       obtain ⟨x⟩ := (models_equality M).mp hM
       let σ := appendAssignment (Θ := fun _ : Fin 1 => ()) ρ (fun _ => x)
       have hσ := restrict_appendAssignment ρ (Θ := fun _ : Fin 1 => ()) (fun _ => x)
-      exact ⟨σ, hσ, (q.holds_rename (oldVars Γ _) M σ).mpr (hσ.symm ▸ hq)⟩
-    · rintro ⟨σ, hσ, hq⟩
+      exact ⟨σ, hσ, (q.holds_rename (oldVars Γ _) M σ).mpr (hσ.symm ▸ hq), rfl⟩
+    · rintro ⟨σ, hσ, hq, _⟩
       exact hσ ▸ (q.holds_rename (oldVars Γ _) M σ).mp hq
   · intro n m Γ Δ q f _ a hs
     obtain ⟨M, ρ, hM⟩ := hs
@@ -242,6 +244,13 @@ private def distinctConstants : Query constants.toFOL twoVars :=
   ⟨.and (.not (.eq (c 0) (c 1))) (.and (.not (.eq (c 0) (c 2))) (.not (.eq (c 1) (c 2)))),
     trivial, trivial, trivial⟩
 
+private def closedTruth : Query equality.toFOL (fun i : Fin 0 => i.elim0) :=
+  ⟨.tt, trivial⟩
+
+/-- info: 1 -/
+#guard_msgs in
+#eval equalityShiny.minimum.size closedTruth
+
 /-- info: 2 -/
 #guard_msgs in
 #eval equalityShiny.minimum.size distinctVars
@@ -261,7 +270,7 @@ private theorem polite_combines : CombinedSat equalityTheory (∅ : Set (FOL.Sen
   · intro φ hφ
     rcases List.mem_cons.mp hφ with h | h
     · subst φ
-      apply (distinctVars.holds_rename (oldVars twoVars Θ) M σ).mpr
+      refine ⟨(distinctVars.holds_rename (oldVars twoVars Θ) M σ).mpr ?_, rfl⟩
       have hσ : restrict (A := fun _ => Fin 3) (oldVars twoVars Θ) σ = ρ :=
         restrict_appendAssignment (A := fun _ => Fin 3) (Γ := twoVars) (Θ := Θ) ρ (fun _ => 0)
       have hρ : distinctVars.val.Holds M ρ := by
@@ -308,9 +317,20 @@ private theorem shiny_combines : CombinedSat equalityTheory
       exact (Query.holds_arrangement a threeElements σ).mpr hσ
   · exact ((equalityShiny.minimum.correct q hs).lowerBound M ρ hM hq).map fun emb => emb.trans e
 
+/-- info: '_private.Silmaril.Logic.Smt.NelsonOppen.Properties.Examples.0.Silmaril.Logic.Smt.NelsonOppen.Properties.Examples.equality_polite' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms equality_polite
+
+/-- info: '_private.Silmaril.Logic.Smt.NelsonOppen.Properties.Examples.0.Silmaril.Logic.Smt.NelsonOppen.Properties.Examples.equalityShiny' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms equalityShiny
+
+/-- info: '_private.Silmaril.Logic.Smt.NelsonOppen.Properties.Examples.0.Silmaril.Logic.Smt.NelsonOppen.Properties.Examples.polite_combines' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms polite_combines
+
+/-- info: '_private.Silmaril.Logic.Smt.NelsonOppen.Properties.Examples.0.Silmaril.Logic.Smt.NelsonOppen.Properties.Examples.shiny_combines' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms shiny_combines
 
 end Silmaril.Logic.Smt.NelsonOppen.Properties.Examples
