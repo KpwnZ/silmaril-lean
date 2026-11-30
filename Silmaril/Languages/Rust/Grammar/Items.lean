@@ -67,36 +67,6 @@ private def parseStruct (eofByte : Nat) (keywordSpan : Span) (trees : List Token
     return (⟨⟨keywordSpan.startByte, semiSpan.endByte⟩, keywordSpan, name, .unit semiSpan⟩, rest)
   | _ => throw (expectedItemSyntax eofByte rest "struct field braces or ;")
 
-private def useSegment (eofByte : Nat) (tree : TokenTree) : Except Diagnostic UsePathSegment :=
-  match tree with
-  | .leaf span (.word "crate") => .ok (.moduleKeyword span .crate)
-  | .leaf span (.word "self") => .ok (.moduleKeyword span .self)
-  | .leaf span (.word "super") => .ok (.moduleKeyword span .super)
-  | _ => (parseIdentPrefix eofByte [tree]).map fun (name, _) => .ident name
-
-private def usePathTail (eofByte : Nat) :
-    List TokenTree → List (Span × UsePathSegment) →
-      Except Diagnostic (List (Span × UsePathSegment) × List TokenTree)
-  | .leaf left (.punct ':' .joint) :: .leaf right (.punct ':' _) :: tree :: rest, rev => do
-    let segment ← useSegment eofByte tree
-    usePathTail eofByte rest ((⟨left.startByte, right.endByte⟩, segment) :: rev)
-  | [.leaf _ (.punct ':' .joint), .leaf _ (.punct ':' _)], _ =>
-    .error (expectedItemSyntax eofByte [] "import path segment")
-  | rest, rev => .ok (rev.reverse, rest)
-
-private def parseUsePath (eofByte : Nat) (trees : List TokenTree) :
-    Except Diagnostic (UsePath × List TokenTree) := do
-  let (leading, rest) : Option Span × List TokenTree := match trees with
-    | .leaf left (.punct ':' .joint) :: .leaf right (.punct ':' _) :: rest =>
-      (some ⟨left.startByte, right.endByte⟩, rest)
-    | _ => (none, trees)
-  let tree :: rest := rest | throw (expectedItemSyntax eofByte [] "import path segment")
-  let head ← useSegment eofByte tree
-  let (tail, rest) ← usePathTail eofByte rest []
-  let startByte := leading.elim head.span.startByte Span.startByte
-  let endByte := tail.getLast?.elim head.span.endByte (fun step => step.2.span.endByte)
-  return (⟨⟨startByte, endByte⟩, leading, head, tail⟩, rest)
-
 private def parseUseAlias (eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (Option UseAlias × List TokenTree) := do
   match trees with
@@ -109,7 +79,7 @@ private def parseUseAlias (eofByte : Nat) (trees : List TokenTree) :
 
 private def parseUse (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTree) :
     Except Diagnostic (UseItem × List TokenTree) := do
-  let (path, rest) ← parseUsePath eofByte trees
+  let (path, rest) ← parseSimplePathPrefix eofByte trees "import path segment"
   let (alias, rest) ← parseUseAlias eofByte rest
   let .leaf semiSpan (.punct ';' _) :: rest := rest
     | throw (expectedItemSyntax eofByte rest ";")

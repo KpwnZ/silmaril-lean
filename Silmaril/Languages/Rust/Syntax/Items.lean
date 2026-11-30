@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Rust.Attribute.Defs
+public import Silmaril.Languages.Rust.Grammar.SimplePath
 public import Silmaril.Languages.Rust.Syntax.Defs
 
 /-! # Source syntax for the general item fragment -/
@@ -9,8 +10,8 @@ public import Silmaril.Languages.Rust.Syntax.Defs
 
 namespace Silmaril.Languages.Rust
 
-/-- Module-relative keywords in simple paths and shorthand visibility restrictions. -/
-inductive ModuleKeyword where
+/-- The three keywords in shorthand visibility restrictions. -/
+inductive VisibilityScope where
   | crate
   | self
   | super
@@ -19,7 +20,7 @@ inductive ModuleKeyword where
 /-- Written visibility. Its absence is represented by `none` in the decoration. -/
 inductive Visibility where
   | pub (pubSpan : Span)
-  | restricted (pubSpan openSpan : Span) (scope : ModuleKeyword) (scopeSpan closeSpan : Span)
+  | restricted (pubSpan openSpan : Span) (scope : VisibilityScope) (scopeSpan closeSpan : Span)
   deriving DecidableEq, Repr
 
 /-- Prefix shared by file items and named struct fields. Attributes are in source order. -/
@@ -58,24 +59,6 @@ structure StructItem where
   body : StructBody
   deriving Repr
 
-/-- A simple import path segment with its original identifier or keyword span. -/
-inductive UsePathSegment where
-  | ident (name : Ident)
-  | moduleKeyword (span : Span) (keyword : ModuleKeyword)
-  deriving Repr
-
-def UsePathSegment.span : UsePathSegment → Span
-  | .ident name => name.span
-  | .moduleKeyword span _ => span
-
-/-- An unresolved import path. Separators are written joint `::` pairs. -/
-structure UsePath where
-  span : Span
-  leadingColonColon : Option Span
-  head : UsePathSegment
-  tail : List (Span × UsePathSegment)
-  deriving Repr
-
 /-- The written rename target, including the anonymous `_` target. -/
 inductive UseAliasTarget where
   | ident (name : Ident)
@@ -91,7 +74,7 @@ structure UseAlias where
 structure UseItem where
   span : Span
   keywordSpan : Span
-  path : UsePath
+  path : SimplePath
   alias : Option UseAlias
   semiSpan : Span
   deriving Repr

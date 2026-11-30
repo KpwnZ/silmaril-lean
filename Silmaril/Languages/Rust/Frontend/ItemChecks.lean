@@ -7,6 +7,7 @@ import all Silmaril.Languages.Rust.Grammar.Defs
 import all Silmaril.Languages.Rust.Grammar.Items
 import all Silmaril.Languages.Rust.Grammar.ItemSequence
 import all Silmaril.Languages.Rust.Grammar.Parser
+import all Silmaril.Languages.Rust.Grammar.SimplePath
 import Silmaril.Languages.Rust.Grammar.Visibility.Thms
 import all Silmaril.Languages.Rust.Token.Group
 import all Silmaril.Languages.Rust.Token.Lex
@@ -57,8 +58,8 @@ private def aliasedImport : Decorated Item :=
   ⟨⟨[⟨⟨164, 168⟩, ⟨164, 165⟩, .outer, ⟨165, 166⟩, ⟨167, 168⟩, none,
         attrPath ⟨166, 167⟩ "c", .bare⟩], some (.pub ⟨169, 172⟩)⟩,
     .useItem ⟨⟨173, 201⟩, ⟨173, 176⟩,
-      ⟨⟨177, 190⟩, some ⟨177, 179⟩, .ident (name 179 180 "a"),
-        [(⟨180, 182⟩, .ident (name 182 183 "b")), (⟨183, 185⟩, .ident (name 185 190 "gen" true))]⟩,
+      ⟨⟨177, 190⟩, some ⟨177, 179⟩, ⟨⟨179, 180⟩, "a"⟩,
+        [⟨⟨180, 182⟩, ⟨⟨182, 183⟩, "b"⟩⟩, ⟨⟨183, 185⟩, ⟨⟨185, 190⟩, "r#gen"⟩⟩]⟩,
       some ⟨⟨191, 193⟩, .ident (name 194 200 "type" true)⟩, ⟨200, 201⟩⟩⟩
 
 set_option maxRecDepth 4096 in
@@ -71,8 +72,7 @@ example : parseItemFile mixedSource = .ok
         .structItem ⟨⟨151, 163⟩, ⟨151, 157⟩, name 158 162 "Unit", .unit ⟨162, 163⟩⟩⟩,
        aliasedImport,
        ⟨⟨[], none⟩, .useItem ⟨⟨202, 219⟩, ⟨202, 205⟩,
-          ⟨⟨206, 213⟩, none, .moduleKeyword ⟨206, 210⟩ .self,
-            [(⟨210, 212⟩, .ident (name 212 213 "d"))]⟩,
+          ⟨⟨206, 213⟩, none, ⟨⟨206, 210⟩, "self"⟩, [⟨⟨210, 212⟩, ⟨⟨212, 213⟩, "d"⟩⟩]⟩,
           some ⟨⟨214, 216⟩, .underscore ⟨217, 218⟩⟩, ⟨218, 219⟩⟩⟩,
        ⟨⟨[], none⟩, .fnItem (emptyFn 220)⟩]⟩ := by cbv
 
@@ -83,7 +83,7 @@ example : parseItemFile "struct Empty {} struct S { a: (), } use crate::X;" = .o
         .named ⟨25, 26⟩ ⟨34, 35⟩ [⟨⟨[], none⟩,
           ⟨⟨27, 32⟩, name 27 28 "a", ⟨28, 29⟩, .unit ⟨30, 32⟩, some ⟨32, 33⟩⟩⟩]⟩⟩,
        ⟨⟨[], none⟩, .useItem ⟨⟨36, 49⟩, ⟨36, 39⟩,
-        ⟨⟨40, 48⟩, none, .moduleKeyword ⟨40, 45⟩ .crate, [(⟨45, 47⟩, .ident (name 47 48 "X"))]⟩,
+        ⟨⟨40, 48⟩, none, ⟨⟨40, 45⟩, "crate"⟩, [⟨⟨45, 47⟩, ⟨⟨47, 48⟩, "X"⟩⟩]⟩,
         none, ⟨48, 49⟩⟩⟩]⟩ := by cbv
 
 private def itemPrefix (source : String) : Except Diagnostic (Decorated Item × List TokenTree) := do

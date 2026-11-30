@@ -39,9 +39,11 @@ retain their existing contracts.
   struct generics and `where` clauses are outside this fragment.
   [Rust Reference, structs](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/structs.md)
 - Simple `use` declarations preserve the path, optional `as` alias and
-  semicolon. Paths support an optional initial `::`, one or more identifier
-  or `crate`/`self`/`super` segments, and joint `::` separators. Identifiers
-  retain the raw-name flag and span. An alias can be an identifier or `_`.
+  semicolon. They use the same `SimplePath` grammar as attributes and macro
+  paths, with an optional initial `::`, one or more identifier or
+  `crate`/`self`/`super` segments, and joint `::` separators. Segments retain
+  their written spelling, including `r#`, and their span. An alias can be an
+  identifier with its raw-name flag or `_`.
   Braced and glob imports and the macro-only `$crate` segment are outside this
   fragment.
   [Rust Reference, use declarations](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/use-declarations.md)
