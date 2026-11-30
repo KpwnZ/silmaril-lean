@@ -65,6 +65,7 @@ CHECK_TARGETS += PEGCanonicalWhileTests
 CHECK_TARGETS += +Silmaril.SSA.Isotope.LetParIter.Refinement.Thms
 CHECK_TARGETS += +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Lowering.Axioms
 CHECK_TARGETS += +Silmaril.Proofs.Semantics.Brookes.Divergence.Simulation.Axioms
+CHECK_TARGETS += +Silmaril.Proofs.Semantics.Brookes.Divergence.Simulation.Congruence.Axioms
 CHECK_TARGETS += DatetimeFalsehoodClockTests
 
 SQLITE_LEMON_SOURCE_TARGET := +Silmaril.Formats.Sqlite.Grammar.Lemon.Pinned.Thms
