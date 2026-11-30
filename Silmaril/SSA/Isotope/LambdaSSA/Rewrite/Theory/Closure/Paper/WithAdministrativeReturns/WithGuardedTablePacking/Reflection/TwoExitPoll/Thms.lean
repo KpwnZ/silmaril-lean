@@ -59,6 +59,13 @@ theorem observe_eq_of_eqv {r s : Region signature.Instr} (h : Eqv false [Bit] r 
     observe r g = observe s g :=
   observe_eq_of_eqv_proof h g
 
+/-- Categorical validity implies equality in the ordered trace model,
+which satisfies the coherence and tensor assumptions of `Valid`. -/
+theorem observe_eq_of_valid {r s : Region signature.Instr}
+    {hr : HasType [Bit] r Exits} {hs : HasType [Bit] s Exits} (h : Valid hr hs) (g : Bool) :
+    observe r g = observe s g :=
+  observe_eq_of_valid_proof h g
+
 theorem Poll.observe_canonical (a : Poll) (g : Bool) :
     observe a.canonical g = iter a.round g :=
   observe_canonical_proof a g

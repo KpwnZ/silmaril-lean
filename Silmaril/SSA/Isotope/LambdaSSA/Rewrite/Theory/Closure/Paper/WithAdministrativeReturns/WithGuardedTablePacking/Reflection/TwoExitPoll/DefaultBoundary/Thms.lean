@@ -23,6 +23,7 @@ public section
 
 namespace Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll.DefaultBoundary
 
+open Paper.WithCaseBind.BitQuery (signature)
 open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Reply.Payload (Bit)
 
 /-- Default Paper removes the variable alias and the unused unit binder
@@ -53,6 +54,13 @@ theorem same_trace : observe withAlias.written = observe direct.written :=
 /-- The constructor case alone separates the whole CFGs in default Paper. -/
 theorem known_ne_default : ¬ Paper.Eqv [Bit] withKnown.written direct.written Exits :=
   known_ne_default_proof
+
+/-- The same observer validates unary return fusion with the binder marker
+disabled, so unary fusion alone does not remove the constructor case. -/
+theorem known_ne_unary :
+    ¬ Paper.Extension.Eqv (Paper.UnaryReturn.Step (Φ := signature.Instr)) [Bit]
+      withKnown.written direct.written Exits :=
+  known_ne_unary_proof
 
 /-- The original alias and direct spellings give a counterexample to
 default replay reflection at this exact two-exit interface. -/

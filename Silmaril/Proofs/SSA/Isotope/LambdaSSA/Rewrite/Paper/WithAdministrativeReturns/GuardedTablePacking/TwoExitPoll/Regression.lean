@@ -1,6 +1,6 @@
 module
 
-import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.DefaultBoundary.Thms
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.MinimalRepair.Thms
 
 namespace Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll.Tests
 
@@ -44,6 +44,18 @@ example (right : Bool) :
 example : ¬ Eqv false [Bit] direct.written swapped.written [Bit, Bit] := by
   intro replay
   have eq := direct.poll_eq_of_observe swapped (observe_eq_of_eqv replay false)
+  cases eq
+
+example : ¬ WithConstructorCaseOperands.Eqv [Bit] MinimalRepair.withNestedLet.written direct.written Exits :=
+  MinimalRepair.nested_ne_constructor
+
+example : WithConstructorCaseOperands.WithUnaryReturn.Eqv [Bit] MinimalRepair.withNestedLet.written
+    direct.written Exits :=
+  (MinimalRepair.replay_iff_observe _ _).2 MinimalRepair.nested_same_trace
+
+example : ¬ Valid direct.written_typed.hasType swapped.written_typed.hasType := by
+  intro h
+  have eq := direct.poll_eq_of_observe swapped (observe_eq_of_valid h false)
   cases eq
 
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll.Tests
