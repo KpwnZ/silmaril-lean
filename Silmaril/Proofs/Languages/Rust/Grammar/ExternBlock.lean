@@ -223,35 +223,41 @@ private theorem parseForeignParams_sound {eofByte fuel : Nat} {seen : List Strin
     | nil => cases h; exact .nil
     | cons first trees =>
       simp only [parseForeignParams] at h
-      cases matched : foreignVariadicSuffix Parser.externMemberParsers eofByte (first :: trees) with
-      | some marker =>
-        simp only [matched] at h
-        cases h
-        exact .variadic (foreignVariadicSuffix_sound matched)
-      | none =>
-        simp only [matched] at h
-        have absent := foreignVariadicSuffix_none_iff.mp matched
-        cases parsed : parseForeignParam Parser.externMemberParsers eofByte (first :: trees) with
-        | error => simp [parsed, bind, Except.bind] at h
-        | ok result =>
-          obtain ⟨param, afterParam⟩ := result
-          simp only [parsed, bind, Except.bind] at h
-          cases fresh : addForeignParamName seen param.pattern with
-          | error => simp [fresh] at h
-          | ok next =>
-            simp only [fresh] at h
-            split at h
-            · cases h
-              exact .last absent (parseForeignParam_sound parsed) (addForeignParamName_sound fresh)
-            · rename_i span spacing suffix
-              cases tail : parseForeignParams Parser.externMemberParsers eofByte fuel next suffix with
-              | error => simp [tail] at h
-              | ok result =>
-                obtain ⟨params, marker⟩ := result
-                simp only [tail] at h
-                cases h
-                exact .comma absent (parseForeignParam_sound parsed) (addForeignParamName_sound fresh) (ih tail)
-            · contradiction
+      cases decorated : ItemSequence.parseOuterAttrs eofByte (first :: trees) with
+      | error => simp [decorated, bind, Except.bind] at h
+      | ok result =>
+        obtain ⟨attrs, input⟩ := result
+        simp only [decorated, bind, Except.bind] at h
+        cases matched : foreignVariadicSuffix Parser.externMemberParsers eofByte input with
+        | some marker =>
+          simp only [matched] at h
+          cases h
+          exact .variadic decorated (foreignVariadicSuffix_sound matched)
+        | none =>
+          simp only [matched] at h
+          have absent := foreignVariadicSuffix_none_iff.mp matched
+          cases parsed : parseForeignParam Parser.externMemberParsers eofByte input with
+          | error => simp [parsed] at h
+          | ok result =>
+            obtain ⟨param, afterParam⟩ := result
+            simp only [parsed] at h
+            cases fresh : addForeignParamName seen param.pattern with
+            | error => simp [fresh] at h
+            | ok next =>
+              simp only [fresh] at h
+              split at h
+              · cases h
+                exact .last decorated absent (parseForeignParam_sound parsed) (addForeignParamName_sound fresh)
+              · rename_i span spacing suffix
+                cases tail : parseForeignParams Parser.externMemberParsers eofByte fuel next suffix with
+                | error => simp [tail] at h
+                | ok result =>
+                  obtain ⟨params, marker⟩ := result
+                  simp only [tail] at h
+                  cases h
+                  exact .comma decorated absent (parseForeignParam_sound parsed)
+                    (addForeignParamName_sound fresh) (ih tail)
+              · contradiction
 
 private theorem parseForeignParams_complete {eofByte fuel : Nat} {seen : List String}
     {trees : List TokenTree} {params : List ForeignParam} {marker : Option ForeignVariadic}
@@ -259,14 +265,18 @@ private theorem parseForeignParams_complete {eofByte fuel : Nat} {seen : List St
     parseForeignParams Parser.externMemberParsers eofByte fuel seen trees = .ok (params, marker) := by
   induction h with
   | nil => simp [parseForeignParams]
-  | last absent head fresh =>
-    simp [parseForeignParams, foreignVariadicSuffix_none_iff.mpr absent, parseForeignParam_complete head,
+  | last decoration absent head fresh =>
+    simp only [productionForeignMemberGrammar] at decoration
+    simp [parseForeignParams, decoration, foreignVariadicSuffix_none_iff.mpr absent, parseForeignParam_complete head,
       addForeignParamName_complete fresh, bind, Except.bind, pure, Except.pure]
-  | comma absent head fresh _ ih =>
-    simp [parseForeignParams, foreignVariadicSuffix_none_iff.mpr absent, parseForeignParam_complete head,
+  | comma decoration absent head fresh _ ih =>
+    simp only [productionForeignMemberGrammar] at decoration
+    simp [parseForeignParams, decoration, foreignVariadicSuffix_none_iff.mpr absent, parseForeignParam_complete head,
       addForeignParamName_complete fresh, ih, bind, Except.bind, pure, Except.pure]
-  | variadic suffix =>
-    simp [parseForeignParams, foreignVariadicSuffix_complete suffix, pure, Except.pure]
+  | variadic decoration suffix =>
+    simp only [productionForeignMemberGrammar] at decoration
+    simp [parseForeignParams, decoration, foreignVariadicSuffix_complete suffix, bind, Except.bind,
+      pure, Except.pure]
 
 private theorem parseForeignReturnType_sound {eofByte : Nat} {trees rest : List TokenTree}
     {returnType : Option (Span × Ty)}

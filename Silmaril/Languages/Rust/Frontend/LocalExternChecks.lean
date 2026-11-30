@@ -70,6 +70,23 @@ namespace Silmaril.Languages.Rust.Frontend
     | _, _ => false
   | _ => false
 
+#guard match parseFile "fn f() { unsafe extern { fn g(#[a] _: u8, #[b] ...); } let x = (); x }" with
+  | .ok ⟨_, [item]⟩ =>
+    match item.body.stmts, item.body.tail with
+    | [.externBlock [] block, .letBind letSpan _ none _], some (.path tail _ []) =>
+      match block.members with
+      | [.declaration ⟨_, _, _, .function header, _, _⟩] =>
+        match header.params, header.variadic with
+        | [⟨span, .wildcard _, _, _, some comma, [a]⟩], some marker =>
+          span == ⟨35, 40⟩ && comma == ⟨40, 41⟩ && a.span == ⟨30, 34⟩ &&
+          marker.span == ⟨47, 50⟩ && marker.binder.isNone && marker.commaSpan.isNone &&
+          (marker.outerAttrs.any fun b => b.span == ⟨42, 46⟩ && b.path.head.spelling == "b") &&
+          letSpan == ⟨55, 66⟩ && tail == ⟨67, 68⟩
+        | _, _ => false
+      | _ => false
+    | _, _ => false
+  | _ => false
+
 private def issue (source : String) : Option (Phase × ErrorCode × Span) :=
   match parseFile source with
   | .error e => some (e.phase, e.code, e.span)
