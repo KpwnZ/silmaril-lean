@@ -13,7 +13,8 @@ run_cmd do
       ``equivalent_pairEta, ``equivalent_caseEta, ``equivalent_emptyInitial, ``equivalent_bindLet,
       ``equivalent_bindLetPair, ``equivalent_bindLetCase, ``equivalent_bindOp, ``equivalent_bindPair,
       ``equivalent_bindCase, ``equivalent_pairBeta, ``equivalent_caseBetaL, ``equivalent_caseBetaR,
-      ``lowerNative_bsubst, ``lowerNative_instantiate, ``equivalent_letBeta, ``compares_of, ``compares_imported_of,
+      ``lowerNative_bsubst, ``lowerNative_instantiate, ``lowerNative_underBinder_instantiate,
+      ``equivalent_letBeta, ``compares_of, ``compares_imported_of,
       ``imported_eta_equivalent,
       ``nested_cast_eta, ``nested_cast_bind, ``imported_cast_middle, ``nested_cast_beta,
       ``cast_beta_under_feedback, ``eta_preserves_silent] do
