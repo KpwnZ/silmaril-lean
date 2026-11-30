@@ -27,6 +27,27 @@ private def out := retag (initCall initial) (1, -2) 3 7
       item.effective (-2), item.effective (-1))) ==
   some ([3, 5], some 7, ⟨.initialized, .reserved false⟩, ⟨.lazy, .reserved false⟩)
 
+-- The implicit read preserves a live older strong protector on a Frozen sibling.
+private def frozenAlias : Sparse.Item :=
+  ⟨⟨4, [3], some ⟨4, .strong⟩, .frozen⟩, fun off =>
+    if off = -2 then some ⟨.initialized, .frozen⟩ else none⟩
+
+private def aliased : Sparse.State :=
+  { initial with blocks := fun b => if b = 1 then some [root, frozenAlias] else none }
+
+private def aliasedOut := retag (initCall aliased) (1, -2) 3 7
+
+#guard aliasedOut.isSome
+#guard (aliasedOut.bind fun s => s.blocks 1).map
+    (List.map fun node => (node.info.path, node.info.protector, node.effective (-2))) ==
+  some [([3], none, ⟨.initialized, .active⟩),
+    ([3, 5], some ⟨7, .strong⟩, ⟨.initialized, .reserved false⟩),
+    ([3, 4], some ⟨4, .strong⟩, ⟨.initialized, .frozen⟩)]
+
+-- The same live initialized Frozen sibling blocks the later foreign write.
+#guard (aliasedOut.bind fun s => (s.blocks 1).bind fun tree =>
+  ProtectedWrite.write tree s.calls ⟨(1, -2), 5, 1⟩).isNone
+
 -- Frozen insertion at the first of two siblings, each with its own child.
 private def frozenItem (tag : Sparse.NumericTag) : Source.Frozen.Item :=
   ⟨tag, none, .disabled, fun _ => none⟩
