@@ -104,39 +104,4 @@ theorem call_values {r : Res} {argsS argsT : List Result} {valuesS valuesT : Lis
         subst rt
         exact .cons rel (ih restS restT)
 
-/-- Frozen `tstep_end_call_inv` at an already evaluated result, including the
-value restriction and the precise state change at the top of the stack. -/
-theorem endCall_inv {fns : FunctionEnv} {result : Result}
-    {before : State} {next : ThreadConfig}
-    (step : ThreadStep fns (.endCall result.toExpr, before) next) :
-    ∃ value call rest, result = .value value ∧ before.calls = call :: rest ∧
-      next = (.value value, { before with calls := rest }) := by
-  rcases next with ⟨dst, after⟩
-  cases step with
-  | step prim =>
-    generalize h : Expr.endCall result.toExpr = e at prim
-    cases prim with
-    | @context ctx redex out _ _ _ head =>
-      cases ctx using List.reverseRecOn with
-      | nil =>
-        simp only [Context.plug] at h ⊢
-        cases head with
-        | pure p => cases p <;> simp at h
-        | memory m =>
-          cases m <;> simp [HeadExpr.toExpr] at h
-          case endCall lifecycle =>
-            have eq := result_eq_value h
-            cases lifecycle with
-            | endCall _ _ rest top => exact ⟨_, _, rest, eq, top, rfl⟩
-      | append_singleton ctx item =>
-        rw [Context.plug_append] at h
-        have none := plug_nonresult (ctx := ctx) head.toResult_eq_none
-        cases item <;> simp [Context.plug, ContextItem.plug] at h
-        exact (result_nonstep h.symm none).elim
-
-theorem endCall_step {fns : FunctionEnv} {value : Value} {before : State}
-    {call : CallId} {rest : ActiveCalls} (top : before.calls = call :: rest) :
-    ThreadStep fns (.endCall (.value value), before) (.value value, { before with calls := rest }) :=
-  .step (.context [] (.memory (.endCall (.endCall call value rest top))))
-
 end Silmaril.Proofs.Semantics.Rust.StackedBorrows.POPL20.LocalAdequacy

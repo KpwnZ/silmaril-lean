@@ -55,8 +55,8 @@ theorem localMain_conf {fs ft : FunctionEnv} (main : HasMain fs) (funs : SimLoca
   exact SimLocalConf.intro (.nil unit) body world
 
 theorem sim_prog_sim_classical {fs ft : FunctionEnv}
-    (update : EndCallWorldUpdate) (main : HasMain fs) (funs : SimLocalFuns fs ft)
+    (main : HasMain fs) (funs : SimLocalFuns fs ft)
     {obs : Observation} (behavior : BehavesProgram ft obs) : BehavesProgram fs obs :=
-  behavesProgram_of_globalSim (sim_local_conf_sim update funs (localMain_conf main funs)) behavior
+  behavesProgram_of_globalSim (sim_local_conf_sim funs (localMain_conf main funs)) behavior
 
 end Silmaril.Proofs.Semantics.Rust.StackedBorrows.POPL20.LocalAdequacy

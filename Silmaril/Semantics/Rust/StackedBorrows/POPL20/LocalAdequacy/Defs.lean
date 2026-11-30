@@ -46,15 +46,4 @@ inductive SimLocalConf (fs ft : FunctionEnv) : Nat → ThreadConfig → ThreadCo
       (world : Res.Wsat (ambient • r) src.2 tgt.2) :
       SimLocalConf fs ft idx (ks.plug src.1, src.2) (kt.plug tgt.1, tgt.2)
 
-/-- The world-satisfaction obligation of synchronized `EndCall` in the frozen
-[`sim_body_end_call`](https://gitlab.mpi-sws.org/FP/stacked-borrows/blob/1e98a4b8b70684247390b3cfee5c68b1a889ab30/theories/sim/refl_mem_step.v#L2063-2160).
-The two states pop the same call and the active resource erases its empty
-exclusive token under the ambient frame. -/
-def EndCallWorldUpdate : Prop :=
-  ∀ (ambient r : Res) (src tgt : State) (call : CallId) (callerCalls : ActiveCalls),
-    Res.Wsat (ambient • r) src tgt → Res.EndCallSat r call →
-    tgt.calls = call :: callerCalls →
-    Res.Wsat (ambient • (r.1, r.2.erase call)) { src with calls := callerCalls }
-      { tgt with calls := callerCalls }
-
 end Silmaril.Semantics.Rust.StackedBorrows.POPL20
