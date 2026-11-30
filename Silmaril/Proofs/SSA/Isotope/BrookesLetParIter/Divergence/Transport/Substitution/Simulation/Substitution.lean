@@ -19,36 +19,33 @@ variable {ν : Type} [DecidableEq ν] {Γ : Ctx ν SCType} {n k : Nat}
   {σ : Fin n → LetParIter.Tm ν Instr k} {A B : SCType}
 
 set_option backward.isDefEq.respectTransparency false in
-private theorem silent_up {s : Subst (Γ := Γ) β δ σ} {γ : CtxDen Γ}
+private theorem simulations_up {s : Subst (Γ := Γ) β δ σ} {γ : CtxDen Γ}
     {ρ : BoundDen δ} {ξ : BoundDen β}
-    (hs : ∀ i, ∃ steps, (lower (s i) γ ρ).SilentReturn (BoundDen.get ξ i) steps)
+    (hs : ∀ i, (lower (s i) γ ρ).MutuallySimulates (Lowered.returning (BoundDen.get ξ i)))
     (C : SCType) (c : value C) :
-    ∀ i, ∃ steps, (lower (s.up C i) γ (ρ, c)).SilentReturn
-      (BoundDen.get (β := .snoc β C) (ξ, c) i) steps := by
+    ∀ i, (lower (s.up C i) γ (ρ, c)).MutuallySimulates
+      (Lowered.returning (BoundDen.get (β := .snoc β C) (ξ, c) i)) := by
   intro i
   refine Fin.cases ?_ (fun j => ?_) i
-  · exact ⟨0, .done rfl⟩
-  · obtain ⟨steps, h⟩ := hs j
-    exact ⟨steps, (lower_lift (X := C) (s j) γ ρ c).symm ▸ h⟩
+  · exact MutuallySimulates.refl (Lowered.returning c)
+  · exact (lower_lift (X := C) (s j) γ ρ c).symm ▸ hs j
 
 set_option backward.isDefEq.respectTransparency false in
-theorem lower_bsubst_mutuallySimulates {t : LetParIter.Tm ν Instr n}
+theorem lower_bsubst_mutuallySimulates_of {t : LetParIter.Tm ν Instr n}
     (d : Parallel.Derivation Instr Γ β t A) (s : Subst (Γ := Γ) β δ σ)
     (γ : CtxDen Γ) (ρ : BoundDen δ) (ξ : BoundDen β)
-    (hs : ∀ i, ∃ steps, (lower (s i) γ ρ).SilentReturn (BoundDen.get ξ i) steps) :
+    (hs : ∀ i, (lower (s i) γ ρ).MutuallySimulates (Lowered.returning (BoundDen.get ξ i))) :
     (lower (Typing.bsubst s d) γ ρ).MutuallySimulates (lower d γ ξ) := by
   induction d generalizing k δ with
   | fv h => exact MutuallySimulates.refl (Lowered.returning (CtxDen.lookup γ _ h))
-  | bv =>
-      obtain ⟨_, h⟩ := hs _
-      exact silentReturn_mutuallySimulates h
+  | bv => exact hs _
   | unit => exact MutuallySimulates.refl (Lowered.returning ())
   | op _ ih | inl _ ih | inr _ ih | abort _ ih =>
       simp only [Typing.bsubst, lower]
       exact MutuallySimulates.bind (ih s ρ ξ hs) (fun _ => MutuallySimulates.refl _)
   | let₁ _ _ iha ihb =>
       simp only [Typing.bsubst, lower]
-      exact MutuallySimulates.bind (iha s ρ ξ hs) fun a => ihb (s.up _) (ρ, a) (ξ, a) (silent_up hs _ a)
+      exact MutuallySimulates.bind (iha s ρ ξ hs) fun a => ihb (s.up _) (ρ, a) (ξ, a) (simulations_up hs _ a)
   | pair _ _ iha ihb =>
       simp only [Typing.bsubst, lower]
       exact MutuallySimulates.bind (iha s ρ ξ hs) fun a =>
@@ -56,20 +53,30 @@ theorem lower_bsubst_mutuallySimulates {t : LetParIter.Tm ν Instr n}
   | let₂ _ _ iha ihb =>
       simp only [Typing.bsubst, lower]
       exact MutuallySimulates.bind (iha s ρ ξ hs) fun ab =>
-        ihb ((s.up _).up _) _ _ (silent_up (silent_up hs _ ab.1) _ ab.2)
+        ihb ((s.up _).up _) _ _ (simulations_up (simulations_up hs _ ab.1) _ ab.2)
   | case _ _ _ ihe ihl ihr =>
       simp only [Typing.bsubst, lower]
       refine MutuallySimulates.bind (ihe s ρ ξ hs) ?_
       intro e
       cases e with
-      | inl a => exact ihl (s.up _) (ρ, a) (ξ, a) (silent_up hs _ a)
-      | inr b => exact ihr (s.up _) (ρ, b) (ξ, b) (silent_up hs _ b)
+      | inl a => exact ihl (s.up _) (ρ, a) (ξ, a) (simulations_up hs _ a)
+      | inr b => exact ihr (s.up _) (ρ, b) (ξ, b) (simulations_up hs _ b)
   | iter _ _ iha ihb =>
       simp only [Typing.bsubst]
-      exact MutuallySimulates.iterate (iha s ρ ξ hs) fun a => ihb (s.up _) (ρ, a) (ξ, a) (silent_up hs _ a)
+      exact MutuallySimulates.iterate (iha s ρ ξ hs) fun a => ihb (s.up _) (ρ, a) (ξ, a) (simulations_up hs _ a)
   | par _ _ iha ihb =>
       simp only [Typing.bsubst]
       exact MutuallySimulates.parallel (iha s ρ ξ hs) (ihb s ρ ξ hs)
+
+theorem lower_bsubst_mutuallySimulates {t : LetParIter.Tm ν Instr n}
+    (d : Parallel.Derivation Instr Γ β t A) (s : Subst (Γ := Γ) β δ σ)
+    (γ : CtxDen Γ) (ρ : BoundDen δ) (ξ : BoundDen β)
+    (hs : ∀ i, ∃ steps, (lower (s i) γ ρ).SilentReturn (BoundDen.get ξ i) steps) :
+    (lower (Typing.bsubst s d) γ ρ).MutuallySimulates (lower d γ ξ) := by
+  apply lower_bsubst_mutuallySimulates_of d s γ ρ ξ
+  intro i
+  obtain ⟨_, h⟩ := hs i
+  exact silentReturn_mutuallySimulates h
 
 theorem lower_bsubst_pure {t : LetParIter.Tm ν Instr n}
     (d : Parallel.Derivation Instr Γ β t A) (s : Subst (Γ := Γ) β δ σ)

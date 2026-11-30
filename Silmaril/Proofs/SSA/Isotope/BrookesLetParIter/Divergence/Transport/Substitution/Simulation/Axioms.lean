@@ -9,9 +9,10 @@ open Silmaril.Isotope.BrookesLetParIter.Divergence
 open Silmaril.Isotope.LetParIter (get_envOf)
 
 run_cmd do
-  for decl in [``get_envOf, ``Lowered.Simulates, ``Lowered.MutuallySimulates,
+  for decl in [``get_envOf, ``pullValue, ``Lowered.Simulates, ``Lowered.MutuallySimulates,
       ``Lowered.Simulates.observationsLE, ``Lowered.MutuallySimulates.observations,
       ``Lowered.SilentReturn.mutuallySimulates_returning, ``lower_bsubst_mutuallySimulates,
+      ``lower_bsubst_mutuallySimulates_of, ``lower_bsubst_pullValue,
       ``lower_bsubst_pure, ``lower_letBeta_mutuallySimulates, ``lower_letBeta_pure] do
     let axioms ← collectAxioms decl
     for axiomName in axioms do
