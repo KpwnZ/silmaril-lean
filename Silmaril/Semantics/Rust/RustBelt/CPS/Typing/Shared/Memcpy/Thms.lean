@@ -4,6 +4,7 @@ public import Silmaril.Semantics.Rust.RustBelt.CPS.Operational.Iris.Memcpy.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.Thms
 
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Shared.Memcpy
+import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Shared.MemcpyTyped
 
 public section
 
@@ -32,5 +33,66 @@ theorem wp_memcpy_from_shared (E : ExternalCtx) (L : LocalCtx) (κ : Lft)
             typeCtxEntry tid (.hasty p (shrCopyOwnership κ layout.own)) }} :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.wp_memcpy_from_shared E L κ layout alive tid qL F mask
     p dst old lengthEq
+
+/-- Frozen [`write_own`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/own.v#L221-227)
+for a whole-block `box`. Lend the full destination vector and retain
+its freeability. The close installs the replacement pointee ownership
+at the same layout and returns the local context. -/
+theorem write_box (E : ExternalCtx) (L : LocalCtx) (size : Nat)
+    (before after : Ownership GF) (sized : OwnershipHasSize before size)
+    (afterSized : OwnershipHasSize after size) :
+    ⊢ typedWrite E L (boxOwnership size before) size after (boxOwnership size after) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.write_box E L size before after sized afterSized
+
+/-- Frozen [`type_memcpy_iris`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L244-267)
+with the checked box-write and fractured shared-read accessors. The
+destination evaluates first. The separated points-to vectors supply
+the source and destination to `wp_memcpy`. Each close returns its own
+local-context half, and the original source reference is retained. -/
+theorem type_memcpy_iris_box_shared (E : ExternalCtx) (L : LocalCtx) (κ : Lft)
+    (layout : FracturedCopyLayout GF) (before : Ownership GF)
+    (sized : OwnershipHasSize before layout.size) (alive : LocalLifetimeAlive (GF := GF) E L κ)
+    (tid : NaInvPoolName) (qL : Qp) (F : CoPset) (mask : ↑lftN ∪ ↑lrustN ⊆ F)
+    (n : Int) (sizeEq : (layout.size : Int) = n) (pDst pSrc : Expr) :
+    ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid F -∗ localCtxAt qL L -∗
+      typeCtxEntry tid (.hasty pDst (boxOwnership layout.size before)) -∗
+      typeCtxEntry tid (.hasty pSrc (shrCopyOwnership κ layout.own)) -∗
+        WP (memcpyExpr pDst (.lit (.int n)) pSrc) @ F {{ w,
+          ⌜w = .lit .poison⌝ ∗ NonAtomicInvariant.own tid F ∗ localCtxAt qL L ∗
+            typeCtxEntry tid (.hasty pDst (boxOwnership layout.size layout.own)) ∗
+            typeCtxEntry tid (.hasty pSrc (shrCopyOwnership κ layout.own)) }} :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.type_memcpy_iris_box_shared E L κ layout before sized alive
+    tid qL F mask n sizeEq pDst pSrc
+
+/-- The box and shared Copy instance of frozen
+[`type_memcpy_instr`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L269-281). -/
+theorem type_memcpy_box_shared_instr (E : ExternalCtx) (L : LocalCtx) (κ : Lft)
+    (layout : FracturedCopyLayout GF) (before : Ownership GF)
+    (sized : OwnershipHasSize before layout.size) (alive : LocalLifetimeAlive (GF := GF) E L κ)
+    (n : Int) (sizeEq : (layout.size : Int) = n) (pDst pSrc : Expr) :
+    ⊢ typedInstruction E L
+      [.hasty pDst (boxOwnership layout.size before), .hasty pSrc (shrCopyOwnership κ layout.own)]
+      (memcpyExpr pDst (.lit (.int n)) pSrc)
+      (fun _ => [.hasty pDst (boxOwnership layout.size layout.own),
+        .hasty pSrc (shrCopyOwnership κ layout.own)]) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.type_memcpy_box_shared_instr E L κ layout before sized alive
+    n sizeEq pDst pSrc
+
+/-- The box and shared Copy instance of frozen
+[`type_memcpy`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L283-291).
+The destination is retyped at its original path. The source and every
+residual entry remain available to the body. -/
+theorem type_memcpy_box_shared_extract (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
+    (T rest : TypeCtx GF) (κ : Lft) (layout : FracturedCopyLayout GF) (before : Ownership GF)
+    (sized : OwnershipHasSize before layout.size) (alive : LocalLifetimeAlive (GF := GF) E L κ)
+    (n : Int) (sizeEq : (layout.size : Int) = n) (pDst pSrc e : Expr) (closed : e.Closed [])
+    (extract : TypeCtxExtractCtx E L
+      [.hasty pDst (boxOwnership layout.size before), .hasty pSrc (shrCopyOwnership κ layout.own)]
+      T rest) :
+    typedBody E L C (.hasty pDst (boxOwnership layout.size layout.own) ::
+        .hasty pSrc (shrCopyOwnership κ layout.own) :: rest) e ⊢
+      typedBody E L C T (.letIn .anon (memcpyExpr pDst (.lit (.int n)) pSrc) e) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.type_memcpy_box_shared_extract E L C T rest κ layout before
+    sized alive n sizeEq pDst pSrc e closed extract
 
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing
