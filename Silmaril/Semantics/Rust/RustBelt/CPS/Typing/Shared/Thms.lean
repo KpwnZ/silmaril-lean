@@ -2,8 +2,11 @@ module
 
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.Defs
 
+import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Shared.AtomicAccess
+import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Shared.FracAccess
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Shared.Fractured
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Shared.Integer
+import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Shared.IntegerAccess
 
 /-!
 The integer ownership and sharing laws follow
@@ -17,21 +20,17 @@ The borrow storage follows
 and [`frac_borrow.v`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/frac_borrow.v)
 (SHA-256 `3a666623bdf8076e30c2b4666cdad5e3496d5c04022317f7c71be356f3130f07`).
 
-The live token already required by `ty_share` lets the proof use ordinary
-replacement access for witness selection and for fracture introduction.
-The token-free `bor_fracture` also needs the atomic dead branch. The
-`Copy.copy_shr_acc` law still needs `at_bor_acc_tok` at `lftN), followed
-by `frac_bor_acc`. Atomic access must preserve the indexed slice and
-restore the lifetime mask. Fractured access must lend, park and rejoin the
-matching heap, ghost and lifetime fractions. Iris Lean supplies
-`NonAtomicInvariant.own_acc` for the separate thread-pool capability.
+The live token required by `ty_share` supports fracture introduction and
+atomic access at `lftN`. The integer Copy accessor combines fractured
+access with the non-atomic pool accessor, and the CPS read uses both
+phases of the size-one non-atomic load.
 -/
 
 public section
 
 namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing
 
-open Iris Iris.BI Iris.Std Lifetime
+open Iris Iris.BI Iris.ProgramLogic Iris.Std Lifetime
 open Operational (Location)
 
 variable {GF : BundledGFunctors}
@@ -65,6 +64,15 @@ theorem bor_share_lftN (κ : Lft) (P : IProp GF) (E : CoPset) :
     ⊢ bor G.atomicName G.intersectionName κ P ={E}=∗ lftAtomicBorrow κ P :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.bor_share_lftN κ P E
 
+/-- Frozen [`at_bor_acc_tok`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/at_borrow.v#L65-77)
+at namespace `lftN`. The close restores the same registered slice, the caller's
+mask and its exact lifetime fraction. -/
+theorem at_bor_acc_tok (κ : Lft) (P : IProp GF) (q : Qp) (E : CoPset)
+    (hE : ↑lftN ⊆ E) :
+    ⊢ lftCtx -∗ lftAtomicBorrow κ P -∗ lft_tok G.atomicName q κ ={E,E \ ↑lftN}=∗
+      ▷ P ∗ (▷ P ={E \ ↑lftN,E}=∗ lft_tok G.atomicName q κ) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.at_bor_acc_tok κ P q E hE
+
 /-- The token-backed live case of source
 [`bor_fracture`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/frac_borrow.v#L39-54).
 Store the full payload and fractional ghost name, and guard the original
@@ -81,6 +89,15 @@ theorem frac_bor_shorten (κ κ' : Lft) (φ : Qp → IProp GF) :
     ⊢ lft_incl G.atomicName κ κ' -∗ fracturedBorrow κ' φ -∗ fracturedBorrow κ φ :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.frac_bor_shorten κ κ' φ
 
+/-- Frozen [`frac_bor_acc`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/frac_borrow.v#L115-121).
+A positive delayed fraction is lent at the caller's mask. Returning it
+rejoins payload and ghost ownership and releases the exact lifetime token. -/
+theorem frac_bor_acc (κ : Lft) (φ : Qp → IProp GF) [Fractional φ] (q : Qp) (E : CoPset)
+    (hE : ↑lftN ⊆ E) :
+    ⊢ lftCtx -∗ fracturedBorrow κ φ -∗ lft_tok G.atomicName q κ ={E}=∗
+      ∃ loan : Qp, (▷ φ loan) ∗ (▷ φ loan ={E}=∗ lft_tok G.atomicName q κ) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.frac_bor_acc κ φ q E hE
+
 /-- Frozen `ty_shr_mono` for integer sharing. -/
 theorem integer_shr_mono (κ κ' : Lft) (tid : NaInvPoolName) (l : Location) :
     ⊢ lft_incl G.atomicName κ' κ -∗ integerShared κ tid l -∗ integerShared κ' tid l :=
@@ -93,5 +110,30 @@ theorem integer_share (κ : Lft) (tid : NaInvPoolName) (l : Location) (q : Qp)
     ⊢ lftCtx -∗ bor G.atomicName G.intersectionName κ (ownedCells l integerOwnership tid) -∗
       lft_tok G.atomicName q κ ={E}=∗ integerShared κ tid l ∗ lft_tok G.atomicName q κ :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.integer_share κ tid l q E hE
+
+/-- The primitive integer instance of frozen
+[`Copy.copy_shr_acc`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L392-402).
+The two-location premise follows the source's size-plus-one footprint.
+The close restores the original pool mask and the exact caller token. -/
+theorem integer_copy_shr_acc (κ : Lft) (tid : NaInvPoolName) (l : Location) (q : Qp)
+    (E F : CoPset) (hE : ↑lftN ∪ ↑shrN ⊆ E) (hF : shrLocsE l 2 ⊆ F) :
+    ⊢ lftCtx -∗ integerShared κ tid l -∗ NonAtomicInvariant.own tid F -∗
+      lft_tok G.atomicName q κ ={E}=∗
+        ∃ r : Qp, NonAtomicInvariant.own tid (F \ shrLocsE l 1) ∗
+          (▷ integerCellsAt l r tid) ∗
+          (NonAtomicInvariant.own tid (F \ shrLocsE l 1) -∗
+            (▷ integerCellsAt l r tid) ={E}=∗ NonAtomicInvariant.own tid F ∗
+              lft_tok G.atomicName q κ) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.integer_copy_shr_acc κ tid l q E F hE hF
+
+/-- A CPS two-phase non-atomic read through an existing shared integer
+interpretation, with the original non-atomic pool and lifetime token returned. -/
+theorem wp_integer_shared_read (κ : Lft) (tid : NaInvPoolName) (l : Location) (q : Qp)
+    (E F : CoPset) (hE : ↑lftN ∪ ↑shrN ⊆ E) (hF : shrLocsE l 2 ⊆ F) :
+    ⊢ lftCtx -∗ integerShared κ tid l -∗ NonAtomicInvariant.own tid F -∗
+      lft_tok G.atomicName q κ -∗
+        WP (Expr.read .na1 (.lit (.loc l))) @ E {{ v,
+          integerOwnership tid [v] ∗ NonAtomicInvariant.own tid F ∗ lft_tok G.atomicName q κ }} :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.wp_integer_shared_read κ tid l q E F hE hF
 
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing
