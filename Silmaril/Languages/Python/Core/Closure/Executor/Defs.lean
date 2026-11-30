@@ -366,9 +366,15 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     withHeap heap ((receiver.slice? bounds).elim (.error (.defined .zeroSliceStep)) (fun result => .ok (.text result)))
   | .closure code select => pure (.function (frame.closure code select))
 
-def Operand.evalIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+def Operand.prepareIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
     (operand : Operand layout) : EStateM.Result Failure Heap Value :=
   operand.evalWith Preparation.ordinary globals frame heap
+
+/-- Inspect the completion of an operand evaluation. Execution uses
+`prepareIn` to settle its reached heap. -/
+def Operand.evalIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+    (operand : Operand layout) : Except Failure Value :=
+  preparationResult (operand.prepareIn globals heap frame)
 
 def evalArgumentsIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
     (arguments : List (Operand layout)) : EStateM.Result Failure Heap (List Value) :=
@@ -443,7 +449,7 @@ def invokeNative (heap : Heap) (caller : Call.Saved Continuation) (stack : Stack
 def tryOperations (globals : GlobalLookup) :
     Try.Operations layout (Call.Environment layout) (Operand layout) (NameRead layout) where
   eval environment operand :=
-    match operand.evalIn globals environment.1 environment.2 with
+    match operand.prepareIn globals environment.1 environment.2 with
     | .ok value heap => .ok value (heap, environment.2)
     | .error failure heap => .error failure (heap, environment.2)
   readName environment name := name.evalIn globals environment.1 environment.2
@@ -459,18 +465,18 @@ def afterTry (outcome : Try.Outcome (Call.Environment layout)) (next : Body layo
 /-- Execute one transition, preserving the heap in terminal states. -/
 def advanceIn (table : CodeTable) (globals : GlobalLookup) : State → Option Transition
   | .running heap frame (.ret operand) stack =>
-    some <| match operand.evalIn globals heap frame with
+    some <| match operand.prepareIn globals heap frame with
     | .ok value reached => (none, .delivering reached stack (.ok value))
     | .error error reached => fail reached stack error
   | .running heap frame (.store destination operand next) stack =>
-    some <| match operand.evalIn globals heap frame with
+    some <| match operand.prepareIn globals heap frame with
     | .ok value reached => resumeStore reached frame destination value next stack
     | .error error reached => fail reached stack error
   | .running heap frame (.storeDictionary destination entries next) stack =>
     let (object, reached) := heap.materializeDictionary entries
     some (resumeStore reached frame (.local destination) (.dictionary object) next stack)
   | .running heap frame (.assert test next) stack =>
-    some <| match test.evalIn globals heap frame with
+    some <| match test.prepareIn globals heap frame with
     | .ok value reached =>
       if value.truth reached then (none, .running reached frame next stack)
       else (none, .delivering reached stack (.error .assertionError))

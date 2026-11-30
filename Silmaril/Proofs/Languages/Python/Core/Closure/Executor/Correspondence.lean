@@ -45,7 +45,7 @@ theorem readCodeNames_iff {table : CodeTable} {fn : Function} {names : List Stri
     cases profile <;> simp [MetadataField.select, tuple]
 
 private theorem name_read_eval (source : NameRead layout) :
-    source.operand.evalIn globals heap frame = withHeap heap (source.evalIn globals heap frame) := by
+    source.operand.prepareIn globals heap frame = withHeap heap (source.evalIn globals heap frame) := by
   cases source <;> rfl
 
 private theorem prepared_argument_eval (argument : PreparedArgument layout) :
@@ -86,62 +86,62 @@ theorem eval_prepared_call (callee : NameRead layout) (arguments : List (Prepare
   | ok saved _ => cases saved; rfl
 
 private theorem eval_eq {operand : Operand layout} {result : EStateM.Result Failure Heap Value}
-    (eval : EvaluatesIn globals frame heap operand result) : operand.evalIn globals heap frame = result := by
+    (eval : EvaluatesIn globals frame heap operand result) : operand.prepareIn globals heap frame = result := by
   induction eval with
-  | globalFound found => simp [Operand.evalIn, Operand.evalWith, readHeap, NameRead.evalIn, found, withHeap]
-  | globalMissing missing => simp [Operand.evalIn, Operand.evalWith, readHeap, NameRead.evalIn, missing, withHeap]
+  | globalFound found => simp [Operand.prepareIn, Operand.evalWith, readHeap, NameRead.evalIn, found, withHeap]
+  | globalMissing missing => simp [Operand.prepareIn, Operand.evalWith, readHeap, NameRead.evalIn, missing, withHeap]
   | binaryLeftError _ first =>
-    simp only [Operand.evalIn] at first
-    simp [Operand.evalIn, Operand.evalWith, bind, EStateM.bind, first]
+    simp only [Operand.prepareIn] at first
+    simp [Operand.prepareIn, Operand.evalWith, bind, EStateM.bind, first]
   | binaryRightError _ _ first second =>
-    simp only [Operand.evalIn] at first second
-    simp [Operand.evalIn, Operand.evalWith, bind, EStateM.bind, first, second]
+    simp only [Operand.prepareIn] at first second
+    simp [Operand.prepareIn, Operand.evalWith, bind, EStateM.bind, first, second]
   | binaryValues _ _ first second =>
-    simp only [Operand.evalIn] at first second
-    simp [Operand.evalIn, Operand.evalWith, bind, EStateM.bind, first, second]
+    simp only [Operand.prepareIn] at first second
+    simp [Operand.prepareIn, Operand.evalWith, bind, EStateM.bind, first, second]
   | _ => rfl
 
 private theorem eval_rule (operand : Operand layout) :
-    EvaluatesIn globals frame heap operand (operand.evalIn globals heap frame) := by
+    EvaluatesIn globals frame heap operand (operand.prepareIn globals heap frame) := by
   induction operand generalizing heap with
   | readGlobal name =>
     cases found : globals name with
-    | none => simpa [Operand.evalIn, Operand.evalWith, readHeap, NameRead.evalIn, found, withHeap] using
+    | none => simpa [Operand.prepareIn, Operand.evalWith, readHeap, NameRead.evalIn, found, withHeap] using
         (EvaluatesIn.globalMissing (heap := heap) (frame := frame) found)
-    | some value => simpa [Operand.evalIn, Operand.evalWith, readHeap, NameRead.evalIn, found, withHeap] using
+    | some value => simpa [Operand.prepareIn, Operand.evalWith, readHeap, NameRead.evalIn, found, withHeap] using
         (EvaluatesIn.globalFound (heap := heap) (frame := frame) found)
   | binaryInt op left right ihLeft ihRight =>
     have leftRule := ihLeft (heap := heap)
-    simp only [Operand.evalIn] at leftRule
+    simp only [Operand.prepareIn] at leftRule
     cases first : left.evalWith Preparation.ordinary globals frame heap with
     | error error reached =>
       rw [first] at leftRule
-      simpa [Operand.evalIn, Operand.evalWith, first, bind, EStateM.bind] using
+      simpa [Operand.prepareIn, Operand.evalWith, first, bind, EStateM.bind] using
         (EvaluatesIn.binaryLeftError (right := right) leftRule)
     | ok lhs reached =>
       have rightRule := ihRight (heap := reached)
-      simp only [Operand.evalIn] at rightRule
+      simp only [Operand.prepareIn] at rightRule
       rw [first] at leftRule
       cases second : right.evalWith Preparation.ordinary globals frame reached with
       | error error after =>
         rw [second] at rightRule
-        simpa [Operand.evalIn, Operand.evalWith, first, second, bind, EStateM.bind] using
+        simpa [Operand.prepareIn, Operand.evalWith, first, second, bind, EStateM.bind] using
           (EvaluatesIn.binaryRightError leftRule rightRule)
       | ok rhs after =>
         rw [second] at rightRule
-        simpa [Operand.evalIn, Operand.evalWith, first, second, bind, EStateM.bind] using
+        simpa [Operand.prepareIn, Operand.evalWith, first, second, bind, EStateM.bind] using
           (EvaluatesIn.binaryValues leftRule rightRule)
   | _ => constructor
 
 private theorem evalArgumentsIn_cons (head : Operand layout) (tail : List (Operand layout)) :
     evalArgumentsIn globals heap frame (head :: tail) =
-      match head.evalIn globals heap frame with
+      match head.prepareIn globals heap frame with
       | .error failure reached => .error failure reached
       | .ok value reached =>
         match evalArgumentsIn globals reached frame tail with
         | .error failure after => .error failure after
         | .ok values after => .ok (value :: values) after := by
-  simp only [evalArgumentsIn, prepareArguments, Operand.evalIn]
+  simp only [evalArgumentsIn, prepareArguments, Operand.prepareIn]
   cases first : head.evalWith Preparation.ordinary globals frame heap with
   | error => simp
   | ok value reached =>
@@ -160,7 +160,7 @@ private theorem arguments_rule (operands : List (Operand layout)) :
   induction operands generalizing heap with
   | nil => exact .nil heap
   | cons head tail ih =>
-    cases first : head.evalIn globals heap frame with
+    cases first : head.prepareIn globals heap frame with
     | error error reached =>
       simpa [evalArgumentsIn_cons, first] using
         (ArgumentsIn.headError (tail := tail) (first ▸ eval_rule head))
@@ -175,13 +175,13 @@ private theorem arguments_rule (operands : List (Operand layout)) :
 
 private theorem evalCallIn_eq (callee : Operand layout) (arguments : List (Operand layout)) :
     evalCallIn globals heap frame callee arguments =
-      match callee.evalIn globals heap frame with
+      match callee.prepareIn globals heap frame with
       | .error failure reached => .error failure reached
       | .ok saved reached =>
         match evalArgumentsIn globals reached frame arguments with
         | .error failure after => .error failure after
         | .ok values after => .ok (saved, values) after := by
-  simp only [evalCallIn, evalCallWith, prepareCall, Operand.evalIn, evalArgumentsIn]
+  simp only [evalCallIn, evalCallWith, prepareCall, Operand.prepareIn, evalArgumentsIn]
   cases first : callee.evalWith Preparation.ordinary globals frame heap with
   | error => simp
   | ok value reached =>
@@ -198,7 +198,7 @@ private theorem inputs_eq {callee : Operand layout} {arguments : List (Operand l
 
 private theorem inputs_rule (callee : Operand layout) (arguments : List (Operand layout)) :
     InputsIn globals frame heap callee arguments (evalCallIn globals heap frame callee arguments) := by
-  cases first : callee.evalIn globals heap frame with
+  cases first : callee.prepareIn globals heap frame with
   | error error reached =>
     simpa [evalCallIn_eq, first] using
       (InputsIn.calleeError (arguments := arguments) (first ▸ eval_rule callee))
@@ -389,7 +389,7 @@ theorem step_of_advance {source : State} {transition : Transition}
   | running heap frame body stack =>
     cases body with
     | ret operand =>
-      cases evaluated : operand.evalIn globals heap frame with
+      cases evaluated : operand.prepareIn globals heap frame with
       | ok value reached =>
         simp only [advanceIn, evaluated, Option.some.injEq] at advanced
         subst transition
@@ -399,7 +399,7 @@ theorem step_of_advance {source : State} {transition : Transition}
         subst transition
         exact .retError (evaluated ▸ eval_rule operand)
     | store destination operand next =>
-      cases evaluated : operand.evalIn globals heap frame with
+      cases evaluated : operand.prepareIn globals heap frame with
       | ok value reached =>
         simp only [advanceIn, evaluated, Option.some.injEq] at advanced
         subst transition
@@ -413,7 +413,7 @@ theorem step_of_advance {source : State} {transition : Transition}
       subst transition
       exact .storeDictionary (store_rule (.local destination) _ next stack)
     | assert test next =>
-      cases evaluated : test.evalIn globals heap frame with
+      cases evaluated : test.prepareIn globals heap frame with
       | error error reached =>
         simp only [advanceIn, evaluated, Option.some.injEq] at advanced
         subst transition

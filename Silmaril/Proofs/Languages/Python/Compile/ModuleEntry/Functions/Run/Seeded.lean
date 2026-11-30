@@ -97,52 +97,52 @@ theorem intDivMod_operand_agrees {layout : Core.Closure.Layout} (space : Namespa
     (globals : Core.Closure.Executor.GlobalLookup) (heap : Core.Closure.Heap) (frame : Core.Closure.Frame layout)
     (op : Core.Closure.IntDivModOp) (numerator divisor : Int) :
     (lowerCallOperand (.intDivMod op numerator divisor)).eval space #v[] =
-      ((Core.Closure.Executor.preparationResult
-        ((Core.Module.Functions.Operand.intDivMod op numerator divisor).lower.evalIn globals heap frame)).map
+      (((Core.Module.Functions.Operand.intDivMod op numerator divisor).lower.evalIn globals heap frame).map
         seededValue).mapError (fun
           | .defined error => .raised (.runtime error)
           | _ => .unsupported) := by
   simp only [lowerCallOperand, Core.Module.SeededCall.Operand.eval, Core.Module.Functions.Operand.lower,
-    Core.Closure.Executor.Operand.evalIn, Core.Closure.Executor.Operand.evalWith]
+    Core.Closure.Executor.Operand.evalIn, Core.Closure.Executor.Operand.prepareIn,
+    Core.Closure.Executor.Operand.evalWith]
   cases op.eval numerator divisor <;> rfl
 
 theorem intTrueDiv_operand_agrees {layout : Core.Closure.Layout} (space : Namespace)
     (globals : Core.Closure.Executor.GlobalLookup) (heap : Core.Closure.Heap) (frame : Core.Closure.Frame layout)
     (numerator divisor : Int) :
     (lowerCallOperand (.intTrueDiv numerator divisor)).eval space #v[] =
-      ((Core.Closure.Executor.preparationResult
-        ((Core.Module.Functions.Operand.intTrueDiv numerator divisor).lower.evalIn globals heap frame)).map
+      (((Core.Module.Functions.Operand.intTrueDiv numerator divisor).lower.evalIn globals heap frame).map
         seededValue).mapError (fun
           | .defined error => .raised (.runtime error)
           | _ => .unsupported) := by
   simp only [lowerCallOperand, Core.Module.SeededCall.Operand.eval, Core.Module.Functions.Operand.lower,
-    Core.Closure.Executor.Operand.evalIn, Core.Closure.Executor.Operand.evalWith]
+    Core.Closure.Executor.Operand.evalIn, Core.Closure.Executor.Operand.prepareIn,
+    Core.Closure.Executor.Operand.evalWith]
   cases Core.Closure.trueDivideInt numerator divisor <;> rfl
 
 theorem floatDivMod_operand_agrees {layout : Core.Closure.Layout} (space : Namespace)
     (globals : Core.Closure.Executor.GlobalLookup) (heap : Core.Closure.Heap) (frame : Core.Closure.Frame layout)
     (op : Core.Binary64.FloatDivModOp) (operands : Core.Binary64.FloatOperands) :
     (lowerCallOperand (.floatDivMod op operands)).eval space #v[] =
-      ((Core.Closure.Executor.preparationResult
-        ((Core.Module.Functions.Operand.floatDivMod op operands).lower.evalIn globals heap frame)).map
+      (((Core.Module.Functions.Operand.floatDivMod op operands).lower.evalIn globals heap frame).map
         seededValue).mapError (fun
           | .defined error => .raised (.runtime error)
           | _ => .unsupported) := by
   simp only [lowerCallOperand, Core.Module.SeededCall.Operand.eval, Core.Module.Functions.Operand.lower,
-    Core.Closure.Executor.Operand.evalIn, Core.Closure.Executor.Operand.evalWith, Core.Module.SeededCall.floatDivisionResult]
+    Core.Closure.Executor.Operand.evalIn, Core.Closure.Executor.Operand.prepareIn,
+    Core.Closure.Executor.Operand.evalWith, Core.Module.SeededCall.floatDivisionResult]
   cases Core.Closure.floatDivMod op operands <;> rfl
 
 theorem floatDiv_operand_agrees {layout : Core.Closure.Layout} (space : Namespace)
     (globals : Core.Closure.Executor.GlobalLookup) (heap : Core.Closure.Heap) (frame : Core.Closure.Frame layout)
     (operands : Core.Binary64.FloatOperands) :
     (lowerCallOperand (.floatDiv operands)).eval space #v[] =
-      ((Core.Closure.Executor.preparationResult
-        ((Core.Module.Functions.Operand.floatDiv operands).lower.evalIn globals heap frame)).map
+      (((Core.Module.Functions.Operand.floatDiv operands).lower.evalIn globals heap frame).map
         seededValue).mapError (fun
           | .defined error => .raised (.runtime error)
           | _ => .unsupported) := by
   simp only [lowerCallOperand, Core.Module.SeededCall.Operand.eval, Core.Module.Functions.Operand.lower,
-    Core.Closure.Executor.Operand.evalIn, Core.Closure.Executor.Operand.evalWith]
+    Core.Closure.Executor.Operand.evalIn, Core.Closure.Executor.Operand.prepareIn,
+    Core.Closure.Executor.Operand.evalWith]
   cases Core.Closure.trueDivideFloat operands <;> rfl
 
 private theorem floatArithmeticResult_agrees
@@ -163,13 +163,12 @@ theorem mixedAdd_operand_agrees {layout : Core.Closure.Layout} (space : Namespac
     (globals : Core.Closure.Executor.GlobalLookup) (heap : Core.Closure.Heap) (frame : Core.Closure.Frame layout)
     (integer : Int) (floating : Silmaril.Numeric.Ieee754.F64.Finite) :
     (lowerCallOperand (.mixedAdd integer floating)).eval space #v[] =
-      ((Core.Closure.Executor.preparationResult
-        ((Core.Module.Functions.Operand.mixedAdd integer floating).lower.evalIn globals heap frame)).map
+      (((Core.Module.Functions.Operand.mixedAdd integer floating).lower.evalIn globals heap frame).map
         seededValue).mapError (fun
           | .defined error => .raised (.runtime error)
           | _ => .unsupported) := by
   simp only [Core.Module.Functions.Operand.lower, Core.Closure.Executor.Operand.evalIn,
-    Core.Closure.Executor.Operand.evalWith, reachedValue, lowerCallOperand,
+    Core.Closure.Executor.Operand.prepareIn, Core.Closure.Executor.Operand.evalWith, reachedValue, lowerCallOperand,
     Core.Module.SeededCall.Operand.eval, Core.Closure.mixedAdd]
   exact floatArithmeticResult_agrees (Core.Binary64.mixedAdd integer floating)
 
@@ -177,26 +176,25 @@ theorem floatAdd_operand_agrees {layout : Core.Closure.Layout} (space : Namespac
     (globals : Core.Closure.Executor.GlobalLookup) (heap : Core.Closure.Heap) (frame : Core.Closure.Frame layout)
     (left right : Silmaril.Numeric.Ieee754.F64.Finite) :
     (lowerCallOperand (.floatAdd left right)).eval space #v[] =
-      ((Core.Closure.Executor.preparationResult
-        ((Core.Module.Functions.Operand.floatAdd left right).lower.evalIn globals heap frame)).map
+      (((Core.Module.Functions.Operand.floatAdd left right).lower.evalIn globals heap frame).map
         seededValue).mapError (fun
           | .defined error => .raised (.runtime error)
           | _ => .unsupported) := by
   simp only [lowerCallOperand, Core.Module.SeededCall.Operand.eval, Core.Module.Functions.Operand.lower,
-    Core.Closure.Executor.Operand.evalIn, Core.Closure.Executor.Operand.evalWith, Core.Closure.floatAdd]
+    Core.Closure.Executor.Operand.evalIn, Core.Closure.Executor.Operand.prepareIn,
+    Core.Closure.Executor.Operand.evalWith, Core.Closure.floatAdd]
   cases Core.Binary64.addFinite? left right <;> rfl
 
 theorem floatSub_operand_agrees {layout : Core.Closure.Layout} (space : Namespace)
     (globals : Core.Closure.Executor.GlobalLookup) (heap : Core.Closure.Heap) (frame : Core.Closure.Frame layout)
     (operands : Core.Binary64.FloatOperands) :
     (lowerCallOperand (.floatSub operands)).eval space #v[] =
-      ((Core.Closure.Executor.preparationResult
-        ((Core.Module.Functions.Operand.floatSub operands).lower.evalIn globals heap frame)).map
+      (((Core.Module.Functions.Operand.floatSub operands).lower.evalIn globals heap frame).map
         seededValue).mapError (fun
           | .defined error => .raised (.runtime error)
           | _ => .unsupported) := by
   simp only [Core.Module.Functions.Operand.lower, Core.Closure.Executor.Operand.evalIn,
-    Core.Closure.Executor.Operand.evalWith, reachedValue, lowerCallOperand,
+    Core.Closure.Executor.Operand.prepareIn, Core.Closure.Executor.Operand.evalWith, reachedValue, lowerCallOperand,
     Core.Module.SeededCall.Operand.eval, Core.Closure.floatSub]
   exact floatArithmeticResult_agrees (Core.Binary64.subtract operands)
 
@@ -204,13 +202,12 @@ theorem floatMul_operand_agrees {layout : Core.Closure.Layout} (space : Namespac
     (globals : Core.Closure.Executor.GlobalLookup) (heap : Core.Closure.Heap) (frame : Core.Closure.Frame layout)
     (operands : Core.Binary64.FloatOperands) :
     (lowerCallOperand (.floatMul operands)).eval space #v[] =
-      ((Core.Closure.Executor.preparationResult
-        ((Core.Module.Functions.Operand.floatMul operands).lower.evalIn globals heap frame)).map
+      (((Core.Module.Functions.Operand.floatMul operands).lower.evalIn globals heap frame).map
         seededValue).mapError (fun
           | .defined error => .raised (.runtime error)
           | _ => .unsupported) := by
   simp only [Core.Module.Functions.Operand.lower, Core.Closure.Executor.Operand.evalIn,
-    Core.Closure.Executor.Operand.evalWith, reachedValue, lowerCallOperand,
+    Core.Closure.Executor.Operand.prepareIn, Core.Closure.Executor.Operand.evalWith, reachedValue, lowerCallOperand,
     Core.Module.SeededCall.Operand.eval, Core.Closure.floatMul]
   exact floatArithmeticResult_agrees (Core.Binary64.multiply operands)
 

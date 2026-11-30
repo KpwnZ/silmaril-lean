@@ -311,7 +311,7 @@ example : ∃ next, advanceIn table globals danglingEquality = some (some (.faul
 
 private def compares (value : Value) (right : Int) : Except Failure Value :=
   let test : Closure.Executor.Operand calleeLayout := .eqInt (.global "value") right
-  Closure.Executor.preparationResult (test.evalIn (fun _ => some value) residual.project assertionEnvironment.frame)
+  test.evalIn (fun _ => some value) residual.project assertionEnvironment.frame
 
 example : compares (.int 7) 7 = .ok (.bool true) := rfl
 example : compares (.int 7) 0 = .ok (.bool false) := rfl

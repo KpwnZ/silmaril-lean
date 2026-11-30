@@ -96,8 +96,7 @@ private def aliasSnapshot : State → Option (Nat × List Nat × Nat × Option I
   | .running heap frame body [] => do
     let value ← match body with
       | .assertCellvars test _ => (test.receiver.evalIn emptyGlobals heap frame).toOption
-      | .callTo .discard callee [] _ =>
-        (Core.Closure.Executor.preparationResult (callee.evalIn emptyGlobals heap frame)).toOption
+      | .callTo .discard callee [] _ => (callee.evalIn emptyGlobals heap frame).toOption
       | _ => none
     let .function function := value | none
     return (function.code.key, function.captures.toList.map (·.address),

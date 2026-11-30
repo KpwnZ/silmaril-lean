@@ -163,10 +163,10 @@ private theorem preparedArgument_project {layout : Layout} (globals : GlobalLook
 private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
     (operand : Operand layout) (heap : HeapTable) :
     Try.mapReached HeapTable.project (operand.evalWith preparation globals frame heap) =
-      operand.evalIn globals heap.project frame := by
+      operand.prepareIn globals heap.project frame := by
   induction operand generalizing heap with
   | preparedCall callee arguments =>
-    simp only [Operand.evalIn, Operand.evalWith, evalPreparedCall]
+    simp only [Operand.prepareIn, Operand.evalWith, evalPreparedCall]
     let read := (callee.evalIn globals · frame)
     have readProject (before : HeapTable) :
         Try.mapReached HeapTable.project (readHeap preparation read before) =
@@ -181,7 +181,7 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
       obtain ⟨saved, values⟩ := inputs
       exact invokePrepared_project reached saved values
   | binaryInt op left right ihLeft ihRight =>
-    simp only [Operand.evalIn, Operand.evalWith, bind, EStateM.bind] at ihLeft ihRight ⊢
+    simp only [Operand.prepareIn, Operand.evalWith, bind, EStateM.bind] at ihLeft ihRight ⊢
     rw [← ihLeft]
     cases left.evalWith preparation globals frame heap with
     | error => rfl
