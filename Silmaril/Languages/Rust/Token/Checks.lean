@@ -96,13 +96,46 @@ private def hasError {α : Type} (result : Except Diagnostic α) (phase : Phase)
   | .error d => decide (d.phase = phase ∧ d.code = code)
 
 #guard ["'x'", "'\\n'", "b'x'", "b\"b\"", "br#\"b\"#", "c\"c\"", "cr#\"c\"#",
-    "r\"r\"", "r##\"r\"##", "0x10", "0b10", "0o10", "2u32", "1.0", "1.", "1e+2", "'r#lt",
+    "2u32", "1.0", "1.", "1e+2", "'r#lt",
     "'a#", "word#tag", "word'life", "word\"s\"", "##", "#\"s\"#", "#!/usr/bin/env rustx",
-    String.singleton (Char.ofNat 0xfeff) ++ "fn x() {}", "r#λ", "'λ", "xλ"].all fun source =>
+    String.singleton (Char.ofNat 0xfeff) ++ "fn x() {}"].all fun source =>
   hasError (lex source) .lex .unsupported
 
 #guard ["r#", "r#_", "r#self", "r#Self", "r#super", "r#crate", "r#0", "'", "`"].all fun source =>
   hasError (lex source) .lex .invalidLexeme
+
+-- U+0301 is XID_Continue and U+11380 entered XID_Start in Unicode 16.
+private def unicodeSource := " \tr#東京9 é /*🦀*/é 𑎀 \r\n"
+
+#guard rawView unicodeSource = some (.rust2024V1, 34,
+    [⟨⟨0, 2⟩, .whitespace, " \t"⟩, ⟨⟨2, 11⟩, .word true, "r#東京9"⟩,
+     ⟨⟨11, 12⟩, .whitespace, " "⟩, ⟨⟨12, 15⟩, .word false, "é"⟩,
+     ⟨⟨15, 16⟩, .whitespace, " "⟩, ⟨⟨16, 24⟩, .blockComment, "/*🦀*/"⟩,
+     ⟨⟨24, 26⟩, .word false, "é"⟩, ⟨⟨26, 27⟩, .whitespace, " "⟩,
+     ⟨⟨27, 31⟩, .word false, "𑎀"⟩, ⟨⟨31, 34⟩, .whitespace, " \r\n"⟩])
+
+#guard (lex unicodeSource).toOption.any fun raw =>
+  (String.join (raw.lexemes.map Lexeme.text)).toUTF8 == unicodeSource.toUTF8
+
+#guard (grouped "_ _́ xλ r#_λ r#selfλ").toOption.bind (leafView ∘ TokenStream.trees) =
+  some [(⟨0, 1⟩, .word "_"), (⟨2, 5⟩, .word "_́"), (⟨6, 9⟩, .word "xλ"),
+    (⟨10, 15⟩, .word "r#_λ"), (⟨16, 24⟩, .word "r#selfλ")]
+
+-- U+037A is a letter outside XID. U+088F became XID_Start in Unicode 17.
+#guard issue (lex "aͺ") = some (.lex, .unsupported, ⟨1, 3⟩, none)
+#guard issue (lex (String.singleton (Char.ofNat 0x088f))) =
+  some (.lex, .unsupported, ⟨0, 3⟩, none)
+
+#guard [0x200c, 0x200d].all fun n =>
+  let joiner := String.singleton (Char.ofNat n)
+  issue (lex (joiner ++ "x")) == some (.lex, .unsupported, ⟨0, 3⟩, none) &&
+    issue (lex ("é" ++ joiner ++ "x")) == some (.lex, .unsupported, ⟨2, 5⟩, none) &&
+    issue (lex ("r#é" ++ joiner ++ "x")) == some (.lex, .unsupported, ⟨4, 7⟩, none)
+
+#guard issue (lex "'λ") = some (.lex, .unsupported, ⟨0, 3⟩, none)
+#guard issue (lex "'aλ") = some (.lex, .unsupported, ⟨0, 4⟩, none)
+#guard issue (lex "'á") = some (.lex, .unsupported, ⟨0, 4⟩, none)
+#guard issue (lex "'r#λ") = some (.lex, .unsupported, ⟨0, 3⟩, none)
 
 private def escapedString := "\"\\'\\\"\\\\\\n\\r\\t\\0\\x7f\\u{1_F980_}\""
 private def multilineString := "\"a\r\nb\\\r\n\tc\""
@@ -115,6 +148,76 @@ example : rawView (escapedString ++ " " ++ multilineString) =
 example : (grouped "=\"é\\\"\\\\🦀\"/* gap */01_2 \"\"").toOption.map TokenStream.trees =
     some [.leaf ⟨0, 1⟩ (.punct '=' .alone), .leaf ⟨1, 13⟩ (.literal .string "\"é\\\"\\\\🦀\""),
       .leaf ⟨22, 26⟩ (.decimal "01_2"), .leaf ⟨27, 29⟩ (.literal .string "\"\"")] := by cbv
+
+private def rawControls := "r\"\\q\x00\x1b\t\n\""
+private def rawMultiline := "r##\"é\"#🦀\r\n\"##"
+
+example : rawView ("r#type " ++ rawControls ++ " " ++ rawMultiline ++ "# 01_2") =
+    some (.rust2024V1, 40,
+      [⟨⟨0, 6⟩, .word true, "r#type"⟩, ⟨⟨6, 7⟩, .whitespace, " "⟩,
+       ⟨⟨7, 16⟩, .literal .rawString, rawControls⟩, ⟨⟨16, 17⟩, .whitespace, " "⟩,
+       ⟨⟨17, 34⟩, .literal .rawString, rawMultiline⟩, ⟨⟨34, 35⟩, .punct '#', "#"⟩,
+       ⟨⟨35, 36⟩, .whitespace, " "⟩, ⟨⟨36, 40⟩, .decimal, "01_2"⟩]) := by cbv
+
+example : rawView "r\"\\\"+r\"y\"" = some (.rust2024V1, 9,
+    [⟨⟨0, 4⟩, .literal .rawString, "r\"\\\""⟩, ⟨⟨4, 5⟩, .punct '+', "+"⟩,
+     ⟨⟨5, 9⟩, .literal .rawString, "r\"y\""⟩]) := by cbv
+
+example : (grouped "(r#\"[}/*///\"🦀\"#)").toOption.map TokenStream.trees =
+    some [.group .paren ⟨0, 1⟩ ⟨18, 19⟩
+      [.leaf ⟨1, 18⟩ (.literal .rawString "r#\"[}/*///\"🦀\"#")]] := by cbv
+
+private def hashes (n : Nat) : String := String.ofList (List.replicate n '#')
+private def rawAtLimit := "r" ++ hashes 255 ++ "\"x\"" ++ hashes 255
+
+set_option maxRecDepth 4096 in
+example : rawView rawAtLimit = some (.rust2024V1, 514,
+    [⟨⟨0, 514⟩, .literal .rawString, rawAtLimit⟩]) := by cbv
+
+set_option maxRecDepth 4096 in
+example : issue (lex ("r" ++ hashes 256 ++ "\"x\"" ++ hashes 256)) =
+    some (.lex, .invalidLexeme, ⟨0, 258⟩, none) := by cbv
+
+example : issue (lex "r##tag") = some (.lex, .invalidLexeme, ⟨0, 3⟩, none) := by cbv
+example : issue (lex "r\"é") = some (.lex, .invalidLexeme, ⟨0, 4⟩, none) := by cbv
+example : issue (lex " r##\"🦀\"#") = some (.lex, .invalidLexeme, ⟨1, 11⟩, none) := by cbv
+example : issue (lex "/*é*/r#\"é\rX\"#") = some (.lex, .invalidLexeme, ⟨6, 12⟩, none) := by cbv
+example : issue (lex " r#\"é\"#suffix_1") = some (.lex, .unsupported, ⟨1, 16⟩, none) := by cbv
+#guard issue (lex "r\"x\"λ") = some (.lex, .unsupported, ⟨0, 6⟩, none)
+#guard issue (lex "\"x\"é") = some (.lex, .unsupported, ⟨0, 6⟩, none)
+example : issue (lex "r#\"x\"###") = some (.lex, .unsupported, ⟨6, 8⟩, none) := by cbv
+
+private def unicodeSpace := String.singleton (Char.ofNat 0x2028)
+
+example : rawView ("/*é🦀*/" ++ unicodeSpace ++ "0b__1_0_ 0o__7_0_ 0x_Af__09_") =
+    some (.rust2024V1, 41,
+      [⟨⟨0, 10⟩, .blockComment, "/*é🦀*/"⟩, ⟨⟨10, 13⟩, .whitespace, unicodeSpace⟩,
+       ⟨⟨13, 21⟩, .literal .binary, "0b__1_0_"⟩, ⟨⟨21, 22⟩, .whitespace, " "⟩,
+       ⟨⟨22, 30⟩, .literal .octal, "0o__7_0_"⟩, ⟨⟨30, 31⟩, .whitespace, " "⟩,
+       ⟨⟨31, 41⟩, .literal .hexadecimal, "0x_Af__09_"⟩]) := by cbv
+
+example : (grouped "(/*é*/0xDe_ad_)").toOption.map TokenStream.trees =
+    some [.group .paren ⟨0, 1⟩ ⟨15, 16⟩
+      [.leaf ⟨7, 15⟩ (.literal .hexadecimal "0xDe_ad_")]] := by cbv
+
+example : (lex "0b1..=0o7 0x1e2.field").toOption.map (fun raw => raw.lexemes.map Lexeme.kind) =
+    some [.literal .binary, .punct '.', .punct '.', .punct '=', .literal .octal, .whitespace,
+      .literal .hexadecimal, .punct '.', .word false] := by cbv
+
+example : issue (lex "0b") = some (.lex, .invalidLexeme, ⟨0, 2⟩, none) := by cbv
+example : issue (lex "0o___") = some (.lex, .invalidLexeme, ⟨0, 5⟩, none) := by cbv
+example : issue (lex "0x___") = some (.lex, .invalidLexeme, ⟨0, 5⟩, none) := by cbv
+example : issue (lex "0x__g") = some (.lex, .invalidLexeme, ⟨0, 4⟩, none) := by cbv
+example : issue (lex "0b2") = some (.lex, .invalidLexeme, ⟨0, 3⟩, none) := by cbv
+example : issue (lex "/*é*/0b10_2") = some (.lex, .invalidLexeme, ⟨6, 12⟩, none) := by cbv
+example : issue (lex "0o78") = some (.lex, .invalidLexeme, ⟨0, 4⟩, none) := by cbv
+example : issue (lex "0b1u8") = some (.lex, .unsupported, ⟨0, 5⟩, none) := by cbv
+example : issue (lex "0o7custom") = some (.lex, .unsupported, ⟨0, 9⟩, none) := by cbv
+example : issue (lex "/*é*/0xFz_2") = some (.lex, .unsupported, ⟨6, 12⟩, none) := by cbv
+example : issue (lex "0Xff") = some (.lex, .unsupported, ⟨0, 4⟩, none) := by cbv
+example : issue (lex "0x10.2") = some (.lex, .unsupported, ⟨0, 5⟩, none) := by cbv
+example : issue (lex "0b1.") = some (.lex, .unsupported, ⟨0, 4⟩, none) := by cbv
+example : issue (lex "0o7e+2") = some (.lex, .unsupported, ⟨0, 4⟩, none) := by cbv
 
 private def docSource :=
   "//! crate \"\\é\r\n{+/** outer /* /*! nested */ */ 🦀 */=" ++
