@@ -222,6 +222,7 @@ private def checkedGraph (overlap : Bool) {producer middle consumer : ResolvedMo
         by_cases same : name = "relay" <;>
           simp [exports, wrapper, loaded, middlePlan, trackSuite, Step.advance,
             initial, track, relay, same]
+        rfl
   · refine .ordered (finalEnv := some (initial "bound" wrapper)) (topPlan overlap) top throughMiddle
       (fun _ _ found => found) rfl ?_ ?_
     · exact .load (dependency := 1) (by decide) rfl (.found wrapper rfl (.done _))

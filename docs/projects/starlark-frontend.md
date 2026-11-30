@@ -917,7 +917,8 @@ operators reject either sign of zero in the divisor after coercion.
 `//` floors the rounded binary64 quotient. `%` first uses an exact
 truncating dyadic remainder, then adds the divisor with nearest-even rounding
 when the remainder is nonzero and the operands are on opposite sides of zero.
-An exact zero remainder keeps the dividend sign.
+An exact zero remainder keeps the dividend sign. The same adjustment on
+`-1.0 % +Inf` yields positive infinity in the pinned profile.
 
 The numeric proofs characterize the conversion cutoff, results of finite
 addition, subtraction, multiplication and division, the floor of a reached
@@ -926,7 +927,7 @@ theorem includes NaNs, infinities and the exact reached state for operand,
 coercion, type and zero-divisor errors. The pinned Go controls compare all
 non-NaN results as raw 64-bit encodings, including signed zeros and
 subnormals. They compare NaNs by classification because the checked model
-uses a canonical encoding for arithmetic and Go's NaN sign and payload
+uses a canonical encoding for binary arithmetic and Go's NaN sign and payload
 can differ. String and collection concatenation and repetition, string
 `%` formatting, and set and dictionary carriers of bitwise tokens are
 outside this scalar matrix. Indexed and name augmentation keep their
