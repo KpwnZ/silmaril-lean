@@ -46,7 +46,6 @@ inductive Error where
   | hashValueNotInteger
   | incrementOverflow
   | integerOutOfRange
-  | integerOutsideRange (min max : Int)
   | offsetOutOfRange
   | stringTooLarge
   | noSuchKey

@@ -3,10 +3,12 @@ module
 import Lean.Data.Json.FromToJson
 import Silmaril.Servers.Redis.Data.Hash.Defs
 meta import Silmaril.Servers.Redis.Data.Hash.Defs
+import Silmaril.Servers.Redis.Data.Lists.Defs
+meta import Silmaril.Servers.Redis.Data.Lists.Defs
 
 open Lean (Json toJson)
 open Silmaril.Servers.Redis (Bytes Key)
-open Silmaril.Servers.Redis.Data (Error Limits Reply Store Value step)
+open Silmaril.Servers.Redis.Data (Error Limits Reply Store Value)
 open Silmaril.Servers.Redis.Data.Hash
 
 private def bytes (text : String) : Bytes := text.toUTF8.data.toList
@@ -37,6 +39,7 @@ private def jsonFields (entries : List Field) : Json :=
 private def jsonReply : Reply → Json
   | .ok => .str "OK"
   | .null => .null
+  | .nullArray => Json.mkObj [("nullArray", .bool true)]
   | .bulk value => Json.mkObj [("bulk", jsonBytes value)]
   | .integer value => toJson value
   | .array items => toJson (items.attach.map fun ⟨item, _⟩ => jsonReply item)
@@ -51,7 +54,10 @@ where
     | .hashValueNotInteger => "ERR hash value is not an integer"
     | .incrementOverflow => "ERR increment or decrement would overflow"
     | .integerOutOfRange => "ERR value is out of range"
-    | .integerOutsideRange min max => s!"ERR value is out of range, value must between {min} and {max}"
+    | .signedMagnitudeOutOfRange =>
+      "ERR value is out of range, value must between -9223372036854775807 and 9223372036854775807"
+    | .nonnegativeRequired => "ERR value is out of range, must be positive"
+    | reason => s!"unexpected hash fixture error: {repr reason}"
 
 private def jsonProjection : Projection → Json
   | .fields => .str "fields"
@@ -85,10 +91,17 @@ private def hashCase (command : Command) : Case :=
     | .ok (spec, next) => (.ok spec, next)
     | .error error => (.error error, store), true⟩
 
-private def dataCase (args : List Bytes) (command : Silmaril.Servers.Redis.Data.Command) : Case :=
+private def listRequest (args : List Bytes)
+    (request : Silmaril.Servers.Redis.Data.Lists.Request) : Case :=
   ⟨args, fun store =>
-    let (reply, next) := step Limits.default store command
+    let (reply, next) := Silmaril.Servers.Redis.Data.Lists.step Limits.default store request
     (reply.map ReplySpec.exact, next), false⟩
+
+private def dataCase (args : List Bytes) (command : Silmaril.Servers.Redis.Data.Command) : Case :=
+  listRequest args (.inl command)
+
+private def listCase (args : List Bytes) (command : Silmaril.Servers.Redis.Data.Lists.Command) : Case :=
+  listRequest args (.inr command)
 
 private def k : Key := [0, 255]
 private def s : Key := bytes "string"
@@ -144,9 +157,25 @@ private def cases : List Case :=
    dataCase [bytes "GET", k] (.get k), dataCase [bytes "MGET", k, s, k] (.mget k [s, k]),
    dataCase [bytes "LPUSH", k, c] (.lpush k c []), dataCase [bytes "LPOP", k] (.lpop k)] ++
   ((wrongTypeCommands s ++ wrongTypeCommands l).map hashCase) ++
-  [dataCase [bytes "SET", k, c] (.set k c), hashCase (.hlen k),
+  [listCase [bytes "LLEN", k] (.llen k),
+   listCase [bytes "RPOP", k, bytes "-1"] (.rpop k (some (-1))),
+   listCase [bytes "RPOP", k, bytes "0"] (.rpop k (some 0)),
+   listCase [bytes "RPOP", missingKey, bytes "1"] (.rpop missingKey (some 1)),
+   listCase [bytes "LREM", k, minInt, c] (.lrem k (-9223372036854775808) c),
+   listCase [bytes "LMOVE", l, k, bytes "LEFT", bytes "RIGHT"] (.lmove l k .left .right),
+   listCase [bytes "LMOVE", k, l, bytes "LEFT", bytes "RIGHT"] (.lmove k l .left .right),
+   listCase [bytes "LMPOP", bytes "3", missingKey, k, l, bytes "LEFT"]
+     (.lmpop missingKey [k, l] .left none),
+   listCase [bytes "LMPOP", bytes "3", missingKey, l, k, bytes "LEFT"]
+     (.lmpop missingKey [l, k] .left none),
+   dataCase [bytes "SET", k, c] (.set k c), hashCase (.hlen k),
    dataCase [bytes "DEL", k] (.del k []), hashCase (.hset k (c, []) []),
-   dataCase [bytes "DEL", k, k] (.del k [k]), hashCase (.hget k c)]
+   dataCase [bytes "LPUSH", l, c] (.lpush l c []),
+   dataCase [bytes "MSET", k, c, l, []] (.mset k c [(l, [])]),
+   dataCase [bytes "MGET", k, l, s] (.mget k [l, s]),
+   listCase [bytes "LLEN", l] (.llen l), hashCase (.hget k c),
+   dataCase [bytes "DEL", k, k, l] (.del k [k, l]), hashCase (.hget k c),
+   hashCase (.hset k (c, []) []), dataCase [bytes "DEL", k, k] (.del k [k])]
 
 public def main : IO Unit := do
   let mut store := Store.empty

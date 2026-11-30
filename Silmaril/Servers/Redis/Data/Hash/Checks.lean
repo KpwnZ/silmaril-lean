@@ -1,6 +1,7 @@
 module
 
 import all Silmaril.Servers.Redis.Data.Hash.Defs
+import all Silmaril.Servers.Redis.Data.Lists.Defs
 
 namespace Silmaril.Servers.Redis.Data.Hash
 
@@ -93,5 +94,39 @@ example : Data.step Limits.default hash (.lpop key) = (.error .wrongType, hash) 
 example : Data.step Limits.default hash (.lpush key [] []) = (.error .wrongType, hash) := rfl
 example : (Data.step Limits.default hash (.del key [])).2 key = none := rfl
 example : (Data.step Limits.default hash (.set key [255])).2 key = some (.string [255]) := rfl
+
+private def listKey : Key := [1]
+private def stringKey : Key := [2]
+private def mixed : Store :=
+  (Data.step Limits.default (hash.setString stringKey [3]) (.lpush listKey [1] [[2]])).2
+
+private def listStep (store : Store) (command : Lists.Command) : Response × Store :=
+  Lists.step Limits.default store (.inr command)
+
+example : atomic mixed (.hdel listKey a [b]) (.error .wrongType) mixed := ⟨rfl, rfl⟩
+
+example : listStep mixed (.lmove listKey key .left .right) = (.error .wrongType, mixed) := rfl
+
+example : listStep mixed (.lmove key listKey .left .right) = (.error .wrongType, mixed) := rfl
+
+example : listStep mixed (.rpop key (some (-1))) = (.error .nonnegativeRequired, mixed) := rfl
+
+example : listStep mixed (.rpop missing (some 1)) = (.ok .nullArray, mixed) := rfl
+
+example : listStep mixed (.lmpop missing [key, listKey] .left none) =
+    (.error .wrongType, mixed) := rfl
+
+example : listStep mixed (.lmpop missing [listKey, key] .left none) =
+    (.ok (.array [.bulk listKey, .array [.bulk [2]]]), mixed.write listKey (some (.list [1] []))) :=
+  rfl
+
+example : (Data.step Limits.default mixed (.mget key [listKey, stringKey])).1 =
+    .ok (.array [.null, .null, .bulk [3]]) := rfl
+
+example : Data.step Limits.default mixed (.del key [listKey, key, missing]) =
+    (.ok (.integer 2), (mixed.write key none).write listKey none) := rfl
+
+example : Data.step Limits.default mixed (.mset key [5] [(listKey, [])]) =
+    (.ok .ok, (mixed.setString key [5]).setString listKey []) := rfl
 
 end Silmaril.Servers.Redis.Data.Hash

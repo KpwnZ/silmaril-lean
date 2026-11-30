@@ -139,7 +139,7 @@ private def sampleFields (store : Store) (key : Key) (count : Bytes) (withValues
     Except Error (ReplySpec × Store) := do
   let count ← parseInteger count .invalidInteger
   let maxCount : Int := 2 ^ 63 - 1
-  if count < -maxCount then throw (.integerOutsideRange (-maxCount) maxCount)
+  if count < -maxCount then throw .signedMagnitudeOutOfRange
   if withValues && count.natAbs > (maxCount / 2).toNat then throw .integerOutOfRange
   let hash ← lookup store key
   let fields := entries hash

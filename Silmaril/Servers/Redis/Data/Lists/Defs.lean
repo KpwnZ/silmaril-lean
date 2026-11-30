@@ -59,7 +59,7 @@ private def readList (store : Store) (key : Key) : Except Error (List Bytes) :=
   match store key with
   | none => .ok []
   | some (.list head tail) => .ok (head :: tail)
-  | some (.string _) => .error .wrongType
+  | some _ => .error .wrongType
 
 private def writeList (store : Store) (key : Key) : List Bytes → Store
   | [] => store.write key none

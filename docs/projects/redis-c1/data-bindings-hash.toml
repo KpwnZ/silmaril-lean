@@ -33,6 +33,11 @@ fixture = "tests/servers/redis-data/HashDifferential.lean"
 runner = "tests/servers/redis-data/check_hash.py"
 command = "python3 -B tests/servers/redis-data/check_hash.py"
 encodings = ["listpack", "hashtable", "template-listpack"]
+mixed_cases = [
+  "Hash commands against lists and strings.",
+  "List commands against hashes, including LMOVE and LMPOP error paths and counted RPOP null arrays.",
+  "Foundation GET, MGET, LPUSH, LPOP, SET, MSET and DEL over a shared store of hashes, lists and strings.",
+]
 observations = ["RESP2 replies including error text", "type and contents of fixture keys", "total key count"]
 
 [abstraction]
