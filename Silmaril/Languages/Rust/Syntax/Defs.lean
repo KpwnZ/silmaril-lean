@@ -32,8 +32,9 @@ structure Lifetime where
   text : String
   deriving DecidableEq, Repr
 
-/-- Source mutability. The immutable case denotes a shared reference in a
-borrow expression or reference type, and the written `const` in a raw pointer. -/
+/-- Source mutability. The immutable case denotes a shared reference in an
+ordinary borrow or reference type, or the written `const` in a raw borrow
+or raw pointer type. -/
 inductive Mutability where
   | immutable
   | mutable
@@ -166,6 +167,10 @@ inductive Expr where
   | multiPath (span : Span) (path : MultiSegmentPath Ty)
   | sourcePath (path : SourcePath Ty)
   | qualifiedPath (path : QualifiedPath Ty)
+  /-- A written `&raw const` or `&raw mut` prefix and its unresolved operand.
+  The whole span runs from the ampersand through the end of the operand. -/
+  | rawBorrow (span ampSpan rawSpan qualifierSpan : Span) (mutability : Mutability)
+      (operand : Expr)
 
 /-- A statement with a written semicolon. A `let` may omit its type annotation
 and has an initializer in this fragment. -/
@@ -196,7 +201,8 @@ def Block.tail : Block → Option Expr
 /-- The source range of the expression occurrence. -/
 def Expr.span : Expr → Span
   | .path span .. | .unit span | .natLit span .. | .paren span .. | .borrow span ..
-  | .deref span .. | .assign span .. | .call span .. | .methodCall span .. | .multiPath span .. => span
+  | .deref span .. | .assign span .. | .call span .. | .methodCall span .. | .multiPath span ..
+  | .rawBorrow span .. => span
   | .sourcePath source => source.span
   | .qualifiedPath qualified => qualified.span
   | .block body => body.span

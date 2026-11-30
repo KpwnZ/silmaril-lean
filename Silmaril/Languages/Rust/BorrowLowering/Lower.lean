@@ -22,7 +22,8 @@ private def lowerStatement (items : List FnItem) (ctx : Context) (stmt : Stmt) :
     let ⟨(), binding⟩ ← certify (checkReferenceBinder ctx binder annotation)
     let ⟨parent, resolved⟩ ← certify (resolvePlace ctx place)
     return ⟨(ctx.bindReference binder parent, _), .borrow binding resolved⟩
-  | .letBind _ _ _ (.borrow span .immutable _) => .error ⟨.unsupportedBorrow, span⟩
+  | .letBind _ _ _ (.borrow span .immutable _)
+  | .letBind _ _ _ (.rawBorrow span ..) => .error ⟨.unsupportedBorrow, span⟩
   | .letBind span _ _ _ => .error ⟨.unsupportedStatement, span⟩
   | .exprSemi _ (.assign _ lhs rhs) => do
     let ⟨_value, scalarValue⟩ ← certify (scalar items ctx rhs)

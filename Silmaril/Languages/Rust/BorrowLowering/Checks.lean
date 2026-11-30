@@ -191,10 +191,21 @@ private def sourcePlan (source : String) : Option (Except Error Plan) := do
   let entry ← file.items.getLast?
   return (lower file.items entry.body).map Subtype.val
 
-private def sourceError (source : String) : Option ErrorKind :=
+private def sourceDiagnostic (source : String) : Option Error :=
   match sourcePlan source with
-  | some (.error error) => some error.kind
+  | some (.error error) => some error
   | _ => none
+
+private def sourceError (source : String) : Option ErrorKind :=
+  (sourceDiagnostic source).map Error.kind
+
+#guard ([
+    ("fn f(){let mut cell=0;let p=&raw mut cell;}", ⟨28, 41⟩),
+    ("fn f(){let mut cell=0;&raw const cell}", ⟨22, 37⟩),
+    ("fn f(){let mut cell=0;cell = &raw const 1;}", ⟨29, 41⟩),
+    ("fn f(){let mut cell=0;*(&raw mut cell);}", ⟨24, 37⟩),
+    ("fn f(){let mut cell=0;cell = (&raw const cell)(1);}", ⟨30, 45⟩)] : List (String × Span)).all
+    fun (source, span) => sourceDiagnostic source == some ⟨.unsupportedBorrow, span⟩
 
 #guard match sourcePlan "fn id<T>(x: T) -> T { x } fn test() { let mut cell: u8 = id::<u8>(1); }" with
   | some (.ok plan) => plan.initial == 1 && plan.actions.isEmpty
