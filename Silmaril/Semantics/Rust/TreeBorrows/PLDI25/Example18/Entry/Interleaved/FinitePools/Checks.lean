@@ -19,6 +19,12 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Fi
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Resumed.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Nested.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.Nested.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Concurrent.Thms
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Nested.Regression
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Nested.Init
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Access
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.AfterG.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Thms
@@ -2348,6 +2354,134 @@ example (path : Resumed.Path) (safe : PoolSafe (Scheduled.Step (resumedProgram p
   exact ⟨block, last, source, schedule, run, returned, aligned, matched, atSource, observed⟩
 
 end ResumedCopyChecks
+
+section NestedProtectorChecks
+
+open Loop.Scoped.Protected
+open Callee.Read.Scoped.Protected.Nested (freshScope acquiredState)
+
+private def innerBorrow : Reborrow := ⟨additional.location, additional.tag, Allocation.root 4⟩
+
+private def nestedF : OpenCall.Function := ⟨"unused", Nested.entry innerBorrow⟩
+
+private def nestedHelper (borrow : Reborrow) : OpenCall.Function :=
+  ⟨"id", ChildMode.pointer.body borrow (.var "id")⟩
+
+private def twoProtectorProgram : OpenCall.Program := fun name =>
+  if name = "f" then some nestedF
+  else if name = "hOuter" then some (nestedHelper reborrowSite)
+  else if name = "hInner" then some (nestedHelper innerBorrow)
+  else if name = "g" then some (Callee.Read.readFunction [] p)
+  else Loop.install program p (.integer 20) name
+
+private theorem nestedF_cert : Nested.EntryBodies twoProtectorProgram twoProtectorProgram (.val []) (.val []) innerBorrow := by
+  have body : nestedF.apply (.val []) = Nested.entry innerBorrow := by
+    have outer : "outerId" ≠ "unused" := by decide
+    have inner : "innerId" ≠ "unused" := by decide
+    simp only [nestedF, Nested.entry, Nested.outerBody, Nested.innerEntry, Nested.innerBody, seq,
+      OpenCall.Function.apply, Expr.subst.eq_13, Expr.subst.eq_19, Expr.subst.eq_2,
+      Expr.subst.eq_3, Expr.subst.eq_9, Expr.subst.eq_17, Expr.subst.eq_18, Expr.subst.eq_1,
+      Option.some.injEq, outer, inner, reduceCtorEq, ite_false]
+  exact ⟨nestedF, nestedF, rfl, rfl, body, body⟩
+
+private theorem nested_helper_cert {name : String} {borrow : Reborrow}
+    (installed : twoProtectorProgram name = some (nestedHelper borrow)) :
+    Nested.HelperBodies twoProtectorProgram twoProtectorProgram name borrow := by
+  have body (child : CallId) : (nestedHelper borrow).apply (.val [.callId child]) =
+      Callee.Read.Scoped.Protected.redex borrow.location borrow.old child := by
+    simp only [nestedHelper, ChildMode.body, OpenCall.Function.apply, Callee.Read.Scoped.Protected.redex,
+      Expr.subst.eq_12, Expr.subst.eq_17, Expr.subst.eq_1, ite_true, Result.toExpr]
+  exact ⟨_, _, installed, installed, fun call => ⟨body call, body call⟩⟩
+
+private theorem inner_site :
+    IncomingSite innerBorrow view owners (1, 0) (fun _ => False) aliased aliased := by
+  have tree : aliased.blocks innerBorrow.location.1 = some [innerBorrow.root] := by
+    rw [alias_blocks_other (by decide)]
+    rfl
+  exact ⟨by decide, by simp [innerBorrow, HeapletView.privateAt, view], rfl,
+    tree, tree, rfl, fun _ impossible => impossible.elim⟩
+
+private theorem nested_peer_sites : Nested.PeerSites reborrowSite innerBorrow [[p]] := by
+  intro i fp place lookup member
+  cases i with
+  | zero =>
+    cases Option.some.inj lookup
+    obtain rfl := List.mem_singleton.mp member
+    exact ⟨by decide, by decide⟩
+  | succ i => cases i <;> cases lookup
+
+private abbrev nestedSchedule := List.replicate 22 0 ++ [1, 1, 1]
+
+-- The physical target starts at literal InitCall. At slot one's write, both
+-- scopes are live. The matched source schedule comes from the pool matcher.
+example (safe : PoolSafe (Scheduled.Step twoProtectorProgram) (loopPool false)) :
+    ∃ block last matched source,
+      let m := Scheduled.model twoProtectorProgram twoProtectorProgram (fun _ => False) Eq Eq view owners aliased
+        (1, 0) 1 block (.val []) (.val []) (.val []) (.val [])
+      PoolSteps (Scheduled.Step twoProtectorProgram) (loopPool true) nestedSchedule last ∧
+      last.state.heap p.location = some (.integer 20) ∧
+      (∃ a b, a ≠ b ∧ strongProtectorActive last.state.calls (some ⟨a, .strong⟩) = true ∧
+        strongProtectorActive last.state.calls (some ⟨b, .strong⟩) = true) ∧
+      MatchesSchedule nestedSchedule matched ∧
+      PoolSteps (Scheduled.Step twoProtectorProgram) (loopPool false) matched source ∧
+      Nested.Related m reborrowSite innerBorrow (· = p) p (.integer 20) (.integer 20) [[p]] last source ∧
+      Aliases.Adequacy m (loopPool true) (loopPool false) := by
+  -- The two literal prefix endpoints fix the real IDs in the trace.
+  obtain ⟨block, fresh, policy, separate, atFT, atFS, prefixT, prefixS, outerBefore⟩ :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.literal_frames
+      (programT := twoProtectorProgram) (programS := twoProtectorProgram) (argFT := .val []) (argFS := .val [])
+      (argGT := .val []) (argGS := .val []) (reads := (· = p))
+      aliased_related aliased_wf aliased_wf incoming incoming (byte (1, 0))
+      (fun _ _ _ _ impossible => nomatch impossible) resumed_site
+      (fun _ eq => eq.symm ▸ initial_read loop_permit (by decide))
+      (fun _ impossible => impossible.elim) (fun _ impossible => impossible.elim)
+      loop_frames loop_visible (by intro _ _ _ _ _ _ impossible; exact impossible.elim) loop_disjoint
+  let m := Scheduled.model twoProtectorProgram twoProtectorProgram (fun _ => False) Eq Eq view owners aliased
+    (1, 0) 1 block (.val []) (.val []) (.val []) (.val [])
+  have innerBefore :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Nested.entry_site
+      aliased_related fresh inner_site prefixT prefixS
+  have programs : Nested.Programs m reborrowSite innerBorrow (· = p) :=
+    ⟨nestedF_cert, nested_helper_cert rfl, nested_helper_cert rfl,
+      .inl (Callee.Read.read_body_certificate (earlier := []) rfl rfl (by simp) rfl),
+      by decide, fun _ eq => eq.symm ▸ ⟨by decide, by decide⟩, separate, rfl⟩
+  have atEntry : Nested.Related m reborrowSite innerBorrow (· = p) p (.integer 20) (.integer 20) [[p]]
+      (loopPool true) (loopPool false) :=
+    ⟨_, _, rfl, rfl, loop_frames, .inl ⟨11, .pair prefixT prefixS (.inl (.dispatch ⟨outerBefore, innerBefore⟩))⟩⟩
+  have tables : Loop.Tables m p (.integer 20) (.integer 20) := ⟨rfl, rfl, rfl⟩
+  obtain ⟨callerRun, live⟩ :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Nested.to_both_live
+      programs ⟨outerBefore, innerBefore⟩
+  have away : p.location.1 ≠ block := Nat.ne_of_lt (fresh.above p.location (by decide))
+  obtain ⟨_, heap⟩ := loop_permit.allocated
+  have keep := (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Access.transport
+    (p := p) (v := .poison) (by decide : p.location.1 ≠ 1) away heap prefixT).2
+  have atF := Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve keep loop_permit
+  let a := freshScope atFS reborrowSite.location reborrowSite.old reborrowSite.root
+  let b := freshScope (acquiredState a atFS) innerBorrow.location innerBorrow.old innerBorrow.root
+  have ready : StablePermit p (acquiredState b (acquiredState a atFT)) :=
+    Callee.Read.Scoped.Protected.peer_retag (by decide : p.location.1 ≠ innerBorrow.location.1)
+      (peer_opened (Callee.Read.Scoped.Protected.peer_retag
+        (by decide : p.location.1 ≠ reborrowSite.location.1) (peer_opened atF)))
+  have middle := Concurrent.LocalSteps.toPool (i := 0) (pool := pool (PhaseScheduler.entryT m atFT) [.inl Loop.call])
+    rfl callerRun
+  have trace := append_steps (prefix_pool prefixT [.inl Loop.call]) (append_steps middle
+    (Loop.cycle_at tables.target ready))
+  obtain ⟨matched, source, runS, linked, align⟩ :=
+    Nested.match_steps programs tables policy nested_peer_sites atEntry safe trace
+  refine ⟨block, _, matched, source, trace, by simp [pool, overwrite], ?_, align, runS, linked,
+    Nested.scheduler_adequacy programs tables policy nested_peer_sites atEntry safe⟩
+  have outerActive := (Callee.Read.Scoped.Protected.Nested.outer_active live).2.2.1
+  let token := [([b.old, b.via], b.location)]
+  have innerLive : b.call ∈ (acquiredState b (acquiredState a atFT)).calls :=
+    live.innerLive.world.framed.related.live b.call token
+      (show Entry.ownCall (a.model m).owners b.call token b.call = some token by simp [Entry.ownCall])
+  have innerActive : strongProtectorActive (acquiredState b (acquiredState a atFT)).calls
+      (some ⟨b.call, .strong⟩) = true := by
+    simp [strongProtectorActive, innerLive]
+  exact ⟨a.call, b.call, (Callee.Read.Scoped.Protected.Nested.distinct live).symm, outerActive, innerActive⟩
+
+end NestedProtectorChecks
 
 end LoopChecks
 
