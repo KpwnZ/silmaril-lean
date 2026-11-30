@@ -58,7 +58,7 @@ this profile.
 [Checked adapter](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/SelectSeq/Defs.lean) ·
 [Native parsed fixtures and axiom audit](../../tests/semantics/tla-sequence-source/SelectSeq.lean)
 
-## First-order signature and BoundedQueue source check
+## Library identity and source check
 
 The adapter uses separate revision-qualified identities for `Sequences` and
 `Naturals` at TLA+ revision `bc1b506bdcad80bb518bf3776a9161c34ff0fc4c`.
