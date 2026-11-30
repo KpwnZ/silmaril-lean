@@ -153,6 +153,16 @@ private def rejected (source : String) (inputs : List Value) (imports : List Bin
 #guard rejected (wrappers ++ "fn test(c: &Cell<i32>) { peek::<i32>(c); }") [.cellRef 0] =
     some .unexpectedTypeArguments
 
+#guard rejected (wrappers ++ "fn test(c: &Cell<i32>) -> i32 { (::peek)(c) }") [.cellRef 0] =
+    some .unsupportedPath
+
+#guard rejected (wrappers ++ "fn test(c: &Cell<i32>) { put(self::c, 20); }") [.cellRef 0] =
+    some .unsupportedPath
+
+#guard rejected "fn test(c: &::Cell<i32>) {}" [.cellRef 0] = some .wrongEntryType
+
+#guard rejected "fn test() -> Self {}" [] = some .unsupportedEntry
+
 #guard rejected (wrappers ++ "fn test(put: &Cell<i32>) { put(put, 20); }") [.cellRef 0] =
     some .shadowedImport
 

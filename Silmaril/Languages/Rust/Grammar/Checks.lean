@@ -3,6 +3,7 @@ module
 import Silmaril.Languages.Rust.Grammar.Thms
 import all Silmaril.Languages.Rust.Grammar.Defs
 import all Silmaril.Languages.Rust.Grammar.Parser
+import all Silmaril.Languages.Rust.Grammar.SimplePath
 import Silmaril.Languages.Rust.Syntax.Fixtures
 
 /-! Kernel-reduced regressions with explicit source token trees. -/
@@ -189,6 +190,14 @@ example :
 -- A joint equality token is not a plain assignment.
 example : failure (parseExprTrees 6 [w 0 "x", p 2 '=' .joint, p 3 '=', w 5 "y"]) =
     some (.parse, .trailingInput, ⟨2, 3⟩, none, "trailing input") := rfl
+
+example :
+    parseExprTrees 17 [w 0 "self", p 5 '=', w 7 "Self", p 12 '=', p 14 ':' .joint, p 15 ':', w 16 "x"] =
+      .ok (.assign ⟨0, 17⟩
+        (.sourcePath ⟨⟨0, 4⟩, none, ⟨.keyword ⟨0, 4⟩ .self, none⟩, []⟩)
+        (.assign ⟨7, 17⟩
+          (.sourcePath ⟨⟨7, 11⟩, none, ⟨.keyword ⟨7, 11⟩ .selfType, none⟩, []⟩)
+          (.sourcePath ⟨⟨14, 17⟩, some ⟨14, 16⟩, ⟨.ident ⟨⟨16, 17⟩, "x", false⟩, none⟩, []⟩))) := rfl
 
 example :
     failure (parseFileTrees 15 [w 0 "fn", w 3 "f", p 4 '<', w 5 "T", p 6 ',',
