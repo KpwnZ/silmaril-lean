@@ -245,9 +245,9 @@ explicit **Non-goals** (`RS-TT-04`, `RS-TT-05`, `RS-AST-07`).
 
 1. **Complete literal families (`RS-LEX-06`, `RS-TT-03`):** Adding hex/octal/binary
    ints, floats, numeric suffixes, char/byte/string/raw-string/C-string literals,
-   and a general `Leaf.literal` carrier enables lossless token-tree interchange
-   for real Rust files and unblocks string-bearing constructs (`#[doc = "..."]`,
-   `extern "ABI"`).
+   and a general `Leaf.literal` carrier enables preserving literal spellings in
+   token trees (grouping still intentionally drops ordinary trivia) and unblocks
+   string-bearing constructs (`#[doc = "..."]`, `extern "ABI"`).
 2. **Doc-comment normalization (`RS-LEX-02`, `RS-TT-05`):** Desugaring
    `///`/`//!`/`/**`/`/*!` into `#[doc = "..."]`/`#![doc = "..."]` token trees
    instead of rejecting `.docComment` in `Token.group` enables grouping
@@ -255,7 +255,8 @@ explicit **Non-goals** (`RS-TT-04`, `RS-TT-05`, `RS-AST-07`).
 3. **Partial raw, lifetime, and Unicode tokens (`RS-LEX-03`, `RS-LEX-05`, `RS-LEX-07`):**
    Adding UAX #31 `XID_Start`/`XID_Continue` identifiers, raw lifetimes
    (`'r#ident`), and complete Edition 2024 reserved prefix/guard diagnostics
-   enables scanning arbitrary valid Edition 2024 lexical inputs beyond ASCII.
+   broadens lexing beyond ASCII (still short of full-file lexing until BOM/shebang
+   handling and complete literal families are also landed).
 4. **Invisible / synthetic groups (`RS-TT-01`, `RS-TT-05`):** Pure source
    grouping only forms physical `()`/`{}`/`[]` groups; `Delimiter::None` is a
    separate synthetic-stream boundary needed only if a downstream macro-expansion
