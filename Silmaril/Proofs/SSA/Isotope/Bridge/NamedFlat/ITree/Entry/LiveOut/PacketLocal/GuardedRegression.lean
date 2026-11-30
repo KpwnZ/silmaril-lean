@@ -8,6 +8,7 @@ import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Gua
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Thms
+import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Handled.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.State.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Verdict.Thms
@@ -1703,6 +1704,58 @@ private theorem countermodel_with_bad_seed :
   have values := WithTop.coe_le_coe.mp order
   have hit := values (Set.mem_singleton _)
   simp [projectedList, Recognize.bitValue] at hit
+
+-- Handling the actual polling continuation changes state and exposes
+-- only the third-field difference at the same ordered exit.
+private theorem handled_left (fixedLast : Bool) :
+    LiveOutList.observeHandled (callerSource fixedLast) keys three (stores leftBit) literalValues
+      unitHandler 0 noSelection =
+      WithTop.some {Outcome.ret (1 : Tag) (projectedList [true, false, !fixedLast]) 1} := by
+  exact (LiveOutList.observeHandled_eq_observeNamed (callerSource fixedLast) keys three (stores leftBit)
+    literalValues unitHandler 0 noSelection).trans (observes_left fixedLast)
+
+example :
+    ¬ LiveOutList.observeHandled (callerSource false) keys three (stores leftBit) literalValues
+        unitHandler 0 noSelection ≤
+      LiveOutList.observeHandled (callerSource true) keys three (stores leftBit) literalValues
+        unitHandler 0 noSelection := by
+  rw [handled_left false, handled_left true]
+  intro order
+  have hit := WithTop.coe_le_coe.mp order (Set.mem_singleton _)
+  simp [projectedList, Recognize.bitValue] at hit
+
+example :
+    LiveOutList.observeHandled (callerSource true) keys three (stores leftBit) literalValues
+      unitHandler 0 selectLast = ⊤ := by
+  refine (LiveOutList.observeHandled_eq_observeNamed (callerSource true) keys three (stores leftBit)
+    literalValues unitHandler 0 selectLast).trans ?_
+  rw [(checkedCaller true).observe_normalized configurations leftBit (stores leftBit) rfl,
+    (checkedCaller true).profile.machine.observe_step leftBit configurations ⟨0, leftBit⟩]
+  change (checkedCaller true).profile.machine.observeAt configurations leftBit
+    ⟨3, unitPacket⟩ unitHandler 1 selectLast = _
+  rw [(checkedCaller true).profile.machine.observe_step leftBit configurations ⟨3, unitPacket⟩]
+  rfl
+
+example (c : Syntax.Payload Bit) (s : Nat) :
+    LiveOutList.observeHandled (callerSource false) keys three (stores c) literalValues
+        unitHandler s noSelection ≤
+      LiveOutList.observeHandled (callerSource true) keys three (stores c) literalValues
+        unitHandler s selectLast :=
+  LiveOutList.compareCallers_handled_sound (checkedCaller false) (checkedCaller true)
+    configurations replies stores stores noSelection selectLast (by decide +kernel) ⟨Nat, c, unitHandler⟩ s
+
+example :
+    let cutoff := LiveOutList.callersCutoff (checkedCaller false) (checkedCaller true)
+      configurations replies noSelection noSelection
+    ∃ (c : Syntax.Payload Bit) (prim : Syntax.Primitives signature.Instr cutoff) (s : Fin cutoff),
+      ¬ (CodedModel.mk (Fin cutoff) c prim).Sat
+        (LiveOutList.refinementSentence (checkedCaller false) (checkedCaller true) noSelection noSelection) ∧
+      ¬ LiveOutList.observeHandled (callerSource false) keys three (stores c) literalValues
+          prim s noSelection ≤
+        LiveOutList.observeHandled (callerSource true) keys three (stores c) literalValues
+          prim s noSelection :=
+  LiveOutList.compareCallers_handled_countermodel (checkedCaller false) (checkedCaller true)
+    configurations replies stores stores noSelection noSelection wholeRejects
 
 private abbrev swapStates : Equiv.Perm Nat := Equiv.swap 0 1
 
