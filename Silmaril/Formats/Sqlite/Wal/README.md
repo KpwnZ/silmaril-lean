@@ -52,10 +52,11 @@ page-size range, and the version check.
 
 | Module                                         | Contents |
 |------------------------------------------------|----------|
-| `Wal/Defs.lean`                                | Bytes and words, `checksum` and `checksumWords`, `Header`, frame fields, the declarative predicates (`FrameValid`, `ValidPrefix`, `MaxValidPrefix`, `CommitPoint`, `LastCommit`), `scan` and `recover`, `Log.tail`, `Snapshot` |
+| `Wal/Defs.lean`                                | Bytes and words, `checksum` and `checksumWords`, `Header`, frame fields, the declarative predicates (`FrameValid`, `ValidPrefix`, `MaxValidPrefix`, `CommitPoint`, `LastCommit`), `scan` and `recover`, `Log.tail`, `Snapshot`, `InLog`, `BaseCovers`, `Snapshot.Coherent`, `Snapshot.trimmed` |
 | `Wal/Thms.lean`                                | The statements below |
 | `Proofs/Formats/Sqlite/Wal/Recovery.lean`      | Checksum list form; scan invariant; recovery classification |
 | `Proofs/Formats/Sqlite/Wal/Snapshot.lean`      | `latest`; prefix agreement; truncation |
+| `Proofs/Formats/Sqlite/Wal/Coherent.lean`      | `Snapshot.Coherent`: bounds, recovery, byte-range overlay, trimming |
 | `Wal/Fixtures/Examples.lean`, `Wal/Fixtures/data/` | Stock fixtures and `#guard` checks |
 
 The modules import only Lean core (the fixtures also import
@@ -95,6 +96,80 @@ theorem uses only `propext`, `Classical.choice` and `Quot.sound`.
   commit frame, recovery finds the same header, last commit and database size,
   and the valid prefix ends exactly there.
 
+### Coherent reader parameters
+
+`Snapshot` accepts any header, end mark and base image. `Snapshot.Coherent`
+is the condition that ties them to the bytes:
+
+* the WAL holds a whole header, the snapshot's header is `Header.read` of it,
+  and it passes `headerOk` and the version check;
+* the mark is a `CommitPoint` of those bytes. The empty mark `0` is allowed
+  explicitly; older commit points are allowed too, not only the last one;
+* `BaseCovers`: every page `1..size` that no frame up to the mark names
+  (`InLog`, stated over frame numbers, not via `latest`) lies wholly in the
+  base image, read with the header's page size. With the empty mark this
+  forces the base to be a whole number of pages.
+
+`BaseCovers` is about availability and size only. Provenance, that the base
+is what a correct checkpoint of this WAL generation left behind, is not part
+of it and not proved.
+
+* `recover_snapshot_coherent`: a recovered log's snapshot is coherent, given
+  the explicit premise `BaseCovers … base` (`Log.snapshot_size` restates its
+  size as `dbSize` for a nonempty commit). Conversely
+  `Snapshot.Coherent.eq_snapshot`: coherent parameters whose mark is the
+  greatest commit point of a WAL longer than its header are recovery's. `Snapshot.Coherent.recover`: recovery
+  of a coherent WAL is never `ignored` or `cantOpen`; it is `absent` only for
+  a header-only file at mark 0, and otherwise the mark is at most the last
+  commit, so a coherent reader never reads an ignored tail.
+* **Bounds.** `Snapshot.Coherent.frameEnd_le`: every frame the snapshot reads
+  lies within the WAL, so no WAL read of a coherent snapshot hits `byte`'s 0
+  default, and `frameValid` says each of those frames is valid. Base reads
+  are always guarded by `basePage` (a missing page is `none`); `BaseCovers`
+  is what rules such `none`s out. Coherence is sufficient for these bounds,
+  not necessary.
+* **Overlay, stated independently.** `Snapshot.Coherent.page?_frame` and
+  `page?_base` give each page `1..size` as a `ByteArray.extract` range: the
+  page bytes of the last frame up to the mark that names it, or else the
+  base's bytes for it. `InLog.exists_last` makes the two cases exhaustive,
+  `page?_size` gives every page `1..size` with `pageSize` bytes,
+  `page?_eq_none_iff` says there are no other `none`s, and `image?_size` says
+  the image exists and has `size * pageSize` bytes. These do not mention
+  `latest`, `framePage` or `basePage`.
+* **No tail.** `Snapshot.Coherent.of_agree`: coherence depends only on the
+  WAL bytes below the mark's frame end, so any file that agrees there (and
+  reaches that far) is coherent with the same header, mark and base.
+  `Snapshot.trimmed` cuts the WAL right after the mark.
+  `Snapshot.Coherent.trimmed` keeps coherence, `trimmed_page?` and
+  `trimmed_image?` keep what the reader sees, and `trimmed_frameCount` says
+  the cut file holds exactly the frames up to the mark with no torn bytes.
+  `recover_trimmed`: for any nonempty coherent mark, recovery of the cut file
+  has that mark as its valid prefix and last commit, and `Log.tail` is empty.
+
+There is no checked (`Bool`/`Except`) API for coherence; it is a `Prop`
+premise.
+
+### How far the claims go
+
+* **Shared field decoders.** The declarative predicates (`FrameValid`,
+  `CommitPoint`, `InLog`) and the executable scanner use the same field
+  decoders: `Header.read`, `be32`, `word`, `checksum`, `frameOffset`,
+  `pageNumber`, `commitSize`, `saltsMatch`, `storedSum`, `frameSum` and
+  `sumAfter`. The soundness and completeness theorems check the loop
+  structure (stop at the first invalid frame, keep the last commit), not the
+  decoders. A wrong offset or byte order in a decoder would be wrong on both
+  sides. The decoders are checked by the source line table above and by the
+  stock fixtures, not by a proof against an independent byte layout.
+* **Uncommon formats are conditional.** The theorems quantify over every
+  input, so they cover big-endian checksum words (magic `0x377f0683`), page
+  sizes other than 512 and the `cantOpen` version path. No stock fixture
+  exercises these. For them the results hold only to the extent that the
+  shared decoders match SQLite; no native verdict confirms them.
+* **No engine implementation is claimed.** Nothing here implements or proves
+  anything about the WAL-index (`-shm`), locking, read marks, or the
+  checkpointer and its backfill. `Snapshot.Coherent` and `BaseCovers` are
+  conditions on inputs that such an implementation would have to supply.
+
 ## Fixtures (`Fixtures/Examples.lean`)
 
 Stock SQLite 3.54.1 wrote the files. It was the vendored amalgamation's shell,
@@ -117,7 +192,12 @@ For each scenario the guards check that `recover` gives these numbers, that
 copied database file, equals `*.checkpointed.db` byte for byte. Further
 guards cover in-memory prefix truncations of stock WAL files: a torn final
 frame in `commit` and `vacuum`, a header-only WAL, and `spill` cut right after
-its last commit. These are evaluated `#guard` checks, not kernel proofs.
+its last commit. Each WAL trimmed at its last commit (`Snapshot.trimmed`) gives
+the same checkpoint and an empty tail, and `commit` trimmed at its older commit
+point 3 (a commit frame inside the valid prefix; its uncovered page 1 is in
+the one-page base) gives the same, present, image as untrimmed and recovers
+with last commit 3 and an empty tail. These are evaluated `#guard`
+checks, not kernel proofs.
 Kernel evaluation of one fixture's recovery took about 150 s, which is too
 slow for the library build. The generator, hashes and native verdicts are in
 `Fixtures/data/README.md`.
@@ -127,12 +207,14 @@ slow for the library build. The generator, hashes and native verdicts are in
 The library separates the persistent format from engine state. These parts are
 **inputs or open**, not proved:
 
-* **Checkpoint base image.** `Snapshot.base` is any byte string. The library
-  does not claim that it is the database file that a correct checkpointer
-  would leave behind, that backfill copied the right frames, or that the
-  database and WAL page sizes agree. With an empty mark it reads the base
-  with the WAL header's page size. A page that neither the log nor the base
-  holds in full is `none`; SQLite zero-fills it.
+* **Checkpoint base image.** `Snapshot.base` is any byte string.
+  `BaseCovers` (part of `Snapshot.Coherent`) asks only that it holds the
+  pages the log does not supply. The library does not claim that it is the
+  database file that a correct checkpointer would leave behind, that backfill
+  copied the right frames, or that the database and WAL page sizes agree.
+  With an empty mark it reads the base with the WAL header's page size. A
+  page that neither the log nor the base holds in full is `none`; SQLite
+  zero-fills it. Coherent snapshots have no such pages.
 * **Reader end mark.** `Snapshot.mark` is an input. SQLite takes it from the
   WAL-index header (`mxFrame`) at the start of a read transaction. `CommitPoint`
   describes the marks that persistent bytes allow; choosing among them is a
@@ -155,9 +237,12 @@ The library separates the persistent format from engine state. These parts are
 ## Handoff: next slices
 
 1. **Checkpoint.** State a backfill as a function from base image and log to
-   database file (copy `latest` up to a mark, then truncate or extend to
-   `dbSize`). Prove that the snapshot is unchanged by a complete checkpoint.
-   The fixtures already pin the expected bytes.
+   database file (copy the last frame of each page up to a mark, then
+   truncate or extend to `dbSize`), independently of `Snapshot.page?`. Under
+   explicitly admitted quiescence (no writer, no reader on an older mark) and
+   `Snapshot.Coherent`, prove that a complete checkpoint followed by a WAL
+   reset gives a coherent empty-mark snapshot with the same image. The
+   fixtures already pin the expected bytes. Not done in this slice.
 2. **Writer and reset.** Model appending a transaction (encode frames with
    `frameSum` from `sumAfter lastCommit`) and prove that recovery then finds
    the new commit. Model a WAL reset under new salts, and prove that every

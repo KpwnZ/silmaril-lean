@@ -108,6 +108,32 @@ def truncate (b : ByteArray) (size : Nat) : ByteArray := b.extract 0 size
     .log { logOf spillWal with validFrames := 3 }
 #guard snapshotMatches (truncate spillWal (frameEnd (logOf spillWal).header 3)) spillDb
     spillCheckpointed
+-- Trimming each WAL at its last commit (`Snapshot.trimmed`) leaves the stock
+-- checkpoint unchanged and recovers with an empty tail
+-- (`Snapshot.Coherent.trimmed_image?`, `Snapshot.Coherent.recover_trimmed`).
+#guard [(commitWal, commitDb, commitCheckpointed), (restartWal, restartDb, restartCheckpointed),
+    (spillWal, spillDb, spillCheckpointed), (vacuumWal, vacuumDb, vacuumCheckpointed)].all
+  fun (wal, base, expected) =>
+    let t := ((logOf wal).snapshot wal base).trimmed
+    snapshotMatches t.wal base expected &&
+      (logOf t.wal).tail t.wal == ⟨0, .endOfFile, 0, 0⟩
+-- An older commit point is a coherent mark too: `commit` at frame 3 (inside the
+-- valid prefix of 4, a commit frame; frames 1..3 hold pages 1, 2, 2, so the
+-- one-page base covers page 1), trimmed.
+#guard commitSize commitWal (logOf commitWal).header 3 != 0
+#guard (List.range 3).map (pageNumber commitWal (logOf commitWal).header <| · + 1) == [1, 2, 2]
+#guard commitDb.size == 512
+#guard (Snapshot.image? ⟨commitWal, (logOf commitWal).header, 3, commitDb⟩).isSome
+#guard ((⟨commitWal, (logOf commitWal).header, 3, commitDb⟩ : Snapshot).trimmed.image?.map
+    (·.toList)) == (Snapshot.image? ⟨commitWal, (logOf commitWal).header, 3, commitDb⟩).map
+    (·.toList)
+-- Recovery of `commit` trimmed at mark 3 reads exactly to it
+-- (`Snapshot.Coherent.recover_trimmed` at an older mark).
+#guard (logOf (Snapshot.trimmed ⟨commitWal, (logOf commitWal).header, 3, commitDb⟩).wal) ==
+    ⟨(logOf commitWal).header, 3, 3, 2⟩
+#guard (logOf (Snapshot.trimmed ⟨commitWal, (logOf commitWal).header, 3, commitDb⟩).wal).tail
+    (Snapshot.trimmed ⟨commitWal, (logOf commitWal).header, 3, commitDb⟩).wal ==
+      ⟨0, .endOfFile, 0, 0⟩
 -- A WAL of just its header has no frames; 32 bytes or fewer reads as absent.
 #guard (logOf (truncate commitWal 32 ++ ⟨#[0]⟩)).lastCommit == 0
 #guard recover (truncate commitWal 32) == .absent
