@@ -551,6 +551,13 @@ fn marking_queries() {
 
 #[test]
 fn explore_root_output_isolates_docs_and_refuses_symlinks() {
+    const VALID_PNG: &[u8] = &[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
+        0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8,
+        0xCF, 0xC0, 0xF0, 0x1F, 0x00, 0x05, 0x00, 0x01, 0xFF, 0x89, 0x99, 0x3D, 0x1D, 0x00, 0x00,
+        0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
     let tmp = tempfile::tempdir().unwrap();
     let d = tmp.path();
     fs::write(d.join("lakefile.toml"), "name = \"root_out\"\n").unwrap();
@@ -562,7 +569,12 @@ fn explore_root_output_isolates_docs_and_refuses_symlinks() {
     )
     .unwrap();
     fs::write(d.join("docs/projects/sub/guide.md"), "# Sub guide\n").unwrap();
-    fs::write(d.join("docs/projects/diagram.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+    fs::write(d.join("docs/projects/diagram.png"), VALID_PNG).unwrap();
+    fs::write(
+        d.join("docs/projects/fake.png"),
+        b"<html><body>not a png</body></html>",
+    )
+    .unwrap();
     fs::write(d.join("docs/projects/raw.svg"), "<svg></svg>").unwrap();
     fs::write(d.join("docs/.draft.md"), "# Draft\n").unwrap();
     fs::write(d.join("README.md"), "# Repo README\n").unwrap();
@@ -586,12 +598,46 @@ fn explore_root_output_isolates_docs_and_refuses_symlinks() {
     assert!(d.join("_docs/projects/README.md").is_file());
     assert!(d.join("_docs/projects/sub/guide.md").is_file());
     assert!(d.join("_docs/projects/diagram.png").is_file());
+    assert!(
+        !d.join("_docs/projects/fake.png").exists(),
+        "non-image bytes with .png suffix must not be packaged"
+    );
     assert!(!d.join("_docs/projects/raw.svg").exists());
     assert!(!d.join("_docs/.draft.md").exists());
     assert!(!d.join("_docs/projects/escaped_dir").exists());
     assert!(!d.join("_docs/_repo").exists());
 
+    // Rebuild after removing all docs removes the previously staged `_docs/` directory from the
+    // same destination.
+    fs::remove_dir_all(d.join("docs")).unwrap();
+    let (ok_empty, out_empty) = sil(d, &["explore", "--out", "explore.html"]);
+    assert!(ok_empty, "{out_empty}");
+    assert!(
+        !d.join("_docs").exists(),
+        "staged _docs/ must be removed on rebuild when docs are removed"
+    );
+
+    // Pre-existing unmarked `_docs` directory at output destination is refused with a diagnostic
+    // and never adopted, marked, or deleted across repeated CLI runs.
+    fs::create_dir_all(d.join("docs/projects")).unwrap();
+    fs::write(d.join("docs/projects/README.md"), "# Restored\n").unwrap();
+    fs::create_dir_all(d.join("_docs")).unwrap();
+    fs::write(d.join("_docs/user-file.txt"), "keep user data").unwrap();
+    for _ in 0..2 {
+        let (ok_unmarked, out_unmarked) = sil(d, &["explore", "--out", "explore.html"]);
+        assert!(
+            !ok_unmarked && out_unmarked.contains("unmarked directory"),
+            "expected unmarked _docs diagnostic, got: {out_unmarked}"
+        );
+        assert_eq!(
+            fs::read_to_string(d.join("_docs/user-file.txt")).unwrap(),
+            "keep user data"
+        );
+        assert!(!d.join("_docs/.silmaril-explore-docs").exists());
+    }
+
     // Symlinked --out target is refused and its target is not modified
+    fs::remove_dir_all(d.join("_docs")).unwrap();
     let victim = d.join("victim.txt");
     fs::write(&victim, "untouched").unwrap();
     std::os::unix::fs::symlink(&victim, d.join("symlink-out.html")).unwrap();

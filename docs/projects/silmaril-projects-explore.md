@@ -82,7 +82,8 @@ identity bytes, so the page reads the database lazily (see below for why it igno
 the deploy job checks a Range request on the deployed file.
 
 When the project directory contains `docs/`, `sil project explore` packages the tracked
-Markdown guides and referenced local raster image assets from `docs/` into `_docs/` next to
+Markdown guides and content-validated local raster image assets (`.png`, `.jpg`/`.jpeg`, `.gif`,
+`.webp`) from `docs/` into `_docs/` next to
 the output page (and writes `explore-mermaid.js`, a local pinned Mermaid 11.17.2 bundle loaded
 on demand with no runtime CDN dependency) and links **Project documentation** on the Summary
 page to the inline `#/docs/…` view (with a secondary link to the file on GitHub at the
