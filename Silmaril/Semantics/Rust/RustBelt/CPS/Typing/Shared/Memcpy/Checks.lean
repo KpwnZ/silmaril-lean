@@ -9,7 +9,7 @@ namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing
 open Iris Iris.BI Iris.ProgramLogic Iris.Std Lifetime
 open Operational (Location)
 
-variable {GF : BundledGFunctors} [TypeG GF]
+variable {GF : BundledGFunctors} [G : TypeG GF]
 local bi (IProp GF)
 
 private def pairValues : List Value := [.lit (.int 17), .lit (.int (-9))]
@@ -128,5 +128,130 @@ private theorem typed_memcpy_two_paths (κ parent : Lft) (dst src : Location)
   iapply type_memcpy_box_shared_extract [] L [ret] [frame, source, destination] [frame]
     κ layout before sized alive layout.size rfl pDst pSrc jump closed extract
   exact typed_body_jump [] [ret] ret #v[] List.mem_cons_self
+
+private def pairLengthLayout : FracturedCopyLayout GF :=
+  ⟨2, uninitOwnership 2, fun _ _ => .rfl, fun _ _ => by unfold uninitOwnership; infer_instance⟩
+
+private def copyLifetimes (κDst κSrc : Lft) : LocalCtx := [(κDst, []), (κSrc, [])]
+
+private def destinationPath (base : Location) : Expr :=
+  .binOp .offset (.lit (.loc base)) (.lit (.int 1))
+
+-- Both references are selected by their original paths and required by the
+-- continuation after the loans return. The pointee type has two cells.
+private theorem typed_uniq_memcpy_two_paths (κDst κSrc : Lft) (dst src : Location)
+    (frame : TypeCtxEntry GF) (k : Value) :
+    let L := copyLifetimes κDst κSrc
+    let pDst := destinationPath dst
+    let pSrc := offsetPath src
+    let destination := TypeCtxEntry.hasty pDst (uniqOwnership κDst (uninitOwnership 2))
+    let source := TypeCtxEntry.hasty pSrc (shrCopyOwnership κSrc (uninitOwnership 2))
+    let ret : ContCtxEntry GF := ⟨k, L, 0, fun _ => [destination, source, frame]⟩
+    (⊢ typedBody [] L [ret] [frame, source, destination]
+      (.letIn .anon (memcpyExpr pDst (.lit (.int 2)) pSrc) (.app k.toExpr []))) := by
+  let L := copyLifetimes κDst κSrc
+  let pDst := destinationPath dst
+  let pSrc := offsetPath src
+  let layout := pairLengthLayout (GF := GF)
+  let ownDst := uniqOwnership κDst layout.own
+  let ownSrc := shrCopyOwnership κSrc layout.own
+  let destination := TypeCtxEntry.hasty pDst ownDst
+  let source := TypeCtxEntry.hasty pSrc ownSrc
+  let ret : ContCtxEntry GF := ⟨k, L, 0, fun _ => [destination, source, frame]⟩
+  let jump := Expr.app k.toExpr []
+  change ⊢ typedBody [] L [ret] [frame, source, destination]
+    (.letIn .anon (memcpyExpr pDst (.lit (.int layout.size)) pSrc) jump)
+  have dstAlive : LocalLifetimeAlive (GF := GF) [] L κDst :=
+    lctx_lft_alive_local [] L κDst [] (by simp [L, copyLifetimes]) (by simp)
+  have srcAlive : LocalLifetimeAlive (GF := GF) [] L κSrc :=
+    lctx_lft_alive_local [] L κSrc [] (by simp [L, copyLifetimes]) (by simp)
+  have closed : jump.Closed [] := by
+    change (k.toExpr.isClosed [] && true) = true
+    simpa using k.closed
+  have takeDst : TypeCtxExtractHasty [] L pDst ownDst [frame, source, destination] [frame, source] :=
+    tctx_extract_hasty_further [] L pDst ownDst frame
+      (tctx_extract_hasty_further [] L pDst ownDst source
+        (tctx_extract_hasty_here_eq [] L pDst pDst ownDst [] rfl))
+  have takeSrc : TypeCtxExtractHasty [] L pSrc ownSrc [frame, source] [frame] :=
+    tctx_extract_hasty_further [] L pSrc ownSrc frame
+      (tctx_extract_hasty_here_eq [] L pSrc pSrc ownSrc [] rfl)
+  have extract : TypeCtxExtractCtx [] L [destination, source] [frame, source, destination] [frame] :=
+    tctx_extract_ctx_hasty [] L pDst ownDst takeDst
+      (tctx_extract_ctx_hasty [] L pSrc ownSrc takeSrc (tctx_extract_ctx_nil [] L [frame]))
+  iapply type_memcpy_uniq_shared_extract [] L [ret] [frame, source, destination] [frame]
+    κDst κSrc layout dstAlive srcAlive layout.size rfl pDst pSrc jump closed extract
+  exact typed_body_jump [] [ret] ret #v[] List.mem_cons_self
+
+-- Register an actual destination containing zeroes and share the two
+-- distinct source integers. Run the typed copy with the same size-two
+-- pointee predicate for both. The close must return the destination borrow.
+private theorem uniq_memcpy_registered_two_cells (κDst κSrc : Lft) (tid : NaInvPoolName)
+    (qL : Qp) (F : CoPset) (mask : ↑lftN ∪ ↑lrustN ⊆ F) (dst src : Location) :
+    let L := copyLifetimes κDst κSrc
+    let pDst := destinationPath dst
+    let pSrc := offsetPath src
+    (⊢ lftCtx -∗ NonAtomicInvariant.own tid F -∗ localCtxAt qL L -∗
+      (▷ mapstoVec (dst.shift 1) 1 [.lit (.int 0), .lit (.int 0)]) -∗
+      (▷ mapstoVec (src.shift 3) 1 pairValues) -∗
+      WP (memcpyExpr pDst (.lit (.int 2)) pSrc) @ F {{ w,
+        ⌜w = .lit .poison⌝ ∗ NonAtomicInvariant.own tid F ∗ localCtxAt qL L ∗
+          typeCtxEntry tid (.hasty pDst (uniqOwnership κDst (uninitOwnership 2))) ∗
+          typeCtxEntry tid (.hasty pSrc (shrCopyOwnership κSrc (uninitOwnership 2))) }}) := by
+  let L := copyLifetimes κDst κSrc
+  let pDst := destinationPath dst
+  let pSrc := offsetPath src
+  let layout := pairLengthLayout (GF := GF)
+  let d := dst.shift 1
+  let s := src.shift 3
+  change ⊢ lftCtx -∗ NonAtomicInvariant.own tid F -∗ localCtxAt qL L -∗
+    (▷ mapstoVec d 1 [.lit (.int 0), .lit (.int 0)]) -∗ (▷ mapstoVec s 1 pairValues) -∗
+    WP (memcpyExpr pDst (.lit (.int layout.size)) pSrc) @ F {{ w,
+      ⌜w = .lit .poison⌝ ∗ NonAtomicInvariant.own tid F ∗ localCtxAt qL L ∗
+        typeCtxEntry tid (.hasty pDst (uniqOwnership κDst layout.own)) ∗
+        typeCtxEntry tid (.hasty pSrc (shrCopyOwnership κSrc layout.own)) }}
+  have dstAlive : LocalLifetimeAlive (GF := GF) [] L κDst :=
+    lctx_lft_alive_local [] L κDst [] (by simp [L, copyLifetimes]) (by simp)
+  have srcAlive : LocalLifetimeAlive (GF := GF) [] L κSrc :=
+    lctx_lft_alive_local [] L κSrc [] (by simp [L, copyLifetimes]) (by simp)
+  have hLft : ↑lftN ⊆ F := LawfulSet.subset_trans LawfulSet.union_subset_left mask
+  iintro #HLft Hpool HL HDst HSrc
+  ihave #HE : externalCtx (GF := GF) [] $$ []
+  · iunfold externalCtx
+    itrivial
+  ihave #Hctx := HLft
+  iunfold lftCtx at Hctx
+  iapply fupd_wp
+  imod bor_create G.atomicName G.intersectionName κDst (ownedCells d layout.own tid) F hLft $$
+    Hctx [HDst] with ⟨HDst, _⟩
+  · inext
+    iunfold ownedCells
+    iexists [Value.lit (.int 0), .lit (.int 0)]
+    iframe HDst
+    isimp only [layout, pairLengthLayout, uninitOwnership]
+    ipureintro
+    rfl
+  imod bor_create G.atomicName G.intersectionName κSrc (ownedCells s layout.own tid) F hLft $$
+    Hctx [HSrc] with ⟨HSrc, _⟩
+  · inext
+    iunfold ownedCells
+    iexists pairValues
+    iframe HSrc
+    isimp only [layout, pairLengthLayout, uninitOwnership]
+    ipureintro
+    rfl
+  imod srcAlive F qL hLft $$ HE HL with ⟨%q, Htok, Hreturn⟩
+  imod copy_layout_share layout κSrc tid s q F hLft $$ HLft HSrc Htok with ⟨HSrc, Htok⟩
+  imod Hreturn $$ Htok with HL
+  imodintro
+  have dstEntry := (tctx_hasty_val' tid pDst (.lit (.loc d)) (uniqOwnership κDst layout.own) rfl).mpr
+  have srcEntry := (tctx_hasty_val' tid pSrc (.lit (.loc s)) (shrCopyOwnership κSrc layout.own) rfl).mpr
+  iapply type_memcpy_iris_uniq_shared [] L κDst κSrc layout dstAlive srcAlive tid qL F mask
+    layout.size rfl pDst pSrc $$ HLft HE Hpool HL [HDst] [HSrc]
+  · iapply dstEntry
+    iunfold uniqOwnership
+    iexact HDst
+  · iapply srcEntry
+    iunfold shrCopyOwnership
+    iexact HSrc
 
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing

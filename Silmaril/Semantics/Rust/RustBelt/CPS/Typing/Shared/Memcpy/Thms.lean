@@ -95,4 +95,56 @@ theorem type_memcpy_box_shared_extract (E : ExternalCtx) (L : LocalCtx) (C : Con
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.type_memcpy_box_shared_extract E L C T rest κ layout before
     sized alive n sizeEq pDst pSrc e closed extract
 
+/-- The borrowed-destination instance of frozen
+[`type_memcpy_iris`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L244-267)
+using [`write_uniq`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/uniq_bor.v#L146-158)
+and the fractured shared read accessor. The destination close stores the
+copied vector at the same pointee type. Both lifetime loans, both path
+entries, and the pool return at the caller mask. -/
+theorem type_memcpy_iris_uniq_shared (E : ExternalCtx) (L : LocalCtx) (κDst κSrc : Lft)
+    (layout : FracturedCopyLayout GF)
+    (dstAlive : LocalLifetimeAlive (GF := GF) E L κDst)
+    (srcAlive : LocalLifetimeAlive (GF := GF) E L κSrc)
+    (tid : NaInvPoolName) (qL : Qp) (F : CoPset) (mask : ↑lftN ∪ ↑lrustN ⊆ F)
+    (n : Int) (sizeEq : (layout.size : Int) = n) (pDst pSrc : Expr) :
+    ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid F -∗ localCtxAt qL L -∗
+      typeCtxEntry tid (.hasty pDst (uniqOwnership κDst layout.own)) -∗
+      typeCtxEntry tid (.hasty pSrc (shrCopyOwnership κSrc layout.own)) -∗
+        WP (memcpyExpr pDst (.lit (.int n)) pSrc) @ F {{ w,
+          ⌜w = .lit .poison⌝ ∗ NonAtomicInvariant.own tid F ∗ localCtxAt qL L ∗
+            typeCtxEntry tid (.hasty pDst (uniqOwnership κDst layout.own)) ∗
+            typeCtxEntry tid (.hasty pSrc (shrCopyOwnership κSrc layout.own)) }} :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.type_memcpy_iris_uniq_shared E L κDst κSrc layout dstAlive srcAlive
+    tid qL F mask n sizeEq pDst pSrc
+
+/-- The unique destination and shared source instance of frozen `type_memcpy_instr`. -/
+theorem type_memcpy_uniq_shared_instr (E : ExternalCtx) (L : LocalCtx) (κDst κSrc : Lft)
+    (layout : FracturedCopyLayout GF)
+    (dstAlive : LocalLifetimeAlive (GF := GF) E L κDst)
+    (srcAlive : LocalLifetimeAlive (GF := GF) E L κSrc)
+    (n : Int) (sizeEq : (layout.size : Int) = n) (pDst pSrc : Expr) :
+    ⊢ typedInstruction E L
+      [.hasty pDst (uniqOwnership κDst layout.own), .hasty pSrc (shrCopyOwnership κSrc layout.own)]
+      (memcpyExpr pDst (.lit (.int n)) pSrc)
+      (fun _ => [.hasty pDst (uniqOwnership κDst layout.own),
+        .hasty pSrc (shrCopyOwnership κSrc layout.own)]) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.type_memcpy_uniq_shared_instr E L κDst κSrc layout dstAlive srcAlive
+    n sizeEq pDst pSrc
+
+/-- The unique destination and shared source instance of frozen `type_memcpy`.
+Use ordinary context extraction and retain both references and the residual entries. -/
+theorem type_memcpy_uniq_shared_extract (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
+    (T rest : TypeCtx GF) (κDst κSrc : Lft) (layout : FracturedCopyLayout GF)
+    (dstAlive : LocalLifetimeAlive (GF := GF) E L κDst)
+    (srcAlive : LocalLifetimeAlive (GF := GF) E L κSrc)
+    (n : Int) (sizeEq : (layout.size : Int) = n) (pDst pSrc e : Expr) (closed : e.Closed [])
+    (extract : TypeCtxExtractCtx E L
+      [.hasty pDst (uniqOwnership κDst layout.own), .hasty pSrc (shrCopyOwnership κSrc layout.own)]
+      T rest) :
+    typedBody E L C (.hasty pDst (uniqOwnership κDst layout.own) ::
+        .hasty pSrc (shrCopyOwnership κSrc layout.own) :: rest) e ⊢
+      typedBody E L C T (.letIn .anon (memcpyExpr pDst (.lit (.int n)) pSrc) e) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.type_memcpy_uniq_shared_extract E L C T rest κDst κSrc layout
+    dstAlive srcAlive n sizeEq pDst pSrc e closed extract
+
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing
