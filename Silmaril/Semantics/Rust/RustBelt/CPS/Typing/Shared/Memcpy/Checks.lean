@@ -1,6 +1,7 @@
 module
 
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.Memcpy.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Owned.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Thms
 
@@ -309,5 +310,77 @@ private theorem typed_memcpy_move_box_pair (L : LocalCtx) (dst src : Location)
     (write_box [] L 2 (uninitOwnership 2) intBoxPair sized int_box_pair_size)
     (read_box_move [] L 2 intBoxPair int_box_pair_size) 2 rfl pDst pSrc jump closed extract
   exact typed_body_jump [] [ret] ret #v[] List.mem_cons_self
+
+private def moveThenDelete (dst src : Expr) (k : Value) : Expr :=
+  .letIn .anon (memcpyExpr dst (.lit (.int 2)) src)
+    (.letIn .anon (deleteExpr 2 src) (.app k.toExpr [dst]))
+
+-- The frozen letalloc expansion allocates two poison cells, moves the
+-- owning pair, then frees the source's now-uninitialized storage. The
+-- jump needs both nested box resources at the fresh destination.
+private theorem typed_alloc_move_delete_box_pair (L : LocalCtx) (src : Location)
+    (frame : TypeCtxEntry GF) (k : Value) :
+    let pSrc := offsetPath src
+    let full := boxOwnership 2 intBoxPair
+    let ret : ContCtxEntry GF :=
+      ⟨k, L, 1, fun args => [.hasty args[0].toExpr full, frame]⟩
+    (⊢ typedBody [] L [ret] [frame, .hasty pSrc full]
+      (.letIn (.named "dst") (newExpr 2) (moveThenDelete (.var "dst") pSrc k))) := by
+  let pSrc := offsetPath src
+  let empty := boxOwnership 2 (uninitOwnership (GF := GF) 2)
+  let full := boxOwnership 2 (intBoxPair (GF := GF))
+  let source := TypeCtxEntry.hasty pSrc full
+  let ret : ContCtxEntry GF := ⟨k, L, 1, fun args => [.hasty args[0].toExpr full, frame]⟩
+  change ⊢ typedBody [] L [ret] [frame, source]
+    (.letIn (.named "dst") (newExpr 2) (moveThenDelete (.var "dst") pSrc k))
+  have closedMove : (moveThenDelete (.var "dst") pSrc k).Closed ["dst"] := by
+    have kClosed := closed_weaken _ k.closed (larger := ["dst"]) (by simp)
+    simpa [moveThenDelete, pSrc, offsetPath, memcpyExpr, memcpyFn, deleteExpr, deleteFn,
+      Value.toExpr, Expr.letIn, Expr.Closed, Expr.isClosed, Expr.areClosed,
+      Binder.names, Binder.name?, List.filterMap] using kClosed
+  iapply type_new [] L [ret] [frame, source] (.named "dst") 2
+    (moveThenDelete (.var "dst") pSrc k) closedMove (by decide)
+  iintro %v
+  have fixed (w : Value) : w.toExpr.subst "dst" v.toExpr = w.toExpr :=
+    subst_eq_self_of_closed _ "dst" v.toExpr w.closed (by simp)
+  have bindDst :
+      Expr.substBinder (.named "dst") v.toExpr (moveThenDelete (.var "dst") pSrc k) =
+        moveThenDelete v.toExpr pSrc k := by
+    simp [moveThenDelete, pSrc, offsetPath, memcpyExpr, deleteExpr, Expr.letIn, Expr.substBinder,
+      Expr.subst, Expr.substEach, Binder.names, Binder.name?, fixed]
+  have allocatedSize : (2 : Int).toNat = 2 := rfl
+  isimp only [bindDst, allocatedSize]
+  let jump := Expr.app k.toExpr [v.toExpr]
+  let cleanup := Expr.letIn .anon (deleteExpr 2 pSrc) jump
+  have closedJump : jump.Closed [] := by
+    change (k.toExpr.isClosed [] && (v.toExpr.isClosed [] && true)) = true
+    simp [k.closed, v.closed]
+  have closedCleanup : cleanup.Closed [] := by
+    simpa [cleanup, pSrc, offsetPath, deleteExpr, deleteFn, Value.toExpr, Expr.letIn,
+      Expr.Closed, Expr.isClosed, Expr.areClosed, Binder.names, Binder.name?, List.filterMap]
+      using closedJump
+  let destination := TypeCtxEntry.hasty v.toExpr empty
+  have takeDst : TypeCtxExtractHasty [] L v.toExpr empty [destination, frame, source] [frame, source] :=
+    tctx_extract_hasty_here_eq [] L v.toExpr v.toExpr empty [frame, source] rfl
+  have takeSrc : TypeCtxExtractHasty [] L pSrc full [frame, source] [frame] :=
+    tctx_extract_hasty_further [] L pSrc full frame
+      (tctx_extract_hasty_here_eq [] L pSrc pSrc full [] rfl)
+  have extract : TypeCtxExtractCtx [] L [destination, source] [destination, frame, source] [frame] :=
+    tctx_extract_ctx_hasty [] L v.toExpr empty takeDst
+      (tctx_extract_ctx_hasty [] L pSrc full takeSrc (tctx_extract_ctx_nil [] L [frame]))
+  have sized := uninit_ownership_has_size (GF := GF) 2
+  iunfold moveThenDelete
+  iapply type_memcpy_extract [] L [ret] [destination, frame, source] [frame]
+    2 intBoxPair empty full full empty int_box_pair_size
+    (write_box [] L 2 (uninitOwnership 2) intBoxPair sized int_box_pair_size)
+    (read_box_move [] L 2 intBoxPair int_box_pair_size) 2 rfl v.toExpr pSrc cleanup
+    closedCleanup extract
+  let updated := TypeCtxEntry.hasty v.toExpr full
+  let moved := TypeCtxEntry.hasty pSrc empty
+  have removeSource : [updated, moved, frame].Perm [moved, updated, frame] :=
+    List.Perm.swap moved updated [frame]
+  iapply type_delete [] L [ret] [updated, moved, frame] [updated, frame]
+    2 (uninitOwnership 2) sized pSrc jump closedJump removeSource
+  exact typed_body_jump [] [ret] ret (Vector.singleton v) List.mem_cons_self
 
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing
