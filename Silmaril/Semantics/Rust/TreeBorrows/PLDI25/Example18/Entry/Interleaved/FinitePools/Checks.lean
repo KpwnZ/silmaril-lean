@@ -17,13 +17,21 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Fi
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Bodies.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Resumed.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.AfterG.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Suffix.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.Thms
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Steps
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.World
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.ChildRead
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Steps
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Resumed.Steps
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Init
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.World
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Steps
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Basic
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Source
@@ -32,6 +40,8 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Alia
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Termination.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Thms
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Adapter.Ranked
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Adapter.Active
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Thms
@@ -2025,6 +2035,318 @@ example (safe : PoolSafe (Scheduled.Step reborrowProgram) (loopPool false)) :
   obtain ⟨matched, after, steps, linked, aligned, _⟩ := sim.matchSteps related safe actual
   exact ⟨block, atFT, atFS.nextCall, modelBlock, matched, after, actual, aligned, steps, linked,
     Loop.Scoped.Protected.scheduler_adequacy programs tables policy reborrow_peers related safe⟩
+
+section ResumedCopyChecks
+
+open Loop.Scoped.Protected
+
+private def resumedF (path : Resumed.Path) : OpenCall.Function :=
+  ⟨"unused", Resumed.entry path reborrowSite⟩
+
+private def resumedH : OpenCall.Function :=
+  ⟨"id", ChildMode.pointer.body reborrowSite (.var "id")⟩
+
+private def resumedProgram (path : Resumed.Path) : OpenCall.Program := fun name =>
+  if name = "f" then some (resumedF path)
+  else if name = "h" then some resumedH
+  else Loop.install program p (.integer 20) name
+
+private theorem resumedF_applies (path : Resumed.Path) :
+    (resumedF path).apply (.val []) = Resumed.entry path reborrowSite := by
+  have child : "childCall" ≠ "unused" := by decide
+  have ptr : "resumedPointer" ≠ "unused" := by decide
+  have place : "resumedPlace" ≠ "unused" := by decide
+  cases path <;> simp only [resumedF, OpenCall.Function.apply, Resumed.entry, Resumed.beforeChild, Resumed.callAndRead,
+    Resumed.withPointer, Resumed.withPlace, Resumed.Path.operand, seq, Expr.subst.eq_13, Expr.subst.eq_19,
+    Expr.subst.eq_2, Expr.subst.eq_3, Expr.subst.eq_7, Expr.subst.eq_9, Expr.subst.eq_17, Expr.subst.eq_1,
+    Option.some.injEq, child, ptr, place, reduceCtorEq, ite_false]
+
+private theorem resumedH_applies (child : CallId) :
+    resumedH.apply (.val [.callId child]) = Callee.Read.Scoped.Protected.redex q.location q.tag child := by
+  simp only [resumedH, reborrowSite, ChildMode.body, OpenCall.Function.apply, Callee.Read.Scoped.Protected.redex,
+    Expr.subst.eq_12, Expr.subst.eq_17, Expr.subst.eq_1, ite_true, Result.toExpr]
+
+private theorem resumed_site :
+    Loop.Scoped.Protected.IncomingSite reborrowSite view owners (1, 0) (fun _ => False) aliased aliased := by
+  have tree : aliased.blocks q.location.1 = some [childRoots] := by
+    rw [alias_blocks_other (by decide)]
+    rfl
+  exact ⟨by decide, by simp [reborrowSite, HeapletView.privateAt, view], rfl, tree, tree, rfl,
+    fun _ impossible => impossible.elim⟩
+
+private theorem resumedF_cert (path : Resumed.Path) :
+    Resumed.EntryBodies (resumedProgram path) (resumedProgram path) (.val []) (.val []) path reborrowSite :=
+  ⟨resumedF path, resumedF path, rfl, rfl, resumedF_applies path, resumedF_applies path⟩
+
+private theorem resumedH_cert (path : Resumed.Path) :
+    Resumed.ChildBodies (resumedProgram path) (resumedProgram path) reborrowSite :=
+  ⟨resumedH, resumedH, rfl, rfl, fun child => ⟨resumedH_applies child, resumedH_applies child⟩⟩
+
+private theorem resumedG_cert (path : Resumed.Path) :
+    Loop.Scoped.GCertificate (resumedProgram path) (resumedProgram path) (.val []) (.val [])
+      (fun _ => False) (fun _ => False) Eq :=
+  .inr ⟨⟨"arg", .val []⟩, ⟨"arg", .val []⟩, rfl, rfl, Expr.subst.eq_17 "arg" (.val []) [], Expr.subst.eq_17 "arg" (.val []) []⟩
+
+private def resumedSchedule : List Nat := List.replicate 21 0 ++ [1, 1, 1, 0, 0]
+
+open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Resumed
+  (bind_pointer bind_place discard_poison) in
+private theorem resumed_trace (path : Resumed.Path) {side : Bool} {block : Block} {atF : Sparse.State}
+    {rest : Source.Expr} {child : CallId} {via : Sparse.NumericTag}
+    (prefixRun : Prefix (resumedProgram path) 1 block 12 (Scheduled.initial aliased (1, 0) 1 (.val []) (.val []) side)
+      (.inl (seq (OpenCall.callExpr "f" (.val [])) rest), atF))
+    (opened : Scheduled.Step (resumedProgram path) atF
+      (seq (Resumed.entry path reborrowSite) rest)
+      (.inl (seq (.letE (some "childCall") (.val [.callId child]) (Resumed.beforeChild path reborrowSite)) rest))
+      (Entry.initCall atF))
+    (tagged : Scheduled.Step (resumedProgram path) (Entry.initCall atF)
+      (seq (Resumed.callAndRead path reborrowSite (.val [.callId child])
+        (Callee.Read.Scoped.Protected.redex q.location q.tag child)) rest)
+      (.inl (seq (Resumed.callAndRead path reborrowSite (.val [.callId child]) (.val [.pointer q.location via])) rest))
+      (taggedChildState atF child))
+    (closedChild : Scheduled.Step (resumedProgram path) (taggedChildState atF child)
+      (seq (Callee.Read.Scoped.Protected.closeThenCopy child q.location (path.tag reborrowSite via)) rest)
+      (.inl (seq (seq (.val [.poison]) (Resumed.copy reborrowSite (path.tag reborrowSite via))) rest))
+      (closed (taggedChildState atF child) child))
+    (peerReady : StablePermit p (closed (taggedChildState atF child) child))
+    (heap : (closed (childAfterPeer atF child) child).heap q.location = some (.integer 3))
+    (read : let state := closed (childAfterPeer atF child) child
+      state.blocks.read state.calls (bytePlace q.location (path.tag reborrowSite via)) = some state.blocks) :
+    PoolSteps (Scheduled.Step (resumedProgram path)) (loopPool side) resumedSchedule
+      (pool (.inl (seq (.val [.integer 3]) rest), closed (childAfterPeer atF child) child) [.inl Loop.call]) := by
+  have outer {a b : Source.Expr} {s s' : Sparse.State}
+      (plan : Source.PrimStep (Allocation.Head (resumedProgram path)) a s b s' []) :
+      Scheduled.Step (resumedProgram path) s (seq a rest) (.inl (seq b rest)) s' :=
+    (checked [.letRhs none rest] plan).1
+  have callF := outer (dispatch_head (s := atF) (show resumedProgram path "f" = some (resumedF path) from rfl)
+    (arg := .val []))
+  rw [resumedF_applies] at callF
+  have bindId := outer
+    (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Resumed.bind_id
+      (Entry.initCall atF) path reborrowSite child)
+  let inner := Source.Frame.letRhs (some "resumedPointer")
+    (Resumed.withPointer (.val [.callId child]) (path.operand reborrowSite))
+  have dispatch := dispatch_head (s := Entry.initCall atF) (arg := .val [.callId child])
+    (show resumedProgram path "h" = some resumedH from rfl)
+  rw [resumedH_applies] at dispatch
+  have callH := outer (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Source.prim_step_fill inner dispatch)
+  let tag := path.tag reborrowSite via
+  let live := taggedChildState atF child
+  let place := Source.Frame.letRhs (some "resumedPlace") (Resumed.withPlace (.val [.callId child]) (.var "resumedPlace"))
+  have bindPtr := outer (bind_pointer live path reborrowSite child via)
+  have deref := (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.deref_checked
+    (program := resumedProgram path) live q.location tag [place, .letRhs none rest]).1
+  have bindPlace := outer (bind_place live reborrowSite child tag)
+  let after := closed (childAfterPeer atF child) child
+  have discard := outer (discard_poison after reborrowSite tag)
+  have loaded := outer
+    (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped.Protected.copy_byte_head
+      (s := after) heap read)
+  change PoolSteps _ _ (List.replicate 12 0 ++ [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0]) _
+  apply append_steps (prefix_pool prefixRun _)
+  apply PoolSteps.cons (.run rfl callF)
+  apply PoolSteps.cons (.run rfl opened)
+  apply PoolSteps.cons (.run rfl bindId)
+  apply PoolSteps.cons (.run rfl callH)
+  apply PoolSteps.cons (.run rfl tagged)
+  apply PoolSteps.cons (.run rfl bindPtr)
+  apply PoolSteps.cons (.run rfl deref)
+  apply PoolSteps.cons (.run rfl bindPlace)
+  apply PoolSteps.cons (.run rfl closedChild)
+  exact append_steps (Loop.cycle_at (by rfl) peerReady)
+    (.cons (.run rfl discard) (.cons (.run rfl loaded) .refl))
+
+private theorem resumed_client (path : Resumed.Path) :
+    ∃ block atFT atFS,
+      let m := Scheduled.model (resumedProgram path) (resumedProgram path) (fun _ => False) Eq Eq view owners aliased
+        (1, 0) 1 block (.val []) (.val []) (.val []) (.val [])
+      let child := atFS.nextCall
+      let t := closed (childAfterPeer atFT child) child
+      let s := closed (childAfterPeer atFS child) child
+      let returnedT := pool (.inl (seq (.val [.integer 3]) m.restFT), t) [.inl Loop.call]
+      let returnedS := pool (.inl (seq (.val [.integer 3]) m.restFS), s) [.inl Loop.call]
+      PoolSteps (Scheduled.Step (resumedProgram path)) (loopPool true) resumedSchedule returnedT ∧
+      PoolSteps (Scheduled.Step (resumedProgram path)) (loopPool false) resumedSchedule returnedS ∧
+      Loop.Scoped.Protected.Ready m (fun _ => False) t s ∧
+      Callee.Read.Scoped.Protected.Released child t s ∧ t.heap p.location = some (.integer 20) := by
+  obtain ⟨block, freshBlock, _, _, atFT, atFS, preT, preS, held⟩ :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.literal_frames
+      (programT := resumedProgram path) (programS := resumedProgram path)
+      (reads := fun _ => False) (argFT := .val []) (argFS := .val []) (argGT := .val []) (argGS := .val [])
+      aliased_related aliased_wf aliased_wf incoming incoming (byte (1, 0))
+      (fun _ _ _ _ impossible => nomatch impossible) resumed_site
+      (fun _ impossible => impossible.elim) (fun _ impossible => impossible.elim) (fun _ impossible => impossible.elim)
+      loop_frames loop_visible (by intro _ _ _ _ _ _ impossible; exact impossible.elim) loop_disjoint
+  let m := Scheduled.model (resumedProgram path) (resumedProgram path) (fun _ => False) Eq Eq view owners aliased
+    (1, 0) 1 block (.val []) (.val []) (.val []) (.val [])
+  let openFrames (rest : Source.Expr) :=
+    [Source.Frame.letRhs (some "childCall") (Resumed.beforeChild path reborrowSite), .letRhs none rest]
+  obtain ⟨openT, _, openS, empty⟩ :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.open_frame
+      held (openFrames m.restFT) (openFrames m.restFS)
+  let child := atFS.nextCall
+  let via := atFS.nextTag
+  let retagFrames (rest : Source.Expr) := [Source.Frame.letRhs (some "resumedPointer")
+    (Resumed.withPointer (.val [.callId child]) (path.operand reborrowSite)), .letRhs none rest]
+  obtain ⟨retagT, _, retagS, live⟩ := Callee.Read.Scoped.Protected.acquire empty.frame.world
+    empty.targetWF empty.site empty.bounds (retagFrames m.restFT) (retagFrames m.restFS)
+  let tag := path.tag reborrowSite via
+  let closeFrames (rest : Source.Expr) := [Source.Frame.letRhs none (Resumed.copy reborrowSite tag), .letRhs none rest]
+  obtain ⟨closeT, _, closeS, _, _, _, _⟩ :=
+    Callee.Read.Scoped.Protected.close live (closeFrames m.restFT) (closeFrames m.restFS)
+  have hP : aliased.heap p.location = some (.integer 2) := rfl
+  have hQ : aliased.heap q.location = some (.integer 3) := rfl
+  have awayP : p.location.1 ≠ block := Nat.ne_of_lt (freshBlock.above p.location (by decide))
+  have awayQ : q.location.1 ≠ block := held.site.cell
+  have keepPT := (transport (v := .poison) (by decide : p.location.1 ≠ 1) awayP hP preT).2
+  have keepPS := (transport (v := .poison) (by decide : p.location.1 ≠ 1) awayP hP preS).2
+  have keepQT := (transport (v := .poison) (by decide : q.location.1 ≠ 1) awayQ hQ preT).2
+  have keepQS := (transport (v := .poison) (by decide : q.location.1 ≠ 1) awayQ hQ preS).2
+  have keptP {state : Sparse.State} (keeps : PhaseScheduler.Peer.Keeps p aliased state) :
+      StablePermit p (closed (taggedChildState state child) child) :=
+    peer_closed (Callee.Read.Scoped.Protected.peer_retag (by decide : p.location.1 ≠ q.location.1)
+      (peer_opened (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve keeps loop_permit)))
+  have sep : PhaseScheduler.Peer.Separate m p :=
+    (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Client.entry_policy
+      freshBlock loop_permit (by decide) (by simp [HeapletView.privateAt, view]) (fun _ impossible => impossible.elim)).toSeparate
+  have world := Callee.Read.Scoped.Protected.overwrite_live live sep (by decide : p.location.1 ≠ q.location.1)
+    (show Eq (.integer 20) (.integer 20) from rfl) (keepPT.heap.trans hP) (keepPS.heap.trans hP)
+  have pathOK : tag = q.tag ∨ tag = via := by
+    cases path
+    · exact .inl rfl
+    · exact .inr rfl
+  have read := Callee.Read.Scoped.Protected.resumed_read world pathOK
+  obtain ⟨_, _, _, _, _, readT, readS⟩ := read
+  have byteAt {state : Sparse.State} (keeps : PhaseScheduler.Peer.Keeps q aliased state) :
+      (closed (childAfterPeer state child) child).heap q.location = some (.integer 3) := by
+    have here : state.heap q.location = some (.integer 3) := keeps.heap.trans hQ
+    simpa [closed, childAfterPeer, overwrite, taggedChildState, Entry.retagRoot, Entry.initCall,
+      show q.location ≠ p.location by decide] using here
+  have runT := resumed_trace path preT openT retagT closeT (keptP keepPT) (byteAt keepQT) readT
+  have runS := resumed_trace path preS openS retagS closeS (keptP keepPS) (byteAt keepQS) readS
+  obtain ⟨_, _, _, parent, wf, _, released⟩ := Callee.Read.Scoped.Protected.close world [] []
+  have keeps (s : Sparse.State) : Callee.Read.Scoped.Protected.ParentMemory m s
+      (closed (childAfterPeer s child) child) :=
+    Callee.Read.Scoped.Protected.parent_memory held.site.referent held.site.cell sep.pointerBlock
+  have restored := Callee.Read.Scoped.Protected.resume_reserved held.parent.held parent wf (keeps atFT) (keeps atFS)
+  exact ⟨block, atFT, atFS, runT, runS, ⟨restored, fun _ h => h.elim, fun _ h => h.elim⟩, released, by
+    simp [closed, childAfterPeer, overwrite]⟩
+
+
+private theorem resumed_suffix {final : Sparse.State → Sparse.State → Prop} {steps : List Nat}
+    {first peer : Thread} {t s : Sparse.State} (plan : SuffixRefines final steps first t peer s) :
+    ∃ after, Concurrent.LocalSteps SuffixStep steps.length first t (.inr (.val [])) after := by
+  induction steps generalizing first peer t s with
+  | nil =>
+    obtain ⟨result, _, _⟩ := plan
+    exact ⟨t, result.symm ▸ .refl⟩
+  | cons count tail ih =>
+    cases first with
+    | inl e =>
+      obtain ⟨⟨next, after, edge⟩, matching⟩ := plan
+      obtain ⟨peer, source, _, rel⟩ := matching edge
+      obtain ⟨last, rest⟩ := ih rel
+      exact ⟨last, .cons edge rest⟩
+    | inr v => exact plan.elim
+
+private theorem resumed_pool_suffix {program : OpenCall.Program} {n : Nat}
+    {first last : Thread} {t s : Sparse.State} (run : Concurrent.LocalSteps SuffixStep n first t last s) :
+    PoolSteps (Scheduled.Step program) (pool (first, t) [.inl Loop.call]) (List.replicate n 0)
+      (pool (last, s) [.inl Loop.call]) := by
+  induction run with
+  | refl => exact .refl
+  | cons edge _ ih =>
+    exact .cons (.run rfl (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.of_activation
+      (Activation.after_g_to_step (.inl edge)))) ih
+
+private theorem resumed_full_return (path : Resumed.Path)
+    (safe : PoolSafe (Scheduled.Step (resumedProgram path)) (loopPool false)) :
+    ∃ last,
+      PoolSteps (Scheduled.Step (resumedProgram path)) (loopPool true)
+        (resumedSchedule ++ List.replicate 11 0) last ∧ last.threads[0]? = some (.inr (.val [])) := by
+  obtain ⟨block, atFT, atFS, stepsT, stepsS, ready, _, _⟩ := resumed_client path
+  let m := Scheduled.model (resumedProgram path) (resumedProgram path) (fun _ => False) Eq Eq view owners aliased
+    (1, 0) 1 block (.val []) (.val []) (.val []) (.val [])
+  let child := atFS.nextCall
+  let t := closed (childAfterPeer atFT child) child
+  let s := closed (childAfterPeer atFS child) child
+  have discard (state : Sparse.State) (rest : Source.Expr) :
+      Scheduled.Step (resumedProgram path) state (seq (.val [.integer 3]) rest) (asThread rest) state :=
+    (checked [] (bind_head (program := resumedProgram path) (s := state) (v := .integer 3)
+      (binder := none) (body := rest))).1
+  have afterS : PoolSteps (Scheduled.Step (resumedProgram path)) (loopPool false)
+      (resumedSchedule ++ [0]) (pool (.inl m.restFS, s) [.inl Loop.call]) :=
+    append_steps stepsS (.cons (.run rfl (discard s m.restFS)) .refl)
+  have safeAfter : PoolSafe (Scheduled.Step (resumedProgram path)) (pool (.inl m.restFS, s) [.inl Loop.call]) := by
+    intro _ _ run _ _ found
+    exact safe (append_steps afterS run) found
+  have single : PoolSafe (Scheduled.Step m.sourceProgram) (PhaseScheduler.runtimePool (.inl m.restFS, s)) :=
+    project_safe (i := 0) (by rfl) safeAfter
+  obtain ⟨activated, _, active⟩ :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.activation_handoff
+      (programT := m.targetProgram) ready.held (fun _ h => h.elim) single
+  let activeT := Activation.activatedCousinState t m.loc m.root m.via 0
+  have activationRun : PoolSteps (Scheduled.Step (resumedProgram path)) (pool (.inl m.restFT, t) [.inl Loop.call])
+      (List.replicate 4 0) (pool (.inl m.atGT, activeT) [.inl Loop.call]) := by
+    have lift {n : Nat} {first last : PhaseScheduler.Slot} (pre : Scheduled.Prefix (resumedProgram path) n first last) :
+        PoolSteps (Scheduled.Step (resumedProgram path)) (pool first [.inl Loop.call]) (List.replicate n 0)
+          (pool last [.inl Loop.call]) := by
+      induction pre with
+      | done => exact .refl
+      | advance edge _ _ ih => exact .cons (.run rfl edge) ih
+    exact lift activated
+  let empty : OpenCall.Function := ⟨"arg", .val []⟩
+  have foundG : resumedProgram path "g" = some empty := rfl
+  have callG := (checked [.letRhs none m.restGT] (dispatch_head (s := activeT) (arg := .val []) foundG)).1
+  rw [show empty.apply (.val []) = .val [] from Expr.subst.eq_17 "arg" (.val []) []] at callG
+  have gReturn : Scheduled.Step (resumedProgram path) activeT (seq (.val []) m.restGT) (.inl m.restGT) activeT :=
+    (checked [] (show Source.PrimStep (Allocation.Head (resumedProgram path)) (seq (.val []) m.restGT)
+      activeT m.restGT activeT [] from ⟨[], _, _, rfl, rfl, .entry (.copyBind (.bind (r := .val []) rfl))⟩)).1
+  obtain ⟨_, _, numeric⟩ := after_g_to_suffix active.world.framed active.cleanup active.size
+  have suffix := post_g_suffix active.world.framed.related active.world.framed.wf
+    (OpenCall.frame_activated active.world.framed.frame) active.owned numeric active.cleanup active.zero (by rfl)
+  obtain ⟨after, done⟩ := resumed_suffix suffix
+  let result := pool (.inr (.val []), after) [.inl Loop.call]
+  have returnF : PoolSteps (Scheduled.Step (resumedProgram path))
+      (pool (.inl (seq (.val [.integer 3]) m.restFT), t) [.inl Loop.call]) [0]
+      (pool (.inl m.restFT, t) [.inl Loop.call]) :=
+    .cons (.run rfl (discard t m.restFT)) .refl
+  have runG : PoolSteps (Scheduled.Step (resumedProgram path))
+      (pool (.inl m.atGT, activeT) [.inl Loop.call]) [0, 0] (pool (.inl m.restGT, activeT) [.inl Loop.call]) :=
+    .cons (.run rfl callG) (.cons (.run rfl gReturn) .refl)
+  have finish : PoolSteps (Scheduled.Step (resumedProgram path))
+      (pool (.inl m.restGT, activeT) [.inl Loop.call]) (List.replicate 4 0) result :=
+    resumed_pool_suffix done
+  have run := append_steps stepsT (append_steps returnF (append_steps activationRun (append_steps runG finish)))
+  exact ⟨result, run, rfl⟩
+
+-- Both choices select the close, the peer's real write, the resumed copy and
+-- the outer return. Feed each actual target trace to literal-entry adequacy.
+example (path : Resumed.Path) (safe : PoolSafe (Scheduled.Step (resumedProgram path)) (loopPool false)) :
+    ∃ block last source schedule,
+      let m := Scheduled.model (resumedProgram path) (resumedProgram path) (fun _ => False) Eq Eq view owners aliased
+        (1, 0) 1 block (.val []) (.val []) (.val []) (.val [])
+      PoolSteps (Scheduled.Step (resumedProgram path)) (loopPool true) (resumedSchedule ++ List.replicate 11 0) last ∧
+      last.threads[0]? = some (.inr (.val [])) ∧
+      MatchesSchedule (resumedSchedule ++ List.replicate 11 0) schedule ∧
+      PoolSteps (Scheduled.Step (resumedProgram path)) (loopPool false) schedule source ∧
+      source.threads[0]? = some (.inr (.val [])) ∧
+      PhaseScheduler.Peer.Adapter.Observes m 0 last (.val []) source (.val []) := by
+  obtain ⟨block, adequate⟩ :=
+    Resumed.init_call_adequacy aliased_related aliased_wf aliased_wf incoming incoming (byte (1, 0))
+      (fun _ _ _ _ impossible => nomatch impossible) resumed_site
+      (resumedF_cert path) (resumedH_cert path) (resumedG_cert path)
+      (fun _ impossible => impossible.elim) (fun _ impossible => impossible.elim)
+      (fun _ impossible => impossible.elim) (fun _ impossible => impossible.elim)
+      rfl loop_frames loop_visible (by intro _ _ _ _ _ _ impossible; exact impossible.elim) loop_disjoint
+      reborrow_peers rfl rfl rfl safe
+  obtain ⟨last, run, returned⟩ := resumed_full_return path safe
+  obtain ⟨schedule, source, result, aligned, matched, atSource, observed⟩ := adequate.2.1 run returned
+  have same : result = .val [] := observed.2.1
+  subst result
+  exact ⟨block, last, source, schedule, run, returned, aligned, matched, atSource, observed⟩
+
+end ResumedCopyChecks
 
 end LoopChecks
 
