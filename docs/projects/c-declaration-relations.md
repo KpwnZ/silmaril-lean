@@ -147,4 +147,4 @@ scripts/c-declaration-relations/check.sh
 [state-pr]: https://github.com/hiloopai/silmaril-lean/pull/5723
 [psabi]: https://gitlab.com/x86-psABIs/x86-64-ABI/-/blob/e1ce098331da5dbd66e1ffc74162380bcc213236/x86-64-ABI/low-level-sys-info.tex#L112
 [c-fixture]: ../../scripts/c-declaration-relations/packet.c
-[clang]: https://snapshot.debian.org/package/llvm-toolchain-19/1%3A19.1.7-3%2Bb1/
+[clang]: https://snapshot.debian.org/package/llvm-toolchain-19/1%3A19.1.7-3/#clang-19_1:3a:19.1.7-3:2b:b1
