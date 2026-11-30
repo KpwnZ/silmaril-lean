@@ -8,12 +8,65 @@ namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved
 open PhaseScheduler (Model)
 open OpenCall (seq)
 
+/-- Store operands in a lexically scoped prefix. Literals carry the
+two program values; variables are resolved by the enclosing reads. -/
+inductive Operand where
+  | literal (target source : Sparse.Scalar)
+  | bound (name : String)
+
+abbrev Bindings := String → Option Sparse.Scalar
+
+@[expose] def Bindings.empty : Bindings := fun _ => none
+
+@[expose] def Bindings.set (env : Bindings) (name : String) (value : Option Sparse.Scalar) : Bindings :=
+  fun use => if use = name then value else env use
+
+@[expose] def Bindings.Related (r : OpenCall.ScalarRel) (scope : List String) (t s : Bindings) : Prop :=
+  ∀ x ∈ scope, ∃ v w, t x = some v ∧ s x = some w ∧ r v w
+
+@[expose] def Operand.code (target : Bool) (env : Bindings) : Operand → Source.Expr
+  | .literal v w => .val [if target then v else w]
+  | .bound name => (env name).elim (.var name) (fun value => .val [value])
+
+@[expose] def Operand.Certified (r : OpenCall.ScalarRel) (scope : List String) : Operand → Prop
+  | .literal v w => r v w
+  | .bound name => name ∈ scope
+
+/-- A finite let/copy/store prefix. Each read binds within its body.
+Each store names an operand and has a continuation. -/
+inductive ScopedPrefix where
+  | done
+  | read (name : String) (place : Sparse.Place) (body : ScopedPrefix)
+  | store (place : Sparse.Place) (value : Operand) (rest : ScopedPrefix)
+
+@[expose] def ScopedPrefix.code (target : Bool) (env : Bindings) : ScopedPrefix → Source.Expr
+  | .done => .val []
+  | .read name place body => .letE (some name) (.copy (.place place)) (body.code target (env.set name none))
+  | .store place value rest => seq (.write (.place place) (value.code target env)) (rest.code target env)
+
+@[expose] def ScopedPrefix.Certified (r : OpenCall.ScalarRel) (fp : Footprint) (scope : List String) : ScopedPrefix → Prop
+  | .done => True
+  | .read name place body => place ∈ fp ∧ body.Certified r fp (name :: scope)
+  | .store place value rest => place ∈ fp ∧ value.Certified r scope ∧ rest.Certified r fp scope
+
+/-- A certificate for the residual syntax inside the outer sequencing let.
+It retains the environment of previously bound scalars across selections. -/
+inductive ScopedCode (r : OpenCall.ScalarRel) (fp : Footprint) : Source.Expr → Source.Expr → Prop where
+  | run {body : ScopedPrefix} {scope envT envS} : body.Certified r fp scope → Bindings.Related r scope envT envS →
+      ScopedCode r fp (body.code true envT) (body.code false envS)
+  | loaded {name} {body : ScopedPrefix} {scope envT envS v w} :
+      body.Certified r fp (name :: scope) → Bindings.Related r scope envT envS → r v w →
+      ScopedCode r fp (.letE (some name) (.val [v]) (body.code true (envT.set name none)))
+        (.letE (some name) (.val [w]) (body.code false (envS.set name none)))
+  | discard {t s} : ScopedCode r fp t s → ScopedCode r fp (seq (.val [.poison]) t) (seq (.val [.poison]) s)
+
 /-- One command in a finite prefix. A read can discard its byte or
 supply it to a store in the same slot. -/
 inductive PrefixOp where
   | read (place : Sparse.Place)
   | write (place : Sparse.Place) (target source : Sparse.Scalar)
   | readTo (src dst : Sparse.Place)
+  | nested (body : ScopedPrefix)
 
 /-- The binding scopes over the store expression. The rest of the prefix
 and its fork stay outside the scope. -/
@@ -27,12 +80,14 @@ abbrev AccessPrefix := List PrefixOp
   | .read p :: ops, rest => seq (.copy (.place p)) (code target ops rest)
   | .write p v w :: ops, rest => seq (Callee.store p (if target then v else w)) (code target ops rest)
   | .readTo src dst :: ops, rest => seq (bindStore dst (.copy (.place src))) (code target ops rest)
+  | .nested body :: ops, rest => seq (body.code target Bindings.empty) (code target ops rest)
 
 @[expose] def AccessPrefix.Certified (r : OpenCall.ScalarRel) (fp : Footprint) : AccessPrefix → Prop
   | [] => True
   | .read p :: ops => p ∈ fp ∧ Certified r fp ops
   | .write p v w :: ops => p ∈ fp ∧ r v w ∧ Certified r fp ops
   | .readTo src dst :: ops => src ∈ fp ∧ dst ∈ fp ∧ Certified r fp ops
+  | .nested body :: ops => body.Certified r fp [] ∧ Certified r fp ops
 
 /-- Residual paired code en route to a specific fork. A loaded pair is
 carried in the syntax and checked before substitution into the store. -/
@@ -50,6 +105,8 @@ inductive PrefixCode (r : OpenCall.ScalarRel) (fp : Footprint) (forkT forkS : So
         (seq (bindStore dst (.copy (.place src))) s)
   | loaded {dst v w t s} : dst ∈ fp → r v w → PrefixCode r fp forkT forkS t s →
       PrefixCode r fp forkT forkS (seq (bindStore dst (.val [v])) t) (seq (bindStore dst (.val [w])) s)
+  | nested {bodyT bodyS t s} : ScopedCode r fp bodyT bodyS → PrefixCode r fp forkT forkS t s →
+      PrefixCode r fp forkT forkS (seq bodyT t) (seq bodyS s)
 
 /-- A finite fork plan with a script or another plan on either side.
 A certified access prefix can precede any fork. -/

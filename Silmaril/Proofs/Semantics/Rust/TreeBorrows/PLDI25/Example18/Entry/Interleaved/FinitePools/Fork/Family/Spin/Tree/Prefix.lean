@@ -9,6 +9,8 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Fi
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Thms
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Append
 
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Scoped
+
 public section
 namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree
 
@@ -23,9 +25,15 @@ open Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree
 open OpenCall (Program seq overwrite)
 open PhaseScheduler.Peer (StablePermit)
 
+private theorem bind_in {program : Program} {s : Sparse.State} (frames : List Source.Frame)
+    (binder : Option String) (values : Sparse.Value) (body : Source.Expr) :
+    Source.PrimStep (Allocation.Head program) (Source.fill frames (.letE binder (.val values) body)) s
+      (Source.fill frames (body.bindResult binder (.val values))) s [] :=
+  ⟨frames, _, _, rfl, rfl, .entry (.copyBind (.bind (r := .val values) rfl))⟩
+
 theorem bind_primitive (program : Program) (s : Sparse.State) (v : Sparse.Scalar) (e : Source.Expr) :
     Source.PrimStep (Allocation.Head program) (seq (.val [v]) e) s e s [] :=
-  ⟨[], _, _, rfl, rfl, .entry (.copyBind (.bind rfl))⟩
+  bind_in [] none [v] e
 
 private theorem copy_primitive {program : Program} {s : Sparse.State} {p : Sparse.Place}
     {v : Sparse.Scalar} (frames : List Source.Frame) (permit : StablePermit p s)
@@ -58,13 +66,20 @@ private theorem bind_store_primitive {program : Program} {s : Sparse.State}
   refine ⟨[.letRhs none rest], _, _, rfl, ?_, .entry (.copyBind (.bind (r := .val [v]) rfl))⟩
   simp [Source.fill, Source.Frame.fill, Expr.bindResult, Expr.subst, Result.toExpr, seq, Callee.store]
 
+private theorem write_in {program : Program} {s : Sparse.State} {p : Sparse.Place}
+    (frames : List Source.Frame) (rest : Source.Expr) (v : Sparse.Scalar) (permit : StablePermit p s) :
+    Source.PrimStep (Allocation.Head program) (Source.fill frames (seq (Callee.store p v) rest)) s
+      (Source.fill frames (Plan.discard rest)) (overwrite s p.location v) [] := by
+  obtain ⟨_, heap⟩ := permit.allocated
+  obtain ⟨_, lookup, fixed⟩ := permit.fixedTree
+  exact ⟨.letRhs none rest :: frames, _, _, rfl, rfl,
+    .entry (.openCall (OpenCall.fixed_write permit.size heap lookup fixed))⟩
+
 private theorem write_primitive {program : Program} {s : Sparse.State} {p : Sparse.Place}
     (rest : Source.Expr) (v : Sparse.Scalar) (permit : StablePermit p s) :
     Source.PrimStep (Allocation.Head program) (seq (Callee.store p v) rest) s
-      (Plan.discard rest) (overwrite s p.location v) [] := by
-  obtain ⟨_, heap⟩ := permit.allocated
-  obtain ⟨_, lookup, fixed⟩ := permit.fixedTree
-  exact ⟨[.letRhs none rest], _, _, rfl, rfl, .entry (.openCall (OpenCall.fixed_write permit.size heap lookup fixed))⟩
+      (Plan.discard rest) (overwrite s p.location v) [] :=
+  write_in [] rest v permit
 
 theorem scheduled_primitive {program : Program} {s u : Sparse.State} {e out : Source.Expr}
     (step : Source.PrimStep (Allocation.Head program) e s out u []) :
@@ -116,10 +131,74 @@ theorem prefix_write_selected {program : Program} {p : Pool} {i : Nat} {place : 
     Step program p i [] (p.replace i (.inl (Plan.discard rest)) (overwrite p.state place.location v)) :=
   selected_primitive found (write_primitive rest v permit)
 
+theorem scoped_copy_selected {program : Program} {p : Pool} {i : Nat} {place : Sparse.Place}
+    {name : String} {body rest : Source.Expr} {v : Sparse.Scalar}
+    (found : p.threads[i]? = some (.inl (seq (.letE (some name) (.copy (.place place)) body) rest)))
+    (permit : StablePermit place p.state) (heap : p.state.heap place.location = some v) :
+    Step program p i [] (p.replace i (.inl (seq (.letE (some name) (.val [v]) body) rest)) p.state) :=
+  selected_primitive found (copy_primitive [.letRhs (some name) body, .letRhs none rest] permit heap)
+
+theorem scoped_bind_selected {program : Program} {p : Pool} {i : Nat}
+    {binder : Option String} {body rest : Source.Expr} {values : Sparse.Value}
+    (found : p.threads[i]? = some (.inl (seq (.letE binder (.val values) body) rest))) :
+    Step program p i [] (p.replace i (.inl (seq (body.bindResult binder (.val values)) rest)) p.state) :=
+  selected_primitive found (bind_in [.letRhs none rest] binder values body)
+
+theorem scoped_write_selected {program : Program} {p : Pool} {i : Nat} {place : Sparse.Place}
+    {body rest : Source.Expr} {v : Sparse.Scalar}
+    (found : p.threads[i]? = some (.inl (seq (seq (Callee.store place v) body) rest)))
+    (permit : StablePermit place p.state) :
+    Step program p i [] (p.replace i (.inl (seq (Plan.discard body) rest)) (overwrite p.state place.location v)) :=
+  selected_primitive found (write_in [.letRhs none rest] body v permit)
+
+theorem scoped_finish_selected {program : Program} {p : Pool} {i : Nat} {rest : Source.Expr}
+    (found : p.threads[i]? = some (.inl (seq (.val []) rest))) :
+    Step program p i [] (p.replace i (asThread rest) p.state) :=
+  selected_primitive found (bind_in [] none [] rest)
+
 theorem prefix_running {r : OpenCall.ScalarRel} {plan : Plan} {eT eS : Source.Expr}
     (code : PrefixCode r plan.footprint plan.forkTarget plan.forkSource eT eS) :
     asThread eT = .inl eT ∧ asThread eS = .inl eS := by
   cases code <;> exact ⟨rfl, rfl⟩
+
+private theorem scoped_edges {programT programS : Program} {t s : Sparse.State}
+    {r : OpenCall.ScalarRel} {fp : Footprint} {forkT forkS eT eS restT restS : Source.Expr}
+    (permitsT : Permits fp t) (permitsS : Permits fp s)
+    (publicByte : ∀ p ∈ fp, PublicAt r t.heap s.heap p.location)
+    (current : ScopedCode r fp eT eS) (tail : PrefixCode r fp forkT forkS restT restS) :
+    ∃ nextT nextS stateT stateS,
+      Source.PrimStep (Allocation.Head programT) (seq eT restT) t nextT stateT [] ∧
+      Source.PrimStep (Allocation.Head programS) (seq eS restS) s nextS stateS [] ∧
+      PrefixCode r fp forkT forkS nextT nextS ∧ PeerEffect r fp t s stateT stateS := by
+  cases current with
+  | @run code scope envT envS cert env =>
+    cases code with
+    | done => exact ⟨_, _, _, _, bind_in [] none [] restT, bind_in [] none [] restS, tail, .idle⟩
+    | read name place body =>
+      have readyT := permitsT place cert.1
+      have readyS := permitsS place cert.1
+      obtain ⟨v, atT⟩ := readyT.allocated
+      obtain ⟨w, atS, values⟩ := publicByte place cert.1 v atT
+      refine ⟨_, _, _, _, ?_, ?_, .nested (.loaded cert.2 env values) tail, .idle⟩
+      · exact copy_primitive [.letRhs (some name) (body.code true (envT.set name none)), .letRhs none restT] readyT atT
+      · exact copy_primitive [.letRhs (some name) (body.code false (envS.set name none)), .letRhs none restS] readyS atS
+    | store place operand body =>
+      obtain ⟨v, w, atT, atS, values⟩ := operand_values cert.2.1 env
+      simp only [ScopedPrefix.code, atT, atS]
+      exact ⟨_, _, _, _, write_in [.letRhs none restT] _ v (permitsT place cert.1),
+        write_in [.letRhs none restS] _ w (permitsS place cert.1),
+        .nested (.discard (.run cert.2.2 env)) tail, .store cert.1 values⟩
+  | @loaded name body scope envT envS v w cert env values =>
+    have edgeT := bind_in (program := programT) (s := t) [.letRhs none restT]
+      (some name) [v] (body.code true (envT.set name none))
+    have edgeS := bind_in (program := programS) (s := s) [.letRhs none restS]
+      (some name) [w] (body.code false (envS.set name none))
+    simp only [Source.fill, List.foldl_cons, List.foldl_nil, Source.Frame.fill, Expr.bindResult,
+      Option.elim_some, scoped_substitute] at edgeT edgeS
+    exact ⟨_, _, _, _, edgeT, edgeS, .nested (.run cert (bindings_extend env values)) tail, .idle⟩
+  | discard body =>
+    exact ⟨_, _, _, _, bind_in [.letRhs none restT] none [.poison] _,
+      bind_in [.letRhs none restS] none [.poison] _, .nested body tail, .idle⟩
 
 theorem pending_edges {m : PhaseScheduler.Model} {site : Site} {fs : List Footprint} {plans : Plans}
     {t s : Pool} {j : Nat} {plan : Plan} {eT eS : Source.Expr}
@@ -154,6 +233,7 @@ theorem pending_edges {m : PhaseScheduler.Model} {site : Site} {fs : List Footpr
       .loaded destination values tail, .idle⟩
   | loaded destination values tail =>
     exact .inr ⟨_, _, _, _, bind_store_primitive .., bind_store_primitive .., .write destination values tail, .idle⟩
+  | nested body tail => exact .inr (scoped_edges pt ps cert.publicByte body tail)
 
 theorem pending_progress {m : PhaseScheduler.Model} {site : Site} {fs : List Footprint} {plans : Plans}
     {t s : Pool} {j : Nat} {plan : Plan} (rel : Related m site fs plans t s)
@@ -221,5 +301,21 @@ theorem match_prefix {m : PhaseScheduler.Model} {site : Site} {fs : List Footpri
       · have keeps := lookup (k := k + 1) (by omega)
         rw [keeps.1, keeps.2]
         exact old.code
+
+theorem match_prefix_steps {m : PhaseScheduler.Model} {site : Site} {fs : List Footprint} {plans : Plans}
+    {t s t' : Pool} {j : Nat} {plan : Plan} {schedule : List Nat}
+    (programs : Programs m site) (policy : Policy m fs) (rel : Related m site fs plans t s)
+    (atPlan : plans[j]? = some (some plan)) (selected : ∀ i ∈ schedule, i = j + 1)
+    (run : Concurrent.PoolSteps (Scheduled.Step (installed m site).targetProgram) t schedule t') :
+    ∃ s', Concurrent.PoolSteps (Scheduled.Step (installed m site).sourceProgram) s schedule s' ∧
+      Related m site fs plans t' s' := by
+  induction run generalizing s with
+  | refl => exact ⟨s, .refl, rel⟩
+  | @cons _ _ _ i _ head _ ih =>
+    have index := selected i List.mem_cons_self
+    subst i
+    obtain ⟨_, middle, edge, next, _, _⟩ := match_prefix programs policy rel atPlan (empty_step_iff.mpr head)
+    obtain ⟨last, rest, final⟩ := ih next (fun k member => selected k (List.mem_cons_of_mem _ member))
+    exact ⟨last, .cons (empty_step_iff.mp edge) rest, final⟩
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree
