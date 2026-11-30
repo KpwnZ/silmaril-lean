@@ -8,12 +8,16 @@ import Silmaril.Languages.Rust.Grammar.SimplePath
 /-!
 # Recursive descent over grouped Rust tokens
 
-The loop fragment accepts plain and labeled `loop { ... }` and jumps with a
-written target. After the target, `break` accepts an optional expression from
-this profile and stops at a semicolon, argument comma, group end or input end.
-Labels are unresolved, and break values are unchecked.
-The block grammar still requires a semicolon before a following statement or
-tail. Unlabeled jumps, `while`, `for`, and labeled blocks are outside the fragment.
+The loop fragment accepts plain and labeled `loop`, `while` with an expression
+condition, and `for` with a single unmodified identifier and an iterator
+expression. Each uses a brace-delimited body. `break` and `continue` optionally
+take a written target. `break` also accepts an optional expression from this
+profile. A semicolon, argument comma, group end or input end terminates the
+break or its value. In a loop header a following brace group can start the
+body, including after a `break` with no value.
+Labels and jump targets are unresolved, and break values are unchecked.
+The block grammar requires a semicolon before a following statement or tail.
+`while let`, additional `for` patterns, and labeled blocks are outside the fragment.
 
 The [Rust Reference loop grammar](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/expressions/loop-expr.md)
 specifies the label syntax. Rust 1.85.0 Edition 2024 rejects unraw `'_` and
@@ -137,14 +141,16 @@ private def label (c : Cursor) : Except Diagnostic (Parsed Label) := do
     throw (diagnostic .expected ⟨openSpan.startByte, nameSpan.endByte⟩ "invalid loop label name")
   return (⟨openSpan, nameSpan, text⟩, rest)
 
-private def loopLabel (c : Cursor) : Except Diagnostic (Option LoopLabel × Cursor) := do
+private def optionalLabel (c : Cursor) : Except Diagnostic (Option Label × Cursor) := do
   if (punct '\'' c).isNone then return (none, c)
-  let (name, rest) ← label c
+  let (target, rest) ← label c
+  return (some target, rest)
+
+private def loopLabel (c : Cursor) : Except Diagnostic (Option LoopLabel × Cursor) := do
+  let (name, rest) ← optionalLabel c
+  let some name := name | return (none, rest)
   let (colonSpan, rest) ← require (colon rest) rest ": after loop label"
   return (some ⟨name, colonSpan⟩, rest)
-
-private def breakEnd (c : Cursor) : Bool :=
-  c.trees.isEmpty || (punct ';' c).isSome || (punct ',' c).isSome
 
 private def mutability (c : Cursor) : Mutability × Cursor :=
   match word "mut" c with
@@ -350,6 +356,30 @@ termination_by structural fuel _ => fuel
 private abbrev Operand := { expr : Expr // IsNonAssignment expr }
 private abbrev ParsedExpr := { expr : Expr // RightAssociated expr }
 
+private inductive ExprContext where
+  | expr
+  | statement
+  | loopHead
+  deriving BEq
+
+private def ExprContext.operand : ExprContext → ExprContext
+  | .statement => .expr
+  | context => context
+
+private def breakEnd (context : ExprContext) (c : Cursor) : Bool :=
+  c.trees.isEmpty || (punct ';' c).isSome || (punct ',' c).isSome ||
+    (context == .loopHead && (group .brace c).isSome)
+
+private def isLoopExpr : Expr → Bool
+  | .loopExpr .. | .whileExpr .. | .forExpr .. => true
+  | _ => false
+
+private def bracedBlock (parseContents : Cursor → Except Diagnostic (List Stmt × Option Expr))
+    (what : String) (c : Cursor) : Except Diagnostic (Parsed (Span × Span × Block)) := do
+  let (openBrace, closeBrace, inside, rest) ← require (groupTokens .brace c) c what
+  let (stmts, tail) ← parseContents inside
+  return ((openBrace, closeBrace, .mk ⟨openBrace.startByte, closeBrace.endByte⟩ stmts tail), rest)
+
 private def numericLiteralKind : LiteralKind → Option NumericLiteralKind
   | .binary => some .binary
   | .octal => some .octal
@@ -359,51 +389,50 @@ private def numericLiteralKind : LiteralKind → Option NumericLiteralKind
 
 mutual
 
-private def parseExpr : Nat → (statementHead : Bool) → Cursor → Except Diagnostic (Parsed ParsedExpr)
+private def parseExpr : Nat → ExprContext → Cursor → Except Diagnostic (Parsed ParsedExpr)
   | 0, _, c => .error (exhausted c)
-  | fuel + 1, statementHead, c => do
+  | fuel + 1, context, c => do
+    let statementHead := context == .statement
     -- A bare block at statement position ends there unless followed by a method suffix.
     if statementHead && ((group .brace c).any fun (_, _, rest) => (methodDot rest).isNone) then
       let (block, rest) ← parseBlock fuel c
       return (⟨.block block, .operand trivial⟩, rest)
-    let (lhs, rest) ← parsePrefix fuel statementHead c
-    if statementHead then
-      if let .loopExpr .. := lhs.val then
-        return (⟨lhs.val, .operand lhs.property⟩, rest)
+    let (lhs, rest) ← parsePrefix fuel context c
+    if statementHead && isLoopExpr lhs.val then
+      return (⟨lhs.val, .operand lhs.property⟩, rest)
     if let some (_, rest) := equals rest then
-      let (rhs, rest) ← parseExpr fuel false rest
+      let (rhs, rest) ← parseExpr fuel context.operand rest
       let span := ⟨lhs.val.span.startByte, rhs.val.span.endByte⟩
       return (⟨.assign span lhs.val rhs.val, .assign lhs.property rhs.property⟩, rest)
     return (⟨lhs.val, .operand lhs.property⟩, rest)
 termination_by structural fuel _ _ => fuel
 
-private def parsePrefix : Nat → (statementHead : Bool) → Cursor → Except Diagnostic (Parsed Operand)
+private def parsePrefix : Nat → ExprContext → Cursor → Except Diagnostic (Parsed Operand)
   | 0, _, c => .error (exhausted c)
-  | fuel + 1, statementHead, c => do
+  | fuel + 1, context, c => do
     if let some (amp, rest) := punct '&' c then
       if let some (raw, qualifier, mutability, rest) := rawBorrowModifiers rest then
-        let (operand, rest) ← parsePrefix fuel false rest
+        let (operand, rest) ← parsePrefix fuel context.operand rest
         let span := ⟨amp.startByte, operand.val.span.endByte⟩
         return (⟨.rawBorrow span amp raw qualifier mutability operand.val, trivial⟩, rest)
       let (mutability, rest) := mutability rest
-      let (operand, rest) ← parsePrefix fuel false rest
+      let (operand, rest) ← parsePrefix fuel context.operand rest
       return (⟨.borrow ⟨amp.startByte, operand.val.span.endByte⟩ mutability operand.val,
         trivial⟩, rest)
     if let some (star, rest) := punct '*' c then
-      let (operand, rest) ← parsePrefix fuel false rest
+      let (operand, rest) ← parsePrefix fuel context.operand rest
       return (⟨.deref ⟨star.startByte, operand.val.span.endByte⟩ operand.val, trivial⟩, rest)
-    let (atom, rest) ← parseAtom fuel c
+    let (atom, rest) ← parseAtom fuel context c
     -- Like a bare block, a loop at statement position only continues with a method suffix.
-    if statementHead && (methodDot rest).isNone then
-      if let .loopExpr .. := atom.val then
-        return (atom, rest)
+    if context == .statement && isLoopExpr atom.val && (methodDot rest).isNone then
+      return (atom, rest)
     parsePostfix fuel atom rest
 termination_by structural fuel _ _ => fuel
 
 private def parsePostfix : Nat → Operand → Cursor → Except Diagnostic (Parsed Operand)
   | 0, _, c => .error (exhausted c)
   | fuel + 1, receiver, c => do
-    let parseArgs := groupList (fun c => (parseExpr fuel false c).map
+    let parseArgs := groupList (fun c => (parseExpr fuel .expr c).map
       fun (arg, rest) => (arg.val, rest)) fuel
     let startByte := receiver.val.span.startByte
     if let some (span, inside, rest) := group .paren c then
@@ -423,32 +452,53 @@ private def parsePostfix : Nat → Operand → Cursor → Except Diagnostic (Par
     parsePostfix fuel ⟨call, trivial⟩ rest
 termination_by structural fuel _ _ => fuel
 
-private def parseAtom : Nat → Cursor → Except Diagnostic (Parsed Operand)
-  | 0, c => .error (exhausted c)
-  | fuel + 1, c => do
+private def parseAtom : Nat → ExprContext → Cursor → Except Diagnostic (Parsed Operand)
+  | 0, _, c => .error (exhausted c)
+  | fuel + 1, context, c => do
     let (writtenLabel, start) ← loopLabel c
+    let loopSpan := fun closeBrace : Span => Span.mk c.span.startByte closeBrace.endByte
     if let some (keyword, afterKeyword) := word "loop" start then
-      let (openBrace, closeBrace, inside, rest) ←
-        require (groupTokens .brace afterKeyword) afterKeyword "brace group after loop"
-      let (stmts, tail) ← parseBlockContents fuel inside
-      let body := Block.mk ⟨openBrace.startByte, closeBrace.endByte⟩ stmts tail
-      let span := ⟨c.span.startByte, closeBrace.endByte⟩
-      return (⟨.loopExpr span writtenLabel keyword openBrace closeBrace body, trivial⟩, rest)
-    if writtenLabel.isSome then throw (expected start "loop after label")
+      let ((openBrace, closeBrace, body), rest) ←
+        bracedBlock (parseBlockContents fuel) "brace group after loop" afterKeyword
+      return (⟨.loopExpr (loopSpan closeBrace) writtenLabel keyword openBrace closeBrace body,
+        trivial⟩, rest)
+    if let some (keyword, afterKeyword) := word "while" start then
+      let (condition, rest) ← parseExpr fuel .loopHead afterKeyword
+      let ((openBrace, closeBrace, body), rest) ←
+        bracedBlock (parseBlockContents fuel) "brace group after while condition" rest
+      return (⟨.whileExpr (loopSpan closeBrace) writtenLabel keyword condition.val
+        openBrace closeBrace body, trivial⟩, rest)
+    if let some (keyword, afterKeyword) := word "for" start then
+      let (pattern, rest) ← identifier afterKeyword
+      let (inSpan, rest) ← require (word "in" rest) rest "in after for pattern"
+      let (iterator, rest) ← parseExpr fuel .loopHead rest
+      let ((openBrace, closeBrace, body), rest) ←
+        bracedBlock (parseBlockContents fuel) "brace group after for iterator" rest
+      return (⟨.forExpr (loopSpan closeBrace) writtenLabel keyword pattern inSpan iterator.val
+        openBrace closeBrace body, trivial⟩, rest)
+    if writtenLabel.isSome then throw (expected start "loop, while or for after label")
     if let some (keyword, rest) := word "break" c then
-      let (target, rest) ← label rest
-      if breakEnd rest then
-        return (⟨.breakExpr ⟨keyword.startByte, target.span.endByte⟩ keyword target none, trivial⟩, rest)
-      let (value, rest) ← parseExpr fuel false rest
-      unless breakEnd rest do throw (expected rest "end of break value")
-      let span := ⟨keyword.startByte, value.val.span.endByte⟩
-      return (⟨.breakExpr span keyword target (some value.val), trivial⟩, rest)
+      let (target, rest) ← optionalLabel rest
+      let (value, rest) ←
+        if breakEnd context rest then pure (none, rest)
+        else do
+          let (value, rest) ← parseExpr fuel context.operand rest
+          unless breakEnd context rest do throw (expected rest "end of break value")
+          pure (some value.val, rest)
+      let endByte := value.elim (target.elim keyword.endByte (·.span.endByte)) (·.span.endByte)
+      let span : Span := ⟨keyword.startByte, endByte⟩
+      match target with
+      | some target => return (⟨.breakExpr span keyword target value, trivial⟩, rest)
+      | none => return (⟨.unlabeledBreak span keyword value, trivial⟩, rest)
     if let some (keyword, rest) := word "continue" c then
-      let (target, rest) ← label rest
-      return (⟨.continueExpr ⟨keyword.startByte, target.span.endByte⟩ keyword target, trivial⟩, rest)
+      let (target, rest) ← optionalLabel rest
+      match target with
+      | some target =>
+        return (⟨.continueExpr ⟨keyword.startByte, target.span.endByte⟩ keyword target, trivial⟩, rest)
+      | none => return (⟨.unlabeledContinue keyword, trivial⟩, rest)
     if let some (span, inside, rest) := group .paren c then
       if inside.trees.isEmpty then return (⟨.unit span, trivial⟩, rest)
-      let (inner, remainder) ← parseExpr fuel false inside
+      let (inner, remainder) ← parseExpr fuel .expr inside
       finish remainder
       return (⟨.paren span inner.val, trivial⟩, rest)
     if (group .brace c).isSome then
@@ -466,14 +516,13 @@ private def parseAtom : Nat → Cursor → Except Diagnostic (Parsed Operand)
     return (pathAs (fun span name args => ⟨.path span name args, trivial⟩)
       (fun span path => ⟨.multiPath span path, trivial⟩)
       (fun path => ⟨.sourcePath path, trivial⟩) path, rest)
-termination_by structural fuel _ => fuel
+termination_by structural fuel _ _ => fuel
 
 private def parseBlock : Nat → Cursor → Except Diagnostic (Parsed Block)
   | 0, c => .error (exhausted c)
   | fuel + 1, c => do
-    let (span, inside, rest) ← require (group .brace c) c "brace group"
-    let (stmts, tail) ← parseBlockContents fuel inside
-    return (.mk span stmts tail, rest)
+    let ((_, _, body), rest) ← bracedBlock (parseBlockContents fuel) "brace group" c
+    return (body, rest)
 termination_by structural fuel _ => fuel
 
 private def parseBlockContents : Nat → Cursor → Except Diagnostic (List Stmt × Option Expr)
@@ -490,11 +539,11 @@ private def parseBlockContents : Nat → Cursor → Except Diagnostic (List Stmt
           (parseTy fuel rest).map fun (ty, rest) => (some ty, rest)
         else pure (none, rest)
       let (_, rest) ← require (equals rest) rest "="
-      let (init, rest) ← parseExpr fuel false rest
+      let (init, rest) ← parseExpr fuel .expr rest
       let (semi, rest) ← requirePunct ';' rest
       let (stmts, tail) ← parseBlockContents fuel rest
       return (.letBind ⟨start.startByte, semi.endByte⟩ binder annotation init.val :: stmts, tail)
-    let (expr, rest) ← parseExpr fuel true c
+    let (expr, rest) ← parseExpr fuel .statement c
     if rest.trees.isEmpty then return ([], some expr.val)
     let (semi, rest) ← require (punct ';' rest) rest "; or end of block"
     let (stmts, tail) ← parseBlockContents fuel rest
@@ -625,7 +674,7 @@ public def file (eofByte : Nat) (trees : List TokenTree) : Except Diagnostic Fil
 /-- Implementation of the complete-expression entry point, with its assignment witness. -/
 public def expression (eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic { expr : Expr // RightAssociated expr } := do
-  let (expr, rest) ← parseExpr (budget eofByte) false ⟨trees, eofByte⟩
+  let (expr, rest) ← parseExpr (budget eofByte) .expr ⟨trees, eofByte⟩
   finish rest
   return expr
 

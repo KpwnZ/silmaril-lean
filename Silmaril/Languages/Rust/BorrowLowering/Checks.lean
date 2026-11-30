@@ -220,7 +220,8 @@ private def sourceError (source : String) : Option ErrorKind :=
 #guard sourceDiagnostic "fn f(){let mut cell=1_2;}" =
   some ⟨.invalidByteLiteral, ⟨20, 23⟩⟩
 
-#guard (["loop {}", "'r#λ: loop {}", "break 'missing 1", "continue 'missing"] : List String).all
+#guard (["loop {}", "'r#λ: loop {}", "break 'missing 1", "continue 'missing",
+    "while p {}", "for x in r#in {}", "break", "break 1", "continue"] : List String).all
     fun expr =>
       sourceDiagnostic ("fn f(){let mut cell=0;" ++ expr ++ "}") ==
         some ⟨.unsupportedControlFlow, ⟨22, 22 + expr.utf8ByteSize⟩⟩

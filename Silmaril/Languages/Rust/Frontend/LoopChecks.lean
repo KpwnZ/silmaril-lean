@@ -112,23 +112,18 @@ example : ([
     ("'a: loop ()", ⟨9, 11⟩),
     ("'λ\"q\": loop {}", ⟨3, 6⟩),
     ("'a: {}", ⟨4, 6⟩),
-    ("'a: while x {}", ⟨4, 9⟩),
-    ("'a: for x in y {}", ⟨4, 7⟩),
     ("'_: loop {}", ⟨0, 2⟩),
     ("'static: loop {}", ⟨0, 7⟩),
     ("'gen: loop {}", ⟨0, 4⟩),
     ("break 'static", ⟨6, 13⟩),
     ("continue '_", ⟨9, 11⟩),
     ("{continue 'a 1}", ⟨13, 14⟩),
-    ("break 1", ⟨6, 7⟩),
-    ("continue", ⟨8, 8⟩),
     ("break 'a: loop {}", ⟨8, 9⟩),
     ("break 'a 1..2", ⟨10, 11⟩),
     ("break 'a a b", ⟨11, 12⟩),
     ("break 'a x == y", ⟨11, 12⟩),
     ("break 'a x => y", ⟨11, 12⟩),
-    ("{ 'a: loop {} (); }", ⟨14, 16⟩),
-    ("{ break 'a; continue }", ⟨21, 21⟩)] : List (String × Span)).all
+    ("{ 'a: loop {} (); }", ⟨14, 16⟩)] : List (String × Span)).all
       (fun (source, span) => issue (parseExpr source) == some (.parse, .expected, span)) = true := by cbv
 
 example : ([
