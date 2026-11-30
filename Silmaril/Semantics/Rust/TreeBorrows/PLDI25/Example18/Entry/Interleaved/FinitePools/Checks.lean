@@ -7,6 +7,11 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Fi
 
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Init.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Aliases.Init.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Adapter.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Termination.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Thms
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Adapter.Ranked
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Thms
@@ -670,6 +675,113 @@ example :
   obtain ⟨matched, last, steps, related, aligned, _⟩ :=
     (Aliases.simulation m footprints programs policy).matchSteps initialPair safe targetRun
   exact ⟨Aliases.scheduler_adequacy programs policy initialPair safe, matched, last, aligned, steps, related⟩
+
+private def readersProgram := Scheduled.Read.installReaders program p q
+
+private theorem initial_read {place : Sparse.Place} (cert : StablePermit place aliased)
+    (outside : place.location.1 ≠ 1) :
+    Scheduled.Read.PublicRead view owners (1, 0) aliased aliased place := by
+  obtain ⟨scalar, found⟩ := cert.allocated
+  exact ⟨⟨cert.size, fun eq => outside (congrArg Prod.fst eq), by simp [HeapletView.privateAt, view],
+    by rw [found]; rfl, by rw [found]; rfl, cert.fixedTree, cert.fixedTree⟩, outside⟩
+
+private def afterReaderCopy (rest : Source.Expr) (s : Sparse.State) : Example18.Pool :=
+  pool (.inl (seq (Callee.Read.loaded (.integer 20)) rest), overwrite s p.location (.integer 20))
+    [.inl (seq (.val [.poison]) secondStore), secondPeer]
+
+private theorem concrete_read_prefix {block : Block} {before : PhaseScheduler.Slot}
+    {atF : Sparse.State} {rest : Source.Expr}
+    (entry : Prefix readersProgram 1 block 12 before
+      (.inl (seq (OpenCall.callExpr "f" (.val [])) rest), atF))
+    (site : StablePermit p before.2) (away : p.location.1 ≠ block)
+    (running : rest.toResult = none) :
+    PoolSteps (Scheduled.Step readersProgram) (pool before [firstPeer, secondPeer])
+      (List.replicate 12 0 ++ [0, 1, 0]) (afterReaderCopy rest atF) := by
+  obtain ⟨_, found⟩ := site.allocated
+  have kept := (transport (v := .integer 20) (by decide : p.location.1 ≠ 1) away found entry).2
+  have writable := Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve kept site
+  have dispatch : Scheduled.Prefix readersProgram 1
+      (.inl (seq (OpenCall.callExpr "f" (.val [])) rest), atF) (.inl (seq (Callee.Read.body p) rest), atF) :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.named_reader_step_of_copy
+      (by rfl) (n := 3) (value := .poison) (by decide) running (by intro h; cases h)
+  have dispatched : Scheduled.Step readersProgram atF (seq (OpenCall.callExpr "f" (.val [])) rest)
+      (.inl (seq (Callee.Read.body p) rest)) atF := by
+    cases dispatch with
+    | advance one _ tail => cases tail; exact one
+  have peer := PhaseScheduler.Peer.store_step (program := readersProgram) (.integer 20) secondStore writable.toPermit
+  let written := overwrite atF p.location (.integer 20)
+  obtain ⟨tree, atTree, fixed⟩ := writable.fixedTree
+  have access : written.blocks.read written.calls p = some written.blocks :=
+    Callee.Read.blocks_read_of_fixed_write writable.size atTree fixed
+  have copied : Scheduled.Prefix readersProgram 1 (.inl (seq (Callee.Read.body p) rest), written)
+      (.inl (seq (Callee.Read.loaded (.integer 20)) rest), written) :=
+    Scheduled.Read.named_reader_step (name := "f") (arg := .val []) (by rfl) (n := 2) (by decide) running writable.size
+      (by simp [written, overwrite]) access
+  have loaded : Scheduled.Step readersProgram written (seq (Callee.Read.body p) rest)
+      (.inl (seq (Callee.Read.loaded (.integer 20)) rest)) written := by
+    cases copied with
+    | advance one _ tail => cases tail; exact one
+  refine Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Adequacy.append_steps
+    (prefix_pool entry _) ?_
+  exact .cons (.run rfl dispatched)
+    (.cons (.run rfl ((Scheduled.activation_step_iff ⟨_, _, peer⟩).mpr peer)) (.cons (.run rfl loaded) .refl))
+
+private theorem copied_code {rest : Source.Expr} {s : Sparse.State}
+    (tail : Scheduled.Read.FiniteCode rest) : Scheduled.Read.FinitePoolCode (afterReaderCopy rest s) := by
+  intro i e lookup
+  rcases i with _ | i
+  · cases lookup
+    exact ⟨⟨trivial, rfl⟩, tail⟩
+  · rcases i with _ | i
+    · cases lookup
+      exact ⟨trivial, ⟨⟨trivial, trivial⟩, trivial⟩⟩
+    · rcases i with _ | i
+      · cases lookup
+        exact ⟨⟨trivial, trivial⟩, trivial⟩
+      · simp [afterReaderCopy, pool] at lookup
+
+-- A real write to the f byte occurs after dispatch and before Copy. The
+-- actual target completion from that loaded binding has a matched source return.
+example (safe : PoolSafe (Scheduled.Step readersProgram) (aliasedPool false)) :
+    ∃ rest active tail matched target source,
+      PoolSteps (Scheduled.Step readersProgram) (aliasedPool true) (List.replicate 12 0 ++ [0, 1, 0])
+        (afterReaderCopy rest active) ∧
+      (afterReaderCopy rest active).threads[0]? = some (.inl (seq (Callee.Read.loaded (.integer 20)) rest)) ∧
+      PoolSteps (Scheduled.Step readersProgram) (afterReaderCopy rest active) tail target ∧
+      MatchesSchedule ((List.replicate 12 0 ++ [0, 1, 0]) ++ tail) matched ∧
+      PoolSteps (Scheduled.Step readersProgram) (aliasedPool false) matched source ∧
+      target.threads[0]? = some (.inr (.val [])) ∧ source.threads[0]? = some (.inr (.val [])) := by
+  obtain ⟨_, _, _, _, _, permitF, _⟩ := aliased_frames.atPeer (j := 0) (footprint := [p, additional]) rfl
+  obtain ⟨_, _, _, _, _, permitG, _⟩ := aliased_frames.atPeer (j := 1) (footprint := [q]) rfl
+  have siteF := permitF p (by simp)
+  have siteG := permitG q (by simp)
+  have readF := initial_read siteF (by decide)
+  have readG := initial_read siteG (by decide)
+  obtain ⟨_, adequate⟩ :=
+    Readers.init_call_adequacy (programT := program) (programS := program)
+      aliased_related aliased_wf aliased_wf incoming incoming (byte (1, 0))
+      (fun _ _ _ _ impossible => nomatch impossible)
+      readF readG rfl aliased_frames public_peer apart safe
+  obtain ⟨block, atFT, _, fresh, preT, _, _, _⟩ :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Init.literal_alias_prefixes
+      (programT := readersProgram) (programS := readersProgram) (allowed := fun _ => False) (resultRel := Eq)
+      (argFT := .val []) (argFS := .val []) (argGT := .val []) (argGS := .val [])
+      aliased_related aliased_wf aliased_wf incoming incoming (byte (1, 0))
+      (fun _ _ _ _ impossible => nomatch impossible) (fun _ no => no.elim) (fun _ no => no.elim)
+  let rest := OpenCall.afterF (Allocation.cell aliased block) aliased.nextCall (.val []) true
+  have away : p.location.1 ≠ block := Nat.ne_of_lt (fresh.above p.location (by decide))
+  have reached := concrete_read_prefix (rest := rest) preT siteF away rfl
+  have safeAfter : PoolSafe (Scheduled.Step readersProgram) (afterReaderCopy rest atFT) := by
+    intro _ _ run _ _ lookup
+    exact adequate.1 (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Adequacy.append_steps
+      reached run) lookup
+  obtain ⟨tail, target, result, tailRun, returned⟩ :=
+    Readers.finish_caller (Scheduled.Read.installed_tables program p q)
+      (copied_code (Scheduled.Read.after_f_code _ _ _ true)) safeAfter rfl
+  have complete := Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Adequacy.append_steps reached tailRun
+  obtain ⟨matched, source, _, aligned, run, sourceReturn, observes⟩ := adequate.2.1 complete returned
+  exact ⟨rest, atFT, tail, matched, target, source, reached, rfl, tailRun, aligned, run,
+    observes.1 ▸ returned, observes.2.1 ▸ sourceReturn⟩
 
 private def forkParent : Source.Expr := seq (Callee.store p (.integer 20)) (.val [])
 

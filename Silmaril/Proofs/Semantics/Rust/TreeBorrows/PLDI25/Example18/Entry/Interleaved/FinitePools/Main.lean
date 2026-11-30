@@ -104,6 +104,44 @@ private theorem peer_grammar {m : Model} {footprint : Footprint} {peerT : Thread
   | write _ _ tail => exact ⟨rfl, ⟨trivial, trivial⟩, script_grammar tail⟩
   | bind tail => exact ⟨rfl, trivial, script_grammar tail⟩
 
+private theorem ordinary_entry_grammar {m : Model} {footprints : List Footprint} {t s : Example18.Pool}
+    (lookupS : s.threads[0]? = some (entryS m s.state).1) (frames : Frames m.scalarRel footprints t s) :
+    SourceGrammar m s := by
+  intro i e running
+  cases i with
+  | zero =>
+    have idlePeer : PhaseScheduler.Peer.Related m.scalarRel ⟨m.loc, m.via, 1⟩
+        (.inr (.val [])) (.inr (.val [])) := .done
+    exact Interleaved.reserved_peer_grammar idlePeer (s := s.state) (i := 0) (lookupS.symm.trans running)
+  | succ j =>
+    have bound := (List.getElem?_eq_some_iff.mp running).choose
+    rw [frames.sourceLength] at bound
+    obtain ⟨p, atPlace⟩ : ∃ p, footprints[j]? = some p :=
+      ⟨_, List.getElem?_eq_some_iff.mpr ⟨by omega, rfl⟩⟩
+    obtain ⟨_, peerS, _, found, script, _, _⟩ := frames.atPeer atPlace
+    cases Option.some.inj (found.symm.trans running)
+    exact peer_grammar script
+
+theorem ordinary_admission {m : Model} (programs : RelatedPrograms m) :
+    Admission m (SourceGrammar m) where
+  entry := ordinary_entry_grammar
+  closes grammar run := (Interleaved.transport_suffix programs grammar run).2
+  restrictSafe grammar safe := Interleaved.source_handoff_safe programs .refl grammar safe
+
+theorem at_prefixWith {m : Model} {grammar : Example18.Pool → Prop} {phase : Slot → Slot → Prop} {footprints : List Footprint} {t s : Example18.Pool}
+    (admission : Admission m grammar) {mt ms : Thread} {n : Nat} (lookupT : t.threads[0]? = some mt) (lookupS : s.threads[0]? = some ms)
+    (frames : Frames m.scalarRel footprints t s) (pre : PrefixPairFor m phase n (mt, t.state) (ms, s.state)) :
+    RelatedWith m phase grammar footprints t s := by
+  refine ⟨mt, ms, lookupT, lookupS, frames, ?_⟩
+  cases n with
+  | succ n => exact .inl ⟨n, pre⟩
+  | zero =>
+    cases pre with
+    | pair preT preS phase =>
+      cases preT
+      cases preS
+      exact .inr ⟨phase, admission.entry lookupS frames⟩
+
 theorem at_prefix {m : Model} {phase : Slot → Slot → Prop} {footprints : List Footprint} {t s : Example18.Pool}
     {mt ms : Thread} {n : Nat} (lookupT : t.threads[0]? = some mt) (lookupS : s.threads[0]? = some ms)
     (frames : Frames m.scalarRel footprints t s) (pre : PrefixPairFor m phase n (mt, t.state) (ms, s.state)) :
@@ -116,21 +154,7 @@ theorem at_prefix {m : Model} {phase : Slot → Slot → Prop} {footprints : Lis
     | pair preT preS phase =>
       cases preT
       cases preS
-      refine .inr ⟨phase, ?_⟩
-      intro i e running
-      cases i with
-      | zero =>
-        have idlePeer : PhaseScheduler.Peer.Related m.scalarRel ⟨m.loc, m.via, 1⟩
-            (.inr (.val [])) (.inr (.val [])) := .done
-        exact Interleaved.reserved_peer_grammar idlePeer (s := s.state) (i := 0) (lookupS.symm.trans running)
-      | succ j =>
-        have bound := (List.getElem?_eq_some_iff.mp running).choose
-        rw [frames.sourceLength] at bound
-        obtain ⟨p, atPlace⟩ : ∃ p, footprints[j]? = some p :=
-          ⟨_, List.getElem?_eq_some_iff.mpr ⟨by omega, rfl⟩⟩
-        obtain ⟨_, peerS, _, found, script, _, _⟩ := frames.atPeer atPlace
-        cases Option.some.inj (found.symm.trans running)
-        exact peer_grammar script
+      exact .inr ⟨phase, ordinary_entry_grammar lookupS frames⟩
 
 theorem post_safe {m : Model} {s : Example18.Pool} (programs : RelatedPrograms m)
     (grammar : SourceGrammar m s) (safe : PoolSafe (Scheduled.Step m.sourceProgram) s) :

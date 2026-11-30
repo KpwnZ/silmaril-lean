@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Termination.Defs
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Source.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Thms
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled
 
 public section
@@ -120,6 +121,14 @@ theorem finite_step {program : OpenCall.Program} {pF pG : Sparse.Place}
     have zero : codeRank (Source.fill k reduct) = 0 := by rw [result_expr result]; exact (result_code r).2
     simp [asThread, result, threadRank, zero] at rank ⊢
     exact rank
+
+theorem finite_covered {program : OpenCall.Program} {e : Source.Expr} {s s' : Sparse.State} {next : Thread}
+    (code : FiniteCode e) (step : Step program s e next s') : Activation.Step program s e next s' := by
+  rcases step_coverage step with active | ⟨⟨frames, redex, rfl, event⟩, _⟩
+  · exact active
+  · have running : redex.toResult = none := by cases event <;> rfl
+    have admitted := (fill_rank (b := redex) frames running code).1
+    cases event <;> exact admitted.elim
 
 theorem reader_code {name : String} (known : name = "f" ∨ name = "g")
     {p : Sparse.Place} {arg : Source.Result} {rest : Source.Expr} {value : Sparse.Scalar}

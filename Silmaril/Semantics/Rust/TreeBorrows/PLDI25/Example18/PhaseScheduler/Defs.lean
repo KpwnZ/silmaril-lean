@@ -121,6 +121,27 @@ inductive Phase (m : Model) : Slot → Slot → Prop where
   | returned {t s : Sparse.State} :
       PostExit m t s → Phase m (.inr (.val []), t) (.inr (.val []), s)
 
+/-- The call-free publication, cleanup and return phases. Their steps
+are independent of any certification of the installed callees. -/
+inductive CleanupPhase (m : Model) : Slot → Slot → Prop where
+  | cleanup {t s : Sparse.State} :
+      Active m t s → CleanupPhase m (asThread m.restGT, t) (asThread m.restGS, s)
+  | published {t s : Sparse.State} :
+      StateRel m.scalarRel m.publicView (m.owners.emptyPayload m.call) t s →
+      Published m.scalarRel (m.owners.emptyPayload m.call) t s m.call m.loc →
+      Source.StateWF s → ActivatedRetag s m.call m.tag m.loc →
+      CleanupPhase m (.inl (afterFree m.call), t) (.inl (afterFree m.call), s)
+  | exit {t s : Sparse.State} :
+      StateRel m.scalarRel m.publicView (m.owners.emptyPayload m.call) t s →
+      Published m.scalarRel (m.owners.emptyPayload m.call) t s m.call m.loc →
+      Source.StateWF s → ActivatedRetag s m.call m.tag m.loc →
+      CleanupPhase m (.inl (Example18.exit m.call), t) (.inl (Example18.exit m.call), s)
+  | ended {t s : Sparse.State} :
+      PostExit m t s → CleanupPhase m (.inl afterExit, t) (.inl afterExit, s)
+  | returned {t s : Sparse.State} :
+      PostExit m t s → CleanupPhase m (.inr (.val []), t) (.inr (.val []), s)
+
+
 abbrev PackedExpr := Source.Expr × Sparse.State
 abbrev PackedResult := Source.Result × Sparse.State
 abbrev PackedThread := Concurrent.Thread PackedExpr PackedResult

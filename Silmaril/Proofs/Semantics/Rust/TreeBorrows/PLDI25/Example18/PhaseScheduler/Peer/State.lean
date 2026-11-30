@@ -129,6 +129,23 @@ theorem transport_activation {program : OpenCall.Program} {m : Model} {p : Spars
   exact ⟨run, heap, ⟨permit.size, ⟨_, heap.trans old⟩,
     ⟨_, blocks.trans tree, by rwa [calls]⟩⟩⟩
 
+theorem overwrite_cleanup {m : Model} {p : Sparse.Place} {t s : Slot} {v w oldT oldS : Sparse.Scalar}
+    (sep : Separate m p) (values : m.scalarRel v w)
+    (allocatedT : t.2.heap p.location = some oldT) (allocatedS : s.2.heap p.location = some oldS)
+    (phase : CleanupPhase m t s) :
+    CleanupPhase m (t.1, overwrite t.2 p.location v) (s.1, overwrite s.2 p.location w) := by
+  cases phase with
+  | cleanup before => exact .cleanup (overwrite_active sep values allocatedT allocatedS before)
+  | published rel pub wf retag =>
+    exact .published (overwrite_rel rel allocatedT allocatedS values) (published sep pub)
+      (overwrite_wf wf allocatedS) ⟨retag.active, retag.footprint⟩
+  | exit rel pub wf retag =>
+    exact .exit (overwrite_rel rel allocatedT allocatedS values) (published sep pub)
+      (overwrite_wf wf allocatedS) ⟨retag.active, retag.footprint⟩
+  | ended before => exact .ended (postExit sep values allocatedT allocatedS before)
+  | returned before => exact .returned (postExit sep values allocatedT allocatedS before)
+
+
 theorem overwrite_phase {m : Model} {p : Sparse.Place} {t s : Slot} {v w oldT oldS : Sparse.Scalar}
     (sep : Separate m p) (values : m.scalarRel v w)
     (allocatedT : t.2.heap p.location = some oldT) (allocatedS : s.2.heap p.location = some oldS)

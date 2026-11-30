@@ -35,6 +35,19 @@ private theorem peer_code {rel : OpenCall.ScalarRel} {footprint : Footprint} {t 
     · exact ⟨trivial, tCode⟩
     · exact ⟨trivial, sCode⟩
 
+theorem source_frames_code {rel : OpenCall.ScalarRel} {footprints : List Footprint} {t s : Pool}
+    (frames : Frames rel footprints t s)
+    (caller : ∀ e, s.threads[0]? = some (.inl e) → FiniteCode e) : FinitePoolCode s := by
+  intro i e lookup
+  cases i with
+  | zero => exact caller e lookup
+  | succ i =>
+    have within := (List.getElem?_eq_some_iff.mp lookup).1
+    rw [frames.sourceLength] at within
+    have existsFootprint := List.getElem?_eq_getElem (l := footprints) (Nat.lt_of_succ_lt_succ within)
+    obtain ⟨_, _, _, atS, peer, _, _⟩ := frames.atPeer existsFootprint
+    exact (peer_code peer).2 e (Option.some.inj (atS.symm.trans lookup))
+
 theorem fixed_peers_bounded {programT programS : OpenCall.Program} {pF pG : Sparse.Place}
     {rel : OpenCall.ScalarRel} {footprints : List Footprint} {t s : Pool}
     (tablesT : ReaderTables programT pF pG) (tablesS : ReaderTables programS pF pG)
@@ -43,10 +56,9 @@ theorem fixed_peers_bounded {programT programS : OpenCall.Program} {pF pG : Spar
     (callerS : ∀ e, s.threads[0]? = some (.inl e) → FiniteCode e) :
     SelectionBound programT t (poolRank t) ∧ SelectionBound programS s (poolRank s) := by
   have peerAt {i : Nat} (within : i < footprints.length) :
-      ∃ tSlot sSlot, t.threads[i + 1]? = some tSlot ∧ s.threads[i + 1]? = some sSlot ∧
-        (∀ e, tSlot = .inl e → FiniteCode e) ∧ (∀ e, sSlot = .inl e → FiniteCode e) := by
-    obtain ⟨tSlot, sSlot, atT, atS, rel, _, _⟩ := frames.atPeer (List.getElem?_eq_getElem within)
-    exact ⟨tSlot, sSlot, atT, atS, peer_code rel⟩
+      ∃ tSlot, t.threads[i + 1]? = some tSlot ∧ (∀ e, tSlot = .inl e → FiniteCode e) := by
+    obtain ⟨tSlot, _, atT, _, rel, _, _⟩ := frames.atPeer (List.getElem?_eq_getElem within)
+    exact ⟨tSlot, atT, (peer_code rel).1⟩
   constructor
   · apply finite_pool_bound tablesT
     intro i e lookup
@@ -55,16 +67,8 @@ theorem fixed_peers_bounded {programT programS : OpenCall.Program} {pF pG : Spar
     | succ i =>
       have within := (List.getElem?_eq_some_iff.mp lookup).1
       rw [frames.targetLength] at within
-      obtain ⟨_, _, atT, _, code, _⟩ := peerAt (Nat.lt_of_succ_lt_succ within)
+      obtain ⟨_, atT, code⟩ := peerAt (Nat.lt_of_succ_lt_succ within)
       exact code e (Option.some.inj (atT.symm.trans lookup))
-  · apply finite_pool_bound tablesS
-    intro i e lookup
-    cases i with
-    | zero => exact callerS e lookup
-    | succ i =>
-      have within := (List.getElem?_eq_some_iff.mp lookup).1
-      rw [frames.sourceLength] at within
-      obtain ⟨_, _, _, atS, _, code⟩ := peerAt (Nat.lt_of_succ_lt_succ within)
-      exact code e (Option.some.inj (atS.symm.trans lookup))
+  · exact finite_pool_bound tablesS (source_frames_code frames callerS)
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Termination
