@@ -94,7 +94,7 @@ private theorem flat_square (t : Table K m) :
     rw [leg, ← Category.assoc, workerBlock, ClassMaps.packedDesc_at]
     simp only [Table.atRow, finSumFinEquiv_symm_apply_natAdd, Sum.elim_inr]
 
-private theorem outlined_root (t : Table K m) (i : Fin (count K)) :
+theorem outlined_root (t : Table K m) (i : Fin (count K)) :
     posTag (rootTag t i) ≫ iterate (graphStep t.residual) = posTag i ≫ iterate (groupedStep t) := by
   have unfoldLoop := iterate_uniformity_iso (packed t) (graphStep t.residual)
   change iterate (graphStep t.residual) = (packed t).hom ≫

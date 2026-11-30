@@ -49,11 +49,14 @@ theorem tree_ask {C : LCtx (Ty Empty)} {A : Ty Empty} (edge : Transfer K m → E
 abbrev unitTree (p : Plan K m) : SplitReplay.Tree (Units (count K)) m U :=
   p.tree (newEdge ∘ Transfer.action)
 
-noncomputable def bitStep (t : Table K m) : Obj B ⟶ Obj Y ⨿ Obj B :=
-  freeDisp _ (freeRows (fun _ => Bit) (bitTree t))
+noncomputable def programsBitStep (p : Fin (K+1) → Program K m 0) : Obj B ⟶ Obj Y ⨿ Obj B :=
+  freeDisp _ (freeRows (fun _ => Bit) (fun j => programTree (p j)))
 
-noncomputable def groupedStep (t : Table K m) : Obj P ⟶ Obj Y ⨿ Obj P :=
-  unitsStep (fun j => unitTree (t.root j))
+noncomputable def programsUnitStep (p : Fin (K+1) → Program K m 0) : Obj P ⟶ Obj Y ⨿ Obj P :=
+  unitsStep (fun j => unitTree ((p (residualState j).1).close (push emptyHistory (residualState j).2)))
+
+noncomputable abbrev bitStep (t : Table K m) := programsBitStep t.program
+noncomputable abbrev groupedStep (t : Table K m) := programsUnitStep t.program
 
 private theorem plan_square (p : Plan K m) :
     rowArrow (p.tree (A := U) (oldEdge ∘ Transfer.action)) ≫ coprod.map (𝟙 (Obj Y)) (regroup K) =
@@ -63,25 +66,29 @@ private theorem plan_square (p : Plan K m) :
   | ask op q a b c d ha hb hc hd =>
     simp only [tree_ask, call_comp, ha, hb, hc, hd]
 
-theorem regroup_square (t : Table K m) :
-    bitStep t ≫ coprod.map (𝟙 (Obj Y)) (regroup K) = regroup K ≫ groupedStep t := by
+theorem programs_regroup_square (p : Fin (K+1) → Program K m 0) :
+    programsBitStep p ≫ coprod.map (𝟙 (Obj Y)) (regroup K) = regroup K ≫ programsUnitStep p := by
   apply SplitReplay.tag_ext (fun _ : Fin (K+1) => Bit)
   intro i
   apply SplitReplay.bit_ext
   intro b
-  have row : bitTag i ≫ bitStep t = rowArrow (bitTree t i) := free_at _ _ _
-  have selected : injectBit b ≫ rowArrow (bitTree t i) =
-      rowArrow (((t.program i).close (push emptyHistory b)).tree (A := U) (oldEdge ∘ Transfer.action)) := by
-    rw [bitTree, test_arrow]
+  have row : bitTag i ≫ programsBitStep p = rowArrow (programTree (p i)) := free_at _ _ _
+  have selected : injectBit b ≫ rowArrow (programTree (p i)) =
+      rowArrow (((p i).close (push emptyHistory b)).tree (A := U) (oldEdge ∘ Transfer.action)) := by
+    rw [programTree, test_arrow]
     cases b
     · exact sumInl_sumDesc _ _
     · exact sumInr_sumDesc _ _
-  have grouped : unitTag (i,b) ≫ groupedStep t =
-      rowArrow (unitTree ((t.program i).close (push emptyHistory b))) := by
-    exact (free_at (fun _ => U) _ (residualIndex (i,b))).trans (by rw [Table.root, residualState_index])
+  have grouped : unitTag (i,b) ≫ programsUnitStep p =
+      rowArrow (unitTree ((p i).close (push emptyHistory b))) := by
+    exact (free_at (fun _ => U) _ (residualIndex (i,b))).trans (by rw [residualState_index])
   rw [← Category.assoc (bitTag i), row, ← Category.assoc (injectBit b), selected, plan_square, ← grouped,
     ← SplitReplay.constructor_regroup (i,b)]
   simp only [Category.assoc]
+
+theorem regroup_square (t : Table K m) :
+    bitStep t ≫ coprod.map (𝟙 (Obj Y)) (regroup K) = regroup K ≫ groupedStep t :=
+  programs_regroup_square t.program
 
 private theorem root_requests (t : Table K m) (j : Fin (count K)) :
     (t.root j).requests ⊆ t.requests :=

@@ -23,9 +23,11 @@ def Plan.tree {C : LCtx (Ty Empty)} (edge : Transfer K m → Edge C m) {A : Ty E
   | .stop a => .leaf (edge a)
   | .ask op q a b c d => .ask op q (.test (a.tree edge) (b.tree edge)) (.test (c.tree edge) (d.tree edge))
 
-def bitTree (t : Table K m) (i : Fin (K+1)) : SplitReplay.Tree (Bits (K+1)) m Bit :=
-  .test (((t.program i).close (push emptyHistory false)).tree (oldEdge ∘ Transfer.action))
-    (((t.program i).close (push emptyHistory true)).tree (oldEdge ∘ Transfer.action))
+def programTree (p : Program K m 0) : SplitReplay.Tree (Bits (K+1)) m Bit :=
+  .test ((p.close (push emptyHistory false)).tree (oldEdge ∘ Transfer.action))
+    ((p.close (push emptyHistory true)).tree (oldEdge ∘ Transfer.action))
+
+abbrev bitTree (t : Table K m) (i : Fin (K+1)) := programTree (t.program i)
 
 private theorem transfer_subst (a : OrderedExits.Leaf K m × Bool) (θ : Nat → Tm Instr) :
     (transfer a).substVars θ = transfer a :=
@@ -121,9 +123,13 @@ private theorem specialized {n : Nat} (p : Program K m n) (h : History n) (b : B
     simpa only [SplitReplay.Tree.written, SplitReplay.Tree.render, render_constant, Region.substVars, Tm.subst] using
       eq.trans (ofAdministrativeReturns false (WithAdministrativeReturns.ofConstructorOperands false reduced.replay))
 
+theorem program_tree_row (p : Program K m 0) :
+    E [Bit,Bit] (p.written emptyHistory) (programTree p).written L :=
+  (newest_eta (p.written_typed_proof emptyHistory).hasType).trans
+    (test_written (specialized p emptyHistory false) (specialized p emptyHistory true))
+
 theorem bit_tree_row (t : Table K m) (i : Fin (K+1)) :
     E [Bit,Bit] (t.block i) (bitTree t i).written L :=
-  (newest_eta ((t.program i).written_typed_proof emptyHistory).hasType).trans
-    (test_written (specialized (t.program i) emptyHistory false) (specialized (t.program i) emptyHistory true))
+  program_tree_row (t.program i)
 
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RetainedBit.FiniteTrees
