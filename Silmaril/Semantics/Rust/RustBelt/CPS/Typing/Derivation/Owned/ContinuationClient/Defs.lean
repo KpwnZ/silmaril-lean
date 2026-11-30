@@ -21,4 +21,24 @@ def localJumpBody : Expr :=
       .letIn (.named "passed") (.var "source") <|
       .app (.var "consume") [.var "passed"])
 
+/-- Pass two differently sized allocations in call order. The continuation
+deletes the second input first, then the first, and uses its captured return. -/
+def twoArgumentJumpBody : Expr :=
+  .letIn (.named "source") (newExpr 1) <|
+  .letIn .anon (sumUnitExpr 0 (.var "source")) <|
+  .letIn (.named "wide") (newExpr 2) <|
+  .letCont (.named "consume") [.named "smallArg", .named "wideArg"]
+    (.letIn .anon (deleteExpr 2 (.var "wideArg")) <|
+      .letIn .anon (deleteExpr 1 (.var "smallArg")) <|
+      .letIn (.named "result") (newExpr 0) <|
+      .app (.var "return") [.var "result"])
+    (.app (.var "consume") [.var "source", .var "wide"])
+
+/-- A nullary local continuation receives an empty type context. -/
+def zeroArgumentJumpBody : Expr :=
+  .letCont (.named "finish") []
+    (.letIn (.named "result") (newExpr 0) <|
+      .app (.var "return") [.var "result"])
+    (.app (.var "finish") [])
+
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation

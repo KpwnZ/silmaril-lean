@@ -57,6 +57,9 @@ private theorem are_closed_of_members {scope : List String} {es : List Expr}
     have tail := ih (fun e' mem => closed e' (List.mem_cons_of_mem _ mem))
     simp [Expr.areClosed, head, tail]
 
+private theorem named_binders (xs : List String) : Binder.names (xs.map Binder.named) = xs := by
+  simp [Binder.names, List.filterMap_map, Binder.name?, Function.comp_def]
+
 section Closure
 
 attribute [local simp] Expr.letIn Expr.isClosed Expr.areClosed Binder.names Binder.name?
@@ -83,20 +86,36 @@ theorem body_closed {ret scope T e localCont} (derivation : Body ret scope T e l
   | deleteParts bound _ _ _ ih => simpa [Expr.Closed, path_closed bound, value_closed] using ih
   | productContext _ _ ih => exact ih
   | jump retBound bound _ _ => simp [Expr.Closed, retBound, bound]
-  | jumpLocal bound targetBound _ => simp [Expr.Closed, bound, targetBound]
-  | @letCont scope T label param slot cont next _ _ _ _ _ contIH tailIH =>
-    have contClosed : cont.Closed (label :: param :: scope) :=
+  | @jumpLocal n scope T label slots args bound targetBound _ =>
+    have closedArgs : Expr.areClosed scope (args.toList.map Expr.var) = true := by
+      apply are_closed_of_members
+      rintro e mem
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp mem
+      exact path_closed (.var (bound x hx))
+    simp [Expr.Closed, targetBound, closedArgs]
+  | @letCont n scope T label cont next params slots _ _ _ _ _ contIH tailIH =>
+    have contClosed : cont.Closed (label :: (params.toList ++ scope)) :=
       closed_weaken _ contIH (fun _ mem => List.mem_cons_of_mem _ mem)
-    simp [Expr.letCont, Expr.Closed, contClosed, tailIH]
+    have binders : Binder.names (.named label :: params.toList.map Binder.named) =
+        label :: params.toList := by
+      change label :: Binder.names (params.toList.map Binder.named) = _
+      rw [named_binders]
+    simp only [Expr.letCont, Expr.Closed, Expr.letIn, Expr.isClosed, Expr.areClosed,
+      binders, List.cons_append, contClosed]
+    simpa using tailIH
 
 end Closure
 
 private theorem close_cons (x : String) (v : Value) (env : Environment) (e : Expr) :
     Environment.close ((x, v) :: env) e = env.close (e.subst x v.toExpr) := rfl
 
-private theorem close_extend (env : Environment) (x : String) (v : Value) (e : Expr) :
-    Environment.close (env ++ [(x, v)]) e = (env.close e).subst x v.toExpr := by
+private theorem close_append (env more : Environment) (e : Expr) :
+    (env ++ more : Environment).close e = more.close (env.close e) := by
   simp [Environment.close, List.foldl_append]
+
+private theorem close_extend (env : Environment) (x : String) (v : Value) (e : Expr) :
+    Environment.close (env ++ [(x, v)]) e = (env.close e).subst x v.toExpr :=
+  close_append env [(x, v)] e
 
 private theorem close_value (env : Environment) (v : Value) : env.close v.toExpr = v.toExpr := by
   induction env with
@@ -131,6 +150,52 @@ private theorem close_var_value (env : Environment) (p : String) (bound : p ∈ 
       · exact ⟨v, close_value env v⟩
       · exact ih bound
 
+private theorem close_var_of_mem (env : Environment) {x : String} {v : Value}
+    (distinct : env.names.Nodup) (member : (x, v) ∈ env) :
+    env.close (.var x) = v.toExpr := by
+  induction env with
+  | nil => contradiction
+  | cons binding env ih =>
+    obtain ⟨y, w⟩ := binding
+    rcases List.mem_cons.mp member with eq | mem
+    · cases eq
+      simpa [close_cons, Expr.subst] using close_value env v
+    · have nodup : (y :: Environment.names env).Nodup := distinct
+      obtain ⟨fresh, distinctTail⟩ := List.nodup_cons.mp nodup
+      have different : x ≠ y := fun eq => fresh (eq ▸ List.mem_map_of_mem mem)
+      simpa only [close_cons, Expr.subst, ite_eq_right different] using ih distinctTail mem
+
+private theorem close_named_args {n : Nat} (env : Environment) (names : Vector String n)
+    (bound : ∀ p ∈ names.toList, p ∈ env.names) :
+    ∃ args : Vector Value n, ∀ (i : Nat) (hi : i < n),
+      env.close (.var names[i]) = args[i].toExpr := by
+  classical
+  have resolve (i : Fin n) : ∃ v : Value, env.close (.var names[i.val]) = v.toExpr := by
+    have member : names[i.val] ∈ names.toList :=
+      Vector.mem_toList_iff.mpr (Vector.mem_iff_getElem.mpr ⟨i.val, i.isLt, rfl⟩)
+    exact close_var_value env _ (bound _ member)
+  refine ⟨Vector.ofFn (fun i => (resolve i).choose), ?_⟩
+  intro i hi
+  simpa using (resolve ⟨i, hi⟩).choose_spec
+
+private theorem argument_names {n : Nat} (params : Vector String n) (args : Vector Value n) :
+    Environment.names (params.zip args).toList.reverse = params.toList.reverse := by
+  simp [Environment.names, Vector.toList_zip, List.map_fst_zip]
+
+private theorem close_parameter {n : Nat} (env : Environment)
+    (params : Vector String n) (args : Vector Value n)
+    (distinct : params.toList.Nodup) (fresh : ∀ p ∈ params.toList, p ∉ env.names)
+    (i : Nat) (hi : i < n) :
+    (env ++ (params.zip args).toList.reverse : Environment).close (.var params[i]) = args[i].toExpr := by
+  have paramMem : params[i] ∈ params.toList :=
+    Vector.mem_toList_iff.mpr (Vector.mem_iff_getElem.mpr ⟨i, hi, rfl⟩)
+  rw [close_append, close_var_fresh env _ (fresh _ paramMem)]
+  apply close_var_of_mem
+  · rw [argument_names]
+    exact (List.reverse_perm _).nodup_iff.mpr distinct
+  · apply List.mem_reverse.mpr (Vector.mem_toList_iff.mpr (Vector.mem_iff_getElem.mpr ⟨i, hi, ?_⟩))
+    simp
+
 private theorem close_body (env : Environment) (extra : List String) (e : Expr)
     (closed : e.Closed (env.names ++ extra)) : (env.close e).Closed extra := by
   induction env generalizing e with
@@ -147,15 +212,20 @@ private theorem extended_names (env : Environment) (x : String) (v : Value)
   rw [Environment.names, List.map_append]
   exact (names.append_right [x]).trans List.perm_append_comm
 
-private theorem close_for_binder (env : Environment) (x : String) {scope : List String}
-    (names : env.names.Perm scope) {e : Expr} (closed : e.Closed (x :: scope)) :
-    (env.close e).Closed [x] := by
+private theorem close_for_params (env : Environment) {scope params : List String}
+    (names : env.names.Perm scope) {e : Expr} (closed : e.Closed (params ++ scope)) :
+    (env.close e).Closed params := by
   apply close_body
   apply closed_weaken _ closed
   intro p mem
-  rcases List.mem_cons.mp mem with rfl | mem
-  · simp
+  rcases List.mem_append.mp mem with mem | mem
+  · exact List.mem_append_right _ mem
   · exact List.mem_append_left _ (names.mem_iff.mpr mem)
+
+private theorem close_for_binder (env : Environment) (x : String) {scope : List String}
+    (names : env.names.Perm scope) {e : Expr} (closed : e.Closed (x :: scope)) :
+    (env.close e).Closed [x] :=
+  close_for_params env names closed
 
 private theorem scope_after (env : Environment) {scope : List String}
     (names : env.names.Perm scope) {e : Expr} (closed : e.Closed scope) :
@@ -185,10 +255,10 @@ private theorem close_let (env : Environment) (b : Binder) (rhs body : Expr)
     rw [close_cons, close_cons, close_cons, step]
     exact ih _ _ tail
 
-private theorem close_cont (env : Environment) (label param : String) (cont : Expr)
-    (fresh : ∀ x ∈ env.names, x ∉ Binder.names [.named label, .named param]) :
-    env.close (.recursive (.named label) [.named param] cont) =
-      .recursive (.named label) [.named param] (env.close cont) := by
+private theorem close_cont (env : Environment) (label : String) (params : List Binder) (cont : Expr)
+    (fresh : ∀ x ∈ env.names, x ∉ Binder.names (.named label :: params)) :
+    env.close (.recursive (.named label) params cont) =
+      .recursive (.named label) params (env.close cont) := by
   induction env generalizing cont with
   | nil => rfl
   | cons pair env ih =>
@@ -260,13 +330,62 @@ private theorem close_case (env : Environment) (p : Expr) (es : List Expr) :
     rw [ih (p.subst x v.toExpr) (es.map (fun e => e.subst x v.toExpr)), List.map_map]
     rfl
 
-private theorem close_jump (env : Environment) (fn arg : Expr) :
-    env.close (.app fn [arg]) = .app (env.close fn) [env.close arg] := by
-  induction env generalizing fn arg with
-  | nil => rfl
+private theorem close_app (env : Environment) (fn : Expr) (args : List Expr) :
+    env.close (.app fn args) = .app (env.close fn) (args.map env.close) := by
+  induction env generalizing fn args with
+  | nil =>
+    change Expr.app fn args = Expr.app fn (args.map id)
+    simp
   | cons pair env ih =>
     rcases pair with ⟨x, v⟩
-    exact ih (fn.subst x v.toExpr) (arg.subst x v.toExpr)
+    simp only [close_cons, Expr.subst, subst_each_map]
+    rw [ih (fn.subst x v.toExpr), List.map_map]
+    rfl
+
+private theorem close_jump (env : Environment) (fn arg : Expr) :
+    env.close (.app fn [arg]) = .app (env.close fn) [env.close arg] :=
+  close_app env fn [arg]
+
+/-- Frozen right-fold substitution is environment closure with the bindings reversed. -/
+private theorem subst_params (e : Expr) (params : List String) (args : List Value)
+    (length : params.length = args.length) :
+    e.substValues (params.map Binder.named) args =
+      some (Environment.close (params.zip args).reverse e) := by
+  induction params generalizing args with
+  | nil =>
+    cases args with
+    | nil => rfl
+    | cons => simp at length
+  | cons p params ih =>
+    cases args with
+    | nil => simp at length
+    | cons a args =>
+      have sameLength : params.length = args.length := by simpa using length
+      simp only [Expr.substValues, List.map_cons, Expr.substList, List.zip_cons_cons, List.reverse_cons]
+      rw [show e.substList (params.map Binder.named) (args.map Value.toExpr) =
+        some (Environment.close (params.zip args).reverse e) from ih args sameLength, close_extend]
+      rfl
+
+private theorem instantiate_continuation {n : Nat} (env : Environment) (label : String)
+    (params : Vector String n) (cont : Expr) (k : Value) (args : Vector Value n)
+    (closed : (env.close cont).Closed params.toList) :
+    continuationBody (.named label) (params.map Binder.named) (env.close cont) k args =
+      (env ++ (params.zip args).toList.reverse : Environment).close cont := by
+  have substituted := subst_params (env.close cont) params.toList args.toList (by simp)
+  have closedBinders : (env.close cont).Closed (Binder.names (params.toList.map Binder.named) ++ []) := by
+    simpa only [named_binders, List.append_nil] using closed
+  have instantiated : (Environment.close (params.zip args).toList.reverse (env.close cont)).Closed [] := by
+    rw [Vector.toList_zip]
+    apply closed_substList closedBinders _ substituted
+    rintro e mem
+    obtain ⟨v, _, rfl⟩ := List.mem_map.mp mem
+    exact v.closed
+  unfold continuationBody
+  simp only [Vector.toList_map, Expr.substValues, List.map_cons, Expr.substList]
+  rw [show (env.close cont).substList (params.toList.map Binder.named) (args.toList.map Value.toExpr) =
+    some (Environment.close (params.zip args).toList.reverse (env.close cont)) from by
+      simpa only [Vector.toList_zip, Expr.substValues] using substituted]
+  exact (subst_eq_self_of_closed _ _ _ instantiated (by simp)).trans (close_append ..).symm
 
 end Substitution
 
@@ -517,6 +636,37 @@ theorem extract_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
     rw [product_slot_own layout]
     exact tctx_extract_merge_own_prod E L (env.close p) owner.allocation packed _ _ packedNonempty components
 
+private theorem extract_inputs_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
+    {T inputs : OwnedDerivation.Context} (take : ExtractInputs T inputs) :
+    TypeCtxIncl E L (Context.interp (GF := GF) env T) (Context.interp env inputs) := by
+  induction take with
+  | nil => exact tctx_incl_perm E L (.refl _)
+  | @cons p slot T rest inputs head _ ih =>
+    have tail : TypeCtxExtractCtx E L (Context.interp (GF := GF) env inputs) (Context.interp env rest) [] := by
+      simpa only [TypeCtxExtractCtx, List.append_nil] using ih
+    have all := tctx_extract_ctx_hasty E L (env.close p) slot.own (extract_interp E L env head) tail
+    simpa only [TypeCtxExtractCtx, List.append_nil, Context.interp, List.map_cons] using all
+
+private theorem argument_paths {n : Nat} {scope : List String} (names : Vector String n)
+    (slots : Vector Slot n) (bound : ∀ p ∈ names.toList, p ∈ scope) :
+    ∀ entry ∈ argumentContext names slots, PathBound scope entry.1 := by
+  intro entry member
+  obtain ⟨i, hi, rfl⟩ := Vector.mem_iff_getElem.mp (Vector.mem_toList_iff.mp member)
+  have memberName : names[i] ∈ names.toList :=
+    Vector.mem_toList_iff.mpr (Vector.mem_iff_getElem.mpr ⟨i, hi, rfl⟩)
+  simpa using PathBound.var (bound _ memberName)
+
+private theorem interp_arguments {n : Nat} (env : Environment) (names : Vector String n)
+    (slots : Vector Slot n) (args : Vector Value n)
+    (values : ∀ (i : Nat) (hi : i < n), env.close (.var names[i]) = args[i].toExpr) :
+    Context.interp (GF := GF) env (argumentContext names slots) = ownedInputs slots args := by
+  unfold Context.interp argumentContext ownedInputs
+  rw [← Vector.toList_map]
+  congr 1
+  apply Vector.ext
+  intro i hi
+  simp [values i hi]
+
 private theorem pack_leading_unit (E : ExternalCtx) (L : LocalCtx) (env : Environment) (p : Expr) (ty : Layout) :
     TypeCtxIncl E L (Context.interp (GF := GF) env [(p, .whole (.initialized ty))])
       (Context.interp env [(p, .whole (.initialized (.product [.unit, ty])))]) := by
@@ -573,20 +723,23 @@ private theorem case_context_paths {scope : List String} {p : Expr} {owner : Slo
       (scoped_with_head (.offset bound) (scoped_with_head (.offset bound) frame))
 
 /-- The syntactic continuation names resolve to entries in the semantic context. -/
-private def ContinuationsMatch (L : LocalCtx) (ret : String) (localCont : Option (String × Slot))
+private def ContinuationsMatch (L : LocalCtx) (ret : String) (localCont : Option LocalTarget)
     (env : Environment) (C : ContCtx GF) : Prop :=
-  ∀ entry ∈ localCont.toList ++ [(ret, .whole (.initialized .unit))],
-    ∃ v : Value, env.close (.var entry.1) = v.toExpr ∧ ownedEntry L entry.2 v ∈ C
+  (∃ v : Value, env.close (.var ret) = v.toExpr ∧ returnEntry L v ∈ C) ∧
+  ∀ target ∈ localCont.toList,
+    ∃ v : Value, env.close (.var target.name) = v.toExpr ∧ ownedEntry L target.slots v ∈ C
 
-private theorem continuations_extend {L : LocalCtx} {ret : String} {localCont : Option (String × Slot)}
+private theorem continuations_extend {L : LocalCtx} {ret : String} {localCont : Option LocalTarget}
     {env : Environment} {C : ContCtx GF} (matching : ContinuationsMatch L ret localCont env C)
-    (x : String) (v : Value) : ContinuationsMatch L ret localCont (env ++ [(x, v)]) C := by
-  intro entry mem
-  obtain ⟨k, value, present⟩ := matching entry mem
-  exact ⟨k, by rw [close_extend, value, value_fixed], present⟩
+    (bindings : Environment) : ContinuationsMatch L ret localCont (env ++ bindings) C := by
+  obtain ⟨⟨k, value, present⟩, locals⟩ := matching
+  refine ⟨⟨k, by rw [close_append, value, close_value], present⟩, ?_⟩
+  intro target mem
+  obtain ⟨k, value, present⟩ := locals target mem
+  exact ⟨k, by rw [close_append, value, close_value], present⟩
 
 private theorem typed_under_binder (E : ExternalCtx) (L : LocalCtx) (ret : String)
-    (localCont : Option (String × Slot)) (C : ContCtx GF)
+    (localCont : Option LocalTarget) (C : ContCtx GF)
     (env : Environment) (scope : List String) (x : String) (T : OwnedDerivation.Context) (slot : Slot) (next : Expr)
     (names : env.names.Perm scope) (matching : ContinuationsMatch L ret localCont env C)
     (pathsBound : ∀ a ∈ T, PathBound scope a.1) (fresh : x ∉ scope)
@@ -600,7 +753,7 @@ private theorem typed_under_binder (E : ExternalCtx) (L : LocalCtx) (ret : Strin
   have context : ∀ a ∈ (.var x, slot) :: T, PathBound (x :: scope) a.1 :=
     scoped_with_head (.var List.mem_cons_self)
       (fun a mem => path_weaken (pathsBound a mem) (fun _ h => List.mem_cons_of_mem _ h))
-  have typed := ih (env ++ [(x, v)]) (extended_names env x v names) (continuations_extend matching x v) context
+  have typed := ih (env ++ [(x, v)]) (extended_names env x v names) (continuations_extend matching [(x, v)]) context
   rw [interp_extend_cons env x v T slot scope names fresh pathsBound, close_extend] at typed
   exact typed
 
@@ -770,7 +923,7 @@ private theorem body_typed_in {ret scope T e localCont} (derivation : Body ret s
           have len : (vs.length = 0) = (vs = []) := propext List.length_eq_zero_iff
           simp only [uninitOwnership, unitOwnership, len]
         exact congrArg (boxOwnership 0) own
-    obtain ⟨k, retValue, present⟩ := matching (ret, .whole (.initialized .unit)) (by simp)
+    obtain ⟨k, retValue, present⟩ := matching.1
     rw [close_jump, retValue, argValue]
     let target : ContCtxEntry GF := returnEntry (GF := GF) L k
     let args : Vector Value target.arity := #v[arg]
@@ -782,75 +935,78 @@ private theorem body_typed_in {ret scope T e localCont} (derivation : Body ret s
       exact interp
     iapply typed_body_tctx_incl E L C (tctx_incl_perm E L perm)
     exact typed_body_jump E C target args present
-  | @letCont scope T label param slot cont next labelFresh paramFresh _ contDeriv nextDeriv contIH nextIH =>
-    rw [Expr.letCont, close_let env _ _ _ (fresh_for_let env names labelFresh)]
-    rw [close_cont env label param cont (by
-      intro x mem
+  | @letCont n scope T label cont next params slots labelFresh distinct paramFresh contDeriv nextDeriv contIH nextIH =>
+    let binders := params.map Binder.named
+    have binderNames : Binder.names (.named label :: binders.toList) = label :: params.toList := by
+      change label :: Binder.names binders.toList = _
+      simp [binders, Vector.toList_map, named_binders]
+    rw [Expr.letCont, close_let env _ _ _ (fresh_for_let env names labelFresh), ← Vector.toList_map]
+    rw [close_cont env label binders.toList cont (by
+      intro x mem occurs
+      rw [binderNames] at occurs
       have xScope := names.mem_iff.mp mem
-      simp [Binder.names, Binder.name?, show x ≠ label from fun eq => labelFresh (eq ▸ xScope),
-        show x ≠ param from fun eq => paramFresh (eq ▸ xScope)])]
-    have closedParam := close_for_binder env param names (body_closed contDeriv)
-    have closedCont : (env.close cont).Closed (Binder.names [.named label, .named param]) :=
-      closed_weaken _ closedParam (by simp [Binder.names, Binder.name?])
+      rcases List.mem_cons.mp occurs with rfl | param
+      · exact labelFresh xScope
+      · exact paramFresh x param (List.mem_cons_of_mem _ xScope))]
+    have closedParam := close_for_params env names (body_closed contDeriv)
+    have closedCont : (env.close cont).Closed (Binder.names (.named label :: binders.toList)) := by
+      rw [binderNames]
+      exact closed_weaken _ closedParam (fun _ mem => List.mem_cons_of_mem _ mem)
     have closedNext := close_for_binder env label names (body_closed nextDeriv)
-    let inputs : Vector Value 1 → TypeCtx GF := fun args => [.hasty args[0].toExpr slot.own]
     change ⊢ typedBody E L C (Context.interp env T)
-      (Expr.letCont (.named label) #v[Binder.named param].toList (env.close cont) (env.close next))
-    iapply type_cont_norec E L L C (Context.interp env T) inputs (.named label) #v[.named param]
+      (Expr.letCont (.named label) binders.toList (env.close cont) (env.close next))
+    iapply type_cont_norec E L L C (Context.interp env T) (ownedInputs slots) (.named label) binders
       (env.close cont) (env.close next) closedCont closedNext $$ [] []
     · iintro %k
-      have provides : ContinuationsMatch L ret (some (label, slot)) (env ++ [(label, k)])
-          (ownedEntry L slot k :: C) := by
-        intro entry mem
-        rcases List.mem_cons.mp mem with rfl | mem
-        · have fresh : label ∉ env.names := fun mem => labelFresh (names.mem_iff.mp mem)
-          exact ⟨k, by rw [close_extend, close_var_fresh env label fresh]; simp [Expr.subst], List.mem_cons_self⟩
-        · obtain ⟨v, value, present⟩ := continuations_extend matching label k entry mem
-          exact ⟨v, value, List.mem_cons_of_mem _ present⟩
-      have typed := nextIH (ownedEntry L slot k :: C) (env ++ [(label, k)])
+      have provides : ContinuationsMatch L ret (some ⟨label, n, slots⟩) (env ++ [(label, k)])
+          (ownedEntry L slots k :: C) := by
+        obtain ⟨v, value, present⟩ := (continuations_extend matching [(label, k)]).1
+        refine ⟨⟨v, value, List.mem_cons_of_mem _ present⟩, ?_⟩
+        intro target mem
+        have eq : target = ⟨label, n, slots⟩ := by simpa using mem
+        subst target
+        have fresh : label ∉ env.names := fun member => labelFresh (names.mem_iff.mp member)
+        exact ⟨k, by rw [close_extend, close_var_fresh env label fresh]; simp [Expr.subst], List.mem_cons_self⟩
+      have typed := nextIH (ownedEntry L slots k :: C) (env ++ [(label, k)])
         (extended_names env label k names) provides
         (fun a mem => path_weaken (pathsBound a mem) (fun _ h => List.mem_cons_of_mem _ h))
       rw [interp_extend env label k T scope names pathsBound, close_extend] at typed
       exact typed
     · iintro %k %args
-      let v := args[0]
-      have single : args = #v[v] := Vector.ext (fun i hi => by
-        have zero : i = 0 := by omega
-        subst i
-        rfl)
-      have instantiate : continuationBody (.named label) #v[.named param] (env.close cont) k args =
-          (env.close cont).subst param v.toExpr := by
-        rw [single]
-        change ((env.close cont).subst param v.toExpr).subst label k.toExpr = _
-        have closed : ((env.close cont).subst param v.toExpr).Closed [] :=
-          closed_subst _ _ _ v.closed closedParam
-        exact subst_eq_self_of_closed _ _ _ closed (by simp)
-      have typed := contIH C (env ++ [(param, v)]) (extended_names env param v names)
-        (continuations_extend matching param v)
-        (scoped_with_head (.var List.mem_cons_self) (by simp))
-      rw [interp_extend_cons env param v [] slot scope names paramFresh (by simp), close_extend] at typed
-      isimp only [instantiate]
+      let bindings : Environment := (params.zip args).toList.reverse
+      have extended : (env ++ bindings : Environment).names.Perm (params.toList ++ scope) := by
+        rw [Environment.names, List.map_append]
+        change (env.names ++ bindings.names).Perm (params.toList ++ scope)
+        rw [argument_names]
+        exact (names.append (List.reverse_perm _)).trans List.perm_append_comm
+      have fresh : ∀ p ∈ params.toList, p ∉ env.names :=
+        fun p hp mem => paramFresh p hp (List.mem_cons_of_mem _ (names.mem_iff.mp mem))
+      have typed := contIH C (env ++ bindings) extended (continuations_extend matching bindings)
+        (argument_paths params slots (fun p hp => List.mem_append_left _ hp))
+      rw [interp_arguments _ params slots args (close_parameter env params args distinct fresh)] at typed
+      rw [← instantiate_continuation env label params cont k args closedParam] at typed
       exact typed
-  | @jumpLocal scope T label p slot bound _ take =>
-    obtain ⟨k, targetValue, present⟩ := matching (label, slot) (by simp)
-    obtain ⟨arg, argValue⟩ := close_var_value env p (names.mem_iff.mpr bound)
-    rw [close_jump, targetValue, argValue]
-    let target : ContCtxEntry GF := ownedEntry L slot k
-    let args : Vector Value target.arity := #v[arg]
-    have extract := extract_interp (GF := GF) E L env take
-    rw [argValue] at extract
+  | @jumpLocal n scope T label slots vars bound _ take =>
+    obtain ⟨k, targetValue, present⟩ := matching.2 ⟨label, n, slots⟩ (by simp)
+    obtain ⟨args, values⟩ := close_named_args env vars (fun p mem => names.mem_iff.mpr (bound p mem))
+    have code : (vars.toList.map Expr.var).map env.close = args.toList.map Value.toExpr := by
+      simp only [← Vector.toList_map]
+      congr 1
+      apply Vector.ext
+      intro i hi
+      simpa using values i hi
+    rw [close_app, targetValue, code]
+    have extract := extract_inputs_interp (GF := GF) E L env take
+    rw [interp_arguments env vars slots args values] at extract
     iapply typed_body_tctx_incl E L C extract
-    exact typed_body_jump E C target args present
+    exact typed_body_jump E C (ownedEntry L slots k) args present
 
 theorem body_typed {ret scope T e} (derivation : Body ret scope T e) (E : ExternalCtx) (L : LocalCtx)
     (k : Value) (env : Environment) (names : env.names.Perm scope)
     (retValue : env.close (.var ret) = k.toExpr) (pathsBound : ∀ a ∈ T, PathBound scope a.1) :
     ⊢ typedBody E L [returnEntry (GF := GF) L k] (Context.interp env T) (env.close e) := by
   apply body_typed_in derivation E L _ env names _ pathsBound
-  intro entry mem
-  have eq : entry = (ret, .whole (.initialized .unit)) := by simpa using mem
-  subst entry
-  exact ⟨k, retValue, List.mem_cons_self⟩
+  exact ⟨⟨k, retValue, List.mem_cons_self⟩, by simp⟩
 
 theorem main_typed {ret : String} {e : Expr} (derivation : Body ret [ret] [] e) :
     TypedVal (GF := GF) (.recursive .anon [.named ret] e (body_closed derivation)) mainType := by
