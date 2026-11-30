@@ -38,6 +38,22 @@ def cellUnaryParams (source target : PackedType GF) (src : TyWf source) (dst : T
   ⟨fun κ => src.wfE ++ ty_outlives_E src κ ++ dst.wfE ++ ty_outlives_E dst κ,
     Vector.singleton source, target⟩
 
+/-- The frozen lifetime-polymorphic Cell functions are simple types.
+Their one value carries the guarded function contract at every lifetime. -/
+noncomputable def cellFunctionType {n : Nat} (fp : Lft → FunctionParams GF n) : PackedType GF :=
+  let own := functionOwnership fp
+  let layout : FracturedCopyLayout GF :=
+    ⟨1, own, by
+      intro tid vs
+      iunfold own, functionOwnership
+      iintro ⟨%_, %_, %_, %_, %_, %eq, _⟩
+      ipureintro
+      exact congrArg List.length eq, by
+      intro tid vs
+      unfold own functionOwnership
+      infer_instance⟩
+  packPointee (copyLayoutSharing layout) 1 layout.own_size
+
 def cellIdentityBody : Expr := .app (.var "return") [.var "x"]
 
 /-- Both frozen definitions have the same CPS code, returning the argument box. -/

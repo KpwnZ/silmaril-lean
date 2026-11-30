@@ -46,18 +46,7 @@ noncomputable def cellReplaceParams (ty : PackedType GF) (wf : TyWf ty) (α : Lf
 /-- The frozen `fn(∀ α, ∅; &shr{α}(Cell<T>), T) → T` is a simple type.
 Its one value carries the guarded binary function contract. -/
 noncomputable def cellReplaceType (ty : PackedType GF) (wf : TyWf ty) : PackedType GF :=
-  let own := functionOwnership (cellReplaceParams ty wf)
-  let layout : FracturedCopyLayout GF :=
-    ⟨1, own, by
-      intro tid vs
-      iunfold own, functionOwnership
-      iintro ⟨%_, %_, %_, %_, %_, %eq, _⟩
-      ipureintro
-      exact congrArg List.length eq, by
-      intro tid vs
-      unfold own functionOwnership
-      infer_instance⟩
-  packPointee (copyLayoutSharing layout) 1 layout.own_size
+  cellFunctionType (cellReplaceParams ty wf)
 
 /-- The two-cell integer payload used by the replacement client. -/
 def cellIntegerPairOwnership : Ownership GF := fun _ vs =>
