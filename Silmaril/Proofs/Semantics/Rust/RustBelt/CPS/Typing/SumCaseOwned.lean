@@ -20,19 +20,6 @@ open Operational (Location)
 variable {GF : BundledGFunctors} [TypeG GF]
 local bi (IProp GF)
 
-private theorem payload_fits (types : List (PackedType GF)) (tag : Nat) (ty : PackedType GF)
-    (lookup : types[tag]? = some ty) : ty.size ≤ sumPayloadSize types := by
-  induction types generalizing tag with
-  | nil => simp at lookup
-  | cons head tail ih =>
-    cases tag with
-    | zero =>
-      have eq : head = ty := Option.some.inj lookup
-      subst head
-      exact Nat.le_max_left _ _
-    | succ i =>
-      exact Nat.le_trans (ih i lookup) (Nat.le_max_right _ _)
-
 private theorem part_entry (tid : NaInvPoolName) (p : Expr) (l : Location) (n size : Nat)
     (own : Ownership GF) (eval : evalPath p = some (.lit (.loc l))) :
     ownedCells l own tid ∗ freeableSize n size l ⊢
@@ -111,7 +98,7 @@ theorem type_case_own' (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF) (T : Ty
         iframe HT
         let pad := sumPayloadSize types - ty.size
         have sizes : 1 + sumPayloadSize types = 1 + ty.size + pad := by
-          have fits := payload_fits types tag ty lookup
+          have fits := sum_payload_fits types tag ty lookup
           dsimp [pad]
           omega
         have next : (l.shift 1).shift ty.size = l.shift (1 + (ty.size : Int)) := by
