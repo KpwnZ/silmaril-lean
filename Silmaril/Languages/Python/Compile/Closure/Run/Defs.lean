@@ -70,17 +70,48 @@ def operand? {layout : Layout} : (source : Body.Expr layout) →
     return ⟨.binaryInt .mul lhs.val rhs.val, .mulInt lhs.property rhs.property⟩
   | _ => none
 
+inductive NameReadsTranslation {layout : Layout} :
+    List (Body.Expr layout) → List (NameRead layout) → Prop where
+  | nil : NameReadsTranslation [] []
+  | cons {source target sources targets}
+      (first : NameReadTranslation source target) (rest : NameReadsTranslation sources targets) :
+      NameReadsTranslation (source :: sources) (target :: targets)
+
+def nameReads? {layout : Layout} : (sources : List (Body.Expr layout)) →
+    Option {reads // NameReadsTranslation sources reads}
+  | [] => some ⟨[], .nil⟩
+  | source :: rest => do
+    let first ← nameRead? source
+    let tail ← nameReads? rest
+    return ⟨first.val :: tail.val, .cons first.property tail.property⟩
+
+/-- Only prepared call operands use this rule. An outer call continues
+to use its full frame and result continuation. -/
+inductive ArgumentTranslation {layout : Layout} : Body.Expr layout → Operand layout → Prop where
+  | operand {source target} (checked : OperandTranslation source target) : ArgumentTranslation source target
+  | preparedCall {source arguments receiver reads}
+      (callee : NameReadTranslation source receiver) (inputs : NameReadsTranslation arguments reads) :
+      ArgumentTranslation (.call source arguments) (.preparedCall receiver reads)
+
+def argument? {layout : Layout} : (source : Body.Expr layout) →
+    Option {target // ArgumentTranslation source target}
+  | .call callee arguments => do
+    let receiver ← nameRead? callee
+    let reads ← nameReads? arguments
+    return ⟨.preparedCall receiver.val reads.val, .preparedCall receiver.property reads.property⟩
+  | expression => (operand? expression).map fun checked => ⟨checked.val, .operand checked.property⟩
+
 inductive ArgumentsTranslation {layout : Layout} : List (Body.Expr layout) → List (Operand layout) → Prop where
   | nil : ArgumentsTranslation [] []
   | cons {source target sources targets}
-      (first : OperandTranslation source target) (rest : ArgumentsTranslation sources targets) :
+      (first : ArgumentTranslation source target) (rest : ArgumentsTranslation sources targets) :
       ArgumentsTranslation (source :: sources) (target :: targets)
 
 def arguments? {layout : Layout} : (sources : List (Body.Expr layout)) →
     Option {targets // ArgumentsTranslation sources targets}
   | [] => some ⟨[], .nil⟩
   | source :: rest => do
-    let argument ← operand? source
+    let argument ← argument? source
     let tail ← arguments? rest
     return ⟨argument.val :: tail.val, .cons argument.property tail.property⟩
 

@@ -351,4 +351,24 @@ private def linkedEqualityEvidence (placement : SeedPlacement) : Bool := Id.run 
 #guard linkedEqualityEvidence .builtin
 #guard linkedEqualityEvidence .preamble
 
+private def linkedTypeEvidence (placement : SeedPlacement) : Bool := Id.run do
+  let source : Source.Module := ⟨[
+    .assign "query" (.name "type"),
+    .assign "type" (.integer 0),
+    .functionDef "compare" [] [
+      .assign "a" (.call (.name "object") []),
+      .expression (.call (.name "___assertEqual") [.call (.name "query") [.name "a"], .name "object"])] [] none,
+    .expression (.call (.name "compare") [])]⟩
+  let .ok compiled := Run.compile source | return false
+  let space := stockTypeSeed (stockObjectSeed (legacySeed placement))
+  let reached := run space compiled
+  return reached.completion.isOk && reached.heap.next == 1 && reached.heap.hasStockObject ⟨0⟩ &&
+    reached.residual.lookupGlobal "query" == some .stockTypeClass &&
+    reached.residual.lookupGlobal "type" == some (.int 0) &&
+    reached.residual.builtins == space.builtins &&
+    reached.calls.map (fun call => (call.callee, call.observation.result)) == [("compare", .ok .none)]
+
+#guard linkedTypeEvidence .builtin
+#guard linkedTypeEvidence .preamble
+
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded

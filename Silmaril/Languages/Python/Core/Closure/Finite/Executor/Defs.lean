@@ -49,6 +49,7 @@ def fail (heap : HeapTable) (stack : Stack) : Failure → Transition
   | .unsupportedDictionaryOperand => fault heap stack .unsupportedDictionaryOperand
   | .unsupportedStockClassReceiver => fault heap stack .unsupportedStockClassReceiver
   | .unsupportedEqualityOperands => fault heap stack .unsupportedEqualityOperands
+  | .unsupportedPreparedCall => fault heap stack .unsupportedPreparedCall
   | .unsupportedCallable => fault heap stack .unsupportedCallable
 
 def failDispatch (heap : HeapTable) (stack : Stack) : Closure.Dispatch.Failure → Transition
@@ -86,8 +87,8 @@ def callStockObject (heap : HeapTable) (caller : Call.Saved Closure.Executor.Con
 def invokeNative (heap : HeapTable) (caller : Call.Saved Closure.Executor.Continuation)
     (stack : Stack) (arguments : List Value) : NativeCallable → Transition
   | .stockObject => callStockObject heap caller stack arguments.length
-  | .assertEqual =>
-    match invokeAssertEqual arguments with
+  | native =>
+    match native.invokePure heap.project arguments with
     | .ok value => (none, .receiving heap caller stack (.ok value))
     | .error error => fail heap stack error
 

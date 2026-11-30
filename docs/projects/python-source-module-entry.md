@@ -793,10 +793,18 @@ namespace and uses the ordinary executor's argument preparation.
 The same checked equality rule covers exact integers and the exact stock
 `object` class pair. An integer mismatch retains the ordered pair in the
 assertion payload. The enclosing published call settles its own receipt.
-Fixed seed entries are unchanged. With the supplemental stock `object`
-and either pinned helper placement, the unchanged `test_object_class.py`
-prefix through line 4 completes. The next prefix needs linked nested
-`type(a)` on line 5.
+Fixed seed entries are unchanged.
+
+A linked positional argument can prepare one nested call through a name.
+The outer callee is read before its operands. The nested argument saves
+the inner callee, reads its name operands left to right, and dispatches
+only a checked pure native operation. A supplemental `type` descriptor
+returns the stock `object` class for a live exact instance. The same
+descriptor works under an alias after rebinding. Operand calls needing an
+entered function frame or allocation remain outside this profile.
+With stock `object`, stock `type`, and either pinned equality helper
+placement, the byte-exact `test_object_class.py` prefix through line 5
+completes. Linked inequality on line 8 is the next rejected prefix.
 
 The adjacent keyword discard profile checks a bare call immediately
 after its undecorated function definition. The definition has one required

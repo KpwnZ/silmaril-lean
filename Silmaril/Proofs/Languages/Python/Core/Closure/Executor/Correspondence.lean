@@ -48,6 +48,27 @@ private theorem name_read_eval (source : NameRead layout) :
     source.operand.evalIn globals heap frame = source.evalIn globals heap frame := by
   cases source <;> rfl
 
+private theorem name_arguments_eval (names : List (NameRead layout)) :
+    evalArgumentsIn globals heap frame (names.map NameRead.operand) =
+      names.mapM (NameRead.evalIn globals heap frame) := by
+  induction names with
+  | nil => rfl
+  | cons first rest ih =>
+    simp only [List.map_cons, evalArgumentsIn, List.mapM_cons, name_read_eval, ih]
+    cases NameRead.evalIn globals heap frame first with
+    | error _ => rfl
+    | ok _ => cases rest.mapM (NameRead.evalIn globals heap frame) <;> rfl
+
+theorem eval_prepared_call (callee : NameRead layout) (arguments : List (NameRead layout)) :
+    evalPreparedCall globals heap frame callee arguments =
+      (evalCallIn globals heap frame callee.operand (arguments.map NameRead.operand)).bind
+        (fun (saved, values) => invokePrepared heap saved values) := by
+  rw [evalPreparedCall, evalCallIn, name_read_eval, name_arguments_eval]
+  cases callee.evalIn globals heap frame with
+  | error error => rfl
+  | ok saved =>
+    cases arguments.mapM (NameRead.evalIn globals heap frame) <;> rfl
+
 private theorem eval_eq {operand : Operand layout} {result : Except Failure Value}
     (eval : EvaluatesIn globals heap frame operand result) : operand.evalIn globals heap frame = result := by
   induction eval with
@@ -220,7 +241,7 @@ private theorem rejected_rule (native : callee.nativeCallable? = none)
     simp [Dispatch.dispatch] at rejected
     subst failure
     exact .dictionaryData entries
-  | stockObjectClass | assertEqualHelper => simp [Value.nativeCallable?] at native
+  | stockObjectClass | stockTypeClass | assertEqualHelper => simp [Value.nativeCallable?] at native
   | stockObject identity =>
     simp [Dispatch.dispatch] at rejected
     subst failure
