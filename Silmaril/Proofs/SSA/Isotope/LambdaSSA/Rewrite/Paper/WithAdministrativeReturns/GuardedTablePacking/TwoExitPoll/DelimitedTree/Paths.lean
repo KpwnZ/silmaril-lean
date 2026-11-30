@@ -78,19 +78,32 @@ private theorem tree_reads (t : Tree) : Reads t.follow t.run := by
 private theorem body_reads (a : Body) : Reads a.follow a.round :=
   reads_request _ _ (tree_reads a.left) (tree_reads a.right) true
 
-theorem step_mem_proof (a : Body) (g : Bool) (z : Except Bool Result ⊕ Bool) (w : Word) :
-    (z, w) ∈ (Silmaril.Elgot.ExceptT.body a.round g).outcomes ↔
-      ∃ out x, a.follow g w.toList = some (out, x) ∧
+private theorem reads_step {parse : Parser} {f : Bool → Trace (Result ⊕ Bool)} (reads : Reads parse f)
+    (g : Bool) (z : Except Bool Result ⊕ Bool) (w : Word) :
+    (z, w) ∈ (Silmaril.Elgot.ExceptT.body f g).outcomes ↔
+      ∃ out x, parse g w.toList = some (out, x) ∧
         z = Silmaril.Elgot.ExceptT.distribute (.ok (leaf out x)) := by
   rw [Silmaril.Elgot.ExceptT.body, Finite.outcomes_bind_pure]
   constructor
   · rintro ⟨⟨y, u⟩, mem, eq⟩
     have ⟨hz, hw⟩ := Prod.mk.inj eq
     subst w
-    obtain ⟨out, x, path, rfl⟩ := (body_reads a g y u).1 mem
+    obtain ⟨out, x, path, rfl⟩ := (reads g y u).1 mem
     exact ⟨out, x, path, hz.symm⟩
   · rintro ⟨out, x, path, rfl⟩
-    exact ⟨_, (body_reads a g _ w).2 ⟨out, x, path, rfl⟩, rfl⟩
+    exact ⟨_, (reads g _ w).2 ⟨out, x, path, rfl⟩, rfl⟩
+
+theorem step_mem_proof (a : Body) (g : Bool) (z : Except Bool Result ⊕ Bool) (w : Word) :
+    (z, w) ∈ (Silmaril.Elgot.ExceptT.body a.round g).outcomes ↔
+      ∃ out x, a.follow g w.toList = some (out, x) ∧
+        z = Silmaril.Elgot.ExceptT.distribute (.ok (leaf out x)) :=
+  reads_step (body_reads a) g z w
+
+theorem tree_step_mem_proof (t : Tree) (g : Bool) (z : Except Bool Result ⊕ Bool) (w : Word) :
+    (z, w) ∈ (Silmaril.Elgot.ExceptT.body t.run g).outcomes ↔
+      ∃ out x, t.follow g w.toList = some (out, x) ∧
+        z = Silmaril.Elgot.ExceptT.distribute (.ok (leaf out x)) :=
+  reads_step (tree_reads t) g z w
 
 private theorem tree_unmarked (t : Tree) {g : Bool} {w : List Event} {out : Fin 3} {x : Bool}
     (path : t.follow g w = some (out, x)) : ∀ e ∈ w, decode e = none := by

@@ -211,22 +211,24 @@ private def wordStep (first : Char) (rest : List Char) : ScanStep :=
     .error (.unsupported, width + 1, "reserved identifier prefix")
   | _, _ => .ok (.word false, width)
 
-private def lifetimeStep : List Char → ScanStep
-  | [] => .error (.invalidLexeme, 0, "expected a lifetime name after the apostrophe")
-  | c :: rest =>
-    if isAsciiWordStart c then
-      let width := prefixWidth (fun c => isAsciiWordStart c || c.isDigit) rest 1
-      match rest.drop (width - 1) with
-      | '#' :: _ =>
-        .error (.unsupported, width + 1, "raw lifetimes and reserved lifetime prefixes are outside the source profile")
-      | c :: _ =>
-        if isWordContinue c then
-          .error (.unsupported, width + 1, "only ASCII lifetimes are admitted after an apostrophe")
-        else .ok (.lifetime, width)
-      | _ => .ok (.lifetime, width)
-    else if c.isDigit || c == '\\' || c == '\'' || (c.toNat > 127 && !isWhitespace c) then
-      .error (.unsupported, 1, "only ASCII lifetimes are admitted after an apostrophe")
-    else .error (.invalidLexeme, 0, "expected a lifetime name after the apostrophe")
+private def lifetimeStep (raw : Bool) (first : Char) (tail : List Char) : ScanStep :=
+  let tailWidth := prefixWidth isWordContinue tail 0
+  let width := tailWidth + (if raw then 3 else 1)
+  let boundary := (tail.drop tailWidth).head?
+  -- A closing apostrophe takes precedence over lifetime name checks, including
+  -- the exclusions for raw names and the diagnostic for an ASCII digit start.
+  if boundary == some '\'' then
+    .error (.invalidLexeme, width + 1, "character literal must contain exactly one character")
+  else if raw then
+    let name := String.ofList (first :: tail.take tailWidth)
+    if ["_", "crate", "self", "Self", "super"].contains name then
+      .error (.invalidLexeme, width, "invalid raw lifetime")
+    else .ok (.lifetime, width)
+  else if first.isDigit then
+    .error (.invalidLexeme, width, "lifetimes cannot start with a number")
+  else if boundary == some '#' then
+    .error (.unsupported, width + 1, "reserved lifetime prefix")
+  else .ok (.lifetime, width)
 
 -- Find the candidate's closing quote before validating the body. Rust stops
 -- recovery at a slash or a line feed that is not followed by a closing quote.
@@ -283,17 +285,13 @@ private def charLiteralStep (byte : Bool) (body : List Char) (openerWidth : Nat)
 private def apostropheStep (rest : List Char) : ScanStep :=
   match rest with
   | _ :: '\'' :: _ => charLiteralStep false rest 0
+  | 'r' :: '#' :: c :: tail =>
+    if isWordStart c then lifetimeStep true c tail
+    else lifetimeStep false 'r' ('#' :: c :: tail)
   | c :: tail =>
-    -- Rust scans an identifier-like run here. A quote at its end makes it
-    -- a malformed character literal, while a bare ASCII name is a lifetime.
-    if isWordStart c || c.isDigit then
-      let width := prefixWidth isWordContinue tail 1
-      if (rest.drop width).head? == some '\'' then
-        .error (.invalidLexeme, width + 1, "character literal must contain exactly one character")
-      -- Raw, Unicode, and digit-starting lifetimes retain the profile's diagnostics.
-      else lifetimeStep rest
+    if isWordStart c || c.isDigit then lifetimeStep false c tail
     else charLiteralStep false rest 0
-  | [] => lifetimeStep rest
+  | [] => .error (.invalidLexeme, 0, "expected a lifetime name after the apostrophe")
 
 private def numericSuffixWidth (rest : List Char) : Nat :=
   match rest with
@@ -396,7 +394,7 @@ private def scanHead (first : Char) (rest : List Char) : ScanStep :=
     else if isWordStart c then wordStep c rest
     else if c.isDigit then decimalStep rest
     else if "+-*/%^!&|=<>@.,;:#$?~".contains c then .ok (.punct c, 0)
-    else if c.toNat == 0xfeff then .error (.unsupported, 0, "byte order marks are outside the source profile")
+    else if c.toNat == 0xfeff then .error (.unsupported, 0, "byte order mark must be the first character")
     else if c.toNat > 127 then .error (.unsupported, 0, "non-ASCII source token")
     else .error (.invalidLexeme, 0, "unrecognized source character")
 
@@ -431,14 +429,39 @@ private def scan (remaining : List Char) (offset : Nat) (reversed : List Lexeme)
 termination_by remaining.length
 decreasing_by simp [List.length_drop]; omega
 
+-- rustc calls str::lines after CRLF normalization. A CR immediately before
+-- the final CRLF is therefore also part of the line ending rustc leaves behind.
+private def shebangWidth : List Char → Nat → Nat
+  | '\r' :: '\r' :: '\n' :: _, width => width
+  | '\r' :: '\n' :: _, width | '\n' :: _, width | [], width => width
+  | _ :: rest, width => shebangWidth rest (width + 1)
+
+private def scanShebang (chars : List Char) (offset : Nat) (reversed : List Lexeme) :
+    Except Diagnostic (List Lexeme) :=
+  if isShebang chars then
+    let width := shebangWidth chars 0
+    let text := String.ofList (chars.take width)
+    let stop := offset + text.utf8ByteSize
+    scan (chars.drop width) stop (⟨⟨offset, stop⟩, .shebang, text⟩ :: reversed)
+  else scan chars offset reversed
+
+private def scanSource (chars : List Char) : Except Diagnostic (List Lexeme) :=
+  match chars with
+  | c :: rest =>
+    if c.toNat == 0xfeff then
+      let text := String.singleton c
+      let stop := text.utf8ByteSize
+      scanShebang rest stop [⟨⟨0, stop⟩, .bom, text⟩]
+    else scanShebang chars 0 []
+  | [] => scanShebang [] 0 []
+
 /-- Scan the Rust 2024 v1 source fragment, retaining exact spelling and UTF-8
 byte spans. This profile admits Rust whitespace, comments, words and raw
 identifiers using Unicode 16.0.0 XID properties and the Rust Reference's
-underscore and joiner rules, ordinary ASCII lifetimes, numeric literals,
+underscore and joiner rules, ordinary and raw lifetime tokens, numeric literals,
 cooked and raw forms of ordinary, byte and C strings, punctuation, and
-physical delimiters. BOMs and shebangs are
-unsupported. Identifier spellings retain raw markers and canonically equivalent
-spellings verbatim.
+physical delimiters. Identifier spellings retain raw markers and canonically
+equivalent spellings verbatim.
 
 Cooked strings admit line breaks, simple escapes, and backslash-newline
 continuations. Hex escapes `\xNN` range from `00` to `7f` in ordinary strings
@@ -465,6 +488,16 @@ This is a lexical contract. Rust 1.85.0 Edition 2024 admits arbitrary identifier
 suffixes in macro payloads and rejects them in literal expressions. The scanner
 validates the body in either case and produces opaque literals without decoding
 values or interpreting suffixes.
+
+[Lifetime tokens](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#lifetimes-and-loop-labels)
+use the same XID predicates as identifiers. Ordinary spellings include keywords
+and the placeholder `'_`. Raw spellings admit keywords including `'r#static`,
+with the exclusions `_`, `crate`, `self`, `Self`, and `super`. A non-raw
+lifetime immediately followed by `#` is a reserved prefix. A closing apostrophe
+after a multi-character lifetime candidate gives a malformed character literal.
+Grouping splits off the apostrophe and keeps any `r#` marker on the word.
+Lifetime spelling is verbatim. Reference-type parsing still admits only its
+existing ASCII ordinary, static, and placeholder forms.
 
 The lexical reference is the pinned Rust 1.85.0 Reference on
 [identifiers](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/identifiers.md),
@@ -506,12 +539,21 @@ token input and rejects suffixes on character and byte expressions and
 patterns. This source profile rejects all such suffixes during lexing pending
 suffix support. Grouping preserves the original spelling. No character or byte
 expression AST is added by this slice.
+
+An initial U+FEFF and a shebang at the start of the source after that optional
+BOM are kept as separate raw trivia. The
+[input-format Reference](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/input-format.md)
+specifies BOM removal, CRLF normalization, then shebang removal. The pinned
+[source normalization](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_span/src/lib.rs#L2228-L2244)
+and [tokenizer](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_lexer/src/lib.rs#L255-L278)
+apply that order. As in the tokenizer, whitespace and ordinary comments
+(including across lines) may intervene before the `[` of an inner attribute;
+doc comments stop that lookahead. A shebang extends to the end of its line or
+EOF. rustc leaves the line ending for lexing, so the line ending remains raw
+whitespace here. An isolated CR away from a line ending stays in the shebang.
+All spellings and byte ranges refer to the original source.
 -/
 public def lex (source : String) : Except Diagnostic RawStream :=
-  let chars := source.toList
-  if isShebang chars then
-    .error ⟨.lex, .unsupported, ⟨0, 2⟩, none, "shebangs are outside the source profile"⟩
-  else
-    (scan chars 0 []).map fun lexemes => ⟨.rust2024V1, source.utf8ByteSize, lexemes⟩
+  (scanSource source.toList).map fun lexemes => ⟨.rust2024V1, source.utf8ByteSize, lexemes⟩
 
 end Silmaril.Languages.Rust

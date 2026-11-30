@@ -23,14 +23,22 @@ documentation, image and module identities are in [reference.json](reference.jso
 - [Standalone direct-channel Pub/Sub](pubsub.md) describes the experimental
   decoded RESP2/RESP3 model, its proof boundary and pinned multi-client probe.
   [Coverage shard](pubsub-coverage.toml)
+- [Experimental hash-field deadlines](experimental/hash-field-deadlines.md)
+  covers the decoded deadline family for one listpack hash.
 - [Experimental atomic EVAL effects](experimental/atomic-script.md) links the
   decoded Lean model and the pinned standalone source and runtime checks.
 - [Experimental stable-slot Cluster routing](experimental/stable-cluster.md)
   covers the decoded five-command core on a fixed owner map, with proofs
   and three-primary routing probes.
+- [Experimental single-slot migration](experimental/slot-migration.md)
+  extends that core with ASK, one-shot ASKING and TRYAGAIN during a legacy
+  slot migration.
 - [Experimental typed admissible histories](experimental/admissible-histories.md)
   connect completed client histories to exact serial replies and ending stores.
   [Evidence shard](experimental/admissible-histories.toml)
+- [Experimental clean typed EXEC](experimental/typed-exec.md) runs admitted
+  transaction FIFOs as whole actions in completed histories.
+  [Evidence shard](experimental/typed-exec.toml)
 - [Experimental architecture, composition, and coverage guide](experimental/architecture-and-coverage.md)
   traces binary framing through typed handlers to client histories, compares
   consistency and composition boundaries, and records a reproducible coverage

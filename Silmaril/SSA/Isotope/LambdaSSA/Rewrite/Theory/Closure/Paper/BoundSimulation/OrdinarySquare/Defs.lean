@@ -38,18 +38,40 @@ noncomputable def stepArrow (hp : ValueBranches [A] p [A, B]) :
     ofType (Φ := Φ) A ⟶ ofType B ⨿ ofType A :=
   InducedCategory.homMk (Paper.singletonArrow hp ≫ packStepExits A B)
 
-/-- The literal one-block feedback representative of a guarded two-exit step. -/
-theorem stepFeedback_typed (hp : ValueBranches [A] p [A, B]) :
-    ValueBranches [A] (feedbackRegion [A] (fun _ => p) 0) [B] :=
-  (show LSubst.ValueFamily ([] : VCtx τ) [A] ([A] ++ [B]) (fun _ => p) from
+/-- The literal one-block feedback representative of a guarded step.
+It retains each outward position. -/
+theorem localFeedback_typed {L : LCtx τ} (hp : ValueBranches [A] p (A :: L)) :
+    ValueBranches [A] (feedbackRegion [A] (fun _ => p) 0) L :=
+  (show LSubst.ValueFamily ([] : VCtx τ) [A] ([A] ++ L) (fun _ => p) from
     fun _ _ hi => (List.mem_singleton.mp (List.mem_of_getElem? hi)).symm ▸ hp).feedbackRegion
       (ℓ := 0) (A := A) rfl
+
+theorem stepFeedback_typed (hp : ValueBranches [A] p [A, B]) :
+    ValueBranches [A] (feedbackRegion [A] (fun _ => p) 0) [B] :=
+  localFeedback_typed hp
 
 /-- Run a guarded singleton state change at feedback label zero, forwarding
 each outward exit with its original index. -/
 def regionLocalMap (r : Region Φ) : Nat → Region Φ
   | 0 => r
   | i + 1 => labelId (i + 1)
+
+/-- Inline a second positional row only at the first row's backedge.
+The copied row receives the new state. The outward exit bypasses it. -/
+def thenLocal (p q : Region Φ) : Region Φ :=
+  p.lsubst (liftLSubstVars (regionLocalMap q))
+
+theorem regionLocalMap_valueFamily {L : LCtx τ} {q : Region Φ}
+    (hq : ValueBranches [A] q (A :: L)) :
+    LSubst.ValueFamily ([] : VCtx τ) (A :: L) (A :: L) (regionLocalMap q) := by
+  intro i T hi
+  cases i with
+  | zero => cases Option.some.inj hi; exact hq
+  | succ i => exact .br (ℓ := i + 1) hi (.var (i := 0) rfl)
+
+theorem thenLocal_typed {L : LCtx τ} (hp : ValueBranches [A] p (A :: L))
+    (hq : ValueBranches [A] q (A :: L)) : ValueBranches [A] (thenLocal p q) (A :: L) :=
+  hp.lsubst ((regionLocalMap_valueFamily hq).liftVars A)
 
 /-- Bind the state expression once before taking the singleton exit. -/
 def boundReturn (ht : Tm.HasType [A] t D) : ofType (Φ := Φ) A ⟶ ofType D :=
