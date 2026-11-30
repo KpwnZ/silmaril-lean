@@ -3,7 +3,7 @@ module
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Owned.Defs
 
 /-!
-Ownership and write judgments for an existing unique reference in the frozen
+Ownership and access judgments for an existing unique reference in the frozen
 RustBelt POPL 2018 artifact at `eec05e0aa61e2e8346ab380d0930bbaca4cc1a31`.
 -/
 
@@ -62,5 +62,26 @@ noncomputable def typedWrite (E : ExternalCtx) (L : LocalCtx)
     lftCtx -∗ externalCtx E -∗ localCtxAt qL L -∗ input tid [v] ={F}=∗
       ∃ (l : Location) (vs : List Value), ⌜vs.length = size ∧ v = .lit (.loc l)⌝ ∗
         mapstoVec l 1 vs ∗ (▷ ownedCells l own tid ={F}=∗ localCtxAt qL L ∗ output tid [v]))
+
+/-- The `copy_persistent` field of the source
+[`Copy` class](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L392-402).
+This ownership projection suffices to copy the delayed pointee ownership. -/
+def OwnershipCopy (own : Ownership GF) : Prop :=
+  ∀ tid vs, Persistent (own tid vs)
+
+/-- The ownership interpretation of
+[`programs.v:71–78`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L71-78).
+The close wand takes back the points-to fraction for the same vector and
+restores the pool token, the local context and the reference ownership. -/
+noncomputable def typedRead (E : ExternalCtx) (L : LocalCtx)
+    (input own output : Ownership GF) : IProp GF :=
+  iprop(□ ∀ (v : Value) (tid : NaInvPoolName) (F : CoPset) (qL : Qp),
+    ⌜(↑lftN ∪ ↑lrustN : CoPset) ⊆ F⌝ -∗
+    lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid F -∗
+    localCtxAt qL L -∗ input tid [v] ={F}=∗
+      ∃ (l : Location) (vs : List Value) (q : Qp), ⌜v = .lit (.loc l)⌝ ∗
+        mapstoVec l q vs ∗ (▷ own tid vs) ∗
+          (mapstoVec l q vs ={F}=∗
+            NonAtomicInvariant.own tid F ∗ localCtxAt qL L ∗ output tid [v]))
 
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing
