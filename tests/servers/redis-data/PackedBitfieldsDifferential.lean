@@ -167,7 +167,7 @@ private def jsonValue : Option Value → Json
   | none => .null
   | some (.string value) => Json.mkObj [("string", jsonBytes value)]
   | some (.list head tail) => Json.mkObj [("list", toJson ((head :: tail).map jsonBytes))]
-  | some (.hash _) => .str "unexpected hash in packed bitfield fixture"
+  | some value => Json.mkObj [("unexpectedValue", .str (reprStr value))]
 
 public def main : IO Unit := do
   let mut store := Store.empty

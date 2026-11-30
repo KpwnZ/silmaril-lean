@@ -1,0 +1,105 @@
+schema = 1
+reference = "reference.json"
+inventory = "inventory.json"
+coverage_ledger = "coverage.toml"
+queue = "experimental/sequential-queue.toml#bitmap"
+foundation = "data-bindings.toml"
+status = "experimental"
+upstream_refinement = "unproved"
+
+[profile]
+release = "8.12.0"
+server_commit = "215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2"
+inventory_profile = "standalone-core"
+platform = "linux/amd64 (LP64, two's complement)"
+mode = "standalone-primary"
+bitmap_default_roaring = false
+proto_max_bulk_len = { default = 536870912, min = 1048576, max = 9223372036854775807 }
+observations = ["logical reply or handler error", "logical key/type/byte contents after each step"]
+assumptions = [
+  "One finite database of shared Data.Value strings and nonempty lists, hashes, and sets, with no expiry, evictions, allocation failures, or external mutations.",
+  "Admitted decoded commands, with recognized operation and unit tokens. Numeric arguments are canonical mathematical integers, including signed 64-bit overflow cases.",
+  "Existing string lengths can exceed the current bulk limit and are at most LONG_MAX / 8, the range normalizer's source precondition.",
+]
+excluded_inputs = [
+  "Lexically invalid integer bytes, unknown BITOP operators, and malformed range syntax or unit tokens.",
+  "Native Roaring values, mixed dense/Roaring operands, and bitmap-default-roaring yes (including automatic conversion and native result selection).",
+]
+supporting_source = [
+  "src/config.c",
+  "src/object.c",
+  "src/util.c",
+]
+
+[model]
+defs = "Silmaril/Servers/Redis/Data/Bitmaps/Defs.lean"
+theorems = "Silmaril/Servers/Redis/Data/Bitmaps/Thms.lean"
+kernel_examples = "Silmaril/Servers/Redis/Data/Bitmaps/Checks.lean"
+adapter = "Silmaril.Servers.Redis.Data.Bitmaps.step"
+atomic = "Silmaril.Servers.Redis.Data.Bitmaps.atomic"
+error_store = "Silmaril.Servers.Redis.Data.Bitmaps.error_preserves_store"
+
+[empirical]
+kind = "sample differential check"
+runtime_pin = "reference.json#runtime.image"
+fixture = "tests/servers/redis-data/BitmapsDifferential.lean"
+runner = "tests/servers/redis-data/check_bitmaps.py"
+command = "python3 -B tests/servers/redis-data/check_bitmaps.py"
+matched_steps = 152
+proto_max_bulk_len = 1048576
+observations = ["integer replies and handler errors", "type and contents of fixture keys, including hash fields independent of order", "total key count"]
+
+[[forms]]
+inventory_entry = "getbit"
+form = "GETBIT key offset"
+constructor = "getbit"
+redis_source = ["src/commands/getbit.json", "src/bitops.c", "tests/unit/bitops.tcl"]
+
+[[forms]]
+inventory_entry = "setbit"
+form = "SETBIT key offset value"
+constructor = "setbit"
+redis_source = ["src/commands/setbit.json", "src/bitops.c", "tests/unit/bitops.tcl"]
+
+[[forms]]
+inventory_entry = "bitcount"
+form = "BITCOUNT key [start end [BYTE|BIT]]"
+constructor = "bitcount"
+redis_source = ["src/commands/bitcount.json", "src/bitops.c", "tests/unit/bitops.tcl"]
+
+[[forms]]
+inventory_entry = "bitpos"
+form = "BITPOS key bit [start [end [BYTE|BIT]]]"
+constructor = "bitpos"
+redis_source = ["src/commands/bitpos.json", "src/bitops.c", "tests/unit/bitops.tcl"]
+
+[[forms]]
+inventory_entry = "bitop"
+form = "BITOP AND|OR|XOR|NOT|DIFF|DIFF1|ANDOR|ONE destkey key [key ...]"
+constructor = "bitop"
+redis_source = ["src/commands/bitop.json", "src/bitops.c", "tests/unit/bitops.tcl"]
+
+[[excluded]]
+inventory_entry = "bitfield"
+reason = "Packed signed/unsigned GET, SET and INCRBY sequences, # offsets and OVERFLOW WRAP/SAT/FAIL are modeled separately in data-bindings-packed-bitfields.toml."
+redis_source = ["src/commands/bitfield.json", "src/bitops.c", "tests/unit/bitfield.tcl"]
+
+[[excluded]]
+inventory_entry = "bitfield_ro"
+reason = "Read-only packed signed/unsigned GET sequences and # offsets are modeled separately in data-bindings-packed-bitfields.toml."
+redis_source = ["src/commands/bitfield_ro.json", "src/bitops.c", "tests/unit/bitfield.tcl"]
+
+[[excluded]]
+inventory_entry = "bitrangeintarray"
+reason = "Dense and Roaring index enumeration with BYTE/BIT, LIMIT and ZEROS."
+redis_source = ["src/commands/bitrangeintarray.json", "src/bitops.c", "tests/unit/bitroar.tcl"]
+
+[[excluded]]
+inventory_entry = "bitconvert"
+reason = "Internal-client conversion of string values to native Roaring bitmap objects."
+redis_source = ["src/commands/bitconvert.json", "src/bitops.c", "tests/unit/bitroar.tcl"]
+
+[[excluded]]
+inventory_entry = "bitroarop"
+reason = "Internal-client BITOP variant with native Roaring result selection."
+redis_source = ["src/commands/bitroarop.json", "src/bitops.c", "tests/unit/bitroar.tcl"]
