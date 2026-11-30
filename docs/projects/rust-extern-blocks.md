@@ -44,23 +44,29 @@ use `Param` and its `Binder`.
 
 ### C-variadic declarations
 
-A nonempty fixed parameter list may end with a comma and an unnamed `...`,
-optionally followed by one trailing comma. The marker consumes the rest of
-the parenthesis group's children. Its first two dots must be joint.
+A function may end its parameter group with `...`, `name: ...` or
+`_: ...`. Each form works as the only entry or after a comma following a
+fixed parameter. One optional trailing comma may follow the marker. The
+first two dots must be joint. Names use the same identifier grammar as fixed
+parameters, so a spelling such as `r#mut` is an ordinary raw identifier.
+The existing distinct-name check applies to the fixed parameters. The
+terminal binder may repeat a fixed name, as rustc permits.
+
 `ForeignFnHeader.variadic` defaults to `none`. A written `ForeignVariadic`
-records the three dot spans and optional trailing comma span. Its aggregate
-`span` covers the dots. The comma before the marker remains on the final
-fixed parameter. Positional construction of `ForeignFnHeader` takes the
-additional field. The `ForeignDeclaration.function` constructor still
-takes a single header.
+records the three dot spans and optional trailing comma span. The new
+`ForeignVariadic.binder` defaults to `none` and, when present, records
+the identifier or wildcard and the colon. The aggregate `span` starts
+at the binder if present and otherwise at the first dot. It ends at the last
+dot. A comma before the marker belongs to the last fixed parameter.
+Positional construction of `ForeignVariadic` takes one additional field.
 
 `Grammar.supportsForeignVariadicAbi` admits the omitted ABI, which has
 the C default, and exact ordinary or raw spellings of `C` and `C-unwind`.
 Raw spellings allow matching hash delimiters. Escaped ABI spellings and
 `cdecl` are deferred even though the pinned compiler accepts the probe
-cases. This spelling policy applies to variadic declarations. The scope
-also defers zero-fixed and named markers, which rustc accepts through
-metadata. ABI checking for symbols or calls is outside this parser.
+cases. This spelling policy applies to variadic declarations. Parameter
+attributes, including attributes on a variadic marker, remain outside the
+fragment. ABI checking for symbols or calls is outside this parser.
 
 ## Grouped-token correspondence
 
@@ -91,12 +97,14 @@ terminating semicolon directly. `ForeignParamPatternPrefix` consumes one
 unraw underscore or delegates a named parameter to the identifier parser.
 `ForeignParamPrefix` requires a colon distinct from joint `::` and a type.
 `ForeignParams` preserves separator spans, consumes the whole group, and
-tracks distinct names in order. Like the member sequence, it has at most one
-step per initial child sibling. A nonvariadic trailing comma is a step
-followed by the empty rule. The variadic rule requires a fixed parameter
-with a comma and a `ForeignVariadicSuffix` derivation for the entire
-remainder. That relation specifies joint dots and any trailing comma by
-their exact tokens. The declaration rule uses the enclosing block's ABI
+tracks distinct fixed parameter names in order. Like the member sequence,
+it has at most one step per initial child sibling. A nonvariadic trailing
+comma is a step followed by the empty rule. The variadic rule consumes a
+`ForeignVariadicSuffix` either at the start of the group or after a fixed
+parameter's comma. It requires exact joint dots and an optional trailing
+comma via `ForeignVariadicDots`. Its named form uses
+`ForeignParamPatternPrefix` on one binder token, followed by the colon and
+dot suffix. The declaration rule uses the enclosing block's ABI
 spelling policy from `supportsForeignVariadicAbi`. Static declarations
 keep their optional unraw `mut`, colon, type and semicolon rules.
 
@@ -114,8 +122,8 @@ ABI, FFI, linking and lowering exclusions below still apply.
 
 `Grammar.ExternBlockChecks` instantiates soundness on a lexed and grouped
 block with a restricted wildcard declaration and applies completeness to an
-empty block and to a public variadic function with a fixed wildcard, both
-with arbitrary sibling suffixes.
+empty block and to a public zero-fixed variadic function with a wildcard
+binder, both with arbitrary sibling suffixes.
 It guards both theorems' axiom lists at `propext`,
 `Classical.choice` and `Quot.sound`. The standalone and
 `Frontend.ExternBlockChecks` fixtures exercise successful parses and
@@ -184,7 +192,10 @@ last parameter to be written as `...` or with a name and colon.
 | `"Rust"` | Accepts | Accepts | E0045 |
 | `"system"` or `"win64"` on the pinned target | Accepts | Accepts | E0658 and E0045 |
 | Unknown ABI | Accepts | Accepts | E0703 and E0045 |
-| Zero fixed, named marker, trailing marker comma | Accepts | Accepts | Accepts |
+| Unnamed, identifier or wildcard marker, with or without fixed parameters and a trailing comma | Accepts | Accepts | Accepts |
+| Raw identifier such as `r#mut: ...` | Accepts | Accepts | Accepts |
+| `mut name: ...`, `ref name: ...`, destructured marker | Accepts | E0130 | E0130 |
+| `r#_: ...`, `mut _: ...`, or unraw `mut: ...` | Rejects | Rejects | Rejects |
 | Split dots, four dots, or missing fixed separator | Rejects | Rejects | Rejects |
 | Nonterminal or repeated marker | Accepts | Rejects | Rejects |
 

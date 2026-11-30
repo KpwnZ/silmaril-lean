@@ -9,9 +9,9 @@ namespace Silmaril.Languages.Rust.Grammar
 
 /-- A successful production parse derives the exact extern block and untouched
 siblings. The relation accounts for parameter patterns, separators and the
-terminal variadic marker, with the ABI spelling policy fixed by the enclosing
-block. It uses `VisibilityPrefix` for visibility and the production outer
-attribute, identifier and type parsers. -/
+terminal variadic marker and its optional binder, with the ABI spelling policy
+fixed by the enclosing block. It uses `VisibilityPrefix` for visibility and the
+production outer attribute, identifier and type parsers. -/
 theorem parseExternBlockPrefix_sound {eofByte : Nat} {trees rest : List TokenTree}
     {block : ExternBlock} (h : parseExternBlockPrefix eofByte trees = .ok (block, rest)) :
     ExternBlockPrefix productionForeignMemberGrammar trees block rest :=

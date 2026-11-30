@@ -39,17 +39,24 @@ structure ForeignParam where
   ty : Ty
   commaSpan : Option Span
 
-/-- The written terminal `...`, with the span of each dot and any comma
-after the marker. The comma before the marker belongs to the last fixed
+/-- An identifier or wildcard and its colon before a terminal `...`. -/
+structure ForeignVariadicBinder where
+  pattern : ForeignParamPattern
+  colonSpan : Span
+
+/-- A terminal variadic marker with its optional binder, individual dot
+spans and any trailing comma. A preceding comma belongs to the last fixed
 parameter. -/
 structure ForeignVariadic where
   firstDot : Span
   secondDot : Span
   thirdDot : Span
   commaSpan : Option Span
+  binder : Option ForeignVariadicBinder := none
 
+/-- From the binder, when written, or the first dot through the last dot. -/
 def ForeignVariadic.span (marker : ForeignVariadic) : Span :=
-  ⟨marker.firstDot.startByte, marker.thirdDot.endByte⟩
+  ⟨marker.binder.elim marker.firstDot.startByte (·.pattern.span.startByte), marker.thirdDot.endByte⟩
 
 /-- A nongeneric foreign function signature with written delimiters, optional
 return arrow and optional variadic marker. Its semicolon is on `ForeignItem`. -/
