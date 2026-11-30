@@ -183,23 +183,62 @@ only. The following are explicitly outside its scope:
   excluded.
 - **MIR:** lowering goes directly from the v1 source AST to sequential
   `RustBelt.Action` traces without MIR or Miri equivalence.
-- **RVSDG and typed-import institution:** connecting resolved calls to the
-  [typed-import institution](rvsdg/semantics/rvsdg-import-institution.md) and
-  [RVSDG action scripts](rvsdg/semantics/rvsdg-action-script.md) is separate
-  C4 follow-up work.
 - **RustBelt paper / Iris adequacy:** there is no formal connection here to
   RustBelt's Iris model, `λRust`, or concurrency (`!Sync` is assumed by
   sequential execution).
 
+## Typed RVSDG execution
+
+The bridge builds a numbered RVSDG from the resolved plan's ordered actions.
+The typed entry tuple contains the initial model state and one operand bundle
+per call. The adapter packs handle indices for `get` and `read` and
+handle/word pairs for `set` and `write`. The state output of each call feeds
+the next call. The evaluator's effect records one observation per successful
+call, including calls in statements, in source order.
+[Bridge definitions][graph-defs] · [RustBelt paper-import adapter][adapter]
+
+The agreement theorems apply to any `Lowers linkage entry inputs plan`
+derivation, including the certificate returned by lowering a successfully
+parsed file's selected entry. The caller supplies the explicit bindings,
+the source name-resolution assumptions above, a host satisfying
+`Host.Agrees linkage`, and a graph entry tuple equal to `plan.graphInput state`.
+This equality relates graph operands to the source parameters and literals
+resolved during lowering. Both executions start with the same handle table
+and store, so aliases and runtime handle failures are preserved.
+[Theorem statements][graph-thms]
+
+- `runGraph_eq_runHostObserved` compares the complete ordered observation
+  trace and final state on success, or the successful prefix and the first
+  fault on failure. The source host is called by the resolved function name
+  and its typed operands.
+- `runGraph_eq_runHost` compares against the existing `Plan.runHost` result.
+  `GraphResult.toHostResult` puts the state and observations together on
+  success and projects the first fault on failure, as required by the
+  source runner's `Except` type.
+
+The raw source fixtures check aliased write/read-back with an unchanged
+ordinary word, a forbidden shared write with an exact observation prefix
+and first fault, and an operand-type rejection with the call's byte span.
+[Raw source fixtures][graph-checks]
+
 ## Checks
 
 ```sh
-targets='+Silmaril.Languages.Rust.CellLowering.Checks +Silmaril.Languages.Rust.Frontend.Checks +Silmaril.Languages.Rust.Syntax.Checks +Silmaril.Languages.Rust.Grammar.Checks +Silmaril.Semantics.Rust.RustBelt.Tests'
-lake build --wfail $targets
-make check CHECK_TARGETS="$targets"
+targets=(
+  +Silmaril.Languages.Rust.CellLowering.RVSDG.Checks
+  +Silmaril.Languages.Rust.CellLowering.Checks
+  +Silmaril.Languages.Rust.Frontend.Checks
+  +Silmaril.Languages.Rust.Syntax.Checks
+  +Silmaril.Languages.Rust.Grammar.Checks
+  +Silmaril.Semantics.Rust.RustBelt.Tests
+)
+lake build --wfail "${targets[@]}"
+make check CHECK_TARGETS="${targets[*]}"
 for module in \
   Silmaril.Languages.Rust.CellLowering.{Defs,Lower,Thms,Checks} \
-  Silmaril.Proofs.Languages.Rust.CellLowering.Replay
+  Silmaril.Proofs.Languages.Rust.CellLowering.Replay \
+  Silmaril.Languages.Rust.CellLowering.RVSDG.{Defs,Thms,Checks} \
+  Silmaril.Proofs.Languages.Rust.CellLowering.RVSDG.Agreement
 do
   SILMARIL_REPLAY_MODULE="$module" lake env lean -DwarningAsError=true \
     tools/compiler-explorer/Replay.lean || exit
@@ -219,3 +258,7 @@ kernel replay checks the declarations of each new module.
 [defs]: ../../Silmaril/Languages/Rust/CellLowering/Defs.lean
 [lower]: ../../Silmaril/Languages/Rust/CellLowering/Lower.lean
 [thms]: ../../Silmaril/Languages/Rust/CellLowering/Thms.lean
+[graph-defs]: ../../Silmaril/Languages/Rust/CellLowering/RVSDG/Defs.lean
+[graph-thms]: ../../Silmaril/Languages/Rust/CellLowering/RVSDG/Thms.lean
+[graph-checks]: ../../Silmaril/Languages/Rust/CellLowering/RVSDG/Checks.lean
+[adapter]: rvsdg/semantics/rust-paper-imports.md
