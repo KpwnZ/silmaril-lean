@@ -206,4 +206,16 @@ theorem readFrame_iff (bytes : Bytes) (argv : List Bytes) (rest : Bytes) :
       rw [head_append (inline_nonempty frame), ite_eq_right first]
       exact (Inline.readFrame_iff ..).mpr ⟨wire, frame, rfl⟩
 
+theorem readFrame_progress {bytes : Bytes} {argv : List Bytes} {rest : Bytes}
+    (h : Wire.readFrame bytes = .ok (argv, rest)) : rest.length < bytes.length := by
+  obtain ⟨wire, frame, rfl⟩ := (readFrame_iff ..).mp h
+  have nonempty : wire ≠ [] := by
+    unfold Wire.Frame at frame
+    split at frame
+    · rename_i head
+      intro empty
+      simp [empty] at head
+    · exact inline_nonempty frame
+  simpa using List.length_pos_iff.mpr nonempty
+
 end Silmaril.Proofs.Servers.Redis.Wire

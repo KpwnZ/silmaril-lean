@@ -221,9 +221,11 @@ the source `Seq` bound at every value. `Coherence` quantifies independently
 over two processors and an address. Its four cache reads use the fixed graph
 application policy. If both values differ from `NoVal`, they must agree.
 
-The next transition obligations include normalized `Len` and `Append`
-equations for `RdMiss` and `DoWr` and inductive preservation across the
-original action. Both original theorem entailments remain open.
+The `RdMiss` and `DoWr` endpoint equations expose the strict capacity guard
+and the exact enqueue payload for use in transition proofs. Inductive
+preservation across the original action and both original theorem
+entailments remain open.
+[Enqueue equations](tla-sequences.md#writethroughcache-enqueue-actions) ·
 [Pinned predicates](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/test-model/examples/SpecifyingSystems/CachingMemory/WriteThroughCache.tla#L12-L21) ·
 [Pinned Seq body](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/src/tla2sany/StandardModules/Sequences.tla#L20) ·
 [Lean shapes and equations](../../tests/semantics/tla-named-functions/CachePredicates.lean)

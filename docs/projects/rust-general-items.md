@@ -23,9 +23,10 @@ open Silmaril.Languages.Rust
 `Decorated Item` values. Each item decoration carries ordered outer attributes
 and optional visibility. Enum variants and fields use the same decoration.
 Declaration spans start at the item's keyword, the variant or named field's
-identifier, or the tuple field's type. Attribute and visibility spans identify
-the source prefix separately. Doc comments attach where their normalized
-attributes would attach, and attribute argument tokens remain opaque.
+identifier, the tuple field's type, or the macro invocation's path. Attribute
+and visibility spans identify the source prefix separately. Doc comments attach
+where their normalized attributes would attach, and attribute argument tokens
+remain opaque.
 The legacy `File`, `FnItem`, `AttributedFile` and their parser entry points
 retain their existing contracts.
 
@@ -69,6 +70,17 @@ retain their existing contracts.
   fragment.
   [Rust Reference, use declarations](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/use-declarations.md)
   [Rust Reference, simple paths](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/paths.md#simple-paths)
+- Macro invocation items use `Item.macroItem : MacroItem → Item`. Its
+  `invocation : MacroInvocation` carries the exact simple path, bang, delimiter
+  spans, and opaque grouped payload. `semiSpan : Option Span` records the
+  required sibling `;` for parentheses and brackets. For braces, the closing
+  delimiter ends the item and `semiSpan` is `none`. A following `;` stays in the
+  prefix remainder and is rejected as a standalone item in a complete file or
+  inline module. `Item.span` includes the terminator when present. Outer
+  attributes, including projected doc comments, attach to the item. Visibility
+  prefixes are rejected. The shared `SimplePath` accepts raw identifiers and
+  the path keywords `crate`, `self`, and `super`, with an optional leading `::`.
+  [Rust Reference, macro invocation](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/macros.md#macro-invocation)
 - Visibility supports `pub`, `pub(crate)`, `pub(self)`, and `pub(super)`, with
   a span for each written token. `pub(in …)` is outside this fragment. A
   parenthesis group after `pub` commits to parsing a restriction. Malformed
@@ -80,8 +92,12 @@ and visibility scopes remain unresolved. Import normalization, duplicate-name
 checks on new items, variants and fields, and attribute interpretation are
 outside this fragment. In particular, `cfg` and `cfg_attr` are retained as
 attributes and every decorated item, variant, and field must still parse.
-The fragment excludes macro items, items in function blocks, and other item
-families such as `impl`, `trait`, `type`, `const`, and `static`.
+Macro definitions, non-item macro placements, expansion, hygiene, and lowering
+are outside this fragment. Other excluded forms include items in function
+blocks and item families such as `impl`, `trait`, `type`, `const`, and `static`.
+Invocations inherit the existing lexer profile, including Unicode identifiers,
+raw strings, and unsuffixed base-prefixed integers. Path segments keep their
+original spelling and byte ranges. [Unicode identifier profile](rust-unicode-identifiers.md)
 
 ## Extending and checking the grammar
 
@@ -99,8 +115,11 @@ this recursion. Each scope separately bounds iteration over its siblings by
 their count, since an attribute or item consumes at least one sibling.
 
 Both file and module scopes reach the same item-body dispatcher after
-decoration. A future item macro production can be added there, with its
-delimiter and terminator rules shared across both scopes.
+decoration. The macro item production calls the same grouped-token parser
+as the standalone `Silmaril.Languages.Rust.Frontend.Macro` APIs. In that facade,
+`Frontend.parseMacroInvocationPrefix` leaves any following semicolon in the
+suffix, and `Frontend.parseMacroInvocation` requires the source to end after
+the bare invocation and any trivia.
 
 `Silmaril.Languages.Rust.Grammar.Visibility.Thms` exposes soundness and
 completeness for the optional grouped-token visibility production called by
@@ -121,6 +140,7 @@ exercise its executable wiring into the recursive item grammar.
 ```sh
 lake build --wfail \
   +Silmaril.Languages.Rust.Frontend.ItemChecks \
+  +Silmaril.Languages.Rust.Frontend.MacroChecks \
   +Silmaril.Languages.Rust.Frontend.AttributeChecks \
   +Silmaril.Languages.Rust.Grammar.Visibility.Thms \
   +Silmaril.Languages.Rust.Grammar.ModuleBody.Thms

@@ -45,7 +45,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
   (Observation controls spreadControls computedCallControls returnCallControls assignmentCallControls callStatementControls logicalCallControls
     conditionalCallControls branchCallControls branchSyntaxControls branchSpanSource branchTestSpans
     listDisplayControls listSyntaxControls listSpanSource listDisplaySpans
-    tupleDisplayControls tupleSyntaxControls tupleSpanSource tupleDisplaySpans forControls)
+    tupleDisplayControls tupleSyntaxControls tupleSpanSource tupleDisplaySpans forControls forSyntaxControls)
 
 private def moduleObservation (expected : Observation) : Json :=
   let (phase, want) := match expected with
@@ -60,6 +60,10 @@ private def moduleObservation (expected : Observation) : Json :=
     | .invalidStarStar => ("runtime", "argument after ** must be a mapping")
     | .notIterable => ("runtime", "int value is not iterable")
     | .integerHasNoLength => ("runtime", "len: value of type int has no len")
+    | .unpackArity expected supplied =>
+      let quantity := if supplied < expected then "few" else "many"
+      ("runtime", s!"too {quantity} values to unpack (got {supplied}, want {expected})")
+    | .unpackInteger => ("runtime", "got int in sequence assignment")
     | .loopControlOutside keyword => ("validation", s!"{keyword} not in a loop")
     | .uninitializedGlobal name => ("runtime", s!"global variable {name} referenced before assignment")
     | .uninitializedLocal name => ("runtime", s!"local variable {name} referenced before assignment")
@@ -212,7 +216,7 @@ public def main (args : List String) : IO Unit := do
       defaultLoaderFixture "go-default-call-failure-retains-prefix-effects" true true] ++
     kwargsControls.toArray.flatMap (fun control => #[kwargsLoaderFixture control false, kwargsLoaderFixture control true]) ++
     liveSpreadControls.toArray.flatMap (fun control => #[liveSpreadLoaderFixture control false, liveSpreadLoaderFixture control true])
-  let moduleSyntax := (branchSyntaxControls ++ listSyntaxControls ++ tupleSyntaxControls).toArray.map
+  let moduleSyntax := (branchSyntaxControls ++ listSyntaxControls ++ tupleSyntaxControls ++ forSyntaxControls).toArray.map
     fun (name, source, _, accepts) =>
       Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson accepts)]
   let branchSpans := Json.mkObj [("name", toJson "utf8-branch-test-spans"),

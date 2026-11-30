@@ -20,6 +20,7 @@ digits of Rule 110 from `111` through `000` gives `01101110`.
 A configuration assigns a Boolean to each site in ℤ. `step rule config`
 updates site `i` from the three old sites `i - 1`, `i`, and `i + 1`.
 `evolve rule t config` applies that synchronous step `t` times.
+Both operations specialize `Silmaril.Semantics.Cellular.RadiusOne` to Booleans.
 `evolve_eq_of_agree` proves that the evolved cell at site `i` depends only on
 the initial cells in the inclusive interval `[i - t, i + t]`.
 
@@ -41,10 +42,22 @@ slice of any whole-line evolution extending the initial row.
 for every elementary rule, time, starting site, and width, including width
 zero. This also covers rules whose all-zero background changes over time.
 
+## Rule 110 finite-window computability
+
+Import `Silmaril.Automata.Cellular.Elementary.Turing.Thms` for
+`primrec_evolveWindow_rule110` and `tm2_evolveWindow_rule110`. One program in
+Mathlib's TM2 model takes the singleton natural-number list
+`[Encodable.encode (time, cells)]`, loaded by `Turing.PartrecToTM2.init`.
+It halts with the singleton list encoding `evolveWindow (localRule rule110)
+time cells`. The theorem uses Mathlib's stack encoding of lists of naturals
+and provides a finite set supporting the program's control labels. The same
+program handles every finite row and time, including empty windows.
+
 ## Checks and sources
 
 ```sh
 make check CHECK_TARGETS='+Silmaril.Automata.Cellular.Elementary.Examples'
+lake build --wfail +Silmaril.Automata.Cellular.Elementary.Turing.Thms
 ```
 
 The examples check the Rule 110 table and its first seven rows from a single

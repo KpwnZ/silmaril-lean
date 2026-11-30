@@ -6,6 +6,7 @@
 | `Silmaril.Logic.Arithmetic.Hierarchy.Defs` / `.Thms` | Bounded matrices, alternating prenex blocks at every finite level, standard realization, padding and negation duality. |
 | `Silmaril.Logic.Arithmetic.Soundness.Defs` / `.Thms` | Native derivability, soundness and consistency, with criteria for obtaining Σ⁰₁ soundness from ω-consistency. |
 | `Silmaril.Logic.SecondOrderArithmetic.Defs` / `.Thms` | Two-sorted finite syntax, independent subsystem proof trees, general Henkin structures and standard ω-structures, subsystem inclusions, soundness under explicit axiom assumptions, and native transport for the common Hilbert fragment. |
+| `Silmaril.Logic.Arithmetic.Institution.Thms` / `.Graph.Thms` | Designated standard rooms, proof-relevant PA compilation into full SOA, and satisfaction and entailment in the heterogeneous graph. |
 | `Silmaril.Logic.ArithmeticToSecondOrder.Examples` | A proof-producing compiler from closed PA derivations to full second-order arithmetic (`Z2Full`), with an injective sentence translation and a commuting Q interpretation. |
 | `Silmaril.Logic.SetTheory.Defs` / `.Thms` | Independent scoped ZF/ZFC calculi, model soundness, Lean-relative consistency, and exact provability correspondence with the named common Metamath fragment. |
 
@@ -73,6 +74,35 @@ applies directly to the single-binder bounded fragment.
 `BoundedSigma1Normalizes` for arbitrary finite existential blocks. Standard
 semantic saturation alone supplies no derivation for this step. The standard
 soundness results for Q and PA independently imply their Σ⁰₁ soundness.
+
+## Standard-model institutions
+
+The graph follows the existing Presburger institution through native scoped
+arithmetic to closed second-order arithmetic. The Presburger node uses the
+repository's unsorted first-order syntax with equality (`UFOL`), whose general
+institution is listed as related to CASL. The arithmetic and second-order nodes
+are Silmaril registrations with one fixed signature each. They use the Hets
+formalization of `LogicGraph` and `DevGraph`. The pinned upstream Hets registry
+has no entries for these new institutions or comorphisms.
+
+`additive_entails_iff` borrows entailment along both edges. Model expansion here
+means that the single designated source model is the reduct of the designated
+target model. In the heterogeneous development graph, the global link imports a
+list of native arithmetic assumptions into full SOA. The full standard model is
+a model of that node exactly when ℕ satisfies the list, and a PA derivation under
+those assumptions gives a local semantic implication at the SOA node. The
+proof-producing PA compiler itself takes empty-context derivations.
+
+`prenexSound_of_soa` gives standard realization for translated presentations at
+every finite Σ⁰ and Π⁰ level. These levels are assigned using the source
+presentations. For ω-consistency, the compiler names the existential binder and
+checked numeral substitution yields the translated instance. Source negation
+compiles to implication into the compiler's contradiction. Full SOA soundness
+proves ω-consistency for these translated unary formulas and proof preservation
+pulls that result back to PA. The reverse transport is checked for the proof
+image with PA provenance, where injectivity of the sentence compiler recovers a
+source proof. Reflection of arbitrary full SOA proofs into PA would require a
+separate result.
 
 ## Set theory
 
