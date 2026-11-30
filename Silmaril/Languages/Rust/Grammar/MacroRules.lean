@@ -62,22 +62,41 @@ private def repetitionOp (trees : List TokenTree) : Option (MacroRepetitionOp ×
   | .leaf span (.punct '?' _) :: rest => some (.zeroOrOne, span, rest)
   | _ => none
 
+private def lifetimeSeparator (trees : List TokenTree) :
+    Option (MacroRepetitionSeparator × List TokenTree) :=
+  match trees with
+  | .leaf apostropheSpan (.punct '\'' .joint) :: .leaf nameSpan (.word name) :: rest =>
+    if apostropheSpan.endByte = nameSpan.startByte then
+      some (.lifetime apostropheSpan nameSpan name, rest)
+    else none
+  | _ => none
+
+private def repetitionOperatorDescription : String :=
+  "macro repetition operator `*`, `+`, or `?`"
+
+private def parseRepetitionSeparator (endByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (MacroRepetitionSeparator × List TokenTree) :=
+  match lifetimeSeparator trees with
+  | some parsed => .ok parsed
+  | none =>
+    match trees with
+    | .leaf span (.punct '$' _) :: _ =>
+      .error (unsupported span "dollar separators are outside this rule grammar")
+    | .leaf span token :: rest => .ok (.leaf ⟨span, token⟩, rest)
+    | _ => .error (expected endByte trees repetitionOperatorDescription)
+
 /-- Read the operator and optional separator after a parenthesized repetition.
 Leave the following siblings in source order. -/
 public def parseMacroRepetitionTail (endByte : Nat) (trees : List TokenTree) :
-    Except Diagnostic (Option MacroRuleToken × MacroRepetitionOp × Span × List TokenTree) := do
+    Except Diagnostic (Option MacroRepetitionSeparator × MacroRepetitionOp × Span × List TokenTree) := do
   if let some (op, span, rest) := repetitionOp trees then
     return (none, op, span, rest)
-  let what := "macro repetition operator `*`, `+`, or `?`"
-  let .leaf sepSpan leaf :: afterSep := trees
-    | throw (expected endByte trees what)
-  if let .punct '$' _ := leaf then
-    throw (unsupported sepSpan "dollar separators are outside this rule grammar")
+  let (separator, afterSep) ← parseRepetitionSeparator endByte trees
   let some (op, span, rest) := repetitionOp afterSep
-    | throw (expected endByte afterSep what)
+    | throw (expected endByte afterSep repetitionOperatorDescription)
   if op == .zeroOrOne then
-    throw ⟨.parse, .expected, sepSpan, some span, "`?` repetition takes no separator"⟩
-  return (some ⟨sepSpan, leaf⟩, op, span, rest)
+    throw ⟨.parse, .expected, separator.span, some span, "`?` repetition takes no separator"⟩
+  return (some separator, op, span, rest)
 
 mutual
   private def treeCount : TokenTree → Nat

@@ -25,7 +25,7 @@ theorem parseMacroRulesDefinition_complete {item : MacroRulesItem} {result : Mac
 /-- The production repetition-tail parser recognizes exactly the declarative
 operator and optional separator, recording their spans and leaving the suffix. -/
 theorem parseMacroRepetitionTail_iff {eof : Nat} {trees rest : List TokenTree}
-    {separator : Option MacroRuleToken} {op : MacroRepetitionOp} {span : Span} :
+    {separator : Option MacroRepetitionSeparator} {op : MacroRepetitionOp} {span : Span} :
     parseMacroRepetitionTail eof trees = .ok (separator, op, span, rest) ↔
       MacroRepetitionTailPrefix trees separator op span rest :=
   Proofs.Languages.Rust.Grammar.parseMacroRepetitionTail_iff

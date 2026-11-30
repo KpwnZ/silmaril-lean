@@ -14,6 +14,18 @@ structure MacroRuleToken where
   leaf : Leaf
   deriving Repr
 
+/-- A separator is a single leaf or the two grouped leaves of one lifetime.
+The lifetime name retains its written spelling, including a raw marker. -/
+inductive MacroRepetitionSeparator where
+  | leaf (token : MacroRuleToken)
+  | lifetime (apostropheSpan nameSpan : Span) (name : String)
+  deriving Repr
+
+/-- The full written range, including the apostrophe of a lifetime. -/
+def MacroRepetitionSeparator.span : MacroRepetitionSeparator → Span
+  | .leaf token => token.span
+  | .lifetime apostropheSpan nameSpan _ => ⟨apostropheSpan.startByte, nameSpan.endByte⟩
+
 /-- The role of a group within a rule determines how it reads metavariables. -/
 inductive MacroRuleSide where
   | matcher
@@ -35,7 +47,7 @@ inductive MacroRuleTree where
       (colonSpan fragmentSpan : Span) (fragment : String)
   | reference (dollarSpan nameSpan : Span) (name : String)
   | repetition (dollarSpan openSpan closeSpan : Span) (children : List MacroRuleTree)
-      (separator : Option MacroRuleToken) (op : MacroRepetitionOp) (opSpan : Span)
+      (separator : Option MacroRepetitionSeparator) (op : MacroRepetitionOp) (opSpan : Span)
   deriving Repr
 
 /-- The written outer group of a matcher or transcriber. -/

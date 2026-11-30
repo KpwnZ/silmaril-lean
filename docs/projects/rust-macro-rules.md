@@ -30,10 +30,13 @@ surrounding item AST. [Entry point](../../Silmaril/Languages/Rust/Grammar/MacroR
   on captured syntax. Edition-specific matching of fragments is an expansion
   concern.
 - Both sides support nested groups and `$(...) sep? op` repetitions with
-  `*`, `+` or `?`. A separator is one grouped leaf other than `$` or an
-  operator, such as `,`, `;` or a word. The optional operator `?` takes
-  no separator. Compound punctuation and split lifetimes as separators are
-  outside this slice. Joint `*=` and `+=` are distinct from repetition
+  `*`, `+` or `?`. A separator is a single grouped leaf such as `,`, `;`
+  or a word, or one lifetime token. `MacroRepetitionSeparator.leaf` carries
+  the original leaf and span. `.lifetime` carries the apostrophe and name
+  spans and the written name, including any `r#` marker. This form requires
+  a joint apostrophe, a following word and adjacent byte ranges. The optional
+  operator `?` takes no separator. Dollar and compound-punctuation separators
+  are outside this slice. Joint `*=` and `+=` are distinct from repetition
   operators. A matcher repetition requires a nonempty body. A transcriber
   repetition may have an empty body at this stage.
 - Ordinary leaves preserve spelling, punctuation spacing and UTF-8 byte
@@ -48,7 +51,9 @@ recursive step decreases that budget and either consumes a sibling or descends
 into children. Diagnostics refer to the offending token or group, or to a
 zero-width position at the current closer when a required token is missing.
 For a separator before `?`, the separator is the primary span and the operator
-is the related span. [Source-to-AST and diagnostic checks](../../Silmaril/Languages/Rust/Frontend/MacroRulesChecks.lean)
+is the related span. A lifetime's primary span covers the apostrophe and name.
+Lifetime leaves in ordinary positions and character literal separators retain
+their grouped representation. [Source-to-AST and diagnostic checks](../../Silmaril/Languages/Rust/Frontend/MacroRulesChecks.lean)
 
 The grammar records tokens and unresolved metavariable occurrences. Follow-set
 and ambiguity checks, binding uniqueness, reference resolution, repetition
@@ -104,12 +109,15 @@ matcher fragments and dangling transcriber dollars inside nested groups.
 
 `MacroRepetitionTailPrefix` independently specifies the portion after a
 repetition's closing parenthesis. A leading operator consumes one leaf and
-leaves all later siblings. Otherwise a single non-dollar leaf and a `*`
-or `+` consume two leaves. A joint `*=` or `+=` cannot supply the operator.
+leaves all later siblings. `MacroRepetitionSeparatorPrefix` specifies one
+non-dollar leaf or the two-leaf lifetime projection, followed by a `*` or
+`+` in the tail grammar. A joint `*=` or `+=` cannot supply the operator.
 `parseMacroRepetitionTail_iff` proves this correspondence for the production
 helper with exact separator and operator spans, separator spacing, and
-unchanged sibling suffix. The source fixtures exercise the opaque and checked
-frontends and print the axioms of the correspondence theorems.
+unchanged sibling suffix. Both separator forms consume a positive tree count,
+which composes with operator progress in the recursive fuel proof. The source
+fixtures exercise the opaque and checked frontends and print the axioms of the
+correspondence theorems.
 [Frontend fixtures](../../Silmaril/Languages/Rust/Frontend/MacroRulesChecks.lean)
 
 ## Pinned compiler observations
@@ -139,6 +147,27 @@ same root file. [Pinned item parser](https://github.com/rust-lang/rust/blob/4d91
 | `$$` and `${count($x)}` in transcribers | Pass | Fail the stable feature gate |
 | Mismatched physical delimiters | Fail | Fail before definition processing |
 
+### Lifetime separator probes
+
+Put each arm below in `macro_rules! m { … }` and use the three compiler
+commands below. The results are for Rust 1.85.0, Edition 2024.
+
+| Arm or invocation variant | Crate-root only | Without analysis and with metadata |
+| --- | --- | --- |
+| `($($x:ident)'a+) => {$($x)'a*}` | Pass | Pass |
+| `([$($x:ident)'r#é /* gap */ +]) => {($($x)'λ*)}` | Pass | Pass |
+| `($($x:ident)'static*) => {$($x)'_*}` | Pass | Pass |
+| `($($x:ident)'a?) => {}`, or `($($x:ident)*) => {$($x)'a?}` | Pass | Fail because `?` takes no separator |
+| `($($x:ident)'a) => {}`, or `($($x:ident)'a+=) => {}` | Pass | Fail because the repetition needs an operator |
+| `($($x:ident)' a+) => {}` | Fail | Fail on the unterminated character literal |
+| `($($x:ident)'a'+) => {$($x)'a'*}` | Pass | Pass with character literal separators |
+| `($($x:expr)'a*) => {}` | Pass | Fail the fragment follow set during definition processing |
+| `($($x:ident),*) => {$($x)'a*}` | Pass | Pass unused. Adding `m!(x,y);` fails when parsing the expansion |
+
+The checked parser admits the lifetime token structurally even in the
+`expr` follow-set example. The compiler's follow-set and expansion results
+describe stages outside the checked grammar.
+
 Reproduce the stage distinction by replacing the source in this script with
 the desired case. The shell prints the three exit statuses.
 
@@ -148,8 +177,7 @@ rustc +1.85.0 --version --verbose
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
 cat > "$temp/probe.rs" <<'RS'
-macro_rules! m { ($($x:ident)*) => {$x} }
-m!(a);
+macro_rules! m { ([$($x:ident)'r#é /* gap */ +]) => {($($x)'λ*)} }
 RS
 compiler=(rustc +1.85.0 --edition=2024 --crate-name macro_probe --crate-type=lib -A unused_macros)
 RUSTC_BOOTSTRAP=1 "${compiler[@]}" -Z parse-crate-root-only "$temp/probe.rs"
