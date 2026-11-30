@@ -8,7 +8,7 @@ public section
 
 namespace Silmaril.Isotope.Bridge.RetainedBitRTL
 
-open Silmaril.Elgot (iter)
+open Silmaril.Elgot (iter LawfulElgotMonad flattenBody)
 open Silmaril.Elgot.ITree (Tree vis vis_bind)
 open Silmaril.SSA.LambdaRTL (CFG Op Val upd)
 open Silmaril.SSA.LambdaRTL.CFG (Block Body Term)
@@ -85,12 +85,14 @@ theorem admit_written (t : TableRTL K m) : admit? t.written = some t := by
 
 private abbrev State (K m : Nat) := Label K m × Bool
 
+private def move (b : Bool) : Row K m → Tree Events (State K m)
+  | .jump j => pure (j,b)
+  | .ask op l r => vis (.ask (op,b)) fun reply =>
+      pure (if reply.1 then r else l, reply.2)
+
 private def step (t : TableRTL K m) : State K m → Tree Events ((Fin m × Bool) ⊕ State K m)
   | (.inr e,b) => pure (.inl (e,b))
-  | (.inl i,b) => match t.row i with
-    | .jump j => pure (.inr (j,b))
-    | .ask op l r => vis (.ask (op,b)) fun reply =>
-        pure (.inr (if reply.1 then r else l, reply.2))
+  | (.inl i,b) => move b (t.row i) >>= fun s => pure (.inr s)
 
 private def encode (b : Bool) : Runtime := encodeBit (bit b)
 
@@ -136,9 +138,9 @@ private theorem rtl_step (t : TableRTL K m) (s : State K m) :
     rw [lookup_local _ _ _ (List.mem_finRange _)]
     cases row : t.row i with
     | jump j =>
-      simp [step, row, Row.body, Body.exec, Term.exec, Val.eval, upd_register, rtlState]
+      simp [step, row, move, Row.body, Body.exec, Term.exec, Val.eval, upd_register, rtlState]
     | ask op l r =>
-      simp only [step, row, Row.body, Body.exec, Term.exec, Op.eval, Val.eval, upd_register,
+      simp only [step, row, move, Row.body, Body.exec, Term.exec, Op.eval, Val.eval, upd_register,
         model, raw_request, vis_bind, pure_bind]
       congr 1
       funext reply
@@ -161,64 +163,168 @@ private theorem run_rtl (t : TableRTL K m) (b : Bool) :
 
 private abbrev EncodedEnv := Env (Sigma Atoms)
 
-private noncomputable def ssaStep (t : TableRTL K m) (env : EncodedEnv) (p : BlockInput (Sigma Atoms) (K+m+1)) :=
-  region interpretation.raw (extend env p.2) (t.lower.block p.1) >>= fun out =>
-    pure (splitTransfer (K+m+1) out)
+private noncomputable def ssaStep (t : Table K m) (env : EncodedEnv)
+    (p : BlockInput (Sigma Atoms) (K+1)) :=
+  region interpretation.raw (extend env p.2) (t.block p.1) >>= fun out =>
+    pure (splitTransfer (K+1) out)
 
-private theorem split_local (j : Fin (K+m+1)) (value : Runtime) :
-    splitTransfer (K+m+1) (j.val,value) = .inr (j,value) := by
+private theorem split_local (j : Fin (K+1)) (value : Runtime) :
+    splitTransfer (K+1) (j.val,value) = .inr (j,value) := by
   simp [splitTransfer, j.isLt]
 
 private theorem split_out (e : Fin m) (value : Runtime) :
-    splitTransfer (K+m+1) (K+m+1 + e.val,value) = .inl (e.val,value) := by
+    splitTransfer (K+1) (K+1 + e.val,value) = .inl (e.val,value) := by
   simp [splitTransfer, Nat.not_lt_of_ge (Nat.le_add_right _ _)]
 
+private theorem eval_transfer (env : EncodedEnv) (a : Leaf K m × Bool) :
+    region interpretation.raw env (transfer a) = pure (a.1.index, encode a.2) := by
+  obtain ⟨_, b⟩ := a
+  cases b <;> simp [transfer, literal, constructorBit, region, term, encode_false, encode_true]
+
+private theorem rename_transfer (a : Leaf K m × Bool) (f : Nat → Nat) :
+    (transfer a).renameVars f = transfer a := by
+  obtain ⟨_, b⟩ := a
+  cases b <;> rfl
+
+private theorem eval_row {N : Nat} (route : Label K m → Bool → Transfer N m)
+    (preserves : ∀ j b, (route j b).action.2 = b)
+    (env : EncodedEnv) (row : Row K m) (b : Bool) :
+    region interpretation.raw (extend env (encode b)) ((row.program route).written emptyHistory) =
+      (move b row >>= fun s => pure ((route s.1 s.2).action.1.index, encode s.2)) := by
+  cases row with
+  | jump j =>
+    cases b <;> simp [Row.program, Program.written, push, payloadCase, encode_false, encode_true,
+      region, term, eval_transfer, move, preserves]
+  | ask op l r =>
+    simp only [Row.program, Program.written, region, term, move, push, Fin.cases_zero, bind_assoc]
+    have query :
+        term interpretation.raw (extend env (encode b)) (queryTerm fun x => x) = pure (encode b) := by
+      cases b <;> simp [queryTerm, literal, constructorBit, encode_false, encode_true, term]
+    rw [query, pure_bind, raw_request]
+    simp only [vis_bind, pure_bind]
+    congr 1
+    funext reply
+    rcases reply with ⟨tag, payload⟩
+    cases tag <;> cases payload <;> cases b <;>
+      simp [encodeAnswer, answer, bit, Semantics.encodeValue, encode_false, encode_true,
+        payloadCase, region, term, Tm.rename, Region.renameVars, rename_transfer, eval_transfer, preserves]
+
 private theorem ssa_step (t : TableRTL K m) (env : EncodedEnv) (s : State K m) :
-    (step t s >>= fun out => pure (out.map result ssaState)) = ssaStep t env (ssaState s) := by
+    (step t s >>= fun out => pure (out.map result ssaState)) =
+      ssaStep t.lower env (ssaState s) := by
   obtain ⟨label,b⟩ := s
   cases label with
   | inr e =>
     cases b <;>
       simp [ssaStep, ssaState, Table.block, TableRTL.lower, Program.written, push,
-        step, result, encode_false, encode_true, payloadCase, transfer, Transfer.action,
-        Leaf.index, literal, constructorBit, region, term, pure_bind, split_out]
+        step, result, encode_false, encode_true, payloadCase, eval_transfer, Transfer.action,
+        Leaf.index, region, term, split_out]
   | inl i =>
-    cases row : t.row i with
-    | jump j =>
-      cases b <;>
-        simp [ssaStep, ssaState, Table.block, TableRTL.lower, row, Row.lower, Program.written, push,
-          step, encode_false, encode_true, payloadCase, transfer, Transfer.action,
-          Leaf.index, literal, constructorBit, region, term, pure_bind, split_local]
-    | ask op l r =>
-      have body : t.lower.block (position (.inl i)) =
-          ((Row.ask op l r).lower).written emptyHistory := by
-        simp [Table.block, TableRTL.lower, row]
-      simp only [ssaStep, ssaState, body, Row.lower, Program.written, region, term,
-        pure_bind, step, row, push, Fin.cases_zero, bind_assoc]
-      have query :
-          term interpretation.raw (extend env (encode b)) (queryTerm fun x => x) = pure (encode b) := by
-        cases b <;>
-          simp [queryTerm, literal, constructorBit, encode_false, encode_true, term]
-      rw [query, pure_bind, raw_request]
-      simp only [vis_bind]
-      congr 1
-      funext reply
-      rcases reply with ⟨tag, payload⟩
-      cases tag <;> cases payload <;> cases b <;>
-        simp [encodeAnswer, answer, bit, Semantics.encodeValue, encode_false, encode_true,
-          payloadCase, transfer, Transfer.action, Leaf.index, literal, constructorBit,
-          region, term, split_local, Tm.rename, Region.renameVars, ssaState]
+    have body : t.lower.block (position (.inl i)) =
+        ((t.row i).lower).written emptyHistory := by
+      simp [Table.block, TableRTL.lower]
+    simp only [step, ssaStep, ssaState, body, Row.lower,
+      eval_row (fun j : Label K m => Transfer.jump (position j)) (fun _ _ => rfl),
+      bind_assoc, pure_bind, Sum.map_inr, Transfer.action, Leaf.index, split_local]
+
+private theorem runAt_iter (t : Table K m) (b : Bool) :
+    Source.runAt t t.start b =
+      iter (ssaStep t (extend (fun _ => .unit) (encode b))) (t.start, encode b) := by
+  rw [Source.runAt, runLiteral, Table.enter, region]
+  simp only [region, term, extend_zero, pure_bind]
+  rw [split_local]
+  rfl
 
 private theorem run_ssa (t : TableRTL K m) (b : Bool) :
     Source.runAt t.lower t.lower.start b =
       (iter (step t) (.inl t.start,b) >>= fun r => pure (result r)) := by
   let env : EncodedEnv := extend (fun _ => .unit) (encode b)
-  have sim := iter_simulate (step t) (ssaStep t env) ssaState result
+  have sim := iter_simulate (step t) (ssaStep t.lower env) ssaState result
     (ssa_step t env) (.inl t.start,b)
-  rw [Source.runAt, runLiteral, Table.enter, region]
-  simp only [region, term, extend_zero, pure_bind]
-  rw [split_local]
-  exact sim.symm
+  exact (runAt_iter t.lower b).trans sim.symm
+
+private abbrev Local (K : Nat) := Fin (K+1) × Bool
+private abbrev Returned (m : Nat) := Fin m × Bool
+
+private def localState (s : Local K) : State K m := (.inl s.1, s.2)
+
+private def finish : State K m → Returned m ⊕ Local K
+  | (.inl i,b) => .inr (i,b)
+  | (.inr e,b) => .inl (e,b)
+
+private def directStep (t : TableRTL K m) (s : Local K) : Tree Events (Returned m ⊕ Local K) :=
+  move s.2 (t.row s.1) >>= fun next => pure (finish next)
+
+/-- The inner iterator follows only a jump to an exit relay. Local
+transfers belong to the outer iterator and retain their register value. -/
+private def relayBody (t : TableRTL K m) :
+    State K m → Tree Events ((Returned m ⊕ State K m) ⊕ State K m)
+  | (.inr e,b) => pure (.inl (.inl (e,b)))
+  | (.inl i,b) => move b (t.row i) >>= fun next =>
+    match next.1 with
+    | .inl _ => pure (.inl (.inr next))
+    | .inr _ => pure (.inr next)
+
+private theorem relay_exit (t : TableRTL K m) (e : Fin m) (b : Bool) :
+    iter (relayBody t) (.inr e,b) = pure (.inl (e,b)) := by
+  rw [congrFun (LawfulElgotMonad.fixpoint (relayBody t)) (.inr e,b)]
+  simp [relayBody]
+
+private theorem relay_inner (t : TableRTL K m) (s : Local K) :
+    (directStep t s >>= fun out => pure (out.map id localState)) =
+      iter (relayBody t) (localState s) := by
+  rw [congrFun (LawfulElgotMonad.fixpoint (relayBody t)) (localState s)]
+  simp only [directStep, localState, relayBody, bind_assoc, pure_bind]
+  apply bind_congr
+  rintro ⟨j,b⟩
+  cases j <;> simp [finish, localState, relay_exit]
+
+private theorem relay_flatten (t : TableRTL K m) : flattenBody (relayBody t) = step t := by
+  funext s
+  obtain ⟨j,b⟩ := s
+  change (relayBody t (j,b) >>= fun out => pure (Elgot.flatten out)) = step t (j,b)
+  cases j with
+  | inr e => simp [Elgot.flatten, relayBody, step]
+  | inl i =>
+    simp only [relayBody, step, bind_assoc]
+    apply bind_congr
+    rintro ⟨j,b⟩
+    cases j <;> simp [Elgot.flatten]
+
+private theorem direct_iter (t : TableRTL K m) (s : Local K) :
+    iter (directStep t) s = iter (step t) (localState s) := by
+  have sim := iter_simulate (directStep t) (iter (relayBody t)) localState id (relay_inner t) s
+  simpa only [id_eq, bind_pure, LawfulElgotMonad.codiagonal, relay_flatten] using sim
+
+private def directState (s : Local K) : BlockInput (Sigma Atoms) (K+1) :=
+  (s.1, encode s.2)
+
+private theorem forward_bit (j : Label K m) (b : Bool) : (forward j b).action.2 = b := by
+  cases j <;> rfl
+
+private theorem direct_step (t : TableRTL K m) (env : EncodedEnv) (s : Local K) :
+    (directStep t s >>= fun out => pure (out.map result directState)) =
+      ssaStep t.direct env (directState s) := by
+  simp only [directStep, ssaStep, directState, Table.block, TableRTL.direct,
+    eval_row forward forward_bit, bind_assoc, pure_bind]
+  apply bind_congr
+  rintro ⟨j,b⟩
+  cases j <;> simp [finish, directState, result, forward, Transfer.action, Leaf.index, split_local, split_out]
+
+private theorem run_direct (t : TableRTL K m) (b : Bool) :
+    Source.runAt t.direct t.direct.start b =
+      (iter (step t) (.inl t.start,b) >>= fun r => pure (result r)) := by
+  let env : EncodedEnv := extend (fun _ => .unit) (encode b)
+  have sim := iter_simulate (directStep t) (ssaStep t.direct env) directState result
+    (direct_step t env) (t.start,b)
+  rw [runAt_iter]
+  change iter (ssaStep t.direct env) (directState (t.start,b)) = _
+  rw [← sim, direct_iter]
+  rfl
+
+theorem direct_square (t : TableRTL K m) (b : Bool) :
+    run t.written b = Source.runAt t.direct t.direct.start b :=
+  (run_rtl t b).trans (run_direct t b).symm
 
 theorem square (t : TableRTL K m) (b : Bool) :
     run t.written b = Source.runAt t.lower t.lower.start b :=
