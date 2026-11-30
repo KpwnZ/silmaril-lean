@@ -632,12 +632,21 @@ under another shared reference and shortens the outer lifetime with the
 existing contextual covariance rule.
 [Frozen unfolding inclusion][source-fixpoint-eqtype] · [Lean client][packed-recursive-checks]
 
+`fixpoint_mono` compares the fixpoints of two `TypeContractive`
+constructors. At the same external and local contexts, its pointwise
+premise sends `a <: b` to `T₁ a <: T₂ b`. The Iris induction starts at
+the target fixpoint by reflexivity and uses the reverse unfolding
+inclusion to fold the target at each step.
+`subtype_left_limit_preserving` closes the induction because the
+subtype entailment at each caller fraction is non-expansive in the source.
+The client compares recursive shared references at `static` and a
+singleton lifetime using lifetime inclusion and pointee covariance.
+[Frozen fixpoint monotonicity][source-fixpoint-mono] ·
+[Lean theorem][packed-fixpoint-mono] · [Lean client][packed-fixpoint-mono-checks]
+
 ## Remaining lifetime rules and adequacy
 
-- The recursive milestone covers the shared-reference constructor and
-  bidirectional fold/unfold inclusion. The source's general
-  `fixpoint_mono` between distinct constructors and its recursive
-  `Copy`, `Send`, and `Sync` instances remain open.
+- The source's recursive `Copy`, `Send`, and `Sync` instances remain open.
 - The CPS model has a WP adequacy bridge and closed soundness from semantic
   typing of `main`. Semantic typing proofs for the remaining language rules,
   including lifetime creation and ending, are needed to cover the source
@@ -657,6 +666,7 @@ lake build --wfail +Silmaril.Semantics.Rust.RustBelt.Lifetime.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.Subtype.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.PackedType.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.PackedType.Recursive.Checks \
+  +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.PackedType.Recursive.Monotone.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Checks
 scripts/check-layout.sh
@@ -732,6 +742,9 @@ scripts/check-layout.sh
 [source-type-dist2]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L269-373
 [source-type-fixpoint]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/fixpoint.v#L6-38
 [source-fixpoint-eqtype]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/fixpoint.v#L92-97
+[source-fixpoint-mono]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/fixpoint.v#L100-115
+[packed-fixpoint-mono]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/PackedType/Recursive/Monotone/Thms.lean
+[packed-fixpoint-mono-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/PackedType/Recursive/Monotone/Checks.lean
 [source-shr-contractive]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/shr_bor.v#L10-54
 [source-type-bool]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/bool.v#L10-19
 [source-lctx-incl]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lft_contexts.v#L86-90
