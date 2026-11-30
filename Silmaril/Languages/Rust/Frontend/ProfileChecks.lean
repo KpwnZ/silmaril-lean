@@ -6,6 +6,7 @@ import Init.Data.String.Lemmas.TakeDrop
 import all Silmaril.Languages.Rust.Frontend.Defs
 import all Silmaril.Languages.Rust.Grammar.Attribute
 import all Silmaril.Languages.Rust.Grammar.Defs
+import all Silmaril.Languages.Rust.Grammar.ExternBlock
 import all Silmaril.Languages.Rust.Grammar.Items
 import all Silmaril.Languages.Rust.Grammar.ItemSequence
 import all Silmaril.Languages.Rust.Grammar.MacroInvocation
@@ -130,8 +131,17 @@ example : ["r#macro_rules!{}", "::macro_rules!{}", "scope::macro_rules!{}"].all
 
 example : issue (parseFile "macro_rules! m {}") = some (.parse, .expected, ⟨0, 11⟩, none) := by cbv
 
--- The rustc-accepted extern block still reaches a parser boundary in this profile.
-example : issue (itemPrefix "/*λ*/ unsafe extern \"C\" { safe fn f(); safe static X: u8; } next!{}") =
+private def externSource := "/*λ*/ unsafe extern \"C\" { safe fn f(); safe static X: u8; } next!{}"
+
+example : (match itemPrefix externSource with
+    | .ok (⟨_, .externBlock ⟨span, _, _, _, _, _, [foreignFn, foreignStatic]⟩⟩, siblings) =>
+      some (span, foreignFn.safety, foreignStatic.safety, siblings)
+    | _ => none) =
+    some (⟨7, 60⟩, some (.safe ⟨27, 31⟩), some (.safe ⟨40, 44⟩),
+      [.leaf ⟨61, 65⟩ (.word "next"), .leaf ⟨65, 66⟩ (.punct '!' .alone),
+       .group .brace ⟨66, 67⟩ ⟨67, 68⟩ []]) := by cbv
+
+example : issue (parseFile externSource) =
     some (.parse, .expected, ⟨7, 13⟩, none) := by cbv
 
 example : parseExpr "/*λ*/ &raw" =

@@ -4,6 +4,7 @@ public import Silmaril.Languages.Rust.Attribute.Defs
 public import Silmaril.Languages.Rust.Grammar.MacroInvocation
 public import Silmaril.Languages.Rust.Syntax.AssociatedFunction.Defs
 public import Silmaril.Languages.Rust.Syntax.Defs
+public import Silmaril.Languages.Rust.Syntax.ExternBlock
 public import Silmaril.Languages.Rust.Syntax.Generics
 
 /-! # Source syntax for the general item fragment -/
@@ -282,6 +283,7 @@ inductive Item where
   | unionItem (item : UnionItem)
   | genericStructItem (item : GenericStructItem)
   | genericEnumItem (item : GenericEnumItem)
+  | externBlock (item : ExternBlock)
 
 def Item.span : Item → Span
   | .fnItem item => item.span
@@ -297,6 +299,7 @@ def Item.span : Item → Span
   | .unionItem item => item.span
   | .genericStructItem item => item.span
   | .genericEnumItem item => item.span
+  | .externBlock item => item.span
 
 /-- A complete source file. Its span includes trivia. Inner attributes precede
 every item and all lists retain source order. -/

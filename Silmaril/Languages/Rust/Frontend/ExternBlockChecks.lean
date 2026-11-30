@@ -1,0 +1,174 @@
+module
+
+meta import Lean.Elab.Tactic.Cbv
+import all Init.Data.Array.BinSearch
+import all Silmaril.Languages.Rust.Frontend.Items
+import all Silmaril.Languages.Rust.Grammar.Attribute
+import all Silmaril.Languages.Rust.Grammar.Defs
+import all Silmaril.Languages.Rust.Grammar.ExternBlock
+import all Silmaril.Languages.Rust.Grammar.Generics
+import all Silmaril.Languages.Rust.Grammar.Items
+import all Silmaril.Languages.Rust.Grammar.ItemSequence
+import all Silmaril.Languages.Rust.Grammar.MacroInvocation
+import all Silmaril.Languages.Rust.Grammar.ModuleBody.Defs
+import all Silmaril.Languages.Rust.Grammar.Parser
+import all Silmaril.Languages.Rust.Grammar.SimplePath
+import all Silmaril.Languages.Rust.Grammar.Visibility.Defs
+import all Silmaril.Languages.Rust.Token.Group
+import all Silmaril.Languages.Rust.Token.Lex
+import all Silmaril.Languages.Rust.Token.UnicodeXid
+meta import Silmaril.Languages.Rust.Frontend.Items
+
+/-! # Rust 2024 extern blocks through the shared item frontend -/
+
+namespace Silmaril.Languages.Rust.Frontend
+
+private def bareAttr (start : Nat) (spelling : String) (inner : Bool := false) : Attribute :=
+  let bracket := start + if inner then 2 else 1
+  ⟨⟨start, bracket + 3⟩, ⟨start, start + 1⟩,
+    if inner then .inner ⟨start + 1, bracket⟩ else .outer,
+    ⟨bracket, bracket + 1⟩, ⟨bracket + 2, bracket + 3⟩, none,
+    ⟨⟨bracket + 1, bracket + 2⟩, none, ⟨⟨bracket + 1, bracket + 2⟩, spelling⟩, []⟩, .bare⟩
+
+private def docAttr (span : Span) (spelling : String) : Attribute :=
+  ⟨span, span, .outer, span, span, none, ⟨span, none, ⟨span, "doc"⟩, []⟩,
+    .equals span [.leaf span (.literal .string spelling)]⟩
+
+private def typeAt (span : Span) (name : String) : Ty := .path span ⟨span, name, false⟩ []
+
+private def fileSource :=
+  "#![a]\n/// é\n#[b]\nunsafe extern r#\"C\"# {\n/// f\n#[c]\nsafe fn r#safe(x: u8) -> u8;\n" ++
+  "unsafe static mut X: u8;\nstatic safe: u8;\nfn f();\n}\nstruct S; \n"
+
+private def decoratedBlock : Decorated Item :=
+  ⟨⟨[docAttr ⟨6, 12⟩ "\" é\"", bareAttr 13 "b"], none⟩,
+    .externBlock ⟨⟨18, 132⟩, ⟨18, 24⟩, ⟨25, 31⟩, some ⟨⟨32, 38⟩, "r#\"C\"#"⟩, ⟨39, 40⟩, ⟨131, 132⟩,
+      [⟨⟨52, 80⟩, [docAttr ⟨41, 46⟩ "\" f\"", bareAttr 47 "c"], some (.safe ⟨52, 56⟩),
+        .function ⟨⟨57, 59⟩, ⟨⟨60, 66⟩, "safe", true⟩, ⟨66, 67⟩, ⟨72, 73⟩,
+          [⟨⟨67, 72⟩, ⟨⟨67, 68⟩, ⟨⟨67, 68⟩, "x", false⟩, .immutable⟩, typeAt ⟨70, 72⟩ "u8"⟩],
+          some (⟨74, 76⟩, typeAt ⟨77, 79⟩ "u8")⟩, ⟨79, 80⟩⟩,
+       ⟨⟨81, 105⟩, [], some (.«unsafe» ⟨81, 87⟩),
+        .static ⟨88, 94⟩ (some ⟨95, 98⟩) ⟨⟨99, 100⟩, "X", false⟩ ⟨100, 101⟩
+          (typeAt ⟨102, 104⟩ "u8"), ⟨104, 105⟩⟩,
+       ⟨⟨106, 122⟩, [], none,
+        .static ⟨106, 112⟩ none ⟨⟨113, 117⟩, "safe", false⟩ ⟨117, 118⟩
+          (typeAt ⟨119, 121⟩ "u8"), ⟨121, 122⟩⟩,
+       ⟨⟨123, 130⟩, [], none,
+        .function ⟨⟨123, 125⟩, ⟨⟨126, 127⟩, "f", false⟩, ⟨127, 128⟩, ⟨128, 129⟩, [], none⟩,
+        ⟨129, 130⟩⟩]⟩⟩
+
+set_option maxRecDepth 4096 in
+example : parseItemFile fileSource = .ok ⟨⟨0, 144⟩, [bareAttr 0 "a" true],
+    [decoratedBlock, ⟨⟨[], none⟩,
+      .structItem ⟨⟨133, 142⟩, ⟨133, 139⟩, ⟨⟨140, 141⟩, "S", false⟩, .unit ⟨141, 142⟩⟩⟩]⟩ := by cbv
+
+example : decoratedBlock.value.span = ⟨18, 132⟩ := rfl
+
+example : parseItemFile "mod m { #![a] #[b] unsafe extern {} enum E<T> { V(T) } }\nunsafe extern \"system\" {}" =
+    .ok ⟨⟨0, 82⟩, [],
+      [⟨⟨[], none⟩, .modItem ⟨⟨0, 56⟩, ⟨0, 3⟩, ⟨⟨4, 5⟩, "m", false⟩,
+        .inline ⟨6, 7⟩ ⟨55, 56⟩ [bareAttr 8 "a" true]
+          [⟨⟨[bareAttr 14 "b"], none⟩, .externBlock ⟨⟨19, 35⟩, ⟨19, 25⟩, ⟨26, 32⟩,
+            none, ⟨33, 34⟩, ⟨34, 35⟩, []⟩⟩,
+           ⟨⟨[], none⟩, .genericEnumItem ⟨⟨36, 54⟩, ⟨36, 40⟩, ⟨⟨41, 42⟩, "E", false⟩,
+             some ⟨⟨42, 45⟩, ⟨42, 43⟩, [⟨.type ⟨43, 44⟩ ⟨⟨43, 44⟩, "T", false⟩ none, none⟩], ⟨44, 45⟩⟩,
+             none, ⟨46, 47⟩, ⟨53, 54⟩,
+             [⟨⟨[], none⟩, ⟨⟨48, 52⟩, ⟨⟨48, 49⟩, "V", false⟩, .tuple ⟨49, 50⟩ ⟨51, 52⟩
+               [⟨⟨[], none⟩, ⟨⟨50, 51⟩, typeAt ⟨50, 51⟩ "T", none⟩⟩], none⟩⟩]⟩⟩]⟩⟩,
+       ⟨⟨[], none⟩, .externBlock ⟨⟨57, 82⟩, ⟨57, 63⟩, ⟨64, 70⟩, some ⟨⟨71, 79⟩, "\"system\""⟩,
+         ⟨80, 81⟩, ⟨81, 82⟩, []⟩⟩]⟩ := by cbv
+
+example (suffix : List TokenTree) :
+    Grammar.parseItemPrefix 40
+      (.leaf ⟨0, 1⟩ (.punct '#' .alone) ::
+        .group .bracket ⟨1, 2⟩ ⟨3, 4⟩ [.leaf ⟨2, 3⟩ (.word "b")] ::
+        .leaf ⟨5, 11⟩ (.word "unsafe") :: .leaf ⟨12, 18⟩ (.word "extern") ::
+        .group .brace ⟨19, 20⟩ ⟨20, 21⟩ [] :: suffix) =
+      .ok (⟨⟨[bareAttr 0 "b"], none⟩,
+        .externBlock ⟨⟨5, 21⟩, ⟨5, 11⟩, ⟨12, 18⟩, none, ⟨19, 20⟩, ⟨20, 21⟩, []⟩⟩, suffix) := by cbv
+
+#guard ["\"C\"", "\"\\x43\"", "\"x-未知\"", "r\"C\"", "r##\"C\"##"].all fun spelling =>
+  match parseItemFile ("unsafe extern " ++ spelling ++ " {}") with
+  | .ok ⟨_, [], [⟨_, .externBlock block⟩]⟩ =>
+    block.abi.any fun abi => abi.spelling == spelling && abi.span == ⟨14, 14 + spelling.utf8ByteSize⟩
+  | _ => false
+
+#guard match parseItemFile "unsafe extern { unsafe fn safe(); safe static mut r#unsafe: Unknown; }" with
+  | .ok ⟨_, [], [⟨_, .externBlock ⟨_, _, _, none, _, _,
+      [⟨_, [], some (.«unsafe» _), .function header, _⟩,
+       ⟨_, [], some (.safe _), .static _ (some _) name _ (.path _ ty []), _⟩]⟩⟩]⟩ =>
+    header.name.text == "safe" && !header.name.raw &&
+    name.text == "unsafe" && name.raw && ty.text == "Unknown"
+  | _ => false
+
+#guard match parseItemFile "fn safe(r#safe: u8) {} fn r#safe() {} safe!{} ::safe::r#safe!{} r#unsafe::r#extern!{}" with
+  | .ok ⟨_, [], [⟨_, .fnItem plain⟩, ⟨_, .fnItem raw⟩, ⟨_, .macroItem weak⟩,
+      ⟨_, .macroItem rooted⟩, ⟨_, .macroItem rawKeywords⟩]⟩ =>
+    plain.name.text == "safe" && !plain.name.raw &&
+    (plain.params.head?.any fun p => p.binder.name.text == "safe" && p.binder.name.raw) &&
+    raw.name.text == "safe" && raw.name.raw && weak.invocation.path.head.spelling == "safe" &&
+    rooted.invocation.path.leadingColonColon.isSome && rooted.invocation.path.head.spelling == "safe" &&
+    rooted.invocation.path.tail.map (·.segment.spelling) == ["r#safe"] &&
+    rawKeywords.invocation.path.head.spelling == "r#unsafe" &&
+    rawKeywords.invocation.path.tail.map (·.segment.spelling) == ["r#extern"]
+  | _ => false
+
+private def issue (source : String) : Option (Phase × ErrorCode × Span × String) :=
+  match parseItemFile source with
+  | .error d => some (d.phase, d.code, d.span, d.message)
+  | .ok _ => none
+
+#guard [ ("pub unsafe extern {}", ⟨0, 3⟩), ("pub(crate) unsafe extern {}", ⟨0, 10⟩),
+    ("pub(self) unsafe extern {}", ⟨0, 9⟩), ("pub(super) unsafe extern {}", ⟨0, 10⟩),
+    ("mod m { #[a] pub(in crate::m) unsafe extern {} }", ⟨13, 29⟩)].all fun (source, span) =>
+  issue source == some (.parse, .unsupported, span, "visibility is not allowed on extern blocks")
+
+example : issue "mod m { unsafe extern \"C\" }" =
+    some (.parse, .expected, ⟨26, 26⟩, "expected extern block braces") := by cbv
+example : issue "unsafe extern { fn f() } struct S;" =
+    some (.parse, .expected, ⟨23, 23⟩, "expected brace group or ;") := by cbv
+example : issue "unsafe extern { static X: u8 = 0; }" =
+    some (.parse, .expected, ⟨29, 30⟩, "expected ;") := by cbv
+example : issue "unsafe extern { fn f() {} }" =
+    some (.parse, .unsupported, ⟨23, 25⟩, "a foreign function declaration must end with a semicolon") := by cbv
+example : issue "unsafe extern { pub(crate) fn f(); }" =
+    some (.parse, .expected, ⟨16, 19⟩, "expected a foreign fn or static declaration") := by cbv
+example : issue "unsafe extern { safe pub fn f(); }" =
+    some (.parse, .expected, ⟨21, 24⟩, "expected a foreign fn or static declaration") := by cbv
+example : issue "pub(foo) unsafe extern {}" =
+    some (.parse, .expected, ⟨4, 7⟩, "expected crate, self, super, or in as the visibility restriction") := by cbv
+example : issue "unsafe extern b\"C\" {}" =
+    some (.parse, .unsupported, ⟨14, 18⟩, "expected a string literal for the extern ABI") := by cbv
+example : issue "unsafe extern r#\"C\"#suffix {}" =
+    some (.parse, .unsupported, ⟨14, 26⟩, "an extern ABI string cannot have a suffix") := by cbv
+
+#guard ["extern {}", "extern \"C\" {}"].all fun source =>
+  issue source == some (.parse, .unsupported, ⟨0, 6⟩, "extern blocks require unsafe in Edition 2024")
+#guard ["unsafe extern fn f() {}", "unsafe extern \"C\" fn f() {}"].all fun source =>
+  issue source == some (.parse, .unsupported, ⟨0, 6⟩, "unsafe extern functions are outside this fragment")
+
+example : issue "safe fn f() {}" =
+    some (.parse, .expected, ⟨5, 7⟩, "expected macro invocation bang") := by cbv
+example : issue "unsafe mod m {}" =
+    some (.parse, .unsupported, ⟨0, 6⟩, "unsafe modules are outside this fragment") := by cbv
+
+#guard ["unsafe fn f() {}", "unsafe trait T {}", "unsafe impl T {}", "unsafe { extern {} }",
+    "unsafe r#extern {}"].all fun source =>
+  issue source == some (.parse, .expected, ⟨0, 6⟩, "expected simple path segment")
+
+#guard ["extern crate core;", "extern \"C\" fn f() {}", "r#unsafe extern {}", "safe extern {}",
+    "unsafe extern crate core;", "unsafe extern ()",
+    "unsafe extern { static X: }", "unsafe extern { fn f(x:); }", "unsafe extern { #[a] }",
+    "unsafe extern { r#safe fn f(); }", "unsafe extern { unsafe safe fn f(); }",
+    "unsafe extern { static r#mut X: u8; }", "unsafe extern { safe }",
+    "unsafe extern { fn f(mut x: u8); }", "unsafe extern { fn f(_: u8); }", "unsafe extern { fn f(&self); }",
+    "unsafe extern { fn f<T>(x: T); }", "unsafe extern { fn f() where T: Copy; }",
+    "unsafe extern \"C\" { fn f(x: i32, ...); }", "unsafe extern { async fn f(); }",
+    "unsafe extern { type T; }", "unsafe extern { declare!(); }", "unsafe extern { #![a] fn f(); }",
+    "trait T { unsafe extern {} }", "impl T { unsafe extern {} }", "fn f() { unsafe extern {} }"].all fun source =>
+  (issue source).any fun (phase, _, _, _) => phase == .parse
+
+example : (parseItemFile "unsafe extern \"C\" {").mapError (fun d => (d.phase, d.code, d.span, d.relatedSpan)) =
+    .error (.group, .unclosedGroup, ⟨19, 19⟩, some ⟨18, 19⟩) := by cbv
+
+end Silmaril.Languages.Rust.Frontend

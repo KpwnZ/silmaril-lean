@@ -76,17 +76,55 @@ standalone parser.
 
 ## Frontend integration
 
-After consuming shared outer item decoration, the file and inline-module
-dispatcher can recognize the unraw `unsafe extern` header followed by an
-optional ABI token and a brace group, then call `parseExternBlockPrefix` on
-that undecorated prefix. Wrap the result in a new `Item` variant and use
-`ExternBlock.span` for its span. Brace lookahead distinguishes blocks from
-`unsafe extern fn` or `unsafe extern "C" fn`. The returned suffix can go
-directly to the existing item sequence. A subsequent member-decoration
-extension can use the shared visibility parser after the outer attributes.
+`Frontend.parseItemFile` and `Grammar.parseItemPrefix` expose
+`Item.externBlock` at file scope and in inline modules. The common dispatcher
+consumes item decoration, then delegates the exact unraw `unsafe extern`
+header to `Grammar.parseExternBlockPrefix`. A following `fn`, with or without
+an intervening ABI token, selects the unsupported extern-function diagnostic.
+The standalone parser diagnoses malformed ABI tokens and missing braces at
+their original offsets. A brace group directly after bare `extern` or its ABI
+token yields an explicit missing-`unsafe` diagnostic. Raw spellings, macro
+paths and `safe` as an ordinary identifier retain their existing dispatch.
 
-Run the standalone grouped-token regressions with:
+The resulting `Decorated Item` keeps outer attributes and normalized doc
+comments in source order. `Item.span` projects `ExternBlock.span`, from
+`unsafe` through the closing brace. The prefix parser returns every following
+sibling unchanged, and the file and module parsers continue from that suffix.
+
+The common visibility parser diagnoses malformed restrictions. Syntactically
+valid `pub`, `pub(crate)`, `pub(self)`, `pub(super)` and `pub(in …)` on an
+extern block are rejected at the complete visibility span. In Rust 1.85.0
+Edition 2024, the root parse accepts all five forms, and `-Zno-analysis`
+reports E0449. The pinned Reference places `Visibility` on external members
+in the grammar. Member forms such as `pub safe fn f();` pass early checks.
+[External blocks](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/external-blocks.md)
+· [Visibility and privacy](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/visibility-and-privacy.md)
+· [rustc AST validation](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_ast_passes/src/ast_validation.rs#L953-L968)
+
+| Additional probe | Root parse only | `-Zno-analysis` |
+| --- | --- | --- |
+| `pub(crate) unsafe extern {}` | Accepts | E0449 |
+| `mod m { pub(self) unsafe extern {} }` | Accepts | E0449 |
+| `mod m { pub(super) unsafe extern {} }` | Accepts | E0449 |
+| `mod m { pub(in crate::m) unsafe extern {} }` | Accepts | E0449 |
+| `pub(foo) unsafe extern {}` | E0704 | E0704 and E0449 after recovery |
+| `unsafe extern { pub safe fn f(); }` | Accepts | Accepts |
+| `unsafe extern { safe pub fn f(); }` | Rejects | Rejects |
+| `unsafe extern fn f() {}` or `unsafe extern "C" fn f() {}` | Accepts | Accepts |
+| `fn safe(r#safe: u8) {}` | Accepts | Accepts |
+
+The integration keeps the standalone member fragment. Foreign member
+visibility, block inner attributes, foreign macros and types, wildcard and
+pattern parameters, variadics, generic signatures and `where` clauses remain
+deferred. Extern functions, extern crate declarations and items in function
+bodies are outside the shared item frontend. The integration is source syntax
+only. ABI decoding and validation, type and safety checks, linkage and semantic
+lowering are outside the contract. The legacy `File` and `AttributedFile`
+frontends and the Borrow and Cell lowerers retain their existing admission.
+
+Run the standalone and shared frontend regressions together.
 
 ```sh
-lake build --wfail +Silmaril.Languages.Rust.Grammar.ExternBlockChecks
+lake build --wfail +Silmaril.Languages.Rust.Grammar.ExternBlockChecks \
+  +Silmaril.Languages.Rust.Frontend.ExternBlockChecks
 ```
