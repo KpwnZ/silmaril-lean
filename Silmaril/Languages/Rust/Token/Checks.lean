@@ -98,11 +98,44 @@ private def hasError {α : Type} (result : Except Diagnostic α) (phase : Phase)
 #guard ["'x'", "'\\n'", "b'x'", "b\"b\"", "br#\"b\"#", "c\"c\"", "cr#\"c\"#",
     "2u32", "1.0", "1.", "1e+2", "'r#lt",
     "'a#", "word#tag", "word'life", "word\"s\"", "##", "#\"s\"#", "#!/usr/bin/env rustx",
-    String.singleton (Char.ofNat 0xfeff) ++ "fn x() {}", "r#λ", "'λ", "xλ"].all fun source =>
+    String.singleton (Char.ofNat 0xfeff) ++ "fn x() {}"].all fun source =>
   hasError (lex source) .lex .unsupported
 
 #guard ["r#", "r#_", "r#self", "r#Self", "r#super", "r#crate", "r#0", "'", "`"].all fun source =>
   hasError (lex source) .lex .invalidLexeme
+
+-- U+0301 is XID_Continue and U+11380 entered XID_Start in Unicode 16.
+private def unicodeSource := " \tr#東京9 é /*🦀*/é 𑎀 \r\n"
+
+#guard rawView unicodeSource = some (.rust2024V1, 34,
+    [⟨⟨0, 2⟩, .whitespace, " \t"⟩, ⟨⟨2, 11⟩, .word true, "r#東京9"⟩,
+     ⟨⟨11, 12⟩, .whitespace, " "⟩, ⟨⟨12, 15⟩, .word false, "é"⟩,
+     ⟨⟨15, 16⟩, .whitespace, " "⟩, ⟨⟨16, 24⟩, .blockComment, "/*🦀*/"⟩,
+     ⟨⟨24, 26⟩, .word false, "é"⟩, ⟨⟨26, 27⟩, .whitespace, " "⟩,
+     ⟨⟨27, 31⟩, .word false, "𑎀"⟩, ⟨⟨31, 34⟩, .whitespace, " \r\n"⟩])
+
+#guard (lex unicodeSource).toOption.any fun raw =>
+  (String.join (raw.lexemes.map Lexeme.text)).toUTF8 == unicodeSource.toUTF8
+
+#guard (grouped "_ _́ xλ r#_λ r#selfλ").toOption.bind (leafView ∘ TokenStream.trees) =
+  some [(⟨0, 1⟩, .word "_"), (⟨2, 5⟩, .word "_́"), (⟨6, 9⟩, .word "xλ"),
+    (⟨10, 15⟩, .word "r#_λ"), (⟨16, 24⟩, .word "r#selfλ")]
+
+-- U+037A is a letter outside XID. U+088F became XID_Start in Unicode 17.
+#guard issue (lex "aͺ") = some (.lex, .unsupported, ⟨1, 3⟩, none)
+#guard issue (lex (String.singleton (Char.ofNat 0x088f))) =
+  some (.lex, .unsupported, ⟨0, 3⟩, none)
+
+#guard [0x200c, 0x200d].all fun n =>
+  let joiner := String.singleton (Char.ofNat n)
+  issue (lex (joiner ++ "x")) == some (.lex, .unsupported, ⟨0, 3⟩, none) &&
+    issue (lex ("é" ++ joiner ++ "x")) == some (.lex, .unsupported, ⟨2, 5⟩, none) &&
+    issue (lex ("r#é" ++ joiner ++ "x")) == some (.lex, .unsupported, ⟨4, 7⟩, none)
+
+#guard issue (lex "'λ") = some (.lex, .unsupported, ⟨0, 3⟩, none)
+#guard issue (lex "'aλ") = some (.lex, .unsupported, ⟨0, 4⟩, none)
+#guard issue (lex "'á") = some (.lex, .unsupported, ⟨0, 4⟩, none)
+#guard issue (lex "'r#λ") = some (.lex, .unsupported, ⟨0, 3⟩, none)
 
 private def escapedString := "\"\\'\\\"\\\\\\n\\r\\t\\0\\x7f\\u{1_F980_}\""
 private def multilineString := "\"a\r\nb\\\r\n\tc\""
@@ -150,7 +183,8 @@ example : issue (lex "r\"é") = some (.lex, .invalidLexeme, ⟨0, 4⟩, none) :=
 example : issue (lex " r##\"🦀\"#") = some (.lex, .invalidLexeme, ⟨1, 11⟩, none) := by cbv
 example : issue (lex "/*é*/r#\"é\rX\"#") = some (.lex, .invalidLexeme, ⟨6, 12⟩, none) := by cbv
 example : issue (lex " r#\"é\"#suffix_1") = some (.lex, .unsupported, ⟨1, 16⟩, none) := by cbv
-example : issue (lex "r\"x\"λ") = some (.lex, .unsupported, ⟨4, 6⟩, none) := by cbv
+#guard issue (lex "r\"x\"λ") = some (.lex, .unsupported, ⟨0, 6⟩, none)
+#guard issue (lex "\"x\"é") = some (.lex, .unsupported, ⟨0, 6⟩, none)
 example : issue (lex "r#\"x\"###") = some (.lex, .unsupported, ⟨6, 8⟩, none) := by cbv
 
 private def unicodeSpace := String.singleton (Char.ofNat 0x2028)
