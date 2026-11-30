@@ -1,0 +1,83 @@
+schema = 1
+status = "checked-slice"
+reference = "reference.json"
+areas = ["key_lifecycle", "scalars", "collections", "clock_events_resources"]
+
+[profile]
+release = "Redis OSS 8.12.0"
+mode = "Standalone primary, one logical DB, ordinary atomic commands"
+input = "Already framed byte arguments for the selected forms, or typed commands carrying the same bytes"
+observables = ["Abstract replies with signed integers", "Lookup-visible values and deadlines", "Retained entries in the model"]
+clock = "Nonnegative signed-64-bit Unix milliseconds supplied in monotone order. Each atomic command uses one fixed snapshot. Advancing time leaves entries physically retained."
+cleanup = "A normal lookup removes a deadline strictly before its command snapshot. An active step attempts one selected key using a sampled time and removes deadlines at or before that sample. At equality the order of active sampling and lookup can change the reply."
+outside = [
+  "Other command forms, RESP framing and reply serialization, connection dispatch and DB selection, ACLs, transactions and scripts.",
+  "Seconds forms and TTL rounding, conditional expiry flags, SET expiry and KEEPTTL options, hash-field and set-member lifetimes.",
+  "Wall-clock rollback, active scan selection, scheduling budgets and liveness, pause and loading modes, resource limits and eviction.",
+  "Notification, tracking, statistics, deferred freeing, replicas, and persistence.",
+]
+server = ["src/server.c", "src/db.c", "src/expire.c"]
+server_symbols = ["commandTimeSnapshot", "enterExecutionUnit", "keyIsExpired", "expireIfNeeded", "expireScanCallback", "activeExpireCycleTryExpire"]
+
+[numeric_arguments]
+bytes = "Canonical ASCII 0 or an optional minus followed by a nonzero digit and remaining digits. Leading zeros, plus, negative zero, whitespace, NUL, non-ASCII digits and values outside signed 64 bits give the integer/range error."
+order = "Integer parsing, then relative deadline overflow checking, then key lookup. Both errors precede lazy deletion, including on an absent or expired key."
+server = ["src/util.c", "src/object.c", "src/expire.c", "src/networking.c"]
+server_symbols = ["string2ll", "getLongLongFromObjectOrReply", "expireGenericCommand", "addReplyErrorExpireTime"]
+
+[form.pexpire]
+arguments = "PEXPIRE key milliseconds"
+reply = "0 for a missing key after lookup. 1 sets the deadline to snapshot + milliseconds or deletes the key immediately when the sum is at or before the snapshot."
+errors = ["Integer/range error", "Invalid expire time when the signed sum exceeds INT64_MAX"]
+server = ["src/commands/pexpire.json", "src/expire.c"]
+
+[form.pexpireat]
+arguments = "PEXPIREAT key unix-milliseconds"
+reply = "0 for a missing key after lookup. 1 sets the supplied absolute deadline or deletes the key immediately when it is at or before the snapshot."
+errors = ["Integer/range error"]
+server = ["src/commands/pexpireat.json", "src/expire.c"]
+
+[form.pttl]
+arguments = "PTTL key"
+reply = "-2 for an absent key after lookup, -1 for a key without a deadline, otherwise the remaining whole milliseconds in the snapshot, including 0 at equality when the key is still retained."
+server = ["src/commands/pttl.json", "src/expire.c"]
+
+[form.persist]
+arguments = "PERSIST key"
+reply = "1 removes the deadline from a visible volatile key and keeps its value. 0 for an absent or already persistent key."
+server = ["src/commands/persist.json", "src/expire.c"]
+
+[form.get]
+arguments = "GET key"
+effect = "Lookup cleanup, then delegate to the old string read. A visible entry keeps its deadline even on WRONGTYPE."
+server = ["src/t_string.c", "src/db.c"]
+
+[form.set]
+arguments = "SET key value"
+effect = "Lookup cleanup, then delegate to plain SET. The new string has no deadline, including on overwrite or type replacement."
+server = ["src/t_string.c", "src/db.c"]
+
+[form.del]
+arguments = "DEL key [key ...]"
+effect = "Lookup cleanup for the supplied keys, then delegate to the old deletion. Count only visible removals once per key. Deletion discards the deadline."
+server = ["src/db.c"]
+
+[form.lpush]
+arguments = "LPUSH key element [element ...]"
+effect = "Lookup cleanup, then delegate to the old push. A surviving existing entry keeps its deadline, including on WRONGTYPE. Creation starts without a deadline."
+server = ["src/t_list.c", "src/db.c"]
+
+[form.lpop]
+arguments = "LPOP key"
+effect = "Lookup cleanup, then delegate to the old pop. Surviving entries keep their deadline, including on WRONGTYPE, and popping the last element discards it."
+server = ["src/t_list.c", "src/db.c"]
+
+[evidence]
+defs = "Silmaril/Servers/Redis/Lifetime/Defs.lean"
+theorems = "Silmaril/Servers/Redis/Lifetime/Thms.lean"
+checks = "Silmaril/Servers/Redis/Lifetime/Checks.lean"
+lean = "lake build --wfail +Silmaril.Servers.Redis.Lifetime.Checks"
+upstream = "bash docs/projects/redis-c1/check_lifetime.sh"
+upstream_tests = ["tests/unit/expire.tcl"]
+upstream_observations = "Pinned linux/amd64 image. The probe uses EVAL as a fixed-snapshot test harness and DEBUG to control sampling. Exact lookup-versus-active equality follows from the pinned source and is exercised in Lean. The runtime probe uses no timing assumption about millisecond equality."
+claim = "Model theorems and selected pinned command traces. Implementation refinement is open."
