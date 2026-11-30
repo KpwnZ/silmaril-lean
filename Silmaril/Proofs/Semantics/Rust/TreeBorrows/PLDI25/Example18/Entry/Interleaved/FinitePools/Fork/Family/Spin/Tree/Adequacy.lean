@@ -42,7 +42,7 @@ private theorem returned_later {program : OpenCall.Program} {p q : Pool} {schedu
     have keeps := Fair.steps_other (.cons edge .refl) old (by simpa using apart)
     exact ih (keeps.trans returned)
 
-private theorem round_return {program : OpenCall.Program} {start : Pool} (run : Fair.Run program start)
+theorem round_return {program : OpenCall.Program} {start : Pool} (run : Fair.Run program start)
     {k n i : Nat} {v : Source.Result} (before : k ≤ n) (returned : (run.pool k).threads[i]? = some (.inr v)) :
     (run.pool n).threads[i]? = some (.inr v) := by
   induction before with
