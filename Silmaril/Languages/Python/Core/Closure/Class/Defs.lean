@@ -99,15 +99,93 @@ def build {layout : Layout} (globals : String → Option Value) (heap : Heap) (f
   | .object => return ⟨⟨heap.next⟩, name, moduleName, none, fields⟩
   | .linked identity => return ⟨⟨heap.next⟩, name, moduleName, some identity, fields⟩
 
-def instanceDictionary (heap : Heap) : Value → Except Failure Value
-  | .linkedInstance instanceValue =>
-    match heap.lookup instanceValue.identity, heap.lookup instanceValue.classId with
-    | some (some (.linkedInstance stored)), some (some (.linkedClass definition)) =>
-      if stored = instanceValue && definition.identity = instanceValue.classId &&
-          (heap.dictionaryEntries? instanceValue.dictionary).isSome then
-        .ok (.dictionary instanceValue.dictionary)
-      else .error .unsupportedClass
-    | _, _ => .error .unsupportedClass
+def instanceParts (heap : Heap) : Value →
+    Except Failure (LinkedClass × Core.Module.Dictionary.Object × List Core.Module.Dictionary.Entry)
+  | .linkedInstance instanceValue => do
+    let some (some (.linkedInstance stored)) := heap.lookup instanceValue.identity
+      | throw .unsupportedClass
+    let some (some (.linkedClass definition)) := heap.lookup instanceValue.classId
+      | throw .unsupportedClass
+    unless stored = instanceValue && definition.identity = instanceValue.classId do
+      throw .unsupportedClass
+    let some entries := heap.dictionaryEntries? instanceValue.dictionary | throw .unsupportedClass
+    return (definition, instanceValue.dictionary, entries)
   | _ => .error .unsupportedClass
+
+def attributeKey (name : String) : Core.Module.Dictionary.Atom :=
+  .text (Core.Text.ofString name)
+
+def missingAttribute (name field : String) : Failure :=
+  let typeName := String.fromUTF8Lossy (name.toUTF8.extract 0 100)
+  .defined (.raisedInstance (.message .attributeError
+    (Core.Text.ofString s!"'{typeName}' object has no attribute '{field}'")))
+
+def instanceDictionary (heap : Heap) : Value → Except Failure Value
+  | .stockObject identity =>
+    if heap.hasStockObject identity then .error (missingAttribute "object" "__dict__")
+    else .error .unsupportedClass
+  | receiver => (instanceParts heap receiver).map fun (_, dictionary, _) => .dictionary dictionary
+
+/-- Class namespace fallback follows only live, earlier class definitions. -/
+def lookupField (heap : Heap) (field : String) : Nat → LinkedClass → Except Failure (Option Core.Module.Dictionary.Atom)
+  | 0, _ => .error .unsupportedClass
+  | fuel + 1, definition =>
+    match definition.attributes.lookup field, definition.base with
+    | some value, _ => .ok (some value)
+    | none, none => .ok none
+    | none, some base => do
+      let some (some (.linkedClass parent)) := heap.lookup base | throw .unsupportedClass
+      unless parent.identity = base && base.address < definition.identity.address do
+        throw .unsupportedClass
+      lookupField heap field fuel parent
+
+def readAttribute (heap : Heap) (receiver : Value) (field : String) : Except Failure Value := do
+  if reserved field then throw .unsupportedClass
+  match receiver with
+  | .stockObject identity =>
+    if heap.hasStockObject identity then throw (missingAttribute "object" field)
+    else throw .unsupportedClass
+  | _ =>
+    let (definition, _, entries) ← instanceParts heap receiver
+    let value ← match Core.Module.Dictionary.lookup entries (attributeKey field) with
+      | some value => pure (some value)
+      | none => lookupField heap field heap.next definition
+    (value.map Value.ofTupleElement).elim (.error (missingAttribute definition.name field)) .ok
+
+/-- The source expression of a store precedes target evaluation. For item
+targets the receiver precedes the key, including for deletion. -/
+inductive Mutation (operand : Type) where
+  | storeAttribute (receiver : operand) (field : String) (source : operand)
+  | storeItem (receiver key source : operand)
+  | deleteItem (receiver key : operand)
+
+abbrev DictionaryUpdate := Core.Module.Dictionary.Object × List Core.Module.Dictionary.Entry
+
+def storeAttribute (heap : Heap) (receiver : Value) (field : String)
+    (source : Value) : Except Failure DictionaryUpdate := do
+  if reserved field then throw .unsupportedClass
+  match receiver with
+  | .stockObject _ => throw (receiver.rejectStockAttributeStore heap field)
+  | _ =>
+    let (_, dictionary, entries) ← instanceParts heap receiver
+    let some value := source.tupleElement? | throw .unsupportedDictionaryOperand
+    return (dictionary, Core.Module.Dictionary.insert (attributeKey field, value) entries)
+
+def itemTarget (heap : Heap) (receiver key : Value) :
+    Except Failure (Core.Module.Dictionary.Object × List Core.Module.Dictionary.Entry × Core.Module.Dictionary.Atom) := do
+  let .dictionary dictionary := receiver | throw .unsupportedDictionaryOperand
+  let some entries := heap.dictionaryEntries? dictionary | throw .unsupportedDictionaryOperand
+  let some atom := key.tupleElement? | throw .unsupportedDictionaryOperand
+  return (dictionary, entries, atom)
+
+def storeItem (heap : Heap) (receiver key source : Value) : Except Failure DictionaryUpdate := do
+  let (dictionary, entries, atom) ← itemTarget heap receiver key
+  let some value := source.tupleElement? | throw .unsupportedDictionaryOperand
+  return (dictionary, Core.Module.Dictionary.insert (atom, value) entries)
+
+def deleteItem (heap : Heap) (receiver key : Value) : Except Failure DictionaryUpdate := do
+  let (dictionary, entries, atom) ← itemTarget heap receiver key
+  let some remaining := Core.Module.Dictionary.erase entries atom | throw (.defined (.missingDictionaryKey atom))
+  return (dictionary, remaining)
 
 end Silmaril.Languages.Python.Core.Closure.Class

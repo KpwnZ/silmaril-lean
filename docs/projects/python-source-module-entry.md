@@ -890,13 +890,29 @@ The ordinary and Finite runners preserve the reached heap and agree on
 all steps with the supplied class builder. Seeded invocation uses the
 same executor and records its existing published-call receipt.
 
-The byte-exact `test_object_class.py` prefix through line 22 completes
-with supplemental stock bindings and both pinned helper placements.
-It constructs `Cdict`, instantiates it, and compares its instance
-dictionary with a separately allocated empty display. The four fixed
-profiles stop at missing `object` on line 3 of the admitted prefix.
-The first rejected statement in the full pin is the instance attribute
-assignment on line 23.
+Ordinary linked instance attributes use the same backing dictionary as
+the live `__dict__` handle. A checked attribute store looks up the receiver
+after evaluating its right-hand side and inserts the field's text key into
+that cell. A read checks the instance dictionary before the class namespace
+and follows validated single-base links for inherited scalar fields. Missing
+attributes deliver the stock `AttributeError` message.
+
+Single-target item assignment evaluates the right-hand side, then the
+dictionary receiver, then the key. Item deletion evaluates only the receiver
+and key in that order. Both accept a live dictionary handle including an
+alias saved before the mutation. Exact scalar and text keys and values use
+the existing dictionary equality and insertion rules. A missing deletion
+reports `KeyError` with the original evaluated key. A failed preparation
+retains the reached heap and leaves the dictionary cell untouched. Ordinary
+and Finite execution agree on the write and the reached state. These
+mutations are in straight-line linked bodies. Initializers, replacement or
+deletion of `__dict__`, and descriptor dispatch remain outside this profile.
+
+The byte-exact `test_object_class.py` prefix completes through the mutation
+and equality checkpoint on line 28 with supplemental stock bindings and
+both pinned helper placements. The four fixed profiles stop at missing
+`object` on line 3 of the admitted prefix. The full pin parses and checked
+lowering first rejects the class on line 30, whose body defines `__init__`.
 
 The adjacent keyword discard profile checks a bare call immediately
 after its undecorated function definition. The definition has one required

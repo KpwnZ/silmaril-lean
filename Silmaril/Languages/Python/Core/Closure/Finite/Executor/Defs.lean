@@ -83,6 +83,7 @@ def enter (active : Dispatch.Active Closure.Executor.Body Closure.Executor.Conti
 def preparation : Closure.Executor.Preparation HeapTable where
   project := HeapTable.project
   allocate heap value := (heap.reserve 1).bind ⟨heap.next⟩ value (Nat.lt_succ_self heap.next)
+  write := HeapTable.write
   callStockObject heap
     | 0 =>
       let identity : CellId := ⟨heap.next⟩
@@ -164,6 +165,10 @@ def advanceWith (rows : CodeRows) (globals : GlobalLookup) (builder : Class.Buil
   | .running source (.defineClass destination plan next) stack =>
     some <| match Closure.Executor.evalClassWith preparation globals builder source.frame plan source.heap with
     | .ok value reached => resumeStore { source with heap := reached } destination value next stack
+    | .error failure reached => fail reached stack failure
+  | .running source (.mutate mutation next) stack =>
+    some <| match Closure.Executor.evalMutationWith preparation globals source.frame mutation source.heap with
+    | .ok _ reached => (none, .running { source with heap := reached } next stack)
     | .error failure reached => fail reached stack failure
   | .running source (.tryExcept plan next) stack =>
     some (afterTry (Try.run (tryOperations globals) source plan) next stack)
