@@ -1,13 +1,34 @@
-# Collatz cycle search
+# Collatz iteration and cycle search
 
-`Silmaril.Computability.Collatz` searches for nontrivial positive cycles of the
-ordinary Collatz map. A witness consists of a positive start and a positive
-return time. The orbit must return to its start and avoid 1 at every position
+`Silmaril.Computability.Collatz` defines the ordinary per-input loop and
+searches for nontrivial positive cycles. A cycle witness consists of a
+positive start and a positive return time. The orbit must return to its start
+and avoid 1 at every position
 before that return. The return time need not be minimal. The proof repeats the
 witnessed lap to show that the positive start never reaches 1. An unbounded
 orbit can also be a Collatz counterexample, and this search covers only
 periodic counterexamples.
 [Timothy Chow’s cycle-search construction](https://scottaaronson.blog/?p=2725#comment-1085233)
+
+## Per-input halting and sequential beeps
+
+The per-input loop tests its current value for 1, stops on success, and
+otherwise performs one ordinary Collatz update. `haltsWithin fuel n` executes
+this loop with a budget of `fuel` updates. It reports success exactly when some
+iterate at index at most `fuel` equals 1. In particular, input 1 succeeds
+with zero updates. `orbitHalts_iff` gives the unbounded per-input equivalence,
+and `conjecture_iff_all_inputs_halt` states that the Collatz conjecture is
+halting on every positive input.
+
+A sequential program starts at 1 and runs this loop on each successive
+integer. On success it emits one beep and advances to the next input.
+`EmitsAtLeast k` records the first `k` completions in order as a finite trace
+of successful per-input runs. `emitsInfinitely_iff` states that all such
+prefixes exist exactly when the conjecture holds. `eventuallyQuiet_iff`
+states that a finite prefix with no next beep exists exactly when there is
+a positive counterexample. After `k` beeps, a missing next beep identifies
+input `k + 1` as a counterexample. The checked positive example traces the
+first three beeps using 0, 1 and 7 ordinary updates on inputs 1, 2 and 3.
 
 ## Counts and search order
 
@@ -41,7 +62,31 @@ definitions, theorems and examples with the pinned toolchain.
 lake build --wfail +Silmaril.Computability.Collatz.Thms +Silmaril.Computability.Collatz.Examples
 ```
 
-## Future binary machine contract
+## Future binary machines
+
+For a concrete per-input TM, generate a binary transition table with a
+checkpoint for a represented natural and routines for testing 1, inspecting
+parity, dividing by 2, and computing `3*n + 1` with a carry. Use the pair
+encoding `10` for bit 0 and `11` for bit 1, least significant bit first on
+an otherwise zero tape, as in Michel's input convention. Prove that each
+checkpoint other than 1 reaches the next checkpoint in finitely many tape
+steps, with the natural updated exactly by `step` and no intervening halt.
+At 1 the machine takes the terminal action. This proves halting iff
+`OrbitHalts n` on each positive `n` encoded on an otherwise blank tape.
+[Michel, §5.4](https://arxiv.org/html/1409.7322v1#S5.SS4)
+
+The blank-tape beeping variant can use the same arithmetic routines with
+two unbounded counters for the current input and current orbit value. Its
+initializer sets both to 1. On reaching 1, use one entry into a designated
+control state as the beep, then increment the input and copy it into the
+orbit counter. The compiled trace should preserve and reflect the ordered
+beeps with finite progress between source checkpoints and no beep during
+an ordinary arithmetic update. The observable is
+state entry, so time spent in other control states contributes only tape
+steps. Verify that the target produces a prefix of `k` beeps exactly when
+`EmitsAtLeast k` holds.
+
+### Cycle search contract
 
 A future construction can simulate the stage loop given by
 `searchWithin_succ` on a single bi-infinite binary tape with all-zero blank,

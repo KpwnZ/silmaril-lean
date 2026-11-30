@@ -3,7 +3,7 @@ module
 public import Init.Data.List.Range
 
 /-!
-A fair search for cycles of the ordinary Collatz map on positive naturals.
+A per-input Collatz loop, its sequential beep observations, and a fair cycle search.
 Each odd step is `3*n+1` and each even step is `n/2`. A certificate excludes
 the orbit through 1. See `docs/projects/collatz-cycle-search.md` for the scope,
 step conventions and future machine compilation contract.
@@ -21,6 +21,26 @@ def step (n : Nat) : Nat :=
 def iterate : Nat → Nat → Nat
   | 0, n => n
   | k + 1, n => iterate k (step n)
+
+/-- Test whether the per-input loop stops at 1 within the given number of ordinary updates.
+The initial value is tested even with zero updates available. -/
+def haltsWithin : Nat → Nat → Bool
+  | 0, n => n == 1
+  | k + 1, n => n == 1 || haltsWithin k (step n)
+
+/-- The per-input loop has a finite execution stopping at 1. -/
+def OrbitHalts (n : Nat) : Prop :=
+  ∃ fuel, haltsWithin fuel n = true
+
+/-- Every positive input eventually reaches 1 under ordinary Collatz iteration. -/
+def Conjecture : Prop :=
+  ∀ n, 0 < n → ∃ k, iterate k n = 1
+
+/-- A sequential loop starting from input 1 emits one beep per completed input.
+An additional beep requires that the next input's per-input loop halts. -/
+inductive EmitsAtLeast : Nat → Prop
+  | zero : EmitsAtLeast 0
+  | next {k : Nat} : EmitsAtLeast k → OrbitHalts (k + 1) → EmitsAtLeast (k + 1)
 
 /-- The shortcut that combines an odd update with the following division by two. -/
 def acceleratedStep (n : Nat) : Nat :=

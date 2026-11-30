@@ -1,11 +1,42 @@
 module
 
 public import Silmaril.Computability.Collatz.Defs
+import Silmaril.Proofs.Computability.Collatz.Iteration
 import Silmaril.Proofs.Computability.Collatz.Search
 
 public section
 
 namespace Silmaril.Computability.Collatz
+
+/-- The bounded per-input loop stops exactly when an iterate within the bound equals 1. -/
+theorem haltsWithin_eq_true (fuel n : Nat) :
+    haltsWithin fuel n = true ↔ ∃ k ≤ fuel, iterate k n = 1 :=
+  Proofs.Computability.Collatz.haltsWithin_eq_true fuel n
+
+/-- The per-input loop halts exactly when its orbit reaches 1. -/
+theorem orbitHalts_iff (n : Nat) : OrbitHalts n ↔ ∃ k, iterate k n = 1 :=
+  Proofs.Computability.Collatz.orbitHalts_iff n
+
+/-- The full conjecture is universal halting of the per-input loop over positive inputs. -/
+theorem conjecture_iff_all_inputs_halt :
+    Conjecture ↔ ∀ n, 0 < n → OrbitHalts n := by
+  simp only [Conjecture, orbitHalts_iff]
+
+/-- The first `k` beeps occur exactly when all the inputs from 1 through `k` halt. -/
+theorem emitsAtLeast_iff (k : Nat) :
+    EmitsAtLeast k ↔ ∀ n, 0 < n → n ≤ k → OrbitHalts n :=
+  Proofs.Computability.Collatz.emitsAtLeast_iff k
+
+/-- The sequential loop emits infinitely often exactly when the full conjecture holds. -/
+theorem emitsInfinitely_iff : (∀ k, EmitsAtLeast k) ↔ Conjecture := by
+  rw [conjecture_iff_all_inputs_halt]
+  exact ⟨fun h n hn => (emitsAtLeast_iff n).mp (h n) n hn (Nat.le_refl n),
+    fun h k => (emitsAtLeast_iff k).mpr fun n hn _ => h n hn⟩
+
+/-- The sequential loop emits a finite number of beeps exactly when a counterexample exists. -/
+theorem eventuallyQuiet_iff :
+    (∃ k, EmitsAtLeast k ∧ ¬ EmitsAtLeast (k + 1)) ↔ ∃ n, IsCounterexample n :=
+  Proofs.Computability.Collatz.eventuallyQuiet_iff
 
 /-- Every ordinary iterate of a positive input is positive. -/
 theorem iterate_pos {k n : Nat} (hn : 0 < n) : 0 < iterate k n :=
