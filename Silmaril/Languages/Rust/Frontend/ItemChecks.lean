@@ -11,6 +11,7 @@ import all Silmaril.Languages.Rust.Grammar.ModuleBody.Defs
 import Silmaril.Languages.Rust.Grammar.ModuleBody.Thms
 import all Silmaril.Languages.Rust.Grammar.Parser
 import all Silmaril.Languages.Rust.Grammar.SimplePath
+import all Silmaril.Languages.Rust.Grammar.Visibility.Defs
 import Silmaril.Languages.Rust.Grammar.Visibility.Thms
 import all Silmaril.Languages.Rust.Token.Group
 import all Silmaril.Languages.Rust.Token.Lex
@@ -260,7 +261,6 @@ example : issue (parseItemFile "pub #[a] struct S;") = some (.parse, .expected, 
 example : issue (parseItemFile "struct S {} #[a]") = some (.parse, .expected, ⟨16, 16⟩) := by cbv
 example : issue (parseItemFile "pub() struct S;") = some (.parse, .expected, ⟨4, 4⟩) := by cbv
 example : issue (parseItemFile "pub(crate self) struct S;") = some (.parse, .expected, ⟨4, 9⟩) := by cbv
-example : issue (parseItemFile "pub(in crate) struct S;") = some (.parse, .expected, ⟨4, 6⟩) := by cbv
 example : issue (parseItemFile "struct gen;") = some (.parse, .expected, ⟨7, 10⟩) := by cbv
 example : issue (parseItemFile "struct S { a T }") = some (.parse, .expected, ⟨13, 14⟩) := by cbv
 example : issue (parseItemFile "struct S { a: T b: T }") = some (.parse, .expected, ⟨16, 17⟩) := by cbv
@@ -279,7 +279,6 @@ example : issue (parseItemFile "enum E where T: X { A }") = some (.parse, .unsup
 example : issue (parseItemFile "enum E { A = 1 }") = some (.parse, .unsupported, ⟨11, 12⟩) := by cbv
 example : issue (parseItemFile "enum E { A() = 1 }") = some (.parse, .unsupported, ⟨13, 14⟩) := by cbv
 example : issue (parseItemFile "enum E { A { x T } }") = some (.parse, .expected, ⟨15, 16⟩) := by cbv
-example : issue (parseItemFile "enum E { A(pub(in crate) T) }") = some (.parse, .expected, ⟨15, 17⟩) := by cbv
 example : issue (parseItemFile "enum E { A(#![a] T) }") = some (.parse, .unsupported, ⟨11, 16⟩) := by cbv
 example : issue (parseItemFile "enum E { #![a] A }") = some (.parse, .unsupported, ⟨9, 14⟩) := by cbv
 example : issue (parseItemFile "enum E { #[a] }") = some (.parse, .expected, ⟨14, 14⟩) := by cbv
@@ -305,7 +304,7 @@ example : issue (parseItemFile "m!{};") = some (.parse, .expected, ⟨4, 5⟩) :
 example : issue (parseItemFile "mod m { n!{}; }") = some (.parse, .expected, ⟨12, 13⟩) := by cbv
 example : issue (parseItemFile "pub m!();") = some (.parse, .unsupported, ⟨0, 3⟩) := by cbv
 example : issue (parseItemFile "mod m { pub(crate) n!{} }") = some (.parse, .unsupported, ⟨8, 18⟩) := by cbv
-example : issue (parseItemFile "pub(in crate) m!{}") = some (.parse, .expected, ⟨4, 6⟩) := by cbv
+example : issue (parseItemFile "pub(in crate) m!{}") = some (.parse, .unsupported, ⟨0, 13⟩) := by cbv
 example : issue (parseItemFile "m! x") = some (.parse, .expected, ⟨3, 4⟩) := by cbv
 example : issue (parseItemFile "m!=();") = some (.parse, .expected, ⟨1, 3⟩) := by cbv
 example : issue (parseItemFile "m!([)]") = some (.group, .mismatchedClose, ⟨4, 5⟩) := by cbv
@@ -319,6 +318,75 @@ example : issue (parseItemFile "struct S { m!() }") = some (.parse, .expected, �
 example : issue (parseItemFile "fn f() { m!(); }") = some (.parse, .expected, ⟨10, 11⟩) := by cbv
 example : issue (parseItemFile "fn f() { let x = m!(); }") = some (.parse, .expected, ⟨18, 19⟩) := by cbv
 example : issue (parseItemFile "mod m { n!{} #![a] }") = some (.parse, .unsupported, ⟨13, 18⟩) := by cbv
+
+private def crateVisPath : SimplePath :=
+  ⟨⟨12, 31⟩, none, ⟨⟨12, 17⟩, "crate"⟩,
+    [⟨⟨17, 19⟩, ⟨⟨19, 24⟩, "r#gen"⟩⟩, ⟨⟨24, 26⟩, ⟨⟨26, 31⟩, "café"⟩⟩]⟩
+
+#guard match parseItemFile "#[v] pub(in crate::r#gen::café) struct S;" with
+  | .ok ⟨⟨0, 42⟩, [],
+      [⟨⟨[_], some (.restrictedIn ⟨5, 8⟩ ⟨8, 9⟩ ⟨9, 11⟩
+        ⟨⟨12, 31⟩, none, ⟨⟨12, 17⟩, "crate"⟩,
+          [⟨⟨17, 19⟩, ⟨⟨19, 24⟩, "r#gen"⟩⟩, ⟨⟨24, 26⟩, ⟨⟨26, 31⟩, "café"⟩⟩]⟩ ⟨31, 32⟩)⟩,
+        .structItem ⟨⟨33, 42⟩, ⟨33, 39⟩, ⟨⟨40, 41⟩, "S", false⟩, .unit ⟨41, 42⟩⟩⟩]⟩ => true
+  | _ => false
+
+example : itemPrefix "pub(in super::super) struct S; mod m;" = .ok
+    (⟨⟨[], some (.restrictedIn ⟨0, 3⟩ ⟨3, 4⟩ ⟨4, 6⟩
+        ⟨⟨7, 19⟩, none, ⟨⟨7, 12⟩, "super"⟩, [⟨⟨12, 14⟩, ⟨⟨14, 19⟩, "super"⟩⟩]⟩ ⟨19, 20⟩)⟩,
+      .structItem ⟨⟨21, 30⟩, ⟨21, 27⟩, name 28 29 "S", .unit ⟨29, 30⟩⟩⟩,
+      [.leaf ⟨31, 34⟩ (.word "mod"), .leaf ⟨35, 36⟩ (.word "m"),
+        .leaf ⟨36, 37⟩ (.punct ';' .alone)]) := by cbv
+
+-- Rust validation rejects visibility on enum variants and tuple fields.
+example : parseItemFile "enum E { pub(in self) A(pub(in super) ()) }" = .ok
+    ⟨⟨0, 43⟩, [],
+      [⟨⟨[], none⟩, .enumItem ⟨⟨0, 43⟩, ⟨0, 4⟩, name 5 6 "E", ⟨7, 8⟩, ⟨42, 43⟩,
+        [⟨⟨[], some (.restrictedIn ⟨9, 12⟩ ⟨12, 13⟩ ⟨13, 15⟩
+            ⟨⟨16, 20⟩, none, ⟨⟨16, 20⟩, "self"⟩, []⟩ ⟨20, 21⟩)⟩,
+          ⟨⟨22, 41⟩, name 22 23 "A", .tuple ⟨23, 24⟩ ⟨40, 41⟩
+            [⟨⟨[], some (.restrictedIn ⟨24, 27⟩ ⟨27, 28⟩ ⟨28, 30⟩
+                ⟨⟨31, 36⟩, none, ⟨⟨31, 36⟩, "super"⟩, []⟩ ⟨36, 37⟩)⟩,
+              ⟨⟨38, 40⟩, .unit ⟨38, 40⟩, none⟩⟩], none⟩⟩]⟩⟩]⟩ := by cbv
+
+example : issue (parseItemFile "pub(in) struct S;") = some (.parse, .expected, ⟨6, 6⟩) := by cbv
+example : issue (parseItemFile "pub(in outer) struct S;") = some (.parse, .expected, ⟨7, 12⟩) := by cbv
+example : issue (parseItemFile "pub(in ::crate) struct S;") = some (.parse, .expected, ⟨7, 8⟩) := by cbv
+example : issue (parseItemFile "pub(in r#gen) struct S;") = some (.parse, .expected, ⟨7, 12⟩) := by cbv
+example : issue (parseItemFile "pub(in crate: :m) struct S;") = some (.parse, .expected, ⟨12, 13⟩) := by cbv
+example : issue (parseItemFile "pub(in crate::) struct S;") = some (.parse, .expected, ⟨14, 14⟩) := by cbv
+example : issue (parseItemFile "pub(in crate extra) struct S;") = some (.parse, .expected, ⟨13, 18⟩) := by cbv
+example : issue (parseItemFile "pub(in crate::gen) struct S;") = some (.parse, .expected, ⟨14, 17⟩) := by cbv
+example : issue (parseItemFile "pub(in crate::r#self) struct S;") = some (.lex, .invalidLexeme, ⟨14, 20⟩) := by cbv
+example : issue (parseItemFile "pub(in crate<T>) struct S;") = some (.parse, .expected, ⟨12, 13⟩) := by cbv
+
+private def groupedIn (children : List TokenTree) (suffix : List TokenTree) : List TokenTree :=
+  .leaf ⟨5, 8⟩ (.word "pub") ::
+    .group .paren ⟨8, 9⟩ ⟨31, 32⟩ (.leaf ⟨9, 11⟩ (.word "in") :: children) :: suffix
+
+example (suffix : List TokenTree) :
+    Grammar.parseVisibilityPrefix
+      (groupedIn [.leaf ⟨12, 17⟩ (.word "crate"),
+        .leaf ⟨17, 18⟩ (.punct ':' .joint), .leaf ⟨18, 19⟩ (.punct ':' .alone),
+        .leaf ⟨19, 24⟩ (.word "r#gen"),
+        .leaf ⟨24, 25⟩ (.punct ':' .joint), .leaf ⟨25, 26⟩ (.punct ':' .alone),
+        .leaf ⟨26, 31⟩ (.word "café")] suffix) =
+      .ok (some (.restrictedIn ⟨5, 8⟩ ⟨8, 9⟩ ⟨9, 11⟩ crateVisPath ⟨31, 32⟩), suffix) :=
+  Grammar.parseVisibilityPrefix_complete
+    (.restrictedIn (.path (by decide) (.step (by cbv) (.step (by cbv) .nil))))
+
+-- Adjacent spans alone are insufficient. The first separator token must be joint.
+example (suffix : List TokenTree) :
+    issue (Grammar.parseVisibilityPrefix
+      (groupedIn [.leaf ⟨12, 17⟩ (.word "crate"),
+        .leaf ⟨17, 18⟩ (.punct ':' .alone), .leaf ⟨18, 19⟩ (.punct ':' .alone),
+        .leaf ⟨19, 31⟩ (.word "café")] suffix)) = some (.parse, .expected, ⟨17, 18⟩) := by cbv
+
+-- No segment may come from the outer siblings after the closing delimiter.
+example : issue (Grammar.parseVisibilityPrefix
+      (groupedIn [.leaf ⟨12, 16⟩ (.word "self"),
+        .leaf ⟨29, 30⟩ (.punct ':' .joint), .leaf ⟨30, 31⟩ (.punct ':' .alone)]
+        [.leaf ⟨33, 38⟩ (.word "r#gen")])) = some (.parse, .expected, ⟨31, 31⟩) := by cbv
 
 -- The proof identifies the same exact suffix and annotation spans used by the
 -- item parser. The suffix is arbitrary.

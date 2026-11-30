@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Frontend.Module.Defs
 public import Silmaril.Languages.Starlark.Modules.Resolve.Thms
+public import Silmaril.Languages.Starlark.Modules.Thms
 public import Silmaril.Languages.Starlark.Functions.Lowering.Denotation.Thms
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.Branch
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.CallArguments
@@ -16,6 +17,16 @@ namespace Silmaril.Languages.Starlark.Frontend.Module
 theorem initializes_iff_run (parsed : ParsedModule) (out : Modules.Resolve.Result) :
     Modules.Resolve.Initializes parsed.toCommands (fun _ => none) {} #[] out ↔ parsed.run = out :=
   Modules.Resolve.initializes_iff_runModule parsed.toCommands (fun _ => none) {} #[] out
+
+/-- After successful UTF-8 intake, the module judgment covers validation,
+publication and the exact residual state of the public entry point. -/
+theorem initializes_iff_runUtf8 {bytes : ByteArray} {parsed : ParsedModule}
+    (parsedBytes : parseUtf8 bytes = .ok parsed) (out : Modules.Resolve.Result) :
+    Modules.Resolve.Initializes parsed.toCommands (fun _ => none) {} #[] out ↔
+      runUtf8 bytes = out.mapError IntakeError.validation := by
+  rw [initializes_iff_run, runUtf8, parsedBytes]
+  change _ ↔ parsed.run.mapError IntakeError.validation = out.mapError IntakeError.validation
+  cases parsed.run <;> cases out <;> simp [Except.mapError]
 
 /-- Successful lowering preserves explicit keyword names in source order,
 including any repetitions for normalized validation. -/
@@ -55,6 +66,39 @@ theorem resolveTarget_lowerTarget (slot : String → Binding) (unsupported : Mod
     (target : TargetPattern) :
     Modules.Resolve.resolveTarget slot unsupported (lowerTarget target) = .ok (targetLayout slot target) :=
   Silmaril.Proofs.Languages.Starlark.Frontend.Module.resolveTarget_lowerTarget slot unsupported target
+
+/-- Module target leaves enter the global occurrence list at the command's
+position, retaining repetitions for the collision check. -/
+theorem assignTarget_globalNames (before after : List Modules.Resolve.Command)
+    (target : TargetPattern) (rhs : Resolve.SourceExpr) :
+    Modules.Resolve.globalNames (before ++ .assignTarget (lowerTarget target) rhs :: after) =
+      Modules.Resolve.globalNames before ++ (targetLayout Modules.globalSlot target).2 ++
+        Modules.Resolve.globalNames after := by
+  simp [Modules.Resolve.globalNames, resolveTarget_lowerTarget, List.append_assoc]
+  rfl
+
+/-- A reached global pattern assignment uses one RHS result and the same
+ordered binder as function suites. Its effects precede module publication. -/
+theorem assignModuleTarget_agrees (span : Span) (target : TargetPattern) (value : CallOperand)
+    (rhs : LoweredOperand) (lowered : lowerOperand value = .ok rhs)
+    (block : Modules.Resolve.BlockContext) (program : Functions.Program)
+    (resolved : Functions.Lowering.Expr) (reads : List Binding)
+    (operand : Resolve.resolveTracked block.reads rhs.expression = .ok (resolved, reads))
+    (host : Modules.Catalog) (state : Lists.State) (out : Modules.Result Unit) :
+    let command := Modules.Resolve.Command.assignTarget (lowerTarget target) rhs.expression
+    let pattern := (targetLayout Modules.globalSlot target).1
+    let code := Modules.Command.exec (.assignTargetExpr pattern resolved)
+    lowerCommand ⟨span, .assignTarget target value⟩ = .ok (some ⟨span, command, rhs.applications⟩) ∧
+      Modules.Resolve.elaborateCommand block command program = .ok (code, program) ∧
+      (Modules.Executes program host state code out ↔
+        Modules.afterCode (Lists.Outcome.resume (denoteExpr program (List.range program.size) resolved state)
+          fun value next => Lists.Outcome.resume (Lists.Iteration.bindTarget pattern value next) fun () =>
+            pure .next) = out) := by
+  refine ⟨by simp [lowerCommand_assignTarget, lowered, bind, Except.bind, pure, Except.pure],
+    Modules.Resolve.elaborateCommand_patternAssignment _ _ _ _ _ _ _
+      (resolveTarget_lowerTarget _ _ _) operand, ?_⟩
+  rw [Modules.executes_iff_runCommand]
+  simp only [Modules.runCommand, Modules.TopCode.body, Functions.run, Functions.denoteBody, denoteExpr]
 
 /-- Every target leaf is a binder in the whole function, even when the
 statement is unreachable. -/

@@ -78,4 +78,16 @@ theorem compileBody_patternAssignment (block : BlockContext) (target rhs : Lower
   simp [compileBody, checked, readExpr, operand, Except.mapError,
     bind, StateT.bind, Except.bind, lift_ok, pure, StateT.pure, Except.pure]
 
+open Functions Lowering.Resolve Lists.Iteration in
+/-- Module pattern assignment uses global slots and the existing RHS
+resolver in the collected module block. -/
+theorem elaborateCommand_patternAssignment (block : BlockContext) (target rhs : Lowering.Resolve.SourceExpr)
+    (program : Program) (layout : LoopTarget × List String) (value : Lowering.Expr) (reads : List Binding)
+    (checked : resolveTarget globalSlot .unsupportedAssignmentTarget target = .ok layout)
+    (operand : resolveTracked block.reads rhs = .ok (value, reads)) :
+    elaborateCommand block (.assignTarget target rhs) program =
+      .ok (.exec (.assignTargetExpr layout.1 value), program) := by
+  simp [elaborateCommand, checked, readExpr, operand, Except.mapError,
+    bind, StateT.bind, Except.bind, lift_ok, pure, StateT.pure, Except.pure]
+
 end Silmaril.Languages.Starlark.Modules.Resolve

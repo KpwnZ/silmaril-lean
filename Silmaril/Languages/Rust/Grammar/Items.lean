@@ -198,12 +198,53 @@ private def parseMacroItem (eofByte : Nat) (visibility : Option Visibility)
   if let some visibility := visibility then
     let span := match visibility with
       | .pub span => span
-      | .restricted pubSpan _ _ _ closeSpan => ⟨pubSpan.startByte, closeSpan.endByte⟩
+      | .restricted pubSpan _ _ _ closeSpan | .restrictedIn pubSpan _ _ _ closeSpan =>
+        ⟨pubSpan.startByte, closeSpan.endByte⟩
     throw ⟨.parse, .unsupported, span, none, "visibility is not allowed on macro invocation items"⟩
   match invocation.payload.delimiter, rest with
   | .brace, _ => return (⟨invocation, none⟩, rest)
   | _, .leaf semiSpan (.punct ';' _) :: rest => return (⟨invocation, some semiSpan⟩, rest)
   | _, _ => throw (expectedItemSyntax eofByte rest "; after macro invocation")
+
+private def parseAssociatedBody (eofByte : Nat) (allowDeclaration : Bool) (trees : List TokenTree) :
+    Except Diagnostic (AssociatedBody × List TokenTree) := do
+  let .group .brace openBrace closeBrace children :: rest := trees
+    | throw (expectedItemSyntax eofByte trees "associated item braces")
+  let (attrs, functions) ← ItemSequence.parseAssociated closeBrace.startByte children fun outer trees => do
+    let (decoration, trees) ← decorate outer trees
+    let (fn, rest) ← parseAssociatedFnPrefix closeBrace.startByte allowDeclaration trees
+    return (⟨decoration, fn⟩, rest)
+  return (⟨openBrace, closeBrace, attrs, functions⟩, rest)
+
+private def parseImplPath (eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (Ty × List TokenTree) := do
+  let (ty, rest) ← parseTyPrefix eofByte trees
+  let isPlain := match ty with
+    -- The single-segment AST stores the full path span even for empty angles.
+    | .path span name _ => span == name.span
+    | .multiPath _ path => path.first.arguments.isNone && path.second.segment.arguments.isNone &&
+        path.rest.all (·.segment.arguments.isNone)
+    | _ => false
+  if isPlain then return (ty, rest)
+  throw ⟨.parse, .unsupported, ty.span, none, "expected an identifier path without type arguments"⟩
+
+private def parseImpl (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTree) :
+    Except Diagnostic (ImplItem × List TokenTree) := do
+  let (path, rest) ← parseImplPath eofByte trees
+  let (traitRef, selfTy, rest) ←
+    match rest with
+    | .leaf forSpan (.word "for") :: afterFor => do
+      let (selfTy, rest) ← parseImplPath eofByte afterFor
+      pure (some ⟨path, forSpan⟩, selfTy, rest)
+    | _ => pure (none, path, rest)
+  let (body, rest) ← parseAssociatedBody eofByte false rest
+  return (⟨⟨keywordSpan.startByte, body.closeBrace.endByte⟩, keywordSpan, traitRef, selfTy, body⟩, rest)
+
+private def parseTrait (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTree) :
+    Except Diagnostic (TraitItem × List TokenTree) := do
+  let (name, rest) ← parseIdentPrefix eofByte trees
+  let (body, rest) ← parseAssociatedBody eofByte true rest
+  return (⟨⟨keywordSpan.startByte, body.closeBrace.endByte⟩, keywordSpan, name, body⟩, rest)
 
 private def parseItemBody (eofByte : Nat)
     (parseContents : Nat → List TokenTree → Except Diagnostic (List Attribute × List (Decorated Item)))
@@ -220,11 +261,16 @@ private def parseItemBody (eofByte : Nat)
     (parseEnum eofByte span rest).map fun (item, rest) => (.enumItem item, rest)
   | .leaf span (.word "mod") :: rest =>
     (parseModule eofByte parseContents span rest).map fun (item, rest) => (.modItem item, rest)
+  | .leaf span (.word "impl") :: rest =>
+    (parseImpl eofByte span rest).map fun (item, rest) => (.implItem item, rest)
+  | .leaf span (.word "trait") :: rest =>
+    (parseTrait eofByte span rest).map fun (item, rest) => (.traitItem item, rest)
   | .leaf span (.word "unsafe") :: .leaf _ (.word "mod") :: _ =>
     .error ⟨.parse, .unsupported, span, none, "unsafe modules are outside this fragment"⟩
   | .leaf _ (.word _) :: _ | .leaf _ (.punct ':' _) :: _ =>
     (parseMacroItem eofByte visibility trees).map fun (item, rest) => (.macroItem item, rest)
-  | _ => .error (expectedItemSyntax eofByte trees "fn, struct, use, enum, mod, or macro invocation item")
+  | _ => .error (expectedItemSyntax eofByte trees
+      "fn, struct, use, enum, mod, impl, trait, or macro invocation item")
 
 private def parseDecoratedItem (eofByte : Nat) :
     Nat → List Attribute → List TokenTree → Except Diagnostic (Decorated Item × List TokenTree)

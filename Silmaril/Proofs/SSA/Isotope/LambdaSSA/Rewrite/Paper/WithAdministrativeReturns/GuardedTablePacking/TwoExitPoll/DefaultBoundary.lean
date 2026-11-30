@@ -69,7 +69,7 @@ theorem row_step_proof :
 open _root_.Silmaril.Proofs.SSA.Isotope.LambdaSSA.Rewrite.Paper.BoundSimulation.Obstruction.Observer
   (Env EnvTy cfgRun cfgRun_local cfgRun_fault cfgRun_out)
 open _root_.Silmaril.Proofs.SSA.Isotope.LambdaSSA.Rewrite.Paper.BoundSimulation.Obstruction.PairSequencing.Observer
-  (TermObservation evalRegionWith paper_same)
+  (TermObservation evalRegionWith paper_same extension_same unary_fusion_same)
 open scoped Silmaril.Proofs.SSA.Isotope.LambdaSSA.Rewrite.Paper.BoundSimulation.Obstruction.Observer.CanonicalUnit
 
 /-- Mark term cases and otherwise give the first call a left reply and the
@@ -116,6 +116,14 @@ private theorem direct_exit :
 theorem known_ne_default_proof : ¬ Paper.Eqv [Bit] withKnown.written direct.written Exits := by
   intro h
   have eq := paper_same (observation := observation) h input input_typed
+  rw [known_fault, direct_exit] at eq
+  cases eq
+
+theorem known_ne_unary_proof :
+    ¬ Paper.Extension.Eqv (Paper.UnaryReturn.Step (Φ := signature.Instr)) [Bit]
+      withKnown.written direct.written Exits := by
+  intro h
+  have eq := extension_same (observation := observation) (unary_fusion_same rfl) h input input_typed
   rw [known_fault, direct_exit] at eq
   cases eq
 

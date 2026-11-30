@@ -82,15 +82,19 @@ private theorem blankMachine_respects :
     obtain ⟨cost, nextHead, hpos, _, hr⟩ := boundary_steps m marker c d head e
     exact ⟨_, ⟨nextHead, rfl⟩, reaches₁_of_runFrom (blankMachine m marker) hpos hr⟩
 
+theorem boundary_dom (word : List A) :
+    ((blankMachine m marker).haltTimeFrom (boundary (TM0.init word) 0)).Dom ↔
+      (TM0.eval m word).Dom := by
+  rw [← Composition.Proofs.machine_eval_dom]
+  exact StateTransition.tr_eval_dom (blankMachine_respects m marker) ⟨0, rfl⟩
+
 theorem blankMachine_dom :
     (blankMachine m marker).haltTime.Dom ↔ (TM0.eval m [marker]).Dom := by
   change ((blankMachine m marker).haltTimeFrom Machine.initial).Dom ↔ _
-  rw [← Composition.Proofs.machine_eval_dom]
-  rw [StateTransition.reaches_eval (reaches_of_runFrom _ (boot_steps m marker))]
-  simpa [TM0.eval] using
-    (StateTransition.tr_eval_dom (blankMachine_respects m marker)
-      (show ∃ head, boundary (TM0.init [marker] : TM0.Cfg A L) 0 =
-        boundary (TM0.init [marker]) head from ⟨0, rfl⟩))
+  rw [← Composition.Proofs.machine_eval_dom,
+    StateTransition.reaches_eval (reaches_of_runFrom _ (boot_steps m marker)),
+    Composition.Proofs.machine_eval_dom]
+  exact boundary_dom m marker [marker]
 
 private theorem boundary_run (c d : TM0.Cfg A L) (head : Int)
     (steps : Nat) (h : tm0Run m steps c = some d) :

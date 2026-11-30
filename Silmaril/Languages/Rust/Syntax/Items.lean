@@ -2,9 +2,14 @@ module
 
 public import Silmaril.Languages.Rust.Attribute.Defs
 public import Silmaril.Languages.Rust.Grammar.MacroInvocation
+public import Silmaril.Languages.Rust.Syntax.AssociatedFunction.Defs
 public import Silmaril.Languages.Rust.Syntax.Defs
 
 /-! # Source syntax for the general item fragment -/
+
+-- Keep the existing equality instance for Visibility with the explicit path form.
+open Silmaril.Languages.Rust in
+deriving instance DecidableEq for SimplePathSegment, SimplePathStep, SimplePath
 
 @[expose] public section
 
@@ -21,6 +26,7 @@ inductive VisibilityScope where
 inductive Visibility where
   | pub (pubSpan : Span)
   | restricted (pubSpan openSpan : Span) (scope : VisibilityScope) (scopeSpan closeSpan : Span)
+  | restrictedIn (pubSpan openSpan inSpan : Span) (path : SimplePath) (closeSpan : Span)
   deriving DecidableEq, Repr
 
 /-- Prefix shared by items, enum variants, and fields. Attributes are in source order. -/
@@ -181,6 +187,35 @@ structure MacroItem where
 def MacroItem.span (item : MacroItem) : Span :=
   ⟨item.invocation.span.startByte, item.semiSpan.elim item.invocation.span.endByte Span.endByte⟩
 
+/-- The braced body shared by traits and implementations, with leading inner
+attributes and decorated associated functions in source order. -/
+structure AssociatedBody where
+  openBrace : Span
+  closeBrace : Span
+  innerAttrs : List Attribute
+  functions : List (Decorated AssociatedFn)
+
+/-- The written trait path and `for` keyword of a trait implementation. -/
+structure ImplTrait where
+  path : Ty
+  forSpan : Span
+
+/-- An inherent or trait implementation. The parser admits only identifier
+paths without type arguments in the header. -/
+structure ImplItem where
+  span : Span
+  keywordSpan : Span
+  traitRef : Option ImplTrait
+  selfTy : Ty
+  body : AssociatedBody
+
+/-- An ordinary trait declaration from `trait` through the closing brace. -/
+structure TraitItem where
+  span : Span
+  keywordSpan : Span
+  name : Ident
+  body : AssociatedBody
+
 /-- Items admitted at file scope and inside inline modules. -/
 inductive Item where
   | fnItem (item : FnItem)
@@ -190,6 +225,8 @@ inductive Item where
   | modItem (item : ModuleItem Item)
   | macroItem (item : MacroItem)
   | useTreeItem (item : UseTreeItem)
+  | implItem (item : ImplItem)
+  | traitItem (item : TraitItem)
 
 def Item.span : Item → Span
   | .fnItem item => item.span
@@ -199,6 +236,8 @@ def Item.span : Item → Span
   | .modItem item => item.span
   | .macroItem item => item.span
   | .useTreeItem item => item.span
+  | .implItem item => item.span
+  | .traitItem item => item.span
 
 /-- A complete source file. Its span includes trivia. Inner attributes precede
 every item and all lists retain source order. -/
