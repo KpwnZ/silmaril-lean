@@ -160,6 +160,33 @@ lake build --wfail +Silmaril.Encoding.Godel.BusyBeaver.Thms \
   +Silmaril.Computability.BusyBeaver.Uniform.Examples
 ```
 
+## Executable Partrec compilation
+
+Import `Silmaril.Computability.BusyBeaver.Partrec.Thms` for
+`PartrecCompiler.compile : Nat.Partrec.Code × Nat → TableCode` and
+`PartrecCompiler.compile_halts`. The compiler lowers each supplied numerical
+code to Mathlib's list-code language and checks agreement on singleton
+inputs. `PartrecCompiler.compileList` runs the pinned TM2 → TM1 → TM0
+compiler on that list code and computes the control and alphabet lists.
+The row builder caches destination indices and is proved equal to the
+reusable `TableCode.TM0Body.ofLists` extractor. The uniform loader installs
+the supplied input from a blank tape. The table halts exactly when the
+source evaluation is defined.
+
+The table can have arbitrary positive dimensions. The compiler enumerates a
+full transition grid and does no state or alphabet minimization. A table
+fits the legacy exchange format only if it satisfies that format's dimension
+and transition constraints.
+
+The example compiles `succ` on input `0`, checks the first undefined attempt
+with the bounded evaluator, and writes the full `TableCode` as JSON. Run it
+explicitly to materialize the dense table.
+
+```sh
+lake build --wfail +Silmaril.Computability.BusyBeaver.Partrec.Examples
+lake env lean --run examples/busy-beaver/CompileSucc.lean succ-zero.json
+```
+
 ## Exact time maximum
 
 `Silmaril.Computability.BusyBeaver.Maximum.Thms` defines `timeMaximum states symbols`
