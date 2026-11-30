@@ -259,8 +259,18 @@ def lowerBodyStmt (span : Span) (source : FunctionStmt) : Except Diagnostic Lowe
       iterable.applications ++ body.flatMap LoweredBody.applications⟩
   | .breakLoop => return ⟨.breakLoop, []⟩
   | .continueLoop => return ⟨.continueLoop, []⟩
+  | .assignTarget target value =>
+    let rhs ← lowerOperand value
+    return ⟨.assignTarget (lowerTarget target) rhs.expression, rhs.applications⟩
 termination_by sizeOf source
 decreasing_by all_goals (simp_all <;> omega)
+
+/-- Pattern assignment lowers its single RHS and retains its applications. -/
+theorem lowerBodyStmt_assignTarget (span : Span) (target : TargetPattern) (value : CallOperand) :
+    lowerBodyStmt span (.assignTarget target value) = (do
+      let rhs ← lowerOperand value
+      return ⟨.assignTarget (lowerTarget target) rhs.expression, rhs.applications⟩) := by
+  rw [lowerBodyStmt.eq_9]
 
 /-- Lower the iterable before the suite and retain the order of their applications. -/
 theorem lowerBodyStmt_forIn (span : Span) (target : TargetPattern) (iterable : CallOperand)

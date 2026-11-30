@@ -66,4 +66,16 @@ theorem compileBody_patternFor (block : BlockContext) (target iterable : Lowerin
   simp [compileBody, checked, readExpr, operand, compiled, Except.mapError,
     bind, StateT.bind, Except.bind, lift_ok, pure, StateT.pure, Except.pure]
 
+open Functions Lowering.Resolve Lists.Iteration in
+/-- A name-pattern assignment obtains its write slots from the target
+and its reads from the RHS in the collected block. -/
+theorem compileBody_patternAssignment (block : BlockContext) (target rhs : Lowering.Resolve.SourceExpr)
+    (program : Program) (layout : LoopTarget × List String) (value : Lowering.Expr) (reads : List Binding)
+    (checked : resolveTarget fileSlot .unsupportedAssignmentTarget target = .ok layout)
+    (operand : resolveTracked block.reads rhs = .ok (value, reads)) :
+    compileBody block (.assignTarget target rhs) program =
+      .ok (⟨.assignTargetExpr layout.1 value, reads⟩, program) := by
+  simp [compileBody, checked, readExpr, operand, Except.mapError,
+    bind, StateT.bind, Except.bind, lift_ok, pure, StateT.pure, Except.pure]
+
 end Silmaril.Languages.Starlark.Modules.Resolve
