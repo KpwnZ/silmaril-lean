@@ -232,7 +232,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
       | some names => .ok names
       | none => .error (field.unavailable fn.code definition)
   | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .tuple _ | .tupleObject _
-  | .dictionary _ | .dictionaryData _ | .stockObjectClass | .stockTypeClass | .stockObject _
+  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
   | .linkedClass _ | .linkedInstance _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => .error .nonFunction
 
 abbrev readFreevars := readMetadata .freevars
@@ -310,8 +310,9 @@ def prepareLinkedClass {H : Type} (ops : Preparation H) (heap : H) (definition :
     else
       let identity : CellId := ⟨(ops.project heap).next⟩
       let dictionary : Core.Module.Dictionary.Object := ⟨identity.address + 1⟩
-      let instanceValue : LinkedInstance := ⟨identity, definition.identity, dictionary⟩
-      let reached := ops.allocate (ops.allocate heap (.linkedInstance instanceValue)) (.dictionaryData [])
+      let instanceValue : LinkedInstance := ⟨identity, definition.identity⟩
+      let reached := ops.allocate (ops.allocate heap (.linkedInstanceData instanceValue (some dictionary)))
+        (.dictionaryData [])
       .ok (instanceValue, init) reached
 
 /-- Prepared operands cannot enter an initializer frame. -/
@@ -321,12 +322,60 @@ def callLinkedClass {H : Type} (ops : Preparation H) (heap : H) (definition : Li
   | .ok (instanceValue, _) reached => .ok (.linkedInstance instanceValue) reached
   | .error failure reached => .error failure reached
 
+def applyHeapUpdateWith {H : Type} (ops : Preparation H) (heap : H) (update : Class.HeapUpdate) :
+    EStateM.Result Failure H Unit :=
+  match ops.write heap update.cell update.value with
+  | some updated => .ok () (update.append.elim updated (ops.allocate updated))
+  | none => .error .unsupportedDictionaryOperand heap
+
+def dictionaryWith {H : Type} (ops : Preparation H) (heap : H) (receiver : Value) :
+    EStateM.Result Failure H Value :=
+  match Class.instanceDictionary (ops.project heap) receiver with
+  | .error failure => .error failure heap
+  | .ok (.existing object) => .ok (.dictionary object) heap
+  | .ok (.materialize instanceValue) =>
+    let (object, update) := Class.materializeDictionary (ops.project heap) instanceValue []
+    match applyHeapUpdateWith ops heap update with
+    | .ok _ reached => .ok (.dictionary object) reached
+    | .error failure reached => .error failure reached
+
+def readDictionaryWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
+    (frame : Frame layout) (receiver : NameRead layout) (heap : H) : EStateM.Result Failure H Value :=
+  match receiver.evalIn globals (ops.project heap) frame with
+  | .ok value => dictionaryWith ops heap value
+  | .error failure => .error failure heap
+
+def linkedHasattrOperands? : List Value → Option (LinkedInstance × Core.Text)
+  | [.linkedInstance instanceValue, .text name] => some (instanceValue, name)
+  | _ => none
+
+def linkedHasattrWith {H : Type} (ops : Preparation H) (heap : H)
+    (instanceValue : LinkedInstance) (name : Core.Text) : EStateM.Result Failure H Value :=
+  if name == Core.Text.ofString "__dict__" then
+    match dictionaryWith ops heap (.linkedInstance instanceValue) with
+    | .ok _ reached => .ok (.bool true) reached
+    | .error failure reached => .error failure reached
+  else if name == Core.Text.ofString "__class__" then
+    withHeap heap ((Class.instanceParts (ops.project heap) instanceValue).map fun _ => .bool true)
+  else withHeap heap ((Class.instanceAttribute (ops.project heap) instanceValue name).map
+    fun (_, value) => .bool value.isSome)
+
+/-- Immediate natives may materialize a stock instance dictionary without
+entering a Python frame. -/
+def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : List Value) :
+    NativeCallable → EStateM.Result Failure H Value
+  | .stockHasattr =>
+    match linkedHasattrOperands? arguments with
+    | some (instanceValue, name) => linkedHasattrWith ops heap instanceValue name
+    | none => withHeap heap (invokeStockHasattr (ops.project heap) arguments)
+  | native => withHeap heap (native.invokePure (ops.project heap) arguments)
+
 def invokePrepared {H : Type} (ops : Preparation H) (heap : H) (callee : Value)
     (arguments : List Value) : EStateM.Result Failure H Value :=
   match callee.nativeCallable? with
   | some .stockObject => ops.callStockObject heap arguments.length
   | some (.linkedClass definition) => callLinkedClass ops heap definition arguments.length
-  | some native => withHeap heap (native.invokePure (ops.project heap) arguments)
+  | some native => invokeImmediate ops heap arguments native
   | none =>
     match callee with
     | .function _ | .exceptionClass _ => .error .unsupportedPreparedCall heap
@@ -392,8 +441,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .intDivMod op numerator divisor => fun heap =>
     withHeap heap ((op.eval numerator divisor).map Value.int |>.mapError .defined)
   | .dictionaryGet test => readHeap ops (evalDictionaryGet · globals test)
-  | .instanceDictionary receiver => readHeap ops fun heap =>
-    (receiver.evalIn globals heap frame).bind (Class.instanceDictionary heap)
+  | .instanceDictionary receiver => readDictionaryWith ops globals frame receiver
   | .readAttribute receiver field => readHeap ops fun heap =>
     (receiver.evalIn globals heap frame).bind (fun value => Class.readAttribute heap value field)
   | .dictionaryDisplay entries => fun heap =>
@@ -468,30 +516,34 @@ def evalClassWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
         | .ok definition => .ok (.linkedClass definition) (ops.allocate reached (.linkedClass definition))
         | .error failure => .error failure reached
 
-def commitDictionaryWith {H : Type} (ops : Preparation H)
-    (update : Heap → Except Failure Class.DictionaryUpdate) : EStateM Failure H Unit := fun heap =>
+def commitMutationWith {H : Type} (ops : Preparation H)
+    (update : Heap → Except Failure Class.HeapUpdate) : EStateM Failure H Unit := fun heap =>
   match update (ops.project heap) with
   | .error failure => .error failure heap
-  | .ok (dictionary, entries) =>
-    match ops.write heap ⟨dictionary.address⟩ (.dictionaryData entries) with
-    | some reached => .ok () reached
-    | none => .error .unsupportedDictionaryOperand heap
+  | .ok change => applyHeapUpdateWith ops heap change
 
 def evalMutationWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout) :
     Class.Mutation (Operand layout) → EStateM Failure H Unit
   | .storeAttribute receiver field source => do
     let value ← source.evalWith ops globals frame
     let target ← receiver.evalWith ops globals frame
-    commitDictionaryWith ops fun heap => Class.storeAttribute heap target field value
+    commitMutationWith ops fun heap => Class.storeAttribute heap target field value
+  | .replaceDictionary receiver source => do
+    let value ← source.evalWith ops globals frame
+    let target ← receiver.evalWith ops globals frame
+    commitMutationWith ops fun heap => Class.changeDictionary heap target (some value)
+  | .deleteDictionary receiver => do
+    let target ← receiver.evalWith ops globals frame
+    commitMutationWith ops fun heap => Class.changeDictionary heap target none
   | .storeItem receiver key source => do
     let value ← source.evalWith ops globals frame
     let target ← receiver.evalWith ops globals frame
     let index ← key.evalWith ops globals frame
-    commitDictionaryWith ops fun heap => Class.storeItem heap target index value
+    commitMutationWith ops fun heap => (Class.storeItem heap target index value).map Class.DictionaryUpdate.heapUpdate
   | .deleteItem receiver key => do
     let target ← receiver.evalWith ops globals frame
     let index ← key.evalWith ops globals frame
-    commitDictionaryWith ops fun heap => Class.deleteItem heap target index
+    commitMutationWith ops fun heap => (Class.deleteItem heap target index).map Class.DictionaryUpdate.heapUpdate
 
 def fault (heap : Heap) (stack : Stack) (error : Fault) : Transition :=
   (some (.fault error), .faulted heap stack error)
@@ -559,9 +611,9 @@ def invokeNative (table : CodeTable) (heap : Heap) (caller : Call.Saved Continua
       | .ok active => (some (.enter callee), enter active)
       | .error failure => failDispatch reached stack failure
   | native =>
-    match native.invokePure heap arguments with
-    | .ok value => (none, .receiving heap caller stack (.ok value))
-    | .error error => fail heap stack error
+    match invokeImmediate Preparation.ordinary heap arguments native with
+    | .ok value reached => (none, .receiving reached caller stack (.ok value))
+    | .error error reached => fail reached stack error
 
 def receiveInitializer (heap : Heap) (caller : Call.Saved Continuation) (stack : Stack)
     (instanceValue : LinkedInstance) (destination : Option (Destination caller.layout))
@@ -700,7 +752,7 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
         (withHeap heap ((receiver.evalIn globals heap frame).bind (Value.readStockClass heap)))
   | instanceDictionary (heap : Heap) (receiver : NameRead layout) :
       EvaluatesIn globals frame heap (.instanceDictionary receiver)
-        (withHeap heap ((receiver.evalIn globals heap frame).bind (Class.instanceDictionary heap)))
+        (readDictionaryWith Preparation.ordinary globals frame receiver heap)
   | readAttribute (heap : Heap) (receiver : NameRead layout) (field : String) :
       EvaluatesIn globals frame heap (.readAttribute receiver field)
         (withHeap heap ((receiver.evalIn globals heap frame).bind fun value => Class.readAttribute heap value field))
@@ -804,6 +856,8 @@ inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
       Rejects table arguments heap (.stockObject identity) (.call (.defined .notCallable))
   | dictionaryData (entries : List Core.Module.Dictionary.Entry) :
       Rejects table arguments heap (.dictionaryData entries) (.call (.defined .notCallable))
+  | linkedInstanceData (instanceValue : LinkedInstance) (dictionary : Option Core.Module.Dictionary.Object) :
+      Rejects table arguments heap (.linkedInstanceData instanceValue dictionary) (.call (.defined .notCallable))
   | unsupportedCallable (kind : ExceptionClass) :
       Rejects table arguments heap (.exceptionClass kind) (.call .unsupportedCallable)
   | missing (fn : Function) (absent : table fn.code.key = none) :

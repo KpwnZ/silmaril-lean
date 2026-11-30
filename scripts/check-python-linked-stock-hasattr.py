@@ -83,7 +83,9 @@ def cases(upstream):
             extra_builtins={"hasattr": hasattr, "AttributeError": AttributeError, "TypeError": TypeError})
         assert result is None and trace == [(object, object), (object, object), (True,), (False,)]
     yield next_prefix, "#guard (compile pythonSource).isOk"
-    yield source, "#guard !(compile pythonSource).isOk"
+    yield source, """#guard stockRun pythonSource false (.raised (.nameError "object"))
+  (.error (.raised (.runtime (.nameError "object")))) 0 []
+  [("test_object_class", .error (.raised (.runtime (.nameError "object"))))]"""
 
     # The CPython stock class is the only class in the exact object's MRO.
     # Its type dictionary and the observable instance attributes agree.

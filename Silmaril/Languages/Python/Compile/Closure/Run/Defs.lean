@@ -249,6 +249,11 @@ def mutation? {layout : Layout} :
     let value ← argument? source
     let target ← argument? receiver
     return .storeAttribute target.val field value.val
+  | .replaceDictionary receiver source => do
+    let value ← argument? source
+    let target ← argument? receiver
+    return .replaceDictionary target.val value.val
+  | .deleteDictionary receiver => (argument? receiver).map fun target => .deleteDictionary target.val
   | .storeItem receiver key source => do
     let value ← argument? source
     let target ← argument? receiver

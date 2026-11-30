@@ -17,8 +17,11 @@ open Silmaril.Languages.Python.Core.Closure
 open Silmaril.Languages.Python.Core.Closure.Finite
 open Silmaril.Languages.Python.Core.Closure.Finite.Executor
 open Silmaril.Languages.Python.Core.Closure.Executor
-  (Continuation Event GlobalLookup MetadataFailure MetadataField Stack Operand PreparedArgument Preparation
-    evalCallIn evalCallWith evalPreparedCall prepareArguments prepareCall invokePrepared withHeap readHeap callLinkedClass prepareLinkedClass initializerCaller evalClassBaseWith evalClassWith afterClass evalMutationWith commitDictionaryWith afterMutation)
+  (Continuation Event GlobalLookup MetadataFailure MetadataField Stack Operand NameRead PreparedArgument Preparation
+    evalCallIn evalCallWith evalPreparedCall prepareArguments prepareCall invokePrepared withHeap readHeap
+    callLinkedClass prepareLinkedClass initializerCaller evalClassBaseWith evalClassWith afterClass
+    evalMutationWith commitMutationWith afterMutation applyHeapUpdateWith dictionaryWith readDictionaryWith
+    linkedHasattrOperands? linkedHasattrWith invokeImmediate)
 open Silmaril.Languages.Python.Core.Closure.Executor renaming advanceWith → coreAdvanceWith, advanceIn → coreAdvance,
   fail → coreFail, failDispatch → coreFailDispatch, failMetadata → coreFailMetadata, resumeStore → coreResumeStore,
   enter → coreEnter, runPrefixIn → coreRunPrefix, runPrefixWith → coreRunPrefixWith, stepIn_iff → coreStepIff,
@@ -122,13 +125,74 @@ private theorem withHeap_project {α : Type} (heap : HeapTable) (result : Except
     Try.mapReached HeapTable.project (withHeap heap result) = withHeap heap.project result := by
   cases result <;> rfl
 
+private theorem applyHeapUpdateWith_project (heap : HeapTable) (update : Class.HeapUpdate) :
+    Try.mapReached HeapTable.project (applyHeapUpdateWith preparation heap update) =
+      applyHeapUpdateWith Preparation.ordinary heap.project update := by
+  simp only [applyHeapUpdateWith, preparation, Preparation.ordinary]
+  rw [← HeapTable.write_project]
+  cases heap.write update.cell update.value with
+  | none => rfl
+  | some reached =>
+    cases update.append with
+    | none => rfl
+    | some value => exact congrArg (EStateM.Result.ok (ε := Failure) ()) (allocate_project reached value)
+
+private theorem dictionaryWith_project (heap : HeapTable) (receiver : Value) :
+    Try.mapReached HeapTable.project (dictionaryWith preparation heap receiver) =
+      dictionaryWith Preparation.ordinary heap.project receiver := by
+  have finiteHeap : preparation.project heap = heap.project := rfl
+  have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl
+  simp only [dictionaryWith, finiteHeap, ordinaryHeap]
+  cases access : Class.instanceDictionary heap.project receiver with
+  | error => rfl
+  | ok result =>
+    cases result with
+    | existing => rfl
+    | materialize instanceValue =>
+      simp only []
+      rw [← applyHeapUpdateWith_project]
+      cases applyHeapUpdateWith preparation heap (Class.materializeDictionary heap.project instanceValue []).2 <;> rfl
+
+private theorem readDictionaryWith_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
+    (receiver : NameRead layout) (heap : HeapTable) :
+    Try.mapReached HeapTable.project (readDictionaryWith preparation globals frame receiver heap) =
+      readDictionaryWith Preparation.ordinary globals frame receiver heap.project := by
+  have finiteHeap : preparation.project heap = heap.project := rfl
+  have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl
+  simp only [readDictionaryWith, finiteHeap, ordinaryHeap]
+  cases receiver.evalIn globals heap.project frame with
+  | error => rfl
+  | ok value => exact dictionaryWith_project heap value
+
+private theorem linkedHasattrWith_project (heap : HeapTable) (instanceValue : LinkedInstance) (name : Core.Text) :
+    Try.mapReached HeapTable.project (linkedHasattrWith preparation heap instanceValue name) =
+      linkedHasattrWith Preparation.ordinary heap.project instanceValue name := by
+  simp only [linkedHasattrWith]
+  split
+  · rw [← dictionaryWith_project]
+    cases dictionaryWith preparation heap (.linkedInstance instanceValue) <;> rfl
+  · split <;> exact withHeap_project heap _
+
+private theorem invokeImmediate_project (heap : HeapTable) (arguments : List Value) (native : NativeCallable) :
+    Try.mapReached HeapTable.project (invokeImmediate preparation heap arguments native) =
+      invokeImmediate Preparation.ordinary heap.project arguments native := by
+  cases native with
+  | stockHasattr =>
+    simp only [invokeImmediate]
+    cases linkedHasattrOperands? arguments with
+    | none => exact withHeap_project heap _
+    | some operands =>
+      obtain ⟨instanceValue, name⟩ := operands
+      exact linkedHasattrWith_project heap instanceValue name
+  | _ => first | rfl | exact withHeap_project heap _
+
 private theorem invokePrepared_project (heap : HeapTable) (callee : Value) (arguments : List Value) :
     Try.mapReached HeapTable.project (invokePrepared preparation heap callee arguments) =
       invokePrepared Preparation.ordinary heap.project callee arguments := by
   unfold invokePrepared
   cases h : callee.nativeCallable? with
   | none => cases callee <;> rfl
-  | some native => cases native <;> first | exact stockObject_project heap _ | exact linkedClass_project heap _ _ | exact withHeap_project heap _
+  | some native => cases native <;> first | exact stockObject_project heap _ | exact linkedClass_project heap _ _ | exact invokeImmediate_project heap _ _
 
 private theorem prepareArguments_project {α : Type}
     {finite : α → EStateM Failure HeapTable Value} {ordinary : α → EStateM Failure Heap Value}
@@ -212,6 +276,7 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
       cases right.evalWith preparation globals frame reached with
       | error => rfl
       | ok rhs after => exact withHeap_project after _
+  | instanceDictionary receiver => exact readDictionaryWith_project globals frame receiver heap
   | dictionaryDisplay entries =>
     exact congrArg (EStateM.Result.ok (ε := Failure) (Value.dictionary ⟨heap.next⟩))
       (allocate_project heap (.dictionaryData (Core.Module.Dictionary.build entries)))
@@ -229,18 +294,16 @@ private theorem bind_project {α β : Type}
   | error => rfl
   | ok value reached => exact nextAgrees value reached
 
-private theorem commitDictionaryWith_project
-    (update : Heap → Except Failure Class.DictionaryUpdate) (heap : HeapTable) :
-    Try.mapReached HeapTable.project (commitDictionaryWith preparation update heap) =
-      commitDictionaryWith Preparation.ordinary update heap.project := by
-  simp only [commitDictionaryWith, preparation, Preparation.ordinary, id_eq]
+private theorem commitMutationWith_project
+    (update : Heap → Except Failure Class.HeapUpdate) (heap : HeapTable) :
+    Try.mapReached HeapTable.project (commitMutationWith preparation update heap) =
+      commitMutationWith Preparation.ordinary update heap.project := by
+  have finiteHeap : preparation.project heap = heap.project := rfl
+  have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl
+  simp only [commitMutationWith, finiteHeap, ordinaryHeap]
   cases update heap.project with
   | error => rfl
-  | ok update =>
-    obtain ⟨dictionary, entries⟩ := update
-    simp only []
-    rw [← HeapTable.write_project]
-    cases heap.write ⟨dictionary.address⟩ (.dictionaryData entries) <;> rfl
+  | ok update => exact applyHeapUpdateWith_project heap update
 
 private theorem evalMutationWith_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
     (mutation : Class.Mutation (Operand layout)) (heap : HeapTable) :
@@ -249,13 +312,13 @@ private theorem evalMutationWith_project {layout : Layout} (globals : GlobalLook
   have eval (operand : Operand layout) (before : HeapTable) :=
     evalWith_project globals frame operand before
   cases mutation <;> simp only [evalMutationWith]
-  all_goals
+  all_goals refine bind_project _ _ _ _ (eval _) (fun _ _ => ?_) _
+  case deleteDictionary => apply commitMutationWith_project
+  all_goals refine bind_project _ _ _ _ (eval _) (fun _ _ => ?_) _
+  case storeItem =>
     refine bind_project _ _ _ _ (eval _) (fun _ _ => ?_) _
-    refine bind_project _ _ _ _ (eval _) (fun _ _ => ?_) _
-  · apply commitDictionaryWith_project
-  · refine bind_project _ _ _ _ (eval _) (fun _ _ => ?_) _
-    apply commitDictionaryWith_project
-  · apply commitDictionaryWith_project
+    apply commitMutationWith_project
+  all_goals apply commitMutationWith_project
 
 private theorem evalClassBaseWith_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
     (base : Option (Operand layout)) (heap : HeapTable) :
@@ -306,6 +369,19 @@ private theorem try_eval_project {layout : Layout} (globals : GlobalLookup)
   rw [← evalWith_project]
   cases operand.evalWith preparation globals environment.frame environment.heap <;> rfl
 
+private theorem immediateCall_project (heap : HeapTable) (caller : Call.Saved Continuation)
+    (stack : Stack) (arguments : List Value) (native : NativeCallable) :
+    Transition.project (match invokeImmediate preparation heap arguments native with
+      | .ok value reached => (none, .receiving reached caller stack (.ok value))
+      | .error failure reached => fail reached stack failure) =
+    match invokeImmediate Preparation.ordinary heap.project arguments native with
+      | .ok value reached => (none, .receiving reached caller stack (.ok value))
+      | .error failure reached => coreFail reached stack failure := by
+  rw [← invokeImmediate_project]
+  cases invokeImmediate preparation heap arguments native with
+  | ok => rfl
+  | error failure reached => exact fail_project reached stack failure
+
 private theorem invokeNative_project (rows : CodeRows) (heap : HeapTable) (caller : Call.Saved Continuation)
     (stack : Stack) (arguments : List Value) (native : NativeCallable) :
     (invokeNative rows heap caller stack arguments native).project =
@@ -332,31 +408,11 @@ private theorem invokeNative_project (rows : CodeRows) (heap : HeapTable) (calle
         cases Dispatch.dispatch rows callee operands reached saved stack with
         | ok => rfl
         | error failure => exact failDispatch_project reached stack failure
-  | stockType =>
-    simp only [invokeNative, coreInvokeNative]
-    cases NativeCallable.invokePure heap.project arguments .stockType with
-    | ok value => rfl
-    | error error => exact fail_project heap stack error
-  | assertEqual =>
-    simp only [invokeNative, coreInvokeNative]
-    cases NativeCallable.invokePure heap.project arguments .assertEqual with
-    | ok value => rfl
-    | error error => exact fail_project heap stack error
-  | assertTrue =>
-    simp only [invokeNative, coreInvokeNative]
-    cases NativeCallable.invokePure heap.project arguments .assertTrue with
-    | ok value => rfl
-    | error error => exact fail_project heap stack error
-  | assertFalse =>
-    simp only [invokeNative, coreInvokeNative]
-    cases NativeCallable.invokePure heap.project arguments .assertFalse with
-    | ok value => rfl
-    | error error => exact fail_project heap stack error
-  | stockHasattr =>
-    simp only [invokeNative, coreInvokeNative]
-    cases NativeCallable.invokePure heap.project arguments .stockHasattr with
-    | ok value => rfl
-    | error error => exact fail_project heap stack error
+  | stockType => exact immediateCall_project heap caller stack arguments .stockType
+  | assertEqual => exact immediateCall_project heap caller stack arguments .assertEqual
+  | assertTrue => exact immediateCall_project heap caller stack arguments .assertTrue
+  | assertFalse => exact immediateCall_project heap caller stack arguments .assertFalse
+  | stockHasattr => exact immediateCall_project heap caller stack arguments .stockHasattr
 
 private theorem enter_project (active : Silmaril.Languages.Python.Core.Closure.Finite.Dispatch.Active CoreBody Continuation) :
     (enter active).project = coreEnter active.project := rfl

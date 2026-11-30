@@ -197,8 +197,8 @@ def pin_cases(upstream, placements):
     lines = raw.splitlines(keepends=True)
     for end, frontier, cells in (
         (20, 5, "[]"),
-        (21, 7, '[(5, .linkedInstance ⟨⟨5⟩, ⟨4⟩, ⟨6⟩⟩), (6, .dictionaryData [])]'),
-        (22, 8, '[(5, .linkedInstance ⟨⟨5⟩, ⟨4⟩, ⟨6⟩⟩), (6, .dictionaryData []), (7, .dictionaryData [])]'),
+        (21, 7, '[(5, .linkedInstanceData ⟨⟨5⟩, ⟨4⟩⟩ (some ⟨6⟩)), (6, .dictionaryData [])]'),
+        (22, 8, '[(5, .linkedInstanceData ⟨⟨5⟩, ⟨4⟩⟩ (some ⟨6⟩)), (6, .dictionaryData []), (7, .dictionaryData [])]'),
     ):
         source = "".join(lines[:end]) + "\n" + lines[-1]
         for helpers, preamble in placements:
@@ -230,7 +230,7 @@ def pin_cases(upstream, placements):
                 assert calls[-1][0] is instance.__dict__ and calls[-1][1] is not instance.__dict__
             assert calls[6:] == expected
         entries = dictionary_entries(values)
-        cells = f"(5, .linkedInstance ⟨⟨5⟩, ⟨4⟩, ⟨6⟩⟩), (6, .dictionaryData {entries}), (7, .dictionaryData [])"
+        cells = f"(5, .linkedInstanceData ⟨⟨5⟩, ⟨4⟩⟩ (some ⟨6⟩)), (6, .dictionaryData {entries}), (7, .dictionaryData [])"
         if end >= 28:
             cells += f", (8, .dictionaryData {entries})"
         yield source, f"""#guard classRun pythonSource "test_object_class" "stock" true .normal (.ok .none)
@@ -255,25 +255,48 @@ def pin_cases(upstream, placements):
                 assert leave[1] == enter[1] and leave[2] is None
             else:
                 assert [event[0] for event in construction] == ["object", "object", "object", "construct"]
-        cells = f"""[(5, .linkedInstance ⟨⟨5⟩, ⟨4⟩, ⟨6⟩⟩),
+        cells = f"""[(5, .linkedInstanceData ⟨⟨5⟩, ⟨4⟩⟩ (some ⟨6⟩)),
     (6, .dictionaryData {dictionary_entries({"foo": 1})}),
     (7, .dictionaryData []), (8, .dictionaryData {dictionary_entries({"foo": 1})})"""
         if end == 34:
-            cells += """, (10, .linkedInstance ⟨⟨10⟩, ⟨9⟩, ⟨11⟩⟩),
+            cells += """, (10, .linkedInstanceData ⟨⟨10⟩, ⟨9⟩⟩ (some ⟨11⟩)),
     (11, .dictionaryData [(.text (Core.Text.ofString "name"), .text (Core.Text.ofString "a"))])"""
         returns = "[some (.ok .none)]" if end == 34 else "[]"
         yield source, f"""#guard classRun pythonSource "test_object_class" "stock" true .normal (.ok .none)
   {12 if end == 34 else 10} [(4, "Cdict", none, []), (9, "F", none, [])] {cells}] [] [] (some {returns})"""
-    yield source, """#guard stockRun pythonSource false (.raised (.nameError "object"))
+    for end in (35, 36, 37, 38, 39, 40, None):
+        source = raw if end is None else "".join(lines[:end]) + "\n" + lines[-1]
+        last = end or 41
+        for helpers, preamble in placements:
+            construction = []
+            outcome, _, bodies, calls, count, reached = run_python(source, helpers, preamble,
+                                                                  construction=construction)
+            assert outcome is None and count == 3 and [name for name, _ in bodies] == ["Cdict", "F"]
+            instance = reached[0]["m"]
+            assert construction[-2][1]["self"] is instance and construction[-1][2] is None
+            assert type(instance) is reached[0]["F"]
+            assert instance.__dict__ == ({"x": 3} if last < 38 else {})
+            assert not hasattr(instance, "name")
+            expected = ([(False,)] if last >= 36 else []) + ([(3, 3)] if last >= 37 else [])
+            if last >= 39:
+                expected += [({}, {})]
+                assert calls[-1][0] is instance.__dict__ and calls[-1][1] is not instance.__dict__
+            assert calls[9:] == expected
+        dictionary = "(some ⟨12⟩)" if last < 38 else "none" if last == 38 else "(some ⟨13⟩)"
+        cells = f"""[(5, .linkedInstanceData ⟨⟨5⟩, ⟨4⟩⟩ (some ⟨6⟩)),
+    (6, .dictionaryData {dictionary_entries({"foo": 1})}),
+    (7, .dictionaryData []), (8, .dictionaryData {dictionary_entries({"foo": 1})}),
+    (10, .linkedInstanceData ⟨⟨10⟩, ⟨9⟩⟩ {dictionary}),
+    (11, .dictionaryData [(.text (Core.Text.ofString "name"), .text (Core.Text.ofString "a"))]),
+    (12, .dictionaryData {dictionary_entries({"x": 3})})"""
+        if last >= 39:
+            cells += ", (13, .dictionaryData []), (14, .dictionaryData [])"
+        yield source, f"""#guard classRun pythonSource "test_object_class" "stock" true .normal (.ok .none)
+  {15 if last >= 39 else 13} [(4, "Cdict", none, []), (9, "F", none, [])]
+  {cells}] [] [] (some [some (.ok .none)])"""
+    yield raw, """#guard stockRun pythonSource false (.raised (.nameError "object"))
   (.error (.raised (.runtime (.nameError "object")))) 0 []
   [("test_object_class", .error (.raised (.runtime (.nameError "object"))))]"""
-    for rejected in ("".join(lines[:35]) + "\n" + lines[-1], raw):
-        yield rejected, """#guard match compile pythonSource with
-  | .error (.source (.functionBody .bodyShape)) => true
-  | _ => false"""
-    for helpers, preamble in placements:
-        outcome, _, _, calls, _, _ = run_python(raw, helpers, preamble)
-        assert outcome is None and len(calls) == 12
 
 
 def controls(placements):
@@ -306,7 +329,7 @@ def controls(placements):
     yield source, """#guard classRun pythonSource "exercise" "stock" true .normal (.ok .none)
   9 [(3, "C", none, [("first", .int 11), ("shadow", .int 6), ("captured", .int 7),
     ("saved", .int 5), ("last", .int 6)]), (6, "Child", some 3, [])]
-  [(4, .linkedInstance ⟨⟨4⟩, ⟨3⟩, ⟨5⟩⟩), (7, .linkedInstance ⟨⟨7⟩, ⟨6⟩, ⟨8⟩⟩)]"""
+  [(4, .linkedInstanceData ⟨⟨4⟩, ⟨3⟩⟩ (some ⟨5⟩)), (7, .linkedInstanceData ⟨⟨7⟩, ⟨6⟩⟩ (some ⟨8⟩))]"""
 
     class_cases = [
         ("missing", True, "object()", "pass", ("NameError", "__build_class__ not found"),
@@ -439,8 +462,8 @@ def mutation_controls(placements):
         assert list(local["cache"].items()) == [(1, 18)] and type(next(iter(local["cache"]))) is int
     yield source, """#guard classRun pythonSource "exercise" "stock" true .normal (.ok .none)
   9 [(1, "Parent", none, [("field", .int 7)]), (2, "Child", some 1, [])]
-  [(3, .linkedInstance ⟨⟨3⟩, ⟨2⟩, ⟨4⟩⟩), (4, .dictionaryData [(.int 1, .int 18)]),
-   (5, .linkedInstance ⟨⟨5⟩, ⟨2⟩, ⟨6⟩⟩), (6, .dictionaryData []),
+  [(3, .linkedInstanceData ⟨⟨3⟩, ⟨2⟩⟩ (some ⟨4⟩)), (4, .dictionaryData [(.int 1, .int 18)]),
+   (5, .linkedInstanceData ⟨⟨5⟩, ⟨2⟩⟩ (some ⟨6⟩)), (6, .dictionaryData []),
    (7, .dictionaryData [(.text (Core.Text.ofString "field"), .int 12)]),
    (8, .dictionaryData [(.int 1, .int 18)])]"""
 
@@ -465,7 +488,7 @@ def mutation_controls(placements):
             assert outcome == (kind, message), (statement, outcome)
             assert count == allocations and "tail" not in scope and calls == []
             assert reached[0]["x"].__dict__ == {"saved": 23}
-        cells = f"(2, .linkedInstance ⟨⟨2⟩, ⟨1⟩, ⟨3⟩⟩), (3, .dictionaryData {dictionary_entries({'saved': 23})})"
+        cells = f"(2, .linkedInstanceData ⟨⟨2⟩, ⟨1⟩⟩ (some ⟨3⟩)), (3, .dictionaryData {dictionary_entries({'saved': 23})})"
         if allocations:
             cells += ", (4, .stockObject ⟨4⟩)"
         yield source, f"""#guard classRun pythonSource "exercise" "stock" true
@@ -497,8 +520,8 @@ def mutation_controls(placements):
   [(1, "{name}", none, [])] [(3, .dictionaryData [])]"""
 
     for statement in (
-        "x.__dict__ = 5",
-        "del x.__dict__",
+        "x.__class__ = 5",
+        "del x.__class__",
         "del x.field",
         "x.field = other.field = 1",
     ):
@@ -541,7 +564,7 @@ def initializer_controls(placements):
     yield source, f"""#guard classRun pythonSource "exercise" "stock" true .normal (.ok .none)
   7 [(2, "Parent", none, [("captured", .int 50), ("before", .int 50), ("after", .int 50)]),
      (3, "Child", some 2, [])]
-  [(1, .int 7), (4, .stockObject ⟨4⟩), (5, .linkedInstance ⟨⟨5⟩, ⟨3⟩, ⟨6⟩⟩),
+  [(1, .int 7), (4, .stockObject ⟨4⟩), (5, .linkedInstanceData ⟨⟨5⟩, ⟨3⟩⟩ (some ⟨6⟩)),
    (6, .dictionaryData {dictionary_entries({"value": 12, "from_outer": 7})})]
   [] [] (some [some (.ok .none)])"""
 
@@ -568,7 +591,7 @@ def initializer_controls(placements):
          ".raised (.runtime ERROR)", "[some (.ok (.int 5))]"),
         ("return receiver", "TypeError", "__init__() should return None, not 'C'",
          '(Core.Closure.Class.typeError "__init__() should return None, not \'C\'")',
-         ".raised (.runtime ERROR)", "[some (.ok (.linkedInstance ⟨⟨3⟩, ⟨2⟩, ⟨4⟩⟩))]"),
+         ".raised (.runtime ERROR)", "[some (.ok (.linkedInstance ⟨⟨3⟩, ⟨2⟩⟩))]"),
         ("return absent", "NameError", "name 'absent' is not defined",
          '(.nameError "absent")', ".raised (.runtime ERROR)", "[some (.error ERROR)]"),
         ("assert False", "AssertionError", "",
@@ -601,7 +624,7 @@ def initializer_controls(placements):
                 assert [event[0] for event in construction] == ["construct", "call", "exception", "return"]
         yield source, f"""#guard classRun pythonSource "exercise" "stock" true (.raised {error})
   (.error ({observation.replace('ERROR', error)})) 5 [(2, "C", none, [])]
-  [(1, .int 17), (3, .linkedInstance ⟨⟨3⟩, ⟨2⟩, ⟨4⟩⟩),
+  [(1, .int 17), (3, .linkedInstanceData ⟨⟨3⟩, ⟨2⟩⟩ (some ⟨4⟩)),
    (4, .dictionaryData {dictionary_entries({"saved": 6})})]
   [] [] (some {events.replace('ERROR', error)})"""
 
@@ -612,7 +635,7 @@ def initializer_controls(placements):
          '(.nameError "missingArg")', ["object"], 3, "[(2, .stockObject ⟨2⟩)]"),
         ("C(object())", ("TypeError", "exercise.<locals>.C.__init__() missing 1 required positional argument: 'second'"),
          "(.positionalArity 3 2)", ["object", "construct"], 5,
-         "[(2, .stockObject ⟨2⟩), (3, .linkedInstance ⟨⟨3⟩, ⟨1⟩, ⟨4⟩⟩), (4, .dictionaryData [])]"),
+         "[(2, .stockObject ⟨2⟩), (3, .linkedInstanceData ⟨⟨3⟩, ⟨1⟩⟩ (some ⟨4⟩)), (4, .dictionaryData [])]"),
     ):
         source = control_source(f"""
             class C:
@@ -656,6 +679,150 @@ def initializer_controls(placements):
         yield control_source(body), "#guard !(compile pythonSource).isOk"
 
 
+def dictionary_reset_controls(placements):
+    source = control_source("""
+        class C:
+            inherited = 40
+        x = C()
+        alias = x
+        x.stale = 1
+        old = x.__dict__
+        carrier = C()
+        carrier.new = 2
+        replacement = carrier.__dict__
+        x.__dict__ = replacement
+        ___assertFalse(hasattr(alias, "stale"))
+        ___assertEqual(alias.new, 2)
+        old["stale"] = 9
+        replacement["new"] = 6
+        replacement["inherited"] = 8
+        ___assertEqual(x.new, 6)
+        ___assertEqual(x.inherited, 8)
+        alias.from_x = 8
+        ___assertEqual(carrier.from_x, 8)
+        del x.__dict__
+        del alias.__dict__
+        replacement["new"] = 11
+        ___assertEqual(carrier.new, 11)
+        ___assertFalse(hasattr(alias, "new"))
+        ___assertEqual(alias.inherited, 40)
+        fresh = alias.__dict__
+        alias.__dict__ = alias.__dict__
+        alias.stale = 12
+        ___assertEqual(fresh, {"stale": 12})
+        ___assertEqual(old, {"stale": 9})
+        ___assertEqual(carrier.__dict__, {"new": 11, "inherited": 8, "from_x": 8})
+        """)
+    previous = dictionary_entries({"stale": 9})
+    replacement = dictionary_entries({"new": 11, "inherited": 8, "from_x": 8})
+    fresh = dictionary_entries({"stale": 12})
+    for helpers, preamble in placements:
+        outcome, scope, _, _, count, reached = run_python(source, helpers, preamble)
+        assert outcome is None and count == 0 and scope["tail"] == 9
+        local = reached[0]
+        assert local["alias"] is local["x"]
+        assert local["fresh"] is local["x"].__dict__
+        assert local["replacement"] is local["carrier"].__dict__
+        assert local["old"] is not local["fresh"] and local["old"] is not local["replacement"]
+        assert local["replacement"] is not local["fresh"]
+        assert list(local["replacement"].items()) == [("new", 11), ("inherited", 8), ("from_x", 8)]
+    yield source, f"""#guard classRun pythonSource "exercise" "stock" true .normal (.ok .none)
+  10 [(1, "C", none, [("inherited", .int 40)])]
+  [(2, .linkedInstanceData ⟨⟨2⟩, ⟨1⟩⟩ (some ⟨6⟩)), (3, .dictionaryData {previous}),
+   (4, .linkedInstanceData ⟨⟨4⟩, ⟨1⟩⟩ (some ⟨5⟩)), (5, .dictionaryData {replacement}),
+   (6, .dictionaryData {fresh}), (7, .dictionaryData {fresh}),
+   (8, .dictionaryData {previous}), (9, .dictionaryData {replacement})] [] [] (some [])"""
+
+    for follow, dictionary, frontier in (
+        ("___assertFalse(hasattr(x, 'saved'))", "none", 4),
+        ("___assertTrue(hasattr(x, '__class__'))", "none", 4),
+        ("___assertTrue(hasattr(x, '__dict__'))\ncache = x.__dict__", "(some ⟨4⟩)", 5),
+        ("hasattr(x, '__dict__')\ncache = x.__dict__", "(some ⟨4⟩)", 5),
+        ("x.saved = 13\ncache = x.__dict__", "(some ⟨4⟩)", 5),
+    ):
+        source = control_source("class C:\n    pass\nx = C()\nx.saved = 7\nold = x.__dict__\n"
+                                "del x.__dict__\ndel x.__dict__\n" + follow)
+        expected = {"saved": 13} if "x.saved = 13" in follow else {}
+        for helpers, preamble in placements:
+            outcome, scope, _, _, count, reached = run_python(source, helpers, preamble)
+            assert outcome is None and count == 0 and scope["tail"] == 9
+            local = reached[0]
+            assert local["old"] == {"saved": 7} and local["x"].__dict__ == expected
+            if "cache" in local:
+                assert local["cache"] is local["x"].__dict__ and local["cache"] is not local["old"]
+        tail = f", (4, .dictionaryData {dictionary_entries(expected)})" if frontier == 5 else ""
+        yield source, f"""#guard classRun pythonSource "exercise" "stock" true .normal (.ok .none)
+  {frontier} [(1, "C", none, [])] [(2, .linkedInstanceData ⟨⟨2⟩, ⟨1⟩⟩ {dictionary}),
+   (3, .dictionaryData {dictionary_entries({"saved": 7})}){tail}] [] [] (some [])"""
+
+    cases = (
+        ("x.__dict__ = object()", "TypeError", "__dict__ must be set to a dictionary, not a 'object'",
+         ["object"], "[(4, .stockObject ⟨4⟩)]", 5),
+        ("x.__dict__ = None", "TypeError", "__dict__ must be set to a dictionary, not a 'NoneType'",
+         [], "[]", 4),
+        ("C().__dict__ = object()", "TypeError", "__dict__ must be set to a dictionary, not a 'object'",
+         ["object", "construct"], "[(4, .stockObject ⟨4⟩), (5, .linkedInstanceData ⟨⟨5⟩, ⟨1⟩⟩ (some ⟨6⟩)), (6, .dictionaryData [])]", 7),
+        ("missing.__dict__ = object()", "NameError", "name 'missing' is not defined",
+         ["object"], "[(4, .stockObject ⟨4⟩)]", 5),
+        ("object().__dict__ = missing", "NameError", "name 'missing' is not defined",
+         [], "[]", 4),
+        ("object().__dict__ = {}", "AttributeError",
+         "'object' object has no attribute '__dict__' and no __dict__ for setting new attributes",
+         ["object"], "[(4, .dictionaryData []), (5, .stockObject ⟨5⟩)]", 6),
+        ("object().__dict__ = object()", "AttributeError",
+         "'object' object has no attribute '__dict__' and no __dict__ for setting new attributes",
+         ["object", "object"], "[(4, .stockObject ⟨4⟩), (5, .stockObject ⟨5⟩)]", 6),
+        ("del object().__dict__", "AttributeError",
+         "'object' object has no attribute '__dict__' and no __dict__ for setting new attributes",
+         ["object"], "[(4, .stockObject ⟨4⟩)]", 5),
+        ("(7).__dict__ = object()", "AttributeError",
+         "'int' object has no attribute '__dict__' and no __dict__ for setting new attributes",
+         ["object"], "[(4, .stockObject ⟨4⟩)]", 5),
+        ("C.__dict__ = object()", "AttributeError", "attribute '__dict__' of 'type' objects is not writable",
+         ["object"], "[(4, .stockObject ⟨4⟩)]", 5),
+        ("del C.__dict__", "AttributeError", "attribute '__dict__' of 'type' objects is not writable",
+         [], "[]", 4),
+        ("object.__dict__ = {}", "TypeError", "cannot set '__dict__' attribute of immutable type 'object'",
+         [], "[(4, .dictionaryData [])]", 5),
+        ("del type.__dict__", "TypeError", "cannot set '__dict__' attribute of immutable type 'type'",
+         [], "[]", 4),
+        ("missing.__dict__ = x.__dict__", "NameError", "name 'missing' is not defined",
+         [], "[]", 5),
+    )
+    for statement, kind, message, trace, extra, frontier in cases:
+        reset = statement.endswith("= x.__dict__")
+        prelude = "class C:\n    pass\nx = C()\nx.saved = 7\nold = x.__dict__\n"
+        source = control_source(prelude + ("del x.__dict__\n" if reset else "") + statement)
+        for helpers, preamble in placements:
+            construction = []
+            outcome, scope, _, calls, _, reached = run_python(source, helpers, preamble, construction=construction)
+            assert outcome == (kind, message) and "tail" not in scope and not calls
+            assert [event[0] for event in construction] == ["construct"] + trace
+            local = reached[0]
+            assert local["old"] == {"saved": 7}
+            assert local["x"].__dict__ == ({} if reset else {"saved": 7})
+        if kind == "NameError":
+            error = '.nameError "missing"'
+        else:
+            cls = "typeError" if kind == "TypeError" else "attributeError"
+            error = f".raisedInstance (.message .{cls} (Core.Text.ofString {json.dumps(message)}))"
+        pointer = "(some ⟨4⟩)" if reset else "(some ⟨3⟩)"
+        if reset:
+            extra = "[(4, .dictionaryData [])]"
+        yield source, f"""#guard classRun pythonSource "exercise" "stock" true (.raised ({error}))
+  (.error (.raised (.runtime ({error})))) {frontier} [(1, "C", none, [])]
+  ([(2, .linkedInstanceData ⟨⟨2⟩, ⟨1⟩⟩ {pointer}),
+    (3, .dictionaryData {dictionary_entries({"saved": 7})})] ++ {extra}) [] [] (some [])"""
+
+    for body in (
+        "class C:\n    __dict__ = {}",
+        "class C:\n    def __dict__(self):\n        pass",
+        "class C:\n    def __setattr__(self, key, value):\n        pass",
+        "class C:\n    def __delattr__(self, key):\n        pass",
+    ):
+        yield control_source(body), "#guard !(compile pythonSource).isOk"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--upstream", type=Path, required=True)
@@ -668,7 +835,8 @@ def main():
     cases = list(controls(placements))
     mutations = list(mutation_controls(placements))
     initializers = list(initializer_controls(placements))
-    fixtures = list(pin_cases(args.upstream, placements)) + cases + mutations + initializers
+    resets = list(dictionary_reset_controls(placements))
+    fixtures = list(pin_cases(args.upstream, placements)) + cases + mutations + initializers + resets
     finite = "Silmaril.Languages.Python.Core.Closure.Finite.Executor.Defs"
     imports = (*STOCK["IMPORTS"], f"import {finite}", f"meta import {finite}")
     with tempfile.TemporaryDirectory() as temporary:
@@ -676,9 +844,10 @@ def main():
         STOCK["INTAKE"]["check_lean_batch"](fixture, fixture.with_suffix(".lean"), fixtures, LEAN,
                                             extra_imports=imports)
     print(json.dumps({"cpython": "3.13.5", "class_controls": len(cases), "mutation_controls": len(mutations),
-                      "initializer_controls": len(initializers), "matched_pin_prefix": 34,
-                      "first_rejected_statement": 35, "full_pin_admitted": False,
-                      "full_pin_completed_cpython": True, "fixed_profiles_prefix_error": "NameError: object"}))
+                      "initializer_controls": len(initializers), "dictionary_reset_controls": len(resets),
+                      "full_pin_admitted": True,
+                      "full_pin_completed": True, "full_pin_completed_cpython": True,
+                      "fixed_profiles_full_pin_error": "NameError: object"}))
 
 
 if __name__ == "__main__":
