@@ -23,7 +23,7 @@ private theorem identityClosed : identityBody.Closed
 def boolCallOnce : Value :=
   .recursive .anon (.named "return" :: identityParams.toList) identityBody identityClosed
 
-noncomputable def boolCallSignature : FunctionParams GF 1 :=
+@[expose] noncomputable def boolCallSignature : FunctionParams GF 1 :=
   ⟨fun _ => [], Vector.singleton boolPacked, boolPacked⟩
 
 theorem bool_call_once_own (tid : NaInvPoolName) :
