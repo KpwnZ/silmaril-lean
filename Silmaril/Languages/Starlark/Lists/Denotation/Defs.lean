@@ -38,6 +38,7 @@ def denote {α : Type} : Code α → Meaning α
     let a ← denote left
     let b ← denote right
     Comparison.apply op a b
+  | .scalarOp op operands => denote operands >>= op.apply
   | .append receiver argument => do
     match ← denote receiver with
     | .list address => appendAt address (← denote argument)

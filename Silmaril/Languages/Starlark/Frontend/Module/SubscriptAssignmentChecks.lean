@@ -22,6 +22,7 @@ public inductive StoreResult where
   | additionFailure (previous : Int)
   | unboundLocal (name : String)
   | zeroDivisor (op : AugmentedOp)
+  | expressionArithmetic (error : RuntimeError) (diagnostic : String)
   | listSubtraction
   | immutableTuple
   | guarded (frozen : Bool)
@@ -417,6 +418,82 @@ private def unhashableMembership := "out=7 if [] not in {} else 0"
 private def wideRangeMembership := "out=7 if 2147483648 in range(2147483647,2147483649) else 0"
 private def byteFragmentMembership := "out=7 if 'é'[1:] in 'é' else 0"
 
+public def arithmeticExpressionControls : List StoreControl := [
+  ⟨"arithmetic-additive-and-multiplicative-associativity", setup listTarget ++
+    "out=7 if 20-6-3 == 11 and 42//5%3 == 2 and 42//(5%3) == 21 and 20//3*2 == 12 " ++
+    "and 2+3*4-5 == 9 and not 2+3*-4 < -10 and -2 * -3 + -+4 == 2 else 0",
+    .published 7, listContents, [], false⟩,
+  ⟨"arithmetic-postfix-signs-and-named-operand", setup listTarget ++
+    "def pick(x):\n  n = -note(1,[x])[0] + +note(2,x) * (note(3,7) - x)\n  return n + note(4,x)\n" ++
+    "out=pick(x=1+2)", .published 12, listContents, [1,2,3,4], false⟩,
+  ⟨"arithmetic-signed-floor-and-modulo", setup listTarget ++
+    "out=7 if -7//3 == -3 and -7%3 == 2 and 7//-3 == -3 and 7%-3 == -2 " ++
+    "and -7//-3 == 2 and -7%-3 == -1 else 0",
+    .published 7, listContents, [], false⟩,
+  ⟨"arithmetic-exact-beyond-machine-width", setup listTarget ++
+    "huge=18446744073709551616\n" ++
+    "out=7 if huge*huge == 340282366920938463463374607431768211456 " ++
+    "and -(huge+1)//3 == -6148914691236517206 and (huge+1)%-3 == -1 else 0",
+    .published 7, listContents, [], false⟩,
+  ⟨"arithmetic-reached-divisor-error-skips-next-operation", setup listTarget ++
+    "def rhs():\n  alias[0]=77\n  return note(2,0)\n" ++
+    "out=note(1,9)//rhs() + note(3,11)\nalias[1]=99",
+    .expressionArithmetic (.zeroDivisor .floorDiv) "floored division by zero", .list [77,8], [1,2], true⟩,
+  ⟨"arithmetic-reached-modulo-zero", setup listTarget ++
+    "out=note(1,9) % note(2,0)\nalias[0]=99",
+    .expressionArithmetic (.zeroDivisor .mod) "integer modulo by zero", listContents, [1,2], true⟩,
+  ⟨"arithmetic-wrong-type-with-zero-divisor", setup listTarget ++
+    "out=note(1,True) // note(2,0)\nalias[0]=99",
+    .expressionArithmetic (.binaryType .floorDiv) "unknown binary op: bool // int", listContents, [1,2], true⟩,
+  ⟨"arithmetic-sign-type-failure-after-operand", setup listTarget ++
+    "out=-note(1,alias)\nalias[0]=99",
+    .expressionArithmetic (.unaryType .negative) "unknown unary op: - list", listContents, [1], true⟩,
+  ⟨"arithmetic-failed-left-operand-skips-right", setup listTarget ++
+    "out=(len(note(1,9)) + note(2,5)) * note(3,0)\nalias[0]=99",
+    .operandFailure, listContents, [1], true⟩,
+  ⟨"arithmetic-right-operand-error-precedes-type-check", setup listTarget ++
+    "out=note(1,True) + len(note(2,9))\nalias[0]=99",
+    .operandFailure, listContents, [1,2], true⟩]
+
+private def trueDivisionExpression := "out=7 if 3 / 2 == 1.5 else 0"
+private def floatingExpression := "out=7 if -1.5 + +2.0 * 0.5 < 0.0 else 0"
+private def collectionArithmeticExpression := "out=7 if [1] + [2] == [1,2] else 0"
+
+public def arithmeticExpressionProfileControls : List (String × String × String × String) := [
+  ("arithmetic-go-true-division", trueDivisionExpression, "publication", "7"),
+  ("arithmetic-go-binary64", floatingExpression, "publication", "7"),
+  ("arithmetic-go-list-concatenation", collectionArithmeticExpression, "publication", "7")]
+
+private def assignmentExpression (text : String) : Option Functions.Lowering.Resolve.SourceExpr := do
+  let parsed ← (parseUtf8 text.toUTF8).toOption
+  match parsed.toCommands with
+  | [.assign "out" expr] => some expr
+  | _ => none
+
+example : (match assignmentExpression "out=-f()[0] + 3 * +g() - 4 - 5" with
+  | some (.scalarOp (.binary .sub) [
+      .scalarOp (.binary .sub) [
+        .scalarOp (.binary .add) [
+          .scalarOp (.unary .negative) [.index (.call (.scalar (.read "f")) [] [] none none) (.scalar (.int 0))],
+          .scalarOp (.binary .mul) [.scalar (.int 3),
+            .scalarOp (.unary .positive) [.call (.scalar (.read "g")) [] [] none none]]],
+        .scalar (.int 4)], .scalar (.int 5)]) => true
+  | _ => false) = true := by decide +kernel
+
+example : (match assignmentExpression "out=8 // 4 * 3 % 5" with
+  | some (.scalarOp (.binary .mod) [
+      .scalarOp (.binary .mul) [.scalarOp (.binary .floorDiv) [.scalar (.int dividend), .scalar (.int divisor)],
+        .scalar (.int factor)], .scalar (.int modulus)]) =>
+    dividend == 8 && divisor == 4 && factor == 3 && modulus == 5
+  | _ => false) = true := by decide +kernel
+
+example : (match assignmentExpression "out=4 if not 1 + 2 < 3 * 4 and True else 5" with
+  | some (.conditional (.logical .and (.negate (.compare (.ordered .lt)
+      (.scalarOp (.binary .add) [.scalar (.int 1), .scalar (.int 2)])
+      (.scalarOp (.binary .mul) [.scalar (.int 3), .scalar (.int 4)]))) (.scalar (.read "True")))
+      (.scalar (.int 4)) (.scalar (.int 5))) => true
+  | _ => false) = true := by decide +kernel
+
 public def stringRangeMembershipControls : List StoreControl := [
   ⟨"membership-string-contiguous-utf8", setup listTarget ++
     "def pick():\n  return 7 if note(1,'é🙂') in note(2,'aé🙂z') and 'éz' not in 'é🙂z' else 0\nout=pick()",
@@ -547,6 +624,7 @@ private def errorMatches (target : Lists.Value) (value : Option Lists.Value)
   | .additionFailure want, .integerAddType (.scalar (.int old)) (.scalar (.bool true)) => old == want
   | .unboundLocal name, .uninitialized slot => slot == Modules.fileSlot name
   | .zeroDivisor want, .augmentedArithmetic (.zeroDivisor actual) => actual == want.binaryOp
+  | .expressionArithmetic want _, .scalarOperation actual => actual == want
   | .listSubtraction, .augmentedType .sub (.list address) (.scalar (.int 9)) => value == some (.list address)
   | .immutableTuple, .assignmentTarget => true
   | .guarded true, .frozen address | .guarded false, .activeIteration address => target.address? == some address
@@ -645,6 +723,12 @@ private def runLoadedModuleIndex (control : StoreControl) (preload : Bool) : Boo
 #guard comparisonControls.all runPlain
 #guard stringRangeMembershipControls.all runPlain
 #guard sequenceOrderingControls.all runPlain
+#guard arithmeticExpressionControls.all runPlain
+#guard match runUtf8 trueDivisionExpression.toUTF8, runUtf8 floatingExpression.toUTF8,
+    runUtf8 collectionArithmeticExpression.toUTF8 with
+  | .error (.frontend ⟨.unsupported .operator, _⟩), .error (.frontend ⟨.unsupported .floatLiteral, _⟩),
+    .ok (.error (.runtime (.scalarOperation (.binaryType .add))) _) => true
+  | _, _, _ => false
 #guard match runUtf8 unhashableMembership.toUTF8 with
   | .ok (.error (.runtime (.unhashableKey (.list _))) _) => true
   | _ => false

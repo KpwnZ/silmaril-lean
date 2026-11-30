@@ -126,6 +126,9 @@ theorem comparisonAction (op : ComparisonOp) (left right : Value) :
   · intro state
     exact (actionExcept _).2 state
 
+theorem scalarOpAction (op : ScalarOp) (operands : List Value) : FrameAction (op.apply operands) :=
+  actionExcept _
+
 private theorem editAction (address : Address) (edit : Contents → Except Error Contents) :
     FrameAction (editCell address edit) := by
   unfold editCell
@@ -209,6 +212,7 @@ theorem atomScope {α : Type} {code : Code α} (safe : AtomSafe code) :
     exact scopeBind a fun receiver =>
       scopeBind b fun index => (indexAction receiver index).2
   | slice _ ih => exact scopeBind ih fun operands => (sliceAction operands).2
+  | scalarOp _ ih => exact scopeBind ih fun operands => (scalarOpAction _ operands).2
   | compare _ _ left right =>
     exact scopeBind left fun a => scopeBind right fun b => (comparisonAction _ a b).2
   | append h₁ h₂ a b =>
@@ -275,6 +279,10 @@ theorem atomTransport {α : Type} {code : Code α} (safe : AtomSafe code)
     apply transportBind (ih same)
     intro operands u _
     exact (sliceAction operands).1 u t.bindings
+  | scalarOp _ ih =>
+    apply transportBind (ih same)
+    intro operands u _
+    exact (scalarOpAction _ operands).1 u t.bindings
   | compare safeLeft _ left right =>
     apply transportBind (left same)
     intro a next ran

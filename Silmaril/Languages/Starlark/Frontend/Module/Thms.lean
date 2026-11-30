@@ -118,6 +118,25 @@ theorem negate_elaborates (span : Span) (operand : CallOperand) (lowered : Lower
   · simp [lowerOperand_negate, lowering, bind, Except.bind, pure, Except.pure]
   · simp [Resolve.resolveExpr, bind, StateT.bind, Except.bind, resolved, pure, StateT.pure, Except.pure]
 
+/-- The normalized operator retains the ordered operands and their nested
+applications. Evaluation gives the first error or the scalar result in the reached state. -/
+theorem scalarOp_agrees (span : Span) (op : Lists.ScalarOp) (operands : List CallOperand)
+    (lowered : List LoweredOperand) (lowering : operands.mapM lowerOperand = .ok lowered)
+    (context : Resolve.Context) (codes : List Functions.Lowering.Expr) (before after : List Binding)
+    (resolved : ((lowered.map LoweredOperand.expression).mapM (Resolve.resolveExpr context)) before =
+      .ok (codes, after))
+    (program : Functions.Program) (available : List Functions.DeclarationId)
+    (state : Lists.State) (out : Lists.Outcome Lists.Value) :
+    let source := Resolve.SourceExpr.scalarOp op (lowered.map LoweredOperand.expression)
+    let code := Functions.Lowering.Expr.scalarOp op codes
+    lowerOperand (.scalarOp span op operands) = .ok ⟨source, lowered.flatMap LoweredOperand.applications⟩ ∧
+      Resolve.resolveExpr context source before = .ok (code, after) ∧
+      (Functions.ExecExpr program available state code out ↔
+        Lists.Outcome.resume ((codes.mapM (denoteExpr program available)) state) op.apply = out) := by
+  refine ⟨by simp [lowerOperand_scalarOp, lowering, bind, Except.bind, pure, Except.pure], ?_,
+    execExpr_scalarOp_iff_denoteExpr _ _ _ _ _ _⟩
+  simp [Resolve.resolveExpr_scalarOp, bind, StateT.bind, Except.bind, resolved, pure, StateT.pure, Except.pure]
+
 /-- Slice elaboration preserves omission and threads lexical reads in
 operand order. The reached outcome is the exact checked slice denotation. -/
 theorem slice_agrees (span : Span) (receiver : CallOperand) (start stop stride : Option CallOperand)

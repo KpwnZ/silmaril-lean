@@ -62,6 +62,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
     sliceReadControls sliceReadProfileControls sliceTargetControls
     comparisonControls comparisonProfileControls comparisonSyntaxControls
     stringRangeMembershipControls sequenceOrderingControls
+    arithmeticExpressionControls arithmeticExpressionProfileControls
     frozenStoreLabel frozenStoreSource
     subscriptAssignmentSyntax)
 
@@ -245,6 +246,7 @@ private def storeExpected : StoreResult → String × String
   | .unboundLocal name => ("runtime", s!"local variable {name} referenced before assignment")
   | .zeroDivisor .mod => ("runtime", "integer modulo by zero")
   | .zeroDivisor _ => ("runtime", "floored division by zero")
+  | .expressionArithmetic _ diagnostic => ("runtime", diagnostic)
   | .listSubtraction => ("runtime", "unknown binary op: list - int")
   | .immutableTuple => ("runtime", "tuple value does not support item assignment")
   | .guarded frozen => ("runtime", if frozen then "frozen" else "during iteration")
@@ -302,8 +304,9 @@ public def main (args : List String) : IO Unit := do
       ("accepts", toJson true), ("module", moduleObservation control.expected)]
   let stores := subscriptControls ++ addIndexControls ++ indexedArithmeticControls ++ nameAugmentControls ++
     moduleIndexedControls ++ subscriptReadControls ++ sliceReadControls ++ comparisonControls ++
-    stringRangeMembershipControls ++ sequenceOrderingControls
-  let profiles := subscriptReadProfileControls ++ sliceReadProfileControls ++ comparisonProfileControls
+    stringRangeMembershipControls ++ sequenceOrderingControls ++ arithmeticExpressionControls
+  let profiles := subscriptReadProfileControls ++ sliceReadProfileControls ++ comparisonProfileControls ++
+    arithmeticExpressionProfileControls
   let profileFixtures := profiles.toArray.map fun (name, source, phase, want) =>
     Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson true),
       ("module", Json.mkObj [("phase", toJson phase), ("want", toJson want)])]
