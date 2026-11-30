@@ -40,6 +40,8 @@ inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand la
       OperandTranslation (.readStockClass source) (.readStockClass receiver)
   | instanceDictionary {source receiver} (read : NameReadTranslation source receiver) :
       OperandTranslation (.instanceDictionary source) (.instanceDictionary receiver)
+  | readAttribute {source receiver field} (read : NameReadTranslation source receiver) :
+      OperandTranslation (.readAttribute source field) (.readAttribute receiver field)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry) :
       OperandTranslation (.dictionaryDisplay entries) (.dictionaryDisplay entries)
   | stockObjectNe {left right lhs rhs}
@@ -67,6 +69,8 @@ def operand? {layout : Layout} : (source : Body.Expr layout) →
     (nameRead? source).map fun receiver => ⟨.readStockClass receiver.val, .readStockClass receiver.property⟩
   | .instanceDictionary source =>
     (nameRead? source).map fun receiver => ⟨.instanceDictionary receiver.val, .instanceDictionary receiver.property⟩
+  | .readAttribute source field =>
+    (nameRead? source).map fun receiver => ⟨.readAttribute receiver.val field, .readAttribute receiver.property⟩
   | .dictionaryDisplay entries => some ⟨.dictionaryDisplay entries, .dictionaryDisplay entries⟩
   | .stockObjectNe left right => do
     let lhs ← nameRead? left
@@ -239,6 +243,22 @@ def classPlan? {layout : Layout} (source : Class.Plan layout (Body.Expr layout))
     | some base => (argument? base).map (some ∘ Subtype.val)
   return ⟨source.name, base, source.assignments⟩
 
+def mutation? {layout : Layout} :
+    Class.Mutation (Body.Expr layout) → Option (Class.Mutation (Operand layout))
+  | .storeAttribute receiver field source => do
+    let value ← argument? source
+    let target ← argument? receiver
+    return .storeAttribute target.val field value.val
+  | .storeItem receiver key source => do
+    let value ← argument? source
+    let target ← argument? receiver
+    let index ← argument? key
+    return .storeItem target.val index.val value.val
+  | .deleteItem receiver key => do
+    let target ← argument? receiver
+    let index ← argument? key
+    return .deleteItem target.val index.val
+
 inductive Translation {layout : Layout} :
     Link.Code layout → Core.Closure.Executor.Body layout → Prop where
   | ret {source target} (value : OperandTranslation source target) :
@@ -271,6 +291,9 @@ inductive Translation {layout : Layout} :
   | defineClass {slot source plan rest next} (checked : classPlan? source = some plan)
       (tail : Translation rest next) :
       Translation (.defineClass slot source rest) (.defineClass slot plan next)
+  | mutate {source target rest next} (checked : mutation? source = some target)
+      (tail : Translation rest next) :
+      Translation (.mutate source rest) (.mutate target next)
   | tryExcept {source target rest next} (plan : TryPlanTranslation source target) (tail : Translation rest next) :
       Translation (.tryExcept source rest) (.tryExcept target next)
   | assign {slot source target rest next}
@@ -333,6 +356,12 @@ def lowerCode {layout : Layout} : (code : Link.Code layout) →
     | some plan =>
       let tail ← lowerCode rest
       return ⟨.defineClass slot plan tail.val, .defineClass checked tail.property⟩
+  | .mutate source rest => do
+    match checked : mutation? source with
+    | none => none
+    | some mutation =>
+      let tail ← lowerCode rest
+      return ⟨.mutate mutation tail.val, .mutate checked tail.property⟩
   | .tryExcept source rest => do
     let plan ← tryPlan? source
     let tail ← lowerCode rest

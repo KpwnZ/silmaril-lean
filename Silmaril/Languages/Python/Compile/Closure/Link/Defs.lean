@@ -120,6 +120,9 @@ def linkBody {layout : Layout} (first : Nat) (tree : ScopeTree) : Body.Code layo
   | .defineClass destination plan rest =>
     let tail := linkBody first tree rest
     ⟨.defineClass destination plan tail.code, tail.children⟩
+  | .mutate mutation rest =>
+    let tail := linkBody first tree rest
+    ⟨.mutate mutation tail.code, tail.children⟩
   | .tryExcept plan rest =>
     let tail := linkBody first tree rest
     ⟨.tryExcept plan tail.code, tail.children⟩

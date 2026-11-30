@@ -2,7 +2,7 @@ module
 
 public import Silmaril.Languages.Python.Core.Module.TupleDispatch.Defs
 
-/-! # Read-only Python dictionaries built from exact displays -/
+/-! # Exact Python dictionary entries and calls -/
 
 @[expose] public section
 
@@ -20,6 +20,13 @@ def insert (entry : Entry) : List Entry → List Entry
 
 def build (display : List Entry) : List Entry :=
   display.foldl (fun entries entry => insert entry entries) []
+
+def lookup (entries : List Entry) (key : Atom) : Option Atom :=
+  Core.Module.dictionaryLookup TupleDispatch.Element.equal entries key
+
+/-- Erase an equal key without changing the other entries' order. -/
+def erase (entries : List Entry) (key : Atom) : Option (List Entry) :=
+  (lookup entries key).map fun _ => entries.filter fun entry => !entry.1.equal key
 
 def Entry.equal (left right : Entry) : Bool :=
   left.1.equal right.1 && left.2.equal right.2

@@ -18,7 +18,7 @@ open Silmaril.Languages.Python.Core.Closure.Finite
 open Silmaril.Languages.Python.Core.Closure.Finite.Executor
 open Silmaril.Languages.Python.Core.Closure.Executor
   (Continuation Event GlobalLookup MetadataFailure MetadataField Stack Operand PreparedArgument Preparation
-    evalCallIn evalCallWith evalPreparedCall prepareArguments prepareCall invokePrepared withHeap readHeap callLinkedClass evalClassBaseWith evalClassWith afterClass)
+    evalCallIn evalCallWith evalPreparedCall prepareArguments prepareCall invokePrepared withHeap readHeap callLinkedClass evalClassBaseWith evalClassWith afterClass evalMutationWith commitDictionaryWith afterMutation)
 open Silmaril.Languages.Python.Core.Closure.Executor renaming advanceWith → coreAdvanceWith, advanceIn → coreAdvance,
   fail → coreFail, failDispatch → coreFailDispatch, failMetadata → coreFailMetadata, resumeStore → coreResumeStore,
   enter → coreEnter, runPrefixIn → coreRunPrefix, runPrefixWith → coreRunPrefixWith, stepIn_iff → coreStepIff,
@@ -211,6 +211,46 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
       (allocate_project heap (.dictionaryData (Core.Module.Dictionary.build entries)))
   | _ => first | rfl | exact withHeap_project heap _
 
+private theorem bind_project {α β : Type}
+    (first : EStateM Failure HeapTable α) (first' : EStateM Failure Heap α)
+    (next : α → EStateM Failure HeapTable β) (next' : α → EStateM Failure Heap β)
+    (firstAgrees : ∀ heap, Try.mapReached HeapTable.project (first heap) = first' heap.project)
+    (nextAgrees : ∀ value heap, Try.mapReached HeapTable.project (next value heap) = next' value heap.project)
+    (heap : HeapTable) :
+    Try.mapReached HeapTable.project ((first >>= next) heap) = (first' >>= next') heap.project := by
+  simp only [bind, EStateM.bind, ← firstAgrees]
+  cases first heap with
+  | error => rfl
+  | ok value reached => exact nextAgrees value reached
+
+private theorem commitDictionaryWith_project
+    (update : Heap → Except Failure Class.DictionaryUpdate) (heap : HeapTable) :
+    Try.mapReached HeapTable.project (commitDictionaryWith preparation update heap) =
+      commitDictionaryWith Preparation.ordinary update heap.project := by
+  simp only [commitDictionaryWith, preparation, Preparation.ordinary, id_eq]
+  cases update heap.project with
+  | error => rfl
+  | ok update =>
+    obtain ⟨dictionary, entries⟩ := update
+    simp only []
+    rw [← HeapTable.write_project]
+    cases heap.write ⟨dictionary.address⟩ (.dictionaryData entries) <;> rfl
+
+private theorem evalMutationWith_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
+    (mutation : Class.Mutation (Operand layout)) (heap : HeapTable) :
+    Try.mapReached HeapTable.project (evalMutationWith preparation globals frame mutation heap) =
+      evalMutationWith Preparation.ordinary globals frame mutation heap.project := by
+  have eval (operand : Operand layout) (before : HeapTable) :=
+    evalWith_project globals frame operand before
+  cases mutation <;> simp only [evalMutationWith]
+  all_goals
+    refine bind_project _ _ _ _ (eval _) (fun _ _ => ?_) _
+    refine bind_project _ _ _ _ (eval _) (fun _ _ => ?_) _
+  · apply commitDictionaryWith_project
+  · refine bind_project _ _ _ _ (eval _) (fun _ _ => ?_) _
+    apply commitDictionaryWith_project
+  · apply commitDictionaryWith_project
+
 private theorem evalClassBaseWith_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
     (base : Option (Operand layout)) (heap : HeapTable) :
     Try.mapReached HeapTable.project (evalClassBaseWith preparation globals frame base heap) =
@@ -353,6 +393,11 @@ theorem advanceWith_project (rows : CodeRows) (globals : GlobalLookup) (builder 
       simp only [advanceWith, coreAdvanceWith, afterClass, State.project, Option.map_some, ← evalClassWith_project]
       cases evalClassWith preparation globals builder environment.frame plan environment.heap with
       | ok value reached => exact congrArg some (resumeStore_project ⟨reached, environment.frame⟩ destination value next stack)
+      | error failure reached => exact congrArg some (fail_project reached stack failure)
+    | mutate mutation next =>
+      simp only [advanceWith, coreAdvanceWith, afterMutation, State.project, Option.map_some, ← evalMutationWith_project]
+      cases evalMutationWith preparation globals environment.frame mutation environment.heap with
+      | ok value reached => rfl
       | error failure reached => exact congrArg some (fail_project reached stack failure)
     | tryExcept plan next =>
       simp only [advanceWith, coreAdvanceWith, State.project, Option.map_some]

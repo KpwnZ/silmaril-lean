@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Check the linked class namespace, base preparation and stock instance dictionary."""
+"""Check the linked class namespace, base preparation and live instance dictionary."""
 
 import argparse
 import builtins
@@ -117,7 +117,7 @@ def run_python(source, helpers, preamble, *, builder="stock", module_name=True, 
     sys.settrace(trace)
     try:
         exec(compile(source, filename, "exec", dont_inherit=True, optimize=0), scope)
-    except (NameError, TypeError, AssertionError) as error:
+    except (NameError, TypeError, AttributeError, KeyError, AssertionError) as error:
         outcome = (type(error).__name__, str(error))
     else:
         outcome = None
@@ -127,6 +127,11 @@ def run_python(source, helpers, preamble, *, builder="stock", module_name=True, 
         sys.monitoring.register_callback(4, sys.monitoring.events.CALL, None)
         sys.monitoring.free_tool_id(4)
     return outcome, scope, class_bodies, receipts, len(allocations), reached
+
+
+def dictionary_entries(values):
+    return "[" + ", ".join(f"(.text (Core.Text.ofString {json.dumps(key)}), .int {value})"
+                            for key, value in values.items()) + "]"
 
 
 def pin_cases(upstream, placements):
@@ -150,10 +155,32 @@ def pin_cases(upstream, placements):
                 [({}, {})] if end == 22 else [])
         yield source, f"""#guard classRun pythonSource "test_object_class" "stock" true .normal (.ok .none)
   {frontier} [(4, "Cdict", none, [])] {cells}"""
+    for end in range(23, 30):
+        source = "".join(lines[:end]) + "\n" + lines[-1]
+        values = {"foo": 1}
+        if 25 <= end < 27:
+            values["bar"] = 2
+        for helpers, preamble in placements:
+            outcome, _, bodies, calls, count, reached = run_python(source, helpers, preamble)
+            assert outcome is None and count == 3 and len(bodies) == 1
+            instance = reached[0]["x"]
+            assert instance.__dict__ == values and calls[5][0] is instance.__dict__
+            assert calls[5][1] == {}
+            expected = ([(1, 1)] if end >= 24 else []) + ([(2, 2)] if end >= 26 else [])
+            if end >= 28:
+                expected += [({"foo": 1}, {"foo": 1})]
+                assert calls[-1][0] is instance.__dict__ and calls[-1][1] is not instance.__dict__
+            assert calls[6:] == expected
+        entries = dictionary_entries(values)
+        cells = f"(5, .linkedInstance ⟨⟨5⟩, ⟨4⟩, ⟨6⟩⟩), (6, .dictionaryData {entries}), (7, .dictionaryData [])"
+        if end >= 28:
+            cells += f", (8, .dictionaryData {entries})"
+        yield source, f"""#guard classRun pythonSource "test_object_class" "stock" true .normal (.ok .none)
+  {9 if end >= 28 else 8} [(4, "Cdict", none, [])] [{cells}]"""
     yield source, """#guard stockRun pythonSource false (.raised (.nameError "object"))
   (.error (.raised (.runtime (.nameError "object")))) 0 []
   [("test_object_class", .error (.raised (.runtime (.nameError "object"))))]"""
-    for rejected in ("".join(lines[:23]) + "\n" + lines[-1], raw):
+    for rejected in ("".join(lines[:33]) + "\n" + lines[-1], raw):
         yield rejected, """#guard match compile pythonSource with
   | .error (.source (.functionBody .bodyShape)) => true
   | _ => false"""
@@ -293,6 +320,104 @@ def controls(placements):
         yield control_source(body), "#guard !(compile pythonSource).isOk"
 
 
+def mutation_controls(placements):
+    source = control_source("""
+        class Parent:
+            field = 7
+        class Child(Parent):
+            pass
+        original = Child()
+        alias = original
+        cache = original.__dict__
+        other = Child()
+        original.field = 12
+        ___assertEqual(cache, {"field": 12})
+        cache["field"] = 15
+        ___assertEqual(alias.field, 15)
+        ___assertEqual(other.field, 7)
+        cache[1] = False
+        cache[True] = 18
+        cache[0] = None
+        del original.__dict__[False]
+        del alias.__dict__["field"]
+        ___assertEqual(original.field, 7)
+        ___assertEqual(cache, {1: 18})
+        """)
+    for helpers, preamble in placements:
+        outcome, scope, _, _, count, reached = run_python(source, helpers, preamble)
+        local = reached[0]
+        assert outcome is None and count == 0 and scope["tail"] == 9
+        assert local["original"] is local["alias"] and local["original"] is not local["other"]
+        assert local["cache"] is local["original"].__dict__ and local["other"].__dict__ == {}
+        assert list(local["cache"].items()) == [(1, 18)] and type(next(iter(local["cache"]))) is int
+    yield source, """#guard classRun pythonSource "exercise" "stock" true .normal (.ok .none)
+  9 [(1, "Parent", none, [("field", .int 7)]), (2, "Child", some 1, [])]
+  [(3, .linkedInstance ⟨⟨3⟩, ⟨2⟩, ⟨4⟩⟩), (4, .dictionaryData [(.int 1, .int 18)]),
+   (5, .linkedInstance ⟨⟨5⟩, ⟨2⟩, ⟨6⟩⟩), (6, .dictionaryData []),
+   (7, .dictionaryData [(.text (Core.Text.ofString "field"), .int 12)]),
+   (8, .dictionaryData [(.int 1, .int 18)])]"""
+
+    cases = (
+        ("badReceiver.field = badRhs", "NameError", "name 'badRhs' is not defined", '.nameError "badRhs"', 0),
+        ("badReceiver.field = object()", "NameError", "name 'badReceiver' is not defined", '.nameError "badReceiver"', 1),
+        ("badReceiver[badKey] = badRhs", "NameError", "name 'badRhs' is not defined", '.nameError "badRhs"', 0),
+        ("badReceiver[object()] = 4", "NameError", "name 'badReceiver' is not defined", '.nameError "badReceiver"', 0),
+        ("badReceiver.__dict__[badKey] = object()", "NameError", "name 'badReceiver' is not defined", '.nameError "badReceiver"', 1),
+        ("x.__dict__[badKey] = object()", "NameError", "name 'badKey' is not defined", '.nameError "badKey"', 1),
+        ("del badReceiver[object()]", "NameError", "name 'badReceiver' is not defined", '.nameError "badReceiver"', 0),
+        ("del x.__dict__[badKey]", "NameError", "name 'badKey' is not defined", '.nameError "badKey"', 0),
+        ("del x.__dict__['absent']", "KeyError", "'absent'", '.missingDictionaryKey (.text (Core.Text.ofString "absent"))', 0),
+        ("del x.__dict__[True]", "KeyError", "True", '.missingDictionaryKey (.bool true)', 0),
+        ("___assertEqual(x.absent, {})", "AttributeError", "'C' object has no attribute 'absent'",
+         '.raisedInstance (.message .attributeError (Core.Text.ofString "\'C\' object has no attribute \'absent\'"))', 0),
+    )
+    for statement, kind, message, error, allocations in cases:
+        source = control_source(f"class C:\n    pass\nx = C()\nx.saved = 23\n{statement}")
+        for helpers, preamble in placements:
+            outcome, scope, _, calls, count, reached = run_python(source, helpers, preamble)
+            assert outcome == (kind, message), (statement, outcome)
+            assert count == allocations and "tail" not in scope and calls == []
+            assert reached[0]["x"].__dict__ == {"saved": 23}
+        cells = f"(2, .linkedInstance ⟨⟨2⟩, ⟨1⟩, ⟨3⟩⟩), (3, .dictionaryData {dictionary_entries({'saved': 23})})"
+        if allocations:
+            cells += ", (4, .stockObject ⟨4⟩)"
+        yield source, f"""#guard classRun pythonSource "exercise" "stock" true
+  (.raised ({error})) (.error (.raised (.runtime ({error})))) {4 + allocations}
+  [(1, "C", none, [])] [{cells}]"""
+
+    source = control_source("stock = object()\nstock.__dict__[object()] = object()")
+    for helpers, preamble in placements:
+        outcome, scope, _, calls, count, _ = run_python(source, helpers, preamble)
+        assert outcome == ("AttributeError", "'object' object has no attribute '__dict__'")
+        assert count == 2 and "tail" not in scope and not calls
+    yield source, """#guard classRun pythonSource "exercise" "stock" true
+  (.raised (.raisedInstance (.message .attributeError
+    (Core.Text.ofString "'object' object has no attribute '__dict__'"))))
+  (.error (.raised (.runtime (.raisedInstance (.message .attributeError
+    (Core.Text.ofString "'object' object has no attribute '__dict__'"))))))
+  3 [] [(1, .stockObject ⟨1⟩), (2, .stockObject ⟨2⟩)]"""
+
+    name = "父" * 34
+    truncated = name.encode()[:100].decode(errors="replace")
+    message = f"'{truncated}' object has no attribute 'absent'"
+    source = control_source(f"class {name}:\n    pass\nx = {name}()\nresult = x.absent")
+    for helpers, preamble in placements:
+        outcome, scope, _, calls, count, _ = run_python(source, helpers, preamble)
+        assert outcome == ("AttributeError", message) and not calls and count == 0 and "tail" not in scope
+    error = f'.raisedInstance (.message .attributeError (Core.Text.ofString {json.dumps(message, ensure_ascii=False)}))'
+    yield source, f"""#guard classRun pythonSource "exercise" "stock" true
+  (.raised ({error})) (.error (.raised (.runtime ({error})))) 4
+  [(1, "{name}", none, [])] [(3, .dictionaryData [])]"""
+
+    for statement in (
+        "x.__dict__ = 5",
+        "del x.__dict__",
+        "del x.field",
+        "x.field = other.field = 1",
+    ):
+        yield control_source(f"class C:\n    pass\nx = C()\n{statement}"), "#guard !(compile pythonSource).isOk"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--upstream", type=Path, required=True)
@@ -303,13 +428,15 @@ def main():
     builtin, preamble = STOCK["PRIOR"]["pinned_helpers"](args.upstream, ("___assertTrue", "___assertFalse"))
     placements = ((builtin, False), (preamble, True))
     cases = list(controls(placements))
-    fixtures = list(pin_cases(args.upstream, placements)) + cases
+    mutations = list(mutation_controls(placements))
+    fixtures = list(pin_cases(args.upstream, placements)) + cases + mutations
     with tempfile.TemporaryDirectory() as temporary:
         fixture = Path(temporary) / "Fixture.py"
         STOCK["INTAKE"]["check_lean_batch"](fixture, fixture.with_suffix(".lean"), fixtures, LEAN,
                                             extra_imports=STOCK["IMPORTS"])
-    print(json.dumps({"cpython": "3.13.5", "controls": len(cases), "matched_pin_prefix": 22,
-                      "first_rejected_statement": 23, "full_pin_admitted": False,
+    print(json.dumps({"cpython": "3.13.5", "class_controls": len(cases), "mutation_controls": len(mutations),
+                      "matched_pin_prefix": 29, "last_effect_line": 28,
+                      "first_rejected_statement": 30, "full_pin_admitted": False,
                       "full_pin_completed_cpython": True, "fixed_profiles_prefix_error": "NameError: object"}))
 
 

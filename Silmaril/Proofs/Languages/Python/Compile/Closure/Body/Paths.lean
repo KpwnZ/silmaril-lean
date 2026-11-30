@@ -16,7 +16,7 @@ theorem ordinary {tree : Source.ScopeTree} {start : Nat} {source : List Source.S
   | assign _ _ _ _ tail | assert _ _ tail | pass _ tail | nonlocal _ tail | global _ tail => exact tail
   | assertBoolean _ tail | assertEqInt _ _ tail | assertFreeVars _ _ _ tail
   | assertCellVars _ _ _ tail | assertCodeNames _ _ _ tail | discardCall _ _ _ tail
-  | tryExcept _ _ _ _ _ tail => exact tail
+  | tryExcept _ _ _ _ _ tail | mutate _ _ tail => exact tail
   | closure _ _ _ _ _ _ _ _ _ _ tail | defineClass _ _ _ _ _ _ tail => exact tail
   | returnLambda _ clear _ _ _ _ _ _ _ _ _ => exact clear
 
@@ -31,7 +31,7 @@ theorem ordinaryChild {tree : Source.ScopeTree} {start : Nat} {source : List Sou
     exact tail member
   | assertBoolean _ tail | assertEqInt _ _ tail | assertFreeVars _ _ _ tail
   | assertCellVars _ _ _ tail | assertCodeNames _ _ _ tail | discardCall _ _ _ tail
-  | tryExcept _ _ _ _ _ tail | defineClass _ _ _ _ _ _ tail => exact tail member
+  | tryExcept _ _ _ _ _ tail | defineClass _ _ _ _ _ _ tail | mutate _ _ tail => exact tail member
   | @closure tree start name declaration body rest slot child params code next found path _ _ _ _ _
       childTranslation _ childOrdinary nextOrdinary =>
     simp only [Code.childPaths, List.mem_cons, List.mem_append] at member
@@ -62,7 +62,7 @@ theorem childPaths {tree : Source.ScopeTree} {start : Nat} {source : List Source
   | ret | fallthrough => simp [Code.childPaths]
   | assign _ _ _ _ tail | assert _ _ tail | assertBoolean _ tail | assertEqInt _ _ tail
   | assertFreeVars _ _ _ tail | assertCellVars _ _ _ tail | assertCodeNames _ _ _ tail | discardCall _ _ _ tail
-  | tryExcept _ _ _ _ _ tail => exact tail
+  | tryExcept _ _ _ _ _ tail | mutate _ _ tail => exact tail
   | pass _ tail | nonlocal _ tail | global _ tail => exact tail
   | defineClass _ _ _ _ _ _ tail =>
     refine ⟨tail.1, ?_⟩
