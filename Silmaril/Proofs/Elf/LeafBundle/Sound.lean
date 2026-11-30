@@ -3,6 +3,7 @@ module
 public import Silmaril.Elf.LeafBundle.Defs
 public import Silmaril.X86.PureLeaf.Thms
 public import Silmaril.X86.PureLeaf.CFG.Thms
+public import Silmaril.X86.FramedLeaf.Thms
 public import Silmaril.X86.BufferLeaf.Thms
 public import Silmaril.X86.BufferLeaf.IR.Thms
 
@@ -35,6 +36,7 @@ theorem checkBody_sound {signature : Signature} {slice : Slice} {body : Body sig
     cases body with
     | straight ops => exact PureLeaf.check_registers_relates h.2
     | cfg p => exact cfg_syntax h.2
+    | framed ops => exact FramedLeaf.check_relates h.2
   | readBE32 => exact buffer_syntax h.2
   | writeBE32 => exact buffer_syntax h.2
 
@@ -53,6 +55,7 @@ theorem checkBody_runtime {signature : Signature} {slice : Slice} {body : Body s
     cases body with
     | straight ops => exact @PureLeaf.check_registers_sound slice.functionObject ops check
     | cfg p => exact @PureLeaf.CFG.check_sound slice.functionObject p check
+    | framed ops => exact @FramedLeaf.check_sound slice.functionObject ops check
   | readBE32 => exact buffer_runtime check
   | writeBE32 => exact buffer_runtime check
 

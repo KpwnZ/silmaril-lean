@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Semantics.ModuleTranslation.Defs
 public import Silmaril.X86.PureLeaf.CFG.Contract.Defs
+public import Silmaril.X86.FramedLeaf.Contract.Defs
 public import Silmaril.X86.BufferLeaf.IR.Defs
 
 /-! # Checked bundles of x86-64 ELF leaves
@@ -26,7 +27,9 @@ inductive Signature where
   deriving DecidableEq, Repr
 
 /-- Each contract ends at the first near return and includes its stack pop.
-The constructors select the additional data accesses allowed by the frame. -/
+The constructors select the additional caller-visible data accesses. A framed
+register body also stores and reloads the caller's RBP in the eight bytes below
+the entry stack pointer, which its runtime contract records exactly. -/
 inductive Frame where
   | returnSlot | read4ThenReturn | write4ThenReturn
   deriving DecidableEq, Repr
@@ -37,8 +40,13 @@ def Signature.frame : Signature → Frame
   | .writeBE32 => .write4ThenReturn
 
 inductive RegisterBody where
+  /-- Register operations followed by the return. -/
   | straight (ops : List PureLeaf.RegisterOp)
+  /-- An acyclic register CFG. -/
   | cfg (program : PureLeaf.CFG.Program)
+  /-- Register operations inside the `push rbp; mov rbp, rsp` prologue and the
+  `pop rbp; ret` epilogue. -/
+  | framed (ops : List PureLeaf.RegisterOp)
 
 def Body : Signature → Type
   | .registers => RegisterBody
@@ -144,6 +152,7 @@ structure Bundle where
 def checkRegisterBody (f : PureLeaf.FunctionObject) : RegisterBody → Bool
   | .straight ops => PureLeaf.checkRegisters f ops
   | .cfg program => PureLeaf.CFG.check f program
+  | .framed ops => FramedLeaf.check f ops
 
 def checkBufferBody (slice : Slice) (rule : BufferLeaf.Rule) (body : BufferLeaf.IR.Body) : Bool :=
   BufferLeaf.checkObject rule slice.bufferObject && decide (body = BufferLeaf.IR.recipe rule)
@@ -227,6 +236,8 @@ def RegisterSyntax (f : PureLeaf.FunctionObject) : RegisterBody → Prop
   | .straight ops => ∃ code, Ext.decodeAll f.body.length f.body = some code ∧
       PureLeaf.RegisterRelates false code ops
   | .cfg program => CfgSyntax f program
+  | .framed ops => ∃ code, Ext.decodeAll f.body.length f.body = some code ∧
+      FramedLeaf.Relates code ops
 
 /-- Syntactic correctness quantifies over no runtime state or placement. -/
 def BodySyntax (signature : Signature) (slice : Slice) (body : Body signature) : Prop :=
@@ -251,6 +262,7 @@ def BodyRuntime (signature : Signature) (slice : Slice) (body : Body signature) 
   match signature, body with
   | .registers, .straight ops => PureLeaf.RegisterCorrect slice.functionObject ops
   | .registers, .cfg program => PureLeaf.CFG.Correct slice.functionObject program
+  | .registers, .framed ops => FramedLeaf.Correct slice.functionObject ops
   | .readBE32, body => BufferLeaf.ObjectCorrect .get4 slice.bufferObject ∧
       BufferLeaf.IR.Implements body .get4
   | .writeBE32, body => BufferLeaf.ObjectCorrect .put4 slice.bufferObject ∧

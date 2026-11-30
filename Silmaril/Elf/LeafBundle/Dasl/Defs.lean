@@ -8,7 +8,8 @@ public import Silmaril.Formats.Dasl.TranslationRecord.Codec
 
 The consumer selects exact slices and target layouts independently. The
 producer's catalog supplies typed bodies, which the leaf checker validates.
-V1 carries both register layouts under its existing pure kind.
+V1 carries the register layouts under its existing pure kind. A framed layout
+names the saved-RBP slot in its effect and assumption IDs.
 -/
 
 @[expose] public section
@@ -22,22 +23,35 @@ open Silmaril.Elf.TranslationRecord (bufferProfile modelId)
 abbrev WireDecl := TranslationRecord.Decl
 
 inductive Layout where
-  | straight | acyclic | buffer
+  | straight | acyclic | framed | buffer
   deriving DecidableEq
 
 def Layout.kind : Layout → TranslationRecord.Kind
-  | .straight | .acyclic => .pure
+  | .straight | .acyclic | .framed => .pure
   | .buffer => .buffer
 
 def Layout.id : Layout → String
   | .straight => "register-straight/v1"
   | .acyclic => "register-acyclic/v1"
+  | .framed => "register-framed/v1"
   | .buffer => "buffer-recipe/v1"
+
+/-- The register effect: a framed body also writes the saved RBP below the
+entry stack pointer. -/
+def Layout.registerEffect : Layout → String
+  | .framed => "eax-flags-saved-rbp-ret-slot/v1"
+  | _ => "eax-flags-ret-slot/v1"
 
 def Signature.assumptionIds : Signature → List String
   | .registers => ["return-slot"]
   | .readBE32 => ["return-slot", "readable-buffer"]
   | .writeBE32 => ["return-slot", "writable-disjoint-buffer"]
+
+/-- A framed body additionally needs the writable frame slot. -/
+def Layout.assumptionIds (layout : Layout) (sig : Signature) : List String :=
+  match layout with
+  | .framed => Signature.assumptionIds sig ++ ["writable-frame-slot"]
+  | _ => Signature.assumptionIds sig
 
 def targetRef (row : RowDecl) : String := row.declaration.symbol ++ "/body/v1"
 
@@ -52,7 +66,8 @@ def Entry.decl (fileKind : FileKind) (entry : Entry) : WireDecl :=
   let span := entry.slice.extent
   let profile : TranslationRecord.Profile := match entry.row.declaration.signature with
     | .registers =>
-      ⟨"x86-64", entry.layout.id, "registers", "sysv64", "no-imports/v1", "eax-flags-ret-slot/v1"⟩
+      ⟨"x86-64", entry.layout.id, "registers", "sysv64", "no-imports/v1",
+        entry.layout.registerEffect⟩
     | .readBE32 => bufferProfile .get4
     | .writeBE32 => bufferProfile .put4
   let profile := match fileKind with
@@ -73,6 +88,7 @@ def manifest (name : String) (artifact : Artifact) (entries : List Entry) :
 def RegisterBody.layout : RegisterBody → Layout
   | .straight _ => .straight
   | .cfg _ => .acyclic
+  | .framed _ => .framed
 
 def bodyLayout : (sig : Signature) → Body sig → Layout
   | .registers, body => RegisterBody.layout body
@@ -86,7 +102,7 @@ def offerRow (fileKind : FileKind) (offer : OfferedRow) : Option TranslationReco
     let sig := offer.row.declaration.signature
     let layout := bodyLayout sig body
     let entry : Entry := ⟨offer.row, { slice with extent := span }, layout⟩
-    some ⟨entry.decl fileKind, [layout.id], Signature.assumptionIds sig, .candidate⟩
+    some ⟨entry.decl fileKind, [layout.id], layout.assumptionIds sig, .candidate⟩
   | _, _ => none
 
 def record (name : String) (build : Build) : TranslationRecord.Record :=
