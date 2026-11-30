@@ -1,7 +1,7 @@
 # Compact C layout and pointers
 
 This prototype implements the C2 layout workstream using the foundation's
-Flow interface. Its stack base `b7bc096f1ac55ab220dcc868234657e51a6b7101`
+Flow interface. Its original stack base `b7bc096f1ac55ab220dcc868234657e51a6b7101`
 contains the requested foundation revision `b6c2c72a26dda23c040ccef62664703f98a71711`
 and the merged compact baseline `9726c49f`. The foundation's replay-test
 conflict resolution preserves the Flow API.
@@ -80,15 +80,14 @@ field set to 37 at byte offset 4. This is a closed result for that seed.
 
 ### Proposed joint adapter
 
-At `37922ab66305dd4e0c73a221cd82ae2aa2ad89bf`, PR #5524 exposed
-`Scalars.Expr.eval` and `Expr.asSignedInt : Expr → Option (TypedExpr .int)`.
-That projection checks the expression's result type. The merged revision
-provides `Scalar.ErasedExpr.asSignedInt`, which also checks lexical scope
-and expression limits and returns `Except Stop (Expr scope .int)`.
-The merged `Scalar.semantics` handles scalar-only Flow evaluation. The
-field-read boundary belongs to the proposed joint adapter.
-[Pinned scalar API](https://github.com/hiloopai/silmaril-lean/blob/37922ab66305dd4e0c73a221cd82ae2aa2ad89bf/Silmaril/Compiler/C/Compact/Scalars/Defs.lean) ·
-[Merged scalar API](https://github.com/hiloopai/silmaril-lean/blob/043b047c3c2287cf1163977697bbda94aa763bc0/Silmaril/Compiler/C/Compact/Scalar/Defs.lean)
+PR #5524 at `ff91b3d8b588bc17a4b92730aba287c08cc38fa5` documents
+`Expr.admit`, `defined_cast`, `observeSignedInt` and `body_run_agrees`.
+In the merged API, `Scalar.ErasedExpr.admit` takes the scope and expected
+type and returns a scoped `Expr scope ty`. Admission checks capacity,
+lexical scope and the result type. `ErasedExpr.asSignedInt` specializes it
+to `.int`.
+[Pinned scalar notes](https://github.com/hiloopai/silmaril-lean/blob/ff91b3d8b588bc17a4b92730aba287c08cc38fa5/docs/projects/compact-c/scalars.md) ·
+[Merged scalar notes](https://github.com/hiloopai/silmaril-lean/blob/043b047c3c2287cf1163977697bbda94aa763bc0/docs/projects/compact-c/scalars.md)
 
 Admit `.cast .int (.cast .uchar (.slot .int 0))` with
 `ErasedExpr.asSignedInt [.int]`. The continuation takes a successful
@@ -101,28 +100,53 @@ the signed-int result with its input state. Give layout stops and scalar
 `C0.Stop` values separate constructors in a sum, and use the layout
 type-mismatch stop for an unexpected input value tag.
 
-The proposed theorem is `Flow.Step.Agrees view.StateRel Eq Eq` between
+The proposed boundary theorem is `Flow.Step.Agrees view.StateRel Eq Eq` between
 `Layout.semantics.eval (.member view.ref view.field)` and
 `view.semantics.eval .read`, each bound to this continuation with stops
 lifted into the same sum. Use `projection_agrees` for the first steps.
 Equal signed field values give identical slot readers, so the continuation
 preserves `view.StateRel` on success and propagates equal stops.
-`Flow.Step.Agrees.bind` gives agreement of the composed steps. For the
-fixture, check the signed-int member type and lexical scope, use
-`Scalar.Expr.defined_cast` at both casts, and check that the composed
-result at seed 37 is 37.
+`Flow.Step.Agrees.bind` gives agreement of the composed steps.
 [`Flow.Step.Agrees.bind`](../../../Silmaril/Compiler/C/Flow/Thms.lean) ·
 [`projection_agrees`](../../../Silmaril/Compiler/C/Compact/Layout/Thms.lean)
+
+For the successful fixture, discharge the dynamic premises separately
+from admission. The initialized slot must yield an in-range signed
+`int` value `n`. Apply `Scalar.Expr.defined_cast` to each cast. The
+inner operand must evaluate to `n` and satisfy `.uchar.castDefined n`.
+The inner cast must produce `m` with `.int.castDefined m` for the outer
+cast. The scalar bounds give `0 ≤ m ≤ 255` for the successful unsigned
+cast. The seed-37 check establishes `n = m = 37` and expects 37 from the
+composed step.
+
+For a scalar body check, seed a fresh scalar activation with the single
+typed slot `#[⟨.int, n⟩]` and return the admitted expression's erasure
+in a body with an empty declaration list. Its scope is `[.int]` and its
+slot count and expression depth are within the scalar limits.
+`Scalar.Expr.eval_flow` links the pure continuation to the scalar
+expression step in this activation. Apply `Scalar.observeSignedInt` to the
+body result and expect `.ok (some 37)` at the seed. Fallthrough maps to
+`.ok none` and a stopped body propagates its stop.
+
+`Scalar.body_run_agrees` can compare the scalar body with a matched body
+that adds a final same-type cast. Use equal scalar entries, matched empty
+declaration lists and `ErasedExpr.Rel.castSelf` with room for the extra
+cast. This establishes agreement on typed returns, fallthrough, final
+slot state and stops before projection. The field-read handoff concerns
+one normalized activation with a fixed live-object table and append-only
+scalar slots.
 
 For the scalar-to-C0 check, `Scalar.Expr.eval_toAil` applies to the canonical slot
 cast when slot 0's symbol reads as `n` in the C0 frame and environment,
 the scalar evaluation succeeds, and fuel is at least the cast tree's
 depth of 3. The full same-source C2 and seeded Core runs remain separate
 fixture checks. Their entry witness links the live compact object ID and
-nominal tag to the C2 extent and to the live Core allocation referenced
-by the stored parameter pointer. The witness matches the initialized
-signed-int observation at the direct `value` field path, offset 4 in both
-objects.
+nominal tag to the aligned 12-byte C2 extent and the live Core allocation.
+The Core parameter's stored pointer must carry that allocation ID and
+refer to its base. The witness matches the initialized signed-int
+observation at the direct `value` field path, offset 4 within each object.
+The scalar slot contains this observed integer, while the provenance
+witness stays with the layout entry.
 [Merged scalar theorems](https://github.com/hiloopai/silmaril-lean/blob/043b047c3c2287cf1163977697bbda94aa763bc0/Silmaril/Compiler/C/Compact/Scalar/Thms.lean)
 
 The joint fixture must pin the Core runtime in its execution record.
