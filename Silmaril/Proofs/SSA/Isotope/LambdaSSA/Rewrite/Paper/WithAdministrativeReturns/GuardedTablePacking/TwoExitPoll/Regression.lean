@@ -1,5 +1,6 @@
 module
 
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.Nested.Thms
@@ -1003,6 +1004,62 @@ example : WithPhaseUniformity.Eqv false [Bit] (selectedCFG (twoOpcodes 0) twoEnt
     (eq.trans (selected_prefix_at_seed (twoOpcodes 1) extendedEntries b b).symm)
 
 end RankedSilent
+
+namespace SilentCycles
+
+open RetainedBit.FiniteTrees.Silent.Cycles
+  (Closed unitCFG spinCFG literal_spin_replay unit_prefix_silent_jump unit_prefix_request_exit)
+
+private def mixed : RetainedBit.FiniteTrees.Silent.Cycles.Table 2 3 where
+  start := 0
+  program i :=
+    if i = 0 then .stop (fun h => if h 0 then .jump 2 false else .jump 1 true)
+    else if i = 1 then .stop (fun _ => .jump 0 false)
+    else .ask true (fun h => h 0) (.stop fun _ => .exit 1 true) (.stop fun _ => .exit 2 false)
+
+private def component : Closed mixed where
+  marked s := if s.1 = 0 then !s.2 else s.1 == 1
+  closed := by decide
+
+example : mixed.silentStep (0,false) = .inr (1,true) := rfl
+example : mixed.silentStep (1,true) = .inr (0,false) := rfl
+example : mixed.orbit (0,false) 2 = (0,false) := rfl
+
+example : WithPhaseUniformity.Eqv false [Bit] mixed.source (component.collapsed 0) (Bits 3) :=
+  component.collapse_replay 0
+
+example : (prefixObserve mixed.source false).outcomes = ∅ :=
+  component.prefix_empty 0 false rfl
+
+example : WithPhaseUniformity.Eqv false [Bit]
+    (unitCFG component.row (fun _ => component.index (0,false))) (spinCFG 3) (Bits 3) :=
+  literal_spin_replay _ _ rfl (fun _ => rfl)
+
+-- The other public Bit takes the finite forwarding edge to the
+-- request. Observe an actual exchange and its exact ordered result.
+example : (.ok (1, encodeBit (bit true)), FreeMonoid.of (event true false (false,false))) ∈
+    (prefixObserve mixed.source true).outcomes := by
+  rw [show prefixObserve mixed.source true = _ from component.prefix_collapsed 0 true]
+  change _ ∈ (prefixObserve (unitCFG component.row (fun b => component.index (0,b))) true).outcomes
+  have forward :
+      component.row (component.index (0,true)) = .stop (.jump (component.index (2,false)) false) := rfl
+  rw [unit_prefix_silent_jump component.row _ true rfl forward]
+  exact unit_prefix_request_exit component.row (fun _ => component.index (2,false)) true rfl
+    (show component.row (component.index (2,false)) = .ask true false
+      (.stop (.exit 1 true)) (.stop (.exit 1 true)) (.stop (.exit 2 false)) (.stop (.exit 2 false)) from rfl)
+
+private def pureCycle : RetainedBit.FiniteTrees.Silent.Cycles.Table 1 3 where
+  start := 0
+  program i := .stop fun h => .jump (if i = 0 then 1 else 0) (!(h 0))
+
+private def wholeCycle : Closed pureCycle where
+  marked _ := true
+  closed := by decide
+
+example : WithPhaseUniformity.Eqv false [Bit] pureCycle.source (spinCFG 3) (Bits 3) :=
+  wholeCycle.cycle_to_spin 0 (fun _ => rfl)
+
+end SilentCycles
 
 end RetainedBitSpecialization
 
