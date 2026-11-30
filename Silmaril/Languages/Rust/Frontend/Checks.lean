@@ -166,9 +166,6 @@ example : issue (parseFile "fn f(x: &'λ' ()) {}") =
 example : issue (parseFile "fn f(x: &'r#_ ()) {}") =
     some (.lex, .invalidLexeme, ⟨9, 13⟩, none) := by cbv
 
--- The shared token spelling also occurs in labels. The source AST has no loop labels.
-#guard issue (parseFile "fn f() { 'r#λ: loop {} }") = some (.parse, .expected, ⟨9, 10⟩, none)
-
 -- Lexing reports its error before the unmatched delimiter reaches grouping.
 example : issue (parseExpr ") /*🦀") =
     some (.lex, .unterminatedComment, ⟨2, 8⟩, none) := by cbv

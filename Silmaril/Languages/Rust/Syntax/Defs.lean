@@ -26,10 +26,28 @@ structure Ident where
 
 /-- An unresolved reference lifetime occurrence. `text` is verbatim after the
 leading apostrophe, including any `r#` marker. `span` covers the full occurrence
-including the apostrophe. Loop labels are outside the source AST fragment. -/
+including the apostrophe. -/
 structure Lifetime where
   span : Span
   text : String
+  deriving DecidableEq, Repr
+
+/-- An unresolved loop label or jump target. `text` is verbatim after the
+apostrophe, including any `r#` marker. -/
+structure Label where
+  apostropheSpan : Span
+  nameSpan : Span
+  text : String
+  deriving DecidableEq, Repr
+
+/-- The label range including the apostrophe. -/
+def Label.span (label : Label) : Span :=
+  ⟨label.apostropheSpan.startByte, label.nameSpan.endByte⟩
+
+/-- A loop label declaration includes its written colon. -/
+structure LoopLabel where
+  name : Label
+  colonSpan : Span
   deriving DecidableEq, Repr
 
 /-- Source mutability. The immutable case denotes a shared reference in an
@@ -182,6 +200,10 @@ inductive Expr where
   /-- An unsuffixed base-prefixed integer or decimal float with its exact
   token spelling and byte range. Decimal integer tokens use `natLit`. -/
   | numericLit (span : Span) (kind : NumericLiteralKind) (spelling : String)
+  | loopExpr (span : Span) (label : Option LoopLabel) (keywordSpan openBrace closeBrace : Span)
+      (body : Block)
+  | breakExpr (span keywordSpan : Span) (target : Label) (value : Option Expr)
+  | continueExpr (span keywordSpan : Span) (target : Label)
 
 /-- A statement with a written semicolon. A `let` may omit its type annotation
 and has an initializer in this fragment. -/
@@ -213,7 +235,8 @@ def Block.tail : Block → Option Expr
 def Expr.span : Expr → Span
   | .path span .. | .unit span | .natLit span .. | .paren span .. | .borrow span ..
   | .deref span .. | .assign span .. | .call span .. | .methodCall span .. | .multiPath span ..
-  | .rawBorrow span .. | .numericLit span .. => span
+  | .rawBorrow span .. | .numericLit span .. | .loopExpr span ..
+  | .breakExpr span .. | .continueExpr span .. => span
   | .sourcePath source => source.span
   | .qualifiedPath qualified => qualified.span
   | .block body => body.span

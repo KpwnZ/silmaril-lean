@@ -36,6 +36,7 @@ inductive ErrorKind where
   | expectedOneArgument
   | unsupportedStackedAction
   | unsupportedNumericLiteral
+  | unsupportedControlFlow
   deriving DecidableEq, Repr
 
 structure Error where
@@ -123,6 +124,7 @@ private def resolveReference (ctx : Context) (expr : Expr) : Except Error TreeBo
   | .qualifiedPath path => .error ⟨.unsupportedPath, path.span⟩
   | .rawBorrow span .. => .error ⟨.unsupportedBorrow, span⟩
   | .numericLit span .. => .error ⟨.unsupportedNumericLiteral, span⟩
+  | .loopExpr span .. | .breakExpr span .. | .continueExpr span .. => .error ⟨.unsupportedControlFlow, span⟩
   | _ => .error ⟨.expectedPlace, expr.span⟩
 
 /-- Resolve the cell itself or the dereference of a bound mutable reference. -/
@@ -138,6 +140,7 @@ def resolvePlace (ctx : Context) (expr : Expr) : Except Error TreeBorrows.Tag :=
   | .qualifiedPath path => .error ⟨.unsupportedPath, path.span⟩
   | .rawBorrow span .. => .error ⟨.unsupportedBorrow, span⟩
   | .numericLit span .. => .error ⟨.unsupportedNumericLiteral, span⟩
+  | .loopExpr span .. | .breakExpr span .. | .continueExpr span .. => .error ⟨.unsupportedControlFlow, span⟩
   | _ => .error ⟨.expectedPlace, expr.span⟩
 
 private def namesTypeParam (param : Ident) : Ty → Bool
@@ -164,6 +167,7 @@ private def checkIdentityCall (items : List FnItem) (ctx : Context) (callee : Ex
     | .qualifiedPath path => throw ⟨.unsupportedPath, path.span⟩
     | .rawBorrow span .. => throw ⟨.unsupportedBorrow, span⟩
     | .numericLit span .. => throw ⟨.unsupportedNumericLiteral, span⟩
+    | .loopExpr span .. | .breakExpr span .. | .continueExpr span .. => throw ⟨.unsupportedControlFlow, span⟩
     | _ => throw ⟨.expectedIdentityCall, callee.span⟩
   if (ctx.lookup name).isSome then
     throw ⟨.expectedIdentityCall, name.span⟩
@@ -194,6 +198,7 @@ def scalar (items : List FnItem) (ctx : Context) : Expr → Except Error UInt8
   | .qualifiedPath path => .error ⟨.unsupportedPath, path.span⟩
   | .rawBorrow span .. => .error ⟨.unsupportedBorrow, span⟩
   | .numericLit span .. => .error ⟨.unsupportedNumericLiteral, span⟩
+  | .loopExpr span .. | .breakExpr span .. | .continueExpr span .. => .error ⟨.unsupportedControlFlow, span⟩
   | expr => .error ⟨.expectedByte, expr.span⟩
 
 /-- The first statement must declare the sole cell. The optional annotation,
