@@ -8,11 +8,17 @@ namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved
 open PhaseScheduler (Model)
 open OpenCall (seq)
 
-/-- One access in a finite prefix. Reads copy one byte and discard the
-result. Writes use literal paired scalars. -/
+/-- One command in a finite prefix. A read can discard its byte or
+supply it to a store in the same slot. -/
 inductive PrefixOp where
   | read (place : Sparse.Place)
   | write (place : Sparse.Place) (target source : Sparse.Scalar)
+  | readTo (src dst : Sparse.Place)
+
+/-- The binding scopes over the store expression. The rest of the prefix
+and its fork stay outside the scope. -/
+@[expose] def bindStore (dst : Sparse.Place) (rhs : Source.Expr) : Source.Expr :=
+  .letE (some "loaded") rhs (.write (.place dst) (.var "loaded"))
 
 abbrev AccessPrefix := List PrefixOp
 
@@ -20,14 +26,16 @@ abbrev AccessPrefix := List PrefixOp
   | [], rest => rest
   | .read p :: ops, rest => seq (.copy (.place p)) (code target ops rest)
   | .write p v w :: ops, rest => seq (Callee.store p (if target then v else w)) (code target ops rest)
+  | .readTo src dst :: ops, rest => seq (bindStore dst (.copy (.place src))) (code target ops rest)
 
 @[expose] def AccessPrefix.Certified (r : OpenCall.ScalarRel) (fp : Footprint) : AccessPrefix → Prop
   | [] => True
   | .read p :: ops => p ∈ fp ∧ Certified r fp ops
   | .write p v w :: ops => p ∈ fp ∧ r v w ∧ Certified r fp ops
+  | .readTo src dst :: ops => src ∈ fp ∧ dst ∈ fp ∧ Certified r fp ops
 
-/-- Residual paired code en route to a specific fork. A binding can discard
-the previous fork's poison, a store result or a byte copied by this prefix. -/
+/-- Residual paired code en route to a specific fork. A loaded pair is
+carried in the syntax and checked before substitution into the store. -/
 inductive PrefixCode (r : OpenCall.ScalarRel) (fp : Footprint) (forkT forkS : Source.Expr) :
     Source.Expr → Source.Expr → Prop where
   | ready : PrefixCode r fp forkT forkS forkT forkS
@@ -37,6 +45,11 @@ inductive PrefixCode (r : OpenCall.ScalarRel) (fp : Footprint) (forkT forkS : So
       PrefixCode r fp forkT forkS (seq (Callee.store p v) t) (seq (Callee.store p w) s)
   | bind {v w t s} : PrefixCode r fp forkT forkS t s →
       PrefixCode r fp forkT forkS (seq (.val [v]) t) (seq (.val [w]) s)
+  | readTo {src dst t s} : src ∈ fp → dst ∈ fp → PrefixCode r fp forkT forkS t s →
+      PrefixCode r fp forkT forkS (seq (bindStore dst (.copy (.place src))) t)
+        (seq (bindStore dst (.copy (.place src))) s)
+  | loaded {dst v w t s} : dst ∈ fp → r v w → PrefixCode r fp forkT forkS t s →
+      PrefixCode r fp forkT forkS (seq (bindStore dst (.val [v])) t) (seq (bindStore dst (.val [w])) s)
 
 /-- A finite fork plan with a script or another plan on either side.
 A certified access prefix can precede any fork. -/
@@ -141,6 +154,12 @@ structure Pending (r : OpenCall.ScalarRel) (fs : List Footprint) (j : Nat) (plan
   footprint : fs[j]? = some plan.footprint
   code : PendingCode r plan t.threads[j + 1]? s.threads[j + 1]?
 
+/-- The current heaps agree up to the scalar relation at every place
+from which this pending prefix or its descendants may read. -/
+structure FramedPending (r : OpenCall.ScalarRel) (fs : List Footprint) (j : Nat)
+    (plan : Plan) (t s : Pool) : Prop extends Pending r fs j plan t s where
+  publicByte : ∀ p ∈ plan.footprint, PublicAt r t.state.heap s.state.heap p.location
+
 @[expose] def view (site : Site) (plans : Plans) (p : Pool) : Pool :=
   Family.mask (maskPlans plans) (park site p)
 
@@ -150,7 +169,7 @@ structure Related (m : Model) (site : Site) (fs : List Footprint) (plans : Plans
   loopPlace : fs[site.peer]? = some [site.place]
   loopOrdinary : plans[site.peer]? = some none
   loop : Cycling site t.threads[site.peer + 1]? s.threads[site.peer + 1]?
-  atPending : ∀ {j plan}, plans[j]? = some (some plan) → Pending m.scalarRel fs j plan t s
+  atPending : ∀ {j plan}, plans[j]? = some (some plan) → FramedPending m.scalarRel fs j plan t s
 
 structure InitialPeers (r : OpenCall.ScalarRel) (site : Site) (fs : List Footprint) (plans : Plans) (t s : Pool) : Prop where
   length : plans.length = fs.length

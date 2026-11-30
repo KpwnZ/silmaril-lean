@@ -48,7 +48,15 @@ theorem literal_related {programT programS : OpenCall.Program} {allowed : Sparse
   obtain ⟨block, policy, caller, framed⟩ :=
     literal_framed related wfT wfS rootT rootS publicByte bound tables argsF argsG writes otherBlocks
       zeroRel peers.frames publicPeers pairwise
-  exact ⟨block, policy, ⟨caller, targetFree, sourceFree, values⟩,
-    ⟨peers.length, framed, peers.loopPlace, peers.loopOrdinary, peers.loop, peers.atPending⟩⟩
+  refine ⟨block, policy, ⟨caller, targetFree, sourceFree, values⟩,
+    ⟨peers.length, framed, peers.loopPlace, peers.loopOrdinary, peers.loop, ?_⟩⟩
+  intro j plan atPlan
+  have pending := peers.atPending atPlan
+  refine ⟨pending, ?_⟩
+  intro p member
+  change PublicAt scalarRel t.heap s.heap p.location
+  intro v lookup
+  exact ((related.heap _ (by rw [lookup]; rfl)).resolve_right
+    (publicPeers pending.footprint member).2.1) v lookup
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree
