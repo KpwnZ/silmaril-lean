@@ -1446,8 +1446,8 @@ validation. Failed binding exposes no tuple through the Go API, so the Go
 controls compare observable outcomes and reached operand effects.
 [Wrapper preparation theorem](../../Silmaril/Languages/Starlark/Modules/Resolve/Capture/Trace/Published/Imports/Thms.lean) · [Pinned Go binder](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1430-L1499)
 
-The normalized collector header is exercised directly in Lean. The UTF-8
-frontend currently reports an unsupported parameter header for `*rest`.
+The UTF-8 frontend also accepts `*rest` and uses this normalized collector
+path. [Frontend coverage](starlark-frontend.md#named-positional-collectors)
 Arbitrary incoming caches, calls in defaults, `**kwargs` collectors,
 untracked exports and calls through parameter values remain outside the
 checked wrapper profile.

@@ -37,9 +37,16 @@ structure LocatedParameter where
   defaultValue : Option LocatedArgument
   nameSpan : Span := span
 
+structure LocatedPositionalCollector where
+  span : Span
+  nameSpan : Span
+  name : String
+
+/-- The single-star boundary and the keyword-only formals after it. -/
 structure LocatedKeywordOnly where
   separator : Span
   parameters : List LocatedParameter
+  collector : Option LocatedPositionalCollector := none
 
 structure LocatedFunction (Stmt : Type := SourceStmt) where
   name : String
@@ -466,24 +473,32 @@ private def parseParameters (exprFuel : Nat) (moduleHeader : Bool) :
     match s.peek.kind with
     | .symbol ")" =>
       if let some group := keywordOnly then
-        if group.parameters.isEmpty then
+        if group.collector.isNone && group.parameters.isEmpty then
           return ← .error ⟨.expected "a keyword-only parameter after '*'", group.separator⟩
       return (positional.reverse,
         keywordOnly.map (fun group => { group with parameters := group.parameters.reverse }), s.pop)
     | .symbol "*" =>
       unless moduleHeader do return ← failAt (.unsupported .parameters) s
-      if keywordOnly.isSome then return ← expect "a single bare '*' separator" s
+      if keywordOnly.isSome then return ← expect "a single '*' parameter boundary" s
       let next := s.pop
-      match next.peek.kind with
-      | .symbol "," => parseParameters exprFuel moduleHeader fuel next.pop positional (some ⟨s.peek.span, []⟩)
-      | .symbol ")" => expect "a keyword-only parameter after '*'" s
-      | .name _ | .outside .nonAsciiName => failAt (.unsupported .parameters) s
-      | _ => expect "',' after '*'" next
+      let (collector, rest) ← match next.peek.kind with
+        | .name _ | .outside .nonAsciiName => do
+          let (name, rest) ← parseName next
+          if positional.any (fun parameter => parameter.name == name) then
+            return ← failAt (.duplicateParameter name) next
+          pure (some ⟨⟨s.peek.span.start, rest.lastEnd⟩, next.peek.span, name⟩, rest)
+        | _ => pure (none, next)
+      let group : LocatedKeywordOnly := ⟨s.peek.span, [], collector⟩
+      match rest.peek.kind with
+      | .symbol "," => parseParameters exprFuel moduleHeader fuel rest.pop positional (some group)
+      | .symbol ")" => parseParameters exprFuel moduleHeader fuel rest positional (some group)
+      | _ => expect (if collector.isSome then "',' or ')'" else "',' after '*'") rest
     | .symbol "**" => failAt (.unsupported .parameters) s
     | _ =>
       let (name, rest) ← parseName s
       let sameName := fun (parameter : LocatedParameter) => parameter.name == name
-      if positional.any sameName || keywordOnly.any (fun group => group.parameters.any sameName) then
+      if positional.any sameName || keywordOnly.any (fun group =>
+          group.parameters.any sameName || group.collector.any (fun collector => collector.name == name)) then
         return ← failAt (.duplicateParameter name) s
       let (value, rest) ← if rest.peek.kind = .symbol "=" then do
           unless moduleHeader do return ← failAt (.unsupported .parameters) rest

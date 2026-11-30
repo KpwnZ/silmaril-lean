@@ -20,7 +20,7 @@ open Silmaril.Languages.Python.Core.Closure.Executor
 open Silmaril.Languages.Python.Core.Closure.Executor renaming advanceIn → coreAdvance,
   fail → coreFail, failDispatch → coreFailDispatch, failMetadata → coreFailMetadata, resumeStore → coreResumeStore,
   enter → coreEnter, runPrefixIn → coreRunPrefix, stepIn_iff → coreStepIff,
-  callStockObject → coreCallStockObject,
+  callStockObject → coreCallStockObject, invokeNative → coreInvokeNative,
   State → CoreState, Body → CoreBody
 open Semantics.Operational
 
@@ -87,6 +87,18 @@ private theorem callStockObject_project (heap : HeapTable) (caller : Call.Saved 
       (none, CoreState.receiving (heap.project.materializeStockObject).2 caller stack (.ok value))
     rw [heaps]
 
+private theorem invokeNative_project (heap : HeapTable) (caller : Call.Saved Continuation)
+    (stack : Stack) (arguments : List Value) (native : NativeCallable) :
+    (invokeNative heap caller stack arguments native).project =
+      coreInvokeNative heap.project caller stack arguments native := by
+  cases native with
+  | stockObject => exact callStockObject_project heap caller stack arguments.length
+  | assertEqual =>
+    simp only [invokeNative, coreInvokeNative]
+    cases invokeAssertEqual arguments with
+    | ok value => rfl
+    | error error => exact fail_project heap stack error
+
 private theorem enter_project (active : Silmaril.Languages.Python.Core.Closure.Finite.Dispatch.Active CoreBody Continuation) :
     (enter active).project = coreEnter active.project := rfl
 
@@ -136,11 +148,11 @@ theorem advanceIn_project (rows : CodeRows) (globals : GlobalLookup) (source : S
       | ok inputs =>
         obtain ⟨value, values⟩ := inputs
         let caller : Call.Saved Continuation := ⟨_, environment.frame, continuation⟩
-        cases stock : value.isStockObjectClass with
-        | true =>
-          simpa [stock] using congrArg some (callStockObject_project environment.heap caller stack values.length)
-        | false =>
-          simp only [stock, Bool.false_eq_true, ite_false]
+        cases native : value.nativeCallable? with
+        | some call =>
+          simpa [native] using congrArg some (invokeNative_project environment.heap caller stack values call)
+        | none =>
+          simp only [native]
           have agrees := Dispatch.dispatch_project rows value values environment.heap caller stack
           rw [← agrees]
           cases Dispatch.dispatch rows value values environment.heap caller stack with

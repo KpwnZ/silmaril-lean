@@ -37,11 +37,40 @@ type loaderControl struct {
 	Requests []string
 	Marker   string
 	Wrapper  string
+	Tuple    *tupleControl
+}
+
+type tupleControl struct {
+	AliasName      string
+	AliasPositions []int
 }
 
 func isInteger(value starlark.Value, want string) bool {
 	integer, ok := value.(starlark.Int)
 	return ok && integer.String() == want
+}
+
+func checkLoadedTuple(globals starlark.StringDict, want string, control tupleControl) error {
+	out, ok := globals["out"].(starlark.Tuple)
+	if !ok || out.String() != want {
+		return fmt.Errorf("want out = %s, got %v", want, globals["out"])
+	}
+	if control.AliasName == "" {
+		return nil
+	}
+	original, ok := globals[control.AliasName].(*starlark.List)
+	if !ok {
+		return fmt.Errorf("want %s to be a list, got %v", control.AliasName, globals[control.AliasName])
+	}
+	for _, index := range control.AliasPositions {
+		if index < 0 || index >= out.Len() || out.Index(index) != original {
+			return fmt.Errorf("want tuple element %d to alias %s, got %v", index, control.AliasName, out)
+		}
+	}
+	if err := original.Append(starlark.None); err == nil || !strings.Contains(err.Error(), "frozen") {
+		return fmt.Errorf("want the published alias to be frozen, got %v", err)
+	}
+	return nil
 }
 
 func checkNodeSpans(file *syntax.File, want [][4]int32, locate func(syntax.Node) []syntax.Node) error {
@@ -210,6 +239,15 @@ func checkLoader(file *syntax.File, parseError error, control loaderControl) err
 		if _, ok := globals[control.Wrapper].(*starlark.Function); !ok {
 			return fmt.Errorf("want wrapper function %s, got %v", control.Wrapper, globals)
 		}
+	}
+	if control.Tuple != nil {
+		if control.Tuple.AliasName != "" {
+			wantCount++
+		}
+		if len(globals) != wantCount {
+			return fmt.Errorf("want %d globals, got %v", wantCount, globals)
+		}
+		return checkLoadedTuple(globals, control.Want, *control.Tuple)
 	}
 	if len(globals) != wantCount || !isInteger(globals["out"], control.Want) {
 		return fmt.Errorf("want out = %s among %d globals, got %v", control.Want, wantCount, globals)

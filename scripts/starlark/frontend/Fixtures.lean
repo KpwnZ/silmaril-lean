@@ -29,6 +29,8 @@ import Silmaril.Languages.Starlark.Frontend.Module.Loader.Checks
 meta import Silmaril.Languages.Starlark.Frontend.Module.Loader.Checks
 import Silmaril.Languages.Starlark.Frontend.Module.Loader.KeywordOnlyChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.Loader.KeywordOnlyChecks
+import Silmaril.Languages.Starlark.Frontend.Module.Loader.PositionalCollectorChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.Loader.PositionalCollectorChecks
 
 open Lean Silmaril.Languages.Starlark.Frontend
 open Silmaril.Languages.Starlark.Frontend.Module
@@ -56,10 +58,11 @@ private def spanCoordinates (spans : List Span) : Json :=
   toJson (spans.map fun span => [span.start.line, span.start.column, span.stop.line, span.stop.column])
 
 private def loaderObservation (phase want marker wrapper : String) (sources : List (String × String))
-    (requests : List String) : Json :=
-  Json.mkObj [("phase", toJson phase), ("want", toJson want), ("marker", toJson marker),
+    (requests : List String) (tuple : Option Json := none) : Json :=
+  Json.mkObj ([("phase", toJson phase), ("want", toJson want), ("marker", toJson marker),
     ("wrapper", toJson wrapper), ("sources", Json.mkObj (sources.map fun (label, source) =>
-      (label, toJson source))), ("requests", toJson requests)]
+      (label, toJson source))), ("requests", toJson requests)] ++
+    tuple.toList.map (fun value => ("tuple", value)))
 
 private def loaderFixture (control : Silmaril.Languages.Starlark.Frontend.Module.Loader.Control) : Json :=
   let label := Silmaril.Languages.Starlark.Frontend.Module.Loader.label
@@ -82,7 +85,9 @@ private def loaderFixture (control : Silmaril.Languages.Starlark.Frontend.Module
 open Silmaril.Languages.Starlark.Frontend.Module.Loader
   (KeywordControl HeaderControl keywordProducerLabel keywordWrapperLabel keywordProducer keywordWrapper
     keywordOnlyControls headerControls headerSpanSource headerFormalSpans requiredOnlySource
-    requiredOnlyWrapper requiredOnlyControls requiredOnlyFormalSpans)
+    requiredOnlyWrapper requiredOnlyControls requiredOnlyFormalSpans
+    CollectorControl collectorProducerLabel collectorWrapperLabel collectorProducer collectorWrapper
+    collectorControls collectorHeaderControls collectorModuleControls collectorFormalSpans)
 
 private def keywordLoaderFixture (wrapper : String) (control : KeywordControl) : Json :=
   let (phase, want) := match control.expected with
@@ -92,6 +97,23 @@ private def keywordLoaderFixture (wrapper : String) (control : KeywordControl) :
   let loader := loaderObservation phase want "" ""
     [(keywordProducerLabel, keywordProducer), (keywordWrapperLabel, wrapper)]
     [keywordWrapperLabel, keywordProducerLabel]
+  Json.mkObj [("name", toJson control.name), ("source", toJson control.source),
+    ("accepts", toJson true), ("loader", loader)]
+
+private def tupleText (values : List Int) : String :=
+  "(" ++ String.intercalate ", " (values.map toString) ++ (if values.length = 1 then ",)" else ")")
+
+private def collectorLoaderFixture (control : CollectorControl) : Json :=
+  let (phase, want, tuple) := match control.expected with
+    | .packed base quota surplus =>
+      ("publication", s!"({base}, {quota}, {tupleText surplus})", some (Json.mkObj []))
+    | .alias =>
+      ("publication", "([31], 22, [31])",
+        some (Json.mkObj [("aliasName", toJson "_item"), ("aliasPositions", toJson ([0, 2] : List Nat))]))
+    | .missingKeyword => ("runtime", "missing 1 argument (ready)", none)
+  let loader := loaderObservation phase want "" ""
+    [(collectorProducerLabel, collectorProducer), (collectorWrapperLabel, collectorWrapper)]
+    [collectorWrapperLabel, collectorProducerLabel] tuple
   Json.mkObj [("name", toJson control.name), ("source", toJson control.source),
     ("accepts", toJson true), ("loader", loader)]
 
@@ -110,13 +132,15 @@ public def main (args : List String) : IO Unit := do
      ("accepts", toJson fixture.goAccepts)]
   let moduleControls := controls ++ spreadControls ++ computedCallControls ++
     returnCallControls ++ assignmentCallControls ++ callStatementControls ++ logicalCallControls ++
-      conditionalCallControls ++ branchCallControls ++ listDisplayControls ++ tupleDisplayControls
+      conditionalCallControls ++ branchCallControls ++ listDisplayControls ++ tupleDisplayControls ++
+      collectorModuleControls
   let modules := moduleControls.toArray.map fun control =>
     Json.mkObj [("name", toJson control.name), ("source", toJson control.source),
       ("accepts", toJson true), ("module", moduleObservation control.expected)]
   let loaders := Silmaril.Languages.Starlark.Frontend.Module.Loader.controls.toArray.map loaderFixture ++
     keywordOnlyControls.toArray.map (keywordLoaderFixture keywordWrapper) ++
-    requiredOnlyControls.toArray.map (keywordLoaderFixture requiredOnlyWrapper)
+    requiredOnlyControls.toArray.map (keywordLoaderFixture requiredOnlyWrapper) ++
+    collectorControls.toArray.map collectorLoaderFixture
   let moduleSyntax := (branchSyntaxControls ++ listSyntaxControls ++ tupleSyntaxControls).toArray.map
     fun (name, source, _, accepts) =>
       Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson accepts)]
@@ -135,9 +159,13 @@ public def main (args : List String) : IO Unit := do
   let requiredOnlySpans := Json.mkObj [("name", toJson "utf8-required-only-formal-spans"),
     ("source", toJson requiredOnlyWrapper), ("accepts", toJson true),
     ("headerFormals", spanCoordinates requiredOnlyFormalSpans)]
+  let collectorSpans := Json.mkObj [("name", toJson "utf8-collector-formal-spans"),
+    ("source", toJson collectorWrapper), ("accepts", toJson true),
+    ("headerFormals", spanCoordinates collectorFormalSpans)]
   let requiredOnly := Json.mkObj [("name", toJson "required-only-bare-star-without-positionals"),
     ("source", toJson requiredOnlySource), ("accepts", toJson true),
     ("module", moduleObservation (.exportedInt 7))]
   IO.FS.writeFile output
-    (Json.arr (entries ++ modules ++ loaders ++ moduleSyntax ++ headerControls.toArray.map headerFixture ++
-      #[branchSpans, listSpans, tupleSpans, headerSpans, requiredOnlySpans, requiredOnly])).compress
+    (Json.arr (entries ++ modules ++ loaders ++ moduleSyntax ++
+      (headerControls ++ collectorHeaderControls).toArray.map headerFixture ++
+      #[branchSpans, listSpans, tupleSpans, headerSpans, requiredOnlySpans, collectorSpans, requiredOnly])).compress

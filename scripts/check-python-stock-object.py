@@ -53,13 +53,16 @@ private def pinWithStock (source : Source.Module) : Bool := Id.run do
   let initial := Seeded.callbackSession (withStock .empty true) startingHeap
   let (_, ordinary) := runPrefix compiled.table 256 (.ready initial compiled.instructions)
   let .finished session (.raised (.nameError "___assertEqual")) := ordinary | return false
-  let supplied (placement : Seeded.SeedPlacement) :=
+  let supplied (placement : Seeded.SeedPlacement) := Id.run do
     let space := Seeded.stockObjectSeed (Seeded.legacySeed placement)
     let reached := Seeded.run space compiled startingHeap
-    reached.completion == .error .unsupported && reachedHeap reached.heap 1 &&
+    let initial := Seeded.callbackSession space startingHeap
+    let (_, state) := runPrefix compiled.table 256 (.ready initial compiled.instructions)
+    let .finished ordinary .normal := state | return false
+    return reached.completion.isOk && reachedHeap reached.heap 1 && reachedHeap ordinary.heap 1 &&
       reached.residual.builtins == space.builtins &&
       reached.calls.map (fun call => (call.callee, call.observation.result)) ==
-        [("test_object_class", .error .unsupported)]
+        [("test_object_class", .ok .none)]
   return reachedHeap session.heap 1 && supplied .builtin && supplied .preamble
 
 """
