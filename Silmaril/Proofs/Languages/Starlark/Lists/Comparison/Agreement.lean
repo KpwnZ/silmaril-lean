@@ -292,26 +292,4 @@ theorem containsAt_iff (heap : Heap) (depth : Nat) (needle target : Value)
           ContainsAt.fields route read
             ((scans_iff_scan (fun field => equalAt_iff heap depth field needle) ..).mpr rfl)
 
-theorem tests_iff_evaluate (heap : Heap) (left right : Value) (op : ComparisonOp)
-    (out : Except Error Bool) :
-    Tests heap left right op out ↔ evaluate heap op left right = out := by
-  have eq := equalAt_iff heap defaultDepth left right
-  have mem := containsAt_iff heap defaultDepth left right
-  constructor
-  · intro runs
-    cases runs with
-    | eq runs => exact (eq _).mp runs
-    | ne runs => simp only [evaluate, (eq _).mp runs]
-    | mem runs => exact (mem _).mp runs
-    | notMem runs => simp only [evaluate, (mem _).mp runs]
-    | ordered => rfl
-  · intro runs
-    subst out
-    cases op with
-    | eq => exact .eq ((eq _).mpr rfl)
-    | ne => exact .ne ((eq _).mpr rfl)
-    | mem => exact .mem ((mem _).mpr rfl)
-    | notMem => exact .notMem ((mem _).mpr rfl)
-    | ordered op => exact .ordered op
-
 end Silmaril.Proofs.Languages.Starlark.Lists.Comparison

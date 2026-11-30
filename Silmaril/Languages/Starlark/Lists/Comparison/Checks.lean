@@ -180,6 +180,37 @@ private def result {α : Type} : Outcome α → Except Error α
       evaluate state.heap .eq earlyLeft earlyRight] state
   result (action {}) = .ok [.ok true, .error .comparisonDepth, .ok true, .error .comparisonDepth, .ok false]
 
+-- NaNs of different payloads compare equal, so a later pair can decide.
+-- A selected NaN orders above infinity, including inside a tuple field.
+#guard
+  let nan := Value.scalar (.float 0x7ff8000000000021)
+  let otherNaN := Value.scalar (.float 0xfff0000000000001)
+  let infinity := Value.scalar (.float 0x7ff0000000000000)
+  let action : Meaning (List (Except Error Bool)) := do
+    let left ← allocate [nan, int 0]
+    let right ← allocate [otherNaN, int 1]
+    let nanTuple ← allocateTuple [nan]
+    let infTuple ← allocateTuple [infinity]
+    fun state => .ok [evaluate state.heap (.ordered .lt) left right,
+      evaluate state.heap (.ordered .le) left left,
+      evaluate state.heap (.ordered .gt) nanTuple infTuple] state
+  result (action {}) = .ok [.ok true, .ok true, .ok true]
+
+-- Nine levels leave one comparison for the decisive scalar. Extra sibling
+-- fields do not consume that budget, and a tenth descent fails when reached.
+#guard
+  let wrap := fun count field => (List.range count).foldlM (fun field _ => allocate [field]) field
+  let action : Meaning (List (Except Error Bool)) := do
+    let left ← allocate [int 0, int 0, int 0]
+    let right ← allocate [int 0, int 0, int 1]
+    let nineLeft ← wrap 8 left
+    let nineRight ← wrap 8 right
+    let tenLeft ← allocateTuple [nineLeft]
+    let tenRight ← allocateTuple [nineRight]
+    fun state => .ok [evaluate state.heap (.ordered .lt) nineLeft nineRight,
+      evaluate state.heap (.ordered .lt) tenLeft tenRight] state
+  result (action {}) = .ok [.ok true, .error .comparisonDepth]
+
 private def events : Binding := ⟨.global, "events"⟩
 private def output : Binding := ⟨.global, "output"⟩
 
@@ -255,5 +286,15 @@ example :
     denote (.compare .eq receiver right) initial = .error .comparisonDepth
       { initial with heap := #[⟨.list [.list 0], false⟩, ⟨.tuple [.scalar .none, .list 0] none, false⟩] } :=
   rfl
+
+-- A reached cycle also fails during ordering's prefix equality test. The
+-- strict order rule preserves the exact heap produced by the right operand.
+example :
+    let receiver : Expr := .read (.bound events)
+    let right : Expr := .index (.tuple (.cons (.append receiver receiver) (.cons receiver .empty)))
+      (.scalar (.int 1))
+    Eval initial (.compare (.ordered .lt) receiver right) (.error .comparisonDepth
+      { initial with heap := #[⟨.list [.list 0], false⟩, ⟨.tuple [.scalar .none, .list 0] none, false⟩] }) :=
+  (eval_iff_denote ..).mpr rfl
 
 end Silmaril.Languages.Starlark.Lists.Comparison

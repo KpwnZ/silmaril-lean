@@ -194,13 +194,38 @@ def ordered (op : OrderOp) (left right : Value) : Except Error Bool :=
   | .string a, .string b => .ok (op.test (compare a b))
   | _, _ => .error (.comparisonType left right)
 
+/-- Check equality along the common prefix. Only the first unequal pair uses
+the requested ordering. If all paired fields are equal, length decides. -/
+def lexicographic {α : Type} (op : OrderOp) (equal order : α → α → Except Error Bool) :
+    List α → List α → Except Error Bool
+  | [], [] => .ok (op.test .eq)
+  | [], _ :: _ => .ok (op.test .lt)
+  | _ :: _, [] => .ok (op.test .gt)
+  | x :: xs, y :: ys =>
+    match equal x y with
+    | .error error => .error error
+    | .ok false => order x y
+    | .ok true => lexicographic op equal order xs ys
+
+/-- Each field comparison, whether equality or ordering, uses one less
+level than its containing sequence. Siblings use the same smaller budget. -/
+def orderedAt (heap : Heap) (op : OrderOp) : Nat → Value → Value → Except Error Bool
+  | 0, _, _ => .error .comparisonDepth
+  | depth + 1, left, right =>
+    match Pair.ofValues left right with
+    | .sequences kind a b => do
+      let xs ← kind.elements heap a
+      let ys ← kind.elements heap b
+      lexicographic op (equalAt heap depth) (orderedAt heap op depth) xs ys
+    | _ => ordered op left right
+
 def evaluate (heap : Heap) (op : ComparisonOp) (left right : Value) : Except Error Bool :=
   match op with
   | .eq => equalAt heap defaultDepth left right
   | .ne => (! ·) <$> equalAt heap defaultDepth left right
   | .mem => containsAt heap defaultDepth left right
   | .notMem => (! ·) <$> containsAt heap defaultDepth left right
-  | .ordered op => ordered op left right
+  | .ordered op => orderedAt heap op defaultDepth left right
 
 def finish (out : Except Error Bool) : Meaning Value :=
   fromExcept (out.map fun flag => .scalar (.bool flag))

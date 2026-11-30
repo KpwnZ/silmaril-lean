@@ -331,6 +331,7 @@ func checkListComparison() {
 	}
 	nine, nineFloat := wrap(zero), wrap(negZero)
 	ten, tenFloat := starlark.Tuple{nine}, starlark.Tuple{nineFloat}
+	nan, otherNaN, infinity := fromBits(0x7ff8000000000021), fromBits(0xfff0000000000001), fromBits(0x7ff0000000000000)
 	checkComparisonCases([]comparisonCase{
 		{"numeric aliases through list and tuple", syntax.EQL, left, right, true, false},
 		{"mixed nested list membership", syntax.IN, left, list(list(), right), true, false},
@@ -350,6 +351,11 @@ func checkListComparison() {
 		{"first mismatch skips depth exhaustion", syntax.EQL, list(zero, ten), list(one, tenFloat), false, false},
 		{"list membership restarts the budget", syntax.IN, nineFloat, list(nine), true, false},
 		{"negated list membership preserves depth error", syntax.NOT_IN, tenFloat, list(ten), false, true},
+		{"equal NaNs skip to the first difference", syntax.LT, list(nan, zero), list(otherNaN, one), true, false},
+		{"aliased NaN list reaches its equal length", syntax.LE, ints, ints, true, false},
+		{"selected NaN orders above infinity", syntax.GT, starlark.Tuple{nan}, starlark.Tuple{infinity}, true, false},
+		{"nested order at the limit", syntax.LT, nine, wrap(one), true, false},
+		{"ordering prefix exceeds recursion budget", syntax.LT, ten, tenFloat, false, true},
 	})
 
 	actual, expected := list(one), list(one, two)
@@ -358,7 +364,7 @@ func checkListComparison() {
 		`actual == (actual.append(2), expected)[1]`, starlark.StringDict{"actual": actual, "expected": expected})
 	require(err == nil && value == starlark.True && actual.Len() == 2 && actual.Index(1) == two,
 		fmt.Sprintf("comparison after right operand mutation: %v (%v)", value, err))
-	fmt.Println("PASS list equality and membership, mixed nesting, live mutation, and cycle depth including aliases")
+	fmt.Println("PASS list equality, membership and ordering, mixed nesting, live mutation, NaN, and cycle depth including aliases")
 }
 
 func checkDictionaryComparison() {

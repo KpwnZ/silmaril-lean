@@ -826,7 +826,7 @@ effect on negation.
 | Operators | Checked values |
 | --- | --- |
 | `==`, `!=` | Scalars, strings, and recursive lists, tuples and dictionaries supported by the existing equality profile |
-| `<`, `<=`, `>`, `>=` | Numeric pairs, Boolean pairs, and string pairs |
+| `<`, `<=`, `>`, `>=` | Numeric pairs, Boolean pairs, string pairs, and same-kind lists and tuples in lexicographic order |
 | `in`, `not in` | Lists and tuples through element equality, dictionaries through canonical key lookup, strings through contiguous substring search, and ranges through exact integer offsets |
 
 The concrete numeric text profile supplies integers. The normalized
@@ -837,8 +837,14 @@ and reached operand effects. The byte-fragment fixture reaches a slice error
 in Lean and a substring hit in pinned Go. The wide range needle hits in Lean
 and misses in pinned Go. The checked dictionary profile reports unhashable
 key use as an error. Go discards the mapping lookup error and observes a miss.
-Lexicographic list and tuple ordering remains outside this checked layer.
 [String and range policies](starlark-lists.md#string-and-range-membership) · [Dictionary lookup profiles](starlark-lists.md#dictionary-membership-and-lookup-profiles)
+
+Sequence ordering checks each reached pair for equality before applying
+the ordering to the first differing pair. The checked depth budget bounds
+nested comparisons, including cycles. Shared sources exercise unequal
+lengths, incomparable fields, and mutations visible through a nested list
+alias. The normalized binary64 controls cover NaNs through both carriers.
+[Sequence ordering rules and limits](starlark-lists.md#list-and-tuple-ordering)
 
 Unary `+` and `-` on integer literals lower as signed constants.
 General arithmetic, other unary operations, shifts and bitwise operators
