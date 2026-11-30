@@ -166,37 +166,39 @@ with the other half, and recombines them into the full token at `κ`.
   vector and its ownership, refills the registered borrow, and uses the
   original token fraction to restore the local context.
   [Source write][unique-access] · [Write judgment][source-write] · [Lean declarations][unique-thms]
-- `type_assign_uniq_instr` uses this accessor for the source's one-cell
-  non-atomic assignment with evaluated paths. The second heap phase
-  installs the new value before the borrow closes. `type_assign_uniq`
-  sequences the instruction with a closed body and frames the residual type
-  context. The checked integer client writes twice, then passes the
-  returned reference to a continuation that also requires the original
-  local context. Its lifetime has two occurrences of the same parent.
-  [Source assignment][source-assign] · [Heap WP][lean-heap-wp] · [Typed client][unique-checks]
 - `read_uniq` proves the boxed `typed_read` contract for any pointee vector.
-  Only the `copy_persistent` field of source `Copy` is needed for this
-  ownership projection. At the caller mask, `bor_acc` exposes full
-  points-to and a delayed copy of the pointee ownership. The close wand
-  takes the same vector with its points-to fraction, restores the borrow
-  with the original payload, and returns the pool token at the caller
-  mask and the local context at its original fraction.
-  [Source read][unique-access] · [Copy law][source-copy] · [Read judgment][source-read] ·
-  [Lean declarations][unique-thms]
-- `type_deref_uniq_instr` checks the one-cell size law and uses both
-  non-atomic read phases at an already evaluated path. The read step
-  discharges the later on the copied ownership. `type_deref_uniq` is
-  the body rule with one result binder, the reference at the head of the
-  input context, and the residual context framed through the instruction.
-  The integer client reads twice and passes the reference and both copied
-  integers to a three-argument continuation that requires the original
-  local context.
-  [Source dereference][source-deref] · [Heap WP][lean-heap-wp] · [Typed client][unique-checks]
-- Extending the executable rules to arbitrary paths and general context
-  extraction needs the corresponding hasty path evaluation and context
-  inclusion premises. Block reads require the source's separate memcpy rule.
+  The ownership projection uses the source `Copy.copy_persistent` field.
+  At the caller mask, `bor_acc` exposes full points-to and a delayed copy
+  of the pointee ownership. Its close wand takes back the original vector
+  and points-to fraction and restores the borrow, pool token, and local
+  context. [Source read][unique-access] · [Copy law][source-copy] ·
+  [Read judgment][source-read] · [Lean declarations][unique-thms]
+- `wp_eval_path` and `wp_hasty` run the frozen path evaluator at the caller
+  mask, including chains of location offsets. `tctx_hasty_val'` converts
+  between a hasty path entry and ownership at its evaluated value, so a
+  returned borrow can be placed at the original path.
+  [Source path evaluation][source-path] · [Lean declarations][context-thms]
+- `tctx_extract_hasty_here_eq`, `tctx_extract_hasty_further`, and
+  `tctx_extract_ctx_hasty` derive exact extraction at any list position.
+  The semantic inclusion returns the local context at the original
+  fraction and threads every residual entry, including blocked entries.
+  `type_letpath` combines extraction and path evaluation with the
+  substituted body. `type_let` and `type_seq` also apply to the unique
+  read and write consumers. [Source extraction][source-extract] ·
+  [Source path binding][source-letpath] · [Lean declarations][context-thms]
+- `type_assign_uniq_extract` and `type_deref_uniq_extract` run the two
+  non-atomic heap phases for one registered cell, using hasty paths as
+  operands. The read binds one result. Both body rules return the original
+  reference path before the residual entries. The checked offset client
+  extracts a reference past two entries, writes, restores its order
+  relative to an arbitrary frame, reads, and passes the frame, reference,
+  and copied integer to a continuation using the original local context.
   [Source assignment][source-assign] · [Source dereference][source-deref] ·
-  [Source memcpy][source-memcpy]
+  [Heap WP][lean-heap-wp] · [Typed client][unique-checks]
+- The extraction constructors above rearrange exact entries. Copying and
+  subtype-directed extraction have separate source rules. Executable
+  block operations use the separate memcpy rules.
+  [Source extraction][source-extract] · [Source memcpy][source-memcpy]
 - `uniq_mono` uses `bor_shorten` for the ownership arm and `bor_iff` to
   change the pointee proof. The shared arm uses intersection monotonicity
   and `lft_incl_acc`. `shr_type_incl` uses `ty_shr_mono` on the shared
@@ -219,6 +221,7 @@ SHA-256 hashes.
 | [`typing/uniq_bor.v`][unique-access] | `c38d5b37b6cea2ba9dba2a74affca46bb9c667d06e6c2540ab92d818cb84abea` |
 | [`typing/lft_contexts.v`][local-loan] | `4ef1eeb3df38b8e9b7666a9117adc39a7521cdc16e3189491052ef2cf947de09` |
 | [`typing/type.v`][source-copy] | `044011bd867cb15e58b7cbf2a2e24876e198858d70010ede2f2e4b0b4f800110` |
+| [`typing/type_context.v`][source-path] | `6b460831ab51b183ab61862e9842276015ee5c2cb2927d5fe15336f57237158b` |
 | [`typing/programs.v`][source-write] | `e777ceb80a277cd31ffbba8d9a1b5044ae54405a08c9a8e7c99717cfda60702b` |
 | [`typing/int.v`][source-int] | `86977d35df74dd39495935e928ac1970f857a16e8ad795ddfbfa7748daf13571` |
 | [`lang/notation.v`][source-notation] | `9ad36eb70c713d97a9f35b46439cc0e96cc76c9dc548050b00852a1abc6c8ed7` |
@@ -341,6 +344,10 @@ scripts/check-layout.sh
 [source-write]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L58-64
 [source-assign]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L192-216
 [source-read]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L71-78
+[context-thms]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Context/Thms.lean
+[source-path]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v#L25-106
+[source-extract]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v#L225-271
+[source-letpath]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L177-190
 [source-copy]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L392-402
 [source-deref]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L218-242
 [source-memcpy]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L244-292

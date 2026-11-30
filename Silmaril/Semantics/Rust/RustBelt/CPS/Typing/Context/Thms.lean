@@ -1,0 +1,124 @@
+module
+
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Context.Defs
+
+import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Context
+
+/-!
+Frozen [`type_context.v`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v)
+(SHA-256 `6b460831ab51b183ab61862e9842276015ee5c2cb2927d5fe15336f57237158b`)
+and [`programs.v:111–147`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L111-147).
+-/
+
+public section
+
+namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing
+
+open Iris Iris.BI Iris.Std
+
+variable {GF : BundledGFunctors} [TypeG GF]
+local bi (IProp GF)
+
+/-- Fraction one recovers the local context used by the program judgments. -/
+theorem local_ctx_at_one (L : LocalCtx) : localCtxAt (GF := GF) 1 L = localCtx L :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.local_ctx_at_one L
+
+/-- Source `wp_eval_path`. Every successful evaluation in `evalPath` runs
+to the indicated CPS value at the caller mask. -/
+theorem wp_eval_path (E : CoPset) (p : Expr) (v : Value) (eval : evalPath p = some v) :
+    ⊢ WP p @ E {{ w, ⌜w = v⌝ }} :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.wp_eval_path E p v eval
+
+/-- Source `tctx_hasty_val'`, used to return ownership at the original path. -/
+theorem tctx_hasty_val' (tid : NaInvPoolName) (p : Expr) (v : Value) (own : Ownership GF)
+    (eval : evalPath p = some v) :
+    typeCtxEntry tid (.hasty p own) ⊣⊢ own tid [v] :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.tctx_hasty_val' tid p v own eval
+
+/-- Source `wp_hasty`. Evaluate the path from its hasty entry and pass the
+evaluation fact and singleton ownership to the continuation. -/
+theorem wp_hasty (E : CoPset) (tid : NaInvPoolName) (p : Expr) (own : Ownership GF)
+    (post : Value → IProp GF) :
+    ⊢ typeCtxEntry tid (.hasty p own) -∗
+      (∀ v : Value, ⌜evalPath p = some v⌝ -∗ own tid [v] -∗ post v) -∗
+      WP p @ E {{ post }} :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.wp_hasty E tid p own post
+
+/-- Exact rearrangement is a semantic context inclusion. -/
+theorem tctx_incl_perm (E : ExternalCtx) (L : LocalCtx) {T U : TypeCtx GF}
+    (perm : T.Perm U) : TypeCtxIncl E L T U :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.tctx_incl_perm E L perm
+
+/-- Source `tctx_extract_hasty_here_eq`. Select the head entry at the same
+path and ownership. -/
+theorem tctx_extract_hasty_here_eq (E : ExternalCtx) (L : LocalCtx)
+    (p p' : Expr) (own : Ownership GF) (rest : TypeCtx GF) (eq : p = p') :
+    TypeCtxExtractHasty E L p own (.hasty p' own :: rest) rest :=
+  eq ▸ tctx_incl_perm E L (List.Perm.refl _)
+
+/-- Source `tctx_extract_hasty_further`. Skip one entry, preserving it in the
+residual context regardless of whether it is hasty or blocked. -/
+theorem tctx_extract_hasty_further (E : ExternalCtx) (L : LocalCtx) (p : Expr)
+    (own : Ownership GF) {T rest : TypeCtx GF} (x : TypeCtxEntry GF)
+    (extract : TypeCtxExtractHasty E L p own T rest) :
+    TypeCtxExtractHasty E L p own (x :: T) (x :: rest) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.tctx_extract_hasty_further E L p own x extract
+
+theorem tctx_extract_ctx_nil (E : ExternalCtx) (L : LocalCtx) (T : TypeCtx GF) :
+    TypeCtxExtractCtx E L [] T T := tctx_incl_perm E L (List.Perm.refl _)
+
+/-- Source `tctx_extract_ctx_hasty`. Extract one hasty entry, then extract the
+remaining instruction inputs from the intermediate context. -/
+theorem tctx_extract_ctx_hasty (E : ExternalCtx) (L : LocalCtx) (p : Expr) (own : Ownership GF)
+    {input T middle rest : TypeCtx GF}
+    (head : TypeCtxExtractHasty E L p own T middle)
+    (tail : TypeCtxExtractCtx E L input middle rest) :
+    TypeCtxExtractCtx E L (.hasty p own :: input) T rest :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.tctx_extract_ctx_hasty E L p own head tail
+
+theorem tctx_extract_ctx_perm (E : ExternalCtx) (L : LocalCtx) {input T rest : TypeCtx GF}
+    (perm : T.Perm (input ++ rest)) : TypeCtxExtractCtx E L input T rest :=
+  tctx_incl_perm E L perm
+
+/-- The type-context component of source `typed_body_mono`. This also lets a
+consumer permute the instruction results back into its required order. -/
+theorem typed_body_tctx_incl (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
+    {T U : TypeCtx GF} (incl : TypeCtxIncl E L T U) (e : Expr) :
+    typedBody E L C U e ⊢ typedBody E L C T e :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.typed_body_tctx_incl E L C incl e
+
+/-- Source `type_let`. Apply semantic extraction before the instruction, then
+prepend its results to the residual context for the substituted body. -/
+theorem type_let (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
+    (T rest input : TypeCtx GF) (output : Value → TypeCtx GF) (x : Binder) (rhs e : Expr)
+    (closed : e.Closed (Binder.names [x])) (instr : ⊢ typedInstruction E L input rhs output)
+    (extract : TypeCtxExtractCtx E L input T rest) :
+    (∀ v : Value, typedBody E L C (output v ++ rest) (Expr.substBinder x v.toExpr e)) ⊢
+      typedBody E L C T (Expr.letIn x rhs e) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.type_let E L C T rest input output x rhs e closed instr extract
+
+/-- Source `type_seq` sequences an instruction whose result context is constant. -/
+theorem type_seq (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
+    (T rest input output : TypeCtx GF) (rhs e : Expr) (closed : e.Closed [])
+    (instr : ⊢ typedInstruction E L input rhs (fun _ => output))
+    (extract : TypeCtxExtractCtx E L input T rest) :
+    typedBody E L C (output ++ rest) e ⊢ typedBody E L C T (Expr.letIn .anon rhs e) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.type_seq E L C T rest input output rhs e closed instr extract
+
+/-- Source `type_path_instr` evaluates a hasty entry and returns ownership
+at the resulting value path. -/
+theorem type_path_instr (E : ExternalCtx) (L : LocalCtx) (p : Expr) (own : Ownership GF) :
+    ⊢ typedInstruction E L [.hasty p own] p (fun v => [.hasty v.toExpr own]) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.type_path_instr E L p own
+
+/-- Source [`type_letpath`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L177-190).
+Extract a hasty path, evaluate it, and restore its ownership at the bound
+value in front of the residual context. -/
+theorem type_letpath (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
+    (T rest : TypeCtx GF) (p : Expr) (own : Ownership GF) (x : Binder) (e : Expr)
+    (closed : e.Closed (Binder.names [x])) (extract : TypeCtxExtractHasty E L p own T rest) :
+    (∀ v : Value, typedBody E L C (.hasty v.toExpr own :: rest) (Expr.substBinder x v.toExpr e)) ⊢
+      typedBody E L C T (Expr.letIn x p e) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.type_letpath E L C T rest p own x e closed extract
+
+end Silmaril.Semantics.Rust.RustBelt.CPS.Typing
