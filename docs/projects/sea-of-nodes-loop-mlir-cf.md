@@ -165,6 +165,35 @@ exhausts bound zero on both inputs.
 Substituting the other feedback packet at the common header changes
 the return from `19` to `33` at the same continuation budget.
 
+### Partial denotation of the original loop
+
+`Program.denote m input` evaluates the typed preheader and applies the
+existing partial Elgot iteration to `Program.step`. Each iteration evaluates
+the header assignments, then either returns the selected register or dispatches
+to the selected feedback block and continues with its updated bank.
+`Program.mem_denote_iff_native` proves that a value belongs to this partial
+denotation exactly when the original five-block runner returns it at some
+finite budget from the same bank. The native runner spends one visit at
+entry, one at the returning header and three per taken backedge.
+[Iteration API](../../Silmaril/Semantics/Elgot/Thms.lean) ·
+[Native adequacy](../../Silmaril/SSA/SeaOfNodes/Quads/Loop/Tail/TwoBackedges/Denotation/Thms.lean)
+
+For the mixed-width word model, `mem_denote_iff_readRows` identifies the
+runner produced by reading the actual emitted Φ columns.
+`mem_denote_iff_numbered` carries the same word and input bank to the
+original numbered RVSDG. These are finite-return laws with independent CF
+and θ bounds.
+[Φ and RVSDG adequacy](../../Silmaril/SSA/SeaOfNodes/Quads/Loop/Tail/TwoBackedges/MLIR/CF/Phi/Denotation/Thms.lean)
+
+`Program.denote_eq_none_iff` characterizes undefined denotation by
+exhaustion at every native budget. Both terminating fixture inputs have
+defined denotations even though four native visits and five Φ visits exhaust
+their respective budgets. Replacing the feedback assignments by empty blocks
+makes each input bank recur unchanged with the continuation predicate true.
+An invariant of the typed transfer proves that these executions have
+undefined denotations.
+[Checked fixtures](../../Silmaril/Proofs/SSA/SeaOfNodes/Quads/Loop/Tail/TwoBackedges/MLIR/CF/Phi/Regression.lean)
+
 ### Comparing finite returns with coloured Petri firing
 
 `rows.returns_iff_petri input word` compares the Φ runner with the coloured

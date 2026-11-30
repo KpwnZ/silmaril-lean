@@ -2,9 +2,14 @@ module
 
 meta import Lean.Elab.Tactic.Cbv
 import all Silmaril.Languages.Rust.Frontend.Macro
+import all Silmaril.Languages.Rust.Grammar.MacroInvocation
 import all Silmaril.Languages.Rust.Grammar.SimplePath
 import all Silmaril.Languages.Rust.Token.Group
 import all Silmaril.Languages.Rust.Token.Lex
+meta import Silmaril.Languages.Rust.Frontend.Macro
+meta import Silmaril.Languages.Rust.Grammar.SimplePath
+meta import Silmaril.Languages.Rust.Source.Defs
+meta import Silmaril.Languages.Rust.Token.Defs
 
 /-! # Exact Rust macro invocation parses and diagnostics from source text -/
 
@@ -30,6 +35,14 @@ example : parseMacroInvocation "/*é*/ ::dep /*gap*/ ::r#gen ! [$(x => {\"é\"})
 example : parseMacroInvocation "crate::m /*t*/ ! (2)" = .ok
     ⟨⟨0, 20⟩, ⟨⟨0, 8⟩, none, ⟨⟨0, 5⟩, "crate"⟩, [⟨⟨5, 7⟩, ⟨⟨7, 8⟩, "m"⟩⟩]⟩,
       ⟨15, 16⟩, ⟨.paren, ⟨17, 18⟩, ⟨19, 20⟩, [.leaf ⟨18, 19⟩ (.decimal "2")]⟩⟩ := by cbv
+
+#guard match parseMacroInvocation "/*é*/ λ::r#東京!({é r#é})" with
+  | .ok ⟨⟨7, 32⟩,
+      ⟨⟨7, 19⟩, none, ⟨⟨7, 9⟩, "λ"⟩, [⟨⟨9, 11⟩, ⟨⟨11, 19⟩, "r#東京"⟩⟩]⟩,
+      ⟨19, 20⟩, ⟨.paren, ⟨20, 21⟩, ⟨31, 32⟩,
+        [.group .brace ⟨21, 22⟩ ⟨30, 31⟩
+          [.leaf ⟨22, 25⟩ (.word "é"), .leaf ⟨26, 30⟩ (.word "r#é")]]⟩⟩ => true
+  | _ => false
 
 private def macroPrefix (source : String) : Except Diagnostic (MacroInvocation × List TokenTree) := do
   let stream ← (lex source).bind group
