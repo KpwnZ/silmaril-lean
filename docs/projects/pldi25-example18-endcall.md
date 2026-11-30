@@ -41,6 +41,55 @@ Paths and line numbers below are relative to
   `step_laws/steps_refl_endcall.v:25–95`, `sim_endcall_own` uses source-pool
   safety to obtain the exit, matches the target step, deletes the empty token
   from the authoritative map, and maintains the other interpretations.
+- `expr_semantics.v:403–407,498–504,511–528` gives the recursive heap
+  write, the existing-cell premise, and deallocation of the entire allocated
+  range. `bor_semantics.v:547–572,918–926,957–964` checks the positive-size
+  tag access and deallocation's implicit write and live strong protectors.
+- `step_laws/steps_prot.v:352–403` uses the source heaplet and ensuring access
+  to obtain a successful write, then precomposes the new source relation with
+  the existing forward relation. `logical_state.v:400–430` gives the unique
+  Active heaplet's immediate-child and cousin constraints.
+  `loc_controlled_laws.v:2201–2251` derives the write shape.
+  `trees_equal/trees_equal_transitivity.v:594–615` proves the general
+  transitivity lemma. `step_laws/steps_local.v:516–568` matches local frees.
+  `logical_state.v:1253–1266` relates equal integers.
+
+## From the source store to publication
+
+`Example18.store_protected_zero` takes the literal one-scalar write after
+the pointer copy and dereference. The source heaplet supplies an allocated
+cell, the unique Active private witness, singleton ensuring access, Disabled
+immediate children, and the allowed cousin states. Source well-formedness
+supplies unique numeric tags, realized ancestry, and initialized Active local
+entries. It excludes initialized live-protected foreign entries at the
+written scalar. The proof derives a successful `ProtectedWrite.write` and
+combines `WriteBS` with `WriteIS` through the same address and numeric tag.
+The result is poison with an empty fork list. The anonymous let takes one
+more step.
+
+The checked asymmetric-write leaf relates the new source tree to the old
+source tree. The composition at the written offset uses the old forward
+relation's target witnesses. Strict descendants have a shared disabled
+ancestor. A changed lazy cousin is literally Disabled in the source and
+pseudo-disabled in the target by the related live Active writer. Witnesses
+needed by the original relation at unchanged entries are preserved, or a
+shared disabled ancestor supplies the relation. Outside the written offset
+the effective entries are identical. This gives the forward whole-block
+relation and keeps the heap domain, freshness counters, call set, and owner
+map in `StateRel`. The written location uses its private witness until
+publication. Source well-formedness and the exact initialized protector
+footprint survive the store.
+
+`Example18.store_free_publish` takes the two local heaplets for the separate
+one-scalar pointer-cell allocation. Each free performs the implicit write
+and passes the strong-protector check before deleting the cell and tree.
+Each pending let discards poison. The source reaches `exit call` in four
+steps and the target in two. The external location is still allocated and
+contains zero on both sides, so the integer clause supplies the exact
+`PublicAt` required by `publish_singleton`. The theorem supplies the
+published byte, empty token, forward state relation, source well-formedness
+and unchanged external `ActivatedRetag` footprint to `match_published_exit`.
+[Lean prefix theorem header](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Prefix/Thms.lean)
 
 ## Checked obligation
 
@@ -79,24 +128,16 @@ use the finite no-fork interface. [#5959](https://github.com/hiloopai/silmaril-l
 
 ## Remaining path to contextual refinement
 
-- The exact runtime premises at the site are `ActivatedRetag.active` and
-  `ActivatedRetag.footprint`. The first gives the strong protector installed
-  by the one-scalar mutable retag and Active permission at the published
-  location. Well-formedness supplies initialization. The second confines
-  every initialized operational entry for the call to that block, offset,
-  and tag. An empty logical
-  payload gives liveness. The operational footprint needs a separate history
-  or ownership argument through retag, activation, the unknown calls, the
-  source-only write, and local deallocation. The forward state relation and
-  source well-formedness must hold at the site. The pool lemma takes the
-  selected continuation's thread evidence.
-- For the earlier source-only store, `step_laws/steps_prot.v:352–403` uses
-  the source heaplet, unique Active tag and per-byte ensuring access to prove
-  the explicit heap write and borrow update. It composes the new source tree
-  with the preexisting forward relation. The Lean asymmetric write theorem
-  supplies the local tree leaf. Lifting that store to the full state,
-  establishing the composition, and showing that both written scalars can be
-  published are obligations of the earlier prefix.
+- The prefix starts at the literal source store after the copy and
+  dereference of `x`, paired with the target's literal free. The history
+  obligation is to reach that point from retag, paired activation, and the
+  unknown calls. At this point the caller supplies the forward state relation,
+  source well-formedness, `ActivatedRetag` (the strong Active writer and
+  exact initialized operational footprint), `ProtectedScalar` (the pure
+  ownership and shape facts), the matching numeric tag, the separate
+  `LocalCleanup` heaplets, and the actual target heap lookup of integer zero.
+  The abstract scalar relation needs its integer-zero instance. The pool
+  lemma also takes the selected continuation's thread evidence.
 - The general `trees_equal_remove_call` still needs preservation for implicit
   reads and multiple ending tags at one byte. The ownership bridge still
   needs the Iris ghost deletion, public call IDs, taint, tag/location control,
