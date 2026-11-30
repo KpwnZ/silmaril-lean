@@ -1,6 +1,7 @@
 module
 
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.MinimalRepair.Thms
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.ReplyDispatch.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.DelimitedTree.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.Regrouping.Thms
@@ -638,5 +639,73 @@ example : ¬ Valid (nested 2).source_typed.hasType (nested 1).source_typed.hasTy
   fun h => changed_prefix ((RequestTrees.Ordered.prefix_eq_iff_valid (t := nested 2) (u := nested 1)).2 h false)
 
 end OrderedRequestTreeOutlining
+
+namespace RetainedBitSpecialization
+
+open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable
+open RetainedBit (Table)
+open OrderedExits (Bits)
+open NTable.OrderedReflection (prefixObserve prefix_eq_of_valid)
+open Paper.WithCaseBind.BitQuery.RequestTree (Word event)
+
+/-- A left reply toggles the retained input when its payload is true.
+A right reply exits at the position chosen by its payload. The alternate
+version returns the reply Bit at that same position. -/
+private def cycle (keep : Bool) : Table 0 2 where
+  start := 0
+  label _ := false
+  query _ q := !q
+  action _ q tag pl :=
+    if tag then (.exit (if pl then 0 else 1), if keep then q else pl)
+    else (.jump 0, q != pl)
+
+private def word : Word :=
+  FreeMonoid.of (event false true (false,true)) *
+    (FreeMonoid.of (event false false (true,false)) * 1)
+
+private theorem selected (keep : Bool) (r : Except Bool Result) :
+    (r, word) ∈ (prefixObserve (cycle keep).source false).outcomes ↔
+      r = .ok (1, encodeBit (bit keep)) := by
+  change (r, word) ∈ (prefixObserve ((cycle keep).enter 0) false).outcomes ↔ _
+  rw [(cycle keep).prefix_outcomes]
+  have first := (cycle keep).exchange (0,false) false true r
+    (FreeMonoid.of (event false false (true,false)) * 1)
+  change ((r,word) ∈ (cycle keep).observations (0,false) ↔
+    (r, FreeMonoid.of (event false false (true,false)) * 1) ∈ (cycle keep).observations (0,true)) at first
+  rw [first]
+  have last := (cycle keep).exchange (0,true) true false r 1
+  change ((r, FreeMonoid.of (event false false (true,false)) * 1) ∈ (cycle keep).observations (0,true) ↔ _) at last
+  rw [last]
+  cases keep <;> simp [RetainedBit.Table.after, RetainedBit.follow, cycle]
+
+-- The same one-header loop has two separately numbered residual states.
+example : (RetainedBit.residualIndex (K := 0) (0,false)).val = 0 := rfl
+example : (RetainedBit.residualIndex (K := 0) (0,true)).val = 1 := rfl
+
+example : WithGuardedTablePacking.Eqv false [Bit] (cycle true).source
+    ((cycle true).specialized 0) (Bits 2) :=
+  (cycle true).specialize_replay 0
+
+example (q : Bool) :
+    prefixObserve (cycle true).source q = prefixObserve ((cycle true).split 0) q :=
+  (cycle true).prefix_split 0 q
+
+private theorem changed_prefix :
+    prefixObserve (cycle true).source false ≠ prefixObserve (cycle false).source false := by
+  intro eq
+  have accepted := (selected true (.ok (1, encodeBit (bit true)))).2 rfl
+  rw [eq] at accepted
+  have wrong := (selected false _).1 accepted
+  cases wrong
+
+private theorem changed_invalid :
+    ¬ Valid (cycle true).source_typed.hasType (cycle false).source_typed.hasType :=
+  fun h => changed_prefix (prefix_eq_of_valid h false)
+
+example : ¬ WithPhaseUniformity.Eqv false [Bit] (cycle true).source (cycle false).source (Bits 2) :=
+  fun h => changed_invalid (WithPhaseUniformity.valid_of_eqv false h
+    (cycle true).source_typed.hasType (cycle false).source_typed.hasType)
+
+end RetainedBitSpecialization
 
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll.Tests
