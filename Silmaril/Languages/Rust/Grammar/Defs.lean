@@ -16,7 +16,8 @@ Free functions have ordered type parameters and named term parameters. Types
 include unit, references (with optional ordinary, static, or placeholder
 lifetimes), and single-identifier paths with type arguments. Expressions include
 paths with turbofish type arguments, decimal leaves, unit and parentheses,
-calls, blocks, shared and mutable borrows, dereferences, and plain
+postfix calls and method calls (with optional `::<...>` type arguments),
+blocks, shared and mutable borrows, dereferences, and plain
 right-associative assignment. A block admits empty statements, initialized
 named `let` bindings, semicolon-terminated expressions, and a final expression.
 An explicit unit tail remains distinct from the absence of a tail.
@@ -24,7 +25,7 @@ An explicit unit tail remains distinct from the absence of a tail.
 The profile leaves out semicolon-free block statements before another statement
 or tail, generalized patterns, qualifiers, attributes, bounds, where clauses,
 lifetime/const parameters and arguments, raw lifetimes and raw borrows,
-keyword and multi-segment paths, and other type/expression forms. Name
+keyword and multi-segment paths, field access, and other type/expression forms. Name
 resolution, Unicode equivalence for names, type checking, and assignment place
 validation belong to later stages. Parameter lists reject repeated spellings
 after stripping `r#`.

@@ -65,6 +65,9 @@ private def equals (c : Cursor) : Option (Span × Cursor) :=
   if (jointPair '=' '=' c).isSome || (jointPair '=' '>' c).isSome then none
   else punct '=' c
 
+private def methodDot (c : Cursor) : Option (Span × Cursor) :=
+  if (jointPair '.' '.' c).isSome then none else punct '.' c
+
 private def group (delim : Delimiter) (c : Cursor) : Option (Span × Cursor × Cursor) :=
   match c.trees with
   | .group found openSpan closeSpan children :: rest =>
@@ -178,8 +181,8 @@ mutual
 private def parseExpr : Nat → (statementHead : Bool) → Cursor → Except Diagnostic (Parsed ParsedExpr)
   | 0, _, c => .error (exhausted c)
   | fuel + 1, statementHead, c => do
-    -- A leading bare block at statement position is parsed as a block on its own.
-    if statementHead && (group .brace c).isSome then
+    -- A bare block at statement position ends there unless followed by a method suffix.
+    if statementHead && ((group .brace c).any fun (_, _, rest) => (methodDot rest).isNone) then
       let (block, rest) ← parseBlock fuel c
       return (⟨.block block, .operand trivial⟩, rest)
     let (lhs, rest) ← parsePrefix fuel c
@@ -202,17 +205,30 @@ private def parsePrefix : Nat → Cursor → Except Diagnostic (Parsed Operand)
       let (operand, rest) ← parsePrefix fuel rest
       return (⟨.deref ⟨star.startByte, operand.val.span.endByte⟩ operand.val, trivial⟩, rest)
     let (atom, rest) ← parseAtom fuel c
-    parseCalls fuel atom rest
+    parsePostfix fuel atom rest
 termination_by structural fuel _ => fuel
 
-private def parseCalls : Nat → Operand → Cursor → Except Diagnostic (Parsed Operand)
+private def parsePostfix : Nat → Operand → Cursor → Except Diagnostic (Parsed Operand)
   | 0, _, c => .error (exhausted c)
-  | fuel + 1, callee, c => do
-    let some (span, inside, rest) := group .paren c | return (callee, c)
-    let args ← groupList (fun c => (parseExpr fuel false c).map
-      fun (arg, rest) => (arg.val, rest)) fuel inside
-    let call := Expr.call ⟨callee.val.span.startByte, span.endByte⟩ callee.val args
-    parseCalls fuel ⟨call, trivial⟩ rest
+  | fuel + 1, receiver, c => do
+    let parseArgs := groupList (fun c => (parseExpr fuel false c).map
+      fun (arg, rest) => (arg.val, rest)) fuel
+    let startByte := receiver.val.span.startByte
+    if let some (span, inside, rest) := group .paren c then
+      let args ← parseArgs inside
+      let call := Expr.call ⟨startByte, span.endByte⟩ receiver.val args
+      return ← parsePostfix fuel ⟨call, trivial⟩ rest
+    let some (dotSpan, rest) := methodDot c | return (receiver, c)
+    let (method, rest) ← identifier rest
+    let (typeArgs, rest) ←
+      if let some (colons, rest) := jointPair ':' ':' rest then do
+        let (types, close, rest) ← angleList (parseTy fuel) fuel rest
+        pure (some (Span.mk colons.startByte close.endByte, types), rest)
+      else pure (none, rest)
+    let (span, inside, rest) ← require (group .paren rest) rest "method argument group"
+    let args ← parseArgs inside
+    let call := Expr.methodCall ⟨startByte, span.endByte⟩ receiver.val dotSpan method typeArgs span args
+    parsePostfix fuel ⟨call, trivial⟩ rest
 termination_by structural fuel _ _ => fuel
 
 private def parseAtom : Nat → Cursor → Except Diagnostic (Parsed Operand)

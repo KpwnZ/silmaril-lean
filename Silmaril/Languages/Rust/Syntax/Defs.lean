@@ -60,8 +60,8 @@ def Ty.span : Ty → Span
 mutual
 
 /-- An unresolved source expression. Paths carry explicit type arguments in
-source order. A call retains its callee expression. The operands of borrows,
-dereferences and plain assignments are expressions for later place analysis. -/
+source order. Calls retain their callee or receiver expression. The operands of
+borrows, dereferences and plain assignments are expressions for later place analysis. -/
 inductive Expr where
   | path (span : Span) (name : Ident) (typeArgs : List Ty)
   | unit (span : Span)
@@ -72,6 +72,10 @@ inductive Expr where
   | assign (span : Span) (lhs rhs : Expr)
   | block (body : Block)
   | call (span : Span) (callee : Expr) (args : List Expr)
+  /-- A method call with the dot and argument group spans. When written, the
+  type argument span covers `::<...>`, including both angle brackets. -/
+  | methodCall (span : Span) (receiver : Expr) (dotSpan : Span) (method : Ident)
+      (typeArgs : Option (Span × List Ty)) (argsSpan : Span) (args : List Expr)
 
 /-- A statement with a written semicolon. A `let` may omit its type annotation
 and has an initializer in this fragment. -/
@@ -102,7 +106,7 @@ def Block.tail : Block → Option Expr
 /-- The source range of the expression occurrence. -/
 def Expr.span : Expr → Span
   | .path span .. | .unit span | .natLit span .. | .paren span .. | .borrow span ..
-  | .deref span .. | .assign span .. | .call span .. => span
+  | .deref span .. | .assign span .. | .call span .. | .methodCall span .. => span
   | .block body => body.span
 
 /-- The statement range including its semicolon. -/
