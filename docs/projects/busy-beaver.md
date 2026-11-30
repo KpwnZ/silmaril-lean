@@ -10,6 +10,9 @@ returns a machine indexed by finite state and symbol types. `Program.parse`
 combines both stages. The format uses 1–26 states and 1–10 symbols and accepts
 no whitespace. [Paper, §2](https://arxiv.org/html/2509.12337v2#S2)
 
+The [BLC halting bridges](blc-turing-bridge.md) relate blank-tape halting
+of finite tables to full β-normalization of closed binary lambda words.
+
 The blank run starts in `A` at cell zero on an all-zero, bi-infinite tape.
 A defined transition writes, moves one cell, and changes state. `---` and any
 instruction with an out-of-range uppercase target both denote an undefined
@@ -71,33 +74,56 @@ its presence at a given time with a first halt at or before that time.
 lake build --wfail +Silmaril.Computability.BusyBeaver.CellularAutomata.Thms
 ```
 
-## Experimental BLC halting bridges
+## Deterministic halting composition
 
-The leaf Lake target `BLCTuringExperiment` checks both directions in
-`tests/calculi/blc_turing`. The forward theorem `exists_normalization_tm2`
-uses the BLC certificate search to produce one code for Mathlib's TM2 machine
-`PartrecToTM2.tr`. The code fixes the start label and its finite,
-transition-closed support `codeSupp c Cont'.halt` for every input. Execution
-halts exactly when `WordHalts` holds, including the requirements of exact
-decoding and closedness. The input is the singleton list containing Mathlib's
-encoding of the word. The check also proves computability of the actual TM2
-main stack as a list of symbol codes.
-[BLC certificate search](https://github.com/hiloopai/silmaril-lean/pull/6008) ·
-[Mathlib TM2 simulation and support](https://github.com/leanprover/downstream-lean4/blob/569134c2fc750d92baa85d50cd925a7e20a93dd2/mathlib4/Mathlib/Computability/TuringMachine/ToPartrec.lean)
+`Program.haltAnd` and `Program.haltOr` construct finite, indexed, single-tape
+Busy Beaver tables. `Program.haltAnd_dom` and `Program.haltOr_dom` characterize
+blank-start halting by conjunction and disjunction of the operands' halting
+domains, respectively. Both gates schedule one attempt per live source per
+round, left first. A halted source keeps its stacks and is skipped in later
+rounds. In particular, OR can detect a halt on either side while the other
+machine runs forever.
 
-For each pair of positive state and symbol counts, `compileTable_computable`
-gives a computable map from the parent's finite tables to complete closed BLC
-words. The proof represents the tape by two finite lists and checks that each
-bounded run agrees with the parent's state and relative tape. Minimization
-over those runs recovers `Machine.haltTime`. Applying the exact BLC compiler
-gives `compileTable_exact` for blank-tape halting and `WordHalts`.
-The equivalences concern termination. The reverse proof recovers the parent's
-first-halt count in the intermediate partial function, and the BLC observation
-records only whether normalization occurs.
-[Exact BLC compiler](https://github.com/hiloopai/silmaril-lean/pull/6001)
+The compiler represents each source tape by two Mathlib TM2 stacks and keeps
+the scanned symbols in finite control. It uses Mathlib's checked TM2-to-TM1 and
+TM1-to-TM0 translations, enumerates their finite control support, and indexes
+the resulting transition table. Initialization writes the stack-bottom marker
+at cell zero on the blank tape. A TM0 move takes one Busy Beaver instruction
+and a stationary write takes two. [Pinned TM2-to-TM1
+compiler](https://github.com/leanprover/downstream-lean4/blob/569134c2fc750d92baa85d50cd925a7e20a93dd2/mathlib4/Mathlib/Computability/TuringMachine/StackTuringMachine.lean)
+· [Pinned TM1-to-TM0
+compiler](https://github.com/leanprover/downstream-lean4/blob/569134c2fc750d92baa85d50cd925a7e20a93dd2/mathlib4/Mathlib/Computability/TuringMachine/PostTuringMachine.lean)
+
+- On the **TM2 clock**, `Composition.both_haltedBy` and
+  `Composition.either_haltedBy` give an exact bounded iff. A budget of
+  `rounds + 1` TM2 transitions checks up to `rounds` source attempts per
+  operand, including their final undefined attempts. The extra transition
+  executes TM2's halt statement.
+- On the **single-tape clock**, `Program.compose_haltWithin_tm0` shows that if
+  the initialized TM0 machine reaches its terminal configuration after `k`
+  successful steps, the indexed table halts within `2 * k + 3` Busy Beaver
+  attempted steps. This includes two initialization steps and the final
+  undefined attempt. `Composition.Compiler.indexed_runFrom` preserves full
+  decoded configurations and their clock under indexing.
+
+The TM2-to-TM0 part of this proof transports halting. A quantitative
+round-to-single-tape bound is a separate refinement.
+
+`Program` is an arbitrary-dimension indexed AST. `Program.rows` materializes
+its finite entries in row order. A table fits the legacy
+notation exactly when it has at most 26 states and 10 symbols. Within those
+limits, every undefined entry can be written canonically as `---`. The
+compiled alphabet includes a marker bit and all four stack tracks, so even
+one-symbol operands exceed the legacy alphabet limit in the generated table.
+Legacy strings describe a finite family of machines and cannot serve as
+arbitrary machine codes in a universal undecidability argument. A universality
+or effective-complement application would require a checked reduction from
+Mathlib's halting problem and positive RE evaluation for the indexed coding.
+[Effective halting and complement on
+main](https://github.com/hiloopai/silmaril-lean/blob/main/Silmaril/Encoding/Godel/EffectiveHalting.lean)
 
 ```sh
-lake build --wfail BLCTuringExperiment
+lake build --wfail +Silmaril.Computability.BusyBeaver.Composition.Examples
 ```
 
 ## Exact time maximum
@@ -209,9 +235,8 @@ boundary at the left of the result.
 nonempty segment ending at the encoding of `n / 2` for even `n` and `3 * n + 1`
 for odd `n`. `CollatzTM.first_halt_iff` proves that for every positive `n`, the
 first-halt time exists exactly when `(collatzStep^[k]) n = 1` for some `k ≥ 0`.
-A later orbit definition can transport the theorem by a pointwise equality of
-its step with `collatzStep`. The blank-tape wrapper that preserves each input,
-beeps, and then increments it is follow-up work. [Lagarias, §1, equation (1)](https://arxiv.org/html/2111.02635v1#S1.Ex1)
+The sequential wrapper connects `collatzStep` to the pure Collatz specification
+and uses this table on its scratch track. [Sequential Collatz](collatz-sequential-tm.md) · [Lagarias, §1, equation (1)](https://arxiv.org/html/2111.02635v1#S1.Ex1)
 
 `CollatzTM.notationCode` renders this particular `A`–`T`, `0`–`2` table in the
 same exchange format. `CollatzTM.parseNotation?` reads tables of those
