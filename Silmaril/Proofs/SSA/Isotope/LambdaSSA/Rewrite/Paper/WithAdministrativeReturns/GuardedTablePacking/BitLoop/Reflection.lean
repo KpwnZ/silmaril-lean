@@ -38,9 +38,9 @@ section Monad
 
 variable {A B : Type}
 
-theorem mem_pure {b : B} {r : Except Bool B} {v : Word} :
-    (r, v) ∈ (pure b : Trace B).outcomes ↔ r = .ok b ∧ v = 1 := by
-  change (r, v) ∈ ({(Except.ok b, 1)} : Set (Except Bool B × Word)) ↔ _
+theorem mem_pure {T : Type} {b : B} {r : Except T B} {v : Word} :
+    (r, v) ∈ (pure b : Tagged Word T B).outcomes ↔ r = .ok b ∧ v = 1 := by
+  change (r, v) ∈ ({(Except.ok b, 1)} : Set (Except T B × Word)) ↔ _
   simp only [Set.mem_singleton_iff, Prod.mk.injEq]
 
 /-- One unfolding of the iterator on complete observations. -/
@@ -67,7 +67,8 @@ theorem iter_unfold (f : A → Trace (B ⊕ A)) (a : A) {r : Except Bool B} {w :
 
 /-- Complete observations of the iterator satisfy every invariant closed
 under one step. -/
-theorem iter_induction (f : A → Trace (B ⊕ A)) (K : A → Set (Except Bool B × Word))
+theorem iter_induction {T : Type} (f : A → Tagged Word T (B ⊕ A))
+    (K : A → Set (Except T B × Word))
     (error : ∀ a t w, (Except.error t, w) ∈ (f a).outcomes → (Except.error t, w) ∈ K a)
     (ret : ∀ a b w, (Except.ok (Sum.inl b), w) ∈ (f a).outcomes → (Except.ok b, w) ∈ K a)
     (again : ∀ a next u r v, (Except.ok (Sum.inr next), u) ∈ (f a).outcomes →
