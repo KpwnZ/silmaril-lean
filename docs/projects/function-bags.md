@@ -7,7 +7,8 @@ to the first remaining open port. A two-sibling fixture checks a witnessed
 link, flattens it, and lifts two local simulations to an observed bag run.
 [Definitions](../../Silmaril/Semantics/FunctionBag/Defs.lean) ·
 [Theorems](../../Silmaril/Semantics/FunctionBag/Thms.lean) ·
-[Fixture](../../Silmaril/Proofs/Semantics/FunctionBag/Example.lean)
+[Fixture](../../Silmaril/Proofs/Semantics/FunctionBag/Example.lean) ·
+[Typed SQLite export bag](sqlite-named-bag.md)
 
 ## Representations and evidence
 
