@@ -525,8 +525,8 @@ after freezing.
 Subscript reads accept lists, tuples, dictionaries, strings and ranges. Sequence
 reads use exact integers and allow negative indices. Go supports
 additional indexable types and checks sequence indices through a signed
-32-bit conversion. Byte indexing remains open.
-[List expressions in the pinned spec][list-expr] · [Tuples in the pinned spec][tuple-expr] · [Subscripts in the pinned spec][subscript] · [Lean fixtures](../../Silmaril/Languages/Starlark/Functions/Expressions/CollectionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/nested-expressions/check.go)
+32-bit conversion. The separate bytes carrier remains outside this profile.
+[UTF-8 postfix coverage](starlark-frontend.md#subscript-reads) · [List expressions in the pinned spec][list-expr] · [Tuples in the pinned spec][tuple-expr] · [Subscripts in the pinned spec][subscript] · [Lean fixtures](../../Silmaril/Languages/Starlark/Functions/Expressions/CollectionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/nested-expressions/check.go)
 
 ### String subscript reads
 

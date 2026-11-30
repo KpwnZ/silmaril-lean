@@ -30,7 +30,8 @@ structure LocatedCommand where
 /-- The outer application of a top-level call assignment or call statement. -/
 def LocatedCommand.application (command : LocatedCommand) : Option ApplicationSpans :=
   match command.command with
-  | .assign _ (.list _) | .eval (.list _) | .assign _ (.tuple _) | .eval (.tuple _) => none
+  | .assign _ (.list _) | .eval (.list _) | .assign _ (.tuple _) | .eval (.tuple _)
+  | .assign _ (.dict _) | .eval (.dict _) | .assign _ (.index ..) | .eval (.index ..) => none
   | .assignTarget _ (.call ..) => command.applications.head?
   | .assign .. | .eval .. => command.applications.head?
   | _ => none
@@ -49,6 +50,8 @@ structure ParsedModule where
 
 private def lowerExpr (span : Span) : SourceExpr →
     Except Diagnostic Functions.Lowering.Resolve.SourceExpr
+  | .unary .negative (.int value) => pure (.scalar (.int (-value)))
+  | .unary .positive (.int value) => pure (.scalar (.int value))
   | .unary .. | .binary .. => .error ⟨.unsupported .operator, span⟩
   | .conditional test yes no =>
     return .conditional (← lowerExpr span test) (← lowerExpr span yes) (← lowerExpr span no)
@@ -110,7 +113,19 @@ private def lowerGroupedCall (callee : Functions.Lowering.Resolve.SourceExpr) (a
 
 def lowerOperand : CallOperand → Except Diagnostic LoweredOperand
   | .scalar value => return { expression := ← lowerArgument value }
-  | .display _ display => return { expression := ← lowerDisplay display }
+  | .display _ (.sequence isTuple elements) => do
+    let lowered ← elements.attach.mapM fun ⟨element, member⟩ => do
+      have := List.sizeOf_lt_of_mem member
+      lowerOperand element
+    let values := lowered.map LoweredOperand.expression
+    return ⟨if isTuple then .tuple values else .list values, lowered.flatMap LoweredOperand.applications⟩
+  | .display _ (.mapping entries) => do
+    let lowered ← entries.attach.mapM fun ⟨entry, member⟩ => do
+      have := List.sizeOf_lt_of_mem member
+      have : sizeOf entry.value < sizeOf entry := by cases entry; simp; omega
+      return (entry.name, ← lowerOperand entry.value)
+    return ⟨.dict (lowered.map fun (key, value) => (.string key, value.expression)),
+      lowered.flatMap (LoweredOperand.applications ∘ Prod.snd)⟩
   | .call span callee arguments => do
     let root : ApplicationSpans := ⟨span, callee.span, LocatedCallArguments.spans arguments⟩
     let callable ← lowerOperand callee
@@ -169,7 +184,7 @@ theorem lowerOperand_call (span : Span) (callee : CallOperand) (arguments : Loca
       let callable ← lowerOperand callee
       let call ← lowerCallWithCallee callable.expression arguments
       return ⟨call.expression, ⟨span, callee.span, call.spans⟩ :: (callable.applications ++ call.nestedCalls)⟩) := by
-  simp only [lowerOperand.eq_3, lowerCallWithCallee, bind_assoc, pure_bind]
+  simp only [lowerOperand.eq_4, lowerCallWithCallee, bind_assoc, pure_bind]
 
 /-- Retain the short-circuit node and collect the operand application spans in source order. -/
 theorem lowerOperand_logical (span : Span) (op : LogicalOp) (left right : CallOperand) :
@@ -177,7 +192,7 @@ theorem lowerOperand_logical (span : Span) (op : LogicalOp) (left right : CallOp
       let lhs ← lowerOperand left
       let rhs ← lowerOperand right
       return ⟨.logical op lhs.expression rhs.expression, lhs.applications ++ rhs.applications⟩) :=
-  lowerOperand.eq_4 span op left right
+  lowerOperand.eq_5 span op left right
 
 /-- Retain the normalized conditional and order its application spans by source position. -/
 theorem lowerOperand_conditional (span : Span) (test yes no : CallOperand) :
@@ -187,14 +202,14 @@ theorem lowerOperand_conditional (span : Span) (test yes no : CallOperand) :
       let alternative ← lowerOperand no
       return ⟨.conditional condition.expression consequent.expression alternative.expression,
         consequent.applications ++ condition.applications ++ alternative.applications⟩) :=
-  lowerOperand.eq_6 span test yes no
+  lowerOperand.eq_7 span test yes no
 
 /-- Lower the elements into the existing list node and keep their application locations in order. -/
 theorem lowerOperand_list (span : Span) (elements : List CallOperand) :
     lowerOperand (.list span elements) = (do
       let lowered ← elements.mapM lowerOperand
       return ⟨.list (lowered.map LoweredOperand.expression), lowered.flatMap LoweredOperand.applications⟩) := by
-  rw [lowerOperand.eq_7]
+  rw [lowerOperand.eq_8]
   rw [List.mapM_subtype (g := lowerOperand) (fun _ _ => rfl), List.unattach_attach]
 
 /-- Lower tuple elements in order and retain their application locations. -/
@@ -202,8 +217,16 @@ theorem lowerOperand_tuple (span : Span) (elements : List CallOperand) :
     lowerOperand (.tuple span elements) = (do
       let lowered ← elements.mapM lowerOperand
       return ⟨.tuple (lowered.map LoweredOperand.expression), lowered.flatMap LoweredOperand.applications⟩) := by
-  rw [lowerOperand.eq_8]
+  rw [lowerOperand.eq_9]
   rw [List.mapM_subtype (g := lowerOperand) (fun _ _ => rfl), List.unattach_attach]
+
+/-- A subscript lowers both operands and retains their applications in order. -/
+theorem lowerOperand_index (span : Span) (receiver subscript : CallOperand) :
+    lowerOperand (.index span receiver subscript) = (do
+      let receiver ← lowerOperand receiver
+      let subscript ← lowerOperand subscript
+      return ⟨.index receiver.expression subscript.expression, receiver.applications ++ subscript.applications⟩) :=
+  lowerOperand.eq_11 span receiver subscript
 
 /-- Normalize name-only targets without lowering any of their leaves as reads. -/
 @[expose] def lowerTarget : TargetPattern → Functions.Lowering.Resolve.SourceExpr

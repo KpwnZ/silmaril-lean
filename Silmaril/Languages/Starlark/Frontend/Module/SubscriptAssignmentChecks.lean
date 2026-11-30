@@ -257,6 +257,48 @@ public def loadedModuleIndexedControls : List StoreControl := [
     "note(1,alias)[0] //= note(3,0)\nnote(4,0)\nout=len(alias)",
     .zeroDivisor .floorDiv, listContents, [1,3], false⟩]
 
+public def subscriptReadControls : List StoreControl := [
+  ⟨"subscript-read-function-contexts", setup listTarget ++ "def id(x):\n  return x\n" ++
+    "def pick(xs):\n  saved=[note(1,xs)[0], (note(2,xs)[-1],)]\n  if saved[0]:\n" ++
+    "    return id(x=saved[-1][0])\n  return 0\nout=pick(alias)",
+    .published 8, listContents, [1,2], false⟩,
+  ⟨"subscript-read-alternates-with-calls", setup listTarget ++
+    "def carry(x):\n  return (x,)\ndef functions():\n  return [carry]\n" ++
+    "out=(functions()[note(1,0)])(note(2,alias)[0])[note(3,0)]",
+    .published 7, listContents, [1,2,3], false⟩,
+  ⟨"subscript-read-dict-values-and-byte-string", setup listTarget ++
+    "out={'a': 0, 'b': note(1,alias)[-1]}['ab'[-1]]",
+    .published 8, listContents, [1], false⟩,
+  ⟨"subscript-read-range-negative", setup listTarget ++ "out=range(2,9,2)[-2]",
+    .published 6, listContents, [], false⟩,
+  ⟨"subscript-read-after-index-side-effect", setup listTarget ++
+    "def key():\n  alias[0]=77\n  return note(2,0)\nout=note(1,alias)[key()]",
+    .published 77, .list [77,8], [1,2], false⟩,
+  ⟨"subscript-read-receiver-error-skips-index", setup listTarget ++
+    "out=len(note(1,9))[note(2,0)]\nalias[0]=99",
+    .operandFailure, listContents, [1], true⟩,
+  ⟨"subscript-read-index-error-skips-later-index", setup listTarget ++
+    "out=note(1,alias)[len(note(2,9))][note(3,0)]\nalias[0]=99",
+    .operandFailure, listContents, [1,2], true⟩,
+  ⟨"subscript-read-missing-key-skips-call-operands", setup dictTarget ++
+    "def key():\n  alias['a']=100\n  return note(2,'absent')\n" ++
+    "out=note(1,alias)[key()](note(3,0))\nalias['b']=99",
+    .missingKey "absent", .dict [("b",7),("a",100)], [1,2], true⟩,
+  ⟨"subscript-read-out-of-range-skips-display-tail", setup listTarget ++
+    "out=[note(1,9), note(2,alias)[note(3,8)], note(4,99)]\nalias[0]=99",
+    .bounds 8 2, listContents, [1,2,3], true⟩,
+  ⟨"subscript-read-unhashable-key", setup dictTarget ++
+    "out=note(1,alias)[note(2,[])]\nalias['b']=99",
+    .unhashableKey, dictContents, [1,2], true⟩]
+
+private def wideSubscript := "out=range(-2147483648,2147483647)[2147483648]"
+private def incompleteUTF8Subscript := "out=len('é'[0])"
+
+/-- The Go side of two intentional differences, on the exact sources checked below. -/
+public def subscriptReadProfileControls : List (String × String × String × String) := [
+  ("subscript-read-exact-range-offset", wideSubscript, "runtime", "range index: 2147483648 out of range"),
+  ("subscript-read-incomplete-utf8-byte", incompleteUTF8Subscript, "publication", "1")]
+
 private def int (n : Int) : Lists.Value := .scalar (.int n)
 
 -- Each event stores the previous event chain alongside the new marker.
@@ -401,6 +443,27 @@ private def runLoadedModuleIndex (control : StoreControl) (preload : Bool) : Boo
 #guard moduleIndexedControls.all runPlain
 #guard loadedModuleIndexedControls.all fun control =>
   runLoadedModuleIndex control false && runLoadedModuleIndex control true
+#guard subscriptReadControls.all runPlain
+#guard match runUtf8 wideSubscript.toUTF8 with
+  | .ok (.ok published _) => published.exports.lookup "out" == some (int 0)
+  | _ => false
+#guard match runUtf8 incompleteUTF8Subscript.toUTF8 with
+  | .ok (.error (.runtime .invalidIndexUTF8) _) => true
+  | _ => false
+
+private def normalizedPostfixRead : Bool := Id.run do
+  let .ok parsed := parseUtf8 "# 雪\r\nout=f()[g()](h())[i()]".toUTF8 | return false
+  let [command] := parsed.commands | return false
+  match command.command with
+  | .assign "out" (.index (.call
+      (.index (.call (.scalar (.read "f")) [] [] none none)
+        (.call (.scalar (.read "g")) [] [] none none))
+      [.call (.scalar (.read "h")) [] [] none none] [] none none)
+      (.call (.scalar (.read "i")) [] [] none none)) =>
+    return command.application.isNone && command.nestedCalls.length == 5
+  | _ => return false
+
+#guard normalizedPostfixRead
 
 private def normalizedStore : Bool := Id.run do
   let .ok parsed := parseUtf8 "def f():\n  receive()[key()] = rhs()".toUTF8 | return false
@@ -426,7 +489,7 @@ public def subscriptAssignmentSyntax : List (String × String × Bool) := [
   ("subscript-mixed-pattern-outside-profile", "def f(xs):\n  a,xs[0]=(1,2)", true),
   ("subscript-field-outside-profile", "def f(xs):\n  xs.field=2", true),
   ("subscript-slice-target-outside-profile", "def f(xs):\n  xs[:1]=2", true),
-  ("subscript-general-read-outside-profile", "def f(xs):\n  return xs[0]", true),
+  ("subscript-slice-read-outside-profile", "def f(xs):\n  return xs[1:]", true),
   ("subscript-missing-key-expression", "def f(xs):\n  xs[]=2", false)]
 
 #guard subscriptAssignmentSyntax.all fun (_, source, _) => (frontendDiagnostic source).isSome

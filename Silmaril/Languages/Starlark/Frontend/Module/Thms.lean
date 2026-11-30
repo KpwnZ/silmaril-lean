@@ -60,6 +60,29 @@ theorem lowerApplication_parts {span : Span} {callee : CallOperand}
 
 open Functions.Lowering
 
+/-- Subscript lowering and lexical resolution compose with the exact
+operational outcome in any expression position. -/
+theorem index_agrees (span : Span) (receiver subscript : CallOperand)
+    (target key : LoweredOperand)
+    (targetLowered : lowerOperand receiver = .ok target)
+    (keyLowered : lowerOperand subscript = .ok key)
+    (context : Resolve.Context) (targetCode keyCode : Functions.Lowering.Expr)
+    (before targetReads keyReads : List Binding)
+    (targetRead : Resolve.resolveExpr context target.expression before = .ok (targetCode, targetReads))
+    (keyRead : Resolve.resolveExpr context key.expression targetReads = .ok (keyCode, keyReads))
+    (program : Functions.Program) (available : List Functions.DeclarationId)
+    (state : Lists.State) (out : Lists.Outcome Lists.Value) :
+    let source := Resolve.SourceExpr.index target.expression key.expression
+    let code := Functions.Lowering.Expr.index targetCode keyCode
+    lowerOperand (.index span receiver subscript) = .ok ⟨source, target.applications ++ key.applications⟩ ∧
+      Resolve.resolveExpr context source before = .ok (code, keyReads) ∧
+      (Functions.ExecExpr program available state code out ↔
+        (Lists.Outcome.resume (denoteExpr program available targetCode state) fun target next =>
+          Lists.Outcome.resume (denoteExpr program available keyCode next) (Lists.readIndex target)) = out) := by
+  refine ⟨by simp [lowerOperand_index, targetLowered, keyLowered, bind, Except.bind, pure, Except.pure],
+    by simp [Resolve.resolveExpr, bind, StateT.bind, Except.bind, targetRead, keyRead, pure, StateT.pure, Except.pure],
+    execExpr_index_iff_denoteExpr _ _ _ _ _ _⟩
+
 /-- Resolving a lowered name pattern recovers its ordered lexical writes,
 including repeated names. Tuple and list spellings have the same binder. -/
 theorem resolveTarget_lowerTarget (slot : String → Binding) (unsupported : Modules.Resolve.Error)

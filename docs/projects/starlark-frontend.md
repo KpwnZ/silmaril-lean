@@ -228,12 +228,11 @@ default expressions retain their existing scope.
 
 Call arguments use the order positional, named, optional `*`, then optional
 `**`. Operands use the module expression grammar, including scalar
-expressions, applications, and list and tuple displays. This admits
+expressions, applications, subscripts and collection displays. This admits
 calls such as `f(*identity(xs), **identity(identity(kw)))` and call-free
 expressions such as `f(*(xs if flag else ys), **(False or kw))`.
 `*` accepts list and tuple displays. At a spread root, `**` also accepts
-a dictionary display with simple unescaped quoted keys and scalar values.
-Module assignments can bind these displays to names.
+a dictionary display with simple unescaped quoted keys and module operands as values.
 
 ```starlark
 # 雪
@@ -311,8 +310,7 @@ list targets may be empty or nested. A comma distinguishes `(x,)` from
 `(x)`. Trailing commas are accepted within delimiters and rejected on
 bare tuple targets, matching pinned Go. Each target node retains its
 span. The iterable uses the existing module operand grammar, including
-names, calls, lists and tuples. A dictionary display at the iterable
-root uses simple quoted keys and scalar values. Lowering emits
+names, calls, subscripts and collection displays. Lowering emits
 `forInTarget` and keeps applications from the iterable before
 applications from the suite. Nested loops and branches use the same
 layout rules.
@@ -404,9 +402,8 @@ mutation control records the effects that survive. A kernel check compares
 three left-associated normalized applications and their original UTF-8
 spans, then checks the following assignment was parsed separately.
 
-The head's parenthesized expression uses the existing call-free scalar
-profile. Attribute lookup, subscripts, and calls within dictionary displays
-remain outside this grammar. The normalized checker and evaluator
+Parenthesized scalar expressions and grouped subscripts can serve as
+callees. Attribute lookup remains outside this grammar. The normalized checker and evaluator
 handle callable values, binding, runtime errors, and the existing restriction
 on recursive closure invocation.
 [Computed call checks](../../Silmaril/Languages/Starlark/Frontend/Module/ComputedCallChecks.lean)
@@ -459,8 +456,7 @@ The syntax works inside branches and loops. Bare tuple right-hand
 sides are admitted here, so `a, b = b, a` evaluates both reads before
 writing either name. A trailing comma requires delimiters on either
 side of the assignment. The RHS uses the existing module operand
-grammar, with the restricted dictionary display also admitted at the
-root. The direct simple-name assignment path still handles `name = expr`.
+grammar. The direct simple-name assignment path still handles `name = expr`.
 
 Lowering emits `Statement.assignTarget`. `assignTarget_localNames`
 collects name leaves across the entire function, including inactive
@@ -522,12 +518,44 @@ collected block. Attribute and subscript leaves remain outside this text
 route.
 [Agreement theorems](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Loader agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Loader/Thms.lean) · [Module pattern fixtures](../../Silmaril/Languages/Starlark/Frontend/Module/GlobalPatternChecks.lean)
 
+### Subscript reads
+
+Calls and subscripts share a postfix parser. Each suffix wraps the
+expression to its left, so `factory()[i](x)[j]` applies in that order.
+The same expression grammar handles returns, assignments, tests, loop
+iterables, call arguments and collection display elements. Dictionary
+displays use plain quoted keys and the ordinary operand grammar for values.
+Plain string literals and signed integer literals are available as receivers
+or keys wherever that operand grammar applies.
+
+`index_agrees` composes operand lowering, receiver-first lexical resolution
+and exact operational and denotational expression outcomes. The receiver
+and index run once in that order. The primitive reads from the heap left
+by the index. An earlier failure keeps its reached state and skips any
+later index, call argument or display element.
+
+| Receiver | Read |
+| --- | --- |
+| List, tuple, or range | Integer offset, with a negative offset counted from the end |
+| Dictionary | An existing entry by a supported hashable key |
+| String | Integer byte offset, with a negative offset counted from the end. The selected byte has to decode as UTF-8. |
+
+Pinned Go uses signed 32-bit sequence offsets via `AsInt32`. Lean uses
+exact integers, so it can read an in-range offset of `2147483648` from
+a sufficiently long lazy range. Dictionary lookup follows key semantics
+without that width restriction. Go also returns a single byte of a string
+even when that byte cannot stand alone as UTF-8. The checked string profile
+reports `invalidIndexUTF8` in that case. Same-source controls cover both
+differences alongside the shared success and first-error cases.
+Slice syntax, module parameter defaults with subscript expressions, and
+host indexing protocols remain outside this grammar.
+[Exact agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Pinned Go index dispatch](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L681-L710)
+
 ### Simple indexed stores in function suites
 
 Module function suites admit `receiver[index] = rhs` in both straight-line
-and nested suites. The three store operands use the existing module
-expression grammar with signed integer literals, plain string literals,
-restricted dictionary displays and indexed reads in those operands.
+and nested suites. The three store operands use the ordinary module
+expression grammar.
 This permits computed receivers and chains such as `boxes[i][j] = value`.
 The RHS also accepts bare tuples. Call arguments retain the established
 call grammar.
@@ -551,8 +579,8 @@ The same UTF-8 fixtures record a trace through aliasing stores, so both
 Lean and pinned Go check once-only effects, operand error order and
 reached contents. They also cover frozen imports, active list and
 dictionary iterators, and guard release after loop failure. The
-agreement assumes successful operand elaboration. Mixed patterns, attribute or slice targets, and
-indexed reads in other text positions remain separate.
+agreement assumes successful operand elaboration. Mixed patterns and
+attribute or slice targets remain separate.
 [Store agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Normalized semantics](starlark-functions.md#simple-subscript-assignment) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Pinned Go write order](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/internal/compile/compile.go#L1247-L1276) · [Pinned Go write checks](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L719-L744)
 
 ### Indexed augmentation in function suites
@@ -739,10 +767,9 @@ Go-only mutation controls record test and suite order and skipped effects.
 [Branch checks](../../Silmaril/Languages/Starlark/Frontend/Module/BranchCallChecks.lean) · [Theorems](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean)
 
 The checked module operator profile admits `and`, `or`, and conditional
-expressions. Computed callees formed from call-containing groups, calls
-in dictionary display elements, and calls nested inside default expressions
-remain outside this profile.
-Unary `not`, `+`, `-`, and `~`, binary arithmetic
+expressions. Calls nested inside default expressions remain outside this profile.
+Unary `+` and `-` on integer literals lower as signed constants. General
+unary operations and binary arithmetic
 `+`, `-`, `*`, `/`, `//`, and `%`, equality, ordering, membership, shifts,
 and bitwise operators remain outside the checked module operator profile.
 The standalone scalar parser retains its existing call-free operators.
