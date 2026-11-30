@@ -31,8 +31,7 @@ so `x` and `r#x` count as the same name. Mutable bindings produce an
 parameter attributes, generics and `where` clauses are outside
 the fragment. Foreign function bodies are rejected at the brace group.
 Statics accept `static [mut] name: Ty;`, using the same type grammar as
-function parameters and returns. Inner attributes, foreign macros and foreign
-types are deferred.
+function parameters and returns. Foreign macros and foreign types are deferred.
 
 `ForeignDeclaration.function` now carries a `ForeignFnHeader`. It retains
 the keyword, name, parenthesis and return-type fields of the old
@@ -42,6 +41,23 @@ Each parameter has a `ForeignParamPattern.named Ident` or
 spans. The parameter span ends at the type. A comma after the last parameter
 is recorded on that entry. The free and associated function APIs still
 use `Param` and its `Binder`.
+
+### Leading inner attributes
+
+`ExternBlock.innerAttrs` stores a source-ordered list of shared `Attribute`
+values written before any member or member outer attribute. It admits an
+inner-only body. The shared attribute grammar retains the `#`, `!`, and
+bracket spans and the path and payload. Grouping projects `//!` and `/*! … */`
+to inner `doc` attributes, with synthetic tokens spanning the original comment
+in UTF-8 bytes. The first member keeps its own outer attributes followed by
+its visibility and safety qualifier. A dangling outer attribute still needs a
+member, and a misplaced inner attribute is rejected. The parser also retains
+syntax such as `#![cfg(any())]` and all written members without evaluating it.
+
+The last field of `ExternBlock` is `innerAttrs : List Attribute := []`.
+Named construction can omit it. Anonymous constructor expressions and
+positional patterns take an eighth field. Existing member carriers and order
+are preserved.
 
 ### C-variadic declarations
 
@@ -101,9 +117,13 @@ when interpreting the final quote or hash as absence of a suffix. The block
 rule separately requires the ABI eligibility relation for the original
 spelling, and uses its decision to constrain the member derivation.
 
-Within the group, the rules account for member order, whole child-list
-consumption, optional unraw `safe` or `unsafe`, the declaration keyword
-and member span. `ForeignItemPrefix` requires a shared `VisibilityPrefix`
+Within the group, `ExternInnerAttrs` specifies the maximal leading prefix.
+Each step consumes exactly a `#` leaf, a `!` leaf and a bracket group, using
+`parseAttributePrefix` on those three trees for the exact attribute carrier.
+The stop rule requires the absence of a leading `#` and `!` pair. It passes
+the member suffix through verbatim. The member rules account for member order,
+complete consumption of that suffix, optional unraw `safe` or `unsafe`, the
+declaration keyword and member span. `ForeignItemPrefix` requires a shared `VisibilityPrefix`
 derivation between the outer attributes and safety qualifier. That relation
 describes the exact visibility AST and suffix, including the full path for
 `pub(in …)`. Soundness and completeness use the shared visibility theorems.
@@ -125,10 +145,12 @@ keep their optional unraw `mut`, colon, type and semicolon rules.
 
 The opaque contracts in `ForeignMemberGrammar` are outer attributes
 (`ItemSequence.parseOuterAttrs`), identifiers (`Parser.identPrefix`) and
-types (`Parser.typePrefix`). They carry the parser output and its exact
-remainder. Parameter delegates use the closing parenthesis as EOF. Member
-delegates, including the function name and return type, use the closing brace.
-These bounds require no strict-decrease premise for the shared calls.
+types (`Parser.typePrefix`). `ExternInnerAttrs` separately delegates the
+single-attribute parse, including path and payload, to `parseAttributePrefix`.
+These contracts carry exact results and remainders. Parameter delegates use
+the closing parenthesis as EOF. The enclosing inner-attribute and member
+delegates use the closing brace. These bounds require no strict-decrease
+premise for the shared calls.
 
 The theorems concern successful grouped-token parsing. Lexing, grouping,
 item dispatch, decoration of the enclosing block, and diagnostic equality
@@ -137,8 +159,8 @@ ABI, FFI, linking and lowering exclusions below still apply.
 
 `Grammar.ExternBlockChecks` instantiates soundness on a lexed and grouped
 block with a restricted wildcard declaration and applies completeness to an
-empty block and to a public zero-fixed variadic function with a wildcard
-binder, both with arbitrary sibling suffixes.
+empty block, an inner-only block, and a public zero-fixed variadic function
+with a wildcard binder, each with arbitrary sibling suffixes.
 It guards both theorems' axiom lists at `propext`,
 `Classical.choice` and `Quot.sound`. The standalone and
 `Frontend.ExternBlockChecks` fixtures exercise successful parses and
@@ -166,6 +188,23 @@ RUSTC_BOOTSTRAP=1 rustc +1.85.0 --edition=2024 --crate-type=lib -Zparse-crate-ro
 RUSTC_BOOTSTRAP=1 rustc +1.85.0 --edition=2024 --crate-type=lib -Zno-analysis probe.rs
 rustc +1.85.0 --edition=2024 --crate-type=lib --emit=metadata probe.rs
 ```
+
+Leading inner attributes were the first extern/file remainder in the landed
+dependency order that could use the existing attribute and doc-comment
+productions directly. Foreign types reached early validation and then required
+an unstable feature at metadata. A foreign macro passed metadata when its
+expansion produced a declaration, and an unresolved macro failed early.
+Function-local extern blocks passed metadata and remain gated on item
+statements in the Lean frontend. [Landed matrix, Gap 2](https://github.com/hiloopai/silmaril-lean/blob/1ebf8bc927ed6acecaac027cfc8075b78f6510e1/docs/projects/rust-syntax-coverage.md#ranked-remaining-cross-layer-gaps) · [Pinned reproducer](rust-extern-blocks-probe.py)
+
+| Inner attribute probe | Root parse only | Early checks | Metadata |
+| --- | --- | --- | --- |
+| Inner-only body, trivia between prefix tokens, leading docs and attributes before decorated members | Accepts | Accepts | Accepts, with possible unused doc or attribute warnings |
+| `#![cfg(any())]` before a declaration | Accepts | Accepts | Accepts |
+| Inner attribute after a member, outer attribute or visibility, and misplaced inner docs | Rejects | Rejects | Rejects |
+| Missing, empty or wrong attribute brackets, or a dangling outer attribute | Rejects | Rejects | Rejects |
+| Unresolved inner attribute | Accepts | Resolution diagnostic | Resolution diagnostic |
+| Enclosing `pub` with a correctly placed inner attribute | Accepts | E0449 | E0449 |
 
 | Probe | Root parse only | Later result |
 | --- | --- | --- |
@@ -287,12 +326,13 @@ rustup target add --toolchain 1.85.0 i686-pc-windows-msvc wasm32-unknown-unknown
 python3 docs/projects/rust-extern-blocks-probe.py --cross-targets
 ```
 
-Block inner attributes, foreign macros and types, generic
-signatures and `where` clauses remain deferred. Extern functions,
+Foreign macros and types, generic signatures and `where` clauses remain
+deferred. Extern functions,
 extern crate declarations and items in function
 bodies are outside the shared item frontend. The integration is source syntax
-only. ABI decoding and validation, type and safety checks, linkage and semantic
-lowering are outside the contract. The legacy `File` and `AttributedFile`
+only. Attribute resolution and validation, configuration and expansion,
+target ABI validation, type and safety checks, linkage and semantic lowering
+are outside the contract. The legacy `File` and `AttributedFile`
 frontends and the Borrow and Cell lowerers retain their existing admission.
 
 Run the standalone and shared frontend regressions together.

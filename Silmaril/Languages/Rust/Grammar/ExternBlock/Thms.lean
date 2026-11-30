@@ -8,10 +8,11 @@ public section
 namespace Silmaril.Languages.Rust.Grammar
 
 /-- A successful production parse derives the exact extern block and untouched
-siblings. The relation accounts for parameter patterns, separators and the
-terminal variadic marker and its optional binder. The enclosing block supplies
-the literal spelling and `ExternAbiVariadic` eligibility. It uses
-`VisibilityPrefix` for visibility and the
+siblings. `ExternInnerAttrs` delimits the leading inner attributes using the
+shared attribute parser for each carrier. The relation also accounts for
+parameter patterns, separators and the terminal variadic marker and its
+optional binder. The enclosing block supplies the literal spelling and
+`ExternAbiVariadic` eligibility. Members use `VisibilityPrefix` and the
 production outer attribute, identifier and type parsers. -/
 theorem parseExternBlockPrefix_sound {eofByte : Nat} {trees rest : List TokenTree}
     {block : ExternBlock} (h : parseExternBlockPrefix eofByte trees = .ok (block, rest)) :

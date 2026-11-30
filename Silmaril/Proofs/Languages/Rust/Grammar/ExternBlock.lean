@@ -519,6 +519,51 @@ private theorem parseForeignItems_complete {allowVariadic : Bool} {eofByte budge
   | cons head _ ih =>
     simp [parseForeignItems, parseForeignItem_complete head, bind, Except.bind, ih]
 
+private theorem parseExternInnerAttrs_sound {eofByte : Nat} {trees rest : List TokenTree}
+    {attrs : List Attribute} (h : parseExternInnerAttrs eofByte trees = .ok (attrs, rest)) :
+    ExternInnerAttrs eofByte trees attrs rest := by
+  induction trees using parseExternInnerAttrs.induct generalizing attrs rest with
+  | case1 hash hashSpacing bang bangSpacing openBracket closeBracket children tail ih =>
+    rw [parseExternInnerAttrs] at h
+    generalize parsed : parseAttributePrefix eofByte [.leaf hash (.punct '#' hashSpacing),
+      .leaf bang (.punct '!' bangSpacing), .group .bracket openBracket closeBracket children] =
+      result at h
+    rcases result with _ | (_ | ⟨attr, _ | ⟨first, suffix⟩⟩)
+    · simp [bind, Except.bind] at h
+    · contradiction
+    · cases next : parseExternInnerAttrs eofByte tail with
+      | error => simp [next, bind, Except.bind] at h
+      | ok value =>
+        obtain ⟨attrs, rest⟩ := value
+        simp only [next, bind, Except.bind, pure, Except.pure] at h
+        cases h
+        exact .cons parsed (ih next)
+    · contradiction
+  | case2 _ _ _ _ _ _ =>
+    simp [parseExternInnerAttrs] at h
+  | case3 trees _ noInner =>
+    unfold parseExternInnerAttrs at h
+    split at h
+    · exact (noInner _ _ _ _ _ rfl).elim
+    · exact (noInner _ _ _ _ _ rfl).elim
+    · cases h
+      exact .stop (by
+        rintro ⟨hash, bang, hashSpacing, bangSpacing, rest, eq⟩
+        exact noInner hash hashSpacing bang bangSpacing rest eq)
+
+private theorem parseExternInnerAttrs_complete {eofByte : Nat} {trees rest : List TokenTree}
+    {attrs : List Attribute} (h : ExternInnerAttrs eofByte trees attrs rest) :
+    parseExternInnerAttrs eofByte trees = .ok (attrs, rest) := by
+  induction h with
+  | cons written _ ih =>
+    simp only [parseExternInnerAttrs, written, ih, bind, Except.bind, pure, Except.pure]
+  | stop noInner =>
+    unfold parseExternInnerAttrs
+    split
+    · exact (noInner ⟨_, _, _, _, _, rfl⟩).elim
+    · exact (noInner ⟨_, _, _, _, _, rfl⟩).elim
+    · rfl
+
 theorem parseExternBlockPrefix_sound {eofByte : Nat} {trees rest : List TokenTree}
     {block : ExternBlock} (h : parseExternBlockPrefix eofByte trees = .ok (block, rest)) :
     ExternBlockPrefix productionForeignMemberGrammar trees block rest := by
@@ -533,15 +578,21 @@ theorem parseExternBlockPrefix_sound {eofByte : Nat} {trees rest : List TokenTre
         simp only [parsedAbi, bind, Except.bind] at h
         split at h
         · rename_i openBrace closeBrace children suffix
-          cases parsedBody : parseForeignItems (supportsForeignVariadicAbi abi)
-              closeBrace.startByte children.length children [] with
-          | error => simp [parsedBody] at h
-          | ok items =>
-            simp only [parsedBody] at h
-            cases h
-            obtain ⟨tokens, writtenAbi, rfl⟩ := parseAbi_sound parsedAbi
-            obtain ⟨members, body, rfl⟩ := parseForeignItems_sound parsedBody
-            exact .block writtenAbi supportsForeignVariadicAbi_iff body
+          cases parsedAttrs : parseExternInnerAttrs closeBrace.startByte children with
+          | error => simp [parsedAttrs] at h
+          | ok result =>
+            obtain ⟨attrs, members⟩ := result
+            simp only [parsedAttrs] at h
+            cases parsedBody : parseForeignItems (supportsForeignVariadicAbi abi)
+                closeBrace.startByte members.length members [] with
+            | error => simp [parsedBody] at h
+            | ok items =>
+              simp only [parsedBody] at h
+              cases h
+              obtain ⟨tokens, writtenAbi, rfl⟩ := parseAbi_sound parsedAbi
+              obtain ⟨items, body, rfl⟩ := parseForeignItems_sound parsedBody
+              exact .block writtenAbi supportsForeignVariadicAbi_iff
+                (parseExternInnerAttrs_sound parsedAttrs) body
         · contradiction
     · contradiction
   · contradiction
@@ -550,9 +601,10 @@ theorem parseExternBlockPrefix_complete {eofByte : Nat} {trees rest : List Token
     {block : ExternBlock} (h : ExternBlockPrefix productionForeignMemberGrammar trees block rest) :
     parseExternBlockPrefix eofByte trees = .ok (block, rest) := by
   cases h with
-  | block writtenAbi eligibility body =>
+  | block writtenAbi eligibility innerAttrs body =>
     have allowed := Bool.eq_iff_iff.mpr (supportsForeignVariadicAbi_iff.trans eligibility.symm)
-    simp [parseExternBlockPrefix, parseAbi_complete writtenAbi, allowed, parseForeignItems_complete body [],
+    simp [parseExternBlockPrefix, parseAbi_complete writtenAbi, allowed,
+      parseExternInnerAttrs_complete innerAttrs, parseForeignItems_complete body [],
       bind, Except.bind, pure, Except.pure]
 
 end Silmaril.Proofs.Languages.Rust.Grammar

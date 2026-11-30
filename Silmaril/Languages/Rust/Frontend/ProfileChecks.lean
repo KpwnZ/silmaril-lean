@@ -134,7 +134,7 @@ example : issue (parseFile "macro_rules! m {}") = some (.parse, .expected, ⟨0,
 private def externSource := "/*λ*/ unsafe extern \"C\" { safe fn f(); safe static X: u8; } next!{}"
 
 example : (match itemPrefix externSource with
-    | .ok (⟨_, .externBlock ⟨span, _, _, _, _, _, [foreignFn, foreignStatic]⟩⟩, siblings) =>
+    | .ok (⟨_, .externBlock ⟨span, _, _, _, _, _, [foreignFn, foreignStatic], []⟩⟩, siblings) =>
       some (span, foreignFn.safety, foreignStatic.safety, siblings)
     | _ => none) =
     some (⟨7, 60⟩, some (.safe ⟨27, 31⟩), some (.safe ⟨40, 44⟩),

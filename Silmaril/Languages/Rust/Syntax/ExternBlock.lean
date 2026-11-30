@@ -85,7 +85,8 @@ structure ForeignItem where
   visibility : Option Visibility := none
 
 /-- A block from `unsafe` through the closing brace, excluding outer decoration.
-`abi = none` records that the ABI was omitted in the source. -/
+`abi = none` records that the ABI was omitted in the source. `innerAttrs`
+holds the attributes at the start of the body in source order. -/
 structure ExternBlock where
   span : Span
   unsafeSpan : Span
@@ -94,5 +95,6 @@ structure ExternBlock where
   openBrace : Span
   closeBrace : Span
   items : List ForeignItem
+  innerAttrs : List Attribute := []
 
 end Silmaril.Languages.Rust
