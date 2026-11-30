@@ -100,6 +100,17 @@ theorem exec_augmentIndexExpr_of_write_failure
 
 abbrev exec_addIndexExpr_of_write_failure := @exec_augmentIndexExpr_of_write_failure .add
 
+/-- Read the lexical slot before evaluating the RHS, then write only after
+the operation succeeds, using the state it leaves. -/
+theorem exec_augmentNameExpr_iff_denoteExpr (program : Program) (available : List DeclarationId)
+    (op : AugmentedOp) (target : Binding) (rhs : Expr) (state : State) (out : Outcome Flow) :
+    Exec program available state (.augmentNameExpr op target rhs) out ↔
+      (Outcome.resume (state.read (.bound target)) fun previous next =>
+        Outcome.resume (denoteExpr program available rhs next) fun value next =>
+          Outcome.resume (applyAugmented op previous value next) fun result next =>
+            .ok .next (next.write target result)) = out := by
+  rw [exec_iff_denoteBody, denoteBody]
+
 /-- A successful test selects one body in its resulting state. Errors propagate with their state. -/
 theorem exec_branchExpr_iff_denoteExpr (program : Program) (available : List DeclarationId)
     (test : Expr) (yes no : Body) (state : State) (out : Outcome Flow) :

@@ -56,6 +56,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
     PatternLoadControl patternProducerLabel patternProducer patternLoadControls patternLoadCollision
     StoreControl StoreResult subscriptControls frozenStoreControls addIndexControls frozenAddIndexControls
     indexedArithmeticControls frozenIndexedArithmeticControls
+    nameAugmentControls frozenNameAugmentControls
     frozenStoreLabel frozenStoreSource
     subscriptAssignmentSyntax)
 
@@ -224,6 +225,7 @@ private def storeExpected : StoreResult → String × String
   | .bounds index _ => ("runtime", s!"list index {index} out of range")
   | .missingKey key => ("runtime", s!"key {reprStr key} not in dict")
   | .additionFailure _ => ("runtime", "unknown binary op: int + bool")
+  | .unboundLocal name => ("runtime", s!"local variable {name} referenced before assignment")
   | .zeroDivisor .mod => ("runtime", "integer modulo by zero")
   | .zeroDivisor _ => ("runtime", "floored division by zero")
   | .listSubtraction => ("runtime", "unknown binary op: list - int")
@@ -278,8 +280,10 @@ public def main (args : List String) : IO Unit := do
   let modules := moduleControls.toArray.map fun control =>
     Json.mkObj [("name", toJson control.name), ("source", toJson control.source),
       ("accepts", toJson true), ("module", moduleObservation control.expected)]
-  let modules := modules.push patternLoadCollisionFixture ++
-    (subscriptControls ++ addIndexControls ++ indexedArithmeticControls).toArray.map simpleStoreFixture
+  let stores := subscriptControls ++ addIndexControls ++ indexedArithmeticControls ++ nameAugmentControls
+  let modules := modules.push patternLoadCollisionFixture ++ stores.toArray.map simpleStoreFixture
+  let frozenStores :=
+    frozenStoreControls ++ frozenAddIndexControls ++ frozenIndexedArithmeticControls ++ frozenNameAugmentControls
   let loaders := Silmaril.Languages.Starlark.Frontend.Module.Loader.controls.toArray.map loaderFixture ++
     keywordOnlyControls.toArray.map (keywordLoaderFixture keywordWrapper) ++
     requiredOnlyControls.toArray.map (keywordLoaderFixture requiredOnlyWrapper) ++
@@ -291,7 +295,7 @@ public def main (args : List String) : IO Unit := do
     kwargsControls.toArray.flatMap (fun control => #[kwargsLoaderFixture control false, kwargsLoaderFixture control true]) ++
     liveSpreadControls.toArray.flatMap (fun control => #[liveSpreadLoaderFixture control false, liveSpreadLoaderFixture control true]) ++
     patternLoadControls.toArray.flatMap (fun control => #[patternLoadFixture control false, patternLoadFixture control true]) ++
-    (frozenStoreControls ++ frozenAddIndexControls ++ frozenIndexedArithmeticControls).toArray.map frozenStoreFixture
+    frozenStores.toArray.map frozenStoreFixture
   let moduleSyntax := (branchSyntaxControls ++ listSyntaxControls ++ tupleSyntaxControls ++ forSyntaxControls)
     |>.map fun (name, source, _, accepts) => (name, source, accepts)
   let moduleSyntax := (moduleSyntax ++ patternAssignmentSyntax ++ globalPatternSyntax ++ subscriptAssignmentSyntax).toArray.map

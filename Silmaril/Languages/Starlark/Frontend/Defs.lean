@@ -149,6 +149,7 @@ inductive FunctionStmt where
   | assignTarget (target : TargetPattern) (value : CallOperand)
   | setIndex (receiver subscript value : CallOperand)
   | augmentIndex (op : AugmentedOp) (receiver subscript value : CallOperand)
+  | augmentName (op : AugmentedOp) (name : String) (value : CallOperand)
 
 abbrev FunctionStmt.addIndex := FunctionStmt.augmentIndex .add
 
@@ -863,27 +864,29 @@ private def parsePatternAssignment (fuel : Nat) (s : Stream) :
       return some (target, value, rest)
   return none
 
-private def indexTarget : CallOperand → Option (CallOperand × CallOperand)
-  | .index _ receiver subscript => some (receiver, subscript)
-  | .group _ value => indexTarget value
+private def augmentedOp : TokenKind → Option AugmentedOp
+  | .symbol "+=" => some .add
+  | .symbol "-=" => some .sub
+  | .symbol "*=" => some .mul
+  | .symbol "//=" => some .floorDiv
+  | .symbol "%=" => some .mod
   | _ => none
 
-private def parseIndexAssignment (fuel : Nat) (s : Stream) :
+private def assignmentTarget (marker : TokenKind) : CallOperand → Option (CallOperand → FunctionStmt)
+  | .index _ receiver subscript =>
+    if marker = .symbol "=" then some (FunctionStmt.setIndex receiver subscript)
+    else (augmentedOp marker).map fun op => .augmentIndex op receiver subscript
+  | .scalar ⟨_, .read name⟩ => (augmentedOp marker).map fun op => .augmentName op name
+  | .group _ value => assignmentTarget marker value
+  | _ => none
+
+private def parseTargetAssignment (fuel : Nat) (s : Stream) :
     Except Diagnostic (Option (FunctionStmt × Stream)) := do
   let parse := parseCallOperand fuel true (4 * fuel)
   if let .ok (target, marker) := parse s then
-    if let some (receiver, subscript) := indexTarget target then
-      let statement := match marker.peek.kind with
-        | .symbol "=" => some FunctionStmt.setIndex
-        | .symbol "+=" => some (FunctionStmt.augmentIndex .add)
-        | .symbol "-=" => some (FunctionStmt.augmentIndex .sub)
-        | .symbol "*=" => some (FunctionStmt.augmentIndex .mul)
-        | .symbol "//=" => some (FunctionStmt.augmentIndex .floorDiv)
-        | .symbol "%=" => some (FunctionStmt.augmentIndex .mod)
-        | _ => none
-      if let some emit := statement then
-        let (value, rest) ← parseAssignmentValue parse fuel marker.pop
-        return some (emit receiver subscript value, rest)
+    if let some emit := assignmentTarget marker.peek.kind target then
+      let (value, rest) ← parseAssignmentValue parse fuel marker.pop
+      return some (emit value, rest)
   return none
 
 private def parseFunctionSmall (exprFuel : Nat) (inFunction : Bool) (s : Stream) :
@@ -899,7 +902,7 @@ private def parseFunctionSmall (exprFuel : Nat) (inFunction : Bool) (s : Stream)
     | _ =>
       if let some (target, value, rest) ← parsePatternAssignment exprFuel s then
         return (.assignTarget target value, rest)
-      if let some parsed ← parseIndexAssignment exprFuel s then return parsed
+      if let some parsed ← parseTargetAssignment exprFuel s then return parsed
       if let some (value, rest) ← parseRootCall exprFuel s then
         return (.evalCall value, rest)
   let (stmt, rest) ← parseSmallStmt exprFuel inFunction s
