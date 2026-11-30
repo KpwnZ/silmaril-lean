@@ -38,17 +38,17 @@ structure Overflow where
   operand : UInt8
   deriving BEq, Repr
 
+def input (count : Nat) (byte : UInt8) : Tuple Val ByteState :=
+  .cons count (.cons byte .nil)
+
 def step : {ins outs : Ports (PortType Unit Unit)} → Opcode ins outs → Tuple Val ins →
     Except Overflow (Tuple Val outs)
   | _, _, .call name, .cons count (.cons byte .nil) =>
     let result := match name with
       | .addOne => byte.toNat + 1
       | .double => byte.toNat * 2
-    if result < 256 then .ok (.cons (Nat.succ count) (.cons (UInt8.ofNat result) .nil))
+    if result < 256 then .ok (input (Nat.succ count) (UInt8.ofNat result))
     else .error ⟨name, byte⟩
-
-def input (count : Nat) (byte : UInt8) : Tuple Val ByteState :=
-  .cons count (.cons byte .nil)
 
 def run (program : Program) (count : Nat) (byte : UInt8) : Except Overflow (Tuple Val ByteState) :=
   runGraph step program.lower (input count byte)

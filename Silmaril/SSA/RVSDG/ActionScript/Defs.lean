@@ -31,9 +31,14 @@ inductive Script (Op : Dialect.{u, v} V S) (state : S) : List V → List V → T
   | call {A B C : List V} (op : Op (ports state A) (ports state B))
       (rest : Script Op state B C) : Script Op state A C
 
+/-- Monadic interpretation of each dialect opcode on its typed operand tuple. -/
+abbrev Step (Op : Dialect.{u, v} V S) (value : V → Type w) (snapshot : S → Type w)
+    (M : Type (max u w) → Type x) :=
+  ∀ {ins outs}, Op ins outs →
+    Tuple (PortType.Val value snapshot) ins → M (Tuple (PortType.Val value snapshot) outs)
+
 /-- Interpret the script by calling its imports in sequence. -/
-def Script.interpret (step : ∀ {ins outs}, Op ins outs →
-      Tuple (PortType.Val value snapshot) ins → M (Tuple (PortType.Val value snapshot) outs)) :
+def Script.interpret (step : Step Op value snapshot M) :
     {A B : List V} → Script Op state A B → Tuple (PortType.Val value snapshot) (ports state A) →
       M (Tuple (PortType.Val value snapshot) (ports state B))
   | _, _, .done, input => pure input
@@ -90,16 +95,15 @@ def Script.lower (script : Script Op state A B) :
     Graph Op (ports state A) [] script.vertexSigs (ports state B) :=
   script.lowerFrom (entryWires (ports state A))
 
-def evalShape (step : ∀ {ins outs}, Op ins outs → Tuple (PortType.Val value snapshot) ins →
-    M (Tuple (PortType.Val value snapshot) outs)) : ShapeEvaluator Op (PortType.Val value snapshot) M
+/-- Lift an opcode interpreter to a `ShapeEvaluator`, dispatching γ nodes to their selected arm. -/
+def evalShape (step : Step Op value snapshot M) : ShapeEvaluator Op (PortType.Val value snapshot) M
   | _, _, .simple op, _, input => step op input
   | _, _, .gamma _, children, .cons tag payload => children tag.down payload
 
 /-- Run a numbered region using the repository's graph evaluator. With
 `Except`, an import fault leaves the evaluator's bind without entering its
 continuation. There is no execution bound for these acyclic regions. -/
-def runGraph (step : ∀ {ins outs}, Op ins outs → Tuple (PortType.Val value snapshot) ins →
-    M (Tuple (PortType.Val value snapshot) outs))
+def runGraph (step : Step Op value snapshot M)
     {args outs : Ports (PortType V S)} {sigs : List (Ports (PortType V S))}
     (graph : Graph Op args [] sigs outs) (input : Tuple (PortType.Val value snapshot) args) :
     M (Tuple (PortType.Val value snapshot) outs) :=

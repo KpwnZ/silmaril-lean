@@ -16,7 +16,7 @@ local notation "Val" => PortType.Val value snapshot
 
 /-- Evaluation of the numbered graph preserves the whole boundary computation
 for every typed finite script and every supplied operation interpretation. -/
-theorem run_lower (step : ∀ {ins outs}, Op ins outs → Tuple Val ins → M (Tuple Val outs))
+theorem run_lower (step : Step Op value snapshot M)
     (script : Script Op state A B) (input : Tuple Val (ports state A)) :
     runGraph step script.lower input = script.interpret step input :=
   Proofs.run_lower step script input
@@ -24,7 +24,7 @@ theorem run_lower (step : ∀ {ins outs}, Op ins outs → Tuple Val ins → M (T
 /-- When the current import faults in `Except`, the result is that exact fault
 for every well-typed continuation. -/
 theorem run_lower_call_error {Fault : Type x}
-    (step : ∀ {ins outs}, Op ins outs → Tuple Val ins → Except Fault (Tuple Val outs))
+    (step : Step Op value snapshot (Except Fault))
     (op : Op (ports state A) (ports state B)) (rest : Script Op state B C)
     (input : Tuple Val (ports state A)) (fault : Fault) (h : step op input = .error fault) :
     runGraph step (Script.call op rest).lower input = .error fault := by

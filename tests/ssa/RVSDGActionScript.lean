@@ -9,7 +9,7 @@ meta import Silmaril.SSA.RVSDG.ActionScript.Defs
 namespace Silmaril.Languages.Rust.ActionScript.Tests
 
 open Silmaril.SSA.RVSDG
-open Silmaril.SSA.RVSDG.ActionScript (runGraph run_lower)
+open Silmaril.SSA.RVSDG.ActionScript (runGraph run_lower run_lower_call_error)
 
 private def addThenDouble : Program := .call (.call .addOne) (.call (.call .double) .done)
 private def doubleThenAdd : Program := .call (.call .double) (.call (.call .addOne) .done)
@@ -49,5 +49,9 @@ private def trace (program : Program) (byte : UInt8) : (Overflow ⊕ (Nat × UIn
 example (program : Program) (operands : Tuple Val ByteState) :
     runGraph traceStep program.lower operands = program.interpret traceStep operands :=
   run_lower traceStep program operands
+
+example (rest : Program) (count : Nat) :
+    run (.call (.call .double) rest) count 128 = .error ⟨.double, 128⟩ :=
+  run_lower_call_error step (.call .double) rest (input count 128) ⟨.double, 128⟩ rfl
 
 end Silmaril.Languages.Rust.ActionScript.Tests

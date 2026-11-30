@@ -32,7 +32,6 @@ private theorem read_positions {Ty : Type u} {F : Ty → Type w} {ts : Ports Ty}
     rw [h _ .head, ih (fun t p => read t (.tail p)) (fun t p => h t (.tail p))]
     rfl
 
-set_option backward.isDefEq.respectTransparency false in
 private theorem read_entry (input : Tuple F args) :
     (entryWires args).read (past := []) input PUnit.unit = input := by
   unfold entryWires Wires.read
@@ -66,8 +65,7 @@ variable {value : V → Type w} {snapshot : S → Type w} {state : S} {A B : Lis
 
 local notation "Val" => PortType.Val value snapshot
 
-set_option backward.isDefEq.respectTransparency false in
-private theorem eval_lowerFrom (step : ∀ {ins outs}, Op ins outs → Tuple Val ins → M (Tuple Val outs))
+private theorem eval_lowerFrom (step : Step Op value snapshot M)
     (script : Script Op state A B) (entry : Tuple Val args) (locals : Locals Val past)
     (wires : Wires args past (ports state A)) :
     (script.lowerFrom wires).evalWith (evalShape step) entry locals =
@@ -75,16 +73,16 @@ private theorem eval_lowerFrom (step : ∀ {ins outs}, Op ins outs → Tuple Val
   induction script generalizing past with
   | done => rfl
   | call op rest ih =>
-    rw [Script.lowerFrom, eval_prepend, Script.interpret]
+    refine (eval_prepend (evalShape step) _ (callNode op wires) (fun j => j.elim0) entry locals).trans ?_
     change (step op (wires.read entry locals) >>= _) = (step op (wires.read entry locals) >>= _)
     congr 1
     funext output
     rw [ih, read_latest]
 
-set_option backward.isDefEq.respectTransparency false in
-theorem run_lower (step : ∀ {ins outs}, Op ins outs → Tuple Val ins → M (Tuple Val outs))
+theorem run_lower (step : Step Op value snapshot M)
     (script : Script Op state A B) (input : Tuple Val (ports state A)) :
-    runGraph step script.lower input = script.interpret step input := by
-  rw [runGraph, Script.lower, eval_lowerFrom, read_entry]
+    runGraph step script.lower input = script.interpret step input :=
+  (eval_lowerFrom (past := []) step script input PUnit.unit (entryWires (ports state A))).trans
+    (congrArg (script.interpret step) (read_entry input))
 
 end Silmaril.SSA.RVSDG.ActionScript.Proofs
