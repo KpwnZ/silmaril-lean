@@ -136,7 +136,10 @@ of it and not proved.
   `page?_eq_none_iff` says there are no other `none`s, and `image?_size` says
   the image exists and has `size * pageSize` bytes. These do not mention
   `latest`, `framePage` or `basePage`.
-* **No tail.** `Snapshot.trimmed` cuts the WAL right after the mark.
+* **No tail.** `Snapshot.Coherent.of_agree`: coherence depends only on the
+  WAL bytes below the mark's frame end, so any file that agrees there (and
+  reaches that far) is coherent with the same header, mark and base.
+  `Snapshot.trimmed` cuts the WAL right after the mark.
   `Snapshot.Coherent.trimmed` keeps coherence, `trimmed_page?` and
   `trimmed_image?` keep what the reader sees, and `trimmed_frameCount` says
   the cut file holds exactly the frames up to the mark with no torn bytes.
@@ -192,7 +195,8 @@ frame in `commit` and `vacuum`, a header-only WAL, and `spill` cut right after
 its last commit. Each WAL trimmed at its last commit (`Snapshot.trimmed`) gives
 the same checkpoint and an empty tail, and `commit` trimmed at its older commit
 point 3 (a commit frame inside the valid prefix; its uncovered page 1 is in
-the one-page base) gives the same, present, image as untrimmed. These are evaluated `#guard`
+the one-page base) gives the same, present, image as untrimmed and recovers
+with last commit 3 and an empty tail. These are evaluated `#guard`
 checks, not kernel proofs.
 Kernel evaluation of one fixture's recovery took about 150 s, which is too
 slow for the library build. The generator, hashes and native verdicts are in

@@ -127,6 +127,13 @@ def truncate (b : ByteArray) (size : Nat) : ByteArray := b.extract 0 size
 #guard ((⟨commitWal, (logOf commitWal).header, 3, commitDb⟩ : Snapshot).trimmed.image?.map
     (·.toList)) == (Snapshot.image? ⟨commitWal, (logOf commitWal).header, 3, commitDb⟩).map
     (·.toList)
+-- Recovery of `commit` trimmed at mark 3 reads exactly to it
+-- (`Snapshot.Coherent.recover_trimmed` at an older mark).
+#guard (logOf (Snapshot.trimmed ⟨commitWal, (logOf commitWal).header, 3, commitDb⟩).wal) ==
+    ⟨(logOf commitWal).header, 3, 3, 2⟩
+#guard (logOf (Snapshot.trimmed ⟨commitWal, (logOf commitWal).header, 3, commitDb⟩).wal).tail
+    (Snapshot.trimmed ⟨commitWal, (logOf commitWal).header, 3, commitDb⟩).wal ==
+      ⟨0, .endOfFile, 0, 0⟩
 -- A WAL of just its header has no frames; 32 bytes or fewer reads as absent.
 #guard (logOf (truncate commitWal 32 ++ ⟨#[0]⟩)).lastCommit == 0
 #guard recover (truncate commitWal 32) == .absent

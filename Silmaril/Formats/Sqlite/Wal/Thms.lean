@@ -216,6 +216,13 @@ theorem image?_size : ∃ img, s.image? = some img ∧ img.size = s.size * s.hea
 
 /-! ### No tail -/
 
+/-- Coherence does not depend on the WAL past the mark's frame end: any file
+that agrees below it, and reaches it, gives coherent parameters too. -/
+theorem of_agree (w : ByteArray) (agree : AgreeBelow s.wal w (frameEnd s.header s.mark))
+    (bound : frameEnd s.header s.mark ≤ w.size) : ({ s with wal := w } : Snapshot).Coherent :=
+  Silmaril.Proofs.Formats.Sqlite.Wal.coherent_of_agree c w agree bound
+
+
 theorem trimmed : s.trimmed.Coherent :=
   Silmaril.Proofs.Formats.Sqlite.Wal.trimmed_coherent c
 

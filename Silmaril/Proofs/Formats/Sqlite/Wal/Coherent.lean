@@ -226,32 +226,39 @@ theorem trimmed_frameCount :
   simp only [frameCount, partialBytes, trimmed_size c, frameEnd, Nat.add_sub_cancel_left]
   exact ⟨Nat.mul_div_cancel _ pos, Nat.mul_mod_left _ _⟩
 
-theorem trimmed_coherent : s.trimmed.Coherent := by
-  have agree := trimmed_agree c
-  have agreeHead : AgreeBelow s.wal s.trimmed.wal headerSize :=
+/-- Coherence depends only on the WAL bytes below the mark's frame end. -/
+theorem coherent_of_agree (w : ByteArray) (agree : AgreeBelow s.wal w (frameEnd s.header s.mark))
+    (bound : frameEnd s.header s.mark ≤ w.size) : ({ s with wal := w } : Snapshot).Coherent := by
+  have agreeHead : AgreeBelow s.wal w headerSize :=
     fun i lt => agree i (by simp only [frameEnd]; omega)
-  have size := trimmed_size c
-  have count := (trimmed_frameCount c).1
-  have read : Header.read s.trimmed.wal = s.header := by
-    rw [header_read_agree agreeHead, c.headerRead]
-  have commit : CommitPoint s.trimmed.wal s.header s.mark := by
+  have fpos : 0 < frameSize s.header := by
+    have := headerOk_pageSize_pos c.headerOk; simp only [frameSize]; omega
+  have count : s.mark ≤ frameCount w s.header := by
+    simp only [frameCount, frameEnd] at bound ⊢
+    exact (Nat.le_div_iff_mul_le fpos).mpr (by omega)
+  have read : Header.read w = s.header := by rw [header_read_agree agreeHead, c.headerRead]
+  have commit : CommitPoint w s.header s.mark := by
     rcases Nat.eq_zero_or_pos s.mark with z | pos
     · exact .inl z
     · obtain ⟨p, commit⟩ := c.commit.resolve_left (by omega)
       refine .inr ⟨fun k lo hi => frameValid_agree agree hi (by omega) (p k lo hi), ?_⟩
       simp only [IsCommit] at commit ⊢
       rw [← commitSize_agree agree pos (Nat.le_refl _)]; exact commit
-  have sizeEq : s.trimmed.size = s.size :=
-    (snapshot_size_agree s s.trimmed rfl rfl rfl agree).symm
-  refine ⟨by rw [size]; simp only [frameEnd]; omega, read.symm, ?_, c.version, commit, ?_⟩
+  have sizeEq : ({ s with wal := w } : Snapshot).size = s.size :=
+    (snapshot_size_agree s { s with wal := w } rfl rfl rfl agree).symm
+  refine ⟨show headerSize ≤ w.size by simp only [frameEnd] at bound; omega, read.symm, ?_,
+    c.version, commit, ?_⟩
   · have ok := c.headerOk
     simp only [headerOk, headerSum] at ok ⊢
     rw [← checksum_agree agreeHead _ 3 0 _ (by simp only [headerSize]; omega)]
     exact ok
   · intro p lo hi miss
     refine c.base p lo (by rw [← sizeEq]; exact hi) fun ⟨k, lok, hk, name⟩ => miss ⟨k, lok, hk, ?_⟩
-    show pageNumber s.trimmed.wal s.header k = p
+    show pageNumber w s.header k = p
     rw [← pageNumber_agree agree lok hk]; exact name
+
+theorem trimmed_coherent : s.trimmed.Coherent :=
+  coherent_of_agree c _ (trimmed_agree c) (Nat.le_of_eq (trimmed_size c).symm)
 
 theorem trimmed_page? (p : Nat) : s.trimmed.page? p = s.page? p :=
   (snapshot_page?_agree s s.trimmed rfl rfl rfl (trimmed_agree c) p).symm
