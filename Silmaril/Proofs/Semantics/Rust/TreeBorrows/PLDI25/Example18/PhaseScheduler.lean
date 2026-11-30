@@ -1,0 +1,316 @@
+module
+
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Defs
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Steps
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Pool
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.AfterG.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Prefix.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Suffix.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Thms
+
+public section
+namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler
+
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler
+open OpenCall (Program PreservesCaller seq overwrite)
+
+private theorem preserve_cell {s s' : Sparse.State} {loc : Location} {tag : Sparse.NumericTag}
+    (domain : ∀ l, (s'.heap l).isSome = (s.heap l).isSome)
+    (blocks : s'.blocks = s.blocks) (cell : LocalCell s loc tag) : LocalCell s' loc tag := by
+  refine ⟨?_, ?_⟩
+  · intro off
+    rw [domain]
+    exact cell.cell off
+  · rw [blocks]
+    exact cell.root
+
+private theorem preserve_site {m : Model} {t s t' s' : Sparse.State}
+    (site : Activation.Site m.cell m.loc m.root m.via m.call t s)
+    (kept : PreservesCaller m.view m.owners m.loc t s t' s') :
+    Activation.Site m.cell m.loc m.root m.via m.call t' s' :=
+  ⟨site.size, ⟨site.cleanup.separate,
+    preserve_cell kept.targetDomain kept.targetBlocks site.cleanup.targetCell,
+    preserve_cell kept.sourceDomain kept.sourceBlocks site.cleanup.sourceCell⟩,
+    (kept.sourceDomain m.loc).trans site.allocated,
+    by simpa only [Activation.RetagAllocation, kept.targetBlocks] using site.targetTree,
+    by simpa only [Activation.RetagAllocation, kept.sourceBlocks] using site.sourceTree⟩
+
+private theorem writes_activate {m : Model} {t s : Sparse.State} {p : Sparse.Place}
+    (before : Callee.PublicStore m.view m.owners m.loc t s p) (disjoint : p.location.1 ≠ m.loc.1) :
+    Callee.PublicStore m.activeView m.owners m.loc
+      (Activation.activatedState t m.loc m.via 0) (Activation.activatedState s m.loc m.via 10) p := by
+  refine ⟨before.size, before.outside, ?_, ?_, ?_, ?_, ?_⟩
+  · rintro (localCell | ⟨c, tag, payload, active, found, mem⟩)
+    · exact before.writable (Or.inl localCell)
+    · rcases active with ⟨_, here⟩ | old
+      · exact before.outside here
+      · exact before.writable (Or.inr ⟨c, tag, payload, old, found, mem⟩)
+  · simpa [Activation.activatedState, overwrite, before.outside] using before.allocatedT
+  · simpa [Activation.activatedState, overwrite, before.outside] using before.allocatedS
+  · simpa [Activation.activatedState, overwrite, disjoint] using before.treeT
+  · simpa [Activation.activatedState, overwrite, disjoint] using before.treeS
+
+private theorem activation_ready {m : Model} {t s : Sparse.State}
+    (programs : RelatedPrograms m)
+    (world : Callee.World m.allowed m.scalarRel m.view m.owners m.call m.tag
+      m.cell.location m.loc (.reserved false) t s)
+    (site : Activation.Site m.cell m.loc m.root m.via m.call t s) :
+    Phase m (asThread m.restFT, t) (asThread m.restFS, s) := by
+  obtain ⟨target, source, activated, owned, cleanup, zero⟩ := Activation.activate_after_f
+    (programT := m.targetProgram) (programS := m.sourceProgram) m.argGT m.argGS world.framed site
+  exact .activating (n := 3) .copy target source
+    ⟨⟨activated, fun p h => writes_activate (world.writes p h) (programs.otherBlock p h)⟩,
+      owned, cleanup, zero, site.size⟩
+
+private theorem lift_run {step bigger : OpenCall.LeafStep} {n : Nat}
+    {first last : Thread} {s s' : Sparse.State}
+    (includeStep : ∀ {e a b next}, step a e next b → bigger a e next b)
+    (run : Concurrent.LocalSteps step n first s last s') :
+    Concurrent.LocalSteps bigger n first s last s' := by
+  induction run with
+  | refl => exact .refl
+  | cons edge _ ih => exact .cons (includeStep edge) ih
+
+private theorem append_run {step : OpenCall.LeafStep} {n k : Nat}
+    {first mid last : Thread} {s s' s'' : Sparse.State}
+    (prefixRun : Concurrent.LocalSteps step n first s mid s')
+    (suffixRun : Concurrent.LocalSteps step k mid s' last s'') :
+    Concurrent.LocalSteps step (k + n) first s last s'' := by
+  induction prefixRun with
+  | refl => exact suffixRun
+  | cons step _ ih => exact .cons step (ih suffixRun)
+
+private theorem skip_source_free_let {program : Program} {s final : Sparse.State}
+    {loc localLoc : Location} {via localTag : Sparse.NumericTag} {call : CallId}
+    (run : Concurrent.LocalSteps (Activation.Step program) 4
+      (.inl (writeThenFree loc via localLoc localTag call)) s (.inl (exit call)) final) :
+    Concurrent.LocalSteps (Activation.Step program) 3
+      (.inl (writeThenFree loc via localLoc localTag call)) s (.inl (afterFree call)) final := by
+  cases run with
+  | cons write tail =>
+    have first := (Steps.write_step_inv write).1
+    cases first
+    cases tail with
+    | cons bind tail =>
+      have second := (Steps.let_step_inv bind).1
+      cases second
+      cases tail with
+      | cons free tail =>
+        have third := (Steps.free_step_inv free).1
+        cases third
+        cases tail with
+        | cons last tail =>
+          cases tail
+          have same := (Steps.let_step_inv last).2
+          cases same
+          exact .cons write (.cons bind (.cons free .refl))
+
+private theorem target_free_expr {cell : Sparse.Place} {call : CallId} (size : cell.size = 1) :
+    asThread (OpenCall.afterG cell call true) = .inl (freeThenExit cell.location cell.tag call) := by
+  obtain ⟨loc, tag, n⟩ := cell
+  change n = 1 at size
+  subst n
+  rfl
+
+private theorem cleanup_ready {m : Model} {t s : Sparse.State} (programs : RelatedPrograms m)
+    (active : Active m t s) :
+    asThread m.restGT = .inl (freeThenExit m.cell.location m.cell.tag m.call) ∧
+    Concurrent.Reducible (Activation.Step m.targetProgram) t (freeThenExit m.cell.location m.cell.tag m.call) ∧
+    ∃ source',
+      Concurrent.LocalSteps (Activation.Step m.sourceProgram) 5 (asThread m.restGS) s
+        (.inl (afterFree m.call)) source' ∧
+      Phase m (.inl (afterFree m.call), freeCell t m.cell.location) (.inl (afterFree m.call), source') := by
+  obtain ⟨_, load, numeric⟩ := after_g_to_suffix active.world.framed active.cleanup active.size
+  have start := target_free_expr (call := m.call) active.size
+  obtain ⟨source', target', st, tt, rel, pub, wf, retag⟩ := store_free_publish
+    active.world.framed.related active.world.framed.wf
+    (OpenCall.frame_activated active.world.framed.frame) active.owned numeric active.cleanup
+    active.zero programs.zero
+  have targetRun := lift_run (fun edge => Activation.after_g_to_step (Or.inl edge))
+    (prefix_steps_to_suffix tt) (bigger := Activation.Step m.targetProgram)
+  have sourceRun := lift_run (fun edge => Activation.after_g_to_step (Or.inl edge))
+    (prefix_steps_to_suffix st) (bigger := Activation.Step m.sourceProgram)
+  have beforeLet := skip_source_free_let sourceRun
+  have loadRun := lift_run (fun edge => Activation.after_g_to_step edge) load
+    (bigger := Activation.Step m.sourceProgram)
+  cases targetRun with
+  | cons free tail =>
+    obtain ⟨rfl, rfl⟩ := Steps.free_step_inv free
+    cases tail with
+    | cons bind tail =>
+      cases tail
+      have same := (Steps.let_step_inv bind).2
+      cases same
+      exact ⟨start, ⟨_, _, free⟩, source', append_run loadRun beforeLet, .published rel pub wf retag⟩
+
+theorem phase_progress {m : Model} (programs : RelatedPrograms m) {t s : Slot} {e : Source.Expr}
+    (phase : Phase m t s) (running : t.1 = .inl e)
+    (sourceReady : ∀ {es}, s.1 = .inl es → Concurrent.Reducible (Activation.Step m.sourceProgram) s.2 es) :
+    Concurrent.Reducible (Activation.Step m.targetProgram) t.2 e := by
+  cases phase with
+  | reserved pending world _ =>
+    cases running
+    exact Callee.framed_callee_progress programs.tables pending world (sourceReady rfl)
+  | activating _ run _ _ =>
+    rw [running] at run
+    cases run with
+    | cons step _ => exact ⟨_, _, step⟩
+  | active pending state =>
+    cases running
+    exact Callee.framed_callee_progress programs.tables pending state.world (sourceReady rfl)
+  | cleanup state =>
+    obtain ⟨start, progress, _⟩ := cleanup_ready programs state
+    rw [start] at running
+    cases running
+    exact progress
+  | published =>
+    cases running
+    exact ⟨_, _, Steps.let_step _ _⟩
+  | exit rel pub wf retag =>
+    cases running
+    obtain ⟨⟨_, progress⟩, _⟩ := match_published_exit rel pub wf retag
+    exact ⟨_, _, Activation.after_g_to_step (Or.inl (step_to_suffix progress))⟩
+  | ended =>
+    cases running
+    exact ⟨_, _, Steps.let_step _ _⟩
+  | returned => cases running
+
+theorem phase_step {m : Model} (programs : RelatedPrograms m) {t s : Slot} {e : Source.Expr}
+    {next : Thread} {t' : Sparse.State}
+    (phase : Phase m t s) (running : t.1 = .inl e)
+    (sourceReady : ∀ {es}, s.1 = .inl es → Concurrent.Reducible (Activation.Step m.sourceProgram) s.2 es)
+    (step : Activation.Step m.targetProgram t.2 e next t') :
+    ∃ n peer s', Concurrent.LocalSteps (Activation.Step m.sourceProgram) n s.1 s.2 peer s' ∧
+      Phase m (next, t') (peer, s') ∧ (n = 0 → Callee.rank next < Callee.rank t.1) := by
+  cases phase with
+  | reserved pending world site =>
+    cases running
+    obtain ⟨n, peer, s', run, world', kept, residual, smaller⟩ :=
+      Callee.framed_callee_step programs.tables pending world (sourceReady rfl) step
+    have site' := preserve_site site kept
+    refine ⟨n, peer, s', run, ?_, smaller⟩
+    cases residual with
+    | pending p => exact .reserved p world' site'
+    | resumed _ => exact activation_ready programs world' site'
+  | @activating n target source endT endS shape runT runS activated =>
+    rw [running] at shape runT
+    cases runT with
+    | cons planned tail =>
+      obtain ⟨nextShape, nextEq, nextState⟩ := Steps.activation_step shape (rest := m.atGT) rfl step planned
+      subst next
+      subst t'
+      obtain ⟨sourceThread, sourceState⟩ := s
+      cases runS with
+      | cons sourceStep tailS =>
+        refine ⟨1, _, _, .cons sourceStep .refl, ?_, nofun⟩
+        cases n with
+        | zero =>
+          cases tail
+          cases tailS
+          exact .active (.call programs.argsG) activated
+        | succ n => exact .activating nextShape tail tailS activated
+  | active pending state =>
+    cases running
+    obtain ⟨n, peer, s', run, world', kept, residual, smaller⟩ :=
+      Callee.framed_callee_step programs.tables pending state.world (sourceReady rfl) step
+    obtain ⟨owned, cleanup, zero⟩ := OpenCall.preserve_store_premises kept state.owned state.cleanup state.zero
+    have state' : Active m t' s' := ⟨world', owned, cleanup, zero, state.size⟩
+    refine ⟨n, peer, s', run, ?_, smaller⟩
+    cases residual with
+    | pending p => exact .active p state'
+    | resumed _ => exact .cleanup state'
+  | cleanup state =>
+    obtain ⟨start, _, s', run, published⟩ := cleanup_ready programs state
+    rw [start] at running
+    cases running
+    obtain ⟨rfl, rfl⟩ := Steps.free_step_inv step
+    exact ⟨5, _, s', run, published, nofun⟩
+  | published rel pub wf retag =>
+    cases running
+    obtain ⟨rfl, rfl⟩ := Steps.let_step_inv step
+    exact ⟨1, _, _, .cons (Steps.let_step _ _) .refl, .exit rel pub wf retag, nofun⟩
+  | exit rel pub wf retag =>
+    cases running
+    obtain ⟨_, matchExit⟩ := match_published_exit rel pub wf retag
+    have edge := Steps.exit_step_reduce step
+    obtain ⟨_, _, _, _, _, _, stateEq⟩ := step_exit_iff.mp edge
+    have ended : m.call ∉ t'.calls := by simp [stateEq]
+    obtain ⟨rfl, s', run, erased, publicByte⟩ := matchExit edge
+    exact ⟨1, _, s', lift_run (fun h => Activation.after_g_to_step (Or.inl (step_to_suffix h))) run,
+      .ended ⟨erased, publicByte, ended, by rwa [erased.calls]⟩, nofun⟩
+  | ended post =>
+    cases running
+    obtain ⟨rfl, rfl⟩ := Steps.let_step_inv step
+    exact ⟨1, _, _, .cons (Steps.let_step _ _) .refl, .returned post, nofun⟩
+  | returned => cases running
+
+theorem return_inv {m : Model} {t s : Slot} {value : Source.Result}
+    (phase : Phase m t s) (returned : t.1 = .inr value) :
+    value = .val [] ∧ s.1 = .inr (.val []) ∧ PostExit m t.2 s.2 := by
+  cases phase with
+  | activating shape _ _ _ =>
+    rw [returned] at shape
+    cases shape
+  | returned post =>
+    cases returned
+    exact ⟨rfl, rfl, post⟩
+  | _ => cases returned
+
+private theorem source_ready {program : Program} {source : PackedPool} {i : Nat} {peer : PackedThread}
+    (safe : Concurrent.PoolSafe (PackedStep program) source)
+    (lookup : source.threads[i]? = some peer) {e : Source.Expr} (running : (unpack peer).1 = .inl e) :
+    Concurrent.Reducible (Activation.Step program) (unpack peer).2 e := by
+  have h : peer = .inl (e, (unpack peer).2) := by
+    conv => lhs; rw [← Pool.pack_unpack peer]
+    change pack ((unpack peer).1, (unpack peer).2) = _
+    rw [running]
+    rfl
+  rw [h] at lookup
+  obtain ⟨_, _, next, state, step, _⟩ := safe .refl lookup
+  exact ⟨next, state, step⟩
+
+theorem packed_progress {m : Model} (programs : RelatedPrograms m) {source : PackedPool}
+    {i : Nat} {e : PackedExpr} {peer : PackedThread} {unitState : Unit}
+    (lookup : source.threads[i]? = some peer) (safe : Concurrent.PoolSafe (PackedStep m.sourceProgram) source)
+    (phase : Phase m (.inl e.1, e.2) (unpack peer)) :
+    Concurrent.Reducible (PackedStep m.targetProgram) unitState e := by
+  obtain ⟨next, state, step⟩ := phase_progress programs phase rfl (source_ready safe lookup)
+  exact ⟨pack (next, state), (), next, state, step, rfl⟩
+
+theorem packed_match {m : Model} (programs : RelatedPrograms m) {source : PackedPool}
+    {i : Nat} {e : PackedExpr} {peer next : PackedThread} {unitState unitNext : Unit}
+    (lookup : source.threads[i]? = some peer) (safe : Concurrent.PoolSafe (PackedStep m.sourceProgram) source)
+    (phase : Phase m (.inl e.1, e.2) (unpack peer))
+    (step : PackedStep m.targetProgram unitState e next unitNext) :
+    ∃ n peer', Concurrent.LocalSteps (PackedStep m.sourceProgram) n peer source.state peer' () ∧
+      Phase m (unpack next) (unpack peer') ∧
+      (n = 0 → Callee.rank (unpack next).1 < Callee.rank (.inl e.1)) := by
+  obtain ⟨thread, t', edge, rfl⟩ := step
+  obtain ⟨n, matched, s', run, continued, stutter⟩ :=
+    phase_step programs phase rfl (source_ready safe lookup) edge
+  have one : source.state = () := Subsingleton.elim _ _
+  have packed := Pool.pack_local run
+  change Concurrent.LocalSteps (PackedStep m.sourceProgram) n (pack (unpack peer)) ()
+    (pack (matched, s')) () at packed
+  rw [Pool.pack_unpack] at packed
+  exact ⟨n, pack (matched, s'), by simpa only [one] using packed,
+    by simpa only [Pool.unpack_pack] using continued,
+    by simpa only [Pool.unpack_pack] using stutter⟩
+
+theorem packed_result {m : Model} {peer : PackedThread} {result : PackedResult}
+    (phase : Phase m (unpack (.inr result)) (unpack peer)) :
+    ∃ value', peer = .inr value' ∧ Observe m result value' := by
+  have h : (unpack (.inr result)).1 = .inr result.1 := rfl
+  obtain ⟨same, ret, post⟩ := return_inv phase h
+  refine ⟨(.val [], (unpack peer).2), ?_, same, rfl, post⟩
+  conv => lhs; rw [← Pool.pack_unpack peer]
+  change pack ((unpack peer).1, (unpack peer).2) = _
+  rw [ret]
+  rfl
+
+end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler
