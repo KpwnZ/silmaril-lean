@@ -66,6 +66,42 @@ theorem callGraph_admits_iff (s : Shape ABI Effect) (kind : SiteKey → Kind)
     change (⟨f, site, kind (f, site)⟩ : CallComponent.Origin FunctionId Nat Kind) = ⟨f, site, k⟩
     rw [← show k = kind (f, site) from kindEq]
 
+theorem callImport_site (kind : SiteKey → Kind) {port : CallComponent.Import FunctionId Nat}
+    (h : s.CallImport port) :
+    let row := s.callSite kind port.fromSite
+    row ∈ (s.callGraph kind).sites ∧
+      match port.target with
+      | some target => target ∈ row.targets
+      | none => row.openTargets = true := by
+  obtain ⟨i, listed, rfl⟩ := h
+  refine ⟨List.mem_map_of_mem ((callKeys_iff s _).mpr (.inr ⟨i, listed, rfl⟩)), ?_⟩
+  cases bound : i.cut.target with
+  | none =>
+    exact List.any_eq_true.mpr ⟨i, listed, decide_eq_true ⟨rfl, bound⟩⟩
+  | some target =>
+    exact List.mem_append_right _ (List.mem_filterMap.mpr
+      ⟨i, List.mem_filter.mpr ⟨listed, decide_eq_true rfl⟩, bound⟩)
+
+theorem owner_entrance_iff (owner : Nat) (entry : CallComponent.Entry FunctionId Nat) :
+    entry ∈ (s.ownerComponent owner).entries ↔ s.CallEntrance entry ∧ entry.target.owner = owner := by
+  simp only [Shape.ownerComponent, Shape.CallEntrance, List.mem_map, List.mem_filter, decide_eq_true_eq]
+  exact ⟨fun ⟨o, ⟨listed, owned⟩, eq⟩ => ⟨⟨o, listed, eq⟩, eq ▸ owned⟩,
+    fun ⟨⟨o, listed, eq⟩, owned⟩ => ⟨o, ⟨listed, eq.symm ▸ owned⟩, eq⟩⟩
+
+theorem owner_import_iff (owner : Nat) (port : CallComponent.Import FunctionId Nat) :
+    port ∈ (s.ownerComponent owner).imports ↔ s.CallImport port ∧ port.fromSite.1.owner = owner := by
+  simp only [Shape.ownerComponent, Shape.CallImport, List.mem_map, List.mem_filter, decide_eq_true_eq]
+  exact ⟨fun ⟨i, ⟨listed, owned⟩, eq⟩ => ⟨⟨i, listed, eq⟩, eq ▸ owned⟩,
+    fun ⟨⟨i, listed, eq⟩, owned⟩ => ⟨i, ⟨listed, eq.symm ▸ owned⟩, eq⟩⟩
+
+theorem namedCFGEntry_iff (name : String) (target : FunctionId) :
+    s.NamedCFGEntry name (.inl target) ↔ ∃ src, s.CallEntrance ⟨name, target, src⟩ := by
+  constructor
+  · rintro ⟨o, listed, nameEq, targetEq⟩
+    exact ⟨o.cut.fromSite, o, listed, by rw [← nameEq, Sum.inl.inj targetEq]⟩
+  · rintro ⟨src, o, listed, cutEq⟩
+    exact ⟨o, listed, congrArg (·.name) cutEq, congrArg Sum.inl (congrArg (·.target) cutEq).symm⟩
+
 theorem owner_hasImport_iff (s : Shape ABI Effect) (owner : Nat) (key : SiteKey)
     (target : Option FunctionId) :
     (s.ownerComponent owner).HasImport key target ↔

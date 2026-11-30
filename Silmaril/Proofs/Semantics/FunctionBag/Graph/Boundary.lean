@@ -9,6 +9,16 @@ namespace Silmaril.Semantics.FunctionBag.Proofs
 
 variable {ABI Effect Place : Type} {s : Shape ABI Effect} {policy : LinkPolicy ABI Effect Place}
 
+theorem flatten_callImport_iff [DecidableEq ABI] [DecidableEq Effect] (w : LinkWitness s policy)
+    (port : CallComponent.Import FunctionId Nat) :
+    w.flatten.CallImport port ↔ s.CallImport port ∧ w.resolve port.name = none := by
+  constructor
+  · rintro ⟨i, retained, rfl⟩
+    obtain ⟨listed, unresolved⟩ := (w.remaining_iff i).mp retained
+    exact ⟨⟨i, listed, rfl⟩, unresolved⟩
+  · rintro ⟨⟨i, listed, rfl⟩, unresolved⟩
+    exact ⟨i, (w.remaining_iff i).mpr ⟨listed, unresolved⟩, rfl⟩
+
 theorem flatten_callAdmitted_iff [DecidableEq ABI] [DecidableEq Effect] (w : LinkWitness s policy)
     (valid : s.Valid) (key : SiteKey) (target : FunctionId) :
     w.flatten.CallAdmitted key target ↔ s.CallAdmitted key target := by

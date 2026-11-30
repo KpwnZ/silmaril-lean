@@ -68,10 +68,18 @@ exactly. Function IDs determine the owner partition. A complete owner cut requir
 `CallComponent.Component.Valid` for each proposed `ownerComponent`, including
 its obligations for incoming open calls. `owner_hasImport_iff` and
 `owner_hasEntry_iff` recover the typed FunctionBag ports behind that view.
+`CallEntrance` and `CallImport` expose the full named cut records with typed
+witnesses. Entrances preserve the optional caller site, and imports preserve
+the caller site and either an exact target or an unresolved target policy.
+`callImport_site` connects each such import to its row in `callGraph`.
 [Graph API](../../Silmaril/Semantics/FunctionBag/Graph/Thms.lean)
 
 `Shape.dispatchCFG` starts at an inventoried function, projects installed wires
 to internal successors and uses the full typed import records as exit labels.
+`NamedCFGEntry` names internal roots through the declared exports, including
+aliases for the same target. `NamedCFGExit` names the typed import label and
+identifies an outgoing edge at its caller. These relations describe the raw
+dispatch topology. Region-tree facts require an independent certificate.
 `dispatchCFG_tree` reuses `LabelCover` for an independently supplied region tree.
 `LocalSiteCover` relates the bag's site keys to internal or exit labels of
 each caller's local CFG using a supplied coordinate map. A checked x86 body
@@ -83,7 +91,10 @@ evidence tying that model to the selected object bytes and scope.
 [Region CFG bridge](../../Silmaril/Semantics/Region/Tree/CFG/Thms.lean)
 
 Exact link flattening preserves site-level call admission while changing
-the installed dispatch. Restriction keeps existing typed ports on the retained
+the installed dispatch. `binding_boundary` gives the named input ports and
+the installed wire, and `flatten_callImport_iff` identifies the unresolved
+names that remain imports. Any dominance claim for the linked graph requires
+its own certificate. Restriction keeps existing typed ports on the retained
 side, keeps wires with both endpoints retained, and requires supplied typed
 ports in both directions for wires crossing the selection. The new ports
 must account for exactly those wires, and the resulting shape must be valid.

@@ -37,6 +37,23 @@ private def callerEntry (slot : Nat) (tailEffects : List Event) :
   ⟨caller, by simp [LinkWitness.flatten, siblings, Shape.append]⟩
 
 example (slot : Nat) (tailEffects : List Event) :
+    (siblings slot tailEffects).CallImport (callImport slot).cut ∧
+      (siblings slot tailEffects).CallEntrance (leafIngress slot).cut ∧
+      (binding slot).wire ∈ (link slot tailEffects).flatten.wires :=
+  (link slot tailEffects).binding_boundary (List.mem_singleton_self (binding slot))
+
+example (slot : Nat) (tailEffects : List Event) :
+    (link slot tailEffects).flatten.NamedCFGEntry (leafExport slot).cut.name (.inl leaf) := by
+  have exports := (flattened slot tailEffects).2.1
+  exact ⟨leafExport slot, by rw [exports]; exact List.mem_singleton_self _, rfl, rfl⟩
+
+example (slot : Nat) (tailEffects : List Event) :
+    (link slot tailEffects).flatten.NamedCFGExit (errorTail tailEffects).cut.name
+      (.inr (errorTail tailEffects)) := by
+  have imports := (flattened slot tailEffects).1
+  exact ⟨errorTail tailEffects, by rw [imports]; exact List.mem_singleton_self _, rfl, rfl⟩
+
+example (slot : Nat) (tailEffects : List Event) :
     let cfg := (link slot tailEffects).flatten.dispatchCFG (callerEntry slot tailEffects)
     Sum.inl leaf ∈ cfg.successors cfg.entry ∧
       Sum.inr (errorTail tailEffects) ∈ cfg.successors cfg.entry := by

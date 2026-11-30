@@ -49,6 +49,16 @@ instance (s : Shape ABI Effect) (key : SiteKey) (target : FunctionId) :
   unfold Shape.CallAdmitted
   infer_instance
 
+/-- A named graph entrance and its typed export witness. `none` in `fromSite`
+denotes ambient entry; `some` retains the caller and its local site. -/
+def Shape.CallEntrance (s : Shape ABI Effect) (entry : CallComponent.Entry FunctionId Nat) : Prop :=
+  ∃ o ∈ s.exports, o.cut = entry
+
+/-- A named graph import and its typed witness. The cut retains the source
+site and the optional exact target. -/
+def Shape.CallImport (s : Shape ABI Effect) (port : CallComponent.Import FunctionId Nat) : Prop :=
+  ∃ i ∈ s.imports, i.cut = port
+
 /-- Forget port contracts for the call component checker. An owner assignment
 is automatic. A complete cut remains subject to `CallComponent.Component.Valid`. -/
 def Shape.ownerComponent (s : Shape ABI Effect) (owner : Nat) :
@@ -70,6 +80,17 @@ def Shape.dispatchCFG (s : Shape ABI Effect) (entry : {f // f ∈ s.members}) :
         | .inl g => ∃ site, s.Allows f (.internal site g)
         | .inr i => i ∈ s.imports ∧ i.cut.fromSite.1 = f}
     | .inr _ => ∅
+
+/-- Each named export selects its target's dispatch label. Alias names may
+select the same label. An individual dispatch CFG still has one chosen root. -/
+def Shape.NamedCFGEntry (s : Shape ABI Effect) (name : String)
+    (label : FunctionId ⊕ Import ABI Effect) : Prop :=
+  ∃ o ∈ s.exports, o.cut.name = name ∧ label = .inl o.cut.target
+
+/-- A named exit retains the entire typed import as its dispatch label. -/
+def Shape.NamedCFGExit (s : Shape ABI Effect) (name : String)
+    (label : FunctionId ⊕ Import ABI Effect) : Prop :=
+  ∃ i ∈ s.imports, i.cut.name = name ∧ label = .inr i
 
 /-- A coordinate map attaches each declared site to an internal or exit label
 of the caller's local CFG. For byte CFGs this can be an explicit map from a

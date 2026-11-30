@@ -35,6 +35,26 @@ theorem Shape.owner_partition (s : Shape ABI Effect) (kind : SiteKey → Kind) :
   intro f owner
   simp [Shape.ownerComponent, Shape.callGraph]
 
+theorem Shape.owner_entrance_iff (s : Shape ABI Effect) (owner : Nat)
+    (entry : CallComponent.Entry FunctionId Nat) :
+    entry ∈ (s.ownerComponent owner).entries ↔ s.CallEntrance entry ∧ entry.target.owner = owner :=
+  Proofs.owner_entrance_iff owner entry
+
+theorem Shape.owner_import_iff (s : Shape ABI Effect) (owner : Nat)
+    (port : CallComponent.Import FunctionId Nat) :
+    port ∈ (s.ownerComponent owner).imports ↔ s.CallImport port ∧ port.fromSite.1.owner = owner :=
+  Proofs.owner_import_iff owner port
+
+/-- Exact import targets occur in the site's listed targets. An unresolved
+import opens the site even if the row also has listed targets. -/
+theorem Shape.callImport_site (s : Shape ABI Effect) (kind : SiteKey → Kind)
+    {port : CallComponent.Import FunctionId Nat} (h : s.CallImport port) :
+    let row := s.callSite kind port.fromSite
+    row ∈ (s.callGraph kind).sites ∧
+      match port.target with
+      | some target => target ∈ row.targets
+      | none => row.openTargets = true := Proofs.callImport_site kind h
+
 /-- The owner cut retains witnesses for the original typed ports. This also
 recovers typed witnesses when the existing cut checker guarantees coverage. -/
 theorem Shape.owner_hasImport_iff (s : Shape ABI Effect) (owner : Nat) (key : SiteKey)
@@ -48,6 +68,30 @@ theorem Shape.owner_hasEntry_iff (s : Shape ABI Effect) (owner : Nat) (key : Opt
     (s.ownerComponent owner).HasEntry key target ↔
       target.owner = owner ∧ ∃ o ∈ s.exports, o.cut.fromSite = key ∧ o.cut.target = target :=
   Proofs.owner_hasEntry_iff s owner key target
+
+theorem Shape.namedCFGEntry_iff (s : Shape ABI Effect) (name : String) (target : FunctionId) :
+    s.NamedCFGEntry name (.inl target) ↔ ∃ src, s.CallEntrance ⟨name, target, src⟩ :=
+  Proofs.namedCFGEntry_iff name target
+
+/-- A declared entry name gives an internal root under shape validity. -/
+theorem Shape.namedCFGEntry_root (valid : s.Valid) {name label} (h : s.NamedCFGEntry name label) :
+    ∃ entry : {f // f ∈ s.members},
+      (s.dispatchCFG entry).entry = label ∧ label ∈ (s.dispatchCFG entry).internal := by
+  obtain ⟨o, listed, _, rfl⟩ := h
+  have member := (valid.2.2.2.2.2 o listed).1
+  exact ⟨⟨o.cut.target, member⟩, rfl, ⟨o.cut.target, member, rfl⟩⟩
+
+theorem Shape.dispatchCFG_exits_iff (s : Shape ABI Effect) (entry : {f // f ∈ s.members}) (label) :
+    label ∈ (s.dispatchCFG entry).exits ↔ ∃ name, s.NamedCFGExit name label :=
+  ⟨fun ⟨i, listed, eq⟩ => ⟨i.cut.name, i, listed, rfl, eq⟩,
+   fun ⟨_, i, listed, _, eq⟩ => ⟨i, listed, eq⟩⟩
+
+theorem Shape.namedCFGExit_edge (s : Shape ABI Effect) (entry : {f // f ∈ s.members}) {name label}
+    (h : s.NamedCFGExit name label) :
+    ∃ i, i.cut.name = name ∧ label = .inr i ∧ s.CallImport i.cut ∧
+      label ∈ (s.dispatchCFG entry).successors (.inl i.cut.fromSite.1) :=
+  let ⟨i, listed, nameEq, eq⟩ := h
+  ⟨i, nameEq, eq, ⟨i, listed, rfl⟩, eq ▸ ⟨listed, rfl⟩⟩
 
 theorem Shape.dispatchCFG_edge_closed (valid : s.Valid) (entry : {f // f ∈ s.members}) {a b}
     (edge : b ∈ (s.dispatchCFG entry).successors a) :
@@ -84,6 +128,20 @@ theorem Shape.localSiteCover_tree_iff {V : Type u} {Seg : Type v} {Lab : Type w}
     (cover : ∀ f, LabelCover (tree f) (cfg f)) :
     s.LocalSiteCover (fun f => (SegCFG.lift (tree f) (cfg f)).flatten) label ↔
       s.LocalSiteCover cfg label := Proofs.localSiteCover_tree_iff tree cover
+
+/-- A checked binding relates the two declared graph ports to its installed
+wire. This is a boundary fact about the linked shape. -/
+theorem LinkWitness.binding_boundary [DecidableEq ABI] [DecidableEq Effect]
+    (w : LinkWitness s policy) {b : Binding ABI Effect} (listed : b ∈ w.bindings) :
+    s.CallImport b.required.cut ∧ s.CallEntrance b.offered.cut ∧ b.wire ∈ w.flatten.wires :=
+  let compatible := w.checked.2 b listed
+  ⟨⟨b.required, compatible.1, rfl⟩, ⟨b.offered, compatible.2.1, rfl⟩,
+    List.mem_append_right _ (List.mem_map_of_mem listed)⟩
+
+theorem LinkWitness.flatten_callImport_iff [DecidableEq ABI] [DecidableEq Effect]
+    (w : LinkWitness s policy) (port : CallComponent.Import FunctionId Nat) :
+    w.flatten.CallImport port ↔ s.CallImport port ∧ w.resolve port.name = none :=
+  Proofs.flatten_callImport_iff w port
 
 /-- Exact linking changes dispatch but preserves the call admission bound at
 all sites. The original import names must be unique, as in `Shape.Valid`. -/
