@@ -48,13 +48,13 @@ private theorem uniform_row_cert (R : Fin n → Ty Empty)
   rw [hr, ← ht]
   exact eq.symm
 
-private abbrev oldParams (K : Nat) : Fin (K+1) → Ty Empty := fun _ => Bit
+abbrev oldParams (K : Nat) : Fin (K+1) → Ty Empty := fun _ => Bit
 abbrev unitParams (n : Nat) : Fin n → Ty Empty := fun _ => U
 
 @[expose] def unitEntry (entry : Bool → Fin n) : Region Instr :=
   .case (.var 0) (.br (entry false).val .unit) (.br (entry true).val .unit)
 
-private theorem old_entry_typed (i : Fin (K+1)) :
+theorem old_entry_typed (i : Fin (K+1)) :
     ValueBranches [Bit] (.br i.val (.var 0) : Region Instr) (Bits (K+1) ++ Bits m) :=
   .br (at_header i) (.var (i := 0) rfl)
 
@@ -65,9 +65,13 @@ theorem new_entry_typed (entry : Bool → Fin n) :
       (SSA.FiniteSum.at_ofFn (unitParams n) (entry b))
   exact .case (.var (i := 0) rfl) (.br (leg false) .unit) (.br (leg true) .unit)
 
-noncomputable def oldReadback (t : Table K m) (i : Fin (K+1)) :=
+@[expose] noncomputable def bitsReadback (i : Fin (K+1)) {blocks : Fin (K+1) → Region Instr}
+    (hb : ∀ j, ValueBranches [Bit,Bit] (blocks j) (Bits (K+1) ++ Bits m)) :=
   packedReadbackRep (oldParams K) (tagExits_entry (oldParams K) (old_entry_typed (m := m) i))
-    (tagExits_row (oldParams K) t.dispatch_typed)
+    (tagExits_row (oldParams K) hb)
+
+noncomputable def oldReadback (t : Table K m) (i : Fin (K+1)) :=
+  bitsReadback i t.dispatch_typed
 
 @[expose] noncomputable def unitsReadback (entry : Bool → Fin n) {blocks : Fin n → Region Instr}
     (hb : ∀ j, ValueBranches [U,Bit] (blocks j) (Units n ++ Bits m)) :=
@@ -77,11 +81,15 @@ noncomputable def oldReadback (t : Table K m) (i : Fin (K+1)) :=
 noncomputable def newReadback (t : Table K m) (i : Fin (K+1)) :=
   unitsReadback (fun q => residualIndex (i,q)) (fun j => t.splitBlock_typed (residualState j))
 
-private theorem old_readback (t : Table K m) (i : Fin (K+1)) :
-    ofRegion (oldReadback t i).property = bitTag i ≫ iterate (oldStep t) := by
+theorem literal_bits_entry (i : Fin (K+1)) (rows : Fin (K+1) → Tree (Bits (K+1)) m Bit)
+    {blocks : Fin (K+1) → Region Instr}
+    (hb : ∀ j, ValueBranches [Bit,Bit] (blocks j) (Bits (K+1) ++ Bits m))
+    (written : ∀ j, (rows j).written = blocks j) :
+    ofRegion (bitsReadback i hb).property =
+      bitTag i ≫ iterate (freeDisp _ (freeRows (oldParams K) rows)) := by
   have hv := tag_value (SSA.FiniteSum.at_ofFn (oldParams K) i)
     (.var (i := 0) rfl : Tm.BranchValue [Bit] (.var 0 : Tm Instr) Bit)
-  refine packedReadback_erase _ _ _ _ (uniform_row_cert _ (oldTree t) t.dispatch_typed (written_old t)) hv ?_
+  refine packedReadback_erase _ _ _ _ (uniform_row_cert _ rows hb written) hv ?_
   apply (ofRegion_eq_iff _ _).2
   have shape : (Region.br i.val (.var 0) : Region Instr).lsubst (tagExits (K+1)) =
       .br i.val (.var 0) := by
@@ -96,6 +104,10 @@ private theorem old_readback (t : Table K m) (i : Fin (K+1)) :
       ((packedExitArg i.val (.var 0)).subst (Tm.singleSubst (.var 0)))))) _ _
   rw [h]
   exact .refl (.br rfl (.inr (.pair (.var (i := 0) rfl) hv.hasType)))
+
+private theorem old_readback (t : Table K m) (i : Fin (K+1)) :
+    ofRegion (oldReadback t i).property = bitTag i ≫ iterate (oldStep t) :=
+  literal_bits_entry i (oldTree t) t.dispatch_typed (written_old t)
 
 private abbrev Capt (n : Nat) := Silmaril.product Bit (packedExitType (Units n))
 

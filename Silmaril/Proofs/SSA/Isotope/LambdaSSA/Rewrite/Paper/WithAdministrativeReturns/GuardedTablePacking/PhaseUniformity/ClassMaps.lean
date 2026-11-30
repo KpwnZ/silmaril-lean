@@ -48,12 +48,12 @@ private theorem ofFn_lt {i : Nat} {A : Ty Empty} (h : At (List.ofFn (fun _ : Fin
 private theorem ofFn_type {i : Nat} {A : Ty Empty} (h : At (List.ofFn (fun _ : Fin (K+1) => X)) i A) : A = X :=
   Option.some.inj (h.symm.trans (atPos ⟨i,ofFn_lt h⟩))
 
-private noncomputable def tagCopair {T : Paper.TypeCategory (τ := Ty Empty) signature.Instr}
+noncomputable def tagCopair {T : Paper.TypeCategory (τ := Ty Empty) signature.Instr}
     (legs : Fin (K+1) → (Obj X ⟶ T)) : Obj (Tags X K) ⟶ T :=
   tagDesc T (List.ofFn (fun _ : Fin (K+1) => X)) fun i _ h =>
     eqToHom (congrArg (ofType (Φ := signature.Instr)) (ofFn_type h)) ≫ legs ⟨i, ofFn_lt h⟩
 
-private theorem tag_copair_at {T : Paper.TypeCategory (τ := Ty Empty) signature.Instr}
+theorem tag_copair_at {T : Paper.TypeCategory (τ := Ty Empty) signature.Instr}
     (legs : Fin (K+1) → (Obj X ⟶ T)) (i : Fin (K+1)) : tag i ≫ tagCopair legs = legs i := by
   unfold tagCopair
   rw [tag_desc_at _ _ _ (atPos (X := X) i)]
@@ -161,11 +161,11 @@ private theorem sum_ext {A B : Ty Empty} {T : Paper.TypeCategory (τ := Ty Empty
     (left : sumInl A B ≫ f = sumInl A B ≫ g) (right : sumInr A B ≫ f = sumInr A B ≫ g) : f = g :=
   (sumDesc_eta f).symm.trans ((congrArg₂ sumDesc left right).trans (sumDesc_eta g))
 
-private def pos (K L : Nat) : Fin (L+1) ⊕ Fin (K+1) ≃ Fin (L+K+1+1) :=
-  finSumFinEquiv.trans (finCongr (by omega))
+private def pos (K L : Nat) : Fin (L+1) ⊕ Fin (K+1) ≃ Fin (L+1+K+1) :=
+  finSumFinEquiv
 
-private noncomputable def joinTag (K L : Nat) :
-    Obj (Tags X (L+K+1)) ≅ Obj (Silmaril.coprod (Tags X L) (Tags X K)) where
+noncomputable def joinTag (K L : Nat) :
+    Obj (Tags X (L+1+K)) ≅ Obj (Silmaril.coprod (Tags X L) (Tags X K)) where
   hom := tagCopair (fun i => ((pos K L).symm i).elim
     (fun j => tag j ≫ sumInl (Tags X L) (Tags X K))
     (fun j => tag j ≫ sumInr (Tags X L) (Tags X K)))
@@ -195,6 +195,22 @@ private noncomputable def joinTag (K L : Nat) :
       intro i
       rw [← Category.assoc, tag_map_at, tag_copair_at, Equiv.symm_apply_apply]
       rfl
+
+theorem joinTag_left (j : Fin (L+1)) :
+    tag (X := X) (j.castAdd (K+1)) ≫ (joinTag K L).hom = tag j ≫ sumInl (Tags X L) (Tags X K) := by
+  have e : pos K L (.inl j) = j.castAdd (K+1) := Fin.ext rfl
+  rw [← e]
+  change tag _ ≫ tagCopair _ = _
+  rw [tag_copair_at, Equiv.symm_apply_apply]
+  rfl
+
+theorem joinTag_right (j : Fin (K+1)) :
+    tag (X := X) (j.natAdd (L+1)) ≫ (joinTag K L).hom = tag j ≫ sumInr (Tags X L) (Tags X K) := by
+  have e : pos K L (.inr j) = j.natAdd (L+1) := Fin.ext rfl
+  rw [← e]
+  change tag _ ≫ tagCopair _ = _
+  rw [tag_copair_at, Equiv.symm_apply_apply]
+  rfl
 
 private theorem tags_join_fold (f : Fin (K+1) → Fin (L+1)) :
     (joinTag (X := X) K L).inv ≫ tagMap (fun i => ((pos K L).symm i).elim id f) = sumDesc (𝟙 _) (tagMap f) := by
@@ -240,7 +256,7 @@ theorem tag_uniform_any {Y : Ty Empty} (f : Fin (K+1) → Fin (L+1))
       change (j ≫ full) ≫ _ = (j ≫ fold) ≫ _
       rw [show j ≫ full = _ from sumInr_sumDesc _ _, right, Category.assoc, map_comp_id, right]
       exact square
-  let cls : Fin (L+K+1+1) → Fin (L+1) := fun k => ((pos K L).symm k).elim id f
+  let cls : Fin (L+1+K+1) → Fin (L+1) := fun k => ((pos K L).symm k).elim id f
   have onto : Function.Surjective cls := fun a => ⟨pos K L (.inl a), by simp [cls]⟩
   have transport : (joinTag (X := X) K L).inv ≫ tagMap cls ≫ (Iso.refl (Obj (Tags X L))).hom = fold := by
     rw [Iso.refl_hom, Category.comp_id]

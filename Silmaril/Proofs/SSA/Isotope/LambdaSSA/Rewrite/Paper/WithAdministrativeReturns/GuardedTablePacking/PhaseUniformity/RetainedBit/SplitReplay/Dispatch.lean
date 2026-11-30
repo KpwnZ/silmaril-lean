@@ -185,7 +185,7 @@ theorem next_arrow {A B : Ty Empty} {j : Nat} (h : At L j B) (a : Payload B) :
   rw [eq, emit_tag h (a.value (Γ := [A]))]
   simp only [sumInr, Category.assoc, Iso.inv_hom_id, Category.comp_id]
 
-private theorem edge_square {A : Ty Empty} (a : OrderedExits.Leaf K m × Bool) :
+theorem edge_square {A : Ty Empty} (a : OrderedExits.Leaf K m × Bool) :
     rowArrow (.leaf (A := A) (oldEdge a)) ≫ coprod.map (𝟙 (Obj Y)) (regroup K) =
       rowArrow (.leaf (A := A) (newEdge a)) := by
   rcases a with ⟨a,b⟩
