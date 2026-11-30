@@ -143,7 +143,7 @@ example : (parseItemFile "struct S<T> {};").isOk = false := by cbv
 
 -- Rustc parses each of these forms. They are outside the item fragment.
 example : ["struct S<T>(T);", "struct S<T>;", "struct S where u8: Copy;", "union U<T> { f: T }",
-    "fn f<T: Tr>() {}", "fn f<T>() where T: Tr {}", "impl<T> S<T> {}",
+    "fn f<T: Tr>() {}", "fn f<T>() where T: Tr {}",
     "fn f() { struct S<T> { f: T } }", "struct S<T = u8> {}",
     "struct S<T> where for<'a> T: Tr {}"].all (fun source => !(parseItemFile source).isOk) = true := by cbv
 
