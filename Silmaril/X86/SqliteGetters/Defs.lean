@@ -12,6 +12,7 @@ namespace Silmaril.X86.SqliteGetters
 open Ext (HoldsLE Loaded Mem logicFlagsN)
 open BufferLeaf (ReturnsWithAccesses)
 open MemEvent (Event)
+open Silmaril.Process (Memory)
 
 /-- ELF virtual address and entire static symbol extent. RIP starts at byte zero. -/
 structure Body where
@@ -140,5 +141,84 @@ def LibversionCorrect (slot address : Nat) (bytes : List Byte) (body : Body) : P
     GotBound m bias slot address → ImageString m bias address bytes →
     ReturnsWithAccesses exit m (Final m exit (atBias bias address) m.core.flags)
       [⟨.load, bias.toNat + slot, 8, false⟩, returnRead m]
+
+/-- The supported field widths. A byte read uses MOVZX. A dword read writes
+EAX, so the high half of RAX is zero. A qword read writes all of RAX. -/
+inductive FieldWidth where
+  | byte
+  | dword
+  | qword
+
+def FieldWidth.bits : FieldWidth → Nat
+  | .byte => 8
+  | .dword => 32
+  | .qword => 64
+
+def FieldWidth.bytes (width : FieldWidth) : Nat := width.bits / 8
+
+def FieldWidth.load (width : FieldWidth) (operand : Ext.Mem) : Ext.Instr :=
+  match width with
+  | .byte => .movx false .d .b .rax (.mem operand)
+  | .dword => .load .d .rax operand
+  | .qword => .load .q .rax operand
+
+/-- Start at RDI. Each pointer read supplies the base of the next read.
+The last field supplies the result, and its value is never dereferenced. -/
+inductive ReadPlan where
+  | field (offset : Nat) (width : FieldWidth)
+  | follow (offset : Nat) (tail : ReadPlan)
+
+def ReadPlan.Fields : ReadPlan → Type
+  | .field _ width => BitVec width.bits
+  | .follow _ tail => Word × tail.Fields
+
+def ReadPlan.result : (plan : ReadPlan) → plan.Fields → Word
+  | .field _ _, value => value.setWidth 64
+  | .follow _ tail, (_, fields) => tail.result fields
+
+/-- Each span must be non-null at its object base, fully lower-canonical,
+readable with per-byte permission and backed by the given little-endian bytes. -/
+def ReadSpan (memory : Memory) (base : Word) (offset width : Nat) (value : Word) : Prop :=
+  base ≠ 0 ∧ base.toNat + offset + width ≤ 2 ^ 47 ∧
+    HoldsLE memory (base.toNat + offset) width value
+
+def ReadPlan.Readable (memory : Memory) (base : Word) :
+    (plan : ReadPlan) → plan.Fields → Prop
+  | .field offset width, value => ReadSpan memory base offset width.bytes (value.setWidth 64)
+  | .follow offset tail, (pointer, fields) =>
+      ReadSpan memory base offset 8 pointer ∧ tail.Readable memory pointer fields
+
+def ReadPlan.accesses (base : Word) : (plan : ReadPlan) → plan.Fields → List Event
+  | .field offset width, _ => [⟨.load, base.toNat + offset, width.bytes, false⟩]
+  | .follow offset tail, (pointer, fields) =>
+      ⟨.load, base.toNat + offset, 8, false⟩ :: tail.accesses pointer fields
+
+def ReadPlan.readCount : ReadPlan → Nat
+  | .field .. => 1
+  | .follow _ tail => 1 + tail.readCount
+
+/-- Positive displacements must fit the signed displacement of an x86 operand. -/
+def ReadPlan.displacementsFit : ReadPlan → Bool
+  | .field offset _ => decide (offset < 2 ^ 31)
+  | .follow offset tail => decide (offset < 2 ^ 31) && tail.displacementsFit
+
+def fieldLoad (src : Reg) (offset : Nat) (width : FieldWidth) : Ext.Instr :=
+  width.load (Mem.ofReg src none (BitVec.ofNat 32 offset))
+
+def ReadPlan.code (src : Reg) : ReadPlan → List Byte
+  | .field offset width => Ext.encode (fieldLoad src offset width) ++ Ext.encode .ret
+  | .follow offset tail => Ext.encode (fieldLoad src offset .qword) ++ tail.code .rax
+
+/-- Check the complete canonical Ext encoding and a bound on the number
+of field reads. The RET read is separate from that bound. -/
+def ReadPlan.check (plan : ReadPlan) (maxReads : Nat) (body : Body) : Bool :=
+  plan.displacementsFit && decide (plan.readCount ≤ maxReads) &&
+    decide (body.bytes = plan.code .rdi)
+
+def ReadPlan.Correct (plan : ReadPlan) (spec : plan.Fields → Word) (body : Body) : Prop :=
+  ∀ {bias m exit fields}, Mapped body bias m → PureLeaf.CallReady m exit →
+    plan.Readable m.memory (m.core.read .rdi) fields →
+    ReturnsWithAccesses exit m (Final m exit (spec fields) m.core.flags)
+      (plan.accesses (m.core.read .rdi) fields ++ [returnRead m])
 
 end Silmaril.X86.SqliteGetters
