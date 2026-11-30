@@ -877,6 +877,20 @@ private def hasNamedQualification (callee : QualifiedPath Ty) : Bool :=
     | _ => false
   | _, _, _ => false
 
+-- Only a marked parenthesis receiver can enter this one-suffix production.
+-- A dot without the complete nongeneric method envelope stays in the suffix.
+private def selectedParenMethod (parseChild : Cursor → Except Diagnostic (Parsed RangeEnabledExpr))
+    (fuel : Nat) (receiver : SelectedRangeGroup) (c : Cursor) :
+    Except Diagnostic (Parsed SelectedRangeGroup) := do
+  match c.trees with
+  | .leaf dot (.punct '.' spacing) :: name@(.leaf _ (.word _)) ::
+      arguments@(.group .paren opening closing children) :: rest =>
+    let (method, _) ← identifier { c with trees := name :: arguments :: rest }
+    let args ← groupList (withFollowingComma parseChild) fuel ⟨children, closing.startByte⟩
+    return (.methodCall receiver dot spacing method opening closing
+      (args.map Prod.fst) (args.filterMap Prod.snd), { c with trees := rest })
+  | _ => return (receiver, c)
+
 private def selectedTight (parseChild : Cursor → Except Diagnostic (Parsed RangeEnabledExpr))
     (fuel : Nat) (c : Cursor) : Except Diagnostic (Parsed SelectedRangeOperand) := do
   if let some (opening, closing, children, rest) := markedCall c.trees then
@@ -896,7 +910,8 @@ private def selectedTight (parseChild : Cursor → Except Diagnostic (Parsed Ran
     if hasParenRangeDot inside.trees then
       let (expr, childRest) ← parseChild inside
       finish childRest
-      return (.inr (.paren opening closing expr), rest)
+      let (receiver, rest) ← selectedParenMethod parseChild fuel (.paren opening closing expr) rest
+      return (.inr receiver, rest)
   let (operand, rest) ← parsePrefix fuel .expr c
   return (.inl operand.val, rest)
 
