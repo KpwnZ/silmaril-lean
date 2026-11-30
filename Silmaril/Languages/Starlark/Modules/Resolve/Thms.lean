@@ -129,4 +129,29 @@ theorem elaborateCommand_patternAssignment (block : BlockContext) (target rhs : 
   simp [elaborateCommand, checked, readExpr, operand, Except.mapError,
     bind, StateT.bind, Except.bind, lift_ok, pure, StateT.pure, Except.pure]
 
+open Functions Lowering.Resolve in
+/-- Resolve the three operands with the ordinary module read environment. -/
+theorem elaborateCommand_setIndex (block : BlockContext) (receiver subscript rhs : Lowering.Resolve.SourceExpr)
+    (program : Program) (target key value : Lowering.Expr) (targetReads keyReads valueReads : List Binding)
+    (rhsRead : resolveTracked block.reads rhs = .ok (value, valueReads))
+    (targetRead : resolveTracked block.reads receiver = .ok (target, targetReads))
+    (keyRead : resolveTracked block.reads subscript = .ok (key, keyReads)) :
+    elaborateCommand block (.setIndex receiver subscript rhs) program =
+      .ok (.exec (.setIndexExpr target key value), program) := by
+  simp [elaborateCommand, resolveSetIndex, resolveSubscript, readExpr, rhsRead, targetRead, keyRead,
+    Except.mapError, bind, StateT.bind, Except.bind, lift_ok, pure, StateT.pure, Except.pure]
+
+open Functions Lowering.Resolve in
+/-- Resolve the target operands before the RHS using the function-suite rule. -/
+theorem elaborateCommand_augmentIndex (block : BlockContext) (op : AugmentedOp)
+    (receiver subscript rhs : Lowering.Resolve.SourceExpr)
+    (program : Program) (target key value : Lowering.Expr) (targetReads keyReads valueReads : List Binding)
+    (targetRead : resolveTracked block.reads receiver = .ok (target, targetReads))
+    (keyRead : resolveTracked block.reads subscript = .ok (key, keyReads))
+    (rhsRead : resolveTracked block.reads rhs = .ok (value, valueReads)) :
+    elaborateCommand block (.augmentIndex op receiver subscript rhs) program =
+      .ok (.exec (.augmentIndexExpr op target key value), program) := by
+  simp [elaborateCommand, resolveAugmentIndex, resolveSubscript, readExpr, rhsRead, targetRead, keyRead,
+    Except.mapError, bind, StateT.bind, Except.bind, lift_ok, pure, StateT.pure, Except.pure]
+
 end Silmaril.Languages.Starlark.Modules.Resolve

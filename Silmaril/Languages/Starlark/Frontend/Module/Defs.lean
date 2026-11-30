@@ -376,12 +376,42 @@ def lowerCommand (source : LocatedFileCommand) :
   | .assignTarget target value =>
     let rhs ← lowerOperand value
     return some ⟨source.span, .assignTarget (lowerTarget target) rhs.expression, rhs.applications⟩
+  | .setIndex receiver subscript value =>
+    let rhs ← lowerOperand value
+    let receiver ← lowerOperand receiver
+    let subscript ← lowerOperand subscript
+    return some ⟨source.span, .setIndex receiver.expression subscript.expression rhs.expression,
+      receiver.applications ++ subscript.applications ++ rhs.applications⟩
+  | .augmentIndex op receiver subscript value =>
+    let receiver ← lowerOperand receiver
+    let subscript ← lowerOperand subscript
+    let rhs ← lowerOperand value
+    return some ⟨source.span, .augmentIndex op receiver.expression subscript.expression rhs.expression,
+      receiver.applications ++ subscript.applications ++ rhs.applications⟩
 
 /-- Module pattern assignment keeps the RHS applications in order. -/
 theorem lowerCommand_assignTarget (span : Span) (target : TargetPattern) (value : CallOperand) :
     lowerCommand ⟨span, .assignTarget target value⟩ = (do
       let rhs ← lowerOperand value
       return some ⟨span, .assignTarget (lowerTarget target) rhs.expression, rhs.applications⟩) := by
+  rw [lowerCommand]
+
+theorem lowerCommand_setIndex (span : Span) (receiver subscript value : CallOperand) :
+    lowerCommand ⟨span, .setIndex receiver subscript value⟩ = (do
+      let rhs ← lowerOperand value
+      let receiver ← lowerOperand receiver
+      let subscript ← lowerOperand subscript
+      return some ⟨span, .setIndex receiver.expression subscript.expression rhs.expression,
+        receiver.applications ++ subscript.applications ++ rhs.applications⟩) := by
+  rw [lowerCommand]
+
+theorem lowerCommand_augmentIndex (span : Span) (op : AugmentedOp) (receiver subscript value : CallOperand) :
+    lowerCommand ⟨span, .augmentIndex op receiver subscript value⟩ = (do
+      let receiver ← lowerOperand receiver
+      let subscript ← lowerOperand subscript
+      let rhs ← lowerOperand value
+      return some ⟨span, .augmentIndex op receiver.expression subscript.expression rhs.expression,
+        receiver.applications ++ subscript.applications ++ rhs.applications⟩) := by
   rw [lowerCommand]
 
 private def lowerCommands (source : List LocatedFileCommand) : Except Diagnostic ParsedModule := do
