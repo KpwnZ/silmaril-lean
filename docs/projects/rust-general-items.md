@@ -113,11 +113,27 @@ retain their existing contracts.
   prefixes are rejected. The shared `SimplePath` accepts raw identifiers and
   the path keywords `crate`, `self`, and `super`, with an optional leading `::`.
   [Rust Reference, macro invocation](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/macros.md#macro-invocation)
-- Visibility supports `pub`, `pub(crate)`, `pub(self)`, and `pub(super)`, with
-  a span for each written token. `pub(in …)` is outside this fragment. A
-  parenthesis group after `pub` commits to parsing a restriction. Malformed
-  and unsupported restrictions yield a parse diagnostic.
-  [Rust Reference, visibility and privacy](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/visibility-and-privacy.md)
+- Visibility supports `pub`, `pub(crate)`, `pub(self)`, `pub(super)`, and
+  `pub(in SimplePath)`. The explicit form records the spans of `pub`, `(`,
+  `in`, the path and its segments and separators, and `)` in
+  `Visibility.restrictedIn`. The path must start with the written keyword
+  `crate`, `self`, or `super` in Edition 2024. The shared path grammar admits
+  raw and Unicode identifiers in later segments and requires joint `::`.
+  The path consumes all children after `in` within the parenthesis group,
+  leaving the enclosing sibling list intact. Malformed restrictions yield
+  a parse diagnostic. A parenthesis group following `pub` commits to a
+  restriction, with the existing tuple-field handling of bare `pub ()`.
+  [Pinned Rust Reference](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/visibility-and-privacy.md#pubin-path-pubcrate-pubsuper-and-pubself)
+
+The Edition 2024 leading rule is enforced in the visibility parser.
+Rust 1.85.0 parses the path before resolution. With Edition 2024 it diagnoses
+bare relative roots and attempts external-crate resolution for leading `::`.
+Later segments follow the shared source `SimplePath` syntax, including path
+keywords. The parser leaves positional restrictions on those keywords,
+whether the path names an ancestor through directly named modules, and the
+resulting visibility and privacy semantics to later stages.
+[Rust 1.85.0 visibility parser](https://github.com/rust-lang/rust/blob/1.85.0/compiler/rustc_parse/src/parser/mod.rs#L1458-L1520)
+and [resolver](https://github.com/rust-lang/rust/blob/1.85.0/compiler/rustc_resolve/src/build_reduced_graph.rs#L302-L368)
 
 The parser operates at file and inline module scope. Names, types, imports
 and visibility scopes remain unresolved. Import normalization, duplicate-name
@@ -166,9 +182,12 @@ associated functions both use one header parser and the same block parser.
 completeness for the optional grouped-token visibility production called by
 the item and field parsers. The independent `VisibilityPrefix` relation
 specifies the exact result, including the written spans and the unconsumed
-suffix. Completeness assumes a derivation in that relation. It requires no
-fuel bound or name-resolution assumptions. The correspondence covers this
-production only.
+suffix. Its explicit restriction rule uses the independent `VisibilityPath`
+and `VisibilityPathTail` rules for a complete path inside the group.
+Completeness assumes a derivation in that relation. The correspondence covers
+the grouped visibility production. The grouped-token contract supplies
+lexical validity, spacing and source ranges, and compiler validation and
+resolution are outside the theorem statements.
 
 `Silmaril.Languages.Rust.Grammar.ModuleBody.Thms` proves correspondence for
 the module body production used by that dispatcher. The independent
