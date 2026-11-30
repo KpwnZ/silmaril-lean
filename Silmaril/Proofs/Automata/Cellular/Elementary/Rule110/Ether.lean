@@ -10,6 +10,9 @@ namespace Silmaril.Proofs.Automata.Cellular.Elementary.Rule110
 open Silmaril.Automata.Cellular.Elementary
 open Silmaril.Automata.Cellular.Elementary.Rule110
 
+private theorem step_apply (rule : LocalRule) (config : Config) (site : Int) :
+    step rule config site = rule (config (site - 1)) (config site) (config (site + 1)) := rfl
+
 private theorem ether_eq_of_emod_eq {a b : Int} (h : a % 14 = b % 14) : ether a = ether b := by
   simp only [ether, PeriodicWord.repeatFrom, Int.sub_zero]
   congr 1
@@ -29,15 +32,18 @@ theorem step_ether (site : Int) : step (localRule rule110) ether site = ether (s
   have h := ether_step_residues residue
   rw [hresidue] at h
   have hc : ether (site % 14) = ether site := by simpa using ether_at_residue site 0
-  simpa only [step, Int.sub_eq_add_neg, hc, ether_at_residue] using h
+  simpa only [step_apply, Int.sub_eq_add_neg, hc, ether_at_residue] using h
 
 theorem evolve_ether (time : Nat) (site : Int) :
     evolve (localRule rule110) time ether site = ether (site + 4 * (time : Int)) := by
   induction time generalizing site with
-  | zero => simp [evolve]
+  | zero =>
+    change ether site = _
+    simp
   | succ time ih =>
-    rw [evolve_add (localRule rule110) time 1, evolve, evolve, step]
-    simp only [ih]
+    rw [evolve_add (localRule rule110) time 1]
+    change step (localRule rule110) (evolve (localRule rule110) time ether) site = _
+    simp only [step_apply, ih]
     rw [show site - 1 + 4 * (time : Int) = site + 4 * (time : Int) - 1 by omega,
       show site + 1 + 4 * (time : Int) = site + 4 * (time : Int) + 1 by omega]
     change step (localRule rule110) ether (site + 4 * (time : Int)) = _
