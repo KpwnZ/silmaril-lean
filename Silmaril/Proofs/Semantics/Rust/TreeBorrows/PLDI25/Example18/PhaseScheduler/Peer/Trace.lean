@@ -9,7 +9,7 @@ open Silmaril.Semantics.Rust.TreeBorrows.PLDI25
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18
 open OpenCall (Program overwrite)
 
-private theorem read_away {s : Sparse.State} {loc : Location} {value : Sparse.Scalar}
+theorem read_away {s : Sparse.State} {loc : Location} {value : Sparse.Scalar}
     {b : Block} (separate : loc.1 ≠ b) (off : Int) (n : Nat) :
     Source.readMem (overwrite s loc value).heap b off n = Source.readMem s.heap b off n := by
   induction n generalizing off with
@@ -20,7 +20,7 @@ private theorem read_away {s : Sparse.State} {loc : Location} {value : Sparse.Sc
     rw [ih]
     simp only [overwrite, ite_eq_right ne]
 
-private theorem borrow_away {blocks blocks' : Sparse.Blocks} {calls : List CallId}
+theorem borrow_away {blocks blocks' : Sparse.Blocks} {calls : List CallId}
     {cell : Sparse.Place} {b : Block} (separate : b ≠ cell.location.1)
     (read : blocks.read calls cell = some blocks') : blocks' b = blocks b := by
   cases found : blocks cell.location.1 with
@@ -44,7 +44,7 @@ private theorem borrow_away {blocks blocks' : Sparse.Blocks} {calls : List CallI
         simp [separate]
     · cases read
 
-private theorem overwrite_comm {s : Sparse.State} {a b : Location} {v w : Sparse.Scalar}
+theorem overwrite_comm {s : Sparse.State} {a b : Location} {v w : Sparse.Scalar}
     (ne : a ≠ b) :
     overwrite (overwrite s a v) b w = overwrite (overwrite s b w) a v := by
   have eq : (overwrite (overwrite s a v) b w).heap = (overwrite (overwrite s b w) a v).heap := by
