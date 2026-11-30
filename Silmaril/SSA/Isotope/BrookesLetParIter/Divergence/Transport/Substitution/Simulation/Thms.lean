@@ -4,6 +4,7 @@ public import Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Substi
 public import Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Substitution.Thms
 public import Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Contextual.Thms
 import Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Substitution.Simulation.Substitution
+import Silmaril.Semantics.Brookes.Divergence.Simulation.Thms
 
 /-! # Raw divergence transport for total silent SC substitution images -/
 
@@ -16,7 +17,7 @@ open Silmaril.Isotope.LetParIter
 
 theorem Lowered.Simulates.observationsLE {C : Type} {p q : Lowered C} (h : p.Simulates q) :
     p.machine.ObservationsLE p.entry q.machine q.entry :=
-  Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Substitution.Simulation.Simulates.observationsLE h
+  let ⟨sim, _, related⟩ := h; sim.observationsLE related
 
 /-- A total silent machine and its immediate result simulate one another. -/
 theorem Lowered.SilentReturn.mutuallySimulates_returning {C : Type} {p : Lowered C}

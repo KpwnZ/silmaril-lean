@@ -1,6 +1,7 @@
 module
 
 import Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Substitution.Simulation.Thms
+import Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Substitution.Simulation.ImportSmoke
 meta import Lean.Elab.Command
 meta import Lean.Util.CollectAxioms
 

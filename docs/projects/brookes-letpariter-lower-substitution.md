@@ -43,7 +43,8 @@ make check CHECK_TARGETS='+Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Tra
 
 ## Raw divergence
 
-Import [`Transport.Substitution.Simulation.Thms`][raw]. Use
+Import [`Transport.Substitution.Simulation.Thms`][raw] for pure substitution
+and the shared [contextual relation][contextual]. Use
 `lower_bsubst_mutuallySimulates` with total silent certificates for
 the values in the source bound environment, or `lower_bsubst_pure`
 to obtain the bound environment from syntactically pure images.
@@ -67,8 +68,10 @@ The [raw regression][raw-regression] transports an actual infinite
 silent loop with a non-immediate substitution image at each feedback
 invocation. It also checks both productive-observation directions for
 let-beta with a load loop and a parallel writer. The [raw audit][raw-audit]
-checks the transitive axioms of the ranked statements. The ranked statements
-use the shared [contextual relation][contextual].
+checks the transitive axioms of the ranked statements and builds a
+[smoke module][import-smoke] that imports both public headers. The smoke module
+combines pure substitution with exact body equality through the shared
+iterator and composes let-beta with a parallel peer.
 
 ```sh
 make check CHECK_TARGETS='+Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Substitution.Simulation.Thms +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Substitution.Simulation.Axioms'
@@ -84,3 +87,4 @@ lake env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/BrookesLetPar
 [raw-audit]: ../../Silmaril/Proofs/SSA/Isotope/BrookesLetParIter/Divergence/Transport/Substitution/Simulation/Axioms.lean
 [congruence]: https://github.com/hiloopai/silmaril-lean/pull/5885
 [contextual]: https://github.com/hiloopai/silmaril-lean/pull/5917
+[import-smoke]: ../../Silmaril/Proofs/SSA/Isotope/BrookesLetParIter/Divergence/Transport/Substitution/Simulation/ImportSmoke.lean
