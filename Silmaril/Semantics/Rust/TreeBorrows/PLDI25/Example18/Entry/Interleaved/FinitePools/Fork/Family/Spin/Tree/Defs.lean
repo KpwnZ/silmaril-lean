@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Fair.Defs
 
 public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree
@@ -235,5 +236,43 @@ structure InitialPeers (r : OpenCall.ScalarRel) (site : Site) (fs : List Footpri
   loopOrdinary : plans[site.peer]? = some none
   loop : Cycling site t.threads[site.peer + 1]? s.threads[site.peer + 1]?
   atPending : ∀ {j plan}, plans[j]? = some (some plan) → Pending r fs j plan t s
+
+open Spin.Entry (installed)
+open PhaseScheduler.Peer.Adapter (MatchesSchedule Observes roundSchedule)
+
+/-- The observations at a single pair of actual pools. Every returned
+target slot uses the same source pool, including newly appended slots.
+The live loop is still selectable while these returns are observed. -/
+structure MatchedEndpoint (m : Model) (site : Site) (fs : List Footprint) (plans : Plans)
+    (target source : Pool) : Prop where
+  policy : Policy m fs
+  related : Related m site fs plans target source
+  sourceSafe : Finite.Safe (installed m site).sourceProgram source
+  targetProgress : ∀ {i e}, target.threads[i]? = some (.inl e) →
+    ∃ spawned next, Step (installed m site).targetProgram target i spawned next
+  returns : ∀ {i v}, target.threads[i]? = some (.inr v) →
+    ∃ w, source.threads[i]? = some (.inr w) ∧ Observes (installed m site) i target v source w
+  loopLive : activeAt target (site.peer + 1) ∧ activeAt source (site.peer + 1)
+
+/-- Finite safety and per-slot observation, with fair-round transfer on
+the same growing runtime. A return at target round `k` is still observable
+at the corresponding target endpoint for source round `k`. -/
+structure Adequacy (m : Model) (site : Site) (plans : Plans) (target source : Pool) : Prop where
+  finite : ∀ {schedule lastT}, Finite.Steps (installed m site).targetProgram target schedule lastT →
+    ∃ matched fs' plans' lastS, MatchesSchedule schedule matched ∧
+      Finite.Steps (installed m site).sourceProgram source matched lastS ∧
+      lastT.threads.length + remaining plans' = target.threads.length + remaining plans ∧
+      MatchedEndpoint m site fs' plans' lastT lastS
+  fair : ∀ (run : Fair.Run (installed m site).targetProgram target), run.Fair →
+    ∃ sourceRun : Fair.Run (installed m site).sourceProgram source, sourceRun.Fair ∧
+      ∃ index : Nat → Nat, index 0 = 0 ∧
+        (∀ n, ∃ fs' plans', (run.pool (index n)).threads.length + remaining plans' =
+            target.threads.length + remaining plans ∧
+          MatchedEndpoint m site fs' plans' (run.pool (index n)) (sourceRun.pool n)) ∧
+        (∀ n, ∃ count, count ≠ 0 ∧ index (n + 1) = index n + count ∧
+          MatchesSchedule (roundSchedule run.schedule (index n) count) (sourceRun.schedule n)) ∧
+        ∀ {k i v}, (run.pool k).threads[i]? = some (.inr v) →
+          ∃ w, (sourceRun.pool k).threads[i]? = some (.inr w) ∧
+            Observes (installed m site) i (run.pool (index k)) v (sourceRun.pool k) w
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree
