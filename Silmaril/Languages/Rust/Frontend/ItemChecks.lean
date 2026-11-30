@@ -6,6 +6,7 @@ import all Silmaril.Languages.Rust.Grammar.Attribute
 import all Silmaril.Languages.Rust.Grammar.Defs
 import all Silmaril.Languages.Rust.Grammar.Items
 import all Silmaril.Languages.Rust.Grammar.ItemSequence
+import all Silmaril.Languages.Rust.Grammar.MacroInvocation
 import all Silmaril.Languages.Rust.Grammar.ModuleBody.Defs
 import Silmaril.Languages.Rust.Grammar.ModuleBody.Thms
 import all Silmaril.Languages.Rust.Grammar.Parser
@@ -13,6 +14,7 @@ import all Silmaril.Languages.Rust.Grammar.SimplePath
 import Silmaril.Languages.Rust.Grammar.Visibility.Thms
 import all Silmaril.Languages.Rust.Token.Group
 import all Silmaril.Languages.Rust.Token.Lex
+meta import Silmaril.Languages.Rust.Frontend.Items
 
 /-! # General item AST and diagnostic regressions from source -/
 
@@ -173,6 +175,78 @@ example : itemPrefix "mod a { mod b; } enum E {}" = .ok
       [.leaf ⟨17, 21⟩ (.word "enum"), .leaf ⟨22, 23⟩ (.word "E"),
         .group .brace ⟨24, 25⟩ ⟨25, 26⟩ []]) := by cbv
 
+private def macroSource :=
+  "/// café\n#[a]\n::dep::r#gen ! [r#\"é;\"#, (0b10, {0o7; 0x_FF})] ;\n" ++
+  "mod outer { mod inner { self::r#mod!{;} struct S; } super::r#fn!(;); }\nuse crate::x;"
+
+private def bracketMacro : Decorated Item :=
+  ⟨⟨[docAttr ⟨0, 9⟩ .outer "\" café\"", bareAttr 10 "a"], none⟩,
+    .macroItem ⟨⟨⟨15, 62⟩,
+      ⟨⟨15, 27⟩, some ⟨15, 17⟩, ⟨⟨17, 20⟩, "dep"⟩, [⟨⟨20, 22⟩, ⟨⟨22, 27⟩, "r#gen"⟩⟩]⟩,
+      ⟨28, 29⟩, ⟨.bracket, ⟨30, 31⟩, ⟨61, 62⟩,
+        [.leaf ⟨31, 39⟩ (.literal .rawString "r#\"é;\"#"), .leaf ⟨39, 40⟩ (.punct ',' .alone),
+         .group .paren ⟨41, 42⟩ ⟨60, 61⟩
+           [.leaf ⟨42, 46⟩ (.literal .binary "0b10"), .leaf ⟨46, 47⟩ (.punct ',' .alone),
+            .group .brace ⟨48, 49⟩ ⟨59, 60⟩
+              [.leaf ⟨49, 52⟩ (.literal .octal "0o7"), .leaf ⟨52, 53⟩ (.punct ';' .alone),
+               .leaf ⟨54, 59⟩ (.literal .hexadecimal "0x_FF")]]]⟩⟩, some ⟨63, 64⟩⟩⟩
+
+private def braceMacro : Decorated Item :=
+  ⟨⟨[], none⟩, .macroItem ⟨⟨⟨89, 104⟩,
+    ⟨⟨89, 100⟩, none, ⟨⟨89, 93⟩, "self"⟩, [⟨⟨93, 95⟩, ⟨⟨95, 100⟩, "r#mod"⟩⟩]⟩,
+    ⟨100, 101⟩, ⟨.brace, ⟨101, 102⟩, ⟨103, 104⟩, [.leaf ⟨102, 103⟩ (.punct ';' .alone)]⟩⟩, none⟩⟩
+
+private def parenMacro : Decorated Item :=
+  ⟨⟨[], none⟩, .macroItem ⟨⟨⟨117, 132⟩,
+    ⟨⟨117, 128⟩, none, ⟨⟨117, 122⟩, "super"⟩, [⟨⟨122, 124⟩, ⟨⟨124, 128⟩, "r#fn"⟩⟩]⟩,
+    ⟨128, 129⟩, ⟨.paren, ⟨129, 130⟩, ⟨131, 132⟩, [.leaf ⟨130, 131⟩ (.punct ';' .alone)]⟩⟩,
+    some ⟨132, 133⟩⟩⟩
+
+set_option maxRecDepth 4096 in
+example : parseItemFile macroSource = .ok
+    ⟨⟨0, 149⟩, [],
+      [bracketMacro,
+       ⟨⟨[], none⟩, .modItem ⟨⟨65, 135⟩, ⟨65, 68⟩, name 69 74 "outer",
+         .inline ⟨75, 76⟩ ⟨134, 135⟩ []
+          [⟨⟨[], none⟩, .modItem ⟨⟨77, 116⟩, ⟨77, 80⟩, name 81 86 "inner",
+            .inline ⟨87, 88⟩ ⟨115, 116⟩ []
+              [braceMacro,
+               ⟨⟨[], none⟩, .structItem ⟨⟨105, 114⟩, ⟨105, 111⟩, name 112 113 "S", .unit ⟨113, 114⟩⟩⟩]⟩⟩,
+           parenMacro]⟩⟩,
+       ⟨⟨[], none⟩, .useItem ⟨⟨136, 149⟩, ⟨136, 139⟩,
+         ⟨⟨140, 148⟩, none, ⟨⟨140, 145⟩, "crate"⟩, [⟨⟨145, 147⟩, ⟨⟨147, 148⟩, "x"⟩⟩]⟩,
+         none, ⟨148, 149⟩⟩⟩]⟩ := by cbv
+
+example : [bracketMacro, braceMacro, parenMacro].map (fun item => item.value.span) =
+    [⟨15, 64⟩, ⟨89, 104⟩, ⟨117, 133⟩] := rfl
+
+#guard match parseItemFile "::δx::r#gen![r#\"é;\"# 0b10 0o7 0x_FF];" with
+  | .ok ⟨⟨0, 39⟩, [], [⟨⟨[], none⟩, .macroItem ⟨⟨⟨0, 38⟩,
+      ⟨⟨0, 12⟩, some ⟨0, 2⟩, ⟨⟨2, 5⟩, "δx"⟩, [⟨⟨5, 7⟩, ⟨⟨7, 12⟩, "r#gen"⟩⟩]⟩,
+      ⟨12, 13⟩, ⟨.bracket, ⟨13, 14⟩, ⟨37, 38⟩,
+        [.leaf ⟨14, 22⟩ (.literal .rawString "r#\"é;\"#"), .leaf ⟨23, 27⟩ (.literal .binary "0b10"),
+         .leaf ⟨28, 31⟩ (.literal .octal "0o7"), .leaf ⟨32, 37⟩ (.literal .hexadecimal "0x_FF")]⟩⟩,
+      some ⟨38, 39⟩⟩⟩]⟩ => true
+  | _ => false
+
+example : itemPrefix "m![] ; mod n;" = .ok
+    (⟨⟨[], none⟩, .macroItem ⟨⟨⟨0, 4⟩, ⟨⟨0, 1⟩, none, ⟨⟨0, 1⟩, "m"⟩, []⟩,
+      ⟨1, 2⟩, ⟨.bracket, ⟨2, 3⟩, ⟨3, 4⟩, []⟩⟩, some ⟨5, 6⟩⟩⟩,
+      [.leaf ⟨7, 10⟩ (.word "mod"), .leaf ⟨11, 12⟩ (.word "n"),
+        .leaf ⟨12, 13⟩ (.punct ';' .alone)]) := by cbv
+
+example : itemPrefix "m!{;} ; next![];" = .ok
+    (⟨⟨[], none⟩, .macroItem ⟨⟨⟨0, 5⟩, ⟨⟨0, 1⟩, none, ⟨⟨0, 1⟩, "m"⟩, []⟩,
+      ⟨1, 2⟩, ⟨.brace, ⟨2, 3⟩, ⟨4, 5⟩, [.leaf ⟨3, 4⟩ (.punct ';' .alone)]⟩⟩, none⟩⟩,
+      [.leaf ⟨6, 7⟩ (.punct ';' .alone), .leaf ⟨8, 12⟩ (.word "next"), .leaf ⟨12, 13⟩ (.punct '!' .alone),
+        .group .bracket ⟨13, 14⟩ ⟨14, 15⟩ [], .leaf ⟨15, 16⟩ (.punct ';' .alone)]) := by cbv
+
+example : itemPrefix "r#mod!{} mod m;" = .ok
+    (⟨⟨[], none⟩, .macroItem ⟨⟨⟨0, 8⟩, ⟨⟨0, 5⟩, none, ⟨⟨0, 5⟩, "r#mod"⟩, []⟩,
+      ⟨5, 6⟩, ⟨.brace, ⟨6, 7⟩, ⟨7, 8⟩, []⟩⟩, none⟩⟩,
+      [.leaf ⟨9, 12⟩ (.word "mod"), .leaf ⟨13, 14⟩ (.word "m"),
+        .leaf ⟨14, 15⟩ (.punct ';' .alone)]) := by cbv
+
 private def issue {α : Type} (result : Except Diagnostic α) : Option (Phase × ErrorCode × Span) :=
   match result with
   | .ok _ => none
@@ -223,6 +297,28 @@ example : issue (parseItemFile "mod m { const C: u8 = 0; }") = some (.parse, .ex
 example : issue (parseItemFile "unsafe mod m {}") = some (.parse, .unsupported, ⟨0, 6⟩) := by cbv
 example : issue (parseItemFile "mod gen;") = some (.parse, .expected, ⟨4, 7⟩) := by cbv
 example : issue (parseItemFile "mod m { mod n; };") = some (.parse, .expected, ⟨16, 17⟩) := by cbv
+
+example : issue (parseItemFile "m!(;)") = some (.parse, .expected, ⟨5, 5⟩) := by cbv
+example : issue (parseItemFile "m![] fn f() {}") = some (.parse, .expected, ⟨5, 7⟩) := by cbv
+example : issue (parseItemFile "mod m { n![] }") = some (.parse, .expected, ⟨13, 13⟩) := by cbv
+example : issue (parseItemFile "m!{};") = some (.parse, .expected, ⟨4, 5⟩) := by cbv
+example : issue (parseItemFile "mod m { n!{}; }") = some (.parse, .expected, ⟨12, 13⟩) := by cbv
+example : issue (parseItemFile "pub m!();") = some (.parse, .unsupported, ⟨0, 3⟩) := by cbv
+example : issue (parseItemFile "mod m { pub(crate) n!{} }") = some (.parse, .unsupported, ⟨8, 18⟩) := by cbv
+example : issue (parseItemFile "pub(in crate) m!{}") = some (.parse, .expected, ⟨4, 6⟩) := by cbv
+example : issue (parseItemFile "m! x") = some (.parse, .expected, ⟨3, 4⟩) := by cbv
+example : issue (parseItemFile "m!=();") = some (.parse, .expected, ⟨1, 3⟩) := by cbv
+example : issue (parseItemFile "m!([)]") = some (.group, .mismatchedClose, ⟨4, 5⟩) := by cbv
+example : issue (parseItemFile "crate: :m!();") = some (.parse, .expected, ⟨5, 6⟩) := by cbv
+example : issue (parseItemFile "gen!();") = some (.parse, .expected, ⟨0, 3⟩) := by cbv
+example : issue (parseItemFile "Self::m!();") = some (.parse, .expected, ⟨0, 4⟩) := by cbv
+example : issue (parseItemFile "fn!();") = some (.parse, .expected, ⟨2, 3⟩) := by cbv
+example : issue (parseItemFile "macro_rules! m {}") = some (.parse, .expected, ⟨13, 14⟩) := by cbv
+example : issue (parseItemFile "macro m() {}") = some (.parse, .expected, ⟨0, 5⟩) := by cbv
+example : issue (parseItemFile "struct S { m!() }") = some (.parse, .expected, ⟨12, 13⟩) := by cbv
+example : issue (parseItemFile "fn f() { m!(); }") = some (.parse, .expected, ⟨10, 11⟩) := by cbv
+example : issue (parseItemFile "fn f() { let x = m!(); }") = some (.parse, .expected, ⟨18, 19⟩) := by cbv
+example : issue (parseItemFile "mod m { n!{} #![a] }") = some (.parse, .unsupported, ⟨13, 18⟩) := by cbv
 
 -- The proof identifies the same exact suffix and annotation spans used by the
 -- item parser. The suffix is arbitrary.

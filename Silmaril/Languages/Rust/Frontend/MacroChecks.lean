@@ -2,6 +2,7 @@ module
 
 meta import Lean.Elab.Tactic.Cbv
 import all Silmaril.Languages.Rust.Frontend.Macro
+import all Silmaril.Languages.Rust.Grammar.MacroInvocation
 import all Silmaril.Languages.Rust.Grammar.SimplePath
 import all Silmaril.Languages.Rust.Token.Group
 import all Silmaril.Languages.Rust.Token.Lex

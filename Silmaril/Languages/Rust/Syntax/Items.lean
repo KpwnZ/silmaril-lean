@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Languages.Rust.Attribute.Defs
-public import Silmaril.Languages.Rust.Grammar.SimplePath
+public import Silmaril.Languages.Rust.Grammar.MacroInvocation
 public import Silmaril.Languages.Rust.Syntax.Defs
 
 /-! # Source syntax for the general item fragment -/
@@ -125,6 +125,17 @@ structure ModuleItem (α : Type) where
   name : Ident
   body : ModuleBody α
 
+/-- A bare invocation with its item terminator. Parentheses and brackets require
+a semicolon. With braces the closing delimiter ends the item. -/
+structure MacroItem where
+  invocation : MacroInvocation
+  semiSpan : Option Span
+  deriving Repr
+
+/-- From the start of the path through the closing delimiter or semicolon. -/
+def MacroItem.span (item : MacroItem) : Span :=
+  ⟨item.invocation.span.startByte, item.semiSpan.elim item.invocation.span.endByte Span.endByte⟩
+
 /-- Items admitted at file scope and inside inline modules. -/
 inductive Item where
   | fnItem (item : FnItem)
@@ -132,6 +143,7 @@ inductive Item where
   | useItem (item : UseItem)
   | enumItem (item : EnumItem)
   | modItem (item : ModuleItem Item)
+  | macroItem (item : MacroItem)
 
 def Item.span : Item → Span
   | .fnItem item => item.span
@@ -139,6 +151,7 @@ def Item.span : Item → Span
   | .useItem item => item.span
   | .enumItem item => item.span
   | .modItem item => item.span
+  | .macroItem item => item.span
 
 /-- A complete source file. Its span includes trivia. Inner attributes precede
 every item and all lists retain source order. -/
