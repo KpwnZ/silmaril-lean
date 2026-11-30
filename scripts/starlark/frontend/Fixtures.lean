@@ -227,7 +227,8 @@ private def storeObservation (control : StoreControl) : Json :=
   let contents := match control.target with
     | .list values => "[" ++ String.intercalate ", " (values.map toString) ++ "]"
     | .dict entries =>
-      "{" ++ String.intercalate ", " (entries.map fun (key, value) => s!"{reprStr key}: {value}") ++ "}"
+      "{" ++ String.intercalate ", " (entries.map fun (entry : String × Int) =>
+        s!"{reprStr entry.1}: {entry.2}") ++ "}"
   Json.mkObj [("trace", toJson ("[" ++ trace ++ "]")), ("contents", toJson contents),
     ("released", toJson control.released)]
 
