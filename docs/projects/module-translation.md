@@ -90,10 +90,11 @@ semantics.
 ### When translation commutes with linking
 
 Fix source and target links `L_A` and `L_B` and three translation relations
-`left`, `right`, and `output`. Each link has two ordered inputs and a result.
-This lets the output be a different kind of artifact from either input. For
-homogeneous links on `A` and `B`, use the same relation `R : SetRel A B` in
-all three positions. The paired input relation is then `R × R`.
+`left`, `right`, and `output`. Each `LinkRel` has two ordered inputs and a
+result, which can be a different kind of artifact from either input. For
+homogeneous `BinaryLink`s on `A` and `B`, use the same relation
+`R : SetRel A B` in all three positions. The paired input relation is then
+`R × R`.
 
 - `Decomposes` requires `L_A.comp output ≤ (paired left right).comp L_B`.
   Given a source link and a translation of its result, there must be some
@@ -120,6 +121,13 @@ equivalence used at the intermediate output.
 [Definitions](../../Silmaril/Semantics/ModuleTranslation/Link/Defs.lean) ·
 [Laws](../../Silmaril/Semantics/ModuleTranslation/Link/Thms.lean) ·
 [Projection check](../../Silmaril/Proofs/Semantics/ModuleTranslation/Link/Checks.lean)
+
+`ofWitnesses_eq_linkSpec_rel` connects the two witness interfaces. For
+`LinkSpec`, select pairs of a witness and one of its admitted outputs, then
+project the output with `ofWitnesses`. Keep the original witness when applying
+`WitnessForth`. For links described on total object observations, `comap`
+pulls the link back along left, right, and result observations.
+[Relational linking laws](../../Silmaril/Semantics/Linking/Relational/Thms.lean)
 
 A link can be restricted by an input-pair guard. The guard lemmas require
 preservation for decomposition and forth, and reflection for lifting. For

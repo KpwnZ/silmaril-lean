@@ -1,16 +1,19 @@
 module
 
+public import Silmaril.Semantics.Linking.Relational.Thms
 public import Silmaril.Semantics.ModuleTranslation.Link.Defs
 
 @[expose] public section
 
 namespace Silmaril.Proofs.Semantics.ModuleTranslation.Link
 
+open Silmaril.Semantics.Linking.Relational (LinkRel ofWitnesses ofWitnesses_iff)
+open Silmaril.Semantics.ModuleTranslation (LinkSpec)
 open Silmaril.Semantics.ModuleTranslation.Link
 
 variable {A₁ A₂ A₃ B₁ B₂ B₃ C₁ C₂ C₃ : Type*}
-variable {LA : SetRel (A₁ × A₂) A₃} {LB : SetRel (B₁ × B₂) B₃}
-  {LC : SetRel (C₁ × C₂) C₃}
+variable {LA : LinkRel A₁ A₂ A₃} {LB : LinkRel B₁ B₂ B₃}
+  {LC : LinkRel C₁ C₂ C₃}
 variable {r₁ : SetRel A₁ B₁} {r₂ : SetRel A₂ B₂} {r₃ : SetRel A₃ B₃}
   {s₁ : SetRel B₁ C₁} {s₂ : SetRel B₂ C₂} {s₃ : SetRel B₃ C₃}
 
@@ -60,7 +63,17 @@ theorem forth_comp (first : Forth LA LB r₁ r₂ r₃) (second : Forth LB LC s�
   obtain ⟨z, hC, syz⟩ := second hB sbc
   exact ⟨z, hC, y, rxy, syz⟩
 
-open Silmaril.Semantics.ModuleTranslation (LinkSpec)
+theorem ofWitnesses_eq_linkSpec_rel {W : Type*} (spec : LinkSpec W A₁ A₂ A₃) :
+    ofWitnesses (Witness := fun (_ : A₁) (_ : A₂) => W × A₃)
+      (fun l r => {wo | ((l, r), wo.2) ∈ spec wo.1})
+      (fun _ _ wo => wo.2) = spec.rel := by
+  ext ⟨⟨l, r⟩, out⟩
+  rw [ofWitnesses_iff]
+  constructor
+  · rintro ⟨⟨w, result⟩, h, rfl⟩
+    exact ⟨w, h⟩
+  · rintro ⟨w, h⟩
+    exact ⟨(w, out), h, rfl⟩
 
 theorem witnessForth_comp {WA WB WC : Type*}
     {source : LinkSpec WA A₁ A₂ A₃} {middle : LinkSpec WB B₁ B₂ B₃}

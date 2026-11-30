@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Semantics.Linking.Relational.Defs
 public import Silmaril.Semantics.ModuleTranslation.Defs
 
 /-! # Translation and binary linking
@@ -14,6 +15,8 @@ target output.
 
 namespace Silmaril.Semantics.ModuleTranslation.Link
 
+open Silmaril.Semantics.Linking.Relational (LinkRel)
+
 variable {A₁ A₂ A₃ B₁ B₂ B₃ : Type*}
 
 /-- Translate both inputs independently, in order. -/
@@ -22,19 +25,19 @@ def paired (left : SetRel A₁ B₁) (right : SetRel A₂ B₂) : SetRel (A₁ �
 
 /-- Every link-then-translate outcome factors through some pair of translated
 inputs and a target link. -/
-def Decomposes (source : SetRel (A₁ × A₂) A₃) (target : SetRel (B₁ × B₂) B₃)
+def Decomposes (source : LinkRel A₁ A₂ A₃) (target : LinkRel B₁ B₂ B₃)
     (left : SetRel A₁ B₁) (right : SetRel A₂ B₂) (output : SetRel A₃ B₃) : Prop :=
   source.comp output ≤ (paired left right).comp target
 
 /-- Every translate-then-link outcome has a source link and a translation of
 its output to that particular outcome. -/
-def Lifts (source : SetRel (A₁ × A₂) A₃) (target : SetRel (B₁ × B₂) B₃)
+def Lifts (source : LinkRel A₁ A₂ A₃) (target : LinkRel B₁ B₂ B₃)
     (left : SetRel A₁ B₁) (right : SetRel A₂ B₂) (output : SetRel A₃ B₃) : Prop :=
   (paired left right).comp target ≤ source.comp output
 
 /-- Given a source link and a particular translated input pair, a target link
 produces an output related to that source output. -/
-def Forth (source : SetRel (A₁ × A₂) A₃) (target : SetRel (B₁ × B₂) B₃)
+def Forth (source : LinkRel A₁ A₂ A₃) (target : LinkRel B₁ B₂ B₃)
     (left : SetRel A₁ B₁) (right : SetRel A₂ B₂) (output : SetRel A₃ B₃) : Prop :=
   ∀ ⦃a b x⦄, (a, x) ∈ source → (a, b) ∈ paired left right →
     ∃ y, (b, y) ∈ target ∧ (x, y) ∈ output
@@ -51,7 +54,7 @@ def WitnessForth {WA WB : Type*}
 
 /-- Compare each route after closing its outcomes under the same output
 equivalence. The chosen equivalence is part of the claim. -/
-def AgreesUpTo (source : SetRel (A₁ × A₂) A₃) (target : SetRel (B₁ × B₂) B₃)
+def AgreesUpTo (source : LinkRel A₁ A₂ A₃) (target : LinkRel B₁ B₂ B₃)
     (left : SetRel A₁ B₁) (right : SetRel A₂ B₂) (output : SetRel A₃ B₃)
     (equiv : Setoid B₃) : Prop :=
   let equivalent : SetRel B₃ B₃ := {p | equiv.r p.1 p.2}

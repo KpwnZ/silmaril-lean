@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Semantics.Linking.Relational.Thms
 public import Silmaril.Semantics.ModuleTranslation.Link.Defs
 public import Silmaril.Semantics.TranslationCeiling.Defs
 import Silmaril.Proofs.Semantics.ModuleTranslation.Link.Basic
@@ -8,9 +9,11 @@ import Silmaril.Proofs.Semantics.ModuleTranslation.Link.Basic
 
 namespace Silmaril.Semantics.ModuleTranslation.Link
 
+open Silmaril.Semantics.Linking.Relational (LinkRel ofWitnesses)
+
 variable {A₁ A₂ A₃ B₁ B₂ B₃ C₁ C₂ C₃ : Type*}
-variable {LA : SetRel (A₁ × A₂) A₃} {LB : SetRel (B₁ × B₂) B₃}
-  {LC : SetRel (C₁ × C₂) C₃}
+variable {LA : LinkRel A₁ A₂ A₃} {LB : LinkRel B₁ B₂ B₃}
+  {LC : LinkRel C₁ C₂ C₃}
 variable {r₁ t₁ : SetRel A₁ B₁} {r₂ t₂ : SetRel A₂ B₂} {r₃ t₃ : SetRel A₃ B₃}
   {s₁ : SetRel B₁ C₁} {s₂ : SetRel B₂ C₂} {s₃ : SetRel B₃ C₃}
 
@@ -47,15 +50,15 @@ theorem routes_eq_iff :
     LA.comp r₃ = (paired r₁ r₂).comp LB ↔ Decomposes LA LB r₁ r₂ r₃ ∧ Lifts LA LB r₁ r₂ r₃ :=
   le_antisymm_iff
 
-theorem Decomposes.id (link : SetRel (A₁ × A₂) A₃) :
+theorem Decomposes.id (link : LinkRel A₁ A₂ A₃) :
     Decomposes link link SetRel.id SetRel.id SetRel.id := by
   simp [Decomposes]
 
-theorem Lifts.id (link : SetRel (A₁ × A₂) A₃) :
+theorem Lifts.id (link : LinkRel A₁ A₂ A₃) :
     Lifts link link SetRel.id SetRel.id SetRel.id := by
   simp [Lifts]
 
-theorem Forth.id (link : SetRel (A₁ × A₂) A₃) :
+theorem Forth.id (link : LinkRel A₁ A₂ A₃) :
     Forth link link SetRel.id SetRel.id SetRel.id := by
   rw [Forth, paired_id]
   rintro a _ x ha (rfl : a = _)
@@ -80,6 +83,14 @@ theorem Forth.comp (first : Forth LA LB r₁ r₂ r₃) (second : Forth LB LC s�
     Forth LA LC (r₁.comp s₁) (r₂.comp s₂) (r₃.comp s₃) :=
   Proofs.Semantics.ModuleTranslation.Link.forth_comp first second
 
+/-- Each selected witness is paired with an admitted result, so projection
+agrees with `LinkSpec.rel` even when a witness admits several outputs. -/
+theorem ofWitnesses_eq_linkSpec_rel {W : Type*} (spec : LinkSpec W A₁ A₂ A₃) :
+    ofWitnesses (Witness := fun (_ : A₁) (_ : A₂) => W × A₃)
+      (fun l r => {wo | ((l, r), wo.2) ∈ spec wo.1})
+      (fun _ _ wo => wo.2) = spec.rel :=
+  Proofs.Semantics.ModuleTranslation.Link.ofWitnesses_eq_linkSpec_rel spec
+
 /-- Both local squares use the same intermediate link and its same witness. -/
 theorem WitnessForth.comp {WA WB WC : Type*}
     {source : LinkSpec WA A₁ A₂ A₃} {middle : LinkSpec WB B₁ B₂ B₃}
@@ -96,7 +107,7 @@ theorem WitnessForth.forth {WA WB : Type*}
   obtain ⟨v, y, _, hv, hy⟩ := h hw pair
   exact ⟨y, ⟨v, hv⟩, hy⟩
 
-variable {LA' : SetRel (A₁ × A₂) A₃} {LB' : SetRel (B₁ × B₂) B₃}
+variable {LA' : LinkRel A₁ A₂ A₃} {LB' : LinkRel B₁ B₂ B₃}
 
 theorem Decomposes.mono (h : Decomposes LA LB r₁ r₂ r₃) (source : LA' ≤ LA)
     (target : LB ≤ LB') (left : r₁ ≤ t₁) (right : r₂ ≤ t₂) (output : t₃ ≤ r₃) :
