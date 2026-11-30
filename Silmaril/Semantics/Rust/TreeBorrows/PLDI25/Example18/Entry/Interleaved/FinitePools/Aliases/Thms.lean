@@ -3,6 +3,7 @@ module
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Aliases.Defs
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Adapter.Thms
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Aliases.Phase
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Pool
 
 public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Aliases
@@ -44,6 +45,35 @@ theorem match_step {m : Model} {footprints : List Footprint} {t s t' : Example18
   match_stepFor programs
     (Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Aliases.caller programs)
     policy related safe step
+
+/-- The literal entry has certified progress. Source pool safety is used
+only after the admitted continuation grammar is available. -/
+theorem progress_of_grammar {m : Model} {footprints : List Footprint} {t s : Example18.Pool}
+    {i : Nat} {e : Source.Expr} (programs : RelatedPrograms m)
+    (related : Related m footprints t s) (safe : SourceGrammar m s → PoolSafe (Scheduled.Step m.sourceProgram) s)
+    (found : t.threads[i]? = some (.inl e)) :
+    Concurrent.Reducible (Scheduled.Step m.targetProgram) t.state e :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.progress_of_grammar
+    programs (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Aliases.caller programs)
+    related safe found
+
+theorem match_step_of_grammar {m : Model} {footprints : List Footprint} {t s t' : Example18.Pool}
+    {i : Nat} (programs : RelatedPrograms m) (policy : Policy m footprints)
+    (related : Related m footprints t s) (safe : SourceGrammar m s → PoolSafe (Scheduled.Step m.sourceProgram) s)
+    (step : PoolStep (Scheduled.Step m.targetProgram) t i t') :
+    ∃ n s', PoolSteps (Scheduled.Step m.sourceProgram) s (List.replicate n i) s' ∧
+      Related m footprints t' s' ∧ KeepsOthers footprints i t s t' s' ∧
+      (n = 0 → physicalRank t' i < physicalRank t i) :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.match_step_of_grammar
+    programs (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Aliases.caller programs)
+    policy related safe step
+
+theorem returns {m : Model} {footprints : List Footprint} {t s : Example18.Pool}
+    {i : Nat} {v : Source.Result} (programs : RelatedPrograms m)
+    (related : Related m footprints t s) (found : t.threads[i]? = some (.inr v)) :
+    ∃ w, s.threads[i]? = some (.inr w) ∧ Observes m i t v s w :=
+  returnsFor (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Aliases.caller programs)
+    related found
 
 /-- The original physical pool scheduler with the aliased caller phases. -/
 @[expose] def simulation (m : Model) (footprints : List Footprint)

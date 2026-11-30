@@ -77,7 +77,9 @@ theorem match_step {m : Model} {footprints : List Footprint} {t s t' : Example18
     ∃ n s', PoolSteps (Scheduled.Step m.sourceProgram) s (List.replicate n i) s' ∧
       Related m footprints t' s' ∧ KeepsOthers footprints i t s t' s' ∧
       (n = 0 → physicalRank t' i < physicalRank t i) :=
-  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.match_step programs (Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.ordinary programs) policy related safe step
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.match_step_of_grammar
+    programs (Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.ordinary programs)
+    policy related (fun _ => safe) step
 
 /-- A returned target slot has a matching source return in the same physical slot. -/
 theorem returns {m : Model} {footprints : List Footprint} {t s : Example18.Pool}
