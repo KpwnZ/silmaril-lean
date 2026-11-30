@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Rust.Token.Defs
 -- The scanner is a producer of the privately constructed raw stream.
 import all Silmaril.Languages.Rust.Token.Defs
+import Silmaril.Languages.Rust.Token.UnicodeXid
 
 namespace Silmaril.Languages.Rust
 
@@ -11,9 +12,23 @@ private def isWhitespace (c : Char) : Bool :=
   (9 ≤ n && n ≤ 13) || n == 32 || n == 0x85 || n == 0x200e || n == 0x200f ||
     n == 0x2028 || n == 0x2029
 
-private def isWordStart (c : Char) : Bool := c.isAlpha || c == '_'
+private def isAsciiWordStart (c : Char) : Bool := c.isAlpha || c == '_'
 
-private def isWordContinue (c : Char) : Bool := isWordStart c || c.isDigit
+-- Ranges are sorted and disjoint. Neither range precedes the other exactly
+-- when the singleton search key lies within the stored inclusive range.
+private def inXidRanges (ranges : Array (Nat × Nat)) (n : Nat) : Bool :=
+  ranges.binSearchContains (n, n) (fun left right => left.2 < right.1)
+
+private def isWordStart (c : Char) : Bool :=
+  let n := c.toNat
+  if n < 128 then isAsciiWordStart c
+  else inXidRanges UnicodeXid.startRanges n
+
+private def isWordContinue (c : Char) : Bool :=
+  let n := c.toNat
+  if n < 128 then isAsciiWordStart c || c.isDigit
+  -- The Rust Reference excludes ZWNJ and ZWJ from XID_Continue.
+  else n != 0x200c && n != 0x200d && inXidRanges UnicodeXid.continueRanges n
 
 private def prefixWidth (accept : Char → Bool) : List Char → Nat → Nat
   | c :: rest, width => if accept c then prefixWidth accept rest (width + 1) else width
@@ -156,7 +171,7 @@ private def wordStep (first : Char) (rest : List Char) : ScanStep :=
         .error (.invalidLexeme, nameWidth + 2, "invalid raw identifier")
       else .ok (.word true, nameWidth + 2)
     else if c.toNat > 127 && !isWhitespace c then
-      .error (.unsupported, 2, "non-ASCII identifiers are outside the source profile")
+      .error (.unsupported, 2, "expected an identifier start after r#")
     else .error (.invalidLexeme, 1, "expected an identifier after r#")
   | "r", ['#'] => .error (.invalidLexeme, 1, "expected an identifier after r#")
   | "b", '"' :: _ | "br", '"' :: _ | "c", '"' :: _ | "cr", '"' :: _
@@ -169,30 +184,55 @@ private def wordStep (first : Char) (rest : List Char) : ScanStep :=
 private def lifetimeStep : List Char → ScanStep
   | [] => .error (.invalidLexeme, 0, "expected a lifetime name after the apostrophe")
   | c :: rest =>
-    if isWordStart c then
-      let width := prefixWidth isWordContinue rest 1
+    if isAsciiWordStart c then
+      let width := prefixWidth (fun c => isAsciiWordStart c || c.isDigit) rest 1
       match rest.drop (width - 1) with
       | '\'' :: _ => .error (.unsupported, width + 1, "character literals are outside the source profile")
       | '#' :: _ =>
         .error (.unsupported, width + 1, "raw lifetimes and reserved lifetime prefixes are outside the source profile")
+      | c :: _ =>
+        if isWordContinue c then
+          .error (.unsupported, width + 1, "only ASCII lifetimes are admitted after an apostrophe")
+        else .ok (.lifetime, width)
       | _ => .ok (.lifetime, width)
     else if c.isDigit || c == '\\' || c == '\'' || (c.toNat > 127 && !isWhitespace c) then
       .error (.unsupported, 1, "only ASCII lifetimes are admitted after an apostrophe")
     else .error (.invalidLexeme, 0, "expected a lifetime name after the apostrophe")
 
-private def decimalStep (rest : List Char) : ScanStep :=
-  let width := prefixWidth (fun c => c.isDigit || c == '_') rest 0
-  match rest.drop width with
-  | '.' :: c :: _ =>
-    if c == '.' || isWordStart c then .ok (.decimal, width)
+private def finishInteger (kind : RawKind) (rest : List Char) (width : Nat)
+    (suffixMessage : String) : ScanStep :=
+  match rest with
+  | '.' :: tail =>
+    if tail.head?.any (fun c => c == '.' || isWordStart c) then .ok (kind, width)
     else .error (.unsupported, width + 1, "floating-point literals are outside the source profile")
-  | ['.'] => .error (.unsupported, width + 1, "floating-point literals are outside the source profile")
   | c :: tail =>
     if isWordStart c then
       let suffixWidth := prefixWidth isWordContinue tail 1
-      .error (.unsupported, width + suffixWidth, "only unsuffixed decimal integers are admitted")
-    else .ok (.decimal, width)
-  | [] => .ok (.decimal, width)
+      .error (.unsupported, width + suffixWidth, suffixMessage)
+    else .ok (kind, width)
+  | [] => .ok (kind, width)
+
+private def decimalStep (rest : List Char) : ScanStep :=
+  let width := prefixWidth (fun c => c.isDigit || c == '_') rest 0
+  finishInteger .decimal (rest.drop width) width "only unsuffixed decimal integers are admitted"
+
+private def baseIntegerStep (radix : Nat) (kind : LiteralKind) (body : List Char)
+    (width : Nat) (hasDigit : Bool) : ScanStep :=
+  let finish (rest : List Char) : ScanStep :=
+    if hasDigit then
+      finishInteger (.literal kind) rest width "integer literal suffixes are outside the source profile"
+    else .error (.invalidLexeme, width, "expected at least one digit after the integer base prefix")
+  match body with
+  | [] => finish []
+  | c :: rest =>
+    if c == '_' then baseIntegerStep radix kind rest (width + 1) hasDigit
+    else if (hexDigit c).any (· < radix) then baseIntegerStep radix kind rest (width + 1) true
+    else if c.isDigit then
+      .error (.invalidLexeme, width + 1, s!"invalid digit for a base {radix} integer literal")
+    -- Hexadecimal consumes e and E above. In binary and octal they start a reserved number.
+    else if hasDigit && (c == 'e' || c == 'E') then
+      .error (.unsupported, width + 1, "floating-point literals are outside the source profile")
+    else finish body
 
 private def scanHead (first : Char) (rest : List Char) : ScanStep :=
   match first, rest with
@@ -210,6 +250,9 @@ private def scanHead (first : Char) (rest : List Char) : ScanStep :=
   | '\'', _ => lifetimeStep rest
   | '"', _ => stringStep rest 0 .body
   | '#', '#' :: _ | '#', '"' :: _ => .error (.unsupported, 1, "reserved Rust 2024 guard")
+  | '0', 'b' :: body => baseIntegerStep 2 .binary body 1 false
+  | '0', 'o' :: body => baseIntegerStep 8 .octal body 1 false
+  | '0', 'x' :: body => baseIntegerStep 16 .hexadecimal body 1 false
   | c, _ =>
     if isWhitespace c then .ok (.whitespace, prefixWidth isWhitespace rest 0)
     else if isWordStart c then wordStep c rest
@@ -251,24 +294,39 @@ termination_by remaining.length
 decreasing_by simp [List.length_drop]; omega
 
 /-- Scan the Rust 2024 v1 source fragment, retaining exact spelling and UTF-8
-byte spans. This profile admits Rust whitespace, comments, ASCII words and raw
-identifiers, ordinary ASCII lifetimes, unsuffixed decimal integers (including
-digit separators), unsuffixed ordinary and raw strings, punctuation, and physical
-delimiters. Ordinary strings admit direct Unicode and line breaks, quote and ASCII
-escapes, Unicode scalar escapes, and backslash-newline continuations. Raw strings
+byte spans. This profile admits Rust whitespace, comments, words and raw
+identifiers using Unicode 16.0.0 XID properties and the Rust Reference's
+underscore and joiner rules, ordinary ASCII lifetimes, unsuffixed decimal
+integers (including digit separators), unsuffixed ordinary and raw strings,
+punctuation, and physical delimiters. Ordinary strings admit direct Unicode and
+line breaks, quote and ASCII escapes, Unicode scalar escapes, and
+backslash-newline continuations. Raw strings
 admit 0–255 opening hashes and close at the first quote followed by that many
 hashes. Extra closing hashes are scanned as subsequent input. Raw bodies admit
 Unicode and controls other than isolated CR, and backslashes are literal.
 String spelling retains quotes, raw hash markers, escapes, and original CRLF
 (Rust normalizes CRLF before tokenization). Isolated CR is rejected in strings
 (including continuation whitespace) and doc comments. String suffixes, byte
-and C string forms, BOMs and shebangs are unsupported. An adjacent ASCII word
-is diagnosed as a suffix. Non-ASCII token starts remain outside the source profile.
+and C string forms, BOMs and shebangs are unsupported. An adjacent word
+is diagnosed as a suffix. Identifier spellings are retained verbatim, including
+raw markers and canonically equivalent spellings.
 
 The lexical reference is the pinned Rust 1.85.0 Reference on
+[identifiers](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/identifiers.md),
 [strings](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#string-literals)
 including [raw strings](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#raw-string-literals),
 and [comments](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/comments.md).
+
+The profile also admits unsuffixed `0b`, `0o`, and `0x` integers. These prefixes
+require at least one digit of the corresponding radix and admit underscores
+anywhere after the prefix. A missing digit is diagnosed over the prefix and any
+underscores, including at EOF. An out-of-range decimal digit is diagnosed
+through that digit. The scanner retains spelling without decoding a value.
+Numeric suffixes and floats are unsupported, as are reserved base-prefixed forms
+using a float dot or a binary/octal exponent. A dot before another dot or a word
+start remains punctuation. See the pinned Reference on
+[integer literals](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#integer-literals)
+and [reserved number forms](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#reserved-forms-similar-to-number-literals).
 -/
 public def lex (source : String) : Except Diagnostic RawStream :=
   let chars := source.toList

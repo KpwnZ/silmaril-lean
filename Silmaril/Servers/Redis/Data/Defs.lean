@@ -1,15 +1,17 @@
 module
 
 public import Silmaril.Servers.Redis.Defs
+public import Silmaril.Servers.Redis.Data.Hash.Value
 
 @[expose] public section
 
 namespace Silmaril.Servers.Redis.Data
 
-/-- Logical values in a single database. A stored list has a leftmost element. -/
+/-- Logical values in a single database. Lists and hashes are nonempty. -/
 inductive Value where
   | string (bytes : Bytes)
   | list (head : Bytes) (tail : List Bytes)
+  | hash (value : HashValue)
   deriving DecidableEq, Repr
 
 abbrev Store := Key → Option Value
@@ -41,17 +43,29 @@ inductive Command where
 inductive Error where
   | wrongType
   | invalidInteger
+  | hashValueNotInteger
+  | incrementOverflow
+  | integerOutOfRange
   | offsetOutOfRange
   | stringTooLarge
+  | noSuchKey
+  | indexOutOfRange
+  | signedMagnitudeOutOfRange
+  | nonnegativeRequired
+  | positiveCountRequired
+  | zeroRank
+  | invalidPositionCount
+  | invalidMaxLen
   deriving DecidableEq, Repr
 
-/-- Logical reply, with null distinct from an empty bulk string. -/
+/-- Logical reply, distinguishing a null scalar, a null array, and empty values. -/
 inductive Reply where
   | ok
   | null
   | bulk (bytes : Bytes)
   | integer (value : Int)
   | array (items : List Reply)
+  | nullArray
   deriving BEq, Repr
 
 abbrev Response := Except Error Reply
@@ -71,7 +85,7 @@ def Store.getString (store : Store) (key : Key) : Except Error (Option Bytes) :=
   match store key with
   | none => .ok none
   | some (.string bytes) => .ok (some bytes)
-  | some (.list ..) => .error .wrongType
+  | some _ => .error .wrongType
 
 /-- Count successful logical removals in argument order. -/
 def deleteKeys (store : Store) (keys : List Key) : Nat × Store :=
@@ -121,14 +135,14 @@ def execute (limits : Limits) (store : Store) : Command → Except Error (Reply 
     match store key with
     | none => push []
     | some (.list head tail) => push (head :: tail)
-    | some (.string _) => .error .wrongType
+    | some _ => .error .wrongType
   | .lpop key =>
     match store key with
     | none => .ok (.null, store)
-    | some (.string _) => .error .wrongType
     | some (.list head []) => .ok (.bulk head, store.write key none)
     | some (.list head (next :: tail)) =>
       .ok (.bulk head, store.write key (some (.list next tail)))
+    | some _ => .error .wrongType
   | .append key suffix => do
     let old ← store.getString key
     let value ← match old with

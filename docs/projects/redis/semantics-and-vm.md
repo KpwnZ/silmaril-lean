@@ -1,162 +1,259 @@
-# Outcome-relation shapes, refinement lattices, and choice-trace VMs
+# Outcome lattice, KV/fragment embeddings, completed histories, and scheduling-trace VM
 
-This document explains why the Redis semantic kernel is modeled as an **outcome relation** rather than a single deterministic function, why the **inclusion lattice on single commands** does not settle **mixed API sequences**, and how an executable **finite choice-trace VM** achieves **soundness and existential completeness** without enumerating all possible result values. All Redis-specific interfaces below are **Proposed**.
+This document reconciles the Redis semantic core checked on `main` (#5848, #5861, #5910) with the outcome-relation architecture from #5856. It covers:
 
-## 1. Outcome-relation shapes
-
-Even for a single-primary Redis instance, commands exhibit legitimate semantic nondeterminism:
-
-- **Unordered collections:** `SMEMBERS`, `HKEYS`, `HVALS`, `HGETALL`, `KEYS`, `SCAN` may return elements in any permutation of the logical set/map (hash-table iteration order is an implementation detail).
-- **Random selection:** `RANDOMKEY`, `SRANDMEMBER`, `SPOP`, `HRANDFIELD`, `ZRANDMEMBER` select an arbitrary element from the keyspace/collection (or return `null` when empty).
-- **Time and expiry:** `EXPIRE`, `PEXPIRE`, `TTL`, `PTTL`, `TIME`, and lazy expiry during reads depend on monotonic wall/server clock ticks between commands.
-- **Resource & policy choices (later stages):** Eviction under `maxmemory` policies (`allkeys-lru`, `volatile-random`, etc.) or OOM rejection.
-
-Consequently, the core semantics must be relational rather than strictly functional. Matching existing Silmaril operational patterns—[`Silmaril.Semantics.Operational.Policy`](../../../Silmaril/Semantics/Operational/Policy/Defs.lean), [`Silmaril.Semantics.Operational.Program`](../../../Silmaril/Semantics/Operational/Program/Defs.lean), and [`Silmaril.Servers.State.Atomic`](../../../Silmaril/Servers/State/Defs.lean)—we distinguish four outcome shapes:
-
-| Shape | Mathematical form | Appropriate for | Crucial distinction |
-| --- | --- | --- | --- |
-| **1. Deterministic step** | `State → Cmd → Reply × State` | Pure deterministic core subset (`GET`, `SET`, `DEL`, `INCR`, `LPUSH`, `LPOP` without time/randomness) | Embeds into Shape 2 via `Atomic.ofFun` (cf. [`Silmaril.Servers.State`](../../../Silmaril/Servers/State/Defs.lean)). |
-| **2. Atomic outcome relation** | `State → Cmd → Reply → State → Prop` | Full single-command Redis semantics including `SPOP`, `RANDOMKEY`, permutation-invariant `SMEMBERS`, clock-stepping TTLs | Directly matches `Silmaril.Servers.State.Atomic` and `Silmaril.Servers.Machine` ([Core](../../../Silmaril/Servers/Core/Defs.lean)). |
-| **3. Error-classified outcome** | `Outcome (Except CmdError (Reply × State))` (or `Reply` carrying `.error`) | Separating normal replies, defined Redis errors (`-ERR`, `-WRONGTYPE`), traps, and UB | Following [opsem-programs.md](../opsem-programs.md): a Redis `-WRONGTYPE` or `-ERR` is a **defined returned reply**, NOT a trap and NOT UB. |
-| **4. Policy-gated `WithUB` relation** | `WithUB State Obs` (`step`, `observe`, `ub`) | Scoped fragments with explicit out-of-scope / unmodeled commands, memory limits, or container runtime policies | UB is an explicit predicate, never silent absence of transitions (cf. [`WithUB`](../../../Silmaril/Semantics/Operational/Policy/Defs.lean), [containers.md](../containers.md)). |
-
-Keeping **defined protocol/command errors** distinct from **unmodeled commands / UB** is mandatory: if an unmodeled command were silently given no transitions, a safety proof ("every reachable run satisfies `φ`") would hold vacuously on it—the exact failure mode prevented by `WithUB` and `Containers.Precondition.vpre`.
+1. **Checked atomic execution and the `Outcomes` (`QueryRel`) complete lattice.**
+2. **Checked feature-fragment and legacy byte-KV embeddings** (and why feature union strictly exceeds pointwise join on mixed API sequences).
+3. **Finite completed-history event well-formedness constraints** (`History.Valid`, `Invocation.Precedes`, `Linearization`, and `concurrent`).
+4. **Checked scheduling-trace VM (#5861), scoped completeness over schedules, and reproducible demo invocation and observations.**
 
 ---
 
-## 2. Inclusion lattice vs mixed API sequences
+## 1. Atomic execution and the `Outcomes` complete lattice (Checked on `main`, #5848)
 
-### The single-command inclusion lattice
+In [`Silmaril/Servers/Redis/Defs.lean`](../../../Silmaril/Servers/Redis/Defs.lean), single-command execution is deterministic in the five-command no-expiry core (`step : Store → Command → Reply × Store`) and embeds into the server library's atomic relation via `atomic : State.Atomic Store Command Reply := State.Atomic.ofFun step`.
 
-Fix a state space `σ`, command type `Cmd`, and reply type `Reply`. Single-command outcome relations `R : σ → Cmd → Reply → σ → Prop` form a **complete lattice** under pointwise inclusion:
+Identified schedules execute via `runSchedule` / `run`:
 
+- `Observation := List (State.Op Command Reply) × Store` — the executed operations in server order (each carrying occurrence `id`, `req`, and `resp`) paired with the final store.
+- `run := runSchedule step : Store → List (Nat × Command) → Observation`.
+
+**Checked core execution theorems ([`Silmaril/Servers/Redis/Thms.lean`](../../../Silmaril/Servers/Redis/Thms.lean)):**
+
+| Theorem | Exact statement |
+| --- | --- |
+| `error_preserves_store` | `step store command = (.error reason, next) → next = store` |
+| `run_legal` | `State.Legal atomic store (run store schedule).1 (run store schedule).2` |
+| `run_occurrences` | `(run store schedule).1.map (fun op => (op.id, op.req)) = schedule` |
+| `run_append` | `run store (first ++ second) = let left := run store first; let right := run left.2 second; (left.1 ++ right.1, right.2)` |
+| `concurrent_legal` | `concurrent store history outcome → State.Legal atomic store outcome.1 outcome.2` |
+| `concurrent_occurrences` | `concurrent store history outcome → (outcome.1.map fun op => (op.id, op.req)).Perm (history.map fun request => (request.id, request.command))` |
+
+### The `Outcomes` (`QueryRel`) complete lattice
+
+Rather than inventing a Redis-only relation type, [`Silmaril/Servers/Redis/Defs.lean`](../../../Silmaril/Servers/Redis/Defs.lean) reuses [`Silmaril.Relational.QueryRel`](../../../Silmaril/Semantics/Relational/Query/Defs.lean) together with Mathlib's pointwise set-lattice order (`Mathlib.Data.Set.Lattice.Order`):
+
+```lean
+abbrev Outcomes (Input Result : Type) := QueryRel Store Input Result
 ```
-R₁ ⊑ R₂   :⇔   ∀ s c r s', R₁ s c r s' → R₂ s c r s'
-```
 
-- **Refinement (`R₁ ⊑ R₂`):** Every `(r, s')` that implementation `R₁` can produce on `(s, c)` is permitted by specification `R₂`.
-- **Meet (`R₁ ⊓ R₂`):** Intersection—an outcome must satisfy both specifications simultaneously.
-- **Join (`R₁ ⊔ R₂`):** Union—an outcome may come from either specification.
-- **Top / Bottom:** `⊤` permits every `(r, s')` (vacuous spec); `⊥` permits none (infeasible / empty relation—refines every spec vacuously for safety, so non-vacuity / totality must be proved separately!).
-- **With explicit UB:** As [`Silmaril.Semantics.Operational.Determinism`](../../../Silmaril/Semantics/Operational/Determinism/Defs.lean) ([guide](../opsem-determinism.md)) makes explicit, there are **two** distinct orders once UB is present:
-  - Uniform inclusion (`WithUB.Included`): ordinary steps, observations, and UB all grow in the same direction.
-  - Permissive order (`WithUB.Permits`): more ordinary behavior and **less** immediate UB (its join takes the union of ordinary behavior and the **intersection** of UB).
-  - Neither equals guarded safe refinement (`HasOpSem.Refines`: no new reachable UB and inclusion of finite outcomes).
+Unfolded, `Outcomes Input Result` is the curried membership predicate `Store → Input → Result → Prop`, so every `(store, input)` pair maps to a set of admissible results:
 
-**Worked example (single-command lattice on `SMEMBERS`):**
-For a state where key `s` holds set `{"a", "b"}`:
-1. `R_sorted` (deterministic sorted-byte implementation): allows only `(["a", "b"], s)`.
-2. `R_perm` (standard Redis spec): allows any list that is a permutation of `{"a", "b"}`, i.e., `(["a", "b"], s)` and `(["b", "a"], s)`.
-3. `R_typeSafe` (coarse safety spec): allows any array of bulk strings with state unchanged.
+- `sequential : Outcomes (List Command) Observation := QueryRel.ofTotal fun store commands => run store (commands.zipIdx.map fun (command, id) => (id, command))` — singleton outcome set at every `(store, commands)` using positional indices as occurrence IDs.
+- `concurrent : Outcomes History Observation` — all `(log, finalStore)` observations realizable by a valid `Linearization` of `history`.
+- `endings {Input : Type} (sem : Outcomes Input Observation) : Outcomes Input Store := sem.observe Prod.snd` — forgets the reply log and server order by taking the direct image on ending stores (`(Store × Input) → Set Store`).
 
-Here `R_sorted ⊑ R_perm ⊑ R_typeSafe`: every deterministic list order refines the permutation spec, which refines the type-safety spec.
+**Checked lattice theorems ([`Silmaril/Servers/Redis/Thms.lean`](../../../Silmaril/Servers/Redis/Thms.lean)):**
 
-### Why single-command inclusion does not settle mixed API sequences
+| Theorem | Exact statement / meaning |
+| --- | --- |
+| `outcomes_le_iff` | `left ≤ right ↔ ∀ store input result, left store input result → right store input result` (pointwise inclusion / refinement) |
+| `mem_inf` | `(left ⊓ right) store input result ↔ left store input result ∧ right store input result` (pointwise intersection) |
+| `mem_sup` | `(left ⊔ right) store input result ↔ left store input result ∨ right store input result` (pointwise union) |
+| `mem_top` | `(⊤ : Outcomes Input Result) store input result` (permits every outcome at every input) |
+| `not_mem_bot` | `¬ (⊥ : Outcomes Input Result) store input result` (permits no outcomes — infeasible / empty relation) |
+| `endings_mono` | `Monotone (endings (Input := Input))` (forgetting logs preserves inclusion) |
 
-Pointwise refinement on isolated commands—or taking the meet/union of independent per-command specifications—is **insufficient** when reasoning about **mixed multi-command API sequences**. Three concrete mechanisms break naive single-command lifting:
-
-1. **Hidden state and cross-command invariants:**
-   Suppose spec `S_kv` specifies `GET`/`SET` over a pure string map `Key → Option Bytes`, and spec `S_list` specifies `LPUSH`/`LPOP` over a list map `Key → Option (List Bytes)`. Combining them naively by independent product assumes disjoint keyspaces. On a **shared** Redis keyspace, the mixed sequence:
-   ```
-   SET k "hello"  →  +OK
-   LPUSH k "x"    →  -WRONGTYPE ...
-   GET k          →  $5\r\nhello\r\n
-   ```
-   and the empty-container sequence:
-   ```
-   LPUSH k "x"    →  :1
-   LPOP k         →  $1\r\nx\r\n
-   SET k "hello"  →  +OK   (succeeds only because LPOP deleted k!)
-   ```
-   cannot be verified by checking `S_kv` and `S_list` in isolation; the combined state invariant must enforce unified key ownership, `WRONGTYPE` rejection, and empty-container deletion across all command families.
-
-2. **Abstraction loss under mixed observations (state-view coarsening):**
-   Suppose two specifications `A` and `B` agree on all single-command `GET`/`SET` outcomes when started from clean states, so `A_getset = B_getset`. Now mix in `EXPIRE` or `INCR`:
-   - If `A` forgets `expireAtMs` on `SET` (keeping an old TTL) while `B` clears `expireAtMs` on `SET` (Redis semantics unless `KEEPTTL` is given), `A` and `B` still agree on every single `SET` reply (`+OK`), and on every `GET` from a TTL-free state—yet they diverge on the mixed 3-step sequence `SET k v` → `EXPIRE k 10` → `SET k v2` → `TTL k` (`-1` in Redis vs `≤ 10` in the buggy model).
-   - Similarly, two `SPOP` implementations that both refine `R_spop` pointwise ("return any member and remove it") can have **different** behavior when mixed with `SADD` and `SISMEMBER` if one drops an element without removing it from the state or fails to delete the empty key before a subsequent `SET`.
-
-3. **Connection-scoped / multi-step protocol state (`MULTI`/`EXEC`/`WATCH`, `SCAN`):**
-   `WATCH k`, `MULTI`, `INCR k`, `EXEC` is a **session-level** mixed sequence whose meaning depends on per-connection queued commands and dirty-key flags mutated by *other* connections between `WATCH` and `EXEC`. A single-command lattice on the bare keyspace cannot even express `EXEC`'s outcome without lifting the state space to `(Keyspace × ConnectionStates)` (or modeling it at the server-trace level via `Silmaril.Servers.Core`).
-
-**Design rule for the formalization:**
-- Use the single-command inclusion lattice `R₁ ⊑ R₂` to relate **implementations and abstractions of the same shared state space** (where relational composition lifts `R₁ ⊑ R₂` to `Seq(R₁) ⊑ Seq(R₂)` by induction on command sequences, provided the state space and transition invariants match!).
-- Whenever two specs use *different* state representations (e.g., an abstract map vs a concrete `BytesMap` with expiry table, or a single-command spec vs a connection-buffered `MULTI` spec), prove an explicit **simulation / abstraction relation** (cf. [`Silmaril.Servers.State.Abstraction`](../../../Silmaril/Servers/State/Defs.lean) and [`Silmaril.Semantics.Operational.Projection`](../../../Silmaril/Semantics/Operational/Projection/Defs.lean)) rather than claiming pointwise inclusion alone settles mixed sequences.
+Because `⊥` refines every specification vacuously for safety (`⊥ ≤ spec`), non-vacuity / existence of runs is a separate obligation (`sequential` is total via `QueryRel.ofTotal`, while `concurrent` is inhabited only on `History.Valid` inputs with a consistent linearization). Note also that in the checked core, defined Redis execution errors (`.error .wrongType`) are ordinary `Reply` values rather than traps or undefined behavior; `WithUB` policy gating for unmodeled commands or memory policies remains **open scope** (see [`Silmaril.Semantics.Operational.Policy`](../../../Silmaril/Semantics/Operational/Policy/Defs.lean)).
 
 ---
 
-## 3. Finite choice-trace VM: soundness and existential completeness
+## 2. Feature-fragment and legacy KV embeddings (Checked on `main`, #5848)
 
-### Why complete successor enumeration does not scale to Redis
+### Feature fragments and why API union strictly exceeds pointwise join
 
-In [`Silmaril.Semantics.Operational.Execution`](../../../Silmaril/Semantics/Operational/Execution.lean), an `Enumerator lts` requires a computable function `next : State → List (Label × State)` satisfying `(a, t) ∈ next s ↔ lts.Tr s a t`. That contract is ideal for small finite-branching LTSs, but **breaks down** for a general Redis reference VM for two reasons:
+In [`Silmaril/Servers/Redis/Defs.lean`](../../../Silmaril/Servers/Redis/Defs.lean), command fragments are selected by `Features := Set CommandName`:
 
-1. **Infinite or unbounded branching:** Clock advancement (`nowMs' ≥ nowMs`), open client payloads (`ByteArray`), arbitrary cursor values for `SCAN`, or arbitrary server-side random seeds have infinitely many admissible next states from a single configuration. No finite `List` can enumerate them all.
-2. **Combinatorial blowup even when finite:** `SMEMBERS` on a set of size `n` has `n!` valid permutation replies; enumerating all `n!` lists inside a Lean kernel executable VM is unusable even for `n = 12`.
+- `stringKV : Features := {name | name = .get ∨ name = .set ∨ name = .del}`
+- `lists : Features := {name | name = .lpush ∨ name = .lpop}`
+- `restrict allowed sem := fun store input result => allowed input ∧ sem store input result` (disallowed inputs yield the empty outcome set).
+- `sequentialFragment (features : Features) := restrict (fun commands => ∀ command ∈ commands, command.name ∈ features) sequential`
+- `concurrentFragment (features : Features) := restrict (fun history => ∀ request ∈ history, request.command.name ∈ features) concurrent`
 
-### The finite choice-trace VM pattern (Proposed)
+**Checked fragment theorems ([`Silmaril/Servers/Redis/Thms.lean`](../../../Silmaril/Servers/Redis/Thms.lean)):**
 
-Instead of enumerating all admissible outcomes, parameterize the executable VM by an explicit **finite choice witness** `Choice` supplied alongside each command (mirroring `Schedule` in [`Silmaril.Machine.MulticoreVM`](../../../Silmaril/Machine/MulticoreVM/Defs.lean) and certificate-backed `Oracle` in [`Silmaril.Semantics.Operational.Determinism.Fuel`](../../../Silmaril/Semantics/Operational/Determinism/Fuel/Defs.lean)):
+| Theorem | Exact statement |
+| --- | --- |
+| `restrict_mono` | `(∀ i, small i → large i) → restrict small sem ≤ restrict large sem` |
+| `sequentialFragment_mono` | `Monotone sequentialFragment` |
+| `concurrentFragment_mono` | `Monotone concurrentFragment` |
+| `sequentialFragment_inf` | `sequentialFragment (first ∩ second) = sequentialFragment first ⊓ sequentialFragment second` |
+| `sequentialFragment_sup_le` | `sequentialFragment first ⊔ sequentialFragment second ≤ sequentialFragment (first ∪ second)` |
 
-```text
--- Proposed conceptual interface (not yet in Lean):
---   Choice :=
---     | det                              -- deterministic command (no choice needed)
---     | pickBytes (b : ByteArray)        -- witness for RANDOMKEY / SPOP / SRANDMEMBER
---     | permOrder (xs : List ByteArray)  -- witness permutation for SMEMBERS / HKEYS / KEYS
---     | tickTo (nextNowMs : Nat)         -- monotonic clock advance witness (nextNowMs ≥ state.nowMs)
---     | ...
---
---   stepVM  : State → Cmd → Choice → Option (Reply × State)
---   runVM   : State → List (Cmd × Choice) → Option (List Reply × State)
+**Why the inclusion `sequentialFragment_sup_le` is strict (checked witness in [`Checks.lean`](../../../Silmaril/Servers/Redis/Checks.lean)):**
+
+The relational join `sequentialFragment stringKV ⊔ sequentialFragment lists` takes the pointwise union of admissible outcomes at each input sequence `cmds`. Therefore a sequence `cmds` has an outcome in the join **only if** all commands in `cmds` belong to `stringKV`, **or** all commands in `cmds` belong to `lists`. By contrast, `sequentialFragment (stringKV ∪ lists)` admits **mixed** sequences combining both families over the shared keyspace.
+
+[`Silmaril/Servers/Redis/Checks.lean`](../../../Silmaril/Servers/Redis/Checks.lean) checks this separation directly on:
+
+- `mixed : List Command := [.set key payload, .lpush [] key []]` (where `key := [0, 255]`, `payload := [13, 10, 255, 0]`)
+- `mixedResult : Observation := run Store.empty [(0, .set key payload), (1, .lpush [] key [])]`
+
+proving:
+```lean
+sequentialFragment (stringKV ∪ lists) Store.empty mixed mixedResult ∧
+  ¬ (sequentialFragment stringKV ⊔ sequentialFragment lists) Store.empty mixed mixedResult
 ```
 
-Crucially, `stepVM` **validates** the supplied choice against the current state (returning `none` if the witness is invalid—for instance, `pickBytes b` when `b` is not in the set, `permOrder xs` when `xs` is not a permutation of the set's elements, or `tickTo t` when `t < state.nowMs`). It **never** enumerates all keys, all permutations, or all timestamps.
+More generally, when extending the core to additional command families (expiry, sets, hashes, transactions), cross-command invariants (`WRONGTYPE` rejection, empty-container auto-deletion, shared-key overwrites, expiry clearing on `SET`) require reasoning over the combined shared-store semantics—not merely taking the pointwise join of isolated per-family relations.
 
-### Soundness and existential completeness (no value enumeration needed)
+### Legacy / abstract byte KV embedding (`Silmaril.Servers.Redis.Kv`, #5848)
 
-Let `RelSteps s cmds replies s'` denote the multi-step relational semantics (lifting single-command `RelStep` across a finite list `cmds : List Cmd`). The two core meta-theorems for the choice-trace VM (Proposed obligations—not yet proved) have the exact shape:
+[`Silmaril/Servers/Redis/Kv/Defs.lean`](../../../Silmaril/Servers/Redis/Kv/Defs.lean) defines a minimal single-key binary-valued KV model and embeds it into Redis:
 
-1. **Soundness:**
-   For every initial state `s`, finite command-and-choice trace `τ : List (Cmd × Choice)`, replies `rs`, and final state `s'`:
-   > If `runVM s τ = some (rs, s')`, then `RelSteps s (τ.map Prod.fst) rs s'`.
+- **Abstract KV types:** `Kv.Store := Key → Option Bytes`, `Kv.Operation` (`read key | put key value | remove key`), `Kv.Reply` (`found (Option Bytes) | written | removed (existed : Bool)`), `Kv.step`, and `Kv.run := runSchedule Kv.step`.
+- **Embeddings into Redis:**
+  - `Kv.embed (store : Kv.Store) : Redis.Store := fun key => (store key).map Value.string` (maps a string-only store into Redis's tagged store).
+  - `Kv.Operation.command`: `.read key ↦ .get key`, `.put key value ↦ .set key value`, `.remove key ↦ .del key []` (singleton `DEL`).
+  - `Kv.Reply.encode`: `.found none ↦ .null`, `.found (some v) ↦ .bulk v`, `.written ↦ .ok`, `.removed existed ↦ .integer (if existed then 1 else 0)`.
+  - `Kv.encodeObservation`: maps each `State.Op` through `Operation.command` and `Reply.encode`, and embeds the final store via `Kv.embed`.
 
-   *Why this is useful:* Running `runVM` on a concrete trace (in Lean via kernel evaluation or as an extracted reference oracle against a live `redis-server`) immediately yields a **certified relational witness** that the observed trace is allowed by the specification.
+**Checked KV embedding theorems ([`Silmaril/Servers/Redis/Kv/Thms.lean`](../../../Silmaril/Servers/Redis/Kv/Thms.lean)):**
 
-2. **Existential completeness (for finite traces):**
-   For every initial state `s`, finite command list `cmds`, replies `rs`, and final state `s'`:
-   > If `RelSteps s cmds rs s'`, then **there exists** a finite choice trace `τ : List (Cmd × Choice)` with `τ.map Prod.fst = cmds` such that `runVM s τ = some (rs, s')`.
+| Theorem | Exact statement |
+| --- | --- |
+| `Kv.step_agrees` | `Redis.step (embed store) operation.command = let result := step store operation; (result.1.encode, embed result.2)` |
+| `Kv.run_agrees` | `Redis.run (embed store) (schedule.map fun (id, operation) => (id, operation.command)) = encodeObservation (run store schedule)` |
 
-   *Why no enumeration of all result values is needed:* Existential completeness is proved **by structural induction on the derivation `RelSteps`**, constructing the exact `Choice` element directly from the relational proof witness at each step!
-   - When `RelStep` uses `b ∈ set` for `SPOP`, the completeness proof supplies `Choice.pickBytes b`; `stepVM` checks `b ∈ set` (decidable!) and succeeds with the exact `(bulk b, set.erase b)`.
-   - When `RelStep` uses `List.Perm xs set.toList` for `SMEMBERS`, the completeness proof supplies `Choice.permOrder xs`; `stepVM` checks permutation membership/uniqueness against `set` (decidable!) and returns `array (xs.map bulk)`.
-   - When `RelStep` advances the clock to `t ≥ nowMs`, the completeness proof supplies `Choice.tickTo t`; `stepVM` checks `nowMs ≤ t` and updates `nowMs := t`.
+**Scope boundary of the legacy KV embedding:**
+1. The initial Redis store must be string-only (`Kv.embed store`), so no `WRONGTYPE` errors arise on `read`/`put`/`remove`.
+2. `Kv.Operation.remove` translates only to **singleton** `.del key []`. Redis's variadic multi-key `DEL key more` belongs to `stringKV` (`CommandName.del`), but its atomic multi-key removal is **outside** this single-key KV correspondence.
 
-   At no point does either `stepVM` or the completeness proof enumerate `ByteArray`, `Nat`, or all `n!` permutations!
+---
 
-### Worked example: `SPOP` and `TTL` under choice traces
+## 3. Finite completed-history event well-formedness constraints (Checked on `main`, #5848 & #5910)
 
-Suppose `s₀` has `nowMs = 1000`, set `tags = {"red", "blue"}`, and string `k = "v"` with `expireAtMs = some 2000`.
+In [`Silmaril/Servers/Redis/Defs.lean`](../../../Silmaril/Servers/Redis/Defs.lean) and [`Silmaril/Servers/Redis/History/Defs.lean`](../../../Silmaril/Servers/Redis/History/Defs.lean), concurrent inputs are finite lists of completed client invocations:
 
-- **Choice trace `τ₁`:**
-  1. `(Cmd.spop "tags", Choice.pickBytes "blue")` → checks `"blue" ∈ {"red", "blue"}` ✓ → returns `$4\r\nblue\r\n`, `tags := {"red"}`.
-  2. `(Cmd.get "k", Choice.tickTo 2500)` → checks `1000 ≤ 2500` ✓ → `expireAtMs = 2000 ≤ 2500` so `k` is expired → returns `nullBulk`, deletes `k`.
-  - **Soundness** certifies that `[bulk "blue", nullBulk]` is a valid relational outcome of `[SPOP tags, GET k]` from `s₀`.
-- **Invalid choice trace `τ_bad`:**
-  - `(Cmd.spop "tags", Choice.pickBytes "green")` → `"green" ∉ {"red", "blue"}` → `stepVM` returns `none`. (Rejecting an invalid choice witness does **not** mean the command has UB or is stuck; it means that particular witness is inadmissible.)
-- **Existential completeness in action:**
-  - If a live `redis-server` returns `["red", "v"]` on `[SPOP tags, GET k]`, we do not ask the VM to enumerate all pairs `(elem, timestamp)`; we construct the witness `τ₂ = [(SPOP tags, pickBytes "red"), (GET k, tickTo 1500)]` and verify `runVM s₀ τ₂ = some ([bulk "red", bulk "v"], s₂)`.
+```lean
+structure Invocation where
+  id : Nat
+  client : Nat
+  command : Command
+  invoked : Nat
+  returned : Nat
 
-### Material limits of existential completeness
+abbrev History := List Invocation
+```
 
-Following the warnings in [opsem-determinism.md](../opsem-determinism.md) and [operational-finite-projection.md](../operational-finite-projection.md), keep four limits explicit:
+Note that `Invocation` records **event positions** (`invoked`, `returned`) in a common global event timeline, **not** reply values; reply values are produced by execution (`Observation`) and compared against recorded replies via `MatchesReplies reply outcome.1` when checking an external log. The list order of `history : History` is arbitrary.
 
-1. **Finite traces only:** Existential completeness covers finite command sequences (`RelSteps`), not infinite runs, divergence, or liveness/fairness.
-2. **May vs Must:** Running `runVM` on a specific choice trace establishes a `May` witness (one admissible outcome), never a `Must` property ("every execution satisfies `φ`") unless paired with determinism (`DetFrom`) or a universal proof over all choices.
-3. **`none` is not UB:** `runVM s τ = none` means the supplied choice trace `τ` was rejected (wrong choice or invalid clock), **not** that `cmds` triggered undefined behavior.
-4. **Confluence / non-interference is separate:** Choice-trace completeness does not imply that different choices produce equivalent states or commute across clients.
+### The three well-formedness constraints (`History.Valid`)
 
-## Reconciliation hooks
+```lean
+def History.Valid (history : History) : Prop :=
+  (history.map Invocation.id).Nodup ∧
+  (history.flatMap fun request => [request.invoked, request.returned]).Nodup ∧
+  ∀ request ∈ history, request.invoked < request.returned
+```
 
-When the **First Lean slice** lands, update this document at:
-- **Section 1:** Link the landed relational transition definition and state whether it uses `Silmaril.Servers.State.Atomic`, `Silmaril.Semantics.Operational.WithUB`, or a local Redis relation with a bridge.
-- **Section 3:** Replace the conceptual `Choice`, `stepVM`, and `runVM` blocks with actual Lean symbol names and record the exact soundness and existential completeness theorems and build commands.
+Every valid completed history must satisfy all three constraints:
+
+1. **Globally unique occurrence IDs:** `(history.map Invocation.id).Nodup`. Each command invocation carries a distinct `id : Nat`, enabling unambiguous matching between input invocations, log entries (`State.Op.id`), recorded reply functions `reply : Nat → Reply`, and projected server/object-store events.
+2. **Globally unique event positions:** `(history.flatMap fun request => [request.invoked, request.returned]).Nodup`. Every invocation timestamp and every return timestamp across the entire history is distinct—no two events share a position, establishing a strict total order on endpoints (and allowing `History.timeline` to sort endpoints unambiguously in `Institution/Defs.lean`).
+3. **Completed positive-duration intervals:** `∀ request ∈ history, request.invoked < request.returned`. Every entry in `history` has already returned, strictly after its own invocation.
+
+### Precedence, real-time linearizations, and SC orders
+
+- **Per-client program order ([`History/Defs.lean`](../../../Silmaril/Servers/Redis/History/Defs.lean)):**
+  ```lean
+  def Invocation.ClientBefore (first second : Invocation) : Prop :=
+    first.client = second.client ∧ first.invoked < second.invoked
+  ```
+  Orders invocations issued by the same client by their invocation position, **including when that client pipelines calls** (so `second` may be invoked before `first` returns, yet `first.ClientBefore second` still forces `first` ahead of `second`).
+- **Real-time + client precedence ([`Defs.lean`](../../../Silmaril/Servers/Redis/Defs.lean)):**
+  ```lean
+  def Invocation.Precedes (earlier later : Invocation) : Prop :=
+    earlier.returned < later.invoked ∨
+    earlier.client = later.client ∧ earlier.invoked < later.invoked
+  ```
+  Requires `earlier` before `later` whenever `earlier` completed before `later` started **or** both belong to the same client with `earlier` invoked first.
+- **Admissible schedules:**
+  - `Linearization history order : Prop := history.Valid ∧ order.Perm history ∧ order.Pairwise (fun first second => ¬ second.Precedes first)`
+  - `SCOrder history order : Prop := history.Valid ∧ order.Perm history ∧ order.Pairwise (fun first second => ¬ second.ClientBefore first)`
+
+### Checked overlapping, nonoverlapping, and pipelined examples ([`Checks.lean`](../../../Silmaril/Servers/Redis/Checks.lean))
+
+Start from `Store.empty`, with `writing := ⟨id := 0, client := 0, command := .set key payload, invoked := 0, returned := 2⟩` and `deleting := ⟨id := 1, client := 1, command := .del key [], invoked := 1, returned := 3⟩`:
+
+1. **Overlapping distinct clients (`[writing, deleting]`):** Both `[writing, deleting]` (replies `[.ok, .integer 1]`, key absent) and `[deleting, writing]` (replies `[.integer 0, .ok]`, key holds `payload`) are checked in `concurrent Store.empty [writing, deleting]`.
+2. **Nonoverlapping distinct clients (`later := { deleting with invoked := 3, returned := 4 }`):** `writing.returned = 2 < 3 = later.invoked`, so `¬ Linearization [writing, later] [later, writing]` is checked.
+3. **Pipelined same client (`pipelined := { deleting with client := writing.client }`):** Even though the intervals `[0, 2]` and `[1, 3]` still overlap, `writing.client = pipelined.client` and `0 < 1`, so `¬ Linearization [writing, pipelined] [pipelined, writing]` is checked.
+
+### Explicit exclusions of the finite completed-history model
+
+As documented in [`docs/projects/redis.md`](../redis.md) and [`History/Defs.lean`](../../../Silmaril/Servers/Redis/History/Defs.lean), this model covers **finite, completed histories** only. Pending (unreturned) calls, client disconnects, TCP stream delivery order, and infinite runs are outside `Redis.History` (note that `Silmaril.Servers.ObjectStore.History` and `Silmaril.Servers.State.Hist` do permit pending calls, which is why the fixed-key bridge in #5902 projects *completed* Redis executions into the strong object model).
+
+---
+
+## 4. Scheduling-trace VM (Checked on `main`, #5861)
+
+PR **#5861** (*"Replay Redis concurrent outcomes from scheduling traces"*) merged on `main` at `854ef5e91617ced09d10318c054e193c635c4803` with green PR Lean/aggregate CI run `46388148332`. It adds an executable scheduling-trace VM directly over the core types `Store`, `History`, `Invocation`, and `Observation` from [`Silmaril/Servers/Redis/Defs.lean`](../../../Silmaril/Servers/Redis/Defs.lean) without introducing separate VM state structures.
+
+### Exact public definitions ([`Silmaril/Servers/Redis/Trace/Defs.lean`](../../../Silmaril/Servers/Redis/Trace/Defs.lean))
+
+Using local `Decidable` instances for `history.Valid` and `earlier.Precedes later`, `Silmaril.Servers.Redis.Trace` exposes two public definitions:
+
+| Definition | Exact signature & behavior |
+| --- | --- |
+| `Trace.schedule?` | `History → List Nat → Option History` — decodes zero-based indices into the current remaining history. At each `index :: choices`, splits `remaining` with `List.splitAt index remaining`, erases the selected entry while preserving the relative order of `before ++ after`, and requires `∀ later ∈ before ++ after, ¬ later.Precedes first`. Returns `none` on out-of-bounds indices, blocked choices (violating client order or real-time precedence), or mismatched trace length (missing or extra choices). |
+| `Trace.run` | `(store : Store) → (history : History) → (choices : List Nat) → Option Observation` — checks `history.Valid` first (rejecting duplicate occurrence IDs, duplicate event positions, or non-positive intervals `invoked < returned`), decodes `schedule? history choices`, and runs `Redis.run store (order.map fun request => (request.id, request.command))` over all five core commands. Returns the occurrence-indexed `(log, finalStore) : Observation`, where `finalStore : Store` is an executable byte-key lookup function (built by finite functional updates when starting from `Store.empty` / `Store.write`). |
+
+### Exact public theorems ([`Silmaril/Servers/Redis/Trace/Thms.lean`](../../../Silmaril/Servers/Redis/Trace/Thms.lean))
+
+Proved in [`Silmaril/Proofs/Servers/Redis/Trace.lean`](../../../Silmaril/Proofs/Servers/Redis/Trace.lean):
+
+| Theorem | Exact statement |
+| --- | --- |
+| `Trace.run_sound` | `{store : Store} {history : History} {choices : List Nat} {outcome : Observation} (accepted : run store history choices = some outcome) : concurrent store history outcome` |
+| `Trace.run_choice_count` | `{store : Store} {history : History} {choices : List Nat} {outcome : Observation} (accepted : run store history choices = some outcome) : choices.length = history.length` |
+| `Trace.run_complete` | `{store : Store} {history : History} {outcome : Observation} (observed : concurrent store history outcome) : ∃ choices, run store history choices = some outcome` |
+
+### Scoped completeness over schedules
+
+`Trace.run_complete` establishes **existential completeness over finite completed-history schedules** for the core single-server, atomic, no-expiry five-command model (`GET`, plain `SET`, variadic `DEL`/`LPUSH`, count-free `LPOP`):
+
+- **Quantification:** Both soundness and completeness quantify over every core initial store `store : Store` (arbitrary partial maps `Key → Option Value`), every `history : History`, and every `outcome : Observation` (both the occurrence-indexed reply log and the entire ending store function).
+- **Witness construction:** Given `observed : concurrent store history outcome` with relational linearization witness `order` (`Linearization history order`), the proof iteratively finds each head occurrence of `order` in the remaining history (`before ++ first :: after`) and emits its zero-based index `before.length`, replaying the exact same `order` and `Observation`.
+- **Scope boundaries:**
+  1. Completeness covers **scheduling nondeterminism** over finite completed histories in the deterministic five-command core only; command-internal nondeterminism (`SPOP`, `RANDOMKEY`, permutation-invariant `SMEMBERS`/`HKEYS`), clock ticks/expiry, pending or disconnected calls, and infinite runs are outside `Trace.run`.
+  2. It is an existential (`May`) replay theorem over finite histories rather than a universal (`Must`) property; returning `none` rejects an invalid history, blocked or out-of-bounds choice, or wrong trace length without implying undefined behavior.
+
+### Reproducible demo invocation and observations ([`tools/redis-trace/Demo.lean`](../../../tools/redis-trace/Demo.lean))
+
+Run from the repository root with the pinned Lean toolchain (also wired into `Makefile`'s `check-runtime-core` target whenever `CHECK_TARGETS` selects `Silmaril`, `+Silmaril.Servers.Redis.Trace.%`, or `+Silmaril.Proofs.Servers.Redis.Trace`):
+
+```sh
+lake build --wfail +Silmaril.Servers.Redis.Checks +Silmaril.Servers.Redis.Trace.Thms
+lake env lean -DautoImplicit=false -DwarningAsError=true --run tools/redis-trace/Demo.lean
+```
+
+**Demo scenario (`tools/redis-trace/Demo.lean`):**
+Starting from `initial := Store.empty.write [] (some (.string [42]))` with shared binary key `key := [0, 255]` and `payload := [7, 0]`, the demo constructs a 5-invocation completed history `history := [pop, set, del, push, get]` across three clients:
+
+- `push := ⟨10, 0, .lpush key [] [[255, 0]], 0, 5⟩` and pipelined `pop := ⟨11, 0, .lpop key, 4, 8⟩` (client `0`),
+- `set := ⟨20, 1, .set key payload, 1, 6⟩` and `get := ⟨21, 1, .get key, 7, 9⟩` (client `1`; `get` starts after `push` returned at `5`),
+- `del := ⟨30, 2, .del key [key], 2, 10⟩` (client `2`; repeated key).
+
+**Checked observations (`by decide` in `Demo.lean`, matching the stdout of #5861 PR CI run `46388148332`):**
+`observe choices` projects `(log.map fun op => (op.id, op.resp), [final [0, 255], final []])`:
+
+| Choice trace | Server order (IDs) | Checked `observe` result (`(id, reply)` pairs; `[final [0, 255], final []]`) |
+| --- | --- | --- |
+| `pushFirst = [3, 0, 0, 1, 0]` | `10, 11, 20, 21, 30` | `some ([(10, .integer 2), (11, .bulk [255, 0]), (20, .ok), (21, .bulk [7, 0]), (30, .integer 1)], [none, some (.string [42])])` |
+| `deleteFirst = [2, 1, 1, 0, 0]` | `30, 20, 10, 11, 21` | `some ([(30, .integer 0), (20, .ok), (10, .error .wrongType), (11, .error .wrongType), (21, .bulk [7, 0])], [some (.string [7, 0]), some (.string [42])])` |
+| `[0, 0, 0, 0, 0]` | — | `none` (`rejected` in `main`: `LPOP` would overtake pipelined `LPUSH` on client `0`) |
+
+Additional `by decide` checks in `tools/redis-trace/Demo.lean` verify rejection (`none` / `isNone = true`) of:
+- real-time precedence violation `[1, 3, 0, 0, 0]` (client `1`'s `GET` overtaking client `0`'s already-returned `LPUSH`),
+- out-of-bounds index `[5, 0, 0, 0, 0]`, short trace `[3, 0, 0, 1]`, and extra choice `pushFirst ++ [0]`,
+- malformed histories with duplicate occurrence ID (`[push, { pop with id := push.id }]`), duplicate event position (`[push, { pop with invoked := push.returned }]`), or non-positive interval (`[{ push with returned := 0 }]`),
+- plus acceptance (`isSome = true`) of the empty history/trace `Trace.run initial [] []`.
+
+### Design principles retained for future command-nondeterminism VMs (Open scope / Planned)
+
+The original C4 design (#5856) identified why extending executable reference VMs beyond scheduling traces to later nondeterministic Redis commands (`SPOP`, `RANDOMKEY`, permutation-invariant `SMEMBERS`/`HKEYS`, monotonic clock ticks for `TTL`/`EXPIRE`) should continue using explicit finite **choice witnesses** rather than enumerating all successors (as in [`Silmaril.Semantics.Operational.Execution`](../../../Silmaril/Semantics/Operational/Execution.lean) `Enumerator`):
+
+1. **Unbounded or factorial branching:** Clock ticks (`Nat`), arbitrary keys (`Bytes`), and set permutations (`n!`) cannot be enumerated inside a kernel-friendly evaluator.
+2. **Soundness + existential completeness without enumeration:** Following the pattern already demonstrated for scheduling indices in `Silmaril.Servers.Redis.Trace` (#5861), a validator checks each command-level choice witness decidably against the current state (`none` rejects an inadmissible witness without implying UB), giving soundness (`runVM → RelSteps`) and existential completeness (`RelSteps → ∃ trace, runVM`) by induction on the relational derivation.
+3. **Material limits:** Existential completeness covers finite traces only (`May`, not `Must` without determinism or universal quantification), and rejecting an invalid witness (`none`) remains distinct from undefined behavior.
