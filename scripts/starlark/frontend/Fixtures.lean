@@ -35,6 +35,8 @@ import Silmaril.Languages.Starlark.Frontend.Module.Loader.DefaultCallChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.Loader.DefaultCallChecks
 import Silmaril.Languages.Starlark.Frontend.Module.Loader.KeywordCollectorChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.Loader.KeywordCollectorChecks
+import Silmaril.Languages.Starlark.Frontend.Module.Loader.LiveSpreadChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.Loader.LiveSpreadChecks
 
 open Lean Silmaril.Languages.Starlark.Frontend
 open Silmaril.Languages.Starlark.Frontend.Module
@@ -95,7 +97,8 @@ open Silmaril.Languages.Starlark.Frontend.Module.Loader
     defaultProducerLabel defaultWrapperLabel defaultProducer tracedDefaultProducer defaultWrapper failingDefaultWrapper
     defaultConsumer failingDefaultConsumer defaultHeaderSource defaultFormalSpans defaultCallHeaderControls
     KwargsControl kwargsProducerLabel kwargsWrapperLabel kwargsProducer kwargsWrapper
-    kwargsControls kwargsHeaderControls kwargsModuleControls kwargsFormalSpans)
+    kwargsControls kwargsHeaderControls kwargsModuleControls kwargsFormalSpans
+    LiveSpreadControl liveSpreadControls spreadProducer spreadWrapperLabel spreadProducerLabel)
 
 private def keywordLoaderFixture (wrapper : String) (control : KeywordControl) : Json :=
   let (phase, want) := match control.expected with
@@ -158,6 +161,22 @@ private def kwargsLoaderFixture (control : KwargsControl) (preloaded : Bool) : J
   Json.mkObj [("name", toJson (control.name ++ if preloaded then "-preloaded" else "-cold")),
     ("source", toJson control.source), ("accepts", toJson true), ("loader", loader)]
 
+private def liveSpreadLoaderFixture (control : LiveSpreadControl) (preloaded : Bool) : Json :=
+  let (phase, want, aliases) := match control.expected with
+    | .shared => ("publication", "[88]", [("listAlias", toJson "item")])
+    | .overlap => ("runtime", "multiple values for parameter \"other\"", [])
+    | .mappingFirst => ("runtime", "argument after ** must be a mapping", [])
+    | .starOperand => ("runtime", "global variable xs referenced before assignment", [])
+    | .mappingOperand => ("runtime", "global variable kw referenced before assignment", [])
+  let labels := [spreadWrapperLabel, spreadProducerLabel]
+  let requests := if preloaded then labels ++ [spreadWrapperLabel] else labels
+  let preload := if preloaded then [("preload", toJson spreadWrapperLabel)] else []
+  let loader := loaderObservation phase want "" ""
+    [(spreadProducerLabel, spreadProducer), (spreadWrapperLabel, control.wrapper)] requests
+    (("published", toJson labels.reverse) :: preload ++ aliases)
+  Json.mkObj [("name", toJson (control.name ++ if preloaded then "-preloaded" else "-cold")),
+    ("source", toJson control.source), ("accepts", toJson true), ("loader", loader)]
+
 private def headerFixture (control : HeaderControl) : Json :=
   let fields := [("name", toJson control.name), ("source", toJson control.source),
     ("accepts", toJson control.goAccepts)]
@@ -186,7 +205,8 @@ public def main (args : List String) : IO Unit := do
       defaultLoaderFixture "imported-default-call-failure-preempts-publication" true false,
       defaultLoaderFixture "go-default-call-effects-once-in-source-order" false true,
       defaultLoaderFixture "go-default-call-failure-retains-prefix-effects" true true] ++
-    kwargsControls.toArray.flatMap (fun control => #[kwargsLoaderFixture control false, kwargsLoaderFixture control true])
+    kwargsControls.toArray.flatMap (fun control => #[kwargsLoaderFixture control false, kwargsLoaderFixture control true]) ++
+    liveSpreadControls.toArray.flatMap (fun control => #[liveSpreadLoaderFixture control false, liveSpreadLoaderFixture control true])
   let moduleSyntax := (branchSyntaxControls ++ listSyntaxControls ++ tupleSyntaxControls).toArray.map
     fun (name, source, _, accepts) =>
       Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson accepts)]

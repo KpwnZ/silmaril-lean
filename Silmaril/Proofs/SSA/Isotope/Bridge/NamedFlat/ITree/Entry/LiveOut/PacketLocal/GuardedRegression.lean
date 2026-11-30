@@ -7,6 +7,7 @@ import Silmaril.SSA.Isotope.Institution.UndefinedBehaviour.LambdaSSA.Overlay.Sha
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.Product.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Thms
+import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Thms
 import Mathlib.Tactic.FinCases
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.LiveBit.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Recognize.Thms
@@ -1628,7 +1629,7 @@ private noncomputable def observed {σ : Type} (fixedLast : Bool) (caller : Synt
     (prim : Syntax.StatePrimitives signature.Instr σ) (s : σ) :=
   LiveOutList.observeNamed (callerSource fixedLast) keys three (stores caller) literalValues prim s noSelection
 
-example (fixedLast : Bool) :
+private theorem observes_left (fixedLast : Bool) :
     observed fixedLast leftBit unitHandler 0 =
       WithTop.some {Outcome.ret (1 : Tag) (projectedList [true, false, !fixedLast]) 1} := by
   unfold observed
@@ -1670,6 +1671,31 @@ example (caller : Syntax.Payload Bit) (prim : Syntax.StatePrimitives signature.I
       LiveOutList.observeNamed (callerSource true) keys three (stores caller) literalValues prim s selectLast :=
   LiveOutList.compareCallers_acceptance_sound (checkedCaller false) (checkedCaller true)
     configurations replies stores stores noSelection selectLast (by decide +kernel) caller prim s
+
+open LambdaSSA.UB.Overlay.Shape.DependentRequestTree.NativeExtraction.OpenOperands.Silent.Dispatch
+  (CodedModel)
+
+example (M : CodedModel signature.Instr Bit) :
+    M.Sat (LiveOutList.refinementSentence (checkedCaller false) (checkedCaller true) noSelection selectLast) :=
+  LiveOutList.compareCallers_satisfies (checkedCaller false) (checkedCaller true)
+    configurations replies stores stores noSelection selectLast (by decide +kernel) M
+
+-- The third Bit is observable in the same sentence that the checker refutes.
+-- Rebinding the right caller incorrectly leaves the verdict unknown.
+example :
+    ¬ (CodedModel.mk Nat leftBit unitHandler).Sat
+        (LiveOutList.refinementSentence (checkedCaller false) (checkedCaller true) noSelection noSelection) ∧
+      LiveOutList.compareCallers? (some (checkedCaller false)) (some (checkedCaller true))
+        configurations replies stores sameSeed noSelection noSelection = none := by
+  refine ⟨?_, by decide +kernel⟩
+  intro sat
+  have order := (LiveOutList.refinementSentence_sat_iff (checkedCaller false) (checkedCaller true)
+    configurations stores stores noSelection noSelection ⟨Nat, leftBit, unitHandler⟩ rfl rfl).mp sat 0
+  change observed false leftBit unitHandler 0 ≤ observed true leftBit unitHandler 0 at order
+  rw [observes_left false, observes_left true] at order
+  have values := WithTop.coe_le_coe.mp order
+  have hit := values (Set.mem_singleton _)
+  simp [projectedList, Recognize.bitValue] at hit
 
 end Callers
 

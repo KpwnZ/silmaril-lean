@@ -12,6 +12,7 @@ lake build --wfail +Silmaril.Languages.Starlark.Frontend.Checks \
   +Silmaril.Languages.Starlark.Frontend.Module.Loader.KeywordOnlyChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.Loader.PositionalCollectorChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.Loader.KeywordCollectorChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.Loader.LiveSpreadChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.Loader.DefaultCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.SpreadChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ComputedCallChecks \
