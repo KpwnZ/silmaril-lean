@@ -43,12 +43,48 @@ of the reviewed v1 PDF is
   pairing. The implementation materializes the list for unranking.
   [Counting definitions](../../Silmaril/Calculi/BusyBeaver/BinaryLambda/Counting/Defs.lean)
 
-The checked scope is the finite BLC counts and list-based unranking above.
-Generating functions, analytic and asymptotic results, alternative size
-models, combinatory logic, direct unranking by block offsets, sampling, and
-typability are outside this check.
+## Formal generating series
+
+The coefficients of `series m` and `seriesAll` in `PowerSeries ℚ` are the
+existing counts $S_{m,n}$ and $S_{\infty,n}$ at degree $n$, the total bit
+length. The variable contribution at degree $n+2$ comes from the exponent
+$n$ in the variable series, so the bounded case uses $n+1 \le m$ and the
+unrestricted case contributes one. Section 5's coefficient stabilization
+holds for $m \ge n-1$, with natural subtraction. In particular the diagonal
+coefficient $[z^n]S_n(z)$ is $S_{\infty,n}$, including the zero coefficient
+at $n=0$. [Series definitions](../../Silmaril/Calculi/BusyBeaver/BinaryLambda/Counting/Series/Defs.lean)
+
+The equations below use the formal inverse of $1-z$, which has constant
+coefficient one. They follow coefficient by coefficient from the size
+recurrences, with multiplication giving the convolution over ordered splits.
+
+$$
+\begin{aligned}
+z^2 S_m(z)^2 - S_m(z) + z^2 \frac{1-z^m}{1-z} + z^2 S_{m+1}(z) &= 0, \\
+z^2 S_\infty(z)^2 - (1-z^2) S_\infty(z) + \frac{z^2}{1-z} &= 0.
+\end{aligned}
+$$
+
+The first is Equation (3) in §4. In the proof of Theorem 1 on p. 6, v1
+prints the final term of the unrestricted recurrence form as $z^2 S_\infty(z)$.
+The application convolution and the radical that follows give the quadratic
+term $z^2 S_\infty(z)^2$ used above. The two-bit shift forces the constant
+and linear coefficients to vanish. Induction on degree proves that the
+fixed-context equations determine the entire family at once and that the
+unrestricted quadratic has a unique formal solution.
+[Series theorems](../../Silmaril/Calculi/BusyBeaver/BinaryLambda/Counting/Series/Thms.lean)
+· [v1 PDF, p. 6](https://arxiv.org/pdf/1401.0379v1#page=6)
+
+The encoding injects the size-$n$ ranks into the $2^n$ binary strings of
+length $n$. Geometric comparison proves absolute summability of the
+fixed-context and unrestricted coefficient series for complex $|z|<1/2$.
+The exact radii, singularity analysis, radicals and coefficient asymptotics
+remain outside the checked scope. [Convergence theorems](../../Silmaril/Calculi/BusyBeaver/BinaryLambda/Counting/Series/Convergence/Thms.lean)
 
 ```sh
-lake build --wfail +Silmaril.Calculi.BusyBeaver.BinaryLambda.Counting.Examples
+lake build --wfail \
+  +Silmaril.Calculi.BusyBeaver.BinaryLambda.Counting.Examples \
+  +Silmaril.Calculi.BusyBeaver.BinaryLambda.Counting.Series.Thms \
+  +Silmaril.Calculi.BusyBeaver.BinaryLambda.Counting.Series.Convergence.Thms
 scripts/check-layout.sh
 ```
