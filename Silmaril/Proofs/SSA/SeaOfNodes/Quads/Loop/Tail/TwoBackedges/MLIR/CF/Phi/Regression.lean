@@ -1,5 +1,6 @@
 module
 
+import Silmaril.SSA.SeaOfNodes.Quads.Loop.Tail.TwoBackedges.MLIR.CF.Denotation.Thms
 import Silmaril.SSA.SeaOfNodes.Quads.Loop.Tail.TwoBackedges.MLIR.CF.Phi.Denotation.Thms
 import Silmaril.SSA.SeaOfNodes.Quads.Loop.Tail.TwoBackedges.MLIR.CF.Phi.Petri.Thms
 import Silmaril.SSA.RVSDG.NestedTheta.Petri.Replay.Defs
@@ -8,6 +9,7 @@ namespace Silmaril.SSA.SeaOfNodes.Quads.Loop.Tail.TwoBackedges.MLIR.CF.Phi
 
 open SeaOfNodes.Diamond (Val ValueSort dataPorts)
 open SeaOfNodes.Diamond.SCCP (Fact)
+open SeaOfNodes.GCM.Execution (denote)
 open SeaOfNodes.Loop.MLIR.CF (Op model evalOp)
 open SeaOfNodes.Loop.SCCP (BankDecidableEq)
 open SeaOfNodes.MLIR (Word)
@@ -113,6 +115,12 @@ example (side : Bool) :
         some (.cons (if side then 19 else 33 : Word i16) .nil) :=
   (mem_denote_iff_readRows _ _).mp (terminatingDenotation side)
 
+private theorem terminatingCFDenotation (side : Bool) :
+    denote (CF.lower program) evalOp (encodeValues (input side)) =
+      Part.some (.cons (if side then 19 else 33 : Word i16) .nil) := by
+  rw [CF.denote_lower_eq, Part.eq_some_iff.mpr (terminatingDenotation side)]
+  rfl
+
 private def loopingProgram : Program Op regs (.data i16) :=
   { program with feedback := fun _ => [] }
 
@@ -125,6 +133,11 @@ private theorem loopingDenotation (side : Bool) :
 
 example (side : Bool) (fuel : Nat) : loopingProgram.source.runFrom model fuel 0 (input side) = none :=
   (loopingProgram.denote_eq_none_iff model _).mp (loopingDenotation side) fuel
+
+private theorem loopingCFDenotation (side : Bool) :
+    denote (CF.lower loopingProgram) evalOp (encodeValues (input side)) = Part.none := by
+  rw [CF.denote_lower_eq, loopingDenotation side]
+  exact Part.map_none (fun (word : Word i16) => Env.cons word .nil)
 
 -- Substitute the other edge's packet at the common header in the same run.
 private def resume (side : Bool) : Option (Env [i16]) :=

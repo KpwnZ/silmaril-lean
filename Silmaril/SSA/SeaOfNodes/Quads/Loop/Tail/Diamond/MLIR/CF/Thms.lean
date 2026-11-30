@@ -125,6 +125,13 @@ theorem runBlock_eq_of_frames (cfg : Cfg TargetOp Labels (Widths regs) [valueWid
 
 end Emission
 
+/-- The anonymous CF entry uses the source entry's final bank and edge. -/
+theorem source_entry_eval (input : Bank (regs := regs) model) :
+    (lowerSource src entry).entry.eval evalOp (fun term env => term.eval env) (encodeValues input) =
+      .inl (destinationFrame ((src entry).body.eval model input)
+        ((src entry).terminator.select model ((src entry).body.eval model input))) :=
+  Proofs.source_entry_eval input
+
 /-- The labeled CF block uses precisely the source block's final bank and edge. -/
 theorem source_site_eval (input bank : Bank (regs := regs) model) (id : Fin size) :
     ((lowerSource src entry).block (.site id)).eval evalOp (fun term env => term.eval env)

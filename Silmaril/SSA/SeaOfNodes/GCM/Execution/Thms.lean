@@ -20,6 +20,15 @@ theorem evalAt_branch_target {current : Option (Frame Label)} {next : Frame Labe
     ∃ slot, (shape cfg (blockId current)).target slot = some ⟨next.argsTy, next.label⟩ :=
   Proofs.evalAt_branch_target taken
 
+/-- Forgetting visits from a typed entry or successor frame recovers the native runner. -/
+theorem runPrefixFrom_result (cfg : Cfg Op Label Input Result) (evalOp : Eval Op)
+    (input : Env Input) (fuel : Nat) (current : Option (Frame Label)) :
+    (runPrefixFrom cfg evalOp input fuel current).result =
+      match current with
+      | none => cfg.run evalOp fuel input
+      | some frame => cfg.runFrom evalOp fuel input frame :=
+  Proofs.runPrefixFrom_result cfg evalOp input fuel current
+
 /-- Forgetting the block visits recovers the original runner at the same budget. -/
 theorem runPrefix_result (cfg : Cfg Op Label Input Result) (evalOp : Eval Op)
     (fuel : Nat) (input : Env Input) :
