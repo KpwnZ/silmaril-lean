@@ -5,6 +5,7 @@ public import Silmaril.Semantics.Brookes.Divergence.Context.Defs
 import Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.IterationLaw.Comparison
 import Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.IterationLaw.Observations
 public import Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Lowering.Thms
+import Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Thms
 import Silmaril.SSA.Isotope.BrookesLetParIter.Thms
 
 public section
@@ -12,7 +13,6 @@ public section
 namespace Silmaril.Isotope.BrookesLetParIter.Divergence.IterationLaw
 
 open LetIter.ProofRelevant.Semantics
-open LetParIter.Typing
 open Silmaril.Semantics.Brookes.Divergence
 
 variable {ν : Type} [DecidableEq ν] {Γ : Ctx ν SCType} {n : Nat}
@@ -52,26 +52,22 @@ theorem iterUniformity_completed {h b' : LetParIter.Tm ν Instr (n + 1)} {A' : S
     (lower (folded da db) γ ρ).completed = (lower (mapped da dh db') γ ρ).completed :=
   completed_of_equiv (.iterUniformity da dh hp db db' square) γ ρ
 
-/-- The exact `iterBind` endpoints match steps and returns, given transport
-of the body through the added binder. -/
-theorem iterBind_comparison_of (da : Parallel.Derivation Instr Γ β a A)
+/-- The exact `iterBind` endpoints match steps and returns at every store. -/
+theorem iterBind_comparison (da : Parallel.Derivation Instr Γ β a A)
     (db : Parallel.Derivation Instr Γ (.snoc β A) b (coprod B A))
-    (γ : CtxDen Γ) (ρ : BoundDen β)
-    (transport : ∀ saved current : value A,
-      lower (underBinder (X := A) db) γ ((ρ, saved), current) = lower db γ (ρ, current)) :
+    (γ : CtxDen Γ) (ρ : BoundDen β) :
     Compares (lower (folded da db) γ ρ) (lower (bound da db) γ ρ) :=
-  Proofs.SSA.Isotope.BrookesLetParIter.Divergence.IterationLaw.iterBind_comparison_of da db γ ρ transport
+  Proofs.SSA.Isotope.BrookesLetParIter.Divergence.IterationLaw.iterBind_comparison_of da db γ ρ
+    (fun saved current => lower_underBinder db γ ρ saved current)
 
-/-- The exact `iterFixpoint` endpoints match steps and returns, given
-transport of the body through the two added binders. -/
-theorem iterFixpoint_comparison_of (da : Parallel.Derivation Instr Γ β a A)
+/-- The exact `iterFixpoint` endpoints match steps and returns at every store. -/
+theorem iterFixpoint_comparison (da : Parallel.Derivation Instr Γ β a A)
     (db : Parallel.Derivation Instr Γ (.snoc β A) b (coprod B A))
-    (γ : CtxDen Γ) (ρ : BoundDen β)
-    (transport : ∀ saved first current : value A,
-      lower (underBinder (X := A) (underBinder (X := A) db)) γ (((ρ, saved), first), current) =
-        lower db γ (ρ, current)) :
+    (γ : CtxDen Γ) (ρ : BoundDen β) :
     Compares (lower (folded da db) γ ρ) (lower (unfolded da db) γ ρ) :=
-  Proofs.SSA.Isotope.BrookesLetParIter.Divergence.IterationLaw.iterFixpoint_comparison_of da db γ ρ transport
+  Proofs.SSA.Isotope.BrookesLetParIter.Divergence.IterationLaw.iterFixpoint_comparison_of da db γ ρ
+    (fun saved first current => (lower_underBinder (LetParIter.Typing.underBinder (X := A) db) γ (ρ, saved) first current).trans
+      (lower_underBinder db γ ρ saved current))
 
 /-- Any finite nesting of parallel peers preserves the comparison. Peer
 steps match in place, with no fairness hypothesis. -/
@@ -93,25 +89,20 @@ theorem Compares.parallelEquivalent {B : Type} {p q : Lowered B} (h : Compares p
     p.machine.ParallelEquivalent p.entry q.machine q.entry :=
   Comparison.At.parallelEquivalent h
 
-theorem iterBind_parallelEquivalent_of (da : Parallel.Derivation Instr Γ β a A)
+theorem iterBind_parallelEquivalent (da : Parallel.Derivation Instr Γ β a A)
     (db : Parallel.Derivation Instr Γ (.snoc β A) b (coprod B A))
-    (γ : CtxDen Γ) (ρ : BoundDen β)
-    (transport : ∀ saved current : value A,
-      lower (underBinder (X := A) db) γ ((ρ, saved), current) = lower db γ (ρ, current)) :
+    (γ : CtxDen Γ) (ρ : BoundDen β) :
     let p := lower (folded da db) γ ρ
     let q := lower (bound da db) γ ρ
     p.machine.ParallelEquivalent p.entry q.machine q.entry :=
-  (iterBind_comparison_of da db γ ρ transport).parallelEquivalent
+  (iterBind_comparison da db γ ρ).parallelEquivalent
 
-theorem iterFixpoint_parallelEquivalent_of (da : Parallel.Derivation Instr Γ β a A)
+theorem iterFixpoint_parallelEquivalent (da : Parallel.Derivation Instr Γ β a A)
     (db : Parallel.Derivation Instr Γ (.snoc β A) b (coprod B A))
-    (γ : CtxDen Γ) (ρ : BoundDen β)
-    (transport : ∀ saved first current : value A,
-      lower (underBinder (X := A) (underBinder (X := A) db)) γ (((ρ, saved), first), current) =
-        lower db γ (ρ, current)) :
+    (γ : CtxDen Γ) (ρ : BoundDen β) :
     let p := lower (folded da db) γ ρ
     let q := lower (unfolded da db) γ ρ
     p.machine.ParallelEquivalent p.entry q.machine q.entry :=
-  (iterFixpoint_comparison_of da db γ ρ transport).parallelEquivalent
+  (iterFixpoint_comparison da db γ ρ).parallelEquivalent
 
 end Silmaril.Isotope.BrookesLetParIter.Divergence.IterationLaw
