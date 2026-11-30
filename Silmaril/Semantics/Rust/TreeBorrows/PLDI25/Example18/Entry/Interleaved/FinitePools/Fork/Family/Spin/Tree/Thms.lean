@@ -9,6 +9,7 @@ import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interle
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Scoped
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Init
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Simulation
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Adequacy
 
 public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree
@@ -290,5 +291,54 @@ theorem match_rounds {m : Model} {site : Site} {fs : List Footprint} {plans : Pl
           MatchesSchedule (roundSchedule target.schedule (index n) count) (source.schedule n) :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.match_rounds
     programs policy rel safe target fair
+
+/-- Package simultaneous finite return observations, actual target
+progress and ranked fair transfer for already related physical pools. -/
+theorem adequacy_of_related {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s : Pool}
+    (programs : Programs m site) (policy : Policy m fs) (rel : Related m site fs plans t s)
+    (safe : Finite.Safe (installed m site).sourceProgram s) : Adequacy m site plans t s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.adequacy_of_related programs policy rel safe
+
+/-- Every live target index in every reachable physical pool has a step. -/
+theorem Adequacy.targetSafe {m : Model} {site : Site} {plans : Plans} {t s : Pool}
+    (adequate : Adequacy m site plans t s) : Finite.Safe (installed m site).targetProgram t :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.target_safe adequate
+
+/-- Safety, per-slot returns and fair transfer from literal aliased
+InitCall. Safety is taken on the installed, append-capable source pool. -/
+theorem literal_adequacy {programT programS : OpenCall.Program} {allowed : Sparse.Place → Prop}
+    {scalarRel : OpenCall.ScalarRel} {resultRel : OpenCall.ResultRel} {view : HeapletView}
+    {owners : CallMap} {t s : Sparse.State} {loc : Location} {old : Sparse.NumericTag}
+    {argFT argFS argGT argGS : Source.Result}
+    {site : Site} {footprints : List Footprint} {plans : Plans} {peersT peersS : List Thread}
+    (related : StateRel scalarRel view owners t s) (wfT : Source.StateWF t) (wfS : Source.StateWF s)
+    (rootT : RootWithAliases t loc old) (rootS : RootWithAliases s loc old)
+    (publicByte : PublicAt scalarRel t.heap s.heap loc) (bound : OwnersBelow owners s.nextTag)
+    (tables : Callee.ProgramRel programT programS allowed scalarRel resultRel)
+    (targetFree : programT "spin" = none) (sourceFree : programS "spin" = none)
+    (values : scalarRel site.targetValue site.sourceValue)
+    (argsF : resultRel argFT argFS) (argsG : resultRel argGT argGS)
+    (writes : ∀ p, allowed p → Callee.PublicStore view owners loc t s p)
+    (otherBlocks : ∀ p, allowed p → p.location.1 ≠ loc.1)
+    (zeroRel : scalarRel (.integer 0) (.integer 0))
+    (peers : InitialPeers scalarRel site footprints plans
+      (pool (initial t loc old argFT argGT true) peersT)
+      (pool (initial s loc old argFS argGS false) peersS))
+    (publicPeers : ∀ {j : Nat} {footprint : Footprint}, footprints[j]? = some footprint →
+      ∀ {p : Sparse.Place}, p ∈ footprint →
+        p.location.1 ≠ loc.1 ∧ ¬ view.privateAt owners p.location ∧
+          ∀ q, allowed q → p.location.1 ≠ q.location.1)
+    (pairwise : ∀ {i j : Nat} {left right : Footprint}, footprints[i]? = some left → footprints[j]? = some right →
+      i ≠ j → ∀ {p q : Sparse.Place}, p ∈ left → q ∈ right → p.location.1 ≠ q.location.1)
+    (safe : Finite.Safe (Readers.Loop.install programS site.place site.sourceValue)
+      (pool (initial s loc old argFS argGS false) peersS)) :
+    ∃ block,
+      let m := model programT programS allowed scalarRel resultRel view owners s loc old block
+        argFT argFS argGT argGS
+      let target := pool (initial t loc old argFT argGT true) peersT
+      let source := pool (initial s loc old argFS argGS false) peersS
+      Programs m site ∧ Adequacy m site plans target source :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.literal_adequacy related wfT wfS rootT rootS publicByte bound tables
+    targetFree sourceFree values argsF argsG writes otherBlocks zeroRel peers publicPeers pairwise safe
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree

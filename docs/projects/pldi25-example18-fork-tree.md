@@ -62,6 +62,22 @@ uses the existing strict physical rank decrease.
 
 ## Fairness and checked trace
 
+`literal_adequacy` packages finite safety, per-slot observations and
+fair transfer from literal aliased `InitCall`. The source premise is
+`Finite.Safe` for the installed physical program. It requires an
+enabled step for every running slot of every actually reachable
+source pool, including appended slots.
+
+`adequacy` already establishes physical target progress and matches
+an individual returned slot. The new finite interface matches any
+target prefix with one source replay and a `MatchedEndpoint`. At that
+endpoint, every running target slot has an actual step, and all
+returned target slots have a matching observation on the same source
+pool. A caller return observes its empty result, the published byte
+and erased call token through `PostExit`. A peer or descendant return
+observes its empty result at its physical index. The loop stays live
+in both pools while these returns are observed.
+
 `match_rounds` instantiates the existing ranked fair-round matcher
 on the actual growing pools, with reachable physical source safety.
 It matches source rounds to nonempty contiguous intervals of target
@@ -69,8 +85,12 @@ rounds and preserves the current policy and descendant budget at
 matched boundaries. Each active source slot is active on the target
 at the same index at those boundaries. A child born during a round
 is owed a selection if it is still live at the start of a later round.
-`adequacy` gives reachable target safety and matching return
-observations on all physical slots.
+The packaged fair result adds `MatchedEndpoint` at each reblocked
+boundary and transports source safety along the actual fair prefix.
+The target boundary paired with source round `k` is at or after target
+round `k`. Returned slots cannot be selected and retain their index
+across append steps, so a return seen at target round `k` is also
+observed in that source round.
 [Existing fair-round argument](pldi25-example18-family-fair-rounds.md)
 
 The three-birth client starts with an old alias. Slot one forks, writes
@@ -78,15 +98,17 @@ The three-birth client starts with an old alias. Slot one forks, writes
 four forks with both parent bindings live. The first binding supplies
 stores to both blocks and the second then stores 3 to block four after
 its own read site has been overwritten. Lean checks both physical
-traces, the final values 31 at block three and 3 at block four after
-the second parent fork, and certificate exhaustion. In the fair client the first round
+traces, the values 31 at block three and 3 at block four after the
+second parent fork, and certificate exhaustion. In the fair client the first round
 `[3, 1, 3] ++ replicate 12 0` grows the pool from four slots to five
 and takes the caller to Reserved. Both the original parent and its
 child are live at the next boundary. The second round includes the
 birth between binding both reads and running the dependent stores.
-The finite peers and caller return, and the infinite suffix selects the
-same loop slot on the seven-slot pool. Fair transfer uses the explicit
-reachable physical source-safety premise.
+The client uses `literal_adequacy` to observe the caller and the two
+fresh descendants at slots 5 and 6 on one finite replay. It checks both
+loop steps at those endpoints and all three source returns again on the
+matched fair run. The infinite suffix selects the loop on the seven-slot
+pool under the same reachable source-safety premise.
 [Checked client](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/FinitePools/Checks.lean)
 
 The certified grammar uses finite let/copy and store continuations
