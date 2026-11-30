@@ -23,7 +23,7 @@ inductive Visibility where
   | restricted (pubSpan openSpan : Span) (scope : VisibilityScope) (scopeSpan closeSpan : Span)
   deriving DecidableEq, Repr
 
-/-- Prefix shared by file items and named struct fields. Attributes are in source order. -/
+/-- Prefix shared by items, enum variants, and fields. Attributes are in source order. -/
 structure ItemDecoration where
   outerAttrs : List Attribute
   visibility : Option Visibility
@@ -59,6 +59,38 @@ structure StructItem where
   body : StructBody
   deriving Repr
 
+/-- An unnamed field. The span covers its type and the following comma is separate. -/
+structure TupleField where
+  span : Span
+  ty : Ty
+  commaSpan : Option Span
+  deriving Repr
+
+/-- Parentheses and braces distinguish empty tuple and named variants from a unit variant. -/
+inductive EnumVariantBody where
+  | unit
+  | tuple (openSpan closeSpan : Span) (fields : List (Decorated TupleField))
+  | named (openSpan closeSpan : Span) (fields : List (Decorated StructField))
+  deriving Repr
+
+/-- A variant from its identifier through its body, with its following comma separate. -/
+structure EnumVariant where
+  span : Span
+  name : Ident
+  body : EnumVariantBody
+  commaSpan : Option Span
+  deriving Repr
+
+/-- An enum declaration from `enum` through its closing brace. -/
+structure EnumItem where
+  span : Span
+  keywordSpan : Span
+  name : Ident
+  openSpan : Span
+  closeSpan : Span
+  variants : List (Decorated EnumVariant)
+  deriving Repr
+
 /-- The written rename target, including the anonymous `_` target. -/
 inductive UseAliasTarget where
   | ident (name : Ident)
@@ -79,16 +111,34 @@ structure UseItem where
   semiSpan : Span
   deriving Repr
 
-/-- File items admitted by the general item fragment. -/
+/-- An out-of-line declaration records only its semicolon. An inline body
+holds its own leading inner attributes and ordered decorated items. -/
+inductive ModuleBody (α : Type) where
+  | declaration (semiSpan : Span)
+  | inline (openSpan closeSpan : Span) (innerAttrs : List Attribute)
+      (items : List (Decorated α))
+
+/-- A module from `mod` through the semicolon or closing brace. -/
+structure ModuleItem (α : Type) where
+  span : Span
+  keywordSpan : Span
+  name : Ident
+  body : ModuleBody α
+
+/-- Items admitted at file scope and inside inline modules. -/
 inductive Item where
   | fnItem (item : FnItem)
   | structItem (item : StructItem)
   | useItem (item : UseItem)
+  | enumItem (item : EnumItem)
+  | modItem (item : ModuleItem Item)
 
 def Item.span : Item → Span
   | .fnItem item => item.span
   | .structItem item => item.span
   | .useItem item => item.span
+  | .enumItem item => item.span
+  | .modItem item => item.span
 
 /-- A complete source file. Its span includes trivia. Inner attributes precede
 every item and all lists retain source order. -/
