@@ -107,3 +107,34 @@ round crossing the handoff is split at the step boundary, and only
 slot zero is scheduled. Related initial states, singleton incoming roots,
 ownership bounds, related arguments and values, admitted callee tables,
 and disjoint public-store certificates remain explicit.
+
+## Source safety at the literal entry
+
+`Example18.Entry.Scheduled.init_call_refines` takes source `PoolSafe` at the
+literal InitCall pool in the combined runtime. The twelve checked source
+steps reach the derived Reserved pool. Every finite schedule from that
+pool preserves a source syntax that admits the two literal calls with
+their original arguments, anonymous lets, results, and the local memory
+operations. The program relation supplies a body in this syntax for each
+successful call dispatch. Every evaluation focus in this syntax belongs to the
+Activation fragment.
+[Lean statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Scheduled/Safety/Thms.lean)
+
+The proof appends each reachable post-entry schedule to the twelve entry
+steps and uses initial safety to obtain a combined successor. It then
+uses the grammar to identify this same successor as an Activation
+transition. This derives the handoff
+safety used by the ranked singleton theorem. The observation result
+matches target returns and transfers target fair divergence to the source.
+
+`source_return_iff` also compares observations of the two source runtimes
+in both directions. Removing the forced prefix of twelve slot-zero steps
+leaves an Activation schedule with the same return and final physical
+state. Prepending the prefix to such a schedule recovers a return in the
+combined runtime. The comparison uses the related programs and the checked
+prefix.
+
+The source-side safety orientation follows `simulation/behavior.v:15–25`.
+The call-body restriction uses the source-indexed program interpretation
+at the two admitted arguments, following `simulation/gen_log_rel.v:26–34`
+and `simulation/closed_sim.v:629–693`.

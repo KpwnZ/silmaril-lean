@@ -16,14 +16,14 @@ open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler
 
 variable {program : Example18.OpenCall.Program}
 
-private theorem append_steps {step : Example18.OpenCall.LeafStep} {a b c : Pool}
+theorem append_steps {step : Example18.OpenCall.LeafStep} {a b c : Pool}
     {is js : List Nat} (run : PoolSteps step a is b) (tail : PoolSteps step b js c) :
     PoolSteps step a (is ++ js) c := by
   induction run with
   | refl => exact tail
   | cons first _ ih => exact .cons first (ih tail)
 
-private theorem lift_run {a b : Pool} {is : List Nat}
+theorem lift_run {a b : Pool} {is : List Nat}
     (run : PoolSteps (Example18.Activation.Step program) a is b) :
     PoolSteps (Step program) a is b := by
   induction run with
@@ -85,7 +85,7 @@ private theorem next_pool {e : Source.Expr} {s : Sparse.State} {i : Nat} {next :
     rw [← equal]
     exact ⟨rfl, rfl⟩
 
-private theorem prefix_run {n : Nat} {a b : Slot} (p : Prefix program n a b) :
+theorem prefix_run {n : Nat} {a b : Slot} (p : Prefix program n a b) :
     PoolSteps (Step program) (runtimePool a) (List.replicate n 0) (runtimePool b) := by
   induction p with
   | done => exact .refl
@@ -110,19 +110,21 @@ private theorem prefix_safe {n : Nat} {a b : Slot}
       obtain ⟨_, rfl⟩ := next_pool unique chosen
       exact ih safe rest lookup
 
-private theorem prefix_return {n : Nat} {a b : Slot} (p : Prefix program n a b)
+theorem prefix_return {n : Nat} {a b : Slot} (p : Prefix program n a b)
     {schedule : List Nat} {last : Pool} {v : Source.Result}
     (run : PoolSteps (Step program) (runtimePool a) schedule last)
     (returned : last.threads[0]? = some (.inr v)) :
-    ∃ rest, PoolSteps (Step program) (runtimePool b) rest last := by
+    ∃ rest, schedule = List.replicate n 0 ++ rest ∧
+      PoolSteps (Step program) (runtimePool b) rest last := by
   induction p generalizing schedule with
-  | done => exact ⟨_, run⟩
+  | done => exact ⟨_, rfl, run⟩
   | advance first unique _ ih =>
     cases run with
     | refl => simp [runtimePool] at returned
     | cons head tail =>
-      obtain ⟨_, rfl⟩ := next_pool unique head
-      exact ih tail
+      obtain ⟨rfl, rfl⟩ := next_pool unique head
+      obtain ⟨rest, rfl, run⟩ := ih tail
+      exact ⟨rest, rfl, run⟩
 
 private theorem nil_run {step : Example18.OpenCall.LeafStep} {a b : Pool}
     (run : PoolSteps step a [] b) : a = b := by
@@ -228,7 +230,7 @@ theorem prefix_adequacy {m : Model} {t s : Sparse.State} {target source : Slot} 
     exact (prefix_divergence sourcePrefix).mpr
       (lift_fair (fair (restrict_fair targetSafe ((prefix_divergence targetPrefix).mp fromInitial))))
   · intro schedule last v run returned
-    obtain ⟨rest, targetRun⟩ := prefix_return targetPrefix run returned
+    obtain ⟨rest, _, targetRun⟩ := prefix_return targetPrefix run returned
     obtain ⟨sourceSchedule, sourceLast, sourceRun, sourceReturned, obs⟩ :=
       returns (restrict_run targetSafe targetRun).1 returned
     exact ⟨_, sourceLast, append_steps (prefix_run sourcePrefix) (lift_run sourceRun), sourceReturned, obs⟩
