@@ -55,6 +55,7 @@ def fail (heap : HeapTable) (stack : Stack) : Failure → Transition
   | .unsupportedStockAttributeStore => fault heap stack .unsupportedStockAttributeStore
   | .unsupportedAssertionMessage => fault heap stack .unsupportedAssertionMessage
   | .unsupportedCallable => fault heap stack .unsupportedCallable
+  | .unsupportedClass => fault heap stack .unsupportedClass
 
 def failDispatch (heap : HeapTable) (stack : Stack) : Closure.Dispatch.Failure → Transition
   | .call error => fail heap stack error
@@ -81,6 +82,7 @@ def enter (active : Dispatch.Active Closure.Executor.Body Closure.Executor.Conti
 
 def preparation : Closure.Executor.Preparation HeapTable where
   project := HeapTable.project
+  allocate heap value := (heap.reserve 1).bind ⟨heap.next⟩ value (Nat.lt_succ_self heap.next)
   callStockObject heap
     | 0 =>
       let identity : CellId := ⟨heap.next⟩
@@ -98,6 +100,10 @@ def callStockObject (heap : HeapTable) (caller : Call.Saved Closure.Executor.Con
 def invokeNative (heap : HeapTable) (caller : Call.Saved Closure.Executor.Continuation)
     (stack : Stack) (arguments : List Value) : NativeCallable → Transition
   | .stockObject => callStockObject heap caller stack arguments.length
+  | .linkedClass definition =>
+    match Closure.Executor.callLinkedClass preparation heap definition arguments.length with
+    | .ok value reached => (none, .receiving reached caller stack (.ok value))
+    | .error error reached => fail reached stack error
   | native =>
     match native.invokePure heap.project arguments with
     | .ok value => (none, .receiving heap caller stack (.ok value))
@@ -120,7 +126,7 @@ def afterTry {layout : Layout} (outcome : Try.Outcome (Snapshot layout))
 
 /-- The operand selectors run on the projected lookup. Store updates and
 call entry use the finite heap operations and code table. -/
-def advanceIn (rows : CodeRows) (globals : GlobalLookup) : State → Option Transition
+def advanceWith (rows : CodeRows) (globals : GlobalLookup) (builder : Class.Builder) : State → Option Transition
   | .running source (.ret operand) stack =>
     some <| match operand.evalWith preparation globals source.frame source.heap with
     | .ok value reached => (none, .delivering reached stack (.ok value))
@@ -155,6 +161,10 @@ def advanceIn (rows : CodeRows) (globals : GlobalLookup) : State → Option Tran
     | .ok true => (none, .running source next stack)
     | .ok false => (none, .delivering source.heap stack (.error .assertionError))
     | .error error => failMetadata .codeNames source.heap stack error
+  | .running source (.defineClass destination plan next) stack =>
+    some <| match Closure.Executor.evalClassWith preparation globals builder source.frame plan source.heap with
+    | .ok value reached => resumeStore { source with heap := reached } destination value next stack
+    | .error failure reached => fail reached stack failure
   | .running source (.tryExcept plan next) stack =>
     some (afterTry (Try.run (tryOperations globals) source plan) next stack)
   | .running source (.invoke callee arguments continuation) stack =>
@@ -181,14 +191,18 @@ def advanceIn (rows : CodeRows) (globals : GlobalLookup) : State → Option Tran
   | .receiving heap _ stack (.error error) => some (none, .delivering heap stack (.error error))
   | .finished .. | .faulted .. => none
 
-def runPrefixIn (rows : CodeRows) (globals : GlobalLookup) : Nat → State → List Event × State
+abbrev advanceIn (rows : CodeRows) (globals : GlobalLookup) := advanceWith rows globals .missing
+
+def runPrefixWith (rows : CodeRows) (globals : GlobalLookup) (builder : Class.Builder) : Nat → State → List Event × State
   | 0, source => ([], source)
   | fuel + 1, source =>
-    match advanceIn rows globals source with
+    match advanceWith rows globals builder source with
     | none => ([], source)
     | some (label, target) =>
-      let (log, residual) := runPrefixIn rows globals fuel target
+      let (log, residual) := runPrefixWith rows globals builder fuel target
       (label.toList ++ log, residual)
+
+abbrev runPrefixIn (rows : CodeRows) (globals : GlobalLookup) := runPrefixWith rows globals .missing
 
 def presentedIn (rows : CodeRows) (globals : GlobalLookup) : Cslib.LTS State (Option Event) :=
   ⟨fun source label target => advanceIn rows globals source = some (label, target)⟩
