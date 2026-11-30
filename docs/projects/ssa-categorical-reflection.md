@@ -44,9 +44,32 @@ of a repaired LambdaSSA quotient still requires reflection from a coherent
 free model at all typed input and ordered-exit interfaces.
 [Thesis region errata][errata] · [Product separation][product] · [Once-bound soundness][bounded]
 
+## Singleton coordinates for exact LambdaSSA regions
+
+The contextual closure of the existing `WithPhaseUniformity` and
+`WithBoundEntryEta` seeds supplies guarded unit η and is sound for `Valid`.
+`pack_eq_iff` identifies its equations at arbitrary typed input contexts and
+ordered exit lists with equality of packed singleton arrows. It binds every
+branch argument once, including inside nested CFGs, then packs inputs as a
+product and exits as a tagged sum. Under the same model assumptions,
+`denoteFunctor_map_packedBoundArrow` gives native denotation in those
+coordinates, and cancellation recovers equality at the original interface.
+[Joined presentation][phase-bound] · [Denotation comparison][exact-pack]
+
+The chosen guarded iterator supplies fixpoint, naturality, codiagonal and
+strength. Installing a strong Elgot Freyd structure still requires
+`StructuralUniformity` for every structural state map and every commuting
+square in the joined quotient. `PhaseUniform.fold` covers phase folds whose
+squares already commute in standard Paper. The chosen graph coherence lemma
+covers determined typing, so admitting the whole syntax model also requires
+`RegionTypingCoherent` for unrestricted exact typing and the locally small
+universe comparison. Reflection in that model remains a separate obligation.
+[Phase seed][phase-seed] · [Structural uniformity and coherence][syntax-coherence]
+
 ```sh
 lake build --wfail \
   +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.EntryLet.Obstruction.Categorical.Validity.Thms \
+  +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.WithBoundEntryEta.Thms \
   +Silmaril.SSA.Isotope.LetIter.Categorical.Equations.Thms \
   +Silmaril.SSA.Isotope.LetIter.Categorical.Empty.Validity.Thms \
   +Silmaril.SSA.Isotope.LetIter.AbortSequence.Intrinsic.Model.Default.Thms
@@ -65,3 +88,7 @@ lake build --wfail \
 [errata]: https://github.com/imbrem/thesis/blob/09a691746691c4871e45fa2dd601f5efa13f4556/papers/isotope/ERRORS.md#entry-let-sequencing-for-regions
 [product]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/WithBoundEntryEta/Comparison/Thms.lean
 [bounded]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/WithBoundEntryEta/Thms.lean
+[phase-bound]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/WithAdministrativeReturns/WithGuardedTablePacking/WithPhaseUniformity/WithBoundEntryEta/Thms.lean
+[exact-pack]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/Extension/Singleton/ExactPacking/Thms.lean
+[phase-seed]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/WithAdministrativeReturns/WithGuardedTablePacking/WithPhaseUniformity/Defs.lean
+[syntax-coherence]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/Extension/Singleton/StructuralValues/Freyd/Iteration/Coherence/Thms.lean
