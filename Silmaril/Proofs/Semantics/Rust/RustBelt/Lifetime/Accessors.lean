@@ -115,7 +115,7 @@ private local instance (γ : GName) (I : IntersectionMap) :
   unfold own_intersections
   infer_instance
 
-private theorem registered_entry_acc (γa γ : GName) (κ : Lft) (n : IntersectionNames)
+theorem registered_entry_acc (γa γ : GName) (κ : Lft) (n : IntersectionNames)
     (E : CoPset) (hE : ↑mgmtN ⊆ E) :
     ⊢ recursive_lifetime_ctx γa γ -∗ intersection_registered γ κ n
       ={E, E \ ↑mgmtN}=∗ ∃ A : AtomicMapF Bool,

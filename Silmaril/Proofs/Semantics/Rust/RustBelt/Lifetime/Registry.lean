@@ -65,7 +65,7 @@ theorem intersection_insert (γ : GName) (I : IntersectionMap) (κ : Lft) (n : I
   iapply iOwn_update $$ HI
   exact auth_update_alloc (Heap.alloc_singleton_local_update h Agree.toAgree_valid)
 
-private theorem intersection_fragment (γ : GName) (I : IntersectionMap) (κ : Lft)
+theorem intersection_fragment (γ : GName) (I : IntersectionMap) (κ : Lft)
     (n : IntersectionNames) (found : get? I κ = some n) :
     ⊢ own_intersections γ I ==∗ own_intersections γ I ∗ intersection_registered γ κ n := by
   unfold own_intersections intersection_registered

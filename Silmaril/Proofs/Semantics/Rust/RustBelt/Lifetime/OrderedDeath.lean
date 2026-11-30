@@ -452,18 +452,6 @@ theorem lifetime_end_singleton (γa γ : GName) (a : AtomicLft) :
 private theorem member_ne_of_absent {a b : AtomicLft} {κ : Lft} (ha : a ∉ κ) (hb : b ∈ κ) :
     a ≠ b := fun eq => ha (eq ▸ hb)
 
-private theorem phase_update (γa γ : GName) (A A' : AtomicMapF Bool) (κ : Lft) (n : IntersectionNames)
-    (live : lft_alive_in A κ → lft_alive_in A' κ) (dead : lft_dead_in A κ → lft_dead_in A' κ) :
-    recursive_lifetime_entry (GF := GF) γa γ A κ n ⊢ recursive_lifetime_entry γa γ A' κ n := by
-  unfold recursive_lifetime_entry
-  iintro (⟨Hentry, %h⟩ | ⟨Hentry, %h⟩)
-  · ileft
-    have hnew := live h
-    iframe Hentry %hnew
-  · iright
-    have hnew := dead h
-    iframe Hentry %hnew
-
 private theorem reassemble_after_end (γa γ : GName) (A : AtomicMapF Bool) (I : IntersectionMap) (a : AtomicLft) :
     ⊢ intersection_entries (fun _ n => entry_dead (GF := GF) n) (intersection_kill_set I a) -∗
       intersection_entries (recursive_lifetime_entry γa γ A) (I ∖ intersection_kill_set I a) -∗
