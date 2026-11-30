@@ -4,11 +4,12 @@ public import Silmaril.Formats.Sqlite.Integrity.Layout.Defs
 /-! # A reference decoder (untrusted)
 
 `decode?` reads the decoded database a file denotes, for use with
-`checkFile`. It is not trusted and nothing is proved about it: `checkFile`
-checks its output against `Realizes`, and `Layout/Thms.lean` shows the
-realizing database is unique. A file the decoder cannot read (a header field
-past the end, a cell pointer outside its page, or a page count implausibly
-larger than the file) gives no verdict. -/
+`checkFile`. It is not trusted for soundness: `checkFile` checks its output
+against `Realizes`, and `Layout/Thms.lean` shows the realizing database is
+unique. `Decoder/Thms.lean` proves it complete: it returns every database a
+file realizes whose page count passes `PageCountGuard`, which the mandatory
+geometry implies. A file that realizes no database, or only one with a page
+count implausibly larger than the file, gives no verdict. -/
 @[expose] public section
 namespace Silmaril.Formats.Sqlite.Integrity
 
@@ -49,9 +50,14 @@ def decodePage? (file : Bytes) (header : Header) (number : Nat) : Option Page :=
       else if byte.toNat = 2 then some (.interior .index)
       else some (.other byte.toNat)
 
+/-- The decoder's allocation guard: it refuses header page counts
+implausibly larger than the file. `GeometryValid` implies it. -/
+abbrev PageCountGuard (file : Bytes) (header : Header) : Prop :=
+  header.pageCount ≤ file.length / 512 + 1
+
 def decode? (file : Bytes) : Option Database := do
   let header ← decodeHeader? file
-  guard (header.pageCount ≤ file.length / 512 + 1)
+  guard (PageCountGuard file header)
   let pages ← (List.range header.pageCount).mapM fun i => decodePage? file header (i + 1)
   pure ⟨header, file.length, pages⟩
 

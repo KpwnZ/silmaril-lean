@@ -1,8 +1,8 @@
 # Stock-SQLite fixture files
 
-`valid.db`, `foreign-key.db`, `text.db`, `raw-text.db` and
-`integer-text.db` were written by stock SQLite through ordinary SQL only; no
-database bytes were edited. The last three hold one table `t` with an
+`valid.db`, `foreign-key.db`, `text.db`, `raw-text.db`,
+`integer-text.db` and `multi-page.db` were written by stock SQLite through
+ordinary SQL only; no database bytes were edited. The last three hold one table `t` with an
 INTEGER-affinity column `n` and an untyped column `x`. They hold benign text
 data: `raw-text.db` stores the byte `0xff` as TEXT through
 `CAST(x'ff' AS TEXT)`, which stock SQLite accepts under UTF-8 without
@@ -95,3 +95,22 @@ def main(out):
 if __name__ == "__main__":
     main(sys.argv[1])
 ```
+
+`multi-page.db` comes from the pinned SQLite 3.54.1 shell in
+`corpus/elf/sqlite/x86_64` (check `SHA256SUMS` there). From the repository
+root, outside any build directory:
+
+```sh
+corpus=$PWD/corpus/elf/sqlite/x86_64
+scratch=$(mktemp -d)
+ln -s "$corpus/libsqlite3.so" "$scratch/libsqlite3.so.0"
+LD_LIBRARY_PATH="$scratch" "$corpus/sqlite3" -init /dev/null "$scratch/multi-page.db" \
+  "PRAGMA page_size=512; PRAGMA auto_vacuum=NONE; PRAGMA journal_mode=DELETE;
+   BEGIN; CREATE TABLE t(id INTEGER PRIMARY KEY,n INTEGER NOT NULL,x);
+   WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM c WHERE i<40)
+   INSERT INTO t SELECT i, i*7, 'row ' || i FROM c; COMMIT;
+   PRAGMA integrity_check; PRAGMA quick_check; PRAGMA foreign_key_check;"
+sha256sum "$scratch/multi-page.db"
+```
+
+It prints `delete`, `ok`, `ok` and the hash in the topic README.

@@ -54,7 +54,7 @@ proofs under `Silmaril/Proofs/Formats/Sqlite/Integrity/`.
 | `ForeignKey`      | `ForeignKeysHold`, the relational view and `Inclusion`                        |
 | `Check`           | Support gates, `PhysicalSpec`, `QuickSpec`, `FullSpec`, `check`, `Verdict`     |
 | `Layout`          | The decoder contract `Realizes` and `checkFile`                               |
-| `Decoder`         | An untrusted reference decoder, `decode?`                                     |
+| `Decoder`         | An untrusted reference decoder, `decode?`, proved complete for `Realizes` (`Thms`) |
 | `Fixtures`        | Decoded fixtures and kernel-checked verdicts (`Thms`); byte-level checks (`Examples`); stock files (`data/`) |
 
 ## Verdicts and the supported domain
@@ -240,8 +240,11 @@ or `unsupported` more likely, never `pass`.
 - **Decoder.** `decode?` is untrusted. `checkFile` checks its output against
   `Realizes`, and `Realizes.unique` proves a file has at most one realizing
   database. So `checkFile_checked` and `checkFile_pass` transfer a verdict to
-  every database the file realizes. Nothing is proved about the decoder's
-  completeness. A file it cannot read gets `undecoded`, which is no verdict.
+  every database the file realizes. The decoder is also proved complete
+  within its page-count guard (`Decoder/Thms.lean`, next section). It never
+  withholds a verdict from a file that realizes a database satisfying
+  `PageCountGuard`, which `GeometryValid` implies. A file whose only
+  realizing database fails the guard gets `undecoded`, which is no verdict.
 
 ## The decoder contract (`Layout/Defs.lean`)
 
@@ -270,6 +273,82 @@ physical checks, never `invalid` because of it (`data/raw-text.db`). A spilled
 cell keeps its header fields and has size 0 and no fields, which is outside
 physical support. `Realizes.unique` and `checkFile_checked` are unchanged by
 this split: `cellAt` is still a function of the page bytes.
+
+## Decoder completeness (`Decoder/Thms.lean`)
+
+`decode?` refuses a header page count above `file.length / 512 + 1`
+(`PageCountGuard`), so that a bogus count does not allocate a huge page list.
+That guard is the only premise:
+
+- `decode?_of_realizes`: `Realizes file db → PageCountGuard file db.header →
+  decode? file = some db`. It is built from `decodeHeader?_of_headerAt`,
+  `decodeLeaf?_of_leafAt` and `decodePage?_of_pageAt`, one per contract
+  layer. `decode?_eq_none_of_realizes` shows that outside the guard the
+  decoder returns `none`.
+- `pageCountGuard_of_geometry`: the mandatory geometry (`GeometryValid`,
+  pages of at least 512 bytes inside the file) implies the guard.
+- `checkFile_decode`: on such a file, `checkFile decode?` evaluates its
+  `Realizes` check to true and returns `.checked (check … db)`.
+  `checkFile_decode_iff` characterizes every `.checked` verdict on the file,
+  and `checkFile_decode_undecoded_iff` characterizes `undecoded`.
+- `checkFile_decode_pass_iff`: `checkFile decode? p policy interp file =
+  .checked .pass ↔ ∃ db, Realizes file db ∧ p.Spec policy interp db`. This
+  is exact at the byte level: a file the executable check does not pass
+  realizes no database meeting the profile.
+
+Completeness covers every `Realizes` witness that satisfies
+`PageCountGuard`, supported or not. Without the guard such a file is
+`undecoded` (`decode?_eq_none_of_realizes`). Every database meeting
+`GeometryValid`, and so every passing one, satisfies it. Interior pages
+and other page types are tags in both the contract and the decoder, so a
+multi-page file such as `data/multi-page.db` is decoded and gets
+the verdict `unsupported interiorPage`. These are completeness statements
+for this decoder against this contract. Neither says what the contract
+leaves unread: interior page contents, overflow chains, freeblock lists and
+freelist pages. The varint, record framing and value readers remain the
+trusted boundary.
+
+## Next slices: dependency order
+
+Each step widens the contract and the decoder together, keeps
+`check_pass_iff` and `checkFile_decode_pass_iff` in the same form, and moves
+one `Gap` into the specification. Line numbers refer to the pinned
+`sqlite3.c`.
+
+1. **Interior pages** (types 5 and 2). A byte contract `InteriorAt` beside
+   `LeafAt`: header with right child at `hdr+8`, cell pointers from `hdr+12`,
+   four-byte left child per cell, rowid varint (table) or key payload
+   (index). Stock: `checkTreePage` 83631, right child 83731, left child 83801,
+   coverage of interior cells after the loop. Index interior cells count as
+   entries (`if( pPage->leaf || pPage->intKey==0 )`, 83712), and table
+   interior cells do not. `IndexCountMatches` must change accordingly.
+2. **Traversal and key ranges.** Child pages reached from each root, the
+   "Child page depth differs" check (83804), and rowid ranges carried through
+   `maxKey` and `keyCanBeEqual` (83647, 83771). The leaf-level `rowids`
+   statement becomes a statement over the in-order leaf sequence. The multi-page
+   fixture already shows rowids 1–40 across leaves 3 and 4.
+3. **Reachability and global ownership.** `checkRef` (83448: "invalid page
+   number", "2nd reference") over every tree page. The `Ownership` statement
+   generalizes from `1 :: roots` to all reached pages, still compared with
+   `1..pageCount` ("never used", 84050).
+4. **Overflow chains.** `checkList(…, 0, …)` (83496, called at 83790) with
+   the page count from 83783, and its pages added to ownership.
+5. **Freelist** (`checkList(…, 1, …)`, 83997), then freeblocks
+   (`btreeComputeFreeSpace`, 74890–74907) on every page kind.
+
+Existing byte-level results in other topics are `Machine` modules. The
+`Formats` region may not import `Machine` (`regions.toml`), so they cannot be
+reused here directly. Bridges go the other way, from `Machine` to these
+contracts:
+
+- `InteriorChild.MultiDivider.decoded_pointer_sources` (#5635) recovers each
+  divider's pointer, left child and rowid varint from a packed 512-byte table
+  interior page. It is the natural witness that `Interior.read?` agrees with a
+  future `InteriorAt`, but it covers packed pages only.
+- `Frontend.OrderedChunks.ordered_chunk_reads_leaf_query` (#5657) and
+  `WrittenImage.encoded_image_fills` (#5638) bring one page's bytes from VFS
+  reads or owned cache fills. Composed with `Realizes`, they would put these
+  verdicts on bytes reached through the VFS rather than on a byte array.
 
 ## Not covered
 
@@ -356,17 +435,25 @@ The decoded fixtures (`Fixtures/Defs.lean`) mirror the schema and rows of
 `full_satisfiable` and `quick_strictly_weaker` show that neither profile is
 vacuous and that the full profile is strictly stronger.
 
-The generator in `data/README.md` writes the byte fixtures with stock SQLite,
+The generators in `data/README.md` write the byte fixtures with stock SQLite,
 through ordinary SQL only, using 512-byte pages, a rollback journal and no
-auto-vacuum. Native results with Python's SQLite 3.46.1:
+auto-vacuum. Each row names the SQLite that wrote the file and gave its
+native results: Python's `sqlite3` module (SQLite 3.46.1) or the pinned
+3.54.1 shell.
 
-| File             | Size | SHA-256                                                            | integrity_check | quick_check | foreign_key_check |
-|------------------|------|--------------------------------------------------------------------|-----------------|-------------|-------------------|
-| `valid.db`       | 3072 | `a6be3b5dc236f8716a3e4a368b55a18edd31420e04579ab5ecd4718d0e6c1f5f` | ok              | ok          | none              |
-| `foreign-key.db` | 3072 | `e29881f8905586a5fea4c7dea98255c7a12fb2b17ea273470c4bf8b481adbfcb` | ok              | ok          | `('q', 2, 'p', 0)` |
-| `text.db`        | 1024 | `895204b24eb135cc4bc1e732cb2a895d2aad140f73ce9283c115df001723eeeb` | ok              | ok          | none              |
-| `raw-text.db`    | 1024 | `2c25fae46817dd6530768df8c2fb15f9027060f88cc8ea31312cc0dbee0b4d6d` | ok              | ok          | none              |
-| `integer-text.db`| 1024 | `ce80f5f76e3231d5ff82dbce42f5d48e967cd3ab5ada2af0fcc3fc6542293ba8` | ok              | ok          | none              |
+| File             | Written and checked by | Size | SHA-256                                                            | integrity_check | quick_check | foreign_key_check |
+|------------------|------------------------|------|--------------------------------------------------------------------|-----------------|-------------|-------------------|
+| `valid.db`       | SQLite 3.46.1 (Python) | 3072 | `a6be3b5dc236f8716a3e4a368b55a18edd31420e04579ab5ecd4718d0e6c1f5f` | ok              | ok          | none              |
+| `foreign-key.db` | SQLite 3.46.1 (Python) | 3072 | `e29881f8905586a5fea4c7dea98255c7a12fb2b17ea273470c4bf8b481adbfcb` | ok              | ok          | `('q', 2, 'p', 0)` |
+| `text.db`        | SQLite 3.46.1 (Python) | 1024 | `895204b24eb135cc4bc1e732cb2a895d2aad140f73ce9283c115df001723eeeb` | ok              | ok          | none              |
+| `raw-text.db`    | SQLite 3.46.1 (Python) | 1024 | `2c25fae46817dd6530768df8c2fb15f9027060f88cc8ea31312cc0dbee0b4d6d` | ok              | ok          | none              |
+| `integer-text.db`| SQLite 3.46.1 (Python) | 1024 | `ce80f5f76e3231d5ff82dbce42f5d48e967cd3ab5ada2af0fcc3fc6542293ba8` | ok              | ok          | none              |
+| `multi-page.db`  | SQLite 3.54.1 (shell)  | 2048 | `90c98568c459ff2fdb74a59e196157a87e2b8cd5d24a0c769d3b133c549263fd` | ok              | ok          | none              |
+
+`multi-page.db` was written and checked by the pinned SQLite 3.54.1
+command-line shell (`corpus/elf/sqlite/x86_64`). Its table `t` has 40 rows, with
+an interior root on page 2 over leaves 3 and 4. It gets
+`unsupported interiorPage` here.
 
 Here the three text files get `pass`, `unsupported text` and
 `unsupported affinity`. The last two are conservative: stock reports `ok`, and
@@ -387,6 +474,9 @@ in-memory edits of them. The edits cover:
 - WAL versions, the page size, and the magic string;
 - an unallocated byte, and appended bytes.
 
+`multi-page.db` is checked unedited: the decoder reads all four pages, page 2
+as a table-interior page, and the leaves' rowids are 1 to 40 in page order.
+
 These are `#guard` evaluations, not kernel proofs: the kernel does not evaluate
 the varint and record readers in reasonable time. The edited files are never
 given to native SQLite.
@@ -396,6 +486,7 @@ given to native SQLite.
 ```
 lake build --wfail +Silmaril.Formats.Sqlite.Integrity.Check.Thms \
   +Silmaril.Formats.Sqlite.Integrity.Layout.Thms \
+  +Silmaril.Formats.Sqlite.Integrity.Decoder.Thms \
   +Silmaril.Formats.Sqlite.Integrity.ForeignKey.Thms \
   +Silmaril.Formats.Sqlite.Integrity.Fixtures.Thms \
   +Silmaril.Formats.Sqlite.Integrity.Fixtures.Examples
