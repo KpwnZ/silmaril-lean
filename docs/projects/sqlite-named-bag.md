@@ -42,9 +42,8 @@ instruction listing, and give an Open9 first return for every admitted
 entry. The callers supply `EntryMapped` at a load bias and `CallReady`
 for the SysV AMD64 stack and return address. The results preserve memory,
 FS base and the GPRs other than RAX, RCX, RDX and RSP. RIP receives the
-return address and RSP advances by eight. The proof scope is export-set
-aggregation. Intra-bag calls, whole-library import satisfaction and
-end-to-end composition are outside this scope. [Diagnostic proof][predicates]
+return address and RSP advances by eight. These witnesses cover the two
+independent exports. [Diagnostic proof][predicates]
 
 The paired canonical `sqlite3_setlk_timeout` proof uses the stock libraries
 and an initialized abstract `db` argument. Both diagnostic roots here use the
@@ -82,6 +81,52 @@ and begin at the projected trees and exact mapped bytes, respectively.
 
 ## Retained call cut and getter example
 
+### Final-ELF backupUpdate call
+
+`Linked.api` publishes the same typed `isFatalError` result on a smaller
+cut of each diagnostic image. `Linked.internalEdge` identifies the wire from
+`backupUpdate` at the recorded offset to that export. The candidate census
+found this call in both compilers, with the result tested by the immediately
+following instruction. Each `backupUpdate` body is under 128 bytes and has
+three other direct CALL sites. The alternatives to `allowedOp` in
+`exprAnalyze` and `exprAnalyzeOrTerm`, and to `sqlite3AbsInt32` in
+`allocateBtreePage`, `sqlite3InitOne` and `sqlite3Pragma`, have larger
+caller bodies. [Pinned call-site receipts][linked-records]
+
+| Compiler | `backupUpdate` entry / size | CALL site | CALL bytes | Signed rel32 | Accepted target | Continuation |
+| --- | --- | --- | --- | ---: | --- | --- |
+| GCC | `0x656c0` / 124 | `0x656e4` (+0x24) | `e8 b7 bb fa ff` | −345161 | `0x112a0` | `0x656e9` |
+| Clang | `0x24cd0` / 127 | `0x24cfd` (+0x2d) | `e8 9e d4 fe ff` | −76642 | `0x121a0` | `0x24d02` |
+
+`Linked.backupUpdate_returns_generated` starts at the CALL with low EDI
+already holding the signed C input. Its premises give the CALL and first
+continuation instruction their exact executable bytes, the leaf its
+executable extent, and both mappings the same nonwrapping load bias. The
+caller supplies a readable, writable eight-byte slot at RSP−8, aligned for
+SysV entry and disjoint from both code windows. Open9 retires the CALL,
+using the signed rel32 to enter the accepted leaf. The leaf's first RET then
+returns to the mapped `85 c0` instruction. Low EAX contains the result of
+evaluating the generated typed C body. The trace is an eight-byte store
+followed by an eight-byte read at RSP−8. RSP is restored, the slot retains the
+encoded continuation, and the rest of memory and its permissions agree.
+FS base and registers other than RAX, RCX and RDX are preserved.
+[Machine contract][linked-defs] · [Named result theorem][example]
+
+`Linked.openImports` preserves the three unresolved calls, with their
+sites, SysV signatures and unmodeled effects.
+
+| Open obligation in `backupUpdate` | GCC offset | Clang offset |
+| --- | --- | --- |
+| `sqlite3_mutex_enter@plt` | `+0x39` | `+0x43` |
+| `backupOnePage` | `+0x4b` | `+0x55` |
+| `sqlite3_mutex_leave@plt` | `+0x5a` | `+0x64` |
+
+The caller prefix, including the load of `p->rc`, and execution from the
+continuation through the caller's loop and exit remain open. The theorem
+also leaves whole-library linking and query execution open.
+
+### ET_REL computeYMD cut
+
 `Retained.api` reads the existing flattened boundary of the retained
 `computeYMD+0x1d` cut. It publishes `validJulianDay` and retains
 `computeYMD+0x12b:datetimeError` as an open obligation. The replay includes
@@ -91,6 +136,8 @@ CALL, its ordered stack store/read, and return to `computeYMD+0x22` under
 object with its own formal parser, placement and host digest evidence.
 Six data relocations remain outside the cut.
 [Retained object, relocation and model][call]
+
+### Guarded getter
 
 `Getter.readonly_pair` uses the **handwritten** `sqlite3_stmt_readonly`
 query over the same null status and field snapshot. For null, both return 1
@@ -113,9 +160,15 @@ make check CHECK_TARGETS='+Silmaril.Semantics.FunctionBag.Spec.Typed.Defs'
 
 The standalone command builds with warnings as errors, audits the theorem
 axioms and runs LeanChecker on the typed facade, the two prerequisite
-composition examples and the new bag example. It uses committed evidence.
-Use the diagnostic and retained-object replay commands to rebuild and rejoin
-the pinned host evidence. [Diagnostic host replay][predicates] · [Retained replay][call]
+composition examples and the named bag example. It uses committed evidence.
+To verify the linked calls against fresh ELF inputs, rebuild the matrix as
+in the diagnostic host replay, then run
+`python3 -B examples/sqlite-named-bag/replay-linked-call.py "$scratch/build"`.
+This rechecks the full artifact hashes, both static symbol extents in RX
+file-backed segments, dynamic relocation exclusion, GNU and LLVM
+instruction boundaries, and the committed Lean windows. Negative checks
+exercise operand, target-entry and compiler-profile substitutions.
+[Diagnostic host replay][predicates] · [Linked-call replay][linked-replay] · [Retained replay][call]
 
 [api]: ../../Silmaril/Semantics/FunctionBag/Spec/Typed/Defs.lean
 [kernel]: function-bags.md
@@ -130,3 +183,6 @@ the pinned host evidence. [Diagnostic host replay][predicates] · [Retained repl
 [getter]: ../../tools/sqlite-getters-batch-e/README.md
 [getter-rows]: ../../tools/sqlite-getters-batch-e/records.json
 [ordered]: ../../tools/sqlite-getters-batch-d/README.md
+[linked-records]: ../../examples/sqlite-named-bag/linked-call.json
+[linked-defs]: ../../Silmaril/Elf/Corpus/SqliteLinkedFatalCall/Defs.lean
+[linked-replay]: ../../examples/sqlite-named-bag/replay-linked-call.py

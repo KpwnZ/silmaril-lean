@@ -4,6 +4,7 @@ cd "$(dirname "$0")/../.."
 
 lake=${LAKE:-lake}
 typed=Silmaril.Semantics.FunctionBag.Spec.Typed.Defs
+linked=Silmaril.Elf.Corpus.SqliteLinkedFatalCall
 "$lake" build --wfail "+$typed" \
   +Silmaril.Semantics.FunctionBag.Spec.Thms \
   +Silmaril.Compiler.C.PureSpec.Sqlite.Thms \
@@ -11,6 +12,7 @@ typed=Silmaril.Semantics.FunctionBag.Spec.Typed.Defs
   +Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.Thms \
   +Silmaril.Elf.Corpus.SqliteDiagnosticB.Thms \
   +Silmaril.Compiler.C.PureSpec.Sqlite.DiagnosticPredicates.Thms \
+  "+$linked.Thms" \
   +Silmaril.X86.SqliteGetters.Guarded.Stock35401.Thms
 
 scratch=$(mktemp -d)
@@ -38,4 +40,6 @@ mkdir -p "$scratch/SqliteSourceSpec"
   for module do
     SILMARIL_REPLAY_MODULE="$module" "${lean[@]}" tools/compiler-explorer/Replay.lean
   done
-' replay "$scratch" "$typed" DiagnosticPredicateResults SqliteSourceSpec.Checks SqliteNamedBag
+' replay "$scratch" "$typed" "$linked.Evidence" "$linked.Defs" \
+  Silmaril.Proofs.Elf.Corpus.SqliteLinkedFatalCall.Execution "$linked.Thms" \
+  DiagnosticPredicateResults SqliteSourceSpec.Checks SqliteNamedBag

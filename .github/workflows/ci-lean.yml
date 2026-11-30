@@ -16,11 +16,13 @@ permissions:
   contents: read
 
 env:
-  # These files run through the source gates and the dedicated SQLite replay.
-  # Lake does not consume them when selecting library targets.
+  # These paths use source gates, the dedicated SQLite replay, or the named
+  # bag's standalone check. Lake does not consume them as module inputs.
   SCOPE_WORKFLOW_EXCLUSIONS: >-
     scope: SCOPE_EXCLUDE += ".github/workflows/ci-lean.yml"
     ".github/workflows/sqlite-replay-ledger.yml" "tools/sqlite-replay-ledger/**"
+    "examples/sqlite-named-bag/**"
+  SQLITE_NAMED_BAG_TARGET: +Silmaril.Semantics.FunctionBag.Spec.Typed.Defs
 
 jobs:
   check:
@@ -70,8 +72,13 @@ jobs:
         # A pull request checks what its diff can change (HEAD^1 is the base of the
         # merge commit).
         run: |
-          targets=$(make -s scope BASE=${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }} \
-            --eval="$SCOPE_WORKFLOW_EXCLUSIONS")
+          base="${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}"
+          targets=$(make -s scope BASE="$base" --eval="$SCOPE_WORKFLOW_EXCLUSIONS")
+          if [[ -n "$base" && " $targets " != *" $SQLITE_NAMED_BAG_TARGET "* ]] &&
+             { [[ " $targets " == *" +Silmaril.Elf.Corpus.SqliteLinkedFatalCall.Thms "* ]] ||
+               ! git diff --quiet "$base" -- examples/sqlite-named-bag; }; then
+            targets="${targets:+$targets }$SQLITE_NAMED_BAG_TARGET"
+          fi
           echo "CHECK_TARGETS=$targets" >> "$GITHUB_ENV"
           echo "Lake targets: ${targets:-none, so only the source gates run}"
       - name: Install independent Wasm execution oracle
@@ -129,8 +136,13 @@ jobs:
         # A pull request checks what its diff can change. HEAD^1 is the base
         # of the merge commit.
         run: |
-          targets=$(make -s scope BASE=${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }} \
-            --eval="$SCOPE_WORKFLOW_EXCLUSIONS")
+          base="${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}"
+          targets=$(make -s scope BASE="$base" --eval="$SCOPE_WORKFLOW_EXCLUSIONS")
+          if [[ -n "$base" && " $targets " != *" $SQLITE_NAMED_BAG_TARGET "* ]] &&
+             { [[ " $targets " == *" +Silmaril.Elf.Corpus.SqliteLinkedFatalCall.Thms "* ]] ||
+               ! git diff --quiet "$base" -- examples/sqlite-named-bag; }; then
+            targets="${targets:+$targets }$SQLITE_NAMED_BAG_TARGET"
+          fi
           full=$(make -s scope)
           echo "CHECK_TARGETS=$targets" >> "$GITHUB_ENV"
           full_suite=false

@@ -1,0 +1,133 @@
+{
+  "schema": 1,
+  "caller": "backupUpdate",
+  "leaf": "isFatalError",
+  "profiles": {
+    "diagnostic-gcc": {
+      "profile": {
+        "version": "3.54.1",
+        "recipe": "GCC -O2 -fno-inline, diagnostic",
+        "path": "no-inline/gcc.so",
+        "vendored": false,
+        "sha256": "3466c1e95e824cda0ac51cd4a350936aae50bcd9d7362e200eb66e4ac35e1f2d",
+        "counts": [
+          2612,
+          2597,
+          75,
+          9,
+          2528,
+          0
+        ]
+      },
+      "caller": {
+        "sha256": "3466c1e95e824cda0ac51cd4a350936aae50bcd9d7362e200eb66e4ac35e1f2d",
+        "symbolTable": 26,
+        "symbolIndex": 2093,
+        "sectionIndex": 12,
+        "fileOffset": 415424,
+        "address": 415424,
+        "size": 124
+      },
+      "callerBodySha256": "b9d05aac4cc9df1e61b8f881dc8291d2d5b6ee03562e07dc7cbdd7244f39fb6b",
+      "leaf": {
+        "sha256": "3466c1e95e824cda0ac51cd4a350936aae50bcd9d7362e200eb66e4ac35e1f2d",
+        "symbolTable": 26,
+        "symbolIndex": 255,
+        "sectionIndex": 12,
+        "fileOffset": 70304,
+        "address": 70304,
+        "size": 19
+      },
+      "leafBodySha256": "bf0079f83930b7dfceb7c01a6f53a17ebe98ef6d90843aeea27e9829a2003169",
+      "site": {
+        "offset": 36,
+        "fileOffset": 415460,
+        "address": 415460,
+        "bytes": "e8b7bbfaff",
+        "rel32": -345161,
+        "continuation": 415465,
+        "continuationBytes": "85c0"
+      },
+      "openCalls": [
+        {
+          "offset": 57,
+          "address": 54864,
+          "symbol": "sqlite3_mutex_enter@plt"
+        },
+        {
+          "offset": 75,
+          "address": 415024,
+          "symbol": "backupOnePage"
+        },
+        {
+          "offset": 90,
+          "address": 54720,
+          "symbol": "sqlite3_mutex_leave@plt"
+        }
+      ]
+    },
+    "diagnostic-clang": {
+      "profile": {
+        "version": "3.54.1",
+        "recipe": "Clang -O2 -fno-inline, diagnostic",
+        "path": "no-inline/clang-19.so",
+        "vendored": false,
+        "sha256": "c4e727fbbcf703cf10bbcf9a0a1f4c65c749d4e234c8b6ec03f7edef69a96d5f",
+        "counts": [
+          2603,
+          2597,
+          43,
+          8,
+          2552,
+          0
+        ]
+      },
+      "caller": {
+        "sha256": "c4e727fbbcf703cf10bbcf9a0a1f4c65c749d4e234c8b6ec03f7edef69a96d5f",
+        "symbolTable": 26,
+        "symbolIndex": 709,
+        "sectionIndex": 12,
+        "fileOffset": 150736,
+        "address": 150736,
+        "size": 127
+      },
+      "callerBodySha256": "01d8cc13b55cbcb370637e50308db8041d69dd3c962b98993d1b630f4aaafbbb",
+      "leaf": {
+        "sha256": "c4e727fbbcf703cf10bbcf9a0a1f4c65c749d4e234c8b6ec03f7edef69a96d5f",
+        "symbolTable": 26,
+        "symbolIndex": 178,
+        "sectionIndex": 12,
+        "fileOffset": 74144,
+        "address": 74144,
+        "size": 20
+      },
+      "leafBodySha256": "b1a3a8574924cf2ccfa5b010ead329e46cabf21db2307feef5e45ac35d508052",
+      "site": {
+        "offset": 45,
+        "fileOffset": 150781,
+        "address": 150781,
+        "bytes": "e89ed4feff",
+        "rel32": -76642,
+        "continuation": 150786,
+        "continuationBytes": "85c0"
+      },
+      "openCalls": [
+        {
+          "offset": 67,
+          "address": 46624,
+          "symbol": "sqlite3_mutex_enter@plt"
+        },
+        {
+          "offset": 85,
+          "address": 74432,
+          "symbol": "backupOnePage"
+        },
+        {
+          "offset": 100,
+          "address": 46480,
+          "symbol": "sqlite3_mutex_leave@plt"
+        }
+      ]
+    }
+  }
+}
