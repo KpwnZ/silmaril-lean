@@ -2,7 +2,7 @@ module
 
 public import Silmaril.Formats.Parquet.FlatPage.Defs
 public import Silmaril.Formats.Parquet.Payload.Defs
-public import Silmaril.Formats.Parquet.Plain.Defs
+public import Silmaril.Formats.Parquet.Plain.ByteArray.Defs
 
 /-! A checked adapter from explicit Parquet data-page parameters and an exact
 body slice to a typed list of nullable scalar slots. -/
@@ -42,6 +42,7 @@ structure Parameters where
 /-- Physical values supported by the existing PLAIN codec. -/
 inductive Kind where
   | int32 | int64 | boolean | floatBits | doubleBits | fixedLenBytes (width : Nat)
+  | byteArray (limits : Plain.ByteArray.Limits)
   deriving DecidableEq, Repr
 
 abbrev Kind.Value : Kind → Type
@@ -51,6 +52,7 @@ abbrev Kind.Value : Kind → Type
   | .floatBits => UInt32
   | .doubleBits => UInt64
   | .fixedLenBytes _ => Bytes
+  | .byteArray _ => Bytes
 
 def Kind.readPlain : (kind : Kind) → Nat → Bytes → Except Plain.Error (List kind.Value)
   | .int32 => Plain.decodeInt32
@@ -59,6 +61,7 @@ def Kind.readPlain : (kind : Kind) → Nat → Bytes → Except Plain.Error (Lis
   | .floatBits => Plain.decodeFloatBits
   | .doubleBits => Plain.decodeDoubleBits
   | .fixedLenBytes width => Plain.decodeFixedLenBytes width
+  | .byteArray limits => Plain.ByteArray.decode limits
 
 inductive Error where
   | unsupportedEncoding (id : Int)
@@ -84,12 +87,12 @@ def Limits.payloadBounds (limits : Limits) (sizes : Sizes) (levelBytes : Nat) : 
 def v2Codec (columnCodec : Int) (isCompressed : Option Bool) : Int :=
   if isCompressed.getD true then columnCodec else Payload.Codec.uncompressed.id
 
-/-- Validate the exact input extent and page-wide caps before making slices
-or expanding a payload. The Thrift header stores page sizes as signed i32. -/
-def validate (params : Parameters) (limits : Limits) (source : Bytes) :
+/-- Validate the caller's selected encoding, the exact input extent, and
+page-wide caps before making slices or expanding a payload. -/
+def validateFor (encoding : Int) (params : Parameters) (limits : Limits) (source : Bytes) :
     Except Error FlatPage.Layout :=
   let sizeLimit : Nat := 2 ^ 31
-  if params.encoding ≠ 0 then .error (.unsupportedEncoding params.encoding)
+  if params.encoding ≠ encoding then .error (.unsupportedEncoding params.encoding)
   else if sizeLimit ≤ params.sizes.compressed ∨ sizeLimit ≤ params.sizes.uncompressed then
     .error .invalidPageSize
   else if limits.compressedBytes < params.sizes.compressed then .error (.payload .compressedLimit)
@@ -101,6 +104,11 @@ def validate (params : Parameters) (limits : Limits) (source : Bytes) :
     match params.schema.layout? with
     | some layout => .ok layout
     | none => .error (.levels .unsupportedLevels)
+
+/-- Validate a PLAIN page. -/
+def validate (params : Parameters) (limits : Limits) (source : Bytes) :
+    Except Error FlatPage.Layout :=
+  validateFor 0 params limits source
 
 /-- V2 leaves the level prefix uncompressed. Its extent must fit both sizes
 before either size is reduced to describe the scalar suffix. -/
@@ -143,14 +151,20 @@ def prepareV2 (params : Parameters) (limits : Limits) (layout : FlatPage.Layout)
         (v2Codec params.codec isCompressed) encoded).mapError Error.payload
       pure ⟨mask, Bytes.ofList scalars⟩
 
-/-- Establish a checked mask and the exact decompressed scalar slice. -/
-def prepare (params : Parameters) (limits : Limits) (source : Bytes) : Except Error Prepared := do
-  let layout ← validate params limits source
+/-- Establish a checked mask and the exact decompressed value slice for the
+encoding already selected by the physical decoder. -/
+def prepareFor (encoding : Int) (params : Parameters) (limits : Limits) (source : Bytes) :
+    Except Error Prepared := do
+  let layout ← validateFor encoding params limits source
   match params.version with
   | .v1 definitionEncoding repetitionEncoding =>
     prepareV1 params limits layout definitionEncoding repetitionEncoding source
   | .v2 nulls rows repetitionBytes definitionBytes isCompressed =>
     prepareV2 params limits layout nulls rows repetitionBytes definitionBytes isCompressed source
+
+/-- Prepare a PLAIN page. -/
+def prepare (params : Parameters) (limits : Limits) (source : Bytes) : Except Error Prepared :=
+  prepareFor 0 params limits source
 
 /-- For V1 the scalar count comes from the mask. For V2 preparation has
 already checked that the mask count equals the header's present count. -/
@@ -190,12 +204,13 @@ def PreparedWire (params : Parameters) (limits : Limits) (layout : FlatPage.Layo
           (params.sizes.uncompressed - definitionBytes) (v2Codec params.codec isCompressed)
           encoded page.scalars.toList
 
-/-- The exact size of an admitted PLAIN scalar sequence. -/
-def Kind.plainByteCount (kind : Kind) (count : Nat) : Nat :=
-  match kind with
-  | .int32 | .floatBits => count * 4
-  | .int64 | .doubleBits => count * 8
-  | .boolean => Plain.booleanByteCount count
-  | .fixedLenBytes width => count * width
+/-- Fixed-width sizes depend on the expected count. BYTE_ARRAY sizes also
+include the four-octet length and actual payload of each returned value. -/
+def Kind.plainByteCount : (kind : Kind) → Nat → List kind.Value → Nat
+  | .int32, count, _ | .floatBits, count, _ => count * 4
+  | .int64, count, _ | .doubleBits, count, _ => count * 8
+  | .boolean, count, _ => Plain.booleanByteCount count
+  | .fixedLenBytes width, count, _ => count * width
+  | .byteArray _, _, values => Plain.ByteArray.encodedSize values
 
 end Silmaril.Formats.Parquet.ScalarPage
