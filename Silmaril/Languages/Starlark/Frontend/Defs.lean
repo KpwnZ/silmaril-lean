@@ -124,13 +124,27 @@ structure LocatedImport where
   exported : LocatedString
   localName : LocatedString
 
-/-- Module function suites retain expressions with applications, including branch tests. -/
+/-- Assignment patterns whose leaves are lexical names. -/
+inductive TargetPattern where
+  | name (span : Span) (text : String)
+  | grouped (span : Span) (target : TargetPattern)
+  | tuple (span : Span) (children : List TargetPattern)
+  | list (span : Span) (children : List TargetPattern)
+
+def TargetPattern.span : TargetPattern → Span
+  | .name span _ | .grouped span _ | .tuple span _ | .list span _ => span
+
+/-- Module function suites retain expressions with applications in tests and iterables. -/
 inductive FunctionStmt where
   | scalar (stmt : SourceStmt)
   | returnCall (value : CallOperand)
   | assignCall (target : String) (value : CallOperand)
   | evalCall (value : CallOperand)
   | branch (test : CallOperand) (yes no : List (LocatedStmt FunctionStmt))
+  | forIn (target : TargetPattern) (iterable : CallOperand) (body : List (LocatedStmt FunctionStmt))
+  | breakLoop
+  | continueLoop
+  | assignTarget (target : TargetPattern) (value : CallOperand)
 
 /-- The source forms consumed by the normalized module adapter. -/
 inductive FileCommand where
@@ -380,16 +394,63 @@ private def finishSmallStmt (s : Stream) : Except Diagnostic (Bool × Stream) :=
   | .symbol ";" => .ok (false, s.pop)
   | _ => expect "a semicolon or end of line" s
 
+private def parseTargetAtom : Nat → Stream → Except Diagnostic (TargetPattern × Stream)
+  | 0, s => failAt .exhausted s
+  | fuel + 1, s => do
+    let spanTo (rest : Stream) : Span := ⟨s.peek.span.start, rest.lastEnd⟩
+    let next := s.pop
+    let (pattern, rest) : TargetPattern × Stream ← match s.peek.kind with
+      | .name name => pure (.name s.peek.span name, next)
+      | .symbol "[" => do
+        let (children, rest) ← parseDisplayItems (parseTargetAtom fuel) "]" fuel next []
+        return (.list (spanTo rest) children, rest)
+      | .symbol "(" => do
+        if next.peek.kind = .symbol ")" then
+          return (.tuple (spanTo next.pop) [], next.pop)
+        let (first, rest) ← parseTargetAtom fuel next
+        if rest.peek.kind = .symbol "," then
+          let (children, rest) ← parseDisplayItems (parseTargetAtom fuel) ")" fuel rest.pop [first]
+          return (.tuple (spanTo rest) children, rest)
+        let rest ← consumeSymbol ")" rest
+        return (.grouped (spanTo rest) first, rest)
+      | _ => expect "a loop target pattern" s
+    match rest.peek.kind with
+    | .symbol "." => failAt (.unsupported .attribute) rest
+    | .symbol "[" => failAt (.unsupported .subscript) rest
+    | _ => return (pattern, rest)
+
+/-- Parse the tail of a bare comma list. Each comma requires another item. -/
+private def parseBareCommaTail {α : Type} (item : Stream → Except Diagnostic (α × Stream)) :
+    Nat → Stream → List α → Except Diagnostic (List α × Stream)
+  | 0, s, _ => failAt .exhausted s
+  | fuel + 1, s, accumulated => do
+    let (value, rest) ← item s
+    let accumulated := value :: accumulated
+    if rest.peek.kind = .symbol "," then parseBareCommaTail item fuel rest.pop accumulated
+    else return (accumulated.reverse, rest)
+
+private def parseTargetPattern (fuel : Nat) (s : Stream) : Except Diagnostic (TargetPattern × Stream) := do
+  let (first, rest) ← parseTargetAtom fuel s
+  if rest.peek.kind = .symbol "," then
+    let (children, rest) ← parseBareCommaTail (parseTargetAtom fuel) fuel rest.pop [first]
+    return (.tuple ⟨s.peek.span.start, rest.lastEnd⟩ children, rest)
+  return (first, rest)
+
 private structure SuiteGrammar (Stmt Test : Type) where
   small : Nat → Bool → Stream → Except Diagnostic (Stmt × Stream)
   test : Nat → Stream → Except Diagnostic (Test × Stream)
   branch : Test → List (LocatedStmt Stmt) → List (LocatedStmt Stmt) → Stmt
+  iterable : Nat → Stream → Except Diagnostic (Test × Stream) := test
+  forIn : Option (TargetPattern → Test → List (LocatedStmt Stmt) → Stmt) := none
+  breakLoop : Option Stmt := none
+  continueLoop : Option Stmt := none
 
 private def scalarSuite : SuiteGrammar SourceStmt SourceExpr :=
-  ⟨parseSmallStmt, fun fuel => parseExpr fuel 0, fun test yes no => .branch test (sequence yes) (sequence no)⟩
+  { small := parseSmallStmt, test := fun fuel => parseExpr fuel 0,
+    branch := fun test yes no => .branch test (sequence yes) (sequence no) }
 
 -- The block loop consumes one statement or newline per iteration. Each descent
--- into a branch suite consumes the heading and its layout tokens.
+-- into a compound suite consumes the heading and its layout tokens.
 mutual
 
 private def parseBlock {Stmt Test : Type} (grammar : SuiteGrammar Stmt Test) (exprFuel : Nat) (inFunction : Bool) :
@@ -399,9 +460,19 @@ private def parseBlock {Stmt Test : Type} (grammar : SuiteGrammar Stmt Test) (ex
     match s.peek.kind with
     | .eof | .outdent => return (statements.reverse, s)
     | .newline => parseBlock grammar exprFuel inFunction fuel true s.pop statements
-    | .keyword "def" | .keyword "for" =>
+    | .keyword "def" =>
       if lineStart then failAt (.unsupported .compoundStatement) s
       else expect "a simple statement" s
+    | .keyword "for" =>
+      unless lineStart do return ← expect "a simple statement" s
+      let some loop := grammar.forIn | failAt (.unsupported .compoundStatement) s
+      unless inFunction do return ← failAt (.unsupported .compoundStatement) s
+      let (target, marker) ← parseTargetPattern exprFuel s.pop
+      unless marker.peek.kind = .keyword "in" do return ← expect "'in'" marker
+      let (iterable, afterIterable) ← grammar.iterable exprFuel marker.pop
+      let (body, rest) ← parseSuite grammar exprFuel fuel (← consumeSymbol ":" afterIterable)
+      let located := ⟨⟨s.peek.span.start, rest.lastEnd⟩, loop target iterable body⟩
+      parseBlock grammar exprFuel inFunction fuel true rest (located :: statements)
     | .keyword "if" =>
       unless lineStart do return ← expect "a simple statement" s
       unless inFunction do return ← failAt .topLevelIf s
@@ -409,7 +480,13 @@ private def parseBlock {Stmt Test : Type} (grammar : SuiteGrammar Stmt Test) (ex
       let located := ⟨⟨s.peek.span.start, rest.lastEnd⟩, stmt⟩
       parseBlock grammar exprFuel inFunction fuel true rest (located :: statements)
     | _ =>
-      let (stmt, rest) ← grammar.small exprFuel inFunction s
+      let control := match s.peek.kind with
+        | .keyword "break" => grammar.breakLoop
+        | .keyword "continue" => grammar.continueLoop
+        | _ => none
+      let (stmt, rest) ← match control with
+        | some stmt => pure (stmt, s.pop)
+        | none => grammar.small exprFuel inFunction s
       let statements := ⟨⟨s.peek.span.start, rest.lastEnd⟩, stmt⟩ :: statements
       let (lineStart, next) ← finishSmallStmt rest
       parseBlock grammar exprFuel inFunction fuel lineStart next statements
@@ -731,6 +808,19 @@ private def parseRootCall (exprFuel : Nat) (s : Stream) :
     else return some (value, rest)
   | _ => return none
 
+private def parseModuleValue (exprFuel : Nat) (s : Stream) : Except Diagnostic (CallOperand × Stream) := do
+  if s.peek.kind = .symbol "{" then
+    let (display, rest) ← parseMappingDisplay exprFuel s
+    return (.display ⟨s.peek.span.start, rest.lastEnd⟩ display, rest)
+  parseModuleExpr exprFuel s
+
+private def parsePatternRhs (fuel : Nat) (s : Stream) : Except Diagnostic (CallOperand × Stream) := do
+  let (first, rest) ← parseModuleValue fuel s
+  if rest.peek.kind = .symbol "," then
+    let (elements, rest) ← parseBareCommaTail (parseModuleValue fuel) fuel rest.pop [first]
+    return (.tuple ⟨s.peek.span.start, rest.lastEnd⟩ elements, rest)
+  return (first, rest)
+
 private def parseFunctionSmall (exprFuel : Nat) (inFunction : Bool) (s : Stream) :
     Except Diagnostic (FunctionStmt × Stream) := do
   if inFunction then
@@ -742,13 +832,24 @@ private def parseFunctionSmall (exprFuel : Nat) (inFunction : Bool) (s : Stream)
       if let some (value, rest) ← parseRootCall exprFuel s.pop.pop then
         return (.assignCall target value, rest)
     | _ =>
+      -- Commit to a pattern only at the statement's assignment marker.
+      if let .ok (target, marker) := parseTargetPattern exprFuel s then
+        if marker.peek.kind = .symbol "=" then
+          let (value, rest) ← parsePatternRhs exprFuel marker.pop
+          return (.assignTarget target value, rest)
       if let some (value, rest) ← parseRootCall exprFuel s then
         return (.evalCall value, rest)
   let (stmt, rest) ← parseSmallStmt exprFuel inFunction s
   return (.scalar stmt, rest)
 
-private def moduleSuite : SuiteGrammar FunctionStmt CallOperand :=
-  ⟨parseFunctionSmall, parseModuleExpr, .branch⟩
+private def moduleSuite : SuiteGrammar FunctionStmt CallOperand where
+  small := parseFunctionSmall
+  test := parseModuleExpr
+  branch := .branch
+  iterable := parseModuleValue
+  forIn := some .forIn
+  breakLoop := some .breakLoop
+  continueLoop := some .continueLoop
 
 private def parseFileSmall (exprFuel : Nat) (s : Stream) : Except Diagnostic (FileCommand × Stream) := do
   match s.remaining with

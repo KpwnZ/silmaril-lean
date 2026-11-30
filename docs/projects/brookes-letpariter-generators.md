@@ -20,17 +20,18 @@ specified derivations and their direct machine presentations.
 | `rename`, `bsubst` | Open for typed renaming and simultaneous pure bound substitution. |
 | `op`, `let₁`, `pair`, `let₂`, `inl`, `inr`, `case`, `abort`, `iter` | Open for these typed congruence constructors. |
 | `par` | Parallel-context refinement composes at the machine level. The writer instance below checks one use of this typed constructor. A general typed result is open. |
-| `swap`, `assoc` | Exact typed generators are open. Machine scheduler associativity preserves labels and stores under control rebracketing. The typed `assoc` endpoint also destructures and repacks its result. |
-| `purePair`, `unitLeft`, `unitRight`, `map`, `parCaseLeft`, `parCaseRight` | Open for the exact typed generators. |
+| `swap`, `assoc`, `unitLeft`, `unitRight`, `letEta` | Mutual ranked weak simulations on the exact canonical machines for all typed derivations and environments. [Structural law theorems][structural-laws] |
+| `purePair`, `map`, `parCaseLeft`, `parCaseRight` | Open for the exact typed generators. |
 | `letBeta` | Open for the exact typed generator. |
-| `letEta` | One checked isolated typed instance, on the productive store/load loop from #5700. Its parallel contexts remain open. |
 | `iterFixpoint` | One checked isolated typed instance and the same instance in a typed parallel writer context, described below. The general generator is open. |
 | `iterUniformity`, `iterBind` | Open for the exact typed generators. |
 
 The actual generated-equation counterexample category is empty in this
 assessment. The generic Boolean-store example from #5695 refutes closure
 of mutual isolated machine observation inclusion under parallel. It has
-no `LetParIter.Equiv` witness. [Context analysis][contexts]
+no `LetParIter.Equiv` witness. The subsequent [canonical lowering audit][audit]
+checks the purity and completed-projection boundaries and the closed native
+`unitEta` case. [Context analysis][contexts]
 
 ## Typed fixpoint instance
 
@@ -81,6 +82,7 @@ make check CHECK_TARGETS='+Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Diverge
 lake env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/BrookesLetParIterGenerators.lean
 ```
 
+[structural-laws]: ../../Silmaril/SSA/Isotope/BrookesLetParIter/Divergence/StructuralLaws/Thms.lean
 [equations]: ../../Silmaril/SSA/Isotope/LetParIter/Equations/Defs.lean
 [observations]: ../../Silmaril/Semantics/Brookes/Divergence/Defs.lean
 [contexts]: brookes-parallel-contexts.md
@@ -92,3 +94,4 @@ lake env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/BrookesLetPar
 [5695]: https://github.com/hiloopai/silmaril-lean/pull/5695
 [5700]: https://github.com/hiloopai/silmaril-lean/pull/5700
 [5727]: https://github.com/hiloopai/silmaril-lean/pull/5727
+[audit]: brookes-letpariter-obstruction.md

@@ -13,6 +13,8 @@ import Silmaril.Languages.Starlark.Frontend.Module.ReturnCallChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.ReturnCallChecks
 import Silmaril.Languages.Starlark.Frontend.Module.AssignmentCallChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.AssignmentCallChecks
+import Silmaril.Languages.Starlark.Frontend.Module.PatternAssignmentChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.PatternAssignmentChecks
 import Silmaril.Languages.Starlark.Frontend.Module.CallStatementChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.CallStatementChecks
 import Silmaril.Languages.Starlark.Frontend.Module.LogicalCallChecks
@@ -21,6 +23,8 @@ import Silmaril.Languages.Starlark.Frontend.Module.ConditionalCallChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.ConditionalCallChecks
 import Silmaril.Languages.Starlark.Frontend.Module.BranchCallChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.BranchCallChecks
+import Silmaril.Languages.Starlark.Frontend.Module.ForChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.ForChecks
 import Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks
 import Silmaril.Languages.Starlark.Frontend.Module.TupleDisplayChecks
@@ -35,13 +39,16 @@ import Silmaril.Languages.Starlark.Frontend.Module.Loader.DefaultCallChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.Loader.DefaultCallChecks
 import Silmaril.Languages.Starlark.Frontend.Module.Loader.KeywordCollectorChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.Loader.KeywordCollectorChecks
+import Silmaril.Languages.Starlark.Frontend.Module.Loader.LiveSpreadChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.Loader.LiveSpreadChecks
 
 open Lean Silmaril.Languages.Starlark.Frontend
 open Silmaril.Languages.Starlark.Frontend.Module
   (Observation controls spreadControls computedCallControls returnCallControls assignmentCallControls callStatementControls logicalCallControls
     conditionalCallControls branchCallControls branchSyntaxControls branchSpanSource branchTestSpans
     listDisplayControls listSyntaxControls listSpanSource listDisplaySpans
-    tupleDisplayControls tupleSyntaxControls tupleSpanSource tupleDisplaySpans)
+    tupleDisplayControls tupleSyntaxControls tupleSpanSource tupleDisplaySpans forControls forSyntaxControls
+    patternAssignmentControls patternAssignmentSyntax)
 
 private def moduleObservation (expected : Observation) : Json :=
   let (phase, want) := match expected with
@@ -54,6 +61,13 @@ private def moduleObservation (expected : Observation) : Json :=
     | .requiredAfterDefault _ => ("validation", "required parameter may not follow optional")
     | .invalidStar => ("runtime", "argument after * must be iterable")
     | .invalidStarStar => ("runtime", "argument after ** must be a mapping")
+    | .notIterable => ("runtime", "int value is not iterable")
+    | .integerHasNoLength => ("runtime", "len: value of type int has no len")
+    | .unpackArity expected supplied =>
+      let quantity := if supplied < expected then "few" else "many"
+      ("runtime", s!"too {quantity} values to unpack (got {supplied}, want {expected})")
+    | .unpackInteger => ("runtime", "got int in sequence assignment")
+    | .loopControlOutside keyword => ("validation", s!"{keyword} not in a loop")
     | .uninitializedGlobal name => ("runtime", s!"global variable {name} referenced before assignment")
     | .uninitializedLocal name => ("runtime", s!"local variable {name} referenced before assignment")
   Json.mkObj [("phase", toJson phase), ("want", toJson want)]
@@ -95,7 +109,8 @@ open Silmaril.Languages.Starlark.Frontend.Module.Loader
     defaultProducerLabel defaultWrapperLabel defaultProducer tracedDefaultProducer defaultWrapper failingDefaultWrapper
     defaultConsumer failingDefaultConsumer defaultHeaderSource defaultFormalSpans defaultCallHeaderControls
     KwargsControl kwargsProducerLabel kwargsWrapperLabel kwargsProducer kwargsWrapper
-    kwargsControls kwargsHeaderControls kwargsModuleControls kwargsFormalSpans)
+    kwargsControls kwargsHeaderControls kwargsModuleControls kwargsFormalSpans
+    LiveSpreadControl liveSpreadControls spreadProducer spreadWrapperLabel spreadProducerLabel)
 
 private def keywordLoaderFixture (wrapper : String) (control : KeywordControl) : Json :=
   let (phase, want) := match control.expected with
@@ -158,6 +173,22 @@ private def kwargsLoaderFixture (control : KwargsControl) (preloaded : Bool) : J
   Json.mkObj [("name", toJson (control.name ++ if preloaded then "-preloaded" else "-cold")),
     ("source", toJson control.source), ("accepts", toJson true), ("loader", loader)]
 
+private def liveSpreadLoaderFixture (control : LiveSpreadControl) (preloaded : Bool) : Json :=
+  let (phase, want, aliases) := match control.expected with
+    | .shared => ("publication", "[88]", [("listAlias", toJson "item")])
+    | .overlap => ("runtime", "multiple values for parameter \"other\"", [])
+    | .mappingFirst => ("runtime", "argument after ** must be a mapping", [])
+    | .starOperand => ("runtime", "global variable xs referenced before assignment", [])
+    | .mappingOperand => ("runtime", "global variable kw referenced before assignment", [])
+  let labels := [spreadWrapperLabel, spreadProducerLabel]
+  let requests := if preloaded then labels ++ [spreadWrapperLabel] else labels
+  let preload := if preloaded then [("preload", toJson spreadWrapperLabel)] else []
+  let loader := loaderObservation phase want "" ""
+    [(spreadProducerLabel, spreadProducer), (spreadWrapperLabel, control.wrapper)] requests
+    (("published", toJson labels.reverse) :: preload ++ aliases)
+  Json.mkObj [("name", toJson (control.name ++ if preloaded then "-preloaded" else "-cold")),
+    ("source", toJson control.source), ("accepts", toJson true), ("loader", loader)]
+
 private def headerFixture (control : HeaderControl) : Json :=
   let fields := [("name", toJson control.name), ("source", toJson control.source),
     ("accepts", toJson control.goAccepts)]
@@ -172,8 +203,8 @@ public def main (args : List String) : IO Unit := do
     [("name", toJson fixture.name), ("source", toJson fixture.source),
      ("accepts", toJson fixture.goAccepts)]
   let moduleControls := controls ++ spreadControls ++ computedCallControls ++
-    returnCallControls ++ assignmentCallControls ++ callStatementControls ++ logicalCallControls ++
-      conditionalCallControls ++ branchCallControls ++ listDisplayControls ++ tupleDisplayControls ++
+    returnCallControls ++ assignmentCallControls ++ patternAssignmentControls ++ callStatementControls ++ logicalCallControls ++
+      conditionalCallControls ++ branchCallControls ++ forControls ++ listDisplayControls ++ tupleDisplayControls ++
       collectorModuleControls ++ kwargsModuleControls
   let modules := moduleControls.toArray.map fun control =>
     Json.mkObj [("name", toJson control.name), ("source", toJson control.source),
@@ -186,9 +217,12 @@ public def main (args : List String) : IO Unit := do
       defaultLoaderFixture "imported-default-call-failure-preempts-publication" true false,
       defaultLoaderFixture "go-default-call-effects-once-in-source-order" false true,
       defaultLoaderFixture "go-default-call-failure-retains-prefix-effects" true true] ++
-    kwargsControls.toArray.flatMap (fun control => #[kwargsLoaderFixture control false, kwargsLoaderFixture control true])
-  let moduleSyntax := (branchSyntaxControls ++ listSyntaxControls ++ tupleSyntaxControls).toArray.map
-    fun (name, source, _, accepts) =>
+    kwargsControls.toArray.flatMap (fun control => #[kwargsLoaderFixture control false, kwargsLoaderFixture control true]) ++
+    liveSpreadControls.toArray.flatMap (fun control => #[liveSpreadLoaderFixture control false, liveSpreadLoaderFixture control true])
+  let moduleSyntax := (branchSyntaxControls ++ listSyntaxControls ++ tupleSyntaxControls ++ forSyntaxControls)
+    |>.map fun (name, source, _, accepts) => (name, source, accepts)
+  let moduleSyntax := (moduleSyntax ++ patternAssignmentSyntax).toArray.map
+    fun (name, source, accepts) =>
       Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson accepts)]
   let branchSpans := Json.mkObj [("name", toJson "utf8-branch-test-spans"),
     ("source", toJson branchSpanSource), ("accepts", toJson true),
