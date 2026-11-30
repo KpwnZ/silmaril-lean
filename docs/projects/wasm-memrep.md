@@ -269,14 +269,16 @@ One run each on a 2-vCPU sandbox, whole `lean` process (`lake env lean` on the m
   core-store argument (`_cs`), so their call sites did not change. The integration (below)
   removes the ones whose removal stays inside one proof file and its direct caller.
 
-## Integration on `main` (`wasm/kmem-evaluator`)
+## Integration on `main`
 
 The review slices #722 (`wasm/memrep-kbytes`), #732 (`wasm/core-generic-memory`), #755
 (`wasm/core-generic-step`), #764 (`wasm/core-kmem-engine`), #776 (`wasm/ref-engine-transfer`) and
-#788 (`wasm/ref-core-effects`) form a stack, each based on the one before. Each step above is one
-slice. The integration branch is the top of the stack with current `main` merged in (a merge
-commit, repeated when `main` moved; every stack commit is kept). The slices stay open for review. The integration changes
-nothing in them except:
+#788 (`wasm/ref-core-effects`) formed a stack, each based on the one before. The six exact
+review heads are ancestors of the #796 merge `b107988e9`. GitHub marked #722 merged, and
+the other five were closed after inclusion was verified.
+[Merge commit](https://github.com/hiloopai/silmaril-lean/commit/b107988e9f966c660ab5a2f6ffee281ca9f65a5b)
+
+The integration ported downstream proofs and fixtures.
 
 * **Porting `main`'s new proofs.** `main` added proofs about linked sessions with host imports
   (`Proofs/Wasm/Component/Reference/HLinkedSession`, and parts of `LinkedSessionFwd/TrapS`,
