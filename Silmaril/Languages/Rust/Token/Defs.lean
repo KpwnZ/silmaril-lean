@@ -72,6 +72,8 @@ inductive RawKind where
   | lineComment
   | blockComment
   | docComment
+  | bom
+  | shebang
   deriving DecidableEq, Repr
 
 /-- A raw lexeme with its exact spelling and byte span. -/

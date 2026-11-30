@@ -396,7 +396,7 @@ private def scanHead (first : Char) (rest : List Char) : ScanStep :=
     else if isWordStart c then wordStep c rest
     else if c.isDigit then decimalStep rest
     else if "+-*/%^!&|=<>@.,;:#$?~".contains c then .ok (.punct c, 0)
-    else if c.toNat == 0xfeff then .error (.unsupported, 0, "byte order marks are outside the source profile")
+    else if c.toNat == 0xfeff then .error (.unsupported, 0, "byte order mark must be the first character")
     else if c.toNat > 127 then .error (.unsupported, 0, "non-ASCII source token")
     else .error (.invalidLexeme, 0, "unrecognized source character")
 
@@ -431,14 +431,39 @@ private def scan (remaining : List Char) (offset : Nat) (reversed : List Lexeme)
 termination_by remaining.length
 decreasing_by simp [List.length_drop]; omega
 
+-- rustc calls str::lines after CRLF normalization. A CR immediately before
+-- the final CRLF is therefore also part of the line ending rustc leaves behind.
+private def shebangWidth : List Char → Nat → Nat
+  | '\r' :: '\r' :: '\n' :: _, width => width
+  | '\r' :: '\n' :: _, width | '\n' :: _, width | [], width => width
+  | _ :: rest, width => shebangWidth rest (width + 1)
+
+private def scanShebang (chars : List Char) (offset : Nat) (reversed : List Lexeme) :
+    Except Diagnostic (List Lexeme) :=
+  if isShebang chars then
+    let width := shebangWidth chars 0
+    let text := String.ofList (chars.take width)
+    let stop := offset + text.utf8ByteSize
+    scan (chars.drop width) stop (⟨⟨offset, stop⟩, .shebang, text⟩ :: reversed)
+  else scan chars offset reversed
+
+private def scanSource (chars : List Char) : Except Diagnostic (List Lexeme) :=
+  match chars with
+  | c :: rest =>
+    if c.toNat == 0xfeff then
+      let text := String.singleton c
+      let stop := text.utf8ByteSize
+      scanShebang rest stop [⟨⟨0, stop⟩, .bom, text⟩]
+    else scanShebang chars 0 []
+  | [] => scanShebang [] 0 []
+
 /-- Scan the Rust 2024 v1 source fragment, retaining exact spelling and UTF-8
 byte spans. This profile admits Rust whitespace, comments, words and raw
 identifiers using Unicode 16.0.0 XID properties and the Rust Reference's
 underscore and joiner rules, ordinary ASCII lifetimes, numeric literals,
 cooked and raw forms of ordinary, byte and C strings, punctuation, and
-physical delimiters. BOMs and shebangs are
-unsupported. Identifier spellings retain raw markers and canonically equivalent
-spellings verbatim.
+physical delimiters. Identifier spellings retain raw markers and canonically
+equivalent spellings verbatim.
 
 Cooked strings admit line breaks, simple escapes, and backslash-newline
 continuations. Hex escapes `\xNN` range from `00` to `7f` in ordinary strings
@@ -506,12 +531,21 @@ token input and rejects suffixes on character and byte expressions and
 patterns. This source profile rejects all such suffixes during lexing pending
 suffix support. Grouping preserves the original spelling. No character or byte
 expression AST is added by this slice.
+
+An initial U+FEFF and a shebang at the start of the source after that optional
+BOM are kept as separate raw trivia. The
+[input-format Reference](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/input-format.md)
+specifies BOM removal, CRLF normalization, then shebang removal. The pinned
+[source normalization](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_span/src/lib.rs#L2228-L2244)
+and [tokenizer](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_lexer/src/lib.rs#L255-L278)
+apply that order. As in the tokenizer, whitespace and ordinary comments
+(including across lines) may intervene before the `[` of an inner attribute;
+doc comments stop that lookahead. A shebang extends to the end of its line or
+EOF. rustc leaves the line ending for lexing, so the line ending remains raw
+whitespace here. An isolated CR away from a line ending stays in the shebang.
+All spellings and byte ranges refer to the original source.
 -/
 public def lex (source : String) : Except Diagnostic RawStream :=
-  let chars := source.toList
-  if isShebang chars then
-    .error ⟨.lex, .unsupported, ⟨0, 2⟩, none, "shebangs are outside the source profile"⟩
-  else
-    (scan chars 0 []).map fun lexemes => ⟨.rust2024V1, source.utf8ByteSize, lexemes⟩
+  (scanSource source.toList).map fun lexemes => ⟨.rust2024V1, source.utf8ByteSize, lexemes⟩
 
 end Silmaril.Languages.Rust
