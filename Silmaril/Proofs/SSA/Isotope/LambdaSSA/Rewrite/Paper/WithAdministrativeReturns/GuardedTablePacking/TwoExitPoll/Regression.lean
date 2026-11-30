@@ -1,5 +1,6 @@
 module
 
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Refinement.Ordered.Source.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Refinement.Ordered.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Refinement.Thms
 meta import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Refinement.Defs
@@ -1668,6 +1669,40 @@ example : ¬ Pending.Check.Refinement.Ordered.ValidInBottomModels (poll 1 false 
   intro valid
   have checked := Pending.Check.Refinement.Ordered.included_eq_true_iff_valid.2 valid
   cases checked
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : Pending.Check.Refinement.Ordered.Source.ValidInBottomModels spinningArm (nestedProbe false) :=
+  (Pending.Check.Refinement.Ordered.Source.sourceIncluded_eq_true_iff_valid _ _).1 (by decide)
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : ¬ Pending.Check.Refinement.Ordered.Source.ValidInBottomModels (nestedProbe false) spinningArm :=
+  Pending.Check.Refinement.Ordered.Source.sourceCounterexample_invalid
+    (w := changedQueryWitness) rfl
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : ¬ Pending.Check.Refinement.Ordered.Source.ValidInBottomModels
+    (nestedProbe false) (outlinedProbe true) :=
+  Pending.Check.Refinement.Ordered.Source.sourceCounterexample_invalid
+    (w := changedQueryWitness) rfl
+
+-- The true input at the nonzero public header returns immediately. The
+-- false input performs the same visible request and can spin or return.
+private def distinctExit (e : Fin 3) : RetainedBit.FiniteTrees.Silent.Cycles.Table 2 3 where
+  start := 2
+  program i :=
+    if i = 2 then .stop (fun h => if h 0 then .exit e true else .jump 0 true)
+    else if i = 0 then .ask false (fun h => h 0)
+      (.stop fun _ => .jump 1 false) (.stop fun h => .exit 2 (h 0))
+    else .stop fun h => .jump 1 (!(h 0))
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : Pending.Check.Refinement.sourceCounterexample (distinctExit 0) (distinctExit 1) =
+    some ⟨true, 1, .returned 0 true, true⟩ := rfl
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : ¬ Pending.Check.Refinement.Ordered.Source.ValidInBottomModels (distinctExit 0) (distinctExit 1) :=
+  Pending.Check.Refinement.Ordered.Source.sourceCounterexample_invalid
+    (w := ⟨true, 1, .returned 0 true, true⟩) rfl
 
 end MixedSilentCycles
 

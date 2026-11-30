@@ -20,9 +20,30 @@ namespace Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.With
 
 open Paper.WithCaseBind.BitQuery (signature)
 open ClosedTail.Example (UnitExits exitRoute exitRoute_typed)
-open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Reply.Payload (Bit)
+open Silmaril.Elgot (Iterate LawfulElgotMonad)
+open TwoExitPoll (Atoms encodeBit encodeAnswer)
+open _root_.Silmaril.Isotope.LambdaSSA.Semantics (extend)
+open _root_.Silmaril.Isotope.LambdaSSA.Semantics.Erasure (Primitive region)
+open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Reply.Payload (Bit Answer bit)
+open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Kleisli (value)
 
 variable {K L : Nat} {d : NTable K} {e : NTable L}
+
+/-- The canonical lawful Elgot Kleisli interpretation supplies the coherence,
+central unit, and shared tensor needed by replay soundness. Compatibility
+at the two constructor queries covers every typed primitive argument. -/
+theorem erased_eq_of_valid_requests {M : Type → Type}
+    [Monad M] [LawfulMonad M] [Iterate M] [LawfulElgotMonad M]
+    {r s : Region signature.Instr} {L : LCtx (Ty Empty)}
+    {hr : HasType [Bit] r L} {hs : HasType [Bit] s L} (valid : Valid hr hs) (q : Bool)
+    (request : Bool → value Bit → M (value Answer))
+    (raw : Primitive M signature.Instr (Sigma Atoms))
+    (badTerm : M (Value (Sigma Atoms))) (badRegion : M TwoExitPoll.Result)
+    (compatible : ∀ opcode b, raw (.ask opcode) (encodeBit (bit b)) =
+      request opcode (bit b) >>= pure ∘ encodeAnswer) :
+    region badTerm badRegion raw (extend (fun _ => .unit) (encodeBit (bit q))) r =
+      region badTerm badRegion raw (extend (fun _ => .unit) (encodeBit (bit q))) s :=
+  erased_eq_of_valid_requests_proof valid q request raw badTerm badRegion compatible
 
 /-- The literal ordered evaluator with the prefix interpretation is a
 test of validity in the existing coherent shared-tensor model class. -/
