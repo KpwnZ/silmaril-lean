@@ -154,7 +154,7 @@ def reconcile_shard(snapshot, path, inputs, entries, batches, areas, seen, refer
     shard = snapshot.load(path)
     check_schema_version(shard, "binding shard")
     schema_keys(shard, SHARD_KEYS, "binding shard")
-    required = {"reference", "inventory", "status", "upstream_refinement", "profile", "model", "empirical", "forms"}
+    required = {"reference", "inventory", "status", "upstream_refinement", "profile", "model", "forms"}
     missing = required - shard.keys()
     require(not missing, f"unsupported binding schema: missing fields {sorted(missing)}")
     require(shard["status"] == "experimental" and shard["upstream_refinement"] == "unproved",
@@ -206,11 +206,16 @@ def reconcile_shard(snapshot, path, inputs, entries, batches, areas, seen, refer
         if key in {"theorems", "value"} or (isinstance(value, str) and value.endswith(".lean")):
             repository_path(snapshot, value, ".lean")
     declared_constructors = constructors(snapshot.read(defs))
-    empirical = shard["empirical"]
-    require(empirical["kind"] == "sample differential check", "unsupported empirical evidence kind")
-    require(empirical["runtime_pin"] == shard["reference"] + "#runtime.image", "invalid empirical runtime pin")
-    fixture = repository_path(snapshot, empirical["fixture"], ".lean")
-    runner = repository_path(snapshot, empirical["runner"], ".py")
+    differential = {"status": "no_differential_declared"}
+    if "empirical" in shard:
+        empirical = shard["empirical"]
+        require(empirical["kind"] == "sample differential check", "unsupported empirical evidence kind")
+        require(empirical["runtime_pin"] == shard["reference"] + "#runtime.image", "invalid empirical runtime pin")
+        differential = {
+            "status": "shard_fixture_only",
+            "fixture": repository_path(snapshot, empirical["fixture"], ".lean"),
+            "runner": repository_path(snapshot, empirical["runner"], ".py"),
+        }
 
     forms = shard["forms"]
     require(forms, "empty form ledger")
@@ -249,6 +254,10 @@ def reconcile_shard(snapshot, path, inputs, entries, batches, areas, seen, refer
             require(constructor in declared_constructors, f"{name}: unknown Lean Command constructor {constructor!r}")
         require(not ({"cases", "empirical_cases"} <= form.keys()), f"{name}: ambiguous sample declarations")
         samples = strings(form.get("empirical_cases", form.get("cases", [])), "sample cases")
+        require(not samples or "empirical" in shard, f"{name}: sample cases without a shard fixture")
+        sampled = dict(differential, cases=samples)
+        if samples:
+            sampled["status"] = "form_samples_declared"
         entries[name]["modeled_forms"].append({
             **form,
             "shard": path,
@@ -257,10 +266,7 @@ def reconcile_shard(snapshot, path, inputs, entries, batches, areas, seen, refer
                 "status": "kernel_check_linked", "defs": defs, "kernel_examples": checks,
                 "constructor": constructor,
             },
-            "sampled_differential": {
-                "status": "form_samples_declared" if samples else "shard_fixture_only",
-                "cases": samples, "fixture": fixture, "runner": runner,
-            },
+            "sampled_differential": sampled,
             "upstream_refinement": shard["upstream_refinement"],
             "excluded_forms": [{"text": text} for text in exclusions],
         })
@@ -371,6 +377,8 @@ def reconcile(snapshot):
             form["sampled_differential"]["status"] == "form_samples_declared" for form in form_rows),
         "form_records_with_shard_fixture_only": sum(
             form["sampled_differential"]["status"] == "shard_fixture_only" for form in form_rows),
+        "form_records_without_differential_declaration": sum(
+            form["sampled_differential"]["status"] == "no_differential_declared" for form in form_rows),
         "form_records_with_unproved_upstream_refinement": sum(
             form["upstream_refinement"] == "unproved" for form in form_rows),
         "form_records_with_local_exclusions": sum(bool(form["excluded_forms"]) for form in form_rows),

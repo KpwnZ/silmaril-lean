@@ -134,6 +134,16 @@ class ReconcileTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate exact form"):
             reconcile(self.snapshot)
 
+    def test_model_evidence_can_stand_without_differential_evidence(self):
+        shard = self.snapshot.files[FOUNDATION]
+        del shard["empirical"]
+        with self.assertRaisesRegex(ValueError, "sample cases without a shard fixture"):
+            reconcile(self.snapshot)
+        del shard["forms"][0]["empirical_cases"]
+        result = reconcile(self.snapshot)
+        self.assertEqual(result["counts"]["modeled_form_records"], 1)
+        self.assertEqual(result["counts"]["form_records_without_differential_declaration"], 1)
+
     def test_dangling_inventory_and_constructor(self):
         form = self.snapshot.files[FOUNDATION]["forms"][0]
         for updates, message in (
