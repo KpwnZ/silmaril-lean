@@ -177,6 +177,59 @@ initialization evidence for a dynamic case.
 [SQLite ET_REL bag](sqlite-datetime-bag.md) ·
 [SQLite initialized-image witness](../../tools/sqlite-initialized-image/README.md)
 
+### C translation units
+
+One upstream carrier is a preprocessed translation unit elaborated to Cerberus
+`Ail.TypedProgram`, with its unit identity and the relevant frontend and target
+inputs. Ail keeps declarations, object definitions, function definitions, and
+the external-identifier map. The map records declaration, tentative definition,
+or definition status. A source link witness can record which compatible
+external declarations are reconciled, which definitions provide them, and
+which references remain open at the chosen cut.
+
+- Key internal-linkage entities by the unit identity and `Sym.key`, whose
+  components are the source digest and symbol number. Distinct units can each
+  define `static int helper(void)` under the same spelling. Keep identifiers
+  without linkage in their lexical scopes. Use the linkage determined by the
+  frontend from the declaration and its scope. Storage duration is a
+  separate property.
+- Reconcile external-linkage entities by their external name under a common C
+  type and target ABI profile. A declaration-only row supplies type
+  information. A relevant unresolved use can require a provider, and only a
+  definition can supply one. Resolve tentative definitions under the admitted
+  C profile before applying the object's symbol-binding policy. Use actual
+  visibility and export rules when deciding which definitions can serve at a
+  particular static or dynamic boundary.
+
+For the input sides of the square, a C-to-ET_REL relation would bind the
+specific source unit and compilation configuration to checked object bytes,
+then use `relocatableSyntax` to reach `ObjectFile`. Its interface evidence
+would relate scoped entities to local symbols or retained code/data, and
+external definitions and unresolved uses to their ABI names, symbol bindings,
+visibility and relocations. It must account for generated imports and for
+definitions or references removed by optimization. A first instantiation can
+restrict this relation to the existing static profile with unique strong
+providers and supported relocation kinds. The output relation would connect
+the resolved C program or open cut to the placed section result under the
+chosen layout and runtime contracts. For final ELF, also supply evidence for
+image construction, entry and startup, and the deployment when using dynamic
+binding. The native compiler driver provides candidate assembly and object
+bytes. Their provenance, the compiler and assembler's semantic guarantees, and
+the linked execution claim are separate proof obligations.
+[Typed Ail syntax](../../Silmaril/Cerberus/Ail/Syntax/Defs.lean) ·
+[Native frontend](../../Silmaril/Compiler/Native/Frontend/Defs.lean) ·
+[Native driver and assembly](../../Silmaril/Compiler/Native/Driver/Defs.lean) ·
+[Native correctness obligations](../../Silmaril/Compiler/Native/Correctness/Defs.lean)
+
+### Wasm core modules and components
+
+For core modules, a witness can use a successful `wasm-merge` under its
+supported profile, with named inputs in scope order and an explicit export
+policy. A component adapter can use typed component composition as its link
+relation and use core-module merge evidence where it links core modules within
+that composition.
+[Wasm tool contracts](wasm.md) · [Component semantics](component-semantics.md)
+
 ## Cross-vocabulary translation on a fixed cut
 
 `CrossVocabulary.Syntax` specifies a sort vocabulary and two families indexed by
