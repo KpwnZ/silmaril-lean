@@ -2,12 +2,11 @@ module
 
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Cell.Replace.Defs
 
+import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Cell.Common
+
 import Silmaril.Semantics.Rust.RustBelt.CPS.Operational.Iris.Heap.Thms
-import Silmaril.Semantics.Rust.RustBelt.CPS.Operational.Iris.Lifting.Thms
-import Silmaril.Semantics.Rust.RustBelt.CPS.Operational.Iris.Memcpy.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Function.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Owned.Thms
-import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Spawn.Boxed.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Thms
 
 public section
@@ -15,7 +14,7 @@ public section
 namespace Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing
 
 open Silmaril.Semantics.Rust.RustBelt
-open CPS CPS.Typing CPS.Typing.Packed CPS.Typing.Shared
+open CPS CPS.Typing CPS.Typing.Packed CPS.Typing.Shared Cell
 open Iris Iris.BI Iris.ProgramLogic Iris.Std Lifetime
 open Operational (Location)
 
@@ -35,63 +34,6 @@ attribute [local simp] closed_value_at fixed_value
   memcpyExpr deleteExpr newExpr
   Expr.letIn Expr.Closed Expr.isClosed Expr.areClosed Expr.substBinder Expr.subst Expr.substEach
   Binder.names Binder.name? List.filterMap
-
-private theorem wp_copy_then (n : Nat) (dst src : Location) (old vs : List Value)
-    (dstSize : old.length = n) (srcSize : vs.length = n) (tail : Expr) (closed : tail.Closed [])
-    (post : Value → IProp GF) :
-    ⊢ mapstoVec dst 1 old -∗ mapstoVec src 1 vs -∗
-      (mapstoVec dst 1 vs -∗ mapstoVec src 1 vs -∗ WP tail {{ post }}) -∗
-      WP (Expr.letIn .anon (memcpyExpr (.lit (.loc dst)) (.lit (.int n)) (.lit (.loc src))) tail)
-        {{ post }} := by
-  iintro Hdst Hsrc Hnext
-  iapply wp_spawn_let .anon _ tail closed
-  ihave Hcopy := wp_memcpy (GF := GF) ⊤ dst src old vs 1 n
-    (congrArg Int.ofNat dstSize) (congrArg Int.ofNat srcSize) $$ [$Hdst $Hsrc]
-  iapply wp_wand $$ Hcopy
-  iintro %_ ⟨_, Hdst, Hsrc⟩
-  inext
-  iunfold Expr.substBinder
-  iapply Hnext $$ Hdst Hsrc
-
-private theorem wp_delete_then (E : ExternalCtx) (L : LocalCtx) (tid : NaInvPoolName)
-    (n : Nat) (own : Ownership GF) (sized : OwnershipHasSize own n) (p : Value)
-    (tail : Expr) (closed : tail.Closed []) (post : Value → IProp GF) :
-    ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗
-      boxOwnership n own tid [p] -∗
-      (NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗ WP tail {{ post }}) -∗
-      WP (Expr.letIn .anon (deleteExpr n p.toExpr) tail) {{ post }} := by
-  iintro #HLft #HE Hpool HL Hbox Hnext
-  iapply wp_spawn_let .anon _ tail closed
-  ihave Hdelete := type_delete_instr E L n own sized p.toExpr
-  iunfold typedInstruction at Hdelete
-  ihave Hdelete := Hdelete $$ %tid HLft HE Hpool HL [Hbox]
-  · iapply (type_ctx_value tid p (boxOwnership n own)).mpr $$ Hbox
-  iapply wp_wand $$ Hdelete
-  iintro %_ ⟨Hpool, HL, _⟩
-  inext
-  iunfold Expr.substBinder
-  iapply Hnext $$ Hpool HL
-
-private theorem wp_new_then (E : ExternalCtx) (L : LocalCtx) (tid : NaInvPoolName)
-    (n : Nat) (tail : Expr) (closed : tail.Closed ["r"]) (post : Value → IProp GF) :
-    ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗
-      (∀ r : Value, NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗
-        boxOwnership n (uninitOwnership n) tid [r] -∗ WP (tail.subst "r" r.toExpr) {{ post }}) -∗
-      WP (Expr.letIn (.named "r") (newExpr n) tail) {{ post }} := by
-  iintro #HLft #HE Hpool HL Hnext
-  iapply wp_spawn_let (.named "r") _ tail closed
-  ihave Hnew := type_new_instr (GF := GF) E L (n : Int) (Int.natCast_nonneg n)
-  iunfold typedInstruction at Hnew
-  ihave Hnew := Hnew $$ %tid HLft HE Hpool HL []
-  · iunfold typeCtx
-    itrivial
-  iapply wp_wand $$ Hnew
-  iintro %r ⟨Hpool, HL, Hbox⟩
-  isimp only [Int.toNat_natCast] at Hbox
-  inext
-  iunfold Expr.substBinder
-  iapply Hnext $$ %r Hpool HL
-  iapply (type_ctx_value tid r (boxOwnership n (uninitOwnership n))).mp $$ Hbox
 
 private theorem wp_replace_at (E : ExternalCtx) (L : LocalCtx) (tid : NaInvPoolName)
     (α : Lft) (ty : PackedType GF) (alive : LocalLifetimeAlive (GF := GF) E L α)
@@ -139,10 +81,10 @@ private theorem wp_replace_at (E : ExternalCtx) (L : LocalCtx) (tid : NaInvPoolN
     (memcpyExpr (.lit (.loc ptr)) (.lit (.int ty.size)) (.lit (.loc x))) tail
   have copyInClosed : copyIn.Closed [] := by simpa [copyIn] using closed
   iunfold cellReplaceCopies
-  iapply wp_copy_then ty.size r ptr empty old emptySize oldSize copyIn copyInClosed post $$
+  iapply wp_copy_then ty.size r ptr 1 empty old emptySize oldSize copyIn copyInClosed post $$
     Hr Hptr [Hpool Hctx Hclose Hx Hold Hreplacement HrFree HxFree Hnext]
   iintro Hr Hptr
-  iapply wp_copy_then ty.size ptr x old replacement oldSize newSize tail closed post $$
+  iapply wp_copy_then ty.size ptr x 1 old replacement oldSize newSize tail closed post $$
     Hptr Hx [Hpool Hctx Hclose Hr Hold Hreplacement HrFree HxFree Hnext]
   iintro Hptr Hx
   iapply fupd_wp
@@ -183,145 +125,67 @@ theorem wp_cell_replace_body (E : ExternalCtx) (L : LocalCtx) (tid : NaInvPoolNa
   cases x
   case' lit literal => cases literal
   case lit.loc x =>
-    cases c
+    let src := Expr.lit (.loc x)
+    let afterRead := cellReplaceAfterRead ty.size k.toExpr c.toExpr src (.var "c'")
+    have closed : afterRead.Closed ["c'"] := by simp [afterRead, src]
+    have code : cellReplaceBody ty.size k.toExpr c.toExpr (Value.lit (.loc x)).toExpr =
+        .letIn (.named "c'") (.read .na1 c.toExpr) afterRead := rfl
+    isimp only [code]
+    iapply wp_load_shared_cell_box_then ty α tid c "c'" afterRead closed post $$
+      Hc [Hpool HL Hx Hret]
+    iintro %ptr #Href Hcontainer
+    let p := Expr.lit (.loc ptr)
+    let afterAlloc := cellReplaceCopies ty.size p src (.var "r")
+      (cellReplaceCleanup ty.size k.toExpr c.toExpr src (.var "r"))
+    have afterAllocClosed : afterAlloc.Closed ["r"] := by simp [afterAlloc, p, src]
+    have reduce : afterRead.subst "c'" p = .letIn (.named "r") (newExpr ty.size) afterAlloc := by
+      simp [afterRead, afterAlloc, src, p]
+    isimp only [show Expr.lit (.loc ptr) = p from rfl, reduce]
+    iapply wp_new_then E L tid ty.size afterAlloc afterAllocClosed post $$
+      HLft HE Hpool HL [Hx Hcontainer Hret]
+    iintro %r Hpool HL Hr
+    cases r
     case' lit literal => cases literal
-    case lit.loc c =>
-      let addr := Expr.lit (.loc c)
-      let src := Expr.lit (.loc x)
-      let afterRead := cellReplaceAfterRead ty.size k.toExpr addr src (.var "c'")
-      have closed : afterRead.Closed ["c'"] := by simp [afterRead, addr, src]
-      have code : cellReplaceBody ty.size k.toExpr (Value.lit (.loc c)).toExpr
-          (Value.lit (.loc x)).toExpr = .letIn (.named "c'") (.read .na1 addr) afterRead := rfl
+    case lit.loc r =>
+      let res := Expr.lit (.loc r)
+      let cleanup := cellReplaceCleanup ty.size k.toExpr c.toExpr src res
+      have cleanupClosed : cleanup.Closed [] := by simp [cleanup, src, res]
+      have allocated : afterAlloc.subst "r" (Value.lit (.loc r)).toExpr =
+          cellReplaceCopies ty.size p src res cleanup := by
+        simp [afterAlloc, cleanup, src, res, p]
+        rfl
+      isimp only [allocated, p, src, res]
+      iapply wp_replace_at E L tid α ty alive ptr r x cleanup cleanupClosed post $$
+        HLft HE Hpool HL Href Hr Hx [Hcontainer Hret]
+      iintro Hpool HL Hresult Hspent
+      let rVal : Value := .lit (.loc r)
+      let xVal : Value := .lit (.loc x)
+      let jump := Expr.app k.toExpr [rVal.toExpr]
+      let delX := Expr.letIn .anon (deleteExpr ty.size xVal.toExpr) jump
+      have jumpClosed : jump.Closed [] := by simp [jump]
+      have delXClosed : delX.Closed [] := by simp [delX, jump]
+      have code : cleanup = .letIn .anon (deleteExpr 1 c.toExpr) delX := rfl
       isimp only [code]
-      have boxShape : packedBox (sharedRef α (cellType ty)) tid [.lit (.loc c)] =
-          boxOwnership 1 (sharedRef α (cellType ty)).own tid [.lit (.loc c)] := rfl
-      isimp only [boxShape] at Hc
-      iunfold boxOwnership at Hc
-      icases Hc with ⟨⟨%vs, Hcells, Href⟩, Hfree⟩
-      iapply fupd_wp
-      have sized : (sharedRef α (cellType ty)).own tid vs ⊢ ⌜vs.length = 1⌝ :=
-        owned_size (sharedRef α (cellType ty)) tid vs
-      icases persistent_entails_right (later_mono sized) $$ Href with ⟨Hsize, Href⟩
-      imod Hsize with %len
-      obtain ⟨ptr, rfl⟩ := List.length_eq_one_iff.mp len
-      iunfold mapstoVec at Hcells
-      icases Hcells with ⟨Hcell, _⟩
-      imodintro
-      iapply wp_spawn_let (.named "c'") _ afterRead closed
-      isimp only [addr]
-      ihave Hread := wp_read_na (GF := GF) ⊤ c 1 ptr $$ Hcell
-      iapply wp_wand $$ Hread
-      iintro %w ⟨%eq, Hcell⟩
-      subst w
-      inext
-      have ownShape : (sharedRef α (cellType ty)).own tid [ptr] =
-          shrOwnership ((cellType ty).shared α) tid [ptr] := rfl
-      isimp only [ownShape] at Href
-      cases ptr
-      case' lit literal => cases literal
-      case lit.loc ptr =>
-        have shrShape : shrOwnership ((cellType ty).shared α) tid [.lit (.loc ptr)] =
-            naBorrow α tid (shrCellN ptr) (ownedCells ptr ty.own tid) := rfl
-        isimp only [shrShape] at Href
-        let p := Expr.lit (.loc ptr)
-        let afterAlloc := cellReplaceCopies ty.size p src (.var "r")
-          (cellReplaceCleanup ty.size k.toExpr addr src (.var "r"))
-        have afterAllocClosed : afterAlloc.Closed ["r"] := by
-          simp [afterAlloc, p, src, addr]
-        have reduce : Expr.substBinder (.named "c'") (Value.lit (.loc ptr)).toExpr afterRead =
-            .letIn (.named "r") (newExpr ty.size) afterAlloc := by
-          simp [afterRead, afterAlloc, addr, src, p]
-          rfl
-        isimp only [reduce]
-        iapply wp_new_then E L tid ty.size afterAlloc afterAllocClosed post $$
-          HLft HE Hpool HL [Href Hx Hcell Hfree Hret]
-        iintro %r Hpool HL Hr
-        cases r
-        case' lit literal => cases literal
-        case lit.loc r =>
-          let res := Expr.lit (.loc r)
-          let cleanup := cellReplaceCleanup ty.size k.toExpr addr src res
-          have cleanupClosed : cleanup.Closed [] := by simp [cleanup, addr, src, res]
-          have allocated : afterAlloc.subst "r" (Value.lit (.loc r)).toExpr =
-              cellReplaceCopies ty.size p src res cleanup := by
-            simp [afterAlloc, cleanup, addr, src, res, p]
-            rfl
-          isimp only [allocated, p, src, res]
-          iapply wp_replace_at E L tid α ty alive ptr r x cleanup cleanupClosed post $$
-            HLft HE Hpool HL Href Hr Hx [Hcell Hfree Hret]
-          iintro Hpool HL Hresult Hspent
-          let rVal : Value := .lit (.loc r)
-          let cVal : Value := .lit (.loc c)
-          let xVal : Value := .lit (.loc x)
-          let jump := Expr.app k.toExpr [rVal.toExpr]
-          let delX := Expr.letIn .anon (deleteExpr ty.size xVal.toExpr) jump
-          have jumpClosed : jump.Closed [] := by simp [jump]
-          have delXClosed : delX.Closed [] := by simp [delX, jump]
-          have code : cleanup = .letIn .anon (deleteExpr 1 cVal.toExpr) delX := rfl
-          isimp only [code]
-          iapply wp_delete_then E L tid 1 (uninitOwnership 1) (uninit_ownership_has_size 1)
-            cVal delX delXClosed post $$ HLft HE Hpool HL [Hfree Hcell] [Hspent Hresult Hret]
-          · iunfold cVal, boxOwnership
-            isplitr [Hfree]
-            · inext
-              iexists [.lit (.loc ptr)]
-              isimp only [mapstoVec, uninitOwnership]
-              iframe Hcell
-              itrivial
-            · iapply later_intro $$ Hfree
-          · iintro Hpool HL
-            iunfold delX
-            iapply wp_delete_then E L tid ty.size (uninitOwnership ty.size)
-              (uninit_ownership_has_size ty.size) xVal jump jumpClosed post $$
-                HLft HE Hpool HL Hspent [Hresult Hret]
-            iintro Hpool HL
-            iapply Hret $$ %rVal Hpool HL Hresult
-        all_goals
-          iunfold boxOwnership at Hr
-          icases Hr with ⟨⟩
-      all_goals
-        iunfold shrOwnership at Href
-        icases Href with ⟨⟩
+      iapply wp_delete_then E L tid 1 (uninitOwnership 1) (uninit_ownership_has_size 1)
+        c delX delXClosed post $$ HLft HE Hpool HL Hcontainer [Hspent Hresult Hret]
+      iintro Hpool HL
+      iunfold delX
+      iapply wp_delete_then E L tid ty.size (uninitOwnership ty.size)
+        (uninit_ownership_has_size ty.size) xVal jump jumpClosed post $$
+          HLft HE Hpool HL Hspent [Hresult Hret]
+      iintro Hpool HL
+      iapply Hret $$ %rVal Hpool HL Hresult
     all_goals
-      iunfold packedBox, boxOwnership at Hc
-      icases Hc with ⟨⟩
+      iunfold boxOwnership at Hr
+      icases Hr with ⟨⟩
   all_goals
     iunfold packedBox, boxOwnership at Hx
     icases Hx with ⟨⟩
 
-private theorem external_entry (E : ExternalCtx) (α β : Lft) (h : (α, β) ∈ E) :
-    externalCtx E ⊢ lft_incl (GF := GF) G.atomicName α β := by
-  induction E with
-  | nil => exact (List.not_mem_nil h).elim
-  | cons entry rest ih =>
-    obtain ⟨κ, κ'⟩ := entry
-    change iprop(lifetimeIncl κ κ' ∗ externalCtx rest) ⊢ _
-    iintro ⟨Hentry, Hrest⟩
-    rcases List.mem_cons.mp h with he | ht
-    · cases he
-      have same : lifetimeIncl (GF := GF) α β = lft_incl G.atomicName α β := rfl
-      isimp only [same] at Hentry
-      iexact Hentry
-    · iapply ih ht $$ Hrest
-
 private theorem replace_alive (ty : PackedType GF) (wf : TyWf ty) (α κ : Lft) :
     LocalLifetimeAlive (GF := GF) ((cellReplaceParams ty wf α).external κ) [(κ, [])] α := by
-  let E := (cellReplaceParams ty wf α).external κ
-  have mem : (κ, α) ∈ E := by
-    simp [E, cellReplaceParams, sharedRefWf, ty_outlives_E]
-  have alive : LocalLifetimeAlive (GF := GF) E [(κ, [])] κ :=
-    lctx_lft_alive_local E _ κ [] (by simp) (by simp)
-  intro F qL hF
-  iintro #HE HL
-  ihave #Hincl := external_entry E κ α mem $$ HE
-  imod alive F qL hF $$ HE HL with ⟨%q, Htok, Hclose⟩
-  imod lft_incl_acc G.atomicName κ α q F hF $$ Hincl Htok with ⟨%r, Htok, Hback⟩
-  imodintro
-  iexists r
-  iframe Htok
-  iintro Htok
-  imod Hback $$ Htok with Htok
-  iapply Hclose $$ Htok
+  apply cell_alive_of_external
+  simp [cellReplaceParams, sharedRefWf, ty_outlives_E]
 
 private theorem replace_body_subst (n : Nat) (k c x : Value) :
     (cellReplaceBody n (.var "return") (.var "c") (.var "x")).substValues
