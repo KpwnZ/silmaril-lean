@@ -243,10 +243,10 @@ statements in the Lean frontend. [Landed matrix, Gap 2](https://github.com/hiloo
 | Unresolved inner attribute | Accepts | Resolution diagnostic | Resolution diagnostic |
 | Enclosing `pub` with a correctly placed inner attribute | Accepts | E0449 | E0449 |
 
-The next tractable extern/file remainder is foreign macro invocation syntax.
+The foreign macro invocation increment reused the existing path and token tree syntax.
 The shared simple path and grouped invocation grammar already cover the
-payload boundary. Foreign types remain unstable and function-local blocks
-depend on item-statement integration. [Landed matrix #6552](https://github.com/hiloopai/silmaril-lean/blob/304f02ec648834d9ecf8af1f21a6fbc66f6162e8/docs/projects/rust-syntax-coverage.md#ranked-remaining-cross-layer-gaps)
+payload boundary. Foreign types remain unstable.
+[Landed matrix #6552](https://github.com/hiloopai/silmaril-lean/blob/304f02ec648834d9ecf8af1f21a6fbc66f6162e8/docs/projects/rust-syntax-coverage.md#ranked-remaining-cross-layer-gaps)
 
 The pinned Reference permits outer attributes on external items and places
 visibility on the declaration alternative. Its `MacroInvocationSemi`
@@ -383,18 +383,67 @@ rustup target add --toolchain 1.85.0 i686-pc-windows-msvc wasm32-unknown-unknown
 python3 docs/projects/rust-extern-blocks-probe.py --cross-targets
 ```
 
-Foreign types, named macro definitions in extern blocks, generic signatures
-and `where` clauses remain deferred. Extern functions,
-extern crate declarations and items in function
-bodies are outside the shared item frontend. The integration is source syntax
-only. Attribute resolution and validation, configuration and expansion,
+### Extern item statements in blocks
+
+The ordinary body parser recognizes `unsafe extern [ABI] { … }` with optional
+item outer attributes at statement position in a function or nested block.
+It reuses the same extern parser and identifier and type delegates as file
+and inline-module items. The dispatch commits at `unsafe extern` after
+any complete outer attributes. The parser spends one enclosing body step, then
+continues from the original suffix at the closing-brace EOF. A following
+`let`, expression statement or tail stays in the enclosing block. A written
+semicolon after the extern item is a separate empty statement.
+
+`Stmt.externBlock outerAttrs block` carries the exact `ExternBlock` and its
+local decoration. `Stmt.span` runs from `unsafe` to the extern closing brace.
+Outer attribute spans are on their own AST nodes. Other statement constructor
+arities and `Block` and `FnItem` construction stay the same. Exhaustive
+`Stmt` matches need the new case. The Borrow and Cell lowerers reject it at
+the extern span when lowering a body. The Borrow lowerer's initial cell
+requirement still applies.
+
+In the landed matrix, this is the statement-position extern gap. Rustc
+accepts it through metadata in a function and in an inner block, including
+when other supported statements follow it. The Reference lists items among
+statements. The Lean slice admits the already supported extern member grammar
+at that position. [Landed matrix #6573](https://github.com/hiloopai/silmaril-lean/blob/3c8839d3a1459b37073c30f5f598591f60b070cb/docs/projects/rust-syntax-coverage.md#ranked-remaining-cross-layer-gaps) · [Statements](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/statements.md) · [Pinned reproducer](rust-extern-blocks-probe.py)
+
+| Local probe | Root parse only | Early checks | Metadata |
+| --- | --- | --- | --- |
+| Local extern in a function, inner block or block initializer, with surrounding statements or a tail | Accepts | Accepts | Accepts |
+| Item outer attrs or docs, inner attrs, member visibility or safety | Accepts | Accepts | Accepts, with possible doc warnings |
+| A following semicolon | Accepts | Accepts | Accepts with redundant-semicolon warning |
+| Bare expression placement, wrong delimiter, missing member semicolon | Rejects | Rejects | Rejects |
+| Enclosing `pub` or `pub(crate)`, or an extern block without `unsafe` | Accepts | Rejects | Rejects |
+| Resolved macro expanding to a foreign declaration, or unresolved macro under disabled `cfg` | Accepts | Accepts | Accepts |
+| Unresolved type or macro in the extern body | Accepts | Resolution diagnostic | Resolution diagnostic |
+| Unknown ABI or experimental foreign type | Accepts | Accepts | E0703 or E0658 |
+
+`Grammar.ExternBlock.Local.Thms.localExternStmtPrefix_iff` connects the
+actual statement recognizer to `LocalExternStmtPrefix`. It checks a positive
+body budget, exact outer decoration, the independent `ExternBlockPrefix`
+derivation, and the untouched remainder. `blockPrefixWithFuel_of_localExtern`
+then proves the production brace parser's one-step behavior for any derived
+local extern at the head of the group. The continuation is an explicit
+production-parser premise at the same inner EOF and one less body step.
+`Grammar.ExternBlock.Local.Checks` checks the fuel boundary and axiom lists.
+`Frontend.LocalExternChecks` covers the actual source entry points and
+statement ordering.
+
+Other local item statements, including local `extern fn` and `extern crate`,
+remain outside this slice even though rustc admits them. Function-body inner
+attributes and attributes on other local statements are deferred. Foreign
+types, named macro definitions in extern blocks, generic signatures and
+`where` clauses remain outside the extern fragment. The integration covers
+written syntax. Attribute and name resolution, configuration, expansion,
 target ABI validation, type and safety checks, linkage and semantic lowering
-are outside the contract. The legacy `File` and `AttributedFile`
-frontends and the Borrow and Cell lowerers retain their existing admission.
+remain outside the contract.
 
 Run the standalone and shared frontend regressions together.
 
 ```sh
 lake build --wfail +Silmaril.Languages.Rust.Grammar.ExternBlockChecks \
-  +Silmaril.Languages.Rust.Frontend.ExternBlockChecks
+  +Silmaril.Languages.Rust.Frontend.ExternBlockChecks \
+  +Silmaril.Languages.Rust.Grammar.ExternBlock.Local.Checks \
+  +Silmaril.Languages.Rust.Frontend.LocalExternChecks
 ```

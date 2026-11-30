@@ -298,6 +298,63 @@ def probe_foreign_macros(output):
           output, metadata_error="E0658")
 
 
+def probe_local_extern(output):
+    for name, source in [
+        ("local extern before let, expression, tail and following function",
+         'fn first() { unsafe extern "C" { safe fn f(); } let x = (); (); x } fn next() {}'),
+        ("local extern in an inner block",
+         "fn outer() { { unsafe extern { static X: u8; } let x = (); x }; () }"),
+        ("local extern in a block initializer", "fn outer() { let x = { unsafe extern {} () }; x }"),
+        ("local extern after let and expression", "fn outer() { let x = (); (); unsafe extern {} x }"),
+        ("local extern between local item siblings",
+         "fn outer() { fn before() {} unsafe extern {} fn after() {} let x = (); x }"),
+        ("terminal local item", "fn outer() { unsafe extern {} }"),
+        ("empty statement after local extern", "fn outer() { unsafe extern {}; () }"),
+        ("local outer and inner attributes",
+         'fn outer() { /// doc\n #[allow(dead_code)] unsafe extern r#"C"# '
+         "{ #![allow(dead_code)] fn f(); } () }"),
+        ("local cfg suppresses unresolved invocation",
+         "fn outer() { #[cfg(any())] unsafe extern { unresolved!(); } () }"),
+        ("local declaration visibility and safety",
+         "fn outer() { unsafe extern { pub safe fn f(); pub(crate) unsafe static mut X: u8; } }"),
+        ("local member restricted visibility in module",
+         "mod m { fn outer() { unsafe extern { pub(in crate::m) safe fn f(); } } }"),
+        ("local macro expands to foreign declaration",
+         "macro_rules! make { () => { fn f(); } } fn outer() { unsafe extern { make!(); } }"),
+        ("local extern function definition", 'fn outer() { unsafe extern "C" fn f() {} }'),
+        ("local extern crate statement", "fn outer() { extern crate core; }"),
+        ("raw name at statement position", "fn outer() { let r#unsafe = (); r#unsafe }"),
+    ]:
+        probe(name, source, output)
+    for name, source, error in [
+        ("safe block qualifier", "fn outer() { safe extern {} }", "found keyword `extern`"),
+        ("wrong delimiter", "fn outer() { unsafe extern () }", "expected `fn`, found `(`"),
+        ("unclosed local block", "fn outer() { unsafe extern {", "unclosed delimiter"),
+        ("missing child semicolon", "fn outer() { unsafe extern { fn f() } let x = (); x }", "found `}`"),
+        ("extern item in initializer expression", "fn outer() { let x = unsafe extern {}; }",
+         "expected `{`, found keyword `extern`"),
+        ("extern item in argument expression", "fn outer() { sink(unsafe extern {}); }",
+         "expected `{`, found keyword `extern`"),
+        ("extern item in parenthesized expression", "fn outer() { (unsafe extern {}) }",
+         "expected `{`, found keyword `extern`"),
+    ]:
+        probe(name, source, output, parse_error=error)
+    for name, source, error in [
+        ("local enclosing visibility", "fn outer() { pub unsafe extern {} }", "E0449"),
+        ("local enclosing restricted visibility", "fn outer() { pub(crate) unsafe extern {} }", "E0449"),
+        ("local block without unsafe", 'fn outer() { extern "C" {} }', "extern blocks must be unsafe"),
+        ("body on local foreign fn", "fn outer() { unsafe extern { fn f() {} } }",
+         "incorrect function inside `extern` block"),
+        ("unresolved type in local foreign fn", "fn outer() { unsafe extern { fn f(_: Missing); } }", "E0412"),
+        ("unresolved local foreign macro", "fn outer() { unsafe extern { make!(); } }", "cannot find macro"),
+    ]:
+        probe(name, source, output, later_error=error)
+    probe("unknown local ABI", 'fn outer() { unsafe extern "Fictional" { fn f(); } }',
+          output, metadata_error="E0703")
+    probe("experimental local foreign type", "fn outer() { unsafe extern { type F; } }",
+          output, metadata_error="E0658")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cross-targets", action="store_true",
@@ -346,6 +403,7 @@ def main():
         probe_abi_literals(output, args.cross_targets)
         probe_inner_attributes(output)
         probe_foreign_macros(output)
+        probe_local_extern(output)
 
 
 if __name__ == "__main__":
