@@ -2,7 +2,16 @@ module
 
 import Silmaril.SSA.RVSDG.Institution.Imports.Thms
 
-/-! Compose a typed renaming and extension, then check a state equation in two models. -/
+/-!
+# Example: renaming, signature extension, and a state equation
+
+Composes a profile-preserving rename (`step ↦ advance`, `stepTwice ↦ advanceTwice`)
+with an inclusion into an extended signature that adds a state-to-value reader.
+The source equation compares two unit advances against one double advance on a
+single state port (`[.state ()] -> [.state ()]`). In the extended signature, a
+target model where `advanceTwice` adds `2` satisfies the translated equation,
+whereas a model where it adds `3` falsifies it at initial state `0`.
+-/
 
 namespace Silmaril.SSA.RVSDG.Institution.Imports.Examples
 
@@ -53,8 +62,7 @@ private def equation : Equation source where
 
 example : Equation.map migrate equation =
     Equation.map includeRenamed (Equation.map rename equation) :=
-  Institution.Equation.map_comp (Signature.Hom.opcodeMap rename)
-    (Signature.Hom.opcodeMap includeRenamed) equation
+  Equation.map_comp rename includeRenamed equation
 
 private def targetModel (twice : Nat) : Model extended :=
   Model.ofImports extended (fun _ => Nat) (fun _ => Nat) fun
@@ -62,11 +70,11 @@ private def targetModel (twice : Nat) : Model extended :=
     | .inl .advanceTwice, .cons n .nil => .cons (Nat.add n twice) .nil
     | .inr (), .cons n .nil => .cons n .nil
 
-private def entry (twice n : Nat) : Tuple (targetModel twice).Val snapshot :=
+private def entry (n : Nat) : Tuple (PortType.Val (fun _ => Nat) (fun _ => Nat)) snapshot :=
   .cons (t := (.state () : Ty)) n .nil
 
 -- The extra import reads the snapshot into a value port.
-example : (targetModel 2).run (extended.call (.inr ())) (entry 2 3) =
+example : (targetModel 2).run (extended.call (.inr ())) (entry 3) =
     .cons (t := (.value () : Ty)) (3 : Nat) .nil := rfl
 
 private theorem holds : equation.Holds (reduct migrate (targetModel 2)) := by
@@ -77,8 +85,8 @@ private theorem holds : equation.Holds (reduct migrate (targetModel 2)) := by
 
 private theorem fails : ¬equation.Holds (reduct migrate (targetModel 3)) := by
   intro h
-  have bad := h (entry 3 0)
-  change entry 3 2 = entry 3 3 at bad
+  have bad := h (entry 0)
+  change entry 2 = entry 3 at bad
   cases bad
 
 private abbrev importInst : Inst.{1, 0, 0, 1, 1} := inst Unit Unit

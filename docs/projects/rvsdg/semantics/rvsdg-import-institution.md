@@ -1,41 +1,112 @@
 # Typed RVSDG import equations
 
-This experimental layer specializes the [acyclic RVSDG dialect institution](rvsdg-institution.md)
-to named primitive imports. It is the first shared infrastructure increment for
-the Rust formalization.
+This layer specializes the [acyclic RVSDG dialect institution](rvsdg-institution.md)
+to named primitive imports with fixed port profiles. It provides shared
+named-import infrastructure for typed RVSDG equations without duplicating the
+core graph semantics or satisfaction proof.
 
-`Imports.Signature` assigns each name an ordered input and output `Profile`
-over fixed value and state sorts. A `Signature.Hom` maps names and preserves
-their profiles exactly. Such maps compose, so a rename followed by the
-inclusion into a larger import table is a single signature morphism.
-`Signature.toRVSDG` turns each declared name into an opcode at its profile.
+## Why typed imports and profiles
+
+The core RVSDG institution indexes a `Dialect` directly by ordered input and
+output port lists (`Ports (PortType V S) → Ports (PortType V S) → Type v`).
+That representation is convenient for generic graph transformations, but
+frontends and lowering passes declare a flat set of named primitives rather
+than an indexed family of opcodes.
+
+`Imports.Signature` pairs a type `Name` of import identifiers with a function
+`profile : Name → Profile V S` assigning each name one ordered input port list
+and one ordered output port list over fixed value and state sort alphabets.
+Because each name determines a single `Profile`, a name cannot be silently
+overloaded at incompatible port signatures. A `Signature.Hom` maps import
+names (`mapName`) while preserving their full port profiles exactly
+(`preservesProfile`). Such morphisms compose and cover renamings,
+identifications (merging two names with the same profile), and inclusions into
+larger import tables.
 [Definitions](../../../../Silmaril/SSA/RVSDG/Institution/Imports/Defs.lean)
 
-`Imports.Equation` uses the existing equations between numbered graphs with
-the same input and output ports. Models give total deterministic
-interpretations of the imports over value and state carriers. Satisfaction
-compares the full returned tuple at every input, including any returned state.
-`Equation.map` relabels import nodes. `reduct` keeps the target carriers and
-interprets each source name by its image. `Equation.satisfaction` transports
-satisfaction in both directions using the existing RVSDG theorem. `Imports.inst`
-uses the existing room functor, with the signature functor supplying the
-identity and composition laws for import maps.
+## Specializing the RVSDG satisfaction law
+
+`Signature.Opcode` turns an import signature `A` into an RVSDG `Dialect` whose
+opcodes at `(ins, outs)` are the subtype `{ name : A.Name // A.profile name = ⟨ins, outs⟩ }`.
+`Signature.Hom.opcodeMap` lifts a profile-preserving name map to an indexed
+`OpcodeMap`, and `Signature.toRVSDG` packages these into a functor
+`Imports.Signature V S ⥤ Institution.Signature V S`.
+
+`Imports.Equation`, `Equation.map`, `Imports.Model`, and `Imports.reduct` all
+delegate directly to the core RVSDG institution along `Signature.Hom.opcodeMap`:
+
+- Sentences are open equations between numbered acyclic RVSDG graphs with a
+  common ordered argument and result boundary.
+- Models are total deterministic interpretations of the imports over fixed
+  value and state carriers; satisfaction compares the full returned tuple at
+  every input, including every returned state port.
+- `Equation.satisfaction` specializes `Institution.Equation.satisfaction`
+  directly along `Signature.Hom.opcodeMap`, and `Equation.map_id` /
+  `Equation.map_comp` inherit functoriality of equation translation.
+- `Imports.inst` is defined by functor precomposition
+  `Signature.toRVSDG V S ⋙ (Institution.inst V S).I`, so the institution
+  inherits the core room functor, model reducts, and satisfaction condition
+  without re-proving graph evaluation.
 [Theorems](../../../../Silmaril/SSA/RVSDG/Institution/Imports/Thms.lean)
 
-The checked example renames two state imports and extends the signature with an
-import that reads state into a value port. The equation compares two successive
-unit advances with a single double advance. It holds when the latter adds two
-and fails at initial state zero when it adds three.
+## Example: renaming, extension, and a state equation
+
+The checked example composes two signature morphisms into
+`migrate := rename ≫ includeRenamed : source ⟶ extended`:
+
+1. `rename` renames two state-transforming imports (`step ↦ advance`,
+   `stepTwice ↦ advanceTwice`), each with profile `[.state ()] -> [.state ()]`.
+2. `includeRenamed` embeds the renamed signature into `extended`, which adds a
+   third import reading the state snapshot into a value port
+   (`[.state ()] -> [.value ()]`).
+
+In `source`, `equation` equates two sequential `step` calls against a single
+`stepTwice` call on the state port. In `extended`, `targetModel twice`
+interprets `advance` as `Nat.succ` and `advanceTwice` as `Nat.add · twice`:
+
+- **Satisfied case (`twice = 2`):** the equation holds in
+  `reduct migrate (targetModel 2)`, and the institution's room map transports
+  satisfaction to `(importInst.I.map migrate).sen equation` in `targetModel 2`.
+- **Falsified case (`twice = 3`):** evaluating the equation at initial state
+  `0` yields state `2` on the left and state `3` on the right, refuting the
+  reduct and, via `Equation.satisfaction`, refuting `Equation.map migrate equation`
+  in `targetModel 3`.
 [Example](../../../../Silmaril/SSA/RVSDG/Institution/Imports/Examples.lean)
 
-For finite-script lowering, `Signature.call` builds a typed opcode,
-`Signature.bind` wires it into an RVSDG term, and `Term.toGraph` collects the
-numbered graph. `Model.ofImports` takes a callback at each named profile.
-State can travel on state ports and faults can be represented by explicit
-results. The planned script lowering supplies the wiring and control flow for
-fault propagation. This layer covers deterministic acyclic graph equations.
+## Scope: step-action models vs. ABI and dynamic loading
+
+This layer is a **semantic signature interface** for typed acyclic RVSDG
+equations, not a binary ABI, calling-convention, memory-layout, or
+dynamic-loading specification. Fixing a `Profile` fixes abstract value, state,
+and control port lists; it does not specify register allocation, calling
+conventions, object-file symbol tables, or runtime symbol resolution. For
+interprocedural RVSDG module linking and call semantics, see
+[linking and invoking RVSDG modules](../interprocedural/rvsdg-module-linking.md).
+
+Step-action and finite-script models consume this layer through four entry
+points:
+
+- `Signature.call` turns a declared import name into a typed opcode at its
+  profile.
+- `Signature.bind` wires a primitive import call into an RVSDG `Term` region
+  and exposes its outputs to the continuation.
+- `Term.toGraph` freezes the region into a numbered `Graph` suitable for
+  `Imports.Equation`.
+- `Model.ofImports` builds a total deterministic `Model` from one callback per
+  import name (with `Model.ofImports_run_call` simplifying evaluation at
+  `A.call name` directly to the callback).
+
+Because models are total and deterministic and satisfaction observes the full
+returned tuple, step-action semantics thread mutable state explicitly on state
+ports and represent traps or faults as explicit result/control values routed by
+acyclic control flow (`γ`). Loops (`θ`), partiality or divergence, and dynamic
+linking remain outside this acyclic layer.
+
+## Reproduce
 
 ```sh
 lake build --wfail +Silmaril.SSA.RVSDG.Institution.Imports.Examples
 scripts/check-layout.sh
+lake env leanchecker Silmaril.SSA.RVSDG.Institution.Imports.Thms
+lake env leanchecker Silmaril.SSA.RVSDG.Institution.Imports.Examples
 ```
