@@ -61,6 +61,10 @@ theorem Closed.collapsed_typed {t : Table K m} (c : Closed t) (i : Fin (K+1)) :
     ValueBranches [Bit] (c.collapsed i) (Bits m) :=
   unit_cfg_typed _ _
 
+theorem Table.orbit_after_hop (t : Table K m) {s v : State K}
+    (hop : t.silentStep s = .inr v) (n : Nat) : t.orbit s (n+1) = t.orbit v n :=
+  orbit_shift_proof t hop n
+
 theorem Table.orbit_classification (t : Table K m) (s : State K) :
     (∃ n r, t.silentStep (t.orbit s n) = .inl r) ∨
       (t.Diverges s ∧ ∃ i j, i < j ∧ t.orbit s i = t.orbit s j) :=

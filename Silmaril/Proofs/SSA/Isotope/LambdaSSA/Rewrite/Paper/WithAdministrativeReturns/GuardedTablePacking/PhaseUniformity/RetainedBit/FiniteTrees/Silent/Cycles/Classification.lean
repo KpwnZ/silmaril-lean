@@ -9,7 +9,7 @@ namespace Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.With
 
 variable {K m : Nat}
 
-private theorem orbit_shift (t : Table K m) {s v : State K} (h : t.silentStep s = .inr v) (n : Nat) :
+theorem orbit_shift_proof (t : Table K m) {s v : State K} (h : t.silentStep s = .inr v) (n : Nat) :
     t.orbit s (n+1) = t.orbit v n := by
   simp only [Table.orbit, Function.iterate_succ_apply, Table.advance, h, Sum.elim_inr, id_eq]
 
@@ -22,7 +22,7 @@ theorem closed_diverges_proof {t : Table K m} (c : Closed t) {s : State K} (h : 
     exact ⟨v,hv⟩
   | succ n ih =>
     obtain ⟨v,hv,hm⟩ := c.closed s h
-    rw [orbit_shift t hv n]
+    rw [orbit_shift_proof t hv n]
     exact ih hm
 
 theorem orbit_classification_proof (t : Table K m) (s : State K) :
@@ -55,7 +55,7 @@ theorem all_divergent_closed_proof (t : Table K m) :
     obtain ⟨v,hv⟩ := d 0
     refine ⟨v,hv,decide_eq_true ?_⟩
     intro n
-    rw [← orbit_shift t hv n]
+    rw [← orbit_shift_proof t hv n]
     exact d (n+1)
   exact ⟨⟨marked,closed⟩,fun _ => Iff.of_eq decide_eq_true_eq⟩
 

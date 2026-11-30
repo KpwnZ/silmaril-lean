@@ -10,10 +10,6 @@ namespace Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.With
 
 variable {K m N : Nat}
 
-private theorem shift (t : Table K m) {s v : State K} (e : t.silentStep s = .inr v) (n : Nat) :
-    t.orbit s (n+1) = t.orbit v n := by
-  simp only [Table.orbit, Function.iterate_succ_apply, Table.advance, e, Sum.elim_inr, id_eq]
-
 private theorem landing {t : Table K m} {s : State K} (h : ¬ t.Diverges s) :
     ∃ n r, t.silentStep (t.orbit s n) = .inl r :=
   (t.orbit_classification s).elim id (fun d => (h d.1).elim)
@@ -29,7 +25,7 @@ private theorem next_finite {t : Table K m} {s v : State K} (e : t.silentStep s 
   intro n
   cases n with
   | zero => exact ⟨v,e⟩
-  | succ n => rw [shift t e n]; exact hv n
+  | succ n => rw [t.orbit_after_hop e n]; exact hv n
 
 private theorem distance_falls {t : Table K m} {s v : State K} (hs : ¬t.Diverges s)
     (e : t.silentStep s = .inr v) : distance t v < distance t s := by
@@ -41,16 +37,17 @@ private theorem distance_falls {t : Table K m} {s v : State K} (hs : ¬t.Diverge
   cases n with
   | zero => rw [show t.orbit s 0 = s from rfl, e] at he; cases he
   | succ n =>
-    rw [shift t e n] at he
+    rw [t.orbit_after_hop e n] at he
     exact Nat.lt_succ_of_le (Nat.find_min' (landing hv) ⟨r,he⟩)
 
-private noncomputable def rank (t : Table K m) : Fin (count K+1) → Nat :=
-  Fin.cases 0 (fun j => distance t (residualState j) + 1)
-
-private theorem rank_falls {t : Table K m} (c : Closed t)
+theorem distance_rank_falls_proof {t : Table K m} (c : Closed t)
     (exactMark : ∀ s, c.marked s = true ↔ t.Diverges s)
+    (d : State K → Nat)
+    (falls : ∀ s v, ¬t.Diverges s → t.silentStep s = .inr v → d v < d s)
     (i j : Fin (count K+1)) (b : Bool) (hne : i ≠ 0)
-    (edge : c.row i = .stop (.jump j b)) : rank t j < rank t i := by
+    (edge : c.row i = .stop (.jump j b)) :
+    distanceRank d j <
+      distanceRank d i := by
   induction i using Fin.cases with
   | zero => exact (hne rfl).elim
   | succ k =>
@@ -67,9 +64,9 @@ private theorem rank_falls {t : Table K m} (c : Closed t)
           exact ⟨(dest,q),rfl,edge.1.symm⟩
     obtain ⟨v,hp,rfl⟩ := hplan
     have he : t.silentStep s = .inr v := by simp [Table.silentStep, hp]
-    change rank t (c.index v) < distance t s + 1
+    change distanceRank d (c.index v) < d s + 1
     cases hm : c.marked v with
-    | true => simp [Closed.index, hm, rank]
+    | true => simp [distanceRank, Closed.index, hm]
     | false =>
       have hs : ¬t.Diverges s := by
         intro hd
@@ -77,11 +74,43 @@ private theorem rank_falls {t : Table K m} (c : Closed t)
         rw [he] at hw
         cases hw
         simp [hm] at hmark
-      simpa [Closed.index, hm, rank, residualState_index] using Nat.succ_lt_succ (distance_falls hs he)
+      simpa [distanceRank, Closed.index, hm, residualState_index] using Nat.succ_lt_succ (falls s v hs he)
 
 noncomputable def ranked_closed_proof {t : Table K m} (c : Closed t)
     (exactMark : ∀ s, c.marked s = true ↔ t.Diverges s) : RankedHops c.row :=
-  ⟨rfl, rank t, rank_falls c exactMark⟩
+  ⟨rfl, distanceRank (distance t),
+    distance_rank_falls_proof c exactMark (distance t) (fun _ _ => distance_falls)⟩
+
+theorem ranked_at_zero_proof {t : Table K m} (c : Closed t)
+    (marks : ∀ s, c.marked s = true ↔ t.Diverges s) :
+    (ranked_closed_proof c marks).rank 0 = 0 := by rfl
+
+theorem ranked_at_landing_proof {t : Table K m} (c : Closed t)
+    (marks : ∀ s, c.marked s = true ↔ t.Diverges s) (s : State K) {n : Nat} {l : Landing K m}
+    (before : ∀ j < n, ∃ v, t.silentStep (t.orbit s j) = .inr v)
+    (hits : t.silentStep (t.orbit s n) = .inl l) :
+    (ranked_closed_proof c marks).rank (residualIndex s).succ = n+1 := by
+  classical
+  have finite : ¬t.Diverges s := by
+    intro h
+    obtain ⟨v,hv⟩ := h n
+    rw [hits] at hv
+    cases hv
+  have lower : Nat.find (landing finite) ≤ n := Nat.find_min' (landing finite) ⟨l,hits⟩
+  have upper : n ≤ Nat.find (landing finite) := by
+    by_contra notLe
+    obtain ⟨r,hr⟩ := Nat.find_spec (landing finite)
+    obtain ⟨v,hv⟩ := before (Nat.find (landing finite)) (by omega)
+    rw [hr] at hv
+    cases hv
+  simp only [ranked_closed_proof, distanceRank, Fin.cases_succ, residualState_index, distance, dite_eq_left finite,
+    Nat.le_antisymm lower upper]
+
+theorem ranked_at_divergence_proof {t : Table K m} (c : Closed t)
+    (marks : ∀ s, c.marked s = true ↔ t.Diverges s) (s : State K) (runs : t.Diverges s) :
+    (ranked_closed_proof c marks).rank (residualIndex s).succ = 1 := by
+  classical
+  simp [ranked_closed_proof, distanceRank, distance, runs]
 
 theorem resolve_zero_proof {rows : Fin (N+1) → Plan N m} (h : RankedHops rows) :
     h.resolve 0 = .jump 0 := by rw [RankedHops.resolve, dite_eq_left rfl]

@@ -1,5 +1,6 @@
 module
 
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Orbit.Normalize.Thms
 
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Thms
 
@@ -1069,6 +1070,21 @@ private def wholeCycle : Closed pureCycle where
 example : WithPhaseUniformity.Eqv false [Bit] pureCycle.source (spinCFG 3) (Bits 3) :=
   wholeCycle.cycle_to_spin 0 (fun _ => rfl)
 
+-- Both states are visited before the scan can report the repeat.
+private def fullOrbit : RetainedBit.FiniteTrees.Silent.Cycles.Table 0 3 :=
+  ⟨0, fun _ => .stop (fun h => .jump 0 (!(h 0)))⟩
+
+example : fullOrbit.classifySilent (0,false) = .repeated 0 2 (0,false) := by decide
+
+-- Start from the original public Bit branches. The negative branch
+-- repeats a state after two Bit-changing jumps; the other lands on a request.
+example : mixed.classifySilent (0,false) = .repeated 0 2 (0,false) := by decide
+
+example : mixed.classifySilent (0,true) = .landed 1 (.request (2,false)) := by decide
+
+example : WithPhaseUniformity.Eqv false [Bit] mixed.source (mixed.computedNormalized mixed.start) (Bits 3) :=
+  mixed.computedNormalized_replay mixed.start
+
 end SilentCycles
 
 namespace MixedSilentCycles
@@ -1087,6 +1103,30 @@ private def mixed (twoRows : Bool) : RetainedBit.FiniteTrees.Silent.Cycles.Table
     else if i = 2 then .stop (fun h => .jump (if twoRows then 1 else 2) (!(h 0)))
     else if i = 3 then .stop (fun h => .jump 4 (!(h 0)))
     else .stop (fun h => .exit 2 (h 0))
+
+-- Extend the written returning arm by one silent header. Both hops
+-- change the Bit before the final ordered exit uses it.
+private def twoHopReturn : RetainedBit.FiniteTrees.Silent.Cycles.Table 5 3 where
+  start := 0
+  program i :=
+    if i = 0 then .ask true (fun _ => false)
+      (.stop fun _ => .jump 1 false) (.stop fun h => .jump 3 (h 0))
+    else if i = 1 then .stop (fun h => .jump 2 (!(h 0)))
+    else if i = 2 then .stop (fun h => .jump 1 (!(h 0)))
+    else if i = 3 then .stop (fun h => .jump 4 (!(h 0)))
+    else if i = 4 then .stop (fun h => .jump 5 (!(h 0)))
+    else .stop (fun h => .exit 2 (h 0))
+
+example : twoHopReturn.silentStep (3,true) = .inr (4,false) := rfl
+example : twoHopReturn.silentStep (4,false) = .inr (5,true) := rfl
+example : twoHopReturn.classifySilent (3,true) = .landed 2 (.exit 2 true) := by decide
+example : twoHopReturn.classifySilent (1,false) = .repeated 0 2 (1,false) := by decide
+
+example : twoHopReturn.computedAction (3,true) = .exit 2 true := rfl
+
+example : twoHopReturn.computedRows (RetainedBit.residualIndex (K := 5) (0,false)).succ =
+    .ask true false (spinPlan 12 3) (spinPlan 12 3) (.stop (.exit 2 false)) (.stop (.exit 2 true)) := by
+  rfl
 
 private def mixedClosed (twoRows : Bool) : Closed (mixed twoRows) where
   marked s := s.1 == 1 || s.1 == 2

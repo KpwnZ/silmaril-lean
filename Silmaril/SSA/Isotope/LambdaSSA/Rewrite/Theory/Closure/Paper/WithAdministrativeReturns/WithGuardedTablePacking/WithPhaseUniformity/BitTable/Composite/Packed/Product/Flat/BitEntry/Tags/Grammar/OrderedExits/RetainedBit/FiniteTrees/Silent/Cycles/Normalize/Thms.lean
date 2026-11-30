@@ -42,6 +42,33 @@ noncomputable def Closed.ranked {t : Table K m} (c : Closed t)
     (marks : ∀ s, c.marked s = true ↔ t.Diverges s) : RankedHops c.row :=
   ranked_closed_proof c marks
 
+theorem Closed.distance_rank_falls {t : Table K m} (c : Closed t)
+    (exactMark : ∀ s, c.marked s = true ↔ t.Diverges s)
+    (d : State K → Nat)
+    (falls : ∀ s v, ¬t.Diverges s → t.silentStep s = .inr v → d v < d s)
+    (i j : Fin (count K+1)) (b : Bool) (hne : i ≠ 0)
+    (edge : c.row i = .stop (.jump j b)) :
+    distanceRank d j <
+      distanceRank d i :=
+  distance_rank_falls_proof c exactMark d falls i j b hne edge
+
+theorem Closed.ranked_at_zero {t : Table K m} (c : Closed t)
+    (marks : ∀ s, c.marked s = true ↔ t.Diverges s) :
+    (c.ranked marks).rank 0 = 0 :=
+  ranked_at_zero_proof c marks
+
+theorem Closed.ranked_at_landing {t : Table K m} (c : Closed t)
+    (marks : ∀ s, c.marked s = true ↔ t.Diverges s) (s : State K) {n : Nat} {l : Landing K m}
+    (before : ∀ j < n, ∃ v, t.silentStep (t.orbit s j) = .inr v)
+    (hits : t.silentStep (t.orbit s n) = .inl l) :
+    (c.ranked marks).rank (residualIndex s).succ = n+1 :=
+  ranked_at_landing_proof c marks s before hits
+
+theorem Closed.ranked_at_divergence {t : Table K m} (c : Closed t)
+    (marks : ∀ s, c.marked s = true ↔ t.Diverges s) (s : State K) (runs : t.Diverges s) :
+    (c.ranked marks).rank (residualIndex s).succ = 1 :=
+  ranked_at_divergence_proof c marks s runs
+
 theorem RankedHops.resolve_zero {rows : Fin (N+1) → Plan N m} (h : RankedHops rows) :
     h.resolve 0 = .jump 0 :=
   resolve_zero_proof h
