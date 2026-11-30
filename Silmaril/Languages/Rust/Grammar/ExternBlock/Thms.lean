@@ -8,8 +8,9 @@ public section
 namespace Silmaril.Languages.Rust.Grammar
 
 /-- A successful production parse derives the exact extern block and untouched
-siblings. Member visibility derives from `VisibilityPrefix`. The remaining
-shared contracts use the production attribute, function, identifier and type parsers. -/
+siblings. The relation accounts for parameter patterns and separators and uses
+`VisibilityPrefix` for visibility. The shared calls are the production outer
+attribute, identifier and type parsers. -/
 theorem parseExternBlockPrefix_sound {eofByte : Nat} {trees rest : List TokenTree}
     {block : ExternBlock} (h : parseExternBlockPrefix eofByte trees = .ok (block, rest)) :
     ExternBlockPrefix productionForeignMemberGrammar trees block rest :=

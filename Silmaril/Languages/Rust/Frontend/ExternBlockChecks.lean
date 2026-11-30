@@ -45,7 +45,7 @@ private def decoratedBlock : Decorated Item :=
     .externBlock ⟨⟨18, 132⟩, ⟨18, 24⟩, ⟨25, 31⟩, some ⟨⟨32, 38⟩, "r#\"C\"#"⟩, ⟨39, 40⟩, ⟨131, 132⟩,
       [⟨⟨52, 80⟩, [docAttr ⟨41, 46⟩ "\" f\"", bareAttr 47 "c"], some (.safe ⟨52, 56⟩),
         .function ⟨⟨57, 59⟩, ⟨⟨60, 66⟩, "safe", true⟩, ⟨66, 67⟩, ⟨72, 73⟩,
-          [⟨⟨67, 72⟩, ⟨⟨67, 68⟩, ⟨⟨67, 68⟩, "x", false⟩, .immutable⟩, typeAt ⟨70, 72⟩ "u8"⟩],
+          [⟨⟨67, 72⟩, .named ⟨⟨67, 68⟩, "x", false⟩, ⟨68, 69⟩, typeAt ⟨70, 72⟩ "u8", none⟩],
           some (⟨74, 76⟩, typeAt ⟨77, 79⟩ "u8")⟩, ⟨79, 80⟩, none⟩,
        ⟨⟨81, 105⟩, [], some (.«unsafe» ⟨81, 87⟩),
         .static ⟨88, 94⟩ (some ⟨95, 98⟩) ⟨⟨99, 100⟩, "X", false⟩ ⟨100, 101⟩
@@ -63,6 +63,30 @@ example : parseItemFile fileSource = .ok ⟨⟨0, 144⟩, [bareAttr 0 "a" true],
       .structItem ⟨⟨133, 142⟩, ⟨133, 139⟩, ⟨⟨140, 141⟩, "S", false⟩, .unit ⟨141, 142⟩⟩⟩]⟩ := by cbv
 
 example : decoratedBlock.value.span = ⟨18, 132⟩ := rfl
+
+example : parseItemFile "unsafe extern { #[a] pub safe fn f(_: u8); } struct Tail;" =
+  .ok ⟨⟨0, 57⟩, [],
+    [⟨⟨[], none⟩, .externBlock ⟨⟨0, 44⟩, ⟨0, 6⟩, ⟨7, 13⟩, none, ⟨14, 15⟩, ⟨43, 44⟩,
+      [⟨⟨25, 42⟩, [bareAttr 16 "a"], some (.safe ⟨25, 29⟩),
+        .function ⟨⟨30, 32⟩, ⟨⟨33, 34⟩, "f", false⟩, ⟨34, 35⟩, ⟨40, 41⟩,
+          [⟨⟨35, 40⟩, .wildcard ⟨35, 36⟩, ⟨36, 37⟩, typeAt ⟨38, 40⟩ "u8", none⟩], none⟩,
+        ⟨41, 42⟩, some (.pub ⟨21, 24⟩)⟩]⟩⟩,
+     ⟨⟨[], none⟩, .structItem ⟨⟨45, 57⟩, ⟨45, 51⟩, ⟨⟨52, 56⟩, "Tail", false⟩, .unit ⟨56, 57⟩⟩⟩]⟩ := by cbv
+
+set_option maxRecDepth 4096 in
+example : parseItemFile
+    "mod m { unsafe extern { /// demo\n pub(in crate::m) unsafe fn f(_: u8, é: u16,); } struct Tail; }" =
+  .ok ⟨⟨0, 97⟩, [],
+    [⟨⟨[], none⟩, .modItem ⟨⟨0, 97⟩, ⟨0, 3⟩, ⟨⟨4, 5⟩, "m", false⟩,
+      .inline ⟨6, 7⟩ ⟨96, 97⟩ []
+        [⟨⟨[], none⟩, .externBlock ⟨⟨8, 82⟩, ⟨8, 14⟩, ⟨15, 21⟩, none, ⟨22, 23⟩, ⟨81, 82⟩,
+          [⟨⟨51, 80⟩, [docAttr ⟨24, 32⟩ "\" demo\""], some (.«unsafe» ⟨51, 57⟩),
+            .function ⟨⟨58, 60⟩, ⟨⟨61, 62⟩, "f", false⟩, ⟨62, 63⟩, ⟨78, 79⟩,
+              [⟨⟨63, 68⟩, .wildcard ⟨63, 64⟩, ⟨64, 65⟩, typeAt ⟨66, 68⟩ "u8", some ⟨68, 69⟩⟩,
+               ⟨⟨70, 77⟩, .named ⟨⟨70, 72⟩, "é", false⟩, ⟨72, 73⟩, typeAt ⟨74, 77⟩ "u16", some ⟨77, 78⟩⟩], none⟩,
+            ⟨79, 80⟩, some (.restrictedIn ⟨34, 37⟩ ⟨37, 38⟩ ⟨38, 40⟩
+              ⟨⟨41, 49⟩, none, ⟨⟨41, 46⟩, "crate"⟩, [⟨⟨46, 48⟩, ⟨⟨48, 49⟩, "m"⟩⟩]⟩ ⟨49, 50⟩)⟩]⟩⟩,
+         ⟨⟨[], none⟩, .structItem ⟨⟨83, 95⟩, ⟨83, 89⟩, ⟨⟨90, 94⟩, "Tail", false⟩, .unit ⟨94, 95⟩⟩⟩]⟩⟩]⟩ := by cbv
 
 example : parseItemFile "/*é*/ unsafe extern { #[a] pub safe fn safe(); pub(crate) static S: u8; } struct Tail;" =
     .ok ⟨⟨0, 87⟩, [],
@@ -155,7 +179,7 @@ private def issue (source : String) : Option (Phase × ErrorCode × Span × Stri
 example : issue "mod m { unsafe extern \"C\" }" =
     some (.parse, .expected, ⟨26, 26⟩, "expected extern block braces") := by cbv
 example : issue "unsafe extern { fn f() } struct S;" =
-    some (.parse, .expected, ⟨23, 23⟩, "expected brace group or ;") := by cbv
+    some (.parse, .expected, ⟨23, 23⟩, "expected ;") := by cbv
 example : issue "unsafe extern { static X: u8 = 0; }" =
     some (.parse, .expected, ⟨29, 30⟩, "expected ;") := by cbv
 example : issue "unsafe extern { fn f() {} }" =
@@ -163,7 +187,12 @@ example : issue "unsafe extern { fn f() {} }" =
 example : issue "unsafe extern { pub(crate) } struct Tail;" =
     some (.parse, .expected, ⟨27, 27⟩, "expected a foreign fn or static declaration") := by cbv
 example : issue "unsafe extern { pub safe fn f() } struct Tail;" =
-    some (.parse, .expected, ⟨32, 32⟩, "expected brace group or ;") := by cbv
+    some (.parse, .expected, ⟨32, 32⟩, "expected ;") := by cbv
+example : issue "mod m { unsafe extern { pub(crate) unsafe fn f(_: u8, mut r#safe: u8); } }" =
+    some (.parse, .unsupported, ⟨54, 64⟩,
+      "mutable bindings are not allowed in foreign function parameters") := by cbv
+example : issue "unsafe extern { fn f(r#_: u8); }" =
+    some (.lex, .invalidLexeme, ⟨21, 24⟩, "invalid raw identifier") := by cbv
 example : issue "unsafe extern { pub(in crate::) static X: u8; } struct Tail;" =
     some (.parse, .expected, ⟨30, 30⟩, "expected visibility path segment") := by cbv
 example : issue "unsafe extern { pub(foo) static X: u8; }" =
@@ -212,7 +241,10 @@ example : issue "unsafe mod m {}" =
     "unsafe extern { static X: }", "unsafe extern { fn f(x:); }", "unsafe extern { #[a] }",
     "unsafe extern { r#safe fn f(); }", "unsafe extern { unsafe safe fn f(); }",
     "unsafe extern { static r#mut X: u8; }", "unsafe extern { safe }",
-    "unsafe extern { fn f(mut x: u8); }", "unsafe extern { fn f(_: u8); }", "unsafe extern { fn f(&self); }",
+    "unsafe extern { fn f(mut x: u8); }", "unsafe extern { fn f(&self); }",
+    "unsafe extern { fn f(_: u8, ...); }", "unsafe extern { fn f<T>(_: T); }",
+    "unsafe extern { fn f((x, _): (u8, u8)); }", "unsafe extern { fn f(#[a] _: u8); }",
+    "fn f(_: u8) {}", "trait T { fn f(_: u8); }",
     "unsafe extern { fn f<T>(x: T); }", "unsafe extern { fn f() where T: Copy; }",
     "unsafe extern \"C\" { fn f(x: i32, ...); }", "unsafe extern { async fn f(); }",
     "unsafe extern { type T; }", "unsafe extern { declare!(); }", "unsafe extern { #![a] fn f(); }",

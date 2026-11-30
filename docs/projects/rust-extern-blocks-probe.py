@@ -1,4 +1,4 @@
-"""Check Rust 1.85.0 Edition 2024 extern-member visibility without linking."""
+"""Check Rust 1.85.0 Edition 2024 extern-member syntax without linking."""
 
 import json
 import os
@@ -12,9 +12,10 @@ RUSTC_COMMIT = "4d91de4e48198da2e33413efdcd9cd2cc0c46688"
 MODES = ["-Zparse-crate-root-only", "-Zno-analysis", "--emit=metadata"]
 
 
-def probe(name, source, output, parse_error=None, later_error=None):
+def probe(name, source, output, parse_error=None, later_error=None, metadata_error=None):
     print(f"{name}: {source}")
-    for mode in MODES:
+    expected_errors = (parse_error, later_error or parse_error, metadata_error or later_error or parse_error)
+    for mode, expected in zip(MODES, expected_errors):
         env = os.environ | {"RUSTC_BOOTSTRAP": "1"} if mode.startswith("-Z") else None
         result = subprocess.run(
             RUSTC
@@ -29,7 +30,6 @@ def probe(name, source, output, parse_error=None, later_error=None):
                 if diag["level"] == "error" and not diag["message"].startswith("aborting due"):
                     code = (diag["code"] or {}).get("code")
                     diagnostics.append(f"{code}: {diag['message']}" if code else diag["message"])
-        expected = parse_error if mode == MODES[0] else (later_error or parse_error)
         if expected is None:
             passed = result.returncode == 0
         else:
@@ -37,6 +37,41 @@ def probe(name, source, output, parse_error=None, later_error=None):
         if not passed:
             raise RuntimeError(f"{name} ({mode}) expected {expected!r}\n{result.stderr}")
         print(f"  {mode}: {'accepted' if result.returncode == 0 else '; '.join(diagnostics)}")
+
+
+def probe_parameters(output):
+    for scope, template in [
+        ("file", "unsafe extern { MEMBER }"),
+        ("inline module", "mod m { unsafe extern { #[allow(dead_code)] pub(in crate::m) unsafe MEMBER } }"),
+        ("function body", "fn outer() { unsafe extern { MEMBER } }"),
+    ]:
+        probe(f"wildcard in {scope}", template.replace("MEMBER", "fn f(_: u8);"), output)
+        probe(f"mutable binding in {scope}", template.replace("MEMBER", "fn f(mut x: u8);"),
+              output, later_error="E0130")
+    probe("mixed parameters and trailing comma",
+          'unsafe extern "C" { pub safe fn f(_: u8, r#mut: u16, _: *const u8,) -> (); fn g(); }',
+          output)
+    probe("duplicate names with wildcard", "unsafe extern { fn f(x: u8, _: u8, r#x: u16); }",
+          output)
+    probe("raw and Unicode mutable bindings", "unsafe extern { safe fn f(mut r#safe: u8, mut é: u8); }",
+          output, later_error="E0130")
+    probe("variadic after wildcard", 'unsafe extern "C" { fn f(_: u8, ...); }', output)
+    probe("lifetime-generic wildcard", "unsafe extern { fn f<'a>(_: &'a u8); }", output)
+    probe("attributed wildcard", "unsafe extern { fn f(#[allow(unused)] _: u8); }", output)
+    probe("type-generic wildcard", "unsafe extern { fn f<T>(_: T); }", output, metadata_error="E0044")
+    for name, member, error in [
+        ("destructuring pattern", "fn f((x, _): (u8, u8));", "E0130"),
+        ("ref binding", "fn f(ref x: u8);", "E0130"),
+        ("receiver", "fn f(&self);", "`self` parameter is only allowed in associated functions"),
+        ("foreign function body", "fn f(_: u8) {}", "incorrect function inside `extern` block"),
+    ]:
+        probe(name, f"unsafe extern {{ {member} }}", output, later_error=error)
+    for name, member, error in [
+        ("mutable wildcard", "fn f(mut _: u8);", "must be followed by a named binding"),
+        ("raw wildcard", "fn f(r#_: u8);", "cannot be a raw identifier"),
+        ("untyped wildcard", "fn f(_);", "found `)`"),
+    ]:
+        probe(name, f"unsafe extern {{ {member} }}", output, parse_error=error)
 
 
 def main():
@@ -78,6 +113,7 @@ def main():
             ("missing semicolon", "pub safe fn f()", "found `}`"),
         ]:
             probe(name, f"unsafe extern {{ {member} }}", output, parse_error=error)
+        probe_parameters(output)
 
 
 if __name__ == "__main__":
