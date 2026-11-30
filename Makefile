@@ -131,6 +131,7 @@ CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Schema.Tests
 CHECK_TARGETS += +Silmaril.Logic.Smt.DPLLT.Calculus.Tests +Silmaril.Logic.Smt.DPLLT.Calculus.Search.Tests
 CHECK_TARGETS += +Silmaril.Logic.Smt.DPLLT.Calculus.Uflia.Tests
 CHECK_TARGETS += +Silmaril.Logic.Smt.DPLLT.Clausification.Adapter.Tests
+CHECK_TARGETS += +Silmaril.Logic.Smt.DPLLT.Clausification.Uflia.Tests
 
 # The release suites run when CHECK_TARGETS holds the executables. A change scoped to a library
 # that wasm-opt imports puts only wasm-opt in scope, so the other release binaries are built first.
