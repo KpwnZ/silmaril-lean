@@ -55,17 +55,18 @@ theorem write_box (E : ExternalCtx) (L : LocalCtx) (size : Nat)
     iunfold boxOwnership at Hbox
     icases Hbox with ⟨⟩
 
-theorem type_memcpy_iris_box_shared (E : ExternalCtx) (L : LocalCtx) (κ : Lft)
-    (layout : FracturedCopyLayout GF) (before : Ownership GF)
-    (sized : OwnershipHasSize before layout.size) (alive : LocalLifetimeAlive (GF := GF) E L κ)
+private theorem type_memcpy_iris_shared (E : ExternalCtx) (L : LocalCtx) (κ : Lft)
+    (layout : FracturedCopyLayout GF) (dstIn dstOut : Ownership GF)
+    (write : ⊢ typedWrite E L dstIn layout.size layout.own dstOut)
+    (alive : LocalLifetimeAlive (GF := GF) E L κ)
     (tid : NaInvPoolName) (qL : Qp) (F : CoPset) (mask : ↑lftN ∪ ↑lrustN ⊆ F)
     (n : Int) (sizeEq : (layout.size : Int) = n) (pDst pSrc : Expr) :
     ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid F -∗ localCtxAt qL L -∗
-      typeCtxEntry tid (.hasty pDst (boxOwnership layout.size before)) -∗
+      typeCtxEntry tid (.hasty pDst dstIn) -∗
       typeCtxEntry tid (.hasty pSrc (shrCopyOwnership κ layout.own)) -∗
         WP (memcpyExpr pDst (.lit (.int n)) pSrc) @ F {{ w,
           ⌜w = .lit .poison⌝ ∗ NonAtomicInvariant.own tid F ∗ localCtxAt qL L ∗
-            typeCtxEntry tid (.hasty pDst (boxOwnership layout.size layout.own)) ∗
+            typeCtxEntry tid (.hasty pDst dstOut) ∗
             typeCtxEntry tid (.hasty pSrc (shrCopyOwnership κ layout.own)) }} := by
   iintro #HLft #HE Hpool HL HDst HSrc
   have bindDst (post : Value → IProp GF) :
@@ -73,7 +74,7 @@ theorem type_memcpy_iris_box_shared (E : ExternalCtx) (L : LocalCtx) (κ : Lft)
         WP (memcpyExpr pDst (.lit (.int n)) pSrc) @ F {{ post }} :=
     wp_bind (EvContext.fill ([.appR memcpyFn [] [.lit (.int n), pSrc]] : Context))
   iapply bindDst
-  iapply wp_hasty F tid pDst (boxOwnership layout.size before) _ $$ HDst
+  iapply wp_hasty F tid pDst dstIn _ $$ HDst
   iintro %vDst %evalDst HDst
   have bindSrc (post : Value → IProp GF) :
       WP pSrc @ F {{ v, WP (memcpyExpr vDst.toExpr (.lit (.int n)) v.toExpr) @ F {{ post }} }} ⊢
@@ -85,7 +86,7 @@ theorem type_memcpy_iris_box_shared (E : ExternalCtx) (L : LocalCtx) (κ : Lft)
   iapply fupd_wp
   have halves := local_ctx_half (GF := GF) qL L
   icases halves.mp $$ HL with ⟨HDstL, HSrcL⟩
-  ihave #Hwrite := write_box E L layout.size before layout.own sized layout.own_size
+  ihave #Hwrite := write
   iunfold typedWrite at Hwrite
   imod Hwrite $$ %vDst %tid %F %qL.half %mask HLft HE HDstL HDst with
     ⟨%dst, %old, %facts, HDstCells, HDstClose⟩
@@ -126,10 +127,82 @@ theorem type_memcpy_iris_box_shared (E : ExternalCtx) (L : LocalCtx) (κ : Lft)
   ihave HL := halves.mpr $$ [$HDstL $HSrcL]
   iframe %poison Hpool HL
   isplitl [HDst]
-  · iapply (tctx_hasty_val' tid pDst (.lit (.loc dst)) (boxOwnership layout.size layout.own)
+  · iapply (tctx_hasty_val' tid pDst (.lit (.loc dst)) dstOut
       evalDst).mpr $$ HDst
   · iapply (tctx_hasty_val' tid pSrc (.lit (.loc src)) (shrCopyOwnership κ layout.own)
       evalSrc).mpr $$ HSrc
+
+private theorem type_memcpy_shared_instr (E : ExternalCtx) (L : LocalCtx) (κ : Lft)
+    (layout : FracturedCopyLayout GF) (dstIn dstOut : Ownership GF)
+    (write : ⊢ typedWrite E L dstIn layout.size layout.own dstOut)
+    (alive : LocalLifetimeAlive (GF := GF) E L κ)
+    (n : Int) (sizeEq : (layout.size : Int) = n) (pDst pSrc : Expr) :
+    ⊢ typedInstruction E L
+      [.hasty pDst dstIn, .hasty pSrc (shrCopyOwnership κ layout.own)]
+      (memcpyExpr pDst (.lit (.int n)) pSrc)
+      (fun _ => [.hasty pDst dstOut,
+        .hasty pSrc (shrCopyOwnership κ layout.own)]) := by
+  iunfold typedInstruction
+  isimp only [typeCtx]
+  iintro %tid #HLft #HE Hpool HL ⟨HDst, HSrc, _⟩
+  have mask : (↑lftN ∪ ↑lrustN : CoPset) ⊆ ⊤ := CoPset.subseteq_top
+  isimp only [← local_ctx_at_one L] at HL
+  ihave Hcopy := type_memcpy_iris_shared E L κ layout dstIn dstOut write alive tid 1 ⊤ mask
+    n sizeEq pDst pSrc $$ HLft HE Hpool HL HDst HSrc
+  iapply wp_wand $$ Hcopy
+  iintro %_ ⟨_, Hpool, HL, HDst, HSrc⟩
+  isimp only [local_ctx_at_one L] at HL
+  iframe Hpool HL HDst HSrc
+
+private theorem type_memcpy_shared_extract (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
+    (T rest : TypeCtx GF) (κ : Lft) (layout : FracturedCopyLayout GF)
+    (dstIn dstOut : Ownership GF) (write : ⊢ typedWrite E L dstIn layout.size layout.own dstOut)
+    (alive : LocalLifetimeAlive (GF := GF) E L κ)
+    (n : Int) (sizeEq : (layout.size : Int) = n) (pDst pSrc e : Expr) (closed : e.Closed [])
+    (extract : TypeCtxExtractCtx E L
+      [.hasty pDst dstIn, .hasty pSrc (shrCopyOwnership κ layout.own)]
+      T rest) :
+    typedBody E L C (.hasty pDst dstOut ::
+        .hasty pSrc (shrCopyOwnership κ layout.own) :: rest) e ⊢
+      typedBody E L C T (.letIn .anon (memcpyExpr pDst (.lit (.int n)) pSrc) e) :=
+  type_seq E L C T rest
+    [.hasty pDst dstIn, .hasty pSrc (shrCopyOwnership κ layout.own)]
+    [.hasty pDst dstOut, .hasty pSrc (shrCopyOwnership κ layout.own)]
+    (memcpyExpr pDst (.lit (.int n)) pSrc) e closed
+    (type_memcpy_shared_instr E L κ layout dstIn dstOut write alive n sizeEq pDst pSrc) extract
+
+theorem type_memcpy_iris_box_shared (E : ExternalCtx) (L : LocalCtx) (κ : Lft)
+    (layout : FracturedCopyLayout GF) (before : Ownership GF)
+    (sized : OwnershipHasSize before layout.size) (alive : LocalLifetimeAlive (GF := GF) E L κ)
+    (tid : NaInvPoolName) (qL : Qp) (F : CoPset) (mask : ↑lftN ∪ ↑lrustN ⊆ F)
+    (n : Int) (sizeEq : (layout.size : Int) = n) (pDst pSrc : Expr) :
+    ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid F -∗ localCtxAt qL L -∗
+      typeCtxEntry tid (.hasty pDst (boxOwnership layout.size before)) -∗
+      typeCtxEntry tid (.hasty pSrc (shrCopyOwnership κ layout.own)) -∗
+        WP (memcpyExpr pDst (.lit (.int n)) pSrc) @ F {{ w,
+          ⌜w = .lit .poison⌝ ∗ NonAtomicInvariant.own tid F ∗ localCtxAt qL L ∗
+            typeCtxEntry tid (.hasty pDst (boxOwnership layout.size layout.own)) ∗
+            typeCtxEntry tid (.hasty pSrc (shrCopyOwnership κ layout.own)) }} :=
+  type_memcpy_iris_shared E L κ layout (boxOwnership layout.size before)
+    (boxOwnership layout.size layout.own)
+    (write_box E L layout.size before layout.own sized layout.own_size) alive tid qL F mask n sizeEq pDst pSrc
+
+theorem type_memcpy_iris_uniq_shared (E : ExternalCtx) (L : LocalCtx) (κDst κSrc : Lft)
+    (layout : FracturedCopyLayout GF)
+    (dstAlive : LocalLifetimeAlive (GF := GF) E L κDst)
+    (srcAlive : LocalLifetimeAlive (GF := GF) E L κSrc)
+    (tid : NaInvPoolName) (qL : Qp) (F : CoPset) (mask : ↑lftN ∪ ↑lrustN ⊆ F)
+    (n : Int) (sizeEq : (layout.size : Int) = n) (pDst pSrc : Expr) :
+    ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid F -∗ localCtxAt qL L -∗
+      typeCtxEntry tid (.hasty pDst (uniqOwnership κDst layout.own)) -∗
+      typeCtxEntry tid (.hasty pSrc (shrCopyOwnership κSrc layout.own)) -∗
+        WP (memcpyExpr pDst (.lit (.int n)) pSrc) @ F {{ w,
+          ⌜w = .lit .poison⌝ ∗ NonAtomicInvariant.own tid F ∗ localCtxAt qL L ∗
+            typeCtxEntry tid (.hasty pDst (uniqOwnership κDst layout.own)) ∗
+            typeCtxEntry tid (.hasty pSrc (shrCopyOwnership κSrc layout.own)) }} :=
+  type_memcpy_iris_shared E L κSrc layout (uniqOwnership κDst layout.own)
+    (uniqOwnership κDst layout.own)
+    (write_uniq E L κDst layout.size layout.own layout.own_size dstAlive) srcAlive tid qL F mask n sizeEq pDst pSrc
 
 theorem type_memcpy_box_shared_instr (E : ExternalCtx) (L : LocalCtx) (κ : Lft)
     (layout : FracturedCopyLayout GF) (before : Ownership GF)
@@ -139,18 +212,24 @@ theorem type_memcpy_box_shared_instr (E : ExternalCtx) (L : LocalCtx) (κ : Lft)
       [.hasty pDst (boxOwnership layout.size before), .hasty pSrc (shrCopyOwnership κ layout.own)]
       (memcpyExpr pDst (.lit (.int n)) pSrc)
       (fun _ => [.hasty pDst (boxOwnership layout.size layout.own),
-        .hasty pSrc (shrCopyOwnership κ layout.own)]) := by
-  iunfold typedInstruction
-  isimp only [typeCtx]
-  iintro %tid #HLft #HE Hpool HL ⟨HDst, HSrc, _⟩
-  have mask : (↑lftN ∪ ↑lrustN : CoPset) ⊆ ⊤ := CoPset.subseteq_top
-  isimp only [← local_ctx_at_one L] at HL
-  ihave Hcopy := type_memcpy_iris_box_shared E L κ layout before sized alive tid 1 ⊤ mask
-    n sizeEq pDst pSrc $$ HLft HE Hpool HL HDst HSrc
-  iapply wp_wand $$ Hcopy
-  iintro %_ ⟨_, Hpool, HL, HDst, HSrc⟩
-  isimp only [local_ctx_at_one L] at HL
-  iframe Hpool HL HDst HSrc
+        .hasty pSrc (shrCopyOwnership κ layout.own)]) :=
+  type_memcpy_shared_instr E L κ layout (boxOwnership layout.size before)
+    (boxOwnership layout.size layout.own)
+    (write_box E L layout.size before layout.own sized layout.own_size) alive n sizeEq pDst pSrc
+
+theorem type_memcpy_uniq_shared_instr (E : ExternalCtx) (L : LocalCtx) (κDst κSrc : Lft)
+    (layout : FracturedCopyLayout GF)
+    (dstAlive : LocalLifetimeAlive (GF := GF) E L κDst)
+    (srcAlive : LocalLifetimeAlive (GF := GF) E L κSrc)
+    (n : Int) (sizeEq : (layout.size : Int) = n) (pDst pSrc : Expr) :
+    ⊢ typedInstruction E L
+      [.hasty pDst (uniqOwnership κDst layout.own), .hasty pSrc (shrCopyOwnership κSrc layout.own)]
+      (memcpyExpr pDst (.lit (.int n)) pSrc)
+      (fun _ => [.hasty pDst (uniqOwnership κDst layout.own),
+        .hasty pSrc (shrCopyOwnership κSrc layout.own)]) :=
+  type_memcpy_shared_instr E L κSrc layout (uniqOwnership κDst layout.own)
+    (uniqOwnership κDst layout.own)
+    (write_uniq E L κDst layout.size layout.own layout.own_size dstAlive) srcAlive n sizeEq pDst pSrc
 
 theorem type_memcpy_box_shared_extract (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
     (T rest : TypeCtx GF) (κ : Lft) (layout : FracturedCopyLayout GF) (before : Ownership GF)
@@ -162,10 +241,23 @@ theorem type_memcpy_box_shared_extract (E : ExternalCtx) (L : LocalCtx) (C : Con
     typedBody E L C (.hasty pDst (boxOwnership layout.size layout.own) ::
         .hasty pSrc (shrCopyOwnership κ layout.own) :: rest) e ⊢
       typedBody E L C T (.letIn .anon (memcpyExpr pDst (.lit (.int n)) pSrc) e) :=
-  type_seq E L C T rest
-    [.hasty pDst (boxOwnership layout.size before), .hasty pSrc (shrCopyOwnership κ layout.own)]
-    [.hasty pDst (boxOwnership layout.size layout.own), .hasty pSrc (shrCopyOwnership κ layout.own)]
-    (memcpyExpr pDst (.lit (.int n)) pSrc) e closed
-    (type_memcpy_box_shared_instr E L κ layout before sized alive n sizeEq pDst pSrc) extract
+  type_memcpy_shared_extract E L C T rest κ layout (boxOwnership layout.size before)
+    (boxOwnership layout.size layout.own)
+    (write_box E L layout.size before layout.own sized layout.own_size) alive n sizeEq pDst pSrc e closed extract
+
+theorem type_memcpy_uniq_shared_extract (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
+    (T rest : TypeCtx GF) (κDst κSrc : Lft) (layout : FracturedCopyLayout GF)
+    (dstAlive : LocalLifetimeAlive (GF := GF) E L κDst)
+    (srcAlive : LocalLifetimeAlive (GF := GF) E L κSrc)
+    (n : Int) (sizeEq : (layout.size : Int) = n) (pDst pSrc e : Expr) (closed : e.Closed [])
+    (extract : TypeCtxExtractCtx E L
+      [.hasty pDst (uniqOwnership κDst layout.own), .hasty pSrc (shrCopyOwnership κSrc layout.own)]
+      T rest) :
+    typedBody E L C (.hasty pDst (uniqOwnership κDst layout.own) ::
+        .hasty pSrc (shrCopyOwnership κSrc layout.own) :: rest) e ⊢
+      typedBody E L C T (.letIn .anon (memcpyExpr pDst (.lit (.int n)) pSrc) e) :=
+  type_memcpy_shared_extract E L C T rest κSrc layout (uniqOwnership κDst layout.own)
+    (uniqOwnership κDst layout.own)
+    (write_uniq E L κDst layout.size layout.own layout.own_size dstAlive) srcAlive n sizeEq pDst pSrc e closed extract
 
 end Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing
