@@ -418,9 +418,40 @@ with the recovered full token, and recovers the original payload through
 the creation receipt. [Frozen accessor][source-bor-persistent-tok] ·
 [Lean statement][thms] · [Lean client][checks]
 
+## Token-free atomic access
+
+`idx_bor_atomic_acc` takes the persistent indexed description and a
+positive stored index fraction. The registered entry carries the phase
+from the authoritative atomic map. In the live phase, management stays
+open while the slice is empty. Closing translates the caller's payload
+back to the stored proposition, fills the same slice, and returns the
+same index fraction at the original mask. In the dead phase the
+authority yields a persistent death fragment, which lifetime inclusion
+transports to the public lifetime. The close returns the unchanged
+index fraction without a payload. The live-token rule inverts this
+disjunction using token/death incompatibility.
+[Frozen indexed access][source-idx-atomic] · [Lean indexed access][indexed-access]
+
+`at_bor_acc` removes both the atomic-storage namespace and the lifetime
+namespace from the mask. A disjoint storage invariant lends its full
+index until the indexed close. The lifetime-namespace branch reserves
+half of its stored fraction, recloses its invariant, and opens management
+using the other half. Both closing branches return the lent index to the
+storage invariant and restore the caller's mask. The clients check live
+access at the lifetime namespace and access after backing death at a
+disjoint namespace with a smaller public lifetime.
+[Frozen atomic access][source-at-atomic] · [Lean rules][atomic-access] ·
+[Lean clients][atomic-checks]
+
+| Frozen source | SHA-256 |
+| --- | --- |
+| [`lifetime/at_borrow.v`][source-at-atomic] | `87760a92f5accfb55e20b0db74b34c42023aee723910aa2f400b63c973c02f5f` |
+| [`lifetime/model/accessors.v`][source-idx-atomic] | `0045e7e6825b252309f8b41f4367b2b693c8692e52c2bee5d19ad63e0056ef15` |
+
 ## Remaining lifetime rules and adequacy
 
-- Token-free `bor_acc_atomic` and `bor_persistent` remain open.
+- Ordinary `bor_acc_atomic_strong`, `bor_acc_atomic`, and
+  `bor_persistent` remain open.
   [Lifetime signatures][borrow-sig]
 - The CPS model has a WP adequacy bridge and closed soundness from semantic
   typing of `main`. Semantic typing proofs for the remaining language rules,
@@ -432,6 +463,7 @@ the creation receipt. [Frozen accessor][source-bor-persistent-tok] ·
 
 ```sh
 lake build --wfail +Silmaril.Semantics.Rust.RustBelt.Lifetime.Checks \
+  +Silmaril.Semantics.Rust.RustBelt.Lifetime.AtomicBorrow.Checks \
   +Silmaril.Semantics.Rust.RustBelt.Lifetime.SplittingChecks \
   +Silmaril.Semantics.Rust.RustBelt.Lifetime.NestedChecks \
   +Silmaril.Semantics.Rust.RustBelt.Lifetime.ReborChecks \
@@ -494,6 +526,11 @@ scripts/check-layout.sh
 [source-bor-combine]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/borrow_sep.v#L75-140
 [source-bor-exists]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L76-85
 [source-bor-persistent-tok]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L132-139
+[source-idx-atomic]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/accessors.v#L111-145
+[source-at-atomic]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/at_borrow.v#L48-63
+[indexed-access]: ../../Silmaril/Semantics/Rust/RustBelt/Lifetime/IndexedAccess.lean
+[atomic-access]: ../../Silmaril/Semantics/Rust/RustBelt/Lifetime/AtomicBorrow/Thms.lean
+[atomic-checks]: ../../Silmaril/Semantics/Rust/RustBelt/Lifetime/AtomicBorrow/Checks.lean
 [split-checks]: ../../Silmaril/Semantics/Rust/RustBelt/Lifetime/SplittingChecks.lean
 [source-raw-transfer]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/reborrow.v#L16-99
 [source-raw-unnest]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/reborrow.v#L101-146

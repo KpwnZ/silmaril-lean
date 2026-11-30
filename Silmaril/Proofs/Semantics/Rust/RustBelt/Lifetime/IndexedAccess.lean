@@ -4,6 +4,7 @@ public import Silmaril.Semantics.Rust.RustBelt.Lifetime.Defs
 
 import Silmaril.Semantics.Rust.RustBelt.Lifetime.Thms
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Accessors
+import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Tokens
 
 public section
 
@@ -80,33 +81,17 @@ theorem indexed_stored_timeless (γ : GName) (κ : Lft) (i : SliceName) (r : Qp)
   unfold indexed_borrow_own
   infer_instance
 
-omit [ElemG GF (constOF (Auth IntersectionGhostMap))] [ElemG GF (constOF (Auth BorrowGhostMap))] in
-private theorem live_token_excludes_dead_entry (γa : GName) (A : AtomicMapF Bool)
-    (κ : Lft) (q : Qp) (deadPhase : lft_dead_in A κ) :
-    ⊢ own_atomic (GF := GF) γa (● to_atomic_map A) -∗ lft_tok γa q κ -∗ False := by
-  obtain ⟨a, ha, deadAt⟩ := deadPhase
-  unfold lft_tok
-  iintro HA Htok
-  ihave Hfrag := BigSepMS.bigSepMS_elem_of ha $$ Htok
-  icases iOwn_cmraValid_op $$ [$HA $Hfrag] with %valid
-  obtain ⟨entry, found, inc⟩ := Heap.singleton_inc_iff.mp (auth_both_valid_discrete.mp valid).1
-  rw [to_atomic_map, get?_map, deadAt] at found
-  have eq : entry = dead := by simpa using found.symm
-  subst entry
-  rcases Option.some_inc_some_iff.mp inc with eq | inc
-  · cases eq
-  · rcases Csum.included.mp inc with h | ⟨_, _, _, h, _⟩ | ⟨_, _, h, _, _⟩ <;> cases h
-
 variable [ElemG GF (constOF (Auth Nat))] [ElemG GF (constOF (Auth InheritanceGhost))]
   [BoxG GF] {hlc : HasLC} [InvGS_gen hlc GF]
 
-theorem raw_idx_bor_atomic_acc_tok (γa γ : GName) (κ : Lft) (i : SliceName) (P : IProp GF)
-    (r q : Qp) (E : CoPset) (hE : ↑lftN ⊆ E) :
-    ⊢ recursive_lifetime_ctx γa γ -∗ slice borN i P -∗
-      indexed_borrow_own γ κ i r .stored -∗ lft_tok γa q κ ={E,E \ ↑lftN}=∗
-        ▷ P ∗ (▷ P ={E \ ↑lftN,E}=∗
-          indexed_borrow_own γ κ i r .stored ∗ lft_tok γa q κ) := by
-  iintro #Hctx #Hslice Hidx Htok
+theorem idx_bor_atomic_acc (γa γ : GName) (κ backing : Lft) (i : SliceName) (P : IProp GF)
+    (r : Qp) (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ idx_bor γa κ backing i P -∗
+      indexed_borrow_own γ backing i r .stored ={E,E \ ↑lftN}=∗
+        (▷ P ∗ (▷ P ={E \ ↑lftN,E}=∗ indexed_borrow_own γ backing i r .stored)) ∨
+        (lft_dead γa κ ∗ |={E \ ↑lftN,E}=> indexed_borrow_own γ backing i r .stored) := by
+  iunfold idx_bor
+  iintro #Hctx ⟨#Hincl, %Pstored, #Heq, #Hslice⟩ Hidx
   iunfold indexed_borrow_own at Hidx
   icases Hidx with ⟨%n, #Hn, Hidx⟩
   have hBor : (↑borN : CoPset) ⊆ E \ ↑mgmtN := by
@@ -115,31 +100,37 @@ theorem raw_idx_bor_atomic_acc_tok (γa γ : GName) (κ : Lft) (i : SliceName) (
       fun hm => ndot_ne_disjoint lftN (show "bor" ≠ "mgmt" by decide) a ⟨ha, hm⟩⟩
   have hMask : E \ (↑lftN : CoPset) ⊆ E \ ↑mgmtN :=
     LawfulSet.diff_subset_diff_right (nclose_subseteq' "mgmt" LawfulSet.subset_refl)
-  imod registered_entry_acc γa γ κ n E (nclose_subseteq' "mgmt" hE) $$ Hctx Hn with
+  imod registered_entry_acc γa γ backing n E (nclose_subseteq' "mgmt" hE) $$ Hctx Hn with
     ⟨%A, HA, Hentry, Hclose⟩
   isimp only [recursive_lifetime_entry, recursive_entry_alive_unfold,
     recursive_entry_alive_body, entry_borrow_alive] at Hentry
   icases Hentry with
     (⟨⟨%B, %Pb, %Pi, %count, ⟨>HB, Hbox, Haccount⟩, Hcount, Hshift, Hinh⟩, >%live⟩ |
-      ⟨_, >%deadPhase⟩)
+      ⟨Hentry, >%deadPhase⟩)
   · ihave %stored := stored_lookup n B i r $$ HB Hidx
     let flags : SliceMap Bool := Iris.Std.PartialMap.map borrow_filled B
     have filled : get? flags i = some true := by
       change get? (Iris.Std.PartialMap.map (M := SliceMap) borrow_filled B) i = some true
       rw [get?_map, stored]
       rfl
-    have emptySlice := slice_empty (q := true) (P := Pb) (Q := P) (N := borN) hBor filled
+    have emptySlice := slice_empty (q := true) (P := Pb) (Q := Pstored) (N := borN) hBor filled
     dsimp [BIBase.laterN, Bool.toNat, Nat.repeat] at emptySlice
     imod emptySlice $$ [$Hslice $Hbox] with ⟨HP, Hbox⟩
+    ihave HP := translate_payload P Pstored $$ Heq HP
     imod fupd_mask_subseteq hMask with Hmask
     imodintro
+    ileft
     iframe HP
     iintro HP
+    ihave HPstored : ▷ Pstored $$ [HP]
+    · inext
+      icases intuitionistically_elim $$ Heq with ⟨_, #Hback⟩
+      iapply Hback $$ HP
     imod Hmask with _
     have empty : get? (insert flags i false) i = some false := get?_insert_eq rfl
-    have fillSlice := slice_fill (q := true) (P := Pb) (Q := P) (N := borN) hBor empty
+    have fillSlice := slice_fill (q := true) (P := Pb) (Q := Pstored) (N := borN) hBor empty
     dsimp [BIBase.laterN, Bool.toNat, Nat.repeat] at fillSlice
-    imod fillSlice $$ [$Hslice $HP $Hbox] with Hbox
+    imod fillSlice $$ [$Hslice $HPstored $Hbox] with Hbox
     have sameFlags : insert (insert flags i false) i true = flags := by
       apply equiv_iff_eq.mp
       intro j
@@ -158,11 +149,50 @@ theorem raw_idx_bor_atomic_acc_tok (γa γ : GName) (κ : Lft) (i : SliceName) (
       iunfold entry_borrow_alive
       iframe HB Hbox Haccount Hcount Hshift Hinh
     imodintro
-    iframe Htok
     iunfold indexed_borrow_own
     iexists n
     iframe Hn Hidx
+  · imod lft_dead_in_tok γa A backing deadPhase $$ HA with ⟨HA, Hd⟩
+    imod Hclose $$ HA [Hentry] with _
+    · unfold recursive_lifetime_entry
+      inext
+      iright
+      iframe Hentry %deadPhase
+    imod lft_incl_dead γa κ backing E hE $$ Hincl Hd with Hd
+    imod fupd_mask_subseteq (LawfulSet.diff_subset_left (s₁ := E) (s₂ := ↑lftN)) with Hmask
+    imodintro
+    iright
+    iframe Hd
+    imod Hmask with _
+    imodintro
+    iunfold indexed_borrow_own
+    iexists n
+    iframe Hn Hidx
+
+theorem raw_idx_bor_atomic_acc_tok (γa γ : GName) (κ : Lft) (i : SliceName) (P : IProp GF)
+    (r q : Qp) (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ slice borN i P -∗
+      indexed_borrow_own γ κ i r .stored -∗ lft_tok γa q κ ={E,E \ ↑lftN}=∗
+        ▷ P ∗ (▷ P ={E \ ↑lftN,E}=∗
+          indexed_borrow_own γ κ i r .stored ∗ lft_tok γa q κ) := by
+  iintro Hctx #Hslice Hidx Htok
+  imod idx_bor_atomic_acc γa γ κ κ i P r E hE $$ Hctx [] Hidx with
+    (⟨HP, Hclose⟩ | ⟨Hd, _⟩)
+  · unfold idx_bor
+    isplitl []
+    · iapply lft_incl_refl (GF := GF) γa κ
+    · iexists P
+      iframe Hslice
+      inext
+      imodintro
+      exact iff_refl_alias
+  · imodintro
+    iframe HP
+    iintro HP
+    imod Hclose $$ HP with Hidx
+    imodintro
+    iframe Hidx Htok
   · iexfalso
-    iapply live_token_excludes_dead_entry γa A κ q deadPhase $$ HA Htok
+    iapply lft_tok_dead γa q κ $$ Htok Hd
 
 end Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime

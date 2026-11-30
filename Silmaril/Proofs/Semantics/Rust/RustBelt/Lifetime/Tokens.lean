@@ -99,6 +99,26 @@ theorem lft_dead_static (γ : GName) : ⊢ lft_dead γ static -∗ False := by
   iintro ⟨%a, %ha, _⟩
   exact (not_mem_empty ha).elim
 
+/-- Read a persistent dead fragment from the authoritative phase of the key
+(`model/primitive.v:229–243`). -/
+theorem lft_dead_in_tok (γa : GName) (A : AtomicMapF Bool) (κ : Lft)
+    (hdead : lft_dead_in A κ) :
+    ⊢ own_atomic (GF := GF) γa (● to_atomic_map A) ==∗
+      own_atomic γa (● to_atomic_map A) ∗ lft_dead γa κ := by
+  obtain ⟨a, ha, found⟩ := hdead
+  have hget : get? (to_atomic_map A) a = some dead := by
+    rw [to_atomic_map, get?_map, found]
+    rfl
+  have hinc : (PartialMap.singleton a dead : AtomicMap) ≼ to_atomic_map A :=
+    Heap.singleton_inc_iff.mpr ⟨dead, hget, inc_refl _⟩
+  iintro HA
+  imod iOwn_update (auth_update_dfrac_alloc hinc) $$ HA with ⟨HA, Hd⟩
+  imodintro
+  iframe HA
+  unfold lft_dead
+  iexists a
+  iframe %ha Hd
+
 variable {hlc : HasLC} [InvGS_gen hlc GF]
 
 theorem atomic_ctx_persistent (γ : GName) : Persistent (atomic_ctx (GF := GF) γ) := by
