@@ -176,15 +176,24 @@ structure Lookup (A B : Type) where
 @[noinline] def Lookup.withData {A B X : Type} (data : X) (read : X → A → B) : Lookup A B :=
   ⟨read data⟩
 
+/-- A row of materialized values for the five possible stores. -/
+structure StoreTable (X : Type) where
+  empty : X
+  consList : X
+  cons : X
+  bit0 : X
+  bit1 : X
+
+def StoreTable.get {X : Type} (row : StoreTable X) : Option Γ' → X
+  | none => row.empty
+  | some .consₗ => row.consList
+  | some .cons => row.cons
+  | some .bit0 => row.bit0
+  | some .bit1 => row.bit1
+
 /-- Precompute one result for each of the compiler's five store values. -/
-def cacheStore {X : Type} (f : Option Γ' → X) : Lookup (Option Γ') X :=
-  Lookup.withData (f none, f (some .consₗ), f (some .cons), f (some .bit0), f (some .bit1))
-    fun (empty, consList, cons, bit0, bit1) => fun
-    | none => empty
-    | some .consₗ => consList
-    | some .cons => cons
-    | some .bit0 => bit0
-    | some .bit1 => bit1
+def cacheStore {X : Type} (f : Option Γ' → X) : StoreTable X :=
+  ⟨f none, f (some .consₗ), f (some .cons), f (some .bit0), f (some .bit1)⟩
 
 /-- Tabulate a numerical function of the marker and the four tape tracks. -/
 def cacheSymbols (f : TapeSymbol → Nat) : Lookup TapeSymbol Nat :=
