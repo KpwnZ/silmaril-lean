@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Fetch pinned binary beepers into a temporary directory and check their Lean imports."""
 
+import argparse
 from dataclasses import dataclass
+from errno import EEXIST, ENOTEMPTY
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -11,7 +13,7 @@ from urllib.request import urlopen
 
 
 REPO = Path(__file__).resolve().parents[2]
-REVISION = "6fddf84c6226bd97000bea7c78d4a815349c88b9"
+REVISION = "8f62b15deefa2694b1faf40d1be175dc1830e75e"
 ROOT = f"https://raw.githubusercontent.com/Mira-Cult/math/{REVISION}/turing-machines"
 
 
@@ -76,7 +78,7 @@ def fetch(packet: Packet, path: str, digest: str) -> bytes:
     return data
 
 
-def verify(packet: Packet, directory: Path) -> None:
+def verify(packet: Packet, directory: Path, output: Path | None) -> None:
     print(f"Checking {packet.directory} at {REVISION}", flush=True)
     marked = fetch(packet, "events.tm", packet.marked_sha)
     companion = fetch(packet, packet.companion, packet.companion_sha)
@@ -104,15 +106,42 @@ def verify(packet: Packet, directory: Path) -> None:
         str(marked_path), str(companion_path), str(packet.states),
         str(packet.marked_state), str(packet.merged_state),
     ], cwd=REPO, check=True)
+    if output is not None:
+        keep_tables(output / packet.directory, (("events.tm", marked), (packet.companion, companion)))
+
+
+def keep_tables(destination: Path, tables: tuple[tuple[str, bytes], ...]) -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".checked-beeper-", dir=destination.parent) as scratch:
+        staged = Path(scratch) / "tables"
+        staged.mkdir()
+        for name, data in tables:
+            (staged / name).write_bytes(data)
+        try:
+            staged.rename(destination)
+        except OSError as error:
+            if error.errno not in (EEXIST, ENOTEMPTY):
+                raise
+            if not all((destination / name).is_file() and (destination / name).read_bytes() == data
+                       for name, data in tables):
+                raise FileExistsError(f"existing table directory differs: {destination}") from error
+    print(f"Verified local tables: {destination}")
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    packets = {Path(packet.directory).name: packet for packet in PACKETS}
+    parser.add_argument("--packet", choices=packets, help="check one release (default: all)")
+    parser.add_argument("--output-dir", type=Path,
+                        help="keep verified tables for local use under this directory")
+    args = parser.parse_args()
+    selected = (packets[args.packet],) if args.packet else PACKETS
     subprocess.run([
         "lake", "build", "--wfail", "+Silmaril.Computability.BusyBeaver.Cryptids.External.Examples"
     ], cwd=REPO, check=True)
     with TemporaryDirectory(prefix="silmaril-external-beepers-") as directory:
-        for packet in PACKETS:
-            verify(packet, Path(directory))
+        for packet in selected:
+            verify(packet, Path(directory), args.output_dir)
 
 
 if __name__ == "__main__":
