@@ -14,6 +14,9 @@ open Data.AdmissibleHistory (Outcome)
 abbrev Request := Sum Streams.Request Data.Arrays.Command
 abbrev Error := Sum Streams.Error ArrayArgv.Error
 
+abbrev ofHash (request : HashArgv.Request) : Request :=
+  .inl (.inl (.inl (.inl (.inl (.inl (WireHistory.ofHash request))))))
+
 /-- The cumulative handler errors. Both sides use one WRONGTYPE error. -/
 inductive HandlerError where
   | inherited (reason : Data.Error)

@@ -43,7 +43,8 @@ example : decode (argv ["HSETEX", "k", "FIELDS", "1", "f", "v", "g"]) =
     .error (.unknownOption (ascii "g")) := by cbv
 example : decode (argv ["HSETEX", "k", "FIELDS", "1", "f", "v", "PX", "100"]) =
     .error (.unsupportedForm .hsetex) := by cbv
-example : decode (argv ["HGETEX", "k", "FIELDS", "1", "f"]) = .error .unsupportedCommand := by cbv
+example : decode (argv ["HGETEX", "k", "FIELDS", "1", "f"]) =
+    .ok (.inr (.hgetex (ascii "k") (ascii "f") [])) := by cbv
 example : decode (argv ["HSETEX", "k"] ++ [ascii "FNX" ++ [0, 255]] ++ argv ["FIELDS", "1", "f", "v"]) =
     .error (.unknownOption (ascii "FNX" ++ [0, 255])) := by cbv
 

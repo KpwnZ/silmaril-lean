@@ -1,9 +1,9 @@
 # Standalone hash argv and framing
 
-This experimental C1 profile covers twelve basic hash command names and the
-counted HGETDEL and HSETEX forms on an expiry-free standalone primary. Redis
+The original experimental C1 profile covered twelve basic hash command names
+and the counted HGETDEL and HSETEX forms on an expiry-free standalone primary. Redis
 OSS 8.12.0 is pinned by source commit and linux/amd64 image digest. The coverage
-shard lists the exact forms. [Reference](../reference.json) ·
+shard lists those forms. [Cumulative hash increment](wire-hashes.md) · [Reference](../reference.json) ·
 [Coverage shard](hash-argv-coverage.toml)
 
 - **Basic forms** cover HSET, HMSET, HSETNX, HGET, HMGET, HEXISTS, HDEL, HLEN,
@@ -52,8 +52,8 @@ both outcomes to the exact frame and its suffix. [Definitions](../../../../Silma
 [Theorems](../../../../Silmaril/Servers/Redis/HashArgv/Thms.lean) ·
 [List argv precedent](https://github.com/hiloopai/silmaril-lean/pull/6117)
 
-HGETEX, numeric and sampling commands, scans, and the deadline-bearing forms
-from #6142 and #6166 are outside this argv profile. The recognized HSETEX
+HGETEX, numeric and sampling commands were outside the original profile.
+Scans and the deadline-bearing forms from #6142 and #6166 remain outside it. The recognized HSETEX
 deadline keywords return an unsupported-form rejection. The experiment focuses
 on the logical expiry-free handlers and empirical listpack and hashtable
 observations. Other encodings, actual expiry, full Redis refinement, sessions
