@@ -1,5 +1,7 @@
 module
 
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Thms
+
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Fair.Thms
 
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Thms
@@ -1111,5 +1113,172 @@ example (safe : Fork.Finite.Safe program (beforeFork false)) :
     (.pending split pending) safe (child_finishes_in_round true)
   obtain ⟨_, child, _, rfl, _⟩ := Fork.Finite.returns programs after (i := 3) (v := .val []) rfl
   exact ⟨matched, last, aligned, steps, child, by rintro ⟨e, active⟩; rw [child] at active; cases active⟩
+
+private def otherChild : Source.Expr := seq (Callee.store q (.integer 30)) (.val [])
+
+private def planA : Fork.Family.Plan :=
+  ⟨[p], [additional], forkParent, forkParent, forkChild, forkChild⟩
+
+private def planB : Fork.Family.Plan :=
+  ⟨[], [q], .val [], .val [], otherChild, otherChild⟩
+
+private def familyPlans : Fork.Family.Plans := [some planA, some planB]
+
+private def familyStart (side : Bool) : Example18.Pool :=
+  pool (Scheduled.initial aliased (1, 0) 1 (.val []) (.val []) side)
+    [.inl (seq (.fork forkChild) forkParent), .inl (seq (.fork otherChild) (.val []))]
+
+private theorem family_initial :
+    ∃ block,
+      let m := Scheduled.model program program (fun _ => False) Eq Eq view owners aliased (1, 0) 1 block
+        (.val []) (.val []) (.val []) (.val [])
+      Policy m footprints ∧ PhaseScheduler.RelatedPrograms m ∧
+        Fork.Family.Related m footprints familyPlans (familyStart true) (familyStart false) := by
+  obtain ⟨block, _, _, policy, programs, splitA, original, _, _, _⟩ := fork_initial
+  refine ⟨block, policy, programs, ⟨rfl, ?_, ?_⟩⟩
+  · obtain ⟨t, s, mainT, mainS, main⟩ := original.main
+    have frames : Frames Eq footprints (Fork.Family.mask familyPlans (familyStart true))
+        (Fork.Family.mask familyPlans (familyStart false)) := by
+      refine ⟨rfl, rfl, ?_⟩
+      intro j f atPlace
+      obtain ⟨_, _, _, _, _, pt, ps⟩ := aliased_frames.atPeer atPlace
+      rcases j with _ | j
+      · exact ⟨_, _, rfl, rfl, .done, pt, ps⟩
+      rcases j with _ | j
+      · exact ⟨_, _, rfl, rfl, .done, pt, ps⟩
+      · simp [footprints] at atPlace
+    refine ⟨t, s, mainT, mainS, frames, ?_⟩
+    rcases main with entry | ⟨phase, grammar⟩
+    · exact .inl entry
+    · refine .inr ⟨phase, ?_⟩
+      intro i e found
+      cases i with
+      | zero => exact grammar (Option.some.inj (mainS.symm.trans found))
+      | succ i =>
+        change ([.inr (.val []), .inr (.val [])] : List Thread)[i]? = some (.inl e) at found
+        rcases i with _ | _ | i <;> simp at found
+  · intro j plan atPlan
+    rcases j with _ | j
+    · cases Option.some.inj (Option.some.inj atPlan)
+      exact ⟨splitA, rfl, rfl, original.parentScript, original.childScript⟩
+    rcases j with _ | j
+    · cases Option.some.inj (Option.some.inj atPlan)
+      exact ⟨⟨rfl, by simp [planB]⟩, rfl, rfl, .done, .write (by simp [planB]) rfl .done⟩
+    · simp [familyPlans] at atPlan
+
+private def bornPeer (pool : Example18.Pool) (i : Nat) (parent child : Source.Expr) : Example18.Pool :=
+  Fork.replaceAndAppend pool i (.inl (seq (.val [.poison]) parent)) pool.state [child]
+
+private def writeChild (pool : Example18.Pool) (i : Nat) (place : Sparse.Place) (n : Int) : Example18.Pool :=
+  pool.replace i afterOldPeer (overwrite pool.state place.location (.integer n))
+
+private def returnChild (pool : Example18.Pool) (i : Nat) : Example18.Pool :=
+  pool.replace i (.inr (.val [])) pool.state
+
+private theorem live_child_store {pool : Example18.Pool} {i : Nat} {place : Sparse.Place} {n : Int}
+    (found : pool.threads[i]? = some (.inl (seq (Callee.store place (.integer n)) (.val []))))
+    (ready : StablePermit place pool.state) : Fork.Step program pool i [] (writeChild pool i place n) := by
+  have store := PhaseScheduler.Peer.store_step (program := program) (.integer n) (.val []) ready.toPermit
+  exact Fork.empty_step_iff.mpr (.run found ((Scheduled.activation_step_iff ⟨_, _, store⟩).mpr store))
+
+private theorem live_child_return {pool : Example18.Pool} {i : Nat}
+    (found : pool.threads[i]? = some afterOldPeer) :
+    Fork.Step program pool i [] (returnChild pool i) := by
+  have discard : Scheduled.Step program pool.state (seq (.val [.poison]) (.val []))
+      (.inr (.val [])) pool.state :=
+    ⟨_, ⟨[], _, _, rfl, rfl, .inl (.entry (.copyBind (.bind rfl)))⟩, rfl⟩
+  exact Fork.empty_step_iff.mpr (.run found discard)
+
+private def aThenB (side : Bool) : Example18.Pool :=
+  let a := bornPeer (familyStart side) 1 forkParent forkChild
+  bornPeer (writeChild a 3 additional 40) 2 (.val []) otherChild
+
+private def bThenA (side : Bool) : Example18.Pool :=
+  let b := bornPeer (familyStart side) 2 (.val []) otherChild
+  bornPeer (writeChild b 3 q 30) 1 forkParent forkChild
+
+private theorem family_permit {b : Block} (inside : occupied b) (away : b ≠ 1) :
+    StablePermit ⟨(b, 0), b, 1⟩ aliased :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
+    (before := initial) ⟨rfl, alias_blocks_other away⟩ (permit inside)
+
+private theorem a_then_b (side : Bool) :
+    Fork.Finite.Steps program (familyStart side) [1, 3, 2] (aThenB side) := by
+  refine .cons (Fork.fork_selected (i := 1) rfl) ?_
+  refine .cons (live_child_store (i := 3) rfl (family_permit (b := 4) (by decide) (by decide))) ?_
+  exact .cons (Fork.fork_selected (i := 2) rfl) .refl
+
+private theorem b_then_a (side : Bool) :
+    Fork.Finite.Steps program (familyStart side) [2, 3, 1] (bThenA side) := by
+  refine .cons (Fork.fork_selected (i := 2) rfl) ?_
+  refine .cons (live_child_store (i := 3) rfl (family_permit (b := 3) (by decide) (by decide))) ?_
+  exact .cons (Fork.fork_selected (i := 1) rfl) .refl
+
+/-- Both physical birth orders, with the first child's store between
+the births and the second child installed at index four. -/
+example (side : Bool) :
+    Fork.Finite.Steps program (familyStart side) [1, 3, 2] (aThenB side) ∧
+    Fork.Finite.Steps program (familyStart side) [2, 3, 1] (bThenA side) ∧
+    (aThenB side).threads[4]? = some (.inl otherChild) ∧
+    (bThenA side).threads[4]? = some (.inl forkChild) ∧
+    (aThenB side).state.heap additional.location = some (.integer 40) ∧
+    (bThenA side).state.heap q.location = some (.integer 30) ∧
+    (aThenB side).state.blocks 1 = some [Allocation.root 1, oldAlias] ∧
+    (bThenA side).state.blocks 1 = some [Allocation.root 1, oldAlias] :=
+  ⟨a_then_b side, b_then_a side, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+private def finishChildren (pool : Example18.Pool) (place : Sparse.Place) (n : Int) : Example18.Pool :=
+  returnChild (returnChild (writeChild pool 4 place n) 3) 4
+
+private theorem finish_children {pool : Example18.Pool} {place : Sparse.Place} {n : Int}
+    (first : pool.threads[3]? = some afterOldPeer)
+    (second : pool.threads[4]? = some (.inl (seq (Callee.store place (.integer n)) (.val []))))
+    (ready : StablePermit place pool.state) :
+    Fork.Finite.Steps program pool [4, 3, 4] (finishChildren pool place n) := by
+  have atFirst : (writeChild pool 4 place n).threads[3]? = some afterOldPeer :=
+    (List.getElem?_set_ne (by decide : (4 : Nat) ≠ 3)).trans first
+  have bound := (List.getElem?_eq_some_iff.mp second).1
+  have atSecond : (returnChild (writeChild pool 4 place n) 3).threads[4]? = some afterOldPeer :=
+    (List.getElem?_set_ne (by decide : (3 : Nat) ≠ 4)).trans (List.getElem?_set_self bound)
+  exact .cons (live_child_store second ready)
+    (.cons (live_child_return atFirst) (.cons (live_child_return atSecond) .refl))
+
+private theorem complete_family (side : Bool) :
+    Fork.Finite.Steps program (familyStart side) [1, 3, 2, 4, 3, 4] (finishChildren (aThenB side) q 30) ∧
+    Fork.Finite.Steps program (familyStart side) [2, 3, 1, 4, 3, 4] (finishChildren (bThenA side) additional 40) := by
+  have readyQ : StablePermit q (aThenB side).state :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
+      (before := aliased) ⟨rfl, rfl⟩ (family_permit (b := 3) (by decide) (by decide))
+  have readyA : StablePermit additional (bThenA side).state :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
+      (before := aliased) ⟨rfl, rfl⟩ (family_permit (b := 4) (by decide) (by decide))
+  exact ⟨Fork.Finite.append (a_then_b side) (finish_children rfl rfl readyQ),
+    Fork.Finite.append (b_then_a side) (finish_children rfl rfl readyA)⟩
+
+example (safe : Fork.Finite.Safe program (familyStart false)) :
+    Fork.Finite.Safe program (familyStart true) ∧
+    ∀ schedule ∈ [[1, 3, 2, 4, 3, 4], [2, 3, 1, 4, 3, 4]],
+      ∃ matched last, MatchesSchedule schedule matched ∧
+        Fork.Finite.Steps program (familyStart false) matched last ∧
+        last.threads[3]? = some (.inr (.val [])) ∧ last.threads[4]? = some (.inr (.val [])) := by
+  obtain ⟨_, policy, programs, related⟩ := family_initial
+  refine ⟨(Fork.Family.adequacy programs policy related safe).targetSafe, ?_⟩
+  have joined {schedule : List Nat} {target : Example18.Pool}
+      (run : Fork.Finite.Steps program (familyStart true) schedule target)
+      (atThree : target.threads[3]? = some (.inr (.val [])))
+      (atFour : target.threads[4]? = some (.inr (.val []))) :
+      ∃ matched last, MatchesSchedule schedule matched ∧
+        Fork.Finite.Steps program (familyStart false) matched last ∧
+        last.threads[3]? = some (.inr (.val [])) ∧ last.threads[4]? = some (.inr (.val [])) := by
+    obtain ⟨matched, _, _, last, aligned, steps, _, after, _⟩ :=
+      Fork.Family.match_steps programs policy related safe run
+    obtain ⟨_, one, _, rfl, _⟩ := Fork.Family.returns programs after atThree
+    obtain ⟨_, two, _, rfl, _⟩ := Fork.Family.returns programs after atFour
+    exact ⟨matched, last, aligned, steps, one, two⟩
+  intro schedule which
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at which
+  rcases which with rfl | rfl
+  · exact joined (complete_family true).1 rfl rfl
+  · exact joined (complete_family true).2 rfl rfl
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools
