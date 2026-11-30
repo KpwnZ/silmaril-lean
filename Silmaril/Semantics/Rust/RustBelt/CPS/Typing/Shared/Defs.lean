@@ -1,0 +1,56 @@
+module
+
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Defs
+
+/-!
+The primitive integer interpretation of frozen RustBelt POPL 2018 at
+`eec05e0aa61e2e8346ab380d0930bbaca4cc1a31`. The lifetime namespace
+branch of the atomic borrow supplies the fractured-borrow storage.
+-/
+
+@[expose] public section
+
+namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing
+
+open Iris Iris.BI Iris.Std Lifetime
+open Operational (Location)
+
+variable {GF : BundledGFunctors} [G : TypeG GF]
+local bi (IProp GF)
+
+/-- The lifetime-namespace branch of
+[`at_borrow.v:10–15`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/at_borrow.v#L10-15).
+The registered slice and delayed payload equivalence are persistent.
+The invariant owns the fraction of the stored slice index. -/
+noncomputable def lftAtomicBorrow (κ : Lft) (P : IProp GF) : IProp GF :=
+  iprop(∃ (backing : Lft) (i : SliceName),
+    lft_incl G.atomicName κ backing ∗
+    (∃ P' : IProp GF, ▷ □ (P' ↔ P) ∗ slice borN i P') ∗
+    inv lftN (∃ q : Qp, indexed_borrow_own G.intersectionName backing i q .stored))
+
+/-- The fractured-borrow payload. Its ghost fraction agrees with the
+stored resource and the remainder is covered by a live lifetime token. -/
+noncomputable def fracturedPayload (g : GName) (κ : Lft) (φ : Qp → IProp GF) : IProp GF :=
+  iprop(∃ q : Qp, φ q ∗ iOwn (F := constOF Qp) g q ∗
+    (⌜q = 1⌝ ∨ ∃ remainder : Qp, ⌜q + remainder = 1⌝ ∗ lft_tok G.atomicName remainder κ))
+
+/-- The storage of frozen
+[`frac_borrow.v:10–13`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/frac_borrow.v#L10-13).
+The outer inclusion fixes the lifetime for the complementary token. -/
+noncomputable def fracturedBorrow (κ : Lft) (φ : Qp → IProp GF) : IProp GF :=
+  iprop(∃ (g : GName) (backing : Lft), lft_incl G.atomicName κ backing ∗
+    lftAtomicBorrow backing (fracturedPayload g backing φ))
+
+/-- The singleton integer ownership of frozen
+[`int.v:9–16`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/int.v#L9-16). -/
+def integerOwnership : Ownership GF := fun _ vs =>
+  iprop(⌜∃ z : Int, vs = [.lit (.int z)]⌝)
+
+/-- The integer instance of `ty_of_st.ty_shr` from
+[`type.v:123–130`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L123-130).
+Both conjuncts use the same vector. The delayed integer ownership is
+outside the fractured borrow. -/
+noncomputable def integerShared (κ : Lft) (tid : NaInvPoolName) (l : Location) : IProp GF :=
+  iprop(∃ vs, fracturedBorrow κ (fun q => mapstoVec l q vs) ∗ ▷ integerOwnership tid vs)
+
+end Silmaril.Semantics.Rust.RustBelt.CPS.Typing
