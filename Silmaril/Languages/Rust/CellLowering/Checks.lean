@@ -59,6 +59,10 @@ private def rejected (source : String) (inputs : List Value) (imports : List Bin
     Option ErrorCode :=
   (sourceDiagnostic source inputs imports).map SourceError.code
 
+#guard (["let _ = 0;", "let C(Some(x), _) = 0;"] : List String).all fun stmt =>
+  sourceDiagnostic ("fn f(){" ++ stmt ++ "}") [] [] ==
+    some ⟨⟨7, 7 + stmt.utf8ByteSize⟩, .unsupportedStatement⟩
+
 #guard sourceDiagnostic "fn f(x:&i32){&raw const x}" [.sharedRef 0] [] =
   some ⟨⟨13, 25⟩, .unsupportedRawBorrow⟩
 
