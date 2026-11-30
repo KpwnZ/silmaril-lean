@@ -13,11 +13,11 @@ theorem partrec_haltingSearch : Partrec haltingSearch :=
   Partrec.rfind primrec_checkCertificate.to_comp.partrec
 
 /-- The semidecider terminates exactly on closed words with a full β-normal form. -/
-theorem haltingSearch_dom (word : List Bool) : (haltingSearch word).Dom ↔ Halts word :=
+theorem haltingSearch_dom (word : List Bool) : (haltingSearch word).Dom ↔ WordHalts word :=
   Proofs.haltingSearch_dom word
 
 /-- Closed-word full β-normal-form halting is recursively enumerable. -/
-theorem re_halts : REPred Halts :=
+theorem re_halts : REPred WordHalts :=
   partrec_haltingSearch.dom_re.of_eq haltingSearch_dom
 
 namespace Search
@@ -56,7 +56,7 @@ theorem partrec_dovetailHalting : Partrec dovetailHalting :=
 
 /-- The two-word search terminates precisely when at least one input halts. -/
 theorem dovetailHalting_dom (words : List Bool × List Bool) :
-    (dovetailHalting words).Dom ↔ Halts words.1 ∨ Halts words.2 := by
+    (dovetailHalting words).Dom ↔ WordHalts words.1 ∨ WordHalts words.2 := by
   rw [dovetailHalting, dovetail_dom]
   exact or_congr ⟨fun ⟨_, h⟩ => checkCertificate_sound h, checkCertificate_complete⟩
     ⟨fun ⟨_, h⟩ => checkCertificate_sound h, checkCertificate_complete⟩

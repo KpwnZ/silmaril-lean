@@ -3,41 +3,50 @@ module
 public import Silmaril.Calculi.BusyBeaver.BinaryLambda.Effectiveness.Defs
 import all Silmaril.Calculi.BusyBeaver.BinaryLambda.Effectiveness.Defs
 import Silmaril.Calculi.BusyBeaver.BinaryLambda.Thms
+import Silmaril.Calculi.BusyBeaver.BinaryLambda.Semantics.Thms
 
 namespace Silmaril.Calculi.BusyBeaver.BinaryLambda.Proofs
 
 open Cslib Cslib.LambdaCalculus.LocallyNameless
 open Untyped.Term (BetaAt BetaNormal FullBeta LC Leftmost Xi)
 
-private theorem lcAt_embed (t : Term) (depth : Nat) :
-    t.toLocallyNameless.LcAt depth ↔ WellScoped depth t := by
-  induction t generalizing depth <;>
-    simp_all [Term.toLocallyNameless, Untyped.Term.LcAt, WellScoped, Bool.and_eq_true]
-
-public theorem lc_embed (t : Term) : t.toLocallyNameless.LC ↔ Closed t :=
-  (Untyped.Term.lcAt_iff_LC _).symm.trans (lcAt_embed t 0)
+public theorem wordHalts_iff_decoded_halts {word : List Bool} :
+    WordHalts word ↔ ∃ term, decode word = some term ∧ Halts term := by
+  constructor
+  · rintro ⟨t, n, hd, hc, steps, hn⟩
+    have hfv : n.fv = ∅ := by
+      clear hn
+      induction steps with
+      | refl => exact toCSLib_fv t
+      | tail _ step ih =>
+        exact Finset.subset_empty.mp (ih ▸ FullBeta.step_not_fv step)
+    obtain ⟨normal, rfl⟩ := (exists_toCSLib_iff n).mpr hfv
+    exact ⟨t, hd, halts_iff_exists_betaNormal.mpr ⟨hc, normal, betaSteps_iff.mpr steps, hn⟩⟩
+  · rintro ⟨t, hd, hh⟩
+    obtain ⟨hc, normal, steps, hn⟩ := halts_iff_exists_betaNormal.mp hh
+    exact ⟨t, toCSLib normal, hd, hc, betaSteps_iff.mp steps, hn⟩
 
 public theorem halts_iff_leftmost {word : List Bool} :
-    Halts word ↔ ∃ term normal, decode word = some term ∧ Closed term ∧
-      Relation.ReflTransGen Leftmost term.toLocallyNameless normal ∧ normal.BetaNormal := by
+    WordHalts word ↔ ∃ term normal, decode word = some term ∧ Closed term ∧
+      Relation.ReflTransGen Leftmost (toCSLib term) normal ∧ normal.BetaNormal := by
   constructor
   · rintro ⟨t, n, hw, hc, steps, hn⟩
-    exact ⟨t, n, hw, hc, Leftmost.normalization ((lc_embed t).mpr hc) steps hn, hn⟩
+    exact ⟨t, n, hw, hc, Leftmost.normalization ((closed_iff_lc t).mp hc) steps hn, hn⟩
   · rintro ⟨t, n, hw, hc, steps, hn⟩
     have relax {a b : LTerm} (ha : LC a) (hs : Relation.ReflTransGen Leftmost a b) :
         Relation.ReflTransGen FullBeta a b ∧ LC b := by
       induction hs with
       | refl => exact ⟨.refl, ha⟩
       | tail _ step ih => exact ⟨ih.1.tail (BetaAt.to_step step ih.2), step.lc_r ih.2⟩
-    exact ⟨t, n, hw, hc, (relax ((lc_embed t).mpr hc) steps).1, hn⟩
+    exact ⟨t, n, hw, hc, (relax ((closed_iff_lc t).mp hc) steps).1, hn⟩
 
 private theorem serialize_embed (t : Term) :
-    serialize t.toLocallyNameless = some (encode t) := by
-  induction t <;> simp_all [Term.toLocallyNameless, serialize, encode]
+    serialize (toCSLib t) = some (encode t) := by
+  induction t <;> simp_all [toCSLib, serialize, encode]
 
 private theorem serialize_inv {s : LTerm} {word : List Bool}
     (h : serialize s = some word) :
-    ∃ t : Term, s = t.toLocallyNameless ∧ word = encode t := by
+    ∃ t : Term, s = toCSLib t ∧ word = encode t := by
   induction s generalizing word with
   | bvar i =>
     cases h
@@ -160,30 +169,30 @@ private theorem traceEnd_complete {source target : LTerm}
     simp [List.foldl_append, ht, traceStep, hp]
 
 private theorem verify_sound {word : List Bool} {cert : Certificate} (h : verify word cert) :
-    Halts word := by
+    WordHalts word := by
   obtain ⟨start, trace⟩ := cert
   simp only [verify, Bool.and_eq_true, decide_eq_true_eq, Option.any_eq_true] at h
   obtain ⟨⟨hs, hc⟩, normal, ht, hn⟩ := h
   obtain ⟨t, rfl, rfl⟩ := serialize_inv hs
   exact ⟨t, normal, decode_encode t,
-    (lc_embed t).mp ((Untyped.Term.lcAt_iff_LC _).mp hc), traceEnd_sound ht, hn⟩
+    (closed_iff_lc t).mpr ((Untyped.Term.lcAt_iff_LC _).mp hc), traceEnd_sound ht, hn⟩
 
-private theorem verify_complete {word : List Bool} (h : Halts word) :
+private theorem verify_complete {word : List Bool} (h : WordHalts word) :
     ∃ cert, verify word cert = true := by
   obtain ⟨t, n, hw, hc, steps, hn⟩ := h
   obtain ⟨trace, ht⟩ := traceEnd_complete steps
-  refine ⟨(t.toLocallyNameless, trace), ?_⟩
+  refine ⟨(toCSLib t, trace), ?_⟩
   simp [verify, serialize_embed, decode_eq_some_iff.mp hw, ht, (show n.countRedexes = 0 from hn),
-    (Untyped.Term.lcAt_iff_LC _).mpr ((lc_embed t).mpr hc)]
+    (Untyped.Term.lcAt_iff_LC _).mpr ((closed_iff_lc t).mp hc)]
 
 public theorem checkCertificate_sound {word : List Bool} {index : Nat}
-    (h : checkCertificate word index = true) : Halts word := by
+    (h : checkCertificate word index = true) : WordHalts word := by
   unfold checkCertificate at h
   rw [Option.any_eq_true] at h
   obtain ⟨cert, _, hv⟩ := h
   exact verify_sound hv
 
-public theorem checkCertificate_complete {word : List Bool} (h : Halts word) :
+public theorem checkCertificate_complete {word : List Bool} (h : WordHalts word) :
     ∃ index, checkCertificate word index = true := by
   let _ := termEncoding
   obtain ⟨cert, hv⟩ := verify_complete h

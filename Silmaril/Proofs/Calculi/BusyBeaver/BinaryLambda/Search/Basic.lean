@@ -5,7 +5,7 @@ public import Silmaril.Calculi.BusyBeaver.BinaryLambda.Effectiveness.Thms
 
 namespace Silmaril.Calculi.BusyBeaver.BinaryLambda.Proofs
 
-public theorem haltingSearch_dom (word : List Bool) : (haltingSearch word).Dom ↔ Halts word := by
+public theorem haltingSearch_dom (word : List Bool) : (haltingSearch word).Dom ↔ WordHalts word := by
   rw [haltingSearch, Nat.rfind_dom (p := fun i => Part.some (checkCertificate word i))]
   constructor
   · rintro ⟨index, h, _⟩

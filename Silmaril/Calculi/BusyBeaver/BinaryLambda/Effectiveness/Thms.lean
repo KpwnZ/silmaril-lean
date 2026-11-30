@@ -10,16 +10,16 @@ namespace Silmaril.Calculi.BusyBeaver.BinaryLambda
 
 open Cslib.LambdaCalculus.LocallyNameless
 
-/-- Scope at depth zero agrees with CSLib local closure on translated BLC terms. -/
-theorem locallyClosed_iff_closed (term : Term) :
-    term.toLocallyNameless.LC ↔ Closed term :=
-  Proofs.lc_embed term
+/-- Word halting is exact decoding followed by the strategy's term halting predicate. -/
+theorem wordHalts_iff_decoded_halts {word : List Bool} :
+    WordHalts word ↔ ∃ term, decode word = some term ∧ Halts term :=
+  Proofs.wordHalts_iff_decoded_halts
 
 /-- Full β-normal-form reachability agrees with CSLib's leftmost normalization
 on exactly decoded closed words. -/
 theorem halts_iff_leftmost {word : List Bool} :
-    Halts word ↔ ∃ term normal, decode word = some term ∧ Closed term ∧
-      Relation.ReflTransGen Untyped.Term.Leftmost term.toLocallyNameless normal ∧
+    WordHalts word ↔ ∃ term normal, decode word = some term ∧ Closed term ∧
+      Relation.ReflTransGen Untyped.Term.Leftmost (toCSLib term) normal ∧
       normal.BetaNormal :=
   Proofs.halts_iff_leftmost
 
@@ -29,11 +29,11 @@ theorem primrec_checkCertificate : Primrec₂ checkCertificate :=
 
 /-- Every accepted certificate proves closed-word full normalization. -/
 theorem checkCertificate_sound {word : List Bool} {index : Nat}
-    (h : checkCertificate word index = true) : Halts word :=
+    (h : checkCertificate word index = true) : WordHalts word :=
   Proofs.checkCertificate_sound h
 
 /-- Every halting word has an accepted certificate. -/
-theorem checkCertificate_complete {word : List Bool} (h : Halts word) :
+theorem checkCertificate_complete {word : List Bool} (h : WordHalts word) :
     ∃ index, checkCertificate word index = true :=
   Proofs.checkCertificate_complete h
 

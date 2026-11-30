@@ -1,7 +1,6 @@
 module
 
-public import Silmaril.Calculi.BusyBeaver.BinaryLambda.Defs
-public import Cslib.Languages.LambdaCalculus.LocallyNameless.Untyped.LeftmostReduction
+public import Silmaril.Calculi.BusyBeaver.BinaryLambda.Semantics.Defs
 public import Mathlib.Computability.RE
 
 /-!
@@ -18,16 +17,10 @@ namespace Silmaril.Calculi.BusyBeaver.BinaryLambda
 
 open Cslib.LambdaCalculus.LocallyNameless
 
-/-- Interpret the zero-based BLC indices as CSLib bound variables. -/
-def Term.toLocallyNameless : Term → Untyped.Term Nat
-  | .var i => .bvar i
-  | .lam body => .abs body.toLocallyNameless
-  | .app fn arg => .app fn.toLocallyNameless arg.toLocallyNameless
-
 /-- Exactly decoded closed words that reach a full β-normal form. -/
-def Halts (word : List Bool) : Prop :=
+def WordHalts (word : List Bool) : Prop :=
   ∃ term normal, decode word = some term ∧ Closed term ∧
-    Relation.ReflTransGen Untyped.Term.FullBeta term.toLocallyNameless normal ∧
+    Relation.ReflTransGen Untyped.Term.FullBeta (toCSLib term) normal ∧
     normal.BetaNormal
 
 private abbrev LTerm := Untyped.Term Nat
