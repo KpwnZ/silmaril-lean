@@ -55,6 +55,14 @@ structure PublicStore (view : HeapletView) (owners : CallMap) (protectedLoc : Lo
   treeT : ∃ tree, target.blocks p.location.1 = some tree ∧ ProtectedWrite.write tree target.calls p = some tree
   treeS : ∃ tree, source.blocks p.location.1 = some tree ∧ ProtectedWrite.write tree source.calls p = some tree
 
+/-- The physical effect of a single matched callee reduction. The source can
+also consume administrative lets around the one permitted paired store. -/
+inductive Effect (allowed : Sparse.Place → Prop) (t s : Sparse.State) :
+    Sparse.State → Sparse.State → Prop where
+  | pure : Effect allowed t s t s
+  | write {p : Sparse.Place} {v w : Sparse.Scalar} :
+      allowed p → Effect allowed t s (OpenCall.overwrite t p.location v) (OpenCall.overwrite s p.location w)
+
 /-- The shared pure frame used while selected callees run. -/
 structure World (allowed : Sparse.Place → Prop) (scalarRel : ScalarRel) (view : HeapletView)
     (owners : CallMap) (call : CallId) (tag : Tag) (cell loc : Location) (phase : Permission)

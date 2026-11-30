@@ -262,7 +262,7 @@ private theorem body_match {programT programS : Program} {allowed : Sparse.Place
     ∃ n peer s', Source.Steps (Head programS) n eS s peer s' ∧
       Body allowed scalarRel resultRel e' peer ∧
       World allowed scalarRel view owners call tag cell loc phase t' s' ∧
-      PreservesCaller view owners loc t s t' s' ∧ exprRank e' < exprRank eT := by
+      PreservesCaller view owners loc t s t' s' ∧ exprRank e' < exprRank eT ∧ Effect allowed t s t' s' := by
   induction related with
   | ret => exact (by
       have stuck := Source.prim_step_result_stuck (bounds programT) step
@@ -277,15 +277,15 @@ private theorem body_match {programT programS : Program} {allowed : Sparse.Place
     exact ⟨1, seq (.val [.poison]) es, overwrite s p.location vs,
       ⟨_, _, under_seq stepS, ⟨rfl, rfl⟩⟩,
       .targetLet (r := .val [.poison]) (.sourceLet (r := .val [.poison]) tail),
-      framed, kept, by simp [seq, exprRank.eq_1, store, exprRank.eq_2, exprRank]⟩
+      framed, kept, by simp [seq, exprRank.eq_1, store, exprRank.eq_2, exprRank], .write allow⟩
   | @targetLet r et es tail _ =>
     obtain ⟨nextEq, stateEq⟩ := let_inv step
     subst e'
     subst t'
-    exact ⟨0, es, s, ⟨rfl, rfl⟩, tail, world, keep_pure view owners loc t s, drop_let_rank r et⟩
+    exact ⟨0, es, s, ⟨rfl, rfl⟩, tail, world, keep_pure view owners loc t s, drop_let_rank r et, .pure⟩
   | sourceLet _ ih =>
-    obtain ⟨n, peer, s', run, next, framed, kept, smaller⟩ := ih step
-    exact ⟨n + 1, peer, s', ⟨_, _, let_prim, run⟩, next, framed, kept, smaller⟩
+    obtain ⟨n, peer, s', run, next, framed, kept, smaller, effect⟩ := ih step
+    exact ⟨n + 1, peer, s', ⟨_, _, let_prim, run⟩, next, framed, kept, smaller, effect⟩
 
 private theorem plain_steps {program : Program} {n : Nat} {e last : Source.Expr}
     {s s' : Sparse.State} (run : Source.Steps (Head program) n e s last s') :
@@ -370,6 +370,48 @@ theorem framed_callee_progress {programT programS : Program} {allowed : Sparse.P
       subst eT
       exact ⟨_, _, prim_iff.mpr ⟨restT, let_prim, rfl⟩⟩
 
+theorem framed_callee_step_effect {programT programS : Program} {allowed : Sparse.Place → Prop}
+    {scalarRel : ScalarRel} {resultRel : ResultRel} {view : HeapletView} {owners : CallMap}
+    {call : CallId} {tag : Tag} {cell loc : Location} {phase : Permission}
+    {eT eS restT restS : Source.Expr} {t s t' : Sparse.State} {next : Thread}
+    (tables : ProgramRel programT programS allowed scalarRel resultRel)
+    (pending : Pending allowed scalarRel resultRel eT eS)
+    (world : World allowed scalarRel view owners call tag cell loc phase t s)
+    (sourceReady : Concurrent.Reducible (Activation.Step programS) s (seq eS restS))
+    (targetStep : Activation.Step programT t (seq eT restT) next t') :
+    ∃ n peer s', Concurrent.LocalSteps (Activation.Step programS) n (.inl (seq eS restS)) s peer s' ∧
+      World allowed scalarRel view owners call tag cell loc phase t' s' ∧
+      PreservesCaller view owners loc t s t' s' ∧
+      CallNext allowed scalarRel resultRel restT restS next peer ∧
+      (n = 0 → rank next < rank (.inl (seq eT restT))) ∧ Effect allowed t s t' s' := by
+  obtain ⟨out, step, rfl⟩ := prim_iff.mp targetStep
+  cases pending with
+  | @call name argT argS args =>
+    obtain ⟨fnT, fnS, foundT, foundS, bodies⟩ := relate_dispatch tables args sourceReady
+    obtain ⟨_, actual, nextEq, sameState⟩ := call_seq_inv step
+    subst out
+    subst t'
+    rw [foundT] at actual
+    cases actual
+    have sourceStep := under_seq (head_prim (.pure (.callPS (arg := argS) foundS))) (rest := restS) (s := s)
+    exact ⟨1, _, s, .cons (prim_iff.mpr ⟨_, sourceStep, rfl⟩) .refl, world, keep_pure view owners loc _ s,
+      .pending (.body bodies), nofun, .pure⟩
+  | body related =>
+    rcases (Source.prim_step_let_iff (bounds programT) none eT restT out t t' []).mp step with
+      ⟨rt, returned, outEq, stateEq, _⟩ | ⟨nextT, _, inner, rfl⟩
+    · subst out
+      subst t'
+      obtain ⟨n, rs, run, returns⟩ := body_finish (program := programS) related returned
+      exact ⟨1 + n, asThread restS, s, bound_finish run, world, keep_pure view owners loc t s,
+        .resumed returns, fun h => (by omega : False).elim, .pure⟩
+    · obtain ⟨n, nextS, s', run, nextRel, nextWorld, kept, smaller, effect⟩ :=
+        body_match (programS := programS) related world inner
+      refine ⟨n, _, s', bound_steps run, nextWorld, kept, .pending (.body nextRel), ?_, effect⟩
+      intro _
+      change exprRank (seq nextT restT) < exprRank (seq eT restT)
+      simp only [seq, exprRank.eq_1]
+      omega
+
 theorem framed_callee_step {programT programS : Program} {allowed : Sparse.Place → Prop}
     {scalarRel : ScalarRel} {resultRel : ResultRel} {view : HeapletView} {owners : CallMap}
     {call : CallId} {tag : Tag} {cell loc : Location} {phase : Permission}
@@ -384,33 +426,9 @@ theorem framed_callee_step {programT programS : Program} {allowed : Sparse.Place
       PreservesCaller view owners loc t s t' s' ∧
       CallNext allowed scalarRel resultRel restT restS next peer ∧
       (n = 0 → rank next < rank (.inl (seq eT restT))) := by
-  obtain ⟨out, step, rfl⟩ := prim_iff.mp targetStep
-  cases pending with
-  | @call name argT argS args =>
-    obtain ⟨fnT, fnS, foundT, foundS, bodies⟩ := relate_dispatch tables args sourceReady
-    obtain ⟨_, actual, nextEq, sameState⟩ := call_seq_inv step
-    subst out
-    subst t'
-    rw [foundT] at actual
-    cases actual
-    have sourceStep := under_seq (head_prim (.pure (.callPS (arg := argS) foundS))) (rest := restS) (s := s)
-    exact ⟨1, _, s, .cons (prim_iff.mpr ⟨_, sourceStep, rfl⟩) .refl, world, keep_pure view owners loc _ s,
-      .pending (.body bodies), nofun⟩
-  | body related =>
-    rcases (Source.prim_step_let_iff (bounds programT) none eT restT out t t' []).mp step with
-      ⟨rt, returned, outEq, stateEq, _⟩ | ⟨nextT, _, inner, rfl⟩
-    · subst out
-      subst t'
-      obtain ⟨n, rs, run, returns⟩ := body_finish (program := programS) related returned
-      exact ⟨1 + n, asThread restS, s, bound_finish run, world, keep_pure view owners loc t s,
-        .resumed returns, fun h => (by omega : False).elim⟩
-    · obtain ⟨n, nextS, s', run, nextRel, nextWorld, kept, smaller⟩ :=
-        body_match (programS := programS) related world inner
-      refine ⟨n, _, s', bound_steps run, nextWorld, kept, .pending (.body nextRel), ?_⟩
-      intro _
-      change exprRank (seq nextT restT) < exprRank (seq eT restT)
-      simp only [seq, exprRank.eq_1]
-      omega
+  obtain ⟨n, peer, s', run, framed, kept, residual, smaller, _⟩ :=
+    framed_callee_step_effect tables pending world sourceReady targetStep
+  exact ⟨n, peer, s', run, framed, kept, residual, smaller⟩
 
 private theorem append_steps {program : Program} {n m : Nat}
     {start mid last : Source.Expr} {s s' s'' : Sparse.State}
@@ -452,7 +470,7 @@ private theorem complete_body {programT programS : Program} {allowed : Sparse.Pl
     exact ⟨0, n, r, rs, t, s, ⟨expr_of_result h, rfl⟩, run, values, world, keep_pure view owners loc t s⟩
   | none =>
     obtain ⟨nextT, t', step⟩ := body_progress (program := programT) related world h
-    obtain ⟨n, nextS, s', run, residual, nextWorld, kept, smaller⟩ :=
+    obtain ⟨n, nextS, s', run, residual, nextWorld, kept, smaller, _⟩ :=
       body_match (programS := programS) related world step
     obtain ⟨nT, nS, rt, rs, lastT, lastS, finishT, finishS, values, lastWorld, lastKept⟩ :=
       complete_body (programT := programT) (programS := programS) residual nextWorld
@@ -531,7 +549,7 @@ theorem thread_match {programT programS : Program} {allowed : Sparse.Place → P
       have same : eT = e := Sum.inl.inj (by simpa only [asThread, h] using running)
       subst e
       obtain ⟨out, prim, rfl⟩ := prim_iff.mp step
-      obtain ⟨n, peer, s', run, residual, world', _, lt⟩ :=
+      obtain ⟨n, peer, s', run, residual, world', _, lt, _⟩ :=
         body_match (programS := programS) body world prim
       exact ⟨n, _, s', plain_steps run, world', .body residual, fun _ => by simpa only [rank_of_expr] using lt⟩
     | some r => simp [asThread, h] at running

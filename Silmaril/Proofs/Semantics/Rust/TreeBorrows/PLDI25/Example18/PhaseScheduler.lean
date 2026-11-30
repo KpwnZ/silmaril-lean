@@ -1,9 +1,11 @@
 module
 
-public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.Defs
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Steps
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Pool
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Effect.Thms
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.Access
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Trace.Thms
@@ -19,6 +21,8 @@ open Silmaril.Semantics.Rust.TreeBorrows.PLDI25
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler
 open OpenCall (Program PreservesCaller seq overwrite)
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer
+open Peer.Reciprocal (keeps_callee keeps_free keeps_store keeps_trans keeps_activation keeps_exit keeps_exit_run)
 
 private theorem preserve_cell {s s' : Sparse.State} {loc : Location} {tag : Sparse.NumericTag}
     (domain : ∀ l, (s'.heap l).isSome = (s.heap l).isSome)
@@ -91,25 +95,24 @@ private theorem skip_source_free_let {program : Program} {s final : Sparse.State
     (run : Concurrent.LocalSteps (Activation.Step program) 4
       (.inl (writeThenFree loc via localLoc localTag call)) s (.inl (exit call)) final) :
     Concurrent.LocalSteps (Activation.Step program) 3
-      (.inl (writeThenFree loc via localLoc localTag call)) s (.inl (afterFree call)) final := by
+      (.inl (writeThenFree loc via localLoc localTag call)) s (.inl (afterFree call)) final ∧
+    (∀ p : Sparse.Place, p.location.1 ≠ loc.1 → p.location.1 ≠ localLoc.1 → Keeps p s final) := by
   cases run with
   | cons write tail =>
-    have first := (Steps.write_step_inv write).1
-    cases first
+    obtain ⟨rfl, _, _, _, _, rfl⟩ := Steps.write_step_inv write
     cases tail with
     | cons bind tail =>
-      have second := (Steps.let_step_inv bind).1
-      cases second
+      obtain ⟨rfl, rfl⟩ := Steps.let_step_inv bind
       cases tail with
       | cons free tail =>
-        have third := (Steps.free_step_inv free).1
-        cases third
+        obtain ⟨rfl, rfl⟩ := Steps.free_step_inv free
         cases tail with
         | cons last tail =>
           cases tail
           have same := (Steps.let_step_inv last).2
           cases same
-          exact .cons write (.cons bind (.cons free .refl))
+          exact ⟨.cons write (.cons bind (.cons free .refl)),
+            fun _ protectedBlock localBlock => keeps_trans (keeps_store protectedBlock) (keeps_free localBlock)⟩
 
 private theorem target_free_expr {cell : Sparse.Place} {call : CallId} (size : cell.size = 1) :
     asThread (OpenCall.afterG cell call true) = .inl (freeThenExit cell.location cell.tag call) := by
@@ -125,7 +128,8 @@ private theorem cleanup_ready {m : Model} {t s : Sparse.State} (programs : Relat
     ∃ source',
       Concurrent.LocalSteps (Activation.Step m.sourceProgram) 5 (asThread m.restGS) s
         (.inl (afterFree m.call)) source' ∧
-      Phase m (.inl (afterFree m.call), freeCell t m.cell.location) (.inl (afterFree m.call), source') := by
+      Phase m (.inl (afterFree m.call), freeCell t m.cell.location) (.inl (afterFree m.call), source') ∧
+      (∀ p, Policy m p → Keeps p s source') := by
   obtain ⟨_, load, numeric⟩ := after_g_to_suffix active.world.framed active.cleanup active.size
   have start := target_free_expr (call := m.call) active.size
   obtain ⟨source', target', st, tt, rel, pub, wf, retag⟩ := store_free_publish
@@ -136,7 +140,7 @@ private theorem cleanup_ready {m : Model} {t s : Sparse.State} (programs : Relat
     (prefix_steps_to_suffix tt) (bigger := Activation.Step m.targetProgram)
   have sourceRun := lift_run (fun edge => Activation.after_g_to_step (Or.inl edge))
     (prefix_steps_to_suffix st) (bigger := Activation.Step m.sourceProgram)
-  have beforeLet := skip_source_free_let sourceRun
+  obtain ⟨beforeLet, kept⟩ := skip_source_free_let sourceRun
   have loadRun := lift_run (fun edge => Activation.after_g_to_step edge) load
     (bigger := Activation.Step m.sourceProgram)
   cases targetRun with
@@ -147,7 +151,8 @@ private theorem cleanup_ready {m : Model} {t s : Sparse.State} (programs : Relat
       cases tail
       have same := (Steps.let_step_inv bind).2
       cases same
-      exact ⟨start, ⟨_, _, free⟩, source', append_run loadRun beforeLet, .published rel pub wf retag⟩
+      exact ⟨start, ⟨_, _, free⟩, source', append_run loadRun beforeLet, .published rel pub wf retag,
+        fun _ policy => kept _ policy.protectedBlock policy.pointerBlock⟩
 
 theorem phase_progress {m : Model} (programs : RelatedPrograms m) {t s : Slot} {e : Source.Expr}
     (phase : Phase m t s) (running : t.1 = .inl e)
@@ -181,20 +186,22 @@ theorem phase_progress {m : Model} (programs : RelatedPrograms m) {t s : Slot} {
     exact ⟨_, _, Steps.let_step _ _⟩
   | returned => cases running
 
-theorem phase_step {m : Model} (programs : RelatedPrograms m) {t s : Slot} {e : Source.Expr}
+theorem phase_step_effect {m : Model} (programs : RelatedPrograms m) {t s : Slot} {e : Source.Expr}
     {next : Thread} {t' : Sparse.State}
     (phase : Phase m t s) (running : t.1 = .inl e)
     (sourceReady : ∀ {es}, s.1 = .inl es → Concurrent.Reducible (Activation.Step m.sourceProgram) s.2 es)
     (step : Activation.Step m.targetProgram t.2 e next t') :
     ∃ n peer s', Concurrent.LocalSteps (Activation.Step m.sourceProgram) n s.1 s.2 peer s' ∧
-      Phase m (next, t') (peer, s') ∧ (n = 0 → Callee.rank next < Callee.rank t.1) := by
+      Phase m (next, t') (peer, s') ∧ (n = 0 → Callee.rank next < Callee.rank t.1) ∧
+      (∀ p : Sparse.Place, Policy m p → Unprotected p t.2 → Unprotected p s.2 →
+        Keeps p t.2 t' ∧ Keeps p s.2 s') := by
   cases phase with
   | reserved pending world site =>
     cases running
-    obtain ⟨n, peer, s', run, world', kept, residual, smaller⟩ :=
-      Callee.framed_callee_step programs.tables pending world (sourceReady rfl) step
+    obtain ⟨n, peer, s', run, world', kept, residual, smaller, effect⟩ :=
+      Callee.framed_callee_step_effect programs.tables pending world (sourceReady rfl) step
     have site' := preserve_site site kept
-    refine ⟨n, peer, s', run, ?_, smaller⟩
+    refine ⟨n, peer, s', run, ?_, smaller, fun _ policy _ _ => keeps_callee policy effect⟩
     cases residual with
     | pending p => exact .reserved p world' site'
     | resumed _ => exact activation_ready programs world' site'
@@ -208,7 +215,9 @@ theorem phase_step {m : Model} (programs : RelatedPrograms m) {t s : Slot} {e : 
       obtain ⟨sourceThread, sourceState⟩ := s
       cases runS with
       | cons sourceStep tailS =>
-        refine ⟨1, _, _, .cons (Activation.trace_step sourceStep) .refl, ?_, nofun⟩
+        refine ⟨1, _, _, .cons (Activation.trace_step sourceStep) .refl, ?_, nofun,
+          fun _ policy _ _ => ⟨keeps_activation policy.toSeparate planned,
+            keeps_activation policy.toSeparate sourceStep⟩⟩
         cases n with
         | zero =>
           cases tail
@@ -217,24 +226,24 @@ theorem phase_step {m : Model} (programs : RelatedPrograms m) {t s : Slot} {e : 
         | succ n => exact .activating nextShape tail tailS activated
   | active pending state =>
     cases running
-    obtain ⟨n, peer, s', run, world', kept, residual, smaller⟩ :=
-      Callee.framed_callee_step programs.tables pending state.world (sourceReady rfl) step
+    obtain ⟨n, peer, s', run, world', kept, residual, smaller, effect⟩ :=
+      Callee.framed_callee_step_effect programs.tables pending state.world (sourceReady rfl) step
     obtain ⟨owned, cleanup, zero⟩ := OpenCall.preserve_store_premises kept state.owned state.cleanup state.zero
     have state' : Active m t' s' := ⟨world', owned, cleanup, zero, state.size⟩
-    refine ⟨n, peer, s', run, ?_, smaller⟩
+    refine ⟨n, peer, s', run, ?_, smaller, fun _ policy _ _ => keeps_callee policy effect⟩
     cases residual with
     | pending p => exact .active p state'
     | resumed _ => exact .cleanup state'
   | cleanup state =>
-    obtain ⟨start, _, s', run, published⟩ := cleanup_ready programs state
+    obtain ⟨start, _, s', run, published, kept⟩ := cleanup_ready programs state
     rw [start] at running
     cases running
     obtain ⟨rfl, rfl⟩ := Steps.free_step_inv step
-    exact ⟨5, _, s', run, published, nofun⟩
+    exact ⟨5, _, s', run, published, nofun, fun p policy _ _ => ⟨keeps_free policy.pointerBlock, kept p policy⟩⟩
   | published rel pub wf retag =>
     cases running
     obtain ⟨rfl, rfl⟩ := Steps.let_step_inv step
-    exact ⟨1, _, _, .cons (Steps.let_step _ _) .refl, .exit rel pub wf retag, nofun⟩
+    exact ⟨1, _, _, .cons (Steps.let_step _ _) .refl, .exit rel pub wf retag, nofun, fun _ _ _ _ => ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩⟩
   | exit rel pub wf retag =>
     cases running
     obtain ⟨_, matchExit⟩ := match_published_exit rel pub wf retag
@@ -243,12 +252,22 @@ theorem phase_step {m : Model} (programs : RelatedPrograms m) {t s : Slot} {e : 
     have ended : m.call ∉ t'.calls := by simp [stateEq]
     obtain ⟨rfl, s', run, erased, publicByte⟩ := matchExit edge
     exact ⟨1, _, s', lift_run (fun h => Activation.after_g_to_step (Or.inl (step_to_suffix h))) run,
-      .ended ⟨erased, publicByte, ended, by rwa [erased.calls]⟩, nofun⟩
+      .ended ⟨erased, publicByte, ended, by rwa [erased.calls]⟩, nofun, fun _ _ clearT clearS => ⟨keeps_exit clearT edge, keeps_exit_run clearS run⟩⟩
   | ended post =>
     cases running
     obtain ⟨rfl, rfl⟩ := Steps.let_step_inv step
-    exact ⟨1, _, _, .cons (Steps.let_step _ _) .refl, .returned post, nofun⟩
+    exact ⟨1, _, _, .cons (Steps.let_step _ _) .refl, .returned post, nofun, fun _ _ _ _ => ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩⟩
   | returned => cases running
+
+theorem phase_step {m : Model} (programs : RelatedPrograms m) {t s : Slot} {e : Source.Expr}
+    {next : Thread} {t' : Sparse.State}
+    (phase : Phase m t s) (running : t.1 = .inl e)
+    (sourceReady : ∀ {es}, s.1 = .inl es → Concurrent.Reducible (Activation.Step m.sourceProgram) s.2 es)
+    (step : Activation.Step m.targetProgram t.2 e next t') :
+    ∃ n peer s', Concurrent.LocalSteps (Activation.Step m.sourceProgram) n s.1 s.2 peer s' ∧
+      Phase m (next, t') (peer, s') ∧ (n = 0 → Callee.rank next < Callee.rank t.1) := by
+  obtain ⟨n, peer, s', run, related, rank, _⟩ := phase_step_effect programs phase running sourceReady step
+  exact ⟨n, peer, s', run, related, rank⟩
 
 theorem return_inv {m : Model} {t s : Slot} {value : Source.Result}
     (phase : Phase m t s) (returned : t.1 = .inr value) :
