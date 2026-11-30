@@ -75,6 +75,7 @@ theorem shape_valid : shape.Valid := by decide
 
 example : api.find? "isFatalError" = some .isFatalError := rfl
 example : api.find? "allowedOp" = some .allowedOp := rfl
+example : (api.contract .allowedOp).result 51#32 = 1#32 := rfl
 example : api.find? "operatorMask" = none := rfl
 example : api.obligations = [] := rfl
 

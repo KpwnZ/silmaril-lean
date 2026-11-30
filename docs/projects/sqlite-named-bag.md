@@ -31,8 +31,8 @@ with instruction fetch treated separately.
 | `allowedOp` | Every signed i32. Returns 1 for the inclusive `TK_EQ` through `TK_GE` interval or the three codes `TK_IN`, `TK_ISNULL`, `TK_IS`, and 0 otherwise. |
 
 ```lean
-#eval SqliteNamedBag.api.find? "allowedOp"
-#eval (SqliteNamedBag.api.contract .allowedOp).result 51#32
+example : SqliteNamedBag.api.find? "allowedOp" = some .allowedOp := rfl
+example : (SqliteNamedBag.api.contract .allowedOp).result 51#32 = 1#32 := rfl
 ```
 
 `sourceReturns` connects the result for each root to evaluation of its
