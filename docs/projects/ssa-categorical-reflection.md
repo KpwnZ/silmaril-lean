@@ -102,8 +102,22 @@ unrestricted region-typing coherence at the exact advertised universes.
 The corresponding object-universe transport and packed readback remain
 open. [Seed and soundness][destructure-return] · [Chosen model][destructure-model]
 
+`Region.HasType.common` constructs a common exact typing of two derivations
+of the same region over free `Ty` codes. It combines the internal label
+families pointwise even in nested CFGs, keeping the order of the outward
+labels. `CfgDenotesAt.map_of_slot_squares` lifts an entry square and one
+square per row to the actual CFG denotations for any `TypeFormers`. It
+allows a different captured context on each side and tensors the capture
+map with the block parameter map at each row. To prove graph functionality,
+the entry and row squares still need to be derived from the typings. The
+common typing construction uses free type constructors, while the chosen
+model's `RegionTypingCoherent` obligation ranges over arbitrary type
+formers. [Common exact typing][common-typing] · [CFG comparison][cfg-slot-squares]
+
 ```sh
 lake build --wfail \
+  +Silmaril.SSA.Isotope.LambdaSSA.Typing.Common.Thms \
+  +Silmaril.SSA.Isotope.LambdaSSA.Categorical.Coherence.CfgReadback.SlotMaps.Thms \
   +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.EntryLet.Obstruction.Categorical.Validity.Thms \
   +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.WithBoundEntryEta.WithInstructionFreeUniformity.Values.Thms \
   +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.WithBoundEntryEta.WithInstructionFreeUniformity.WithInstructionFreeDestructure.Model.Thms \
@@ -135,3 +149,5 @@ lake build --wfail \
 [chosen-values-law]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/WithAdministrativeReturns/WithGuardedTablePacking/WithPhaseUniformity/WithBoundEntryEta/WithInstructionFreeUniformity/Values/Thms.lean
 [destructure-return]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/WithAdministrativeReturns/WithGuardedTablePacking/WithPhaseUniformity/WithBoundEntryEta/WithInstructionFreeUniformity/WithInstructionFreeDestructure/Thms.lean
 [destructure-model]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/WithAdministrativeReturns/WithGuardedTablePacking/WithPhaseUniformity/WithBoundEntryEta/WithInstructionFreeUniformity/WithInstructionFreeDestructure/Model/Thms.lean
+[common-typing]: ../../Silmaril/SSA/Isotope/LambdaSSA/Typing/Common/Thms.lean
+[cfg-slot-squares]: ../../Silmaril/SSA/Isotope/LambdaSSA/Categorical/Coherence/CfgReadback/SlotMaps/Thms.lean
