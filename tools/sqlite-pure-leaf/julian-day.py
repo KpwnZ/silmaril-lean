@@ -10,7 +10,7 @@ import re
 import subprocess
 import tempfile
 
-from check import ROOT, check_module, pinned_file, propose_registers, render_register_ops, replay
+from check import ROOT, check_module, pinned_file, propose, render_register_ops, replay
 
 SOURCE = ROOT / "corpus/sqlite/upstream/sqlite-amalgamation-3540100/sqlite3.c"
 SOURCE_SHA256 = "0c657666d819f261cc4007526ad57e1669de9949df7a8ea847aa284a2bf0ee52"
@@ -115,7 +115,7 @@ def main():
     (out / "validJulianDay.objdump.txt").write_text(
         run("objdump", "-dw", "-j", SECTION, path.name, cwd=out), encoding="utf-8")
     (out / "validJulianDay.bin").write_bytes(bytes(obj["bytes"]))
-    proposal = propose_registers(out / "validJulianDay.object.json", obj)
+    proposal = propose(out / "validJulianDay.object.json", obj)
     proposal.check_returncode()
     candidate = json.loads(proposal.stdout)
     write_json(out / "validJulianDay.ir.json", candidate)
