@@ -15,6 +15,8 @@ The rules use the pinned λRust
 [let and path](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L111-190),
 [memcpy](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L244-291),
 [sum initialization](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_sum.v#L184-264),
+[borrowing](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/borrow.v#L15-24),
+[unblocking](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v#L291-311),
 [owned case](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_sum.v#L11-55),
 [owned product contexts](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/product_split.v#L86-138),
 [continuation-context inclusion](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/cont_context.v#L69-114),
@@ -60,20 +62,43 @@ def Contents.width : Contents → Nat
   | .uninit n => n
   | .initialized ty => ty.width
 
-/-- Whole allocation owners and slices with their original allocation denominator. -/
+/-- Owning paths, borrowing views, and the blocked original whole allocation. -/
 inductive Slot where
   | whole (contents : Contents)
   | slice (allocation : Nat) (contents : Contents)
+  | unique (lifetime : Lft) (layout : Layout)
+  | blockedBox (lifetime : Lft) (layout : Layout)
 
 def Slot.contents : Slot → Contents
   | .whole ty | .slice _ ty => ty
+  | .unique _ ty | .blockedBox _ ty => .initialized ty
 
 def Slot.allocation : Slot → Nat
   | .whole ty => ty.width
   | .slice n _ => n
+  | .unique _ ty | .blockedBox _ ty => ty.width
 
-/-- Hasty owning pointers at CPS paths, with linear context extraction by permutation. -/
+/-- A blocked owner is framed through extraction until its lifetime ends. -/
+def Slot.isHasty : Slot → Bool
+  | .blockedBox .. => false
+  | _ => true
+
+/-- Product splitting and owned case require an owning pointer's freeability. -/
+def Slot.isOwner : Slot → Bool
+  | .whole .. | .slice .. => true
+  | _ => false
+
+/-- Linear resources at CPS paths, including owners blocked at a lifetime. -/
 abbrev Context := List (Expr × Slot)
+
+def Slot.unblock (κ : Lft) : Slot → Slot
+  | .blockedBox κ' ty =>
+    if intersectionKey κ' = intersectionKey κ then .whole (.initialized ty) else .blockedBox κ' ty
+  | slot => slot
+
+/-- Recover matching blocked owners in place. All other entries keep their paths and slots. -/
+def unblockContext (κ : Lft) (T : Context) : Context :=
+  T.map fun (p, slot) => (p, slot.unblock κ)
 
 /-- A variable or a frozen constant offset of a scoped path. -/
 inductive PathBound (scope : List String) : Expr → Prop where
@@ -90,15 +115,18 @@ def productParts (p : Expr) (n : Nat) : List Layout → Nat → Context
 /-- A linear extraction can permute the context, project a split product
 field, or join a nonempty product from its exact field places. -/
 inductive Extract : Expr → Slot → Context → Context → Prop where
-  | perm {p slot T rest} : T.Perm ((p, slot) :: rest) → Extract p slot T rest
+  | perm {p slot T rest} (take : T.Perm ((p, slot) :: rest)) (hasty : slot.isHasty := by rfl) :
+      Extract p slot T rest
   | splitProduct {p q owner slot fields T frame rest}
       (layout : owner.contents = .initialized (.product fields))
       (take : T.Perm ((p, owner) :: frame))
-      (field : (productParts p owner.allocation fields 0).Perm ((q, slot) :: rest)) :
+      (field : (productParts p owner.allocation fields 0).Perm ((q, slot) :: rest))
+      (owning : owner.isOwner := by rfl) :
       Extract q slot T (rest ++ frame)
   | mergeProduct {p owner fields T rest}
       (layout : owner.contents = .initialized (.product fields)) (nonempty : fields ≠ [])
-      (take : T.Perm (productParts p owner.allocation fields 0 ++ rest)) :
+      (take : T.Perm (productParts p owner.allocation fields 0 ++ rest))
+      (owning : owner.isOwner := by rfl) :
       Extract p owner T rest
 
 /-- Consume a context in contract order, one linear extraction per argument.
@@ -141,11 +169,12 @@ is the instance of product unit equivalence used to initialize the client. -/
 inductive ProductContext : Context → Context → Prop where
   | split {p owner fields T frame}
       (layout : owner.contents = .initialized (.product fields))
-      (take : T.Perm ((p, owner) :: frame)) :
+      (take : T.Perm ((p, owner) :: frame)) (owning : owner.isOwner := by rfl) :
       ProductContext T (productParts p owner.allocation fields 0 ++ frame)
   | merge {p owner fields T frame}
       (layout : owner.contents = .initialized (.product fields)) (nonempty : fields ≠ [])
-      (take : T.Perm (productParts p owner.allocation fields 0 ++ frame)) :
+      (take : T.Perm (productParts p owner.allocation fields 0 ++ frame))
+      (owning : owner.isOwner := by rfl) :
       ProductContext T ((p, owner) :: frame)
   | packUnit {p ty T frame} (take : T.Perm ((p, .whole (.initialized ty)) :: frame)) :
       ProductContext T ((p, .whole (.initialized (.product [.unit, ty]))) :: frame)
@@ -220,8 +249,27 @@ inductive Body (ret : String) (returnL : LocalCtx) :
       (length : variants.length = arms.length)
       (branches : ∀ (i : Nat) payload e mode, variants[i]? = some payload →
         arms[i]? = some (e, mode) →
-        Body ret returnL scope (caseContext p owner variants payload rest mode) e localCont current) :
+        Body ret returnL scope (caseContext p owner variants payload rest mode) e localCont current)
+      (owning : owner.isOwner := by rfl) :
       Body ret returnL scope T (.case (.read .na1 p) (arms.map Prod.fst)) localCont current
+  /-- Frozen context borrowing for an initialized whole box at the same path. -/
+  | borrowBox {current localCont scope T rest p ty κ e} (bound : PathBound scope p)
+      (take : Extract p (.whole (.initialized ty)) T rest)
+      (tail : Body ret returnL scope ((p, .unique κ ty) :: (p, .blockedBox κ ty) :: rest)
+        e localCont current) : Body ret returnL scope T e localCont current
+  /-- Whole-borrow arm of frozen unique case, for a live local with no parents. -/
+  | caseUnique {current localCont scope T rest p κ variants} (arms : List Expr)
+      (bound : PathBound scope p) (live : (κ, []) ∈ current)
+      (take : Extract p (.unique κ (.sum variants)) T rest)
+      (length : variants.length = arms.length)
+      (branches : ∀ (i : Nat) payload e, variants[i]? = some payload → arms[i]? = some e →
+        Body ret returnL scope ((p, .unique κ (.sum variants)) :: rest) e localCont current) :
+      Body ret returnL scope T (.case (.read .na1 p) arms) localCont current
+  /-- Affine weakening discharges the view; the blocked owner's death wand remains. -/
+  | releaseUnique {current localCont scope T rest p κ ty e}
+      (take : Extract p (.unique κ ty) T rest)
+      (tail : Body ret returnL scope rest e localCont current) :
+      Body ret returnL scope T e localCont current
   /-- Rejoin the three slices of a whole allocation as uninitialized cells
   and delete at the original base. The tag requires no type information. -/
   | deleteParts {current localCont scope T rest p variants payload next} (bound : PathBound scope p)
@@ -242,9 +290,9 @@ inductive Body (ret : String) (returnL : LocalCtx) :
   | newLifetime {current localCont scope T next} (parents : List Lft)
       (tail : ∀ κ : Lft, Body ret returnL scope T next localCont ((κ, parents) :: current)) :
       Body ret returnL scope T (.letIn .anon newLifetimeExpr next) localCont current
-  /-- End the head lifetime. This owned fragment has only hasty entries. -/
+  /-- End the head lifetime and restore its matching blocked owners. -/
   | endLifetime {current localCont scope T next κ parents}
-      (tail : Body ret returnL scope T next localCont current) :
+      (tail : Body ret returnL scope (unblockContext κ T) next localCont current) :
       Body ret returnL scope T (.letIn .anon endLifetimeExpr next) localCont ((κ, parents) :: current)
   /-- Frozen unary jump consuming the singleton boxed unit input. The
   zero-width uninitialized box is admissible by the frozen unit equivalence. -/
@@ -314,13 +362,20 @@ noncomputable def Contents.own : Contents → Ownership GF
 noncomputable def Slot.own : Slot → Ownership GF
   | .whole ty => boxOwnership ty.width ty.own
   | .slice n ty => Borrow.ownPtrOwnership n ty.width ty.own
+  | .unique κ ty => uniqOwnership κ ty.interp.own
+  | .blockedBox _ ty => boxOwnership ty.width ty.interp.own
+
+noncomputable def Slot.entry (slot : Slot) (p : Expr) : TypeCtxEntry GF :=
+  match slot with
+  | .blockedBox κ _ => .blocked p κ slot.own
+  | _ => .hasty p slot.own
 
 noncomputable def Context.interp (env : Environment) (T : Context) : TypeCtx GF :=
-  T.map fun (p, slot) => .hasty (env.close p) slot.own
+  T.map fun (p, slot) => slot.entry (env.close p)
 
 /-- The interpreted linear input, in the frozen order of the argument vector. -/
 noncomputable def ownedInputs {n : Nat} (slots : Vector Slot n) (args : Vector Value n) : TypeCtx GF :=
-  (args.zipWith (fun v slot => TypeCtxEntry.hasty v.toExpr slot.own) slots).toList
+  (args.zipWith (fun v slot => slot.entry v.toExpr) slots).toList
 
 /-- The semantic contract of a named local continuation. -/
 noncomputable def ownedEntry {n : Nat} (L : LocalCtx) (slots : Vector Slot n) (k : Value) : ContCtxEntry GF :=

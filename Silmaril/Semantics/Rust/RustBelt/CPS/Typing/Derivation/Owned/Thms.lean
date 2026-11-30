@@ -49,6 +49,24 @@ theorem product_context_interp (E : ExternalCtx) (L : LocalCtx) (env : Environme
     TypeCtxIncl E L (Context.interp (GF := GF) env T) (Context.interp env U) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.product_context_interp E L env step
 
+/-- All extraction forms select hasty resources. A blocked box can only be framed. -/
+theorem extract_hasty {p : Expr} {slot : Slot} {T rest : Context}
+    (take : Extract p slot T rest) : slot.isHasty :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.extract_hasty take
+
+/-- Lower initialized-box borrowing to frozen `tctx_borrow` with its frame. -/
+theorem borrow_box_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
+    {p : Expr} {ty : Layout} {T rest : Context} (κ : Lft)
+    (take : Extract p (.whole (.initialized ty)) T rest) :
+    TypeCtxIncl E L (Context.interp (GF := GF) env T)
+      (Context.interp env ((p, .unique κ ty) :: (p, .blockedBox κ ty) :: rest)) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.borrow_box_interp E L env κ take
+
+/-- Syntactic recovery agrees with the checked semantic unblocking policy. -/
+theorem unblock_context_interp (κ : Lft) (env : Environment) (T : Context) :
+    Context.interp (GF := GF) env (unblockContext κ T) = unblockEntries κ (Context.interp env T) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.unblock_context_interp κ env T
+
 /-- The syntactic lookup supplies the exact closed value, lifetime context and input contract. -/
 theorem continuation_lookup_interp {returnL : LocalCtx} {ret name : String} {env : Environment}
     {K : LocalTargets} {C : ContCtx GF} {entryL : LocalCtx} {n : Nat} {slots : Vector Slot n}
