@@ -194,6 +194,7 @@ private theorem invokePrepared_project (heap : HeapTable) (callee : Value) (argu
   | none => cases callee <;> rfl
   | some native =>
     cases native <;> first
+      | rfl
       | exact stockObject_project heap _
       | exact linkedClass_project heap _ _
       | exact withHeap_project heap _
@@ -421,6 +422,18 @@ private theorem invokeNative_project (rows : CodeRows) (heap : HeapTable) (calle
       simp only []
       rw [← Dispatch.dispatch_project rows (.function fn) (.linkedInstance instanceValue :: arguments) heap caller stack]
       cases Dispatch.dispatch rows (.function fn) (.linkedInstance instanceValue :: arguments) heap caller stack with
+      | ok => rfl
+      | error failure => exact failDispatch_project heap stack failure
+  | boundMethod method =>
+    simp only [invokeNative, coreInvokeNative]
+    cases Class.instanceParts heap.project method.receiver with
+    | error failure => exact fail_project heap stack failure
+    | ok _ =>
+      simp only []
+      rw [← Dispatch.dispatch_project rows (.function method.function)
+        (.linkedInstance method.receiver :: arguments) heap caller stack]
+      cases Dispatch.dispatch rows (.function method.function) (.linkedInstance method.receiver :: arguments)
+          heap caller stack with
       | ok => rfl
       | error failure => exact failDispatch_project heap stack failure
   | stockType => exact immediateCall_project heap caller stack arguments .stockType

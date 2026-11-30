@@ -117,7 +117,7 @@ theorem prepareNestedCall_missing {session : Core.Module.Functions.Session}
     let invocation := prepareNestedCall session destination name arguments
     Core.Closure.Executor.advanceIn table invocation.globals invocation.state =
       some (none, .delivering session.heap [] (.error (.nameError name))) := by
-  simp [prepareNestedCall, Core.Closure.Executor.advanceIn, Core.Closure.Executor.advanceWith,
+  simp [prepareNestedCall, prepareNestedCallWith, Core.Closure.Executor.advanceIn, Core.Closure.Executor.advanceWith,
     Core.Closure.Executor.Operand.prepareIn,
     Core.Closure.Executor.Operand.evalWith, Core.Closure.Executor.readHeap,
     Core.Closure.Executor.NameRead.evalIn, Core.Closure.Executor.withHeap, Core.Closure.Executor.fail, missing]

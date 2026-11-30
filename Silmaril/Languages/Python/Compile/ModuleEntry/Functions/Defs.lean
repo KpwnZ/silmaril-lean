@@ -368,12 +368,66 @@ def lowerCallValues (scope : Scope) : (source : List (Source.ArgumentKind × Sou
     return ⟨value.val :: tail.val, .cons value.property tail.property⟩
   | _ => .error .argumentProfile
 
+inductive CallTargetExpression : Source.Expr → Source.Expr → List (Source.ArgumentKind × Source.Expr) → Prop where
+  | plain (callee : Source.Expr) (arguments : List Source.Expr) :
+      CallTargetExpression (.call callee arguments) callee (arguments.map (.positional, ·))
+  | tagged (callee : Source.Expr) (arguments : List (Source.ArgumentKind × Source.Expr)) :
+      CallTargetExpression (.callWith callee arguments) callee arguments
+
+def callTargetExpression? : (source : Source.Expr) →
+    Option {parts : Source.Expr × List (Source.ArgumentKind × Source.Expr) //
+      CallTargetExpression source parts.1 parts.2}
+  | .call callee arguments => some ⟨(callee, arguments.map (.positional, ·)), .plain callee arguments⟩
+  | .callWith callee arguments => some ⟨(callee, arguments), .tagged callee arguments⟩
+  | _ => none
+
+inductive CallTargetSite : Source.Stmt → Placement → Source.Expr → List (Source.ArgumentKind × Source.Expr) → Prop where
+  | discard {value callee arguments} (call : CallTargetExpression value callee arguments) :
+      CallTargetSite (.expression value) .discard callee arguments
+  | assign {statement name value callee arguments} (binding : Binding statement name value)
+      (call : CallTargetExpression value callee arguments) : CallTargetSite statement (.store name) callee arguments
+  | assertion {value callee arguments} (call : CallTargetExpression value callee arguments) :
+      CallTargetSite (.assert_ value none) .assertion callee arguments
+
+def callTargetSite? : (statement : Source.Stmt) →
+    Option {parts : Placement × Source.Expr × List (Source.ArgumentKind × Source.Expr) //
+      CallTargetSite statement parts.1 parts.2.1 parts.2.2}
+  | .expression value =>
+    (callTargetExpression? value).map fun ⟨(callee, arguments), call⟩ => ⟨(.discard, callee, arguments), .discard call⟩
+  | .assert_ value none =>
+    (callTargetExpression? value).map fun ⟨(callee, arguments), call⟩ => ⟨(.assertion, callee, arguments), .assertion call⟩
+  | statement => do
+    let ⟨(name, value), binding⟩ ← binding? statement
+    let ⟨(callee, arguments), call⟩ ← callTargetExpression? value
+    return ⟨(.store name, callee, arguments), .assign binding call⟩
+
+structure AttributeRead (scope : Scope) where
+  receiver : Name
+  reference : GlobalReference scope receiver
+  field : Name
+  readable : Core.Closure.Class.readable field = true
+
+def AttributeRead.source {scope : Scope} (read : AttributeRead scope) : Source.Expr :=
+  .attribute (.name read.receiver) read.field
+
+def attributeRead? (scope : Scope) (receivers : List Name) : (source : Source.Expr) →
+    Option {read : AttributeRead scope // read.source = source}
+  | .attribute (.name receiver) field => do
+    guard (receivers.contains receiver)
+    let reference ← globalReference? scope receiver
+    if readable : Core.Closure.Class.readable field = true then
+      some ⟨⟨receiver, reference, field, readable⟩, rfl⟩
+    else none
+  | _ => none
+
 /-- A module argument can contain one named call with flat value operands. -/
 inductive CallArgument (scope : Scope) where
   | value (operand : CallValue scope)
   | dictionaryGet (test : Core.Module.Dictionary.Get)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
   | call (name : Name) (reference : GlobalReference scope name) (arguments : List (CallValue scope))
+  | attribute (read : AttributeRead scope)
+  | attributeCall (read : AttributeRead scope) (arguments : List (CallValue scope))
 
 inductive ArgumentTranslation (scope : Scope) : Source.Expr → CallArgument scope → Prop where
   | dictionaryGet {source test} (checked : Dictionary.checkedGet? scope source = some test) :
@@ -385,6 +439,11 @@ inductive ArgumentTranslation (scope : Scope) : Source.Expr → CallArgument sco
   | call {source name arguments reference operands}
       (shape : CallExpression source name arguments) (translated : PositionalValues scope arguments operands) :
       ArgumentTranslation scope source (.call name reference operands)
+  | attribute (read : AttributeRead scope) :
+      ArgumentTranslation scope read.source (.attribute read)
+  | attributeCall {source arguments read operands}
+      (shape : CallTargetExpression source read.source arguments) (translated : PositionalValues scope arguments operands) :
+      ArgumentTranslation scope source (.attributeCall read operands)
 
 inductive CallArguments (scope : Scope) :
     List (Source.ArgumentKind × Source.Expr) → List (CallArgument scope) → Prop where
@@ -393,7 +452,7 @@ inductive CallArguments (scope : Scope) :
       (tail : CallArguments scope rest targets) :
       CallArguments scope ((.positional, source) :: rest) (argument :: targets)
 
-def lowerCallArgument (scope : Scope) : (source : Source.Expr) →
+def lowerCallArgument (scope : Scope) (receivers : List Name) : (source : Source.Expr) →
     Except Error {argument // ArgumentTranslation scope source argument}
   | .dictionary entries =>
     match checked : entries.mapM Dictionary.entry? with
@@ -404,6 +463,12 @@ def lowerCallArgument (scope : Scope) : (source : Source.Expr) →
       let some reference := globalReference? scope name | throw (.unresolvedGlobal name)
       let operands ← lowerCallValues scope arguments
       return ⟨.call name reference operands.val, .call shape operands.property⟩
+    else if let some ⟨read, same⟩ := attributeRead? scope receivers source then
+      return ⟨.attribute read, same ▸ .attribute read⟩
+    else if let some ⟨(callee, arguments), shape⟩ := callTargetExpression? source then
+      let some ⟨read, same⟩ := attributeRead? scope receivers callee | throw (.scalar .expressionProfile)
+      let operands ← lowerCallValues scope arguments
+      return ⟨.attributeCall read operands.val, .attributeCall (same.symm ▸ shape) operands.property⟩
     else
       match checked : Dictionary.checkedGet? scope source with
       | some test => return ⟨.dictionaryGet test, .dictionaryGet checked⟩
@@ -411,12 +476,12 @@ def lowerCallArgument (scope : Scope) : (source : Source.Expr) →
         let operand ← lowerCallValue scope source
         return ⟨.value operand.val, .value operand.property⟩
 
-def lowerCallArguments (scope : Scope) : (source : List (Source.ArgumentKind × Source.Expr)) →
+def lowerCallArguments (scope : Scope) (receivers : List Name) : (source : List (Source.ArgumentKind × Source.Expr)) →
     Except Error {target // CallArguments scope source target}
   | [] => .ok ⟨[], .nil⟩
   | (.positional, source) :: rest => do
-    let argument ← lowerCallArgument scope source
-    let tail ← lowerCallArguments scope rest
+    let argument ← lowerCallArgument scope receivers source
+    let tail ← lowerCallArguments scope receivers rest
     return ⟨argument.val :: tail.val, .cons argument.property tail.property⟩
   | _ => .error .argumentProfile
 
@@ -450,7 +515,7 @@ def tupleListDisplayArguments? (scope : Scope) (name : Name)
   | (.positional, source) :: rest => do
     let ⟨("tuple", [(.positional, .list_ elements)]), constructor⟩ ← callExpression? source | none
     let reference ← globalReference? scope "tuple"
-    let operands ← (lowerCallArguments scope rest).toOption
+    let operands ← (lowerCallArguments scope [] rest).toOption
     match checked : elements.mapM tupleListDisplayScalar? with
     | some contents => some ⟨(contents, some operands.val), .nested constructor checked reference operands.property⟩
     | none => none
@@ -775,6 +840,10 @@ inductive Action (scope : Scope) where
   | adjacentKeywordDiscard (name : Name) (reference : GlobalReference scope name) (value : Int)
   | nestedCall (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
       (arguments : List (CallArgument scope))
+  | chainedCall (destination : Destination scope) (factory : Name) (reference : GlobalReference scope factory)
+      (inputs : List (CallValue scope)) (arguments : List (CallArgument scope))
+  | bindAttribute (name : Name) (reference : GlobalReference scope name) (read : AttributeRead scope)
+  | attributeCall (destination : Destination scope) (read : AttributeRead scope) (arguments : List (CallArgument scope))
 
 abbrev Action.assertSequenceLength {scope : Scope} (test : SequenceLengthTest scope) : Action scope :=
   .assertIntegerBuiltin test.toIntegerBuiltin
@@ -871,6 +940,18 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (site : CallSite statement target name arguments) (result : destination.placement = target)
       (operandOrder : CallArguments tree.scope arguments values) (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.nestedCall destination name reference values :: tail)
+  | chainedCall {index statement rest target callee arguments factory inputs destination reference first values tail}
+      (site : CallTargetSite statement target callee arguments) (result : destination.placement = target)
+      (factoryCall : CallExpression callee factory inputs) (factoryOrder : PositionalValues tree.scope inputs first)
+      (operandOrder : CallArguments tree.scope arguments values) (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.chainedCall destination factory reference first values :: tail)
+  | bindAttribute {index statement rest name reference read tail}
+      (binding : Binding statement name read.source) (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.bindAttribute name reference read :: tail)
+  | attributeCall {index statement rest target arguments destination read values tail}
+      (site : CallTargetSite statement target read.source arguments) (result : destination.placement = target)
+      (order : CallArguments tree.scope arguments values) (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.attributeCall destination read values :: tail)
   | define {index name declaration body rest child reference parameters code tail}
       (definition : DefinitionTranslation tree index declaration body child parameters code)
       (remaining : Translation tree (index + 1) rest tail) :
@@ -898,8 +979,11 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       Translation tree index (.functionDef name declaration body [] none :: statement :: rest)
         (.define name reference child parameters code :: .adjacentKeywordDiscard name reference value :: tail)
 
-def lowerPlan (tree : ScopeTree) (index : Nat) : (source : List Source.Stmt) →
-    Except Error {actions // Translation tree index source actions}
+/-- Attribute sites in the module profile use names introduced by chained
+construction or their aliases. Runtime reads still check the live receiver. -/
+def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (receivers : List Name := []) :
+    Except Error {actions // Translation tree index source actions} :=
+  match source with
   | [] =>
     if covered : index = tree.children.length then .ok ⟨[], .done covered⟩
     else .error (.functionScope tree.scope.context.path)
@@ -915,7 +999,7 @@ def lowerPlan (tree : ScopeTree) (index : Nat) : (source : List Source.Stmt) →
           match bound : destination.val with
           | .local slot =>
             let code ← (Compile.Closure.Body.lowerBodyWith child true 0 body).mapError .functionBody
-            let tail ← lowerPlan tree (index + 1) rest
+            let tail ← lowerPlan tree (index + 1) rest receivers
             return ⟨.define name reference child ⟨[], .nil⟩ code.val (some (slot, checked.val.2)) :: tail.val,
               .defineLiteralKeywordDefault located scopeMatches.1 scopeMatches.2 checked.property
                 (bound ▸ destination.property) code.property tail.property⟩
@@ -928,71 +1012,71 @@ def lowerPlan (tree : ScopeTree) (index : Nat) : (source : List Source.Stmt) →
         match adjacent : rest with
         | statement :: remaining =>
           if let some call := adjacentKeywordDiscard? name declaration statement then
-            let tail ← lowerPlan tree (index + 1) remaining
+            let tail ← lowerPlan tree (index + 1) remaining receivers
             return ⟨action :: .adjacentKeywordDiscard name reference call.val :: tail.val,
               adjacent.symm ▸ .defineThenKeywordDiscard definition call.property tail.property⟩
-          let tail ← lowerPlan tree (index + 1) (statement :: remaining)
+          let tail ← lowerPlan tree (index + 1) (statement :: remaining) receivers
           return ⟨action :: tail.val, adjacent.symm ▸ .define definition tail.property⟩
         | [] =>
-          let tail ← lowerPlan tree (index + 1) []
+          let tail ← lowerPlan tree (index + 1) [] receivers
           return ⟨action :: tail.val, adjacent.symm ▸ .define definition tail.property⟩
       else throw (.functionScope path)
   | .assert_ (.comparison (.text needle)
       [(.in_, .attribute (.attribute (.name receiver) "__code__") "co_varnames")]) none :: rest => do
     let some reference := globalReference? tree.scope receiver | throw (.unresolvedGlobal receiver)
-    let tail ← lowerPlan tree index rest
+    let tail ← lowerPlan tree index rest receivers
     return ⟨.assertVarNames receiver reference needle :: tail.val, .assertVarNames reference tail.property⟩
   | .assert_ (.boolean value) none :: rest => do
-    let tail ← lowerPlan tree index rest
+    let tail ← lowerPlan tree index rest receivers
     return ⟨.scalar (ModuleEntry.Action.assertion (.boolean value)).inLiteralArm :: tail.val,
       .literalBooleanAssertion tail.property⟩
   | .assert_ (.unary .not_ condition) none :: rest => do
     let operand ← (lowerTest tree.scope condition).mapError .scalar
-    let tail ← lowerPlan tree index rest
+    let tail ← lowerPlan tree index rest receivers
     return ⟨.assertNot operand.val :: tail.val, .assertNot operand.property tail.property⟩
   | statement :: rest => do
     if let some checked := ClosedGuard.omitted? statement then
-      let tail ← lowerPlan tree index rest
+      let tail ← lowerPlan tree index rest receivers
       return ⟨tail.val, .omittedIf checked.property tail.property⟩
     else if let some selected := NormalTry.check tree.scope statement then
-      let tail ← lowerPlan tree index rest
+      let tail ← lowerPlan tree index rest receivers
       return ⟨selected.val.map .scalar ++ tail.val, .normalTry selected.property tail.property⟩
     else if let some checked := ExceptionalTry.check tree.scope statement then
-      let tail ← lowerPlan tree index rest
+      let tail ← lowerPlan tree index rest receivers
       return ⟨.exceptionalTry checked.val :: tail.val, .exceptionalTry checked.property tail.property⟩
     else if let some test := integerBuiltinTest? tree.scope statement then
-      let tail ← lowerPlan tree index rest
+      let tail ← lowerPlan tree index rest receivers
       return ⟨.assertIntegerBuiltin test.val :: tail.val, .assertIntegerBuiltin test.property tail.property⟩
     else if let some test := boolIdentityTest? tree.scope statement then
-      let tail ← lowerPlan tree index rest
+      let tail ← lowerPlan tree index rest receivers
       return ⟨.assertBoolIdentity test.val :: tail.val, .assertBoolIdentity test.property tail.property⟩
     else if let some test := listConstructionTest? tree.scope statement then
-      let tail ← lowerPlan tree index rest
+      let tail ← lowerPlan tree index rest receivers
       return ⟨.assertListConstruction test.val :: tail.val, .assertListConstruction test.property tail.property⟩
     else if let some test := tupleChainTest? tree.scope statement then
-      let tail ← lowerPlan tree index rest
+      let tail ← lowerPlan tree index rest receivers
       return ⟨.assertTupleChain test.val :: tail.val, .assertTupleChain test.property tail.property⟩
     else if let some test := textSliceGuard? tree.scope statement then
-      let tail ← lowerPlan tree index rest
+      let tail ← lowerPlan tree index rest receivers
       return ⟨.textSliceGuard test.val :: tail.val, .textSliceGuard test.property tail.property⟩
     else if let some ⟨(name, .text points), binding⟩ := binding? statement then
       let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
       match checked : Core.Text.ofPoints? points with
       | some value =>
-        let tail ← lowerPlan tree index rest
+        let tail ← lowerPlan tree index rest receivers
         return ⟨.bindText name reference value :: tail.val, .bindText binding checked tail.property⟩
       | none => throw (.scalar .expressionProfile)
     else if let some ⟨(name, .dictionary entries), binding⟩ := binding? statement then
       let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
       match checked : entries.mapM Dictionary.entry? with
       | some display =>
-        let tail ← lowerPlan tree index rest
+        let tail ← lowerPlan tree index rest (receivers.filter (· != name))
         return ⟨.bindDictionary name reference display :: tail.val, .bindDictionary binding checked tail.property⟩
       | none => throw (.scalar .expressionProfile)
     else if let some ⟨(name, .tuple elements), binding⟩ := binding? statement then
       let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
       let items ← lowerFlatTupleItems tree.scope elements
-      let tail ← lowerPlan tree index rest
+      let tail ← lowerPlan tree index rest receivers
       return ⟨.bindTuple name reference items.val :: tail.val,
         .bindTuple binding items.property tail.property⟩
     else if let some ⟨(name, .lambda declaration body), binding⟩ := Compile.Closure.Body.assignment? statement then
@@ -1005,55 +1089,88 @@ def lowerPlan (tree : ScopeTree) (index : Nat) : (source : List Source.Stmt) →
           let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
           let parameters ← (Compile.Closure.Body.checkParameters child.scope declaration).mapError .functionBody
           let code ← (Compile.Closure.Body.lowerBodyWith child true 0 [.return_ (some body)]).mapError .functionBody
-          let tail ← lowerPlan tree (index + 1) rest
+          let tail ← lowerPlan tree (index + 1) rest receivers
           let definition : DefinitionTranslation tree index declaration [.return_ (some body)] child
               parameters.val code.val :=
             ⟨located, scopeMatches.1, scopeMatches.2, parameters.property.1, parameters.property.2, code.property⟩
           return ⟨.define name reference child parameters.val code.val :: tail.val,
             .defineLambda binding definition tail.property⟩
         else throw (.functionScope path)
-    else if let some get := dictionaryBinding? tree.scope statement then
+    else if let some get := (dictionaryBinding? tree.scope statement).filter (fun binding =>
+        !receivers.contains binding.test.receiver) then
       let some reference := globalReference? tree.scope get.name | throw (.unresolvedGlobal get.name)
-      let tail ← lowerPlan tree index rest
+      let tail ← lowerPlan tree index rest receivers
       return ⟨.readDictionary get.name reference get.test :: tail.val,
         .readDictionary get.binding get.checked tail.property⟩
-    else if let some ⟨(destination, call), site⟩ := dictionaryClearSite? tree.scope statement then
-      let tail ← lowerPlan tree index rest
+    else if let some ⟨(destination, call), site⟩ := (dictionaryClearSite? tree.scope statement).filter (fun checked =>
+        !receivers.contains checked.val.2.receiver) then
+      let tail ← lowerPlan tree index rest receivers
       return ⟨.clearDictionary destination call :: tail.val, .clearDictionary site tail.property⟩
     else if let some ⟨(target, name, arguments), site⟩ := callSite? statement then
       let destination ← lowerDestination tree.scope target
       let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
       if let some test := TupleIdentity.checkArgument tree.scope arguments then
-        let tail ← lowerPlan tree index rest
+        let tail ← lowerPlan tree index rest receivers
         return ⟨.callTupleIdentity destination.val name reference test.val :: tail.val,
           .callTupleIdentity site destination.property test.property tail.property⟩
       if let some operands := tupleListDisplayArguments? tree.scope name arguments then
-        let tail ← lowerPlan tree index rest
+        let tail ← lowerPlan tree index rest receivers
         return ⟨.callTupleFromListDisplay destination.val name reference operands.val.1 operands.val.2 :: tail.val,
           .callTupleFromListDisplay site destination.property operands.property tail.property⟩
       if let some display := ListDisplay.argument? tree.scope arguments then
-        let tail ← lowerPlan tree index rest
+        let tail ← lowerPlan tree index rest receivers
         return ⟨.callListDisplay destination.val name reference display.val :: tail.val,
           .callListDisplay site destination.property display.property tail.property⟩
       match lowerArguments tree.scope arguments with
       | .ok operands =>
-        let tail ← lowerPlan tree index rest
+        let tail ← lowerPlan tree index rest receivers
         -- Scalar floor division already parses here. Use the deferred call
         -- operand when the entire call can be checked by that path.
         if operands.val.any (fun | .binary .floorDiv .. => true | _ => false) then
-          if let .ok deferred := lowerCallArguments tree.scope arguments then
+          if let .ok deferred := lowerCallArguments tree.scope receivers arguments then
             return ⟨.nestedCall destination.val name reference deferred.val :: tail.val,
               .nestedCall site destination.property deferred.property tail.property⟩
         return ⟨.call destination.val name reference operands.val :: tail.val,
           .call site destination.property operands.property tail.property⟩
       | .error flatError =>
-        let operands ← (lowerCallArguments tree.scope arguments).mapError fun _ => flatError
-        let tail ← lowerPlan tree index rest
+        let operands ← (lowerCallArguments tree.scope receivers arguments).mapError fun _ => flatError
+        let tail ← lowerPlan tree index rest receivers
         return ⟨.nestedCall destination.val name reference operands.val :: tail.val,
           .nestedCall site destination.property operands.property tail.property⟩
+    else if let some ⟨(name, .attribute (.name receiver) field), binding⟩ := binding? statement then
+      let some ⟨read, same⟩ := attributeRead? tree.scope receivers (.attribute (.name receiver) field)
+        | throw (.scalar .expressionProfile)
+      let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.bindAttribute name reference read :: tail.val, .bindAttribute (same.symm ▸ binding) tail.property⟩
+    else if let some ⟨(target, callee, arguments), site⟩ := callTargetSite? statement then
+      if let some ⟨(factory, inputs), factoryCall⟩ := callExpression? callee then
+        let destination ← lowerDestination tree.scope target
+        let some reference := globalReference? tree.scope factory | throw (.unresolvedGlobal factory)
+        let first ← lowerCallValues tree.scope inputs
+        let operands ← lowerCallArguments tree.scope receivers arguments
+        let reached := match target with
+          | .store name => name :: receivers
+          | _ => receivers
+        let tail ← lowerPlan tree index rest reached
+        return ⟨.chainedCall destination.val factory reference first.val operands.val :: tail.val,
+          .chainedCall site destination.property factoryCall first.property operands.property tail.property⟩
+      else if let some ⟨read, same⟩ := attributeRead? tree.scope receivers callee then
+        let destination ← lowerDestination tree.scope target
+        let operands ← lowerCallArguments tree.scope receivers arguments
+        let tail ← lowerPlan tree index rest receivers
+        return ⟨.attributeCall destination.val read operands.val :: tail.val,
+          .attributeCall (same.symm ▸ site) destination.property operands.property tail.property⟩
+      else
+        let first ← (lowerStatements tree.scope [statement]).mapError .scalar
+        let tail ← lowerPlan tree index rest receivers
+        return ⟨first.val.map .scalar ++ tail.val, .scalar first.property tail.property⟩
     else
       let first ← (lowerStatements tree.scope [statement]).mapError .scalar
-      let tail ← lowerPlan tree index rest
+      let reached := match (binding? statement).map Subtype.val with
+        | some (name, .name original) => if receivers.contains original then name :: receivers else receivers
+        | _ => receivers
+      let tail ← lowerPlan tree index rest reached
       return ⟨first.val.map .scalar ++ tail.val, .scalar first.property tail.property⟩
 
 structure Checked (source : Source.Module) where

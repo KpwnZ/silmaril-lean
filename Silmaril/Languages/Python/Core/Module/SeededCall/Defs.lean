@@ -87,6 +87,7 @@ inductive Value where
   | stockObject (identity : Core.Closure.CellId)
   | linkedClass (value : Core.Closure.LinkedClass)
   | linkedInstance (value : Core.Closure.LinkedInstance)
+  | boundMethod (value : Core.Closure.BoundMethod)
   | linkedInstanceData (instanceValue : Core.Closure.LinkedInstance) (dictionary : Option Dictionary.Object)
   | exceptionClass (kind : ExceptionClass)
   | exceptionInstance (value : Core.Closure.ExceptionInstance)
@@ -101,7 +102,7 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .none => some .none
   | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .helper _ | .builtin _ | .function _ | .listObject _
   | .returnedTuple _ | .tupleObject _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData ..
-  | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ => Option.none
+  | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ => Option.none
 
 def Value.ofScalar : Core.Module.Value → Value
   | .int value => .int value

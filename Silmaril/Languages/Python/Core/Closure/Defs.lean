@@ -114,6 +114,13 @@ structure LinkedInstance where
   classId : CellId
   deriving DecidableEq, Repr
 
+/-- A linked instance method retains the receiver selected at lookup and the
+function's original capture cells. -/
+structure BoundMethod where
+  receiver : LinkedInstance
+  function : Function
+  deriving DecidableEq, Repr
+
 inductive Value where
   | none
   | int (value : Int)
@@ -132,6 +139,7 @@ inductive Value where
   | stockObject (identity : CellId)
   | linkedClass (value : LinkedClass)
   | linkedInstance (value : LinkedInstance)
+  | boundMethod (value : BoundMethod)
   /-- Stored only at the instance's identity. No dictionary denotes a lazy empty namespace. -/
   | linkedInstanceData (instanceValue : LinkedInstance) (dictionary : Option Core.Module.Dictionary.Object)
   | assertEqualHelper
@@ -143,6 +151,7 @@ inductive Value where
 inductive NativeCallable where
   | linkedClass (value : LinkedClass)
   | linkedInstance (value : LinkedInstance)
+  | boundMethod (value : BoundMethod)
   | stockObject
   | stockType
   | assertEqual
@@ -153,6 +162,7 @@ inductive NativeCallable where
 def NativeCallable.value : NativeCallable → Value
   | .linkedClass value => .linkedClass value
   | .linkedInstance value => .linkedInstance value
+  | .boundMethod value => .boundMethod value
   | .stockObject => .stockObjectClass
   | .stockType => .stockTypeClass
   | .assertEqual => .assertEqualHelper
@@ -163,6 +173,7 @@ def NativeCallable.value : NativeCallable → Value
 def Value.nativeCallable? : Value → Option NativeCallable
   | .linkedClass value => some (.linkedClass value)
   | .linkedInstance value => some (.linkedInstance value)
+  | .boundMethod value => some (.boundMethod value)
   | .stockObjectClass => some .stockObject
   | .stockTypeClass => some .stockType
   | .assertEqualHelper => some .assertEqual
@@ -178,7 +189,7 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .bool value => some (.bool value)
   | .none => some .none
   | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
-  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => Option.none
+  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => Option.none
 
 def Value.ofScalar : Core.Module.Value → Value
   | .int value => .int value
@@ -310,7 +321,7 @@ def Value.asInt? : Value → Option Int
   | .bool false => some 0
   | .bool true => some 1
   | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
-  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => Option.none
+  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => Option.none
 
 /-- Integer equality is checked before a comparison can consume a float. -/
 def Value.equalInt : Value → Int → Except Failure Value
@@ -320,7 +331,7 @@ def Value.equalInt : Value → Int → Except Failure Value
   | .bool true, right => .ok (.bool (decide (1 = right)))
   | .none, _ | .text _, _ | .exceptionClass _, _ | .exceptionInstance _, _ | .function _, _ | .tuple _, _ | .tupleObject _, _
   | .dictionary _, _ | .dictionaryData _, _ | .stockObjectClass, _ | .stockTypeClass, _
-  | .stockObject _, _ | .linkedClass _, _ | .linkedInstance _, _ | .linkedInstanceData .., _
+  | .stockObject _, _ | .linkedClass _, _ | .linkedInstance _, _ | .boundMethod _, _ | .linkedInstanceData .., _
   | .assertEqualHelper, _ | .assertTrueHelper, _ | .assertFalseHelper, _ | .stockHasattr, _ => .ok (.bool false)
 
 inductive IntegerOp where
@@ -563,7 +574,7 @@ def NativeCallable.invokePure (heap : Heap) (arguments : List Value) : NativeCal
   | .assertTrue => invokeAssertBoolean true arguments
   | .assertFalse => invokeAssertBoolean false arguments
   | .stockHasattr => invokeStockHasattr heap arguments
-  | .stockObject | .linkedClass _ | .linkedInstance _ => .error .unsupportedPreparedCall
+  | .stockObject | .linkedClass _ | .linkedInstance _ | .boundMethod _ => .error .unsupportedPreparedCall
 
 def Value.truth (value : Value) (heap : Heap) : Bool :=
   match value with
@@ -573,7 +584,7 @@ def Value.truth (value : Value) (heap : Heap) : Bool :=
   | .float64 value => !value.val.isZero
   | .text value => value.truth
   | .exceptionClass _ | .exceptionInstance _ | .function _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _
-  | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => true
+  | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => true
   | .tuple items => !items.isEmpty
   | .tupleObject object => !object.contents.isEmpty
   | .dictionary object => (heap.dictionaryEntries? object).any (!·.isEmpty)

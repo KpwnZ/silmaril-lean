@@ -180,6 +180,7 @@ def truth (value : Value) (heap : Heap := .empty) : Bool :=
   | .listObject object => !object.contents.isEmpty
   | .exceptionClass _ | .exceptionInstance _ | .helper _ | .builtin _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ => true
   | .function closure => (Core.Closure.Value.function closure).truth heap
+  | .boundMethod _ => true
   | .returnedTuple items => !items.isEmpty
   | .tupleObject object => !object.contents.isEmpty
   | .dictionary object => (Core.Closure.Value.dictionary object).truth heap
@@ -244,6 +245,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .stockObject identity => some (.stockObject identity)
   | .linkedClass value => some (.linkedClass value)
   | .linkedInstance value => some (.linkedInstance value)
+  | .boundMethod value => some (.boundMethod value)
   | .exceptionClass kind => some (.exceptionClass kind)
   | .exceptionInstance value => some (.exceptionInstance value)
   | .helper .assertEqual => some .assertEqualHelper
@@ -271,6 +273,7 @@ def seededValue : Core.Closure.Value → Value
   | .stockObject identity => .stockObject identity
   | .linkedClass value => .linkedClass value
   | .linkedInstance value => .linkedInstance value
+  | .boundMethod value => .boundMethod value
   | .assertEqualHelper => .helper .assertEqual
   | .assertTrueHelper => .helper .assertTrue
   | .assertFalseHelper => .helper .assertFalse
@@ -470,7 +473,8 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok .assertEqualHelper) | .finished heap (.ok .assertTrueHelper)
   | .finished heap (.ok .stockTypeClass) | .finished heap (.ok .stockHasattr)
   | .finished heap (.ok .assertFalseHelper)
-  | .finished heap (.ok (.linkedClass _)) | .finished heap (.ok (.linkedInstance _)) =>
+  | .finished heap (.ok (.linkedClass _)) | .finished heap (.ok (.linkedInstance _))
+  | .finished heap (.ok (.boundMethod _)) =>
     (.ok ⟨.error .unsupported, none⟩, heap)
   | _ => observeDirectCall space state
 
@@ -541,15 +545,18 @@ def observeInstanceFactory (space : Namespace) (state : Core.Closure.Executor.St
   | .finished heap (.ok _) => (.ok ⟨.error .unsupported, none⟩, heap)
   | _ => observeDirectCall space state
 
-/-- Enter the ordinary instance call with operands already evaluated by
-the seeded runner. The executor validates the receiver and its type slot. -/
+/-- Pass the seeded runner’s already evaluated operands to ordinary dispatch. -/
+def invokeOrdinaryValue (space : Namespace) (context : CallContext)
+    (callee : Core.Closure.Value) (values : List Value) : Except ModuleFailure CallObservation × Heap :=
+  match values.mapM ordinaryValue? with
+  | some operands => observeDirectCall space
+      (ordinaryValueCall space context callee (operands.map .literal))
+  | none => (.ok ⟨.error .unsupported, none⟩, context.heap)
+
 def invokeLinkedInstance (space : Namespace) (context : CallContext)
     (instanceValue : Core.Closure.LinkedInstance) (values : List Value) :
     Except ModuleFailure CallObservation × Heap :=
-  match values.mapM ordinaryValue? with
-  | some operands => observeDirectCall space
-      (ordinaryValueCall space context (.linkedInstance instanceValue) (operands.map .literal))
-  | none => (.ok ⟨.error .unsupported, none⟩, context.heap)
+  invokeOrdinaryValue space context (.linkedInstance instanceValue) values
 
 /-- Dispatch an already resolved flat call. Factory binding uses the current
 run's recorded descriptors and the bounded fixed integer argument profile. -/
@@ -574,6 +581,7 @@ def invokeFlatCall (space : Namespace) (context : CallContext)
       else (.ok ⟨.error .unsupported, none⟩, context.heap)
     | none => invokePublishedFloat space context closure values
   | _, .linkedInstance instanceValue, values => invokeLinkedInstance space context instanceValue values
+  | _, .boundMethod method, values => invokeOrdinaryValue space context (.boundMethod method) values
   | _, .function closure, [.float64 value] => invokePublishedFloat space context closure [.float64 value]
   | _, _, _ => invokeCall space context callee arguments
 
@@ -617,6 +625,7 @@ def observeArgument (space : Namespace) : Argument → Result × List CallEvent
     let event := observeDictionaryGet space .empty test
     (event.observation.result, [event])
   | .scalar operand => ((lowerCallOperand operand).eval space #v[], [])
+  | .attribute _ | .attributeCall .. => (.error .unsupported, [])
   | .call name arguments =>
     let event := observeNamedCall space name arguments
     (event.observation.result, [event])
@@ -673,7 +682,15 @@ def invokeArgumentIn (space : Namespace) (context : CallContext) (allowEscaped :
     else (.ok ⟨.error .unsupported, none⟩, context.heap)
   | .function closure, [.float64 value] => invokePublishedFloat space context closure [.float64 value]
   | .linkedInstance instanceValue, _ => invokeLinkedInstance space context instanceValue values
+  | .boundMethod method, _ => invokeOrdinaryValue space context (.boundMethod method) values
   | _, _ => let (result, heap) := invokeDescriptor context.heap callee values; (.ok result, heap)
+
+def resolveAttribute (space : Namespace) (heap : Heap) (read : Attribute) : Except ModuleFailure Value := do
+  let globals name := (space.lookupGlobal name).bind ordinaryValue?
+  let value ← (read.read heap globals).mapError fun
+    | .defined error => .ofCall (callbackError space error)
+    | _ => .unsupported
+  return seededValue value
 
 /-- Attribute a settled argument call to the inner name. A fault or live
 prefix carries its reached heap without a settled receipt. -/
@@ -693,6 +710,14 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
   | .dictionaryGet test =>
     let event := observeDictionaryGet space context.heap test
     (event.observation.result.mapError .ofCall, [event], context.heap)
+  | .attribute read => (resolveAttribute space context.heap read, [], context.heap)
+  | .attributeCall read arguments =>
+    match resolveAttribute space context.heap read with
+    | .error error => (.error error, [], context.heap)
+    | .ok callee =>
+      match Core.Module.SeededCall.Operand.evalList space #v[] (arguments.map lowerCallOperand) with
+      | .error error => (.error (.ofCall error), [], context.heap)
+      | .ok values => argumentObservation read.name (invokeArgumentIn space context allowEscaped callee values)
   | .call name arguments =>
     argumentObservation name <|
       match Core.Module.SeededCall.resolveCall space #v[] (.global name) (arguments.map lowerCallOperand) with
@@ -720,7 +745,9 @@ def invokeNestedTarget (space : Namespace) (context : CallContext)
     (callee : Value) (values : List Value) : Except ModuleFailure CallObservation × Heap :=
   match callee, values with
   | .function closure, [.float64 value] => invokePublishedFloat space context closure [.float64 value]
+  | .linkedClass definition, _ => invokeOrdinaryValue space context (.linkedClass definition) values
   | .linkedInstance instanceValue, _ => invokeLinkedInstance space context instanceValue values
+  | .boundMethod method, _ => invokeOrdinaryValue space context (.boundMethod method) values
   | _, _ => let (result, heap) := invokeDescriptor context.heap callee values; (.ok result, heap)
 
 /-- The callee and any earlier argument values have already been resolved.
@@ -746,6 +773,22 @@ def observeNestedCallIn (space : Namespace) (context : CallContext)
   match space.lookupGlobal name with
   | none => (⟨.error (.raised (.runtime (.nameError name))), [], none⟩, context.heap)
   | some callee => observeRemainingCallIn space context destination name callee [] arguments
+
+/-- Settle the factory once, then use the returned value as the saved outer callee. -/
+def observeChainedCallIn (space : Namespace) (context : CallContext)
+    (destination : Core.Module.Functions.Destination) (factory : String)
+    (inputs : List Core.Module.Functions.Operand) (arguments : List Argument) : Effect × Heap :=
+  let observed :=
+    match Core.Module.SeededCall.resolveCall space #v[] (.global factory) (inputs.map lowerCallOperand) with
+    | .error error => (.ok ⟨.error error, none⟩, context.heap)
+    | .ok (.function closure, values) => invokePublishedArgument space context closure values
+    | .ok (callee, values) => invokeNestedTarget space context callee values
+  match argumentObservation factory observed with
+  | (.error error, calls, heap) => (⟨.error error, calls, none⟩, heap)
+  | (.ok callee, calls, heap) =>
+    let (effect, reached) := observeRemainingCallIn space { context with heap } destination (factory ++ "()")
+      callee [] arguments
+    ({ effect with calls := calls ++ effect.calls }, reached)
 
 inductive EvaluatesArguments (space : Namespace) :
     List Argument → Except Failure (List Value) → List CallEvent → Prop where
@@ -892,7 +935,7 @@ def tupleBinding (space : Namespace) : Option Core.Module.TupleDispatch.TypeBind
     | .none => .noneValue
     | .int _ | .bool _ | .float64 _ | .text _ | .returnedTuple _ | .listObject _
     | .tupleObject _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _ => .nonCallable
-    | .exceptionClass _ | .helper _ | .builtin _ | .function _ | .stockObjectClass | .stockTypeClass | .linkedClass _ => .outsideProfile
+    | .exceptionClass _ | .helper _ | .builtin _ | .function _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .linkedClass _ => .outsideProfile
 
 def tupleLookup (space : Namespace) : TupleChain.Lookup :=
   ⟨fun _ => tupleBinding space, fun name =>
@@ -1011,7 +1054,7 @@ def ModuleFailure.isPythonError : ModuleFailure → Bool
 def raiseValue : Value → ExceptionalTry.RaiseValue
   | .exceptionClass kind => .stockClass kind
   | .exceptionInstance value => .exceptionInstance value
-  | .helper _ | .builtin _ | .function _ | .stockObjectClass | .stockTypeClass | .linkedClass _ => .otherCallable
+  | .helper _ | .builtin _ | .function _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .linkedClass _ => .otherCallable
   | _ => .nonCallable
 
 def raiseText? : Value → Option Core.Text
@@ -1110,6 +1153,14 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
     | (.ok observed, heap) => (acceptObservation .discard name observed, heap)
     | (.error error, heap) => (⟨.error error, [], none⟩, heap)
   | .nestedCall destination name arguments => observeNestedCallIn space context destination name arguments
+  | .chainedCall destination factory inputs arguments =>
+    observeChainedCallIn space context destination factory inputs arguments
+  | .bindAttribute name read =>
+    (⟨(resolveAttribute space context.heap read).map (fun value => some (name, value)), [], none⟩, context.heap)
+  | .attributeCall destination read arguments =>
+    match resolveAttribute space context.heap read with
+    | .ok callee => observeRemainingCallIn space context destination read.name callee [] arguments
+    | .error error => (⟨.error error, [], none⟩, context.heap)
 
 structure Observation where
   residual : Namespace
