@@ -36,7 +36,7 @@ local notation "inc" => inclusion (τ := τ) (Φ := Φ) pe
 /-- Every chosen value map lifts to a state map covered by the native uniformity rule. -/
 theorem stateRepresentative {A B : Q} {f : A ⟶ B} (hf : HomProperty pe f) :
     ∃ f₀ : A.as ⟶ B.as, InstructionFreeReturn f₀ ∧ (π).map f₀ = f :=
-  ChosenInstructionFreeModel.stateRepresentative pe hf
+  ChosenInstructionFreeModel.stateRepresentative (Presentation.joined pe) hf
 
 /-- Uniformity holds for every state map in the chosen value category and
 every commuting square of computation steps. -/
@@ -44,7 +44,7 @@ theorem uniformity {A D : Val} {B : Q}
     (f : A.obj ⟶ B ⨿ A.obj) (g : D.obj ⟶ B ⨿ D.obj) (h : A ⟶ D)
     (square : f ≫ coprod.map (𝟙 B) h.hom = h.hom ≫ g) :
     iterateChosen S f = h.hom ≫ iterateChosen S g :=
-  ChosenInstructionFreeModel.uniformity pe f g h square
+  ChosenInstructionFreeModel.uniformity (Presentation.joined pe) f g h square
 
 section Freyd
 
@@ -61,7 +61,7 @@ local infixr:65 " ⊕ₜ " => Silmaril.coprod
 /-- The faithful value inclusion has the exact chosen tensor and unit. -/
 @[instance_reducible]
 noncomputable def freyd : FreydCategory inc :=
-  ChosenInstructionFreeModel.freyd pe
+  ChosenInstructionFreeModel.freyd (Presentation.joined pe)
 
 /-- The retained distributor already has the copying and discard certificates.
 An instruction-free return representative supplies the remaining condition. -/
@@ -69,7 +69,7 @@ theorem distributorReturns_iff :
     Distrib ↔ ∀ X A B : τ,
       @ProjectedPureReturn τ _ Φ _ S Bool noInstructions false
         _ _ (((π).mapIso (Paper.RetainedCase.distributorIso X A B)).hom) :=
-  ChosenInstructionFreeModel.distributorReturns_iff pe
+  ChosenInstructionFreeModel.distributorReturns_iff (Presentation.joined pe)
 
 open CfgEta.TypeCategory (returnRegion)
 open CfgEta.TypeCategory.Retained (distributorRegion)
@@ -81,7 +81,7 @@ distributor supplies the instruction-free return representative. -/
 theorem distributorReturns_of_rewrite
     (rewrite : ∀ X A B : τ, S [X ×ₜ (A ⊕ₜ B)] (returnRegion (distributorTerm : Tm Φ))
       distributorRegion [(X ×ₜ A) ⊕ₜ (X ×ₜ B)]) : Distrib :=
-  ChosenInstructionFreeModel.distributorReturns_of_rewrite pe rewrite
+  ChosenInstructionFreeModel.distributorReturns_of_rewrite (Presentation.joined pe) rewrite
 
 /-- The joined case-return and branch-binding rules already handle the
 selected arms. For this representative only moving the outer destructure
@@ -93,35 +93,35 @@ theorem distributorReturn_rewrite_of_unpack {X A B : τ}
       (returnRegion (distributorTerm : Tm Φ)) [(X ×ₜ A) ⊕ₜ (X ×ₜ B)]) :
     S [X ×ₜ (A ⊕ₜ B)] (returnRegion (distributorTerm : Tm Φ))
       distributorRegion [(X ×ₜ A) ⊕ₜ (X ×ₜ B)] :=
-  ChosenInstructionFreeModel.distributorReturn_rewrite_of_unpack pe h
+  ChosenInstructionFreeModel.distributorReturn_rewrite_of_unpack (Presentation.joined pe) h
 
 /-- Value-side distributivity is equivalent to admitting the inverse
 retained-sum comparison as a chosen value map. -/
 theorem valueDistributive_iff : DistributiveTensor Val ↔ Distrib :=
-  ChosenInstructionFreeModel.valueDistributive_iff pe
+  ChosenInstructionFreeModel.valueDistributive_iff (Presentation.joined pe)
 
 theorem valueDistributive (d : Distrib) : DistributiveTensor Val :=
-  ChosenInstructionFreeModel.valueDistributive pe d
+  ChosenInstructionFreeModel.valueDistributive (Presentation.joined pe) d
 
 /-- The distributor representative completes the strong Elgot Freyd fields. -/
 @[instance_reducible]
 noncomputable def strongElgotOfDistributorReturns (d : Distrib) :
     letI := valueDistributive pe d
     StrongElgotFreydCategory inc :=
-  ChosenInstructionFreeModel.strongElgotOfDistributorReturns pe d
+  ChosenInstructionFreeModel.strongElgotOfDistributorReturns (Presentation.joined pe) d
 
 theorem sharedTensor (d : Distrib) (X Y : Val) :
     letI := valueDistributive pe d
     letI := strongElgotOfDistributorReturns pe d
     ∃ h : (inc).obj X ⊗ (inc).obj Y = (inc).obj (X ⊗ Y),
       Functor.StrongPremonoidal.tensorIso (J := (inc)) X Y = eqToIso h :=
-  ChosenInstructionFreeModel.sharedTensor pe d X Y
+  ChosenInstructionFreeModel.sharedTensor (Presentation.joined pe) d X Y
 
 theorem centralUnit (d : Distrib) :
     letI := valueDistributive pe d
     letI := strongElgotOfDistributorReturns pe d
     FreydCategory.CentralUnit inc :=
-  ChosenInstructionFreeModel.centralUnit pe d
+  ChosenInstructionFreeModel.centralUnit (Presentation.joined pe) d
 
 end Freyd
 
@@ -158,7 +158,7 @@ theorem denote_eq_of_valid (d : D)
     letI := strongElgotOfDistributorReturns pe d
     letI := instructions (τ := T) (Φ := Ψ) pe
     denoteRegion inc₁ (typeModel pe) hr = denoteRegion inc₁ (typeModel pe) hs :=
-  ChosenInstructionFreeModel.denote_eq_of_valid pe d coherent hr hs h
+  ChosenInstructionFreeModel.denote_eq_of_valid (Presentation.joined pe) d coherent hr hs h
 
 /-- Once the chosen interpreter reads back to the packed arrows, validity
 reflects to the native relation at every exact input and ordered exit. -/
