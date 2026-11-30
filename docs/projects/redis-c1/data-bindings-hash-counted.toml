@@ -53,7 +53,7 @@ fixture = "tests/servers/redis-data/HashCountedDifferential.lean"
 runner = "tests/servers/redis-data/check_hash_counted.py"
 command = "python3 -B tests/servers/redis-data/check_hash_counted.py"
 encodings = ["listpack", "hashtable", "template-listpack"]
-observations = ["RESP2 replies including wrong-type error text", "type and contents of fixture keys", "total key count"]
+observations = ["RESP2 replies including wrong-type error text", "type and contents of fixture keys, including preserved set membership on wrong type", "total key count"]
 
 [[forms]]
 id = "hgetdel"
@@ -64,7 +64,7 @@ coverage = "full"
 redis_source = ["src/commands/hgetdel.json", "src/t_hash.c", "tests/unit/type/hash-field-expire.tcl", "tests/unit/type/hash-templates.tcl"]
 docs = "content/commands/hgetdel.md"
 semantics = "Read each slot before deleting its field. A field reports its original value on first occurrence and null on later occurrences. Missing fields and missing keys give null slots. The key is removed when the last stored field is deleted. Wrong type gives an error and preserves the store."
-empirical_cases = ["missing key and fields", "non-adjacent repeats", "empty and binary values", "partial deletion", "last-field removal", "wrong types"]
+empirical_cases = ["missing key and fields", "non-adjacent repeats", "empty and binary values", "partial deletion", "last-field removal", "wrong types including a set key"]
 
 [[forms]]
 id = "hgetex"
@@ -76,7 +76,7 @@ redis_source = ["src/commands/hgetex.json", "src/t_hash.c", "tests/unit/type/has
 docs = "content/commands/hgetex.md"
 semantics = "Read every slot in order from the original hash, including repetitions. Missing fields and missing keys give null slots. Wrong type gives an error. The store is preserved."
 excluded_forms = ["HGETEX key [EX seconds | PX milliseconds | EXAT unix-time-seconds | PXAT unix-time-milliseconds | PERSIST] FIELDS numfields field [field ...] with an expiry option"]
-empirical_cases = ["missing key", "ordered repeats and absent slots", "empty and binary values", "wrong types"]
+empirical_cases = ["missing key", "ordered repeats and absent slots", "empty and binary values", "wrong types including a set key"]
 
 [[forms]]
 id = "hsetex-plain"
@@ -87,7 +87,7 @@ coverage = "full"
 redis_source = ["src/commands/hsetex.json", "src/t_hash.c", "tests/unit/type/hash-field-expire.tcl", "tests/unit/type/hash-templates.tcl"]
 docs = "content/commands/hsetex.md"
 semantics = "Write every pair. Success returns one and the last value wins on duplicates. Wrong type gives an error and preserves the store."
-empirical_cases = ["unconditional overwrite, creation of new fields and duplicate last-write-wins"]
+empirical_cases = ["unconditional overwrite, creation of new fields and duplicate last-write-wins", "set key gives wrong type"]
 
 [[forms]]
 id = "hsetex-plain-keepttl"
@@ -120,7 +120,7 @@ coverage = "full"
 redis_source = ["src/commands/hsetex.json", "src/t_hash.c", "tests/unit/type/hash-field-expire.tcl", "tests/unit/type/hash-templates.tcl"]
 docs = "content/commands/hsetex.md"
 semantics = "Write every pair only if none of its requested fields exists in the original hash. A failed precheck returns zero with the original store. Success returns one and the last value wins on duplicates. Wrong type gives an error and preserves the store."
-empirical_cases = ["duplicate creation with keyword-like field and value bytes, suffix options and wrong types"]
+empirical_cases = ["duplicate creation with keyword-like field and value bytes, suffix options", "wrong types including a set key"]
 
 [[forms]]
 id = "hsetex-fxx"
@@ -131,7 +131,7 @@ coverage = "full"
 redis_source = ["src/commands/hsetex.json", "src/t_hash.c", "tests/unit/type/hash-field-expire.tcl", "tests/unit/type/hash-templates.tcl"]
 docs = "content/commands/hsetex.md"
 semantics = "Write every pair only if all of its requested fields exist in the original hash. A failed precheck returns zero with the original store. Success returns one and the last value wins on duplicates. Wrong type gives an error and preserves the store."
-empirical_cases = ["missing key and partial presence failure, repeated present field and suffix option"]
+empirical_cases = ["missing key and partial presence failure, repeated present field and suffix option", "set key gives wrong type"]
 
 [[forms]]
 id = "hsetex-fxx-keepttl"

@@ -8,6 +8,7 @@ import tomllib
 
 from check import C1, ROOT, TEST
 from check_hash import check_model, running_redis
+from check_sets import SetClient
 
 
 def main():
@@ -34,7 +35,7 @@ def main():
     ]
     for profile, config, encodings in profiles:
         with running_redis(reference, config) as path:
-            check_model(cases, path, reference, encodings)
+            check_model(cases, path, reference, encodings, client_type=SetClient)
         print(f"Redis {reference['release']} {profile}: matched {len(cases)} replies and logical stores")
     print(f"Exercised all {len(forms)} counted hash forms in the ledger")
 

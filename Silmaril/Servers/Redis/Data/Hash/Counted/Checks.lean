@@ -44,4 +44,14 @@ example : step hash (.hgetdel other a []) = (.error .wrongType, hash) := rfl
 example : step hash (.hgetex other a []) = (.error .wrongType, hash) := rfl
 example : step hash (.hsetex other .fnx false (a, []) []) = (.error .wrongType, hash) := rfl
 
+private def withSet : Store :=
+  hash.write other (some (.memberSet ⟨[a], by simp, by simp⟩))
+
+example : step withSet (.hgetdel other a [b]) = (.error .wrongType, withSet) := rfl
+example : step withSet (.hgetex other a [b]) = (.error .wrongType, withSet) := rfl
+example : step withSet (.hsetex other .unconditional false (a, []) []) =
+    (.error .wrongType, withSet) := rfl
+example : step withSet (.hsetex other .fnx true (a, []) []) = (.error .wrongType, withSet) := rfl
+example : step withSet (.hsetex other .fxx false (a, []) []) = (.error .wrongType, withSet) := rfl
+
 end Silmaril.Servers.Redis.Data.Hash.Counted

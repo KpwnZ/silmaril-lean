@@ -47,6 +47,7 @@ private def counted (command : Command) (optionsAfter : Bool := false) : Case :=
 private def k : Key := [0, 255]
 private def s : Key := bytes "string"
 private def l : Key := bytes "list"
+private def m : Key := bytes "set"
 private def a : Bytes := []
 private def b : Bytes := [98]
 private def c : Bytes := [0, 255, 13, 10]
@@ -60,6 +61,8 @@ private def wrongType (key : Key) : List Case :=
 private def cases : List Case :=
   [⟨[bytes "SET", s, c], fun store => (.ok .ok, store.setString s c), none⟩,
    ⟨[bytes "LPUSH", l, c], fun store => (.ok (.integer 1), store.write l (some (.list c []))), none⟩,
+   ⟨[bytes "SADD", m, c], fun store =>
+     (.ok (.integer 1), store.write m (some (.memberSet ⟨[c], by simp, by simp⟩))), none⟩,
    counted (.hgetdel k a [b, a]),
    counted (.hgetex k a [b, a]),
    counted (.hsetex k .fxx false (a, [42]) []),
@@ -79,7 +82,8 @@ private def cases : List Case :=
    counted (.hgetex k a [c, c, token]),
    counted (.hgetdel k c [c]),
    counted (.hgetex k c [a])]
-  ++ wrongType s ++ wrongType l
+  ++ wrongType s ++ wrongType l ++ wrongType m
+  ++ [counted (.hsetex m .unconditional false (a, []) [])]
 
 private def jsonBytes (value : Bytes) : Json := toJson (value.map UInt8.toNat)
 
@@ -103,6 +107,7 @@ private def jsonValue : Option Value → Json
   | some (.list head tail) => Json.mkObj [("list", toJson ((head :: tail).map jsonBytes))]
   | some (.hash hash) =>
     Json.mkObj [("hash", toJson (hash.entries.map fun (f, v) => [jsonBytes f, jsonBytes v]))]
+  | some (.memberSet set) => Json.mkObj [("set", toJson (set.members.map jsonBytes))]
 
 public def main : IO Unit := do
   let mut store := Store.empty
@@ -112,6 +117,6 @@ public def main : IO Unit := do
     IO.println <| (Json.mkObj [
       ("argv", toJson (check.args.map jsonBytes)), ("form", toJson check.form),
       ("reply", Json.mkObj [("exact", jsonResponse reply)]),
-      ("store", toJson ([k, s, l].map fun key =>
+      ("store", toJson ([k, s, l, m].map fun key =>
         Json.mkObj [("key", jsonBytes key), ("value", jsonValue (store key))]))
     ]).compress
