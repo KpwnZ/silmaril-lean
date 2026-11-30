@@ -8,6 +8,7 @@ import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministr
 
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.PhaseFold.Example.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.SelectiveFold.Example.Thms
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.MergeSchedule.Example.Thms
 
 namespace Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll.Tests
 
@@ -277,5 +278,30 @@ example (out : Bool) :
   exact cycle_mem out
 
 end SelectiveFold
+
+namespace MergeSchedule
+
+open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.NTable.MergeSchedule.Example
+  (before after cycleWord same_ordered_traces cycle_mem dependentCycle mutual_no_first schedule compact final_sim)
+
+example : schedule.output = compact := schedule.output_eq final_sim
+
+example : before ≠ after := by
+  intro equal
+  change Region.cfg _ 5 _ = Region.cfg _ 3 _ at equal
+  cases equal
+
+example (out : Bool) :
+    (.ok ((if out then 1 else 0), .unit), cycleWord out) ∈ (observe after false).outcomes := by
+  rw [← same_ordered_traces]
+  exact cycle_mem out
+
+open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.NTable (MergeLayout RowsAgree)
+
+example (layout : MergeLayout 2) :
+    ¬ RowsAgree dependentCycle layout.rowMap :=
+  mutual_no_first layout.rowMap layout.pick_rightInverse.surjective
+
+end MergeSchedule
 
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll.Tests
