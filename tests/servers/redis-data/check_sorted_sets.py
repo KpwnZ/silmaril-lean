@@ -9,7 +9,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import tomllib
 
-from check import C1, ROOT, TEST, Client, connect
+from check import C1, ROOT, TEST, Client, connect, score_bits
 
 
 def arg_bytes(arg):
@@ -18,14 +18,6 @@ def arg_bytes(arg):
     value, = struct.unpack(">d", struct.pack(">Q", arg["binary64"]))
     prefix = b"(" if arg["exclusive"] else b""
     return prefix + repr(value).encode("ascii")
-
-
-def score_bits(reply):
-    value = float(bytes(reply["bulk"]))
-    if value == 0:
-        return {"binary64": 0}
-    bits, = struct.unpack(">Q", struct.pack(">d", value))
-    return {"binary64": bits}
 
 
 def normalize_reply(actual, expected):
@@ -68,8 +60,6 @@ def check_bindings(cases, reference):
 
 
 def lookup(client, key, expected, encoding):
-    if not isinstance(expected, dict) or "sortedSet" not in expected:
-        return client.lookup(key)
     assert client.request(b"TYPE", key) == "zset", key
     assert client.request(b"OBJECT", b"ENCODING", key) == {"bulk": list(encoding)}, key
     actual = client.request(b"ZRANGE", key, b"0", b"-1", b"WITHSCORES")
@@ -84,6 +74,7 @@ def check_model(cases, path, version, encoding):
         assert b"redis_mode:standalone" in info and b"arch_bits:64" in info
         assert client.request(b"SET", b"s", b"\x00\xff") == "OK"
         assert client.request(b"RPUSH", b"l", b"", b"\r\n") == 2
+        assert client.request(b"ARMSET", b"a", b"2", b"", b"8", b"\x00\xff") == 2
         for index, case in enumerate(cases, 1):
             argv = [arg_bytes(arg) for arg in case["argv"]]
             actual = client.request(*argv)
@@ -96,8 +87,11 @@ def check_model(cases, path, version, encoding):
             assert client.request(b"DBSIZE") == count, (encoding, index, argv)
             for item in case["store"]:
                 key, expected = bytes(item["key"]), item["value"]
-                actual = lookup(client, key, expected, encoding)
-                assert actual == expected, (encoding, index, argv, key, actual, expected)
+                if expected is not None and "sortedSet" in expected:
+                    actual = lookup(client, key, expected, encoding)
+                    assert actual == expected, (encoding, index, argv, key, actual, expected)
+                else:
+                    client.check_value(key, expected)
 
         # The logical observation projects away the encoding-dependent sign.
         assert client.request(b"ZADD", b"zero-sign", b"-0", b"m") == 1

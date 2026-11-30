@@ -109,8 +109,10 @@ def check_model(cases, path, reference, expected_encodings, client_type=Client):
                     wanted = [(bytes(field), bytes(value)) for field, value in expected["hash"]]
                     assert Counter(actual) == Counter(wanted), (index, argv, key, actual, wanted)
                 else:
-                    actual = client.lookup(key)
-                    assert actual == expected, (index, argv, key, actual, expected)
+                    try:
+                        client.check_value(key, expected)
+                    except AssertionError as error:
+                        raise AssertionError(f"store mismatch after step {index}: {argv!r}") from error
     assert seen_encodings == expected_encodings, seen_encodings
 
 

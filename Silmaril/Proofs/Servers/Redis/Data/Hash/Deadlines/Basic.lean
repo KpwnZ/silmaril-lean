@@ -67,7 +67,7 @@ theorem hget_agrees (now : Nat) (slot : Slot) (store : Store) (key : Key) (field
   | other value nonHash =>
     cases value with
     | hash value => exact (nonHash value rfl).elim
-    | string bytes | list head tail | memberSet members | sortedSet entries =>
+    | string bytes | list head tail | memberSet members | sortedSet entries | array slots =>
       simp [step, Hash.execute, Hash.readHash, Hash.lookup, Slot.install, Store.write,
         Slot.project, Except.map, bind, Except.bind]
   | hash fields =>

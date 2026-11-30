@@ -1,7 +1,9 @@
 module
 
 import Lean.Data.Json.FromToJson
+import Silmaril.Servers.Redis.Data.Arrays.Defs
 import Silmaril.Servers.Redis.Data.SortedSets.Defs
+meta import Silmaril.Servers.Redis.Data.Arrays.Defs
 meta import Silmaril.Servers.Redis.Data.SortedSets.Defs
 
 open Lean (Json toJson)
@@ -71,14 +73,19 @@ private def jsonValue (store : Store) (key : Key) : Json :=
   | none => .null
   | some (.string value) => Json.mkObj [("string", bytes value)]
   | some (.list head tail) => Json.mkObj [("list", toJson ((head :: tail).map bytes))]
+  | some (.hash hash) => Json.mkObj [("hash", toJson (hash.entries.map fun (field, value) =>
+      [bytes field, bytes value]))]
+  | some (.memberSet set) => Json.mkObj [("set", toJson (set.members.map bytes))]
   | some (.sortedSet _) =>
     Json.mkObj [("sortedSet", jsonResponse (step store (.zrange key (.rank 0 (-1)) false true)).1)]
-  | some value => Json.mkObj [("unexpectedValue", .str (reprStr value))]
+  | some (.array array) => Json.mkObj [("array", toJson (array.entries.map fun (index, slot) =>
+      [toJson index, bytes slot]))]
 
 private def k : Key := [0, 255]
 private def w : Key := []
 private def s : Key := [115]
 private def l : Key := [108]
+private def a : Key := [97]
 private def zero : Score := ⟨0, by decide, by decide⟩
 private def one : Score := ⟨0x3ff0000000000000, by decide, by decide⟩
 private def two : Score := ⟨0x4000000000000000, by decide, by decide⟩
@@ -143,16 +150,21 @@ private def commands : List Command :=
    .zadd s {} (nan, []) [], .zadd s {xx := true} (one.bits, []) [], .zcard s,
    .zscore s [], .zmscore l [] [[0]], .zrank s [] true, .zrevrank l [] false, .zrem l [] [],
    .zcount l ⟨zero, false⟩ ⟨one, true⟩, .zrange l (.rank 0 (-1)) true false,
-   .zrange s (.score ⟨zero, false⟩ ⟨one, false⟩) false true]
+   .zrange s (.score ⟨zero, false⟩ ⟨one, false⟩) false true,
+   .zcard a, .zadd a {} (one.bits, []) []]
 
 public def main : IO Unit := do
-  let mut store := (Store.empty.setString s [0, 255]).write l (some (.list [] [[13, 10]]))
+  let initial := (Store.empty.setString s [0, 255]).write l (some (.list [] [[13, 10]]))
+  let (.ok (.integer 2), seeded) :=
+    Silmaril.Servers.Redis.Data.Arrays.step initial (.armset a 2 [] [(8, [0, 255])])
+    | throw (IO.userError "array setup failed")
+  let mut store := seeded
   for command in commands do
     let (reply, next) := step store command
     store := next
     IO.println <| (Json.mkObj [
       ("argv", toJson (argv command)),
       ("reply", jsonResponse reply),
-      ("store", toJson ([k, w, s, l].map fun key =>
+      ("store", toJson ([k, w, s, l, a].map fun key =>
         Json.mkObj [("key", bytes key), ("value", jsonValue store key)]))
     ]).compress

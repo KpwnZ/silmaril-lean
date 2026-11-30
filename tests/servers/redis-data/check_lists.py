@@ -26,7 +26,7 @@ def check_list_bindings(cases, reference):
     assert deferred == blocking
     assert covered | (inherited & rows.keys()) == rows.keys() - blocking
     assert covered & inherited == {"lpop"}
-    assert {bytes(case["argv"][0]).decode().lower() for case in cases} == covered | {"set", "lpush"}
+    assert {bytes(case["argv"][0]).decode().lower() for case in cases} == covered | {"set", "lpush", "armset"}
     assert {len(case["argv"]) for case in cases if bytes(case["argv"][0]) == b"LPOP"} == {2, 3}
     assert {len(case["argv"]) for case in cases if bytes(case["argv"][0]) == b"RPOP"} == {2, 3}
 
