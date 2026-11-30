@@ -41,7 +41,7 @@ theorem preserve_peer_permits {m : Model} {t s t' s' : Sparse.State}
   | pure => exact ⟨target, source⟩
   | store => exact ⟨overwrite_permit target _ _, overwrite_permit source _ _⟩
 
-private theorem advance {m : Model} {depth : Bool} {name : String} {places : Sparse.Place → Prop}
+theorem advance {m : Model} {depth : Bool} {name : String} {places : Sparse.Place → Prop}
     {argT argS : Source.Result} {restT restS eT eS : Source.Expr} {t s : Sparse.State}
     {view : HeapletView} {frame : Sparse.State → Sparse.State → Prop}
     (known : name = "f" ∨ name = "g")

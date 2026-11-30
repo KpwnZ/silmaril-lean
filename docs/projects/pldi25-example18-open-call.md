@@ -165,3 +165,37 @@ fixed-pool caller progress and safety projection still use
 `InitCall`. A fixed-pool adequacy lift needs caller progress and ranked
 matching in `Scheduled.Step` for the explicit scope phases.
 [Frozen artifact](https://zenodo.org/records/15002703/files/coq_artifact.zip)
+
+## Fixed-pool adequacy for the scoped f
+
+`FinitePools.Readers.Loop.Scoped.init_call_adequacy` starts from the
+literal aliased `InitCall` in each original fixed pool. It derives the
+twelve-step entry frame and takes source `PoolSafe` for the physical
+`Scheduled.Step` relation at that same entry. The child is the entire
+substituted body of `f`. It opens one scope, calls the flat certified
+`h` with a related scalar, and closes before returning. The `g`
+certificate permits a flat read/store body or a pair of empty returns.
+
+Each actual scoped caller step has a unique successor and exactly one
+matched source selection. The open phase carries the actual child world
+and the parent's Reserved frame at the state obtained by closing the
+empty child. This projection keeps the advanced call counter. Both
+frames survive permitted peer writes, including writes to read sites.
+Callee store blocks are separate from peer footprints under the fixed
+pool policy. The proof reuses the aliased activation and publication
+steps once `f` returns.
+
+`match_fair_rounds` reuses the fixed-pool round alignment. Each actual
+peer selection advances the source, and the adapter checks a rank
+decrease only when a target selection is omitted from the source
+schedule. The client replays #6525's two-slot interleaving through the
+universal match, with the same programs, including the empty `g`.
+The finite scopes still exclude retags inside the child.
+[Scoped adequacy theorem header](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/FinitePools/Readers/Loop/Scoped/Thms.lean)
+
+The pinned round condition is `simulation/fairness.v:202–207`. The
+scope rules are `tree_borrows/expr_semantics.v:460–488` and
+`tree_borrows/bor_semantics.v:965–977`. The Example 18 proof uses the
+open-call relation at `mutable_reorder_write_up_activated_paper.v:94–114`.
+This theorem uses the stated fixed-pool certificates at those boundaries.
+[Frozen artifact](https://zenodo.org/records/15002703/files/coq_artifact.zip)

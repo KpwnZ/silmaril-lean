@@ -22,6 +22,19 @@ theorem start_entry_call {programT programS : OpenCall.Program}
     OwnersBelow (ownCall owners s.nextCall []) (initCall s).nextTag :=
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.start_entry_call related wfT wfS bound
 
+/-- The physical opening and empty owner extension only use well-formed state
+and the state relation. Bounds on existing payloads are carried separately. -/
+theorem start_entry_call_core {programT programS : OpenCall.Program}
+    {scalarRel : OpenCall.ScalarRel} {view : HeapletView} {owners : CallMap}
+    {t s : Sparse.State} (related : StateRel scalarRel view owners t s)
+    (wfT : Source.StateWF t) (wfS : Source.StateWF s) :
+    Source.PrimStep (Head programT) .initCall t (.val [.callId s.nextCall]) (initCall t) [] ∧
+    Source.PrimStep (Head programS) .initCall s (.val [.callId s.nextCall]) (initCall s) [] ∧
+    Source.StateWF (initCall t) ∧ Source.StateWF (initCall s) ∧
+    StateRel scalarRel view (ownCall owners s.nextCall []) (initCall t) (initCall s) ∧
+    FreshEntryCall (ownCall owners s.nextCall []) (initCall s) s.nextCall :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.start_entry_call_core related wfT wfS
+
 /-- Well-formed metadata keeps every pending protector below the next call ID. -/
 theorem next_call_no_protector {s : Sparse.State} (wf : Source.StateWF s) : NoProtector s s.nextCall :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.next_call_no_protector wf

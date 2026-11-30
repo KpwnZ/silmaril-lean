@@ -14,6 +14,7 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Fi
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Bodies.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Thms
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Steps
@@ -1298,19 +1299,26 @@ private theorem parent_applies (value : Sparse.Scalar) (arg : Source.Result) :
     Expr.subst.eq_10, Expr.subst.eq_17, Expr.subst.eq_18, Expr.subst.eq_2, Expr.subst.eq_1, reduceCtorEq,
     Option.some.injEq, distinct, ite_false]
 
-private theorem certified_child : Callee.Read.ChildCertificate nestedProgram nestedProgram (· = q) (· = q) Eq where
-  installed := ⟨childFn, rfl⟩
+private theorem child_certificate {programT programS : OpenCall.Program}
+    (atT : programT "h" = some childFn) (atS : programS "h" = some childFn) :
+    Callee.Read.ChildCertificate programT programS (· = q) (· = q) Eq where
+  installed := ⟨childFn, atS⟩
   related fn lookup := by
+    rw [atS] at lookup
     cases (Option.some.inj lookup : childFn = fn)
-    refine ⟨childFn, rfl, fun {v w} equal => ?_⟩
+    refine ⟨childFn, atT, fun {v w} equal => ?_⟩
     subst w
     rw [child_applies]
     exact .store rfl rfl (.last rfl)
   sourceCode fn arg lookup := by
+    rw [atS] at lookup
     cases (Option.some.inj lookup : childFn = fn)
     rw [child_applies]
     have argCode : Scheduled.Read.FiniteCodeAt true arg.toExpr := by cases arg <;> trivial
     exact ⟨⟨trivial, argCode⟩, ⟨trivial, rfl⟩⟩
+
+private theorem certified_child : Callee.Read.ChildCertificate nestedProgram nestedProgram (· = q) (· = q) Eq :=
+  child_certificate rfl rfl
 
 private theorem certified_parent {name : String} {value : Sparse.Scalar}
     (lookup : nestedProgram name = some (parentFn value)) :
@@ -1453,8 +1461,17 @@ example (safe : PoolSafe (Scheduled.Step nestedProgram) (loopPool false)) :
   obtain ⟨block, policy, programs, spin, related⟩ := nested_ready
   exact ⟨block, Loop.Bodies.scheduler_adequacy programs spin policy related safe⟩
 
+open Callee.Read.Scoped
+
 private def scopedFn : OpenCall.Function :=
   ⟨"unused", Callee.Read.Scoped.entry (.val [.integer 57])⟩
+
+private theorem scopedFn_applies : scopedFn.apply (.val []) = entry (.val [.integer 57]) := by
+  have childBinder : "childCall" ≠ "unused" := by decide
+  have nestedBinder : "nested" ≠ "unused" := by decide
+  simp only [scopedFn, OpenCall.Function.apply, entry, opening, OpenCall.callExpr, seq, Result.toExpr,
+    Expr.subst.eq_13, Expr.subst.eq_19, Expr.subst.eq_2, Expr.subst.eq_17,
+    Expr.subst.eq_3, Expr.subst.eq_1, Option.some.injEq, childBinder, nestedBinder, reduceCtorEq, ite_false]
 
 private def scopedProgram : OpenCall.Program := fun name =>
   if name = "f" then some scopedFn
@@ -1468,7 +1485,6 @@ private def scopedFinish (rest : Source.Expr) (s : Sparse.State) : Example18.Poo
     (overwrite (overwrite (Entry.initCall s) q.location (.integer 57)) p.location (.integer 20))
     s.nextCall) [.inl Loop.call]
 
-open Callee.Read.Scoped
 open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped (checked dispatch_plan bind_value)
 open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body (dispatch_head store_head bind_head copy_head loaded_return)
 open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Adequacy (append_steps)
@@ -1510,13 +1526,7 @@ private theorem scoped_schedule {side : Bool} {block : Block} {atF : Sparse.Stat
       .letRhs none rest] plan).1
   have callF := outer (dispatch_head (s := atF) (show scopedProgram "f" = some scopedFn from rfl)
     (arg := .val []))
-  have applied : scopedFn.apply (.val []) = entry (.val [.integer 57]) := by
-    have childBinder : "childCall" ≠ "unused" := by decide
-    have nestedBinder : "nested" ≠ "unused" := by decide
-    simp only [scopedFn, OpenCall.Function.apply, entry, opening, OpenCall.callExpr, seq, Result.toExpr,
-      Expr.subst.eq_13, Expr.subst.eq_19, Expr.subst.eq_2, Expr.subst.eq_17,
-      Expr.subst.eq_3, Expr.subst.eq_1, Option.some.injEq, childBinder, nestedBinder, reduceCtorEq, ite_false]
-  rw [applied] at callF
+  rw [scopedFn_applies] at callF
   have callH := outer (dispatch_plan (program := scopedProgram) (s := Entry.initCall atF)
     (child := child) (arg := .val [.integer 57]) (fn := childFn) rfl)
   rw [child_applies] at callH
@@ -1652,6 +1662,54 @@ private theorem scoped_client :
   · simp [scopedFinish, pool, closed, ← counters]
   · simp [scopedFinish, pool, closed]
   all_goals simp [scopedFinish, pool, closed, overwrite, show q.location ≠ p.location by decide]
+
+
+private theorem scoped_ready :
+    ∃ block,
+      let m := Scheduled.model scopedProgram scopedProgram (· = q) Eq Eq view owners aliased (1, 0) 1 block
+        (.val []) (.val []) (.val []) (.val [])
+      Policy m [[p]] ∧ Loop.Scoped.Programs m (· = q) (fun _ => False) ∧
+        Loop.Tables m p (.integer 20) (.integer 20) ∧
+        Loop.Scoped.Related m (· = q) (fun _ => False) p (.integer 20) (.integer 20) [[p]]
+          (loopPool true) (loopPool false) := by
+  have f : Loop.Scoped.EntryBodies scopedProgram scopedProgram (.val []) (.val []) Eq :=
+    ⟨scopedFn, scopedFn, .integer 57, .integer 57, rfl, rfl, scopedFn_applies, scopedFn_applies, rfl⟩
+  have child := child_certificate (programT := scopedProgram) (programS := scopedProgram) rfl rfl
+  have g : Loop.Scoped.GCertificate scopedProgram scopedProgram (.val []) (.val []) (fun _ => False) (· = q) Eq :=
+    .inr ⟨⟨"arg", .val []⟩, ⟨"arg", .val []⟩, rfl, rfl,
+      Expr.subst.eq_17 "arg" (.val []) [], Expr.subst.eq_17 "arg" (.val []) []⟩
+  obtain ⟨block, policy, programs, related⟩ :=
+    Loop.Scoped.literal_related aliased_related aliased_wf aliased_wf incoming incoming (byte (1, 0))
+      (fun _ _ _ _ impossible => nomatch impossible) f child g
+      (fun _ eq => eq.symm ▸ store_entry_site) (fun _ impossible => impossible.elim)
+      (fun _ eq => eq.symm ▸ store_entry_site.store) (fun _ eq => eq.symm ▸ store_entry_site.separate)
+      rfl loop_frames loop_visible store_away loop_disjoint
+  exact ⟨block, policy, programs, ⟨rfl, rfl, rfl⟩, related⟩
+
+example (safe : PoolSafe (Scheduled.Step scopedProgram) (loopPool false)) :
+    ∃ block,
+      let m := Scheduled.model scopedProgram scopedProgram (· = q) Eq Eq view owners aliased (1, 0) 1 block
+        (.val []) (.val []) (.val []) (.val [])
+      Aliases.Adequacy m (loopPool true) (loopPool false) := by
+  obtain ⟨block, policy, programs, tables, related⟩ := scoped_ready
+  exact ⟨block, Loop.Scoped.scheduler_adequacy programs tables policy related safe⟩
+
+-- Feed the existing interleaving, including the peer's write during h, to
+-- the universal physical scheduler match.
+example (safe : PoolSafe (Scheduled.Step scopedProgram) (loopPool false)) :
+    ∃ block atFT matched sourceAfter,
+      let rest := OpenCall.afterF (Allocation.cell aliased block) aliased.nextCall (.val []) true
+      let schedule := List.replicate 12 0 ++ [0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0]
+      PoolSteps (Scheduled.Step scopedProgram) (loopPool true) schedule (scopedFinish rest atFT) ∧
+      MatchesSchedule schedule matched ∧
+      PoolSteps (Scheduled.Step scopedProgram) (loopPool false) matched sourceAfter := by
+  obtain ⟨block, atFT, _, actual, _⟩ := scoped_client
+  obtain ⟨modelBlock, policy, programs, tables, related⟩ := scoped_ready
+  let m := Scheduled.model scopedProgram scopedProgram (· = q) Eq Eq view owners aliased (1, 0) 1 modelBlock
+    (.val []) (.val []) (.val []) (.val [])
+  let sim := Loop.Scoped.simulation m (· = q) (fun _ => False) p (.integer 20) (.integer 20) [[p]] programs tables policy
+  obtain ⟨matched, after, source, _, aligned, _⟩ := sim.matchSteps related safe actual
+  exact ⟨block, atFT, matched, after, actual, aligned, source⟩
 
 end LoopChecks
 
