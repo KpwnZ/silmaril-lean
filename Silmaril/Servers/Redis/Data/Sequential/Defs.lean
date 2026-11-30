@@ -18,8 +18,8 @@ def sumStep {Left Right : Type} (left : Step Left) (right : Step Right) :
   fun store => Sum.elim (left store) (right store)
 
 /-- Dispatch relations on the same store, retaining every outcome of the selected handler. -/
-def sumAtomic {Left Right : Type} (left : State.Atomic Store Left Response)
-    (right : State.Atomic Store Right Response) : State.Atomic Store (Sum Left Right) Response :=
+def sumAtomic {Left Right Resp : Type} (left : State.Atomic Store Left Resp)
+    (right : State.Atomic Store Right Resp) : State.Atomic Store (Sum Left Right) Resp :=
   fun store => Sum.elim (left store) (right store)
 
 def mapSchedule {Req Req' : Type} (f : Req → Req') (schedule : Schedule Req) : Schedule Req' :=

@@ -16,20 +16,20 @@ inductive Action (Req : Type := Request) where
   deriving DecidableEq, Repr
 
 /-- EXEC returns one typed response per slot, including handler errors and nested arrays. -/
-inductive ActionReply where
-  | command (reply : Response)
-  | exec (replies : List Response)
+inductive ActionReply (Resp : Type := Response) where
+  | command (reply : Resp)
+  | exec (replies : List Resp)
 
 /-- Pair the queued requests with the recorded replies in order. IDs are indices local to
 this EXEC. The handler below checks lengths so every request and reply is represented. -/
-def batchLog {Req : Type} (fifo : List Req) (replies : List Response) :
-    List (State.Op Req Response) :=
+def batchLog {Req Resp : Type} (fifo : List Req) (replies : List Resp) :
+    List (State.Op Req Resp) :=
   (fifo.zip replies).mapIdx fun index (request, reply) => ⟨index, request, reply⟩
 
 /-- A singleton handler or a clean EXEC, on the same logical store. The EXEC takes the store
 at dispatch and publishes the entire reply list and final store in one outer transition. -/
-def atomicWith {Req : Type} (step : State.Atomic Store Req Response) :
-    State.Atomic Store (Action Req) ActionReply :=
+def atomicWith {Req Resp : Type} (step : State.Atomic Store Req Resp) :
+    State.Atomic Store (Action Req) (ActionReply Resp) :=
   fun initial action reply final =>
     match action, reply with
     | .command request, .command reply => step initial request reply final

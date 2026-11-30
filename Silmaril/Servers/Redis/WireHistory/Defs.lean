@@ -177,8 +177,8 @@ inductive Decodes (client : Nat) : Bytes → List Slot → History Request → P
 
 /-- Enumerate calls by input client log and slot. Each client has one log whose invocation
 positions increase in byte order. The SC scheduler checks global event validity. -/
-def completeWith {Req Err : Type} (decodeArgv : List Bytes → Except Err Req)
-    (clients : List ClientLog) (reply : Nat → Response) : Option (Completed Req Response) := do
+def completeWith {Req Err Resp : Type} (decodeArgv : List Bytes → Except Err Req)
+    (clients : List ClientLog) (reply : Nat → Resp) : Option (Completed Req Resp) := do
   if (clients.map ClientLog.client).Nodup then
     let logs ← clients.mapM fun log =>
       if log.slots.Pairwise (fun first second => first.invoked < second.invoked) then
@@ -187,12 +187,12 @@ def completeWith {Req Err : Type} (decodeArgv : List Bytes → Except Err Req)
     return ⟨logs.flatten, reply⟩
   else none
 
-abbrev complete := completeWith decode
+abbrev complete := completeWith (Resp := Response) decode
 
 /-- Replay a shared-store profile's decoded log with recorded replies at the original IDs. -/
-def wireReplayWith {Req Err : Type} (decodeArgv : List Bytes → Except Err Req)
-    (step : State.Atomic Data.Store Req Response) (initial : Data.Store) (clients : List ClientLog)
-    (reply : Nat → Response) (choices : List Nat) (outcome : Outcome Req Response) : Prop :=
+def wireReplayWith {Req Err Resp : Type} (decodeArgv : List Bytes → Except Err Req)
+    (step : State.Atomic Data.Store Req Resp) (initial : Data.Store) (clients : List ClientLog)
+    (reply : Nat → Resp) (choices : List Nat) (outcome : Outcome Req Resp) : Prop :=
   ∃ history, completeWith decodeArgv clients reply = some history ∧
     Data.AdmissibleHistory.replay step initial (history, choices) outcome
 

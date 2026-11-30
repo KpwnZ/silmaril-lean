@@ -24,7 +24,7 @@ inductive Parses : List Bytes → Request → Prop where
 abbrev decodeFrame := WireHistory.decodeFrameWith decode
 abbrev decodeLog := WireHistory.decodeLogWith decode
 abbrev Decodes := WireHistory.DecodesWith Parses
-abbrev complete := WireHistory.completeWith decode
+abbrev complete := WireHistory.completeWith (Resp := Response) decode
 
 abbrev observedStep := Bitmaps.observedStep
 abbrev atomic := Bitmaps.atomic

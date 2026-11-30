@@ -9,7 +9,7 @@ public section
 namespace Silmaril.Servers.Redis.Data.TypedExec
 
 /-- Observed slots recover the entire FIFO and the entire reply list in their original order. -/
-theorem batchLog_exact {Req : Type} {fifo : List Req} {replies : List Response}
+theorem batchLog_exact {Req Resp : Type} {fifo : List Req} {replies : List Resp}
     (slots : fifo.length = replies.length) :
     (batchLog fifo replies).map State.Op.req = fifo ∧
       (batchLog fifo replies).map State.Op.resp = replies :=
@@ -31,9 +31,9 @@ theorem legal_singletons_iff (limits : Limits) (initial final : Store)
       State.Legal (AdmissibleHistory.atomic limits) initial log final :=
   Proofs.Servers.Redis.Data.TypedExec.legal_singletons_iff limits initial final log
 
-theorem legal_execWith_iff {Req : Type} (step : State.Atomic Store Req Response)
-    (initial final : Store) (front back : List (State.Op (Action Req) ActionReply)) (id : Nat)
-    (fifo : List Req) (replies : List Response) :
+theorem legal_execWith_iff {Req Resp : Type} (step : State.Atomic Store Req Resp)
+    (initial final : Store) (front back : List (State.Op (Action Req) (ActionReply Resp))) (id : Nat)
+    (fifo : List Req) (replies : List Resp) :
     State.Legal (atomicWith step) initial (front ++ ⟨id, .exec fifo, .exec replies⟩ :: back) final ↔
       ∃ before after, State.Legal (atomicWith step) initial front before ∧
         fifo.length = replies.length ∧ State.Legal step before (batchLog fifo replies) after ∧

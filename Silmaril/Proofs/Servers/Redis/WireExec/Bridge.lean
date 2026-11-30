@@ -169,12 +169,12 @@ private theorem decodeCallsWith_iff
       · rintro ⟨⟨decoded, framed, rfl⟩, rest⟩
         exact ⟨_, ⟨decoded, framed, rfl⟩, _, rest, rfl, rfl⟩
 
-theorem completeWith_iff
+theorem completeWith_iff {HandlerError : Type}
     (exactLog : ∀ client bytes slots calls,
       WireHistory.decodeLogWith decodeArgv client bytes slots = some calls ↔
         frames client bytes slots calls)
-    (clients : List ClientLog) (reply : Nat → FrameReply)
-    (history : Completed (Action Req) ActionReply) :
+    (clients : List ClientLog) (reply : Nat → FrameReply HandlerError)
+    (history : Completed (Action Req) (ActionReply (Except HandlerError Data.Reply))) :
     completeWith decodeArgv clients reply = some history ↔
       Clean clients reply ∧ ∃ calls,
         List.Forall₂ (fun log actions => ∃ decoded,
@@ -189,11 +189,11 @@ theorem completeWith_iff
 theorem observedAtomic_eq (limits : Limits) : observedAtomic limits = Data.TypedExec.atomic limits := by
   simp [observedAtomic, Data.TypedExec.atomic, WireHistory.observedStep_eq]
 
-theorem wireOutcomesWith_iff
-    (step typed : State.Atomic Data.Store Req Response) (agrees : step = typed)
-    (initial : Data.Store) (clients : List ClientLog) (reply : Nat → FrameReply)
-    (outcome : Outcome (Action Req) ActionReply)
-    {history : Completed (Action Req) ActionReply}
+theorem wireOutcomesWith_iff {HandlerError : Type}
+    (step typed : State.Atomic Data.Store Req (Except HandlerError Data.Reply)) (agrees : step = typed)
+    (initial : Data.Store) (clients : List ClientLog) (reply : Nat → FrameReply HandlerError)
+    (outcome : Outcome (Action Req) (ActionReply (Except HandlerError Data.Reply)))
+    {history : Completed (Action Req) (ActionReply (Except HandlerError Data.Reply))}
     (clean : completeWith decodeArgv clients reply = some history) :
     (∃ choices, wireReplayWith decodeArgv step initial clients reply choices outcome) ↔
       Data.AdmissibleHistory.admissible (Data.TypedExec.atomicWith typed) initial history outcome := by
@@ -206,7 +206,7 @@ theorem wireOutcomesWith_iff
       ⟨fun ⟨_, replay⟩ => Data.AdmissibleHistory.replay_sound replay,
         Data.AdmissibleHistory.replay_complete⟩
 
-theorem occurrences_exact {Req : Type} (batch : Batch Req) (replies : List Response)
+theorem occurrences_exact {Req Resp : Type} (batch : Batch Req) (replies : List Resp)
     (lengths : batch.fifo.length = replies.length) :
     (batch.occurrences replies).map Prod.fst = batch.queued.map Invocation.id ∧
       (batch.occurrences replies).map Prod.snd = Data.TypedExec.batchLog batch.fifo replies := by
@@ -215,14 +215,15 @@ theorem occurrences_exact {Req : Type} (batch : Batch Req) (replies : List Respo
     simp [Data.TypedExec.batchLog, ← lengths, Batch.fifo]
   exact ⟨List.map_fst_zip same.le, List.map_snd_zip same.ge⟩
 
-theorem replay_execWith
+theorem replay_execWith {HandlerError : Type}
     (exactLog : ∀ client bytes slots calls,
       WireHistory.decodeLogWith decodeArgv client bytes slots = some calls ↔
         frames client bytes slots calls)
-    {step typed : State.Atomic Data.Store Req Response} (sameStep : step = typed)
+    {step typed : State.Atomic Data.Store Req (Except HandlerError Data.Reply)} (sameStep : step = typed)
     {initial final : Data.Store} {clients : List ClientLog}
-    {reply : Nat → FrameReply} {choices : List Nat} {front back : List (State.Op (Action Req) ActionReply)}
-    {batch : Batch Req} {replies : List Response} {log : ClientLog}
+    {reply : Nat → FrameReply HandlerError} {choices : List Nat}
+    {front back : List (State.Op (Action Req) (ActionReply (Except HandlerError Data.Reply)))}
+    {batch : Batch Req} {replies : List (Except HandlerError Data.Reply)} {log : ClientLog}
     {beforeSlots queuedSlots afterSlots : List Slot} {unbatchedBefore unbatchedAfter : History Req}
     (member : log ∈ clients)
     (layout : log.layout = .transaction beforeSlots batch.multi queuedSlots batch.exec afterSlots)

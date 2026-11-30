@@ -16,7 +16,7 @@ abbrev Decoded := WireExec.Decoded Request
 
 abbrev Decodes := WireExec.DecodesWith WireHistory.Bitmaps.Extended.Decodes
 abbrev decodeClient := WireExec.decodeClientWith WireHistory.Bitmaps.Extended.decode
-abbrev complete := WireExec.completeWith WireHistory.Bitmaps.Extended.decode
+abbrev complete := WireExec.completeWith (HandlerError := Data.Error) WireHistory.Bitmaps.Extended.decode
 
 abbrev atomic := Bitmaps.atomic
 
