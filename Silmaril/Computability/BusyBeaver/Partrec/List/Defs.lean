@@ -168,78 +168,89 @@ instance postLabelEq : DecidableEq (TM1to0.Λ' tm1) := by
 
 abbrev PostLabel := TM1to0.Λ' tm1
 
+/-- Package a lookup so its setup runs before the returned function is applied. -/
+structure Lookup (A B : Type) where
+  get : A → B
+
+/-- Keep the prepared data outside the lookup closure. -/
+@[noinline] def Lookup.withData {A B X : Type} (data : X) (read : X → A → B) : Lookup A B :=
+  ⟨read data⟩
+
 /-- Precompute one result for each of the compiler's five store values. -/
-def cacheStore {X : Type} (f : Option Γ' → X) : Option Γ' → X :=
-  let empty := f none
-  let consList := f (some .consₗ)
-  let cons := f (some .cons)
-  let bit0 := f (some .bit0)
-  let bit1 := f (some .bit1)
-  fun
-  | none => empty
-  | some .consₗ => consList
-  | some .cons => cons
-  | some .bit0 => bit0
-  | some .bit1 => bit1
+def cacheStore {X : Type} (f : Option Γ' → X) : Lookup (Option Γ') X :=
+  Lookup.withData (f none, f (some .consₗ), f (some .cons), f (some .bit0), f (some .bit1))
+    fun (empty, consList, cons, bit0, bit1) => fun
+    | none => empty
+    | some .consₗ => consList
+    | some .cons => cons
+    | some .bit0 => bit0
+    | some .bit1 => bit1
 
 /-- Tabulate a numerical function of the marker and the four tape tracks. -/
-def cacheSymbols (f : TapeSymbol → Nat) : TapeSymbol → Nat :=
+def cacheSymbols (f : TapeSymbol → Nat) : Lookup TapeSymbol Nat :=
   let cache mark := cacheStore fun m => cacheStore fun r => cacheStore fun a => cacheStore fun s =>
     f (mark, tracks m r a s)
-  let unmarked := cache false
-  let marked := cache true
-  fun (mark, track) =>
-    (if mark then marked else unmarked) (track .main) (track .rev) (track .aux) (track .stack)
+  Lookup.withData (cache false, cache true) fun (unmarked, marked) (mark, track) =>
+    let cache := if mark then marked else unmarked
+    let main := cache.get (track .main)
+    let rev := main.get (track .rev)
+    let aux := rev.get (track .aux)
+    aux.get (track .stack)
 
 /-- Cache the encoded destination of each TM1 `goto` for every store value. -/
 def gotoIndices (program : List (Label × Statement)) (index : Control PostLabel → Nat) :
-    Label → Option Γ' → Nat :=
+    Lookup (Label × Option Γ') Nat :=
   let targets := program.map fun (l, s) => (l, cacheStore (fun v => index (.back (some s, v))))
-  fun l v =>
+  Lookup.withData targets fun targets (l, v) =>
     letI : DecidableEq Label := labelEq
     match targets.lookup l with
-    | some f => f v
+    | some f => f.get v
     | none => index (.back (some (tm1 l), v))
 
 /-- The same transitions as `TM1to0.trAux`, with destination indices cached across tape symbols. -/
-def indexedAux (index : Control PostLabel → Nat) (go : Label → Option Γ' → Nat) :
-    Statement → TapeSymbol → Option Γ' → Nat × TM0.Stmt TapeSymbol
+def indexedAux (index : Control PostLabel → Nat) (go : Lookup (Label × Option Γ') Nat) :
+    Statement → Lookup (TapeSymbol × Option Γ') (Nat × TM0.Stmt TapeSymbol)
   | .move d s =>
     let target := cacheStore fun v => index (.read (some s, v))
-    fun _ v => (target v, .move d)
+    Lookup.withData target fun target (_, v) => (target.get v, .move d)
   | .write f s =>
     let target := cacheStore fun v => index (.back (some s, v))
-    fun a v => (target v, .write (f a v))
+    Lookup.withData target fun target (a, v) => (target.get v, .write (f a v))
   | .load f s =>
     let next := indexedAux index go s
-    fun a v => next a (f a v)
+    Lookup.withData next fun next (a, v) => next.get (a, f a v)
   | .branch f s t =>
     let yes := indexedAux index go s
     let no := indexedAux index go t
-    fun a v => cond (f a v) (yes a v) (no a v)
-  | .goto f => fun a v => (go (f a v) v, .write a)
+    Lookup.withData (yes, no) fun (yes, no) (a, v) => (cond (f a v) yes no).get (a, v)
+  | .goto f => ⟨fun (a, v) => (go.get (f a v, v), .write a)⟩
   | .halt =>
     let target := cacheStore fun v => index (.back (none, v))
-    fun a v => (target v, .write a)
+    Lookup.withData target fun target (a, v) => (target.get v, .write a)
 
 /-- Compute one numerical transition row, sharing destination indices across its columns. -/
 def indexedRow (start : PostLabel) (index : Control PostLabel → Nat)
-    (symbol : TapeSymbol → Nat) (go : Label → Option Γ' → Nat) :
-    Control PostLabel → TapeSymbol → Option InstructionCode
+    (symbol : TapeSymbol → Nat) (go : Lookup (Label × Option Γ') Nat) :
+    Control PostLabel → Lookup TapeSymbol (Option InstructionCode)
   | .start =>
     let target := index (.back start)
-    fun _ => some (symbol default, true, target)
+    let mark := symbol default
+    Lookup.withData (mark, target) fun (mark, target) _ => some (mark, true, target)
   | .back q =>
     let target := index (.read q)
-    fun a => some (symbol a, false, target)
-  | .read (none, _) => fun _ => none
+    Lookup.withData target fun target a => some (symbol a, false, target)
+  | .read (none, _) => ⟨fun _ => none⟩
   | .read (some s, v) =>
     let step := indexedAux index go s
-    fun a =>
-      match step a v with
+    Lookup.withData step fun step a =>
+      match step.get (a, v) with
       | (q, .move .left) => some (symbol a, false, q)
       | (q, .move .right) => some (symbol a, true, q)
       | (q, .write b) => some (symbol b, true, q)
+
+/-- Evaluate a prepared lookup on all columns. -/
+@[noinline] def materializeRow {A B : Type} (row : Lookup A B) (symbols : Array A) : List B :=
+  List.ofFn fun (a : Fin symbols.size) => row.get symbols[a.val]
 
 /-- Extract the TM0 body, evaluating the row setup once per control state. -/
 def indexedBody (initial : Inhabited PostLabel) (program : List (Label × Statement)) :
@@ -247,13 +258,13 @@ def indexedBody (initial : Inhabited PostLabel) (program : List (Label × Statem
   letI := initial
   let states := controls (postLabels program)
   let index q := (Composition.Compiler.encode states q).val
-  let symbol := cacheSymbols fun a => (Composition.Compiler.encode alphabet a).val
+  let symbol := (cacheSymbols fun a => (Composition.Compiler.encode alphabet a).val).get
   let go := gotoIndices program index
   let controls := (default :: states).toArray
   let symbols := (default :: alphabet).toArray
   let table : TableCode := (states.length, alphabet.length, List.ofFn fun (q : Fin (states.length + 1)) =>
     let row := indexedRow default index symbol go (controls[q.val]'(by simp [controls]))
-    List.ofFn fun (a : Fin (alphabet.length + 1)) => row (symbols[a.val]'(by simp [symbols])))
+    materializeRow row symbols)
   ⟨table, index (.read default), symbol⟩
 
 /-- Compile a supplied Mathlib list program and its input to an indexed blank-start table. -/

@@ -81,47 +81,47 @@ private theorem cached_eq (c : ToPartrec.Code) : cached (tapeProgram c) = tm1 :=
       rw [hl]
       exact ih
 
-private theorem cacheStore_apply {X : Type} (f : Option Γ' → X) (v : Option Γ') : cacheStore f v = f v := by
+private theorem cacheStore_apply {X : Type} (f : Option Γ' → X) (v : Option Γ') : (cacheStore f).get v = f v := by
   cases v with
   | none => rfl
   | some v => cases v <;> rfl
 
-private theorem cacheSymbols_eq (f : TapeSymbol → Nat) : cacheSymbols f = f := by
+private theorem cacheSymbols_eq (f : TapeSymbol → Nat) : (cacheSymbols f).get = f := by
   funext a
   rcases a with ⟨mark, track⟩
   have ht : tracks (track .main) (track .rev) (track .aux) (track .stack) = track := by
     funext k
     cases k <;> rfl
-  cases mark <;> simp [cacheSymbols, cacheStore_apply, ht]
+  cases mark <;> simp [cacheSymbols, Lookup.withData, cacheStore_apply, ht]
 
 private theorem gotoIndices_eq (program : List (Label × Statement)) (index : Control PostLabel → Nat)
     (l : Label) (v : Option Γ') :
-    gotoIndices program index l v = index (.back (some (cached program l), v)) := by
+    (gotoIndices program index).get (l, v) = index (.back (some (cached program l), v)) := by
   induction program with
   | nil => rfl
   | cons entry rest ih =>
     obtain ⟨k, s⟩ := entry
     let _ : DecidableEq Label := Composition.Compiler.labelEq
-    simp only [gotoIndices, cached, List.map_cons, List.lookup_cons]
+    simp only [gotoIndices, Lookup.withData, cached, List.map_cons, List.lookup_cons]
     cases l == k
     · exact ih
     · simp [cacheStore_apply]
 
 private theorem indexedAux_eq (program : List (Label × Statement)) (index : Control PostLabel → Nat)
     (s : Statement) (a : TapeSymbol) (v : Option Γ') :
-    indexedAux index (gotoIndices program index) s a v =
+    (indexedAux index (gotoIndices program index) s).get (a, v) =
       let (q, action) := TM1to0.trAux (cached program) a s v
       (index (match action with | .move _ => .read q | .write _ => .back q), action) := by
   induction s generalizing v with
-  | branch p s t is it => cases h : p a v <;> simp [indexedAux, TM1to0.trAux, h, is, it]
-  | _ => simp_all [indexedAux, TM1to0.trAux, cacheStore_apply, gotoIndices_eq]
+  | branch p s t is it => cases h : p a v <;> simp [indexedAux, Lookup.withData, TM1to0.trAux, h, is, it]
+  | _ => simp_all [indexedAux, Lookup.withData, TM1to0.trAux, cacheStore_apply, gotoIndices_eq]
 
 set_option backward.isDefEq.respectTransparency false in
 private theorem indexedRow_eq (initial : Inhabited PostLabel) (program : List (Label × Statement))
     (index : Control PostLabel → Nat) (symbol : TapeSymbol → Nat) (q : Control PostLabel) (a : TapeSymbol) :
     letI := initial
     let m : TM0.Machine TapeSymbol PostLabel := TM1to0.tr (cached program)
-    indexedRow default index symbol (gotoIndices program index) q a =
+    (indexedRow default index symbol (gotoIndices program index) q).get a =
       ((Composition.Compiler.blankMachine m (default : TapeSymbol)).transition q a).map
         (fun i => (symbol i.write, match i.move with | .left => false | .right => true, index i.target)) := by
   dsimp only
@@ -134,7 +134,7 @@ private theorem indexedRow_eq (initial : Inhabited PostLabel) (program : List (L
     | none => rfl
     | some s =>
       rw [indexedRow]
-      dsimp only
+      dsimp only [Lookup.withData]
       rw [indexedAux_eq]
       generalize h : TM1to0.trAux (cached program) a s v = next
       obtain ⟨q, action⟩ := next
@@ -150,7 +150,7 @@ private theorem indexedBody_eq (initial : Inhabited PostLabel) (program : List (
   dsimp only
   simp only [indexedBody, cacheSymbols_eq, TableCode.TM0Body.ofLists, TableCode.encode,
     Composition.Compiler.indexed, Composition.Compiler.indexedMachine, Option.map_map, Function.comp_def,
-    Composition.Compiler.decode, List.getElem_toArray, indexedRow_eq initial]
+    materializeRow, Composition.Compiler.decode, List.getElem_toArray, indexedRow_eq initial]
   rfl
 
 theorem compileList_halts (c : ToPartrec.Code) (xs : List Nat) :
