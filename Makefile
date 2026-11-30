@@ -34,6 +34,7 @@ CERBERUS_TARGETS := CerberusTests cerb-lean ail-lean core-lean core-elab cfront 
 # The C compiler's executables (docs/projects/ccomp.md).
 CCOMP_TARGETS := ccomp ccomp-legacy ccomp-verified csem decompile
 CHECK_TARGETS ?= sqlite_file_format_compatibility sqlite_lean sqlite_image_lean Silmaril SilmarilSpecTec SilmarilSpecTecMeta SilmarilWasiWit SilmarilWasmProject SilmarilLogicGraphData ProjectSelfTest wasm-pages elf-pages wasm-region-map $(WASM_TOOLS) wasm-shell-lean $(CERBERUS_TARGETS) SysVTvExample CompilesToExamples cexplorer-export $(CCOMP_TARGETS)
+CHECK_TARGETS += sqlite-result-csv-regression +Silmaril.Formats.Sqlite.ResultInterop.Csv.Checks
 CHECK_TARGETS += +Silmaril.X86.PureLeaf.Thms +Silmaril.X86.PureLeaf.CFG.Thms sqlite-pure-propose
 CHECK_TARGETS += +Silmaril.Proofs.Semantics.ModuleTranslation.Link.Checks \
 	+Silmaril.Proofs.Elf.Link.Translation.Checks
@@ -63,6 +64,7 @@ CHECK_TARGETS += +Silmaril.Wasm.Execution.Core.MemoryProfile.Thms LetIterPacking
 CHECK_TARGETS += +Silmaril.Wasm.Link.Relational.Checks +Silmaril.Wasm.Link.JcoRef.Fixture.Thms
 CHECK_TARGETS += PEGIRBridgeTests PEGForwardCFGTests
 CHECK_TARGETS += DuoidalTests
+CHECK_TARGETS += BLCTuringExperiment
 CHECK_TARGETS += PeggyDialectTests
 CHECK_TARGETS += PeggyEggTests PeggySimpleValidationTests
 CHECK_TARGETS += PeggyFieldHeapTests PeggyFieldHeapLinearizeTests
@@ -77,6 +79,7 @@ CHECK_TARGETS += PeggyEquationalTests
 CHECK_TARGETS += PEGRulesTests
 CHECK_TARGETS += PEGCanonicalWhileTests
 CHECK_TARGETS += +Silmaril.SSA.Isotope.LetParIter.Refinement.Thms
+CHECK_TARGETS += +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.StructuralLaws.Axioms
 CHECK_TARGETS += +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Lowering.Axioms
 CHECK_TARGETS += +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.Axioms
 CHECK_TARGETS += +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.Renaming.Axioms
@@ -138,6 +141,7 @@ CHECK_TARGETS += +Silmaril.SSA.MLIR.Arith.ModuleTranslation.Checks
 CHECK_TARGETS += +Silmaril.SSA.LambdaRTL.ModuleTranslation.Checks
 CHECK_TARGETS += +Silmaril.Semantics.RelationSandwich.Checks
 CHECK_TARGETS += +Silmaril.Computability.CappedSpace.Examples
+CHECK_TARGETS += +Silmaril.Computability.CappedSpace.TapeWindow.Examples
 CHECK_TARGETS += +Silmaril.Elf.Corpus.SqliteLeaves.TranslationCeiling.SandwichChecks
 CHECK_TARGETS += +Silmaril.Semantics.TranslationCeiling.Thms +Silmaril.Logic.Inst.TranslationCeiling.Thms
 CHECK_TARGETS += +Silmaril.Elf.Corpus.SqliteLeaves.TranslationCeiling.Checks
@@ -285,7 +289,9 @@ check-runtime-core:
 	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.NamedFunctions.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-named-functions/check.py)
 	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.Sequences.% +Silmaril.Logic.Temporal.TLA.Data.Tagged.Sequences.% \
 		+Silmaril.Logic.Temporal.TLA.DataElab.Temporal.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-sequence-source/check.py)
-	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.Temporal.% +Silmaril.Logic.Temporal.TLA.DataElab.WriteThroughCache.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-temporal-source/check.py)
+	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.Temporal.% \
+		+Silmaril.Logic.Temporal.TLA.DataElab.NamedFunctions.% \
+		+Silmaril.Logic.Temporal.TLA.DataElab.WriteThroughCache.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-temporal-source/check.py)
 	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.Import.% +Silmaril.Logic.Temporal.TLA.Surface.Parser.% +Silmaril.Logic.Temporal.TLA.Elaborator.% +Silmaril.Logic.Temporal.TLA.Kernel.%,$(CHECK_TARGETS)),$(MAKE) tla-import-check)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.Institution.% +Silmaril.Proofs.SSA.RVSDG.Institution.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.SSA.RVSDG.Institution.Categorical.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDGInstitution.lean)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.% +Silmaril.Proofs.SSA.RVSDG.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.SSA.RVSDG.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDG.lean)
@@ -301,6 +307,7 @@ check-runtime-core:
 	$(if $(filter Silmaril +Silmaril.SSA.Isotope.LambdaSSA.% +Silmaril.Proofs.SSA.Isotope.LambdaSSA.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.Category.Feedback.Thms +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.Category.Singleton.Coproducts.Thms +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithBoundEntryEta.Example.Thms +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.Category.Singleton.Denotation.Functor.ITree.Reflection.Defs && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/LambdaSSAPaperImports.lean)
 	$(if $(filter Silmaril +Silmaril.SSA.Isotope.LambdaSSA.% +Silmaril.Proofs.SSA.Isotope.LambdaSSA.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.UnaryReturn.Thms +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.BoundSimulation.InstructionFree.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/LambdaSSAUnaryReturn.lean)
 	$(if $(filter sqlite_file_format_compatibility,$(CHECK_TARGETS)),bash tests/formats/sqlite-tranche/run.sh)
+	$(if $(filter sqlite-result-csv-regression,$(CHECK_TARGETS)),.lake/build/bin/sqlite-result-csv-regression)
 	$(if $(filter messagepack-timestamp-regression,$(CHECK_TARGETS)),.lake/build/bin/messagepack-timestamp-regression)
 	$(if $(filter Silmaril +Silmaril.Formats.DatetimeInterop.% +Silmaril.Proofs.Formats.DatetimeInterop.% +Silmaril.Formats.Cbor.Temporal.% +Silmaril.Formats.DateInterop.%,$(CHECK_TARGETS)),$(MAKE) datetime-interop-check)
 	$(if $(filter parquet-physical-writer-regression,$(CHECK_TARGETS)),(ulimit -s 8192 && .lake/build/bin/parquet-physical-writer-regression))
@@ -426,6 +433,7 @@ check-integrations:
 # RVSDG and LambdaSSA, Wasm component and Cerberus oracle regressions.
 check-integrations-ssa:
 	$(if $(filter Silmaril +Silmaril.SSA.Isotope.LetParIter.Refinement.% +Silmaril.Proofs.SSA.Isotope.LetParIter.Refinement.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.SSA.Isotope.LetParIter.Refinement.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/LetParIterRefinement.lean)
+	$(if $(filter Silmaril +Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.StructuralLaws.% +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.StructuralLaws.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.StructuralLaws.Axioms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/BrookesLetParIterStructuralLaws.lean)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.ActionScript.% +Silmaril.Proofs.SSA.RVSDG.ActionScript.% +Silmaril.Languages.Rust.ActionScript.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.SSA.RVSDG.ActionScript.Thms +Silmaril.Languages.Rust.ActionScript.Defs +Silmaril.SSA.RVSDG.Isomorphism.Defs && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDGActionScript.lean)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.OrderedRuntime.% +Silmaril.Proofs.SSA.RVSDG.OrderedRuntime.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.SSA.RVSDG.OrderedRuntime.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDGOrderedRuntime.lean)
 	$(if $(filter ci_cerberus_genuine_oracle,$(CHECK_TARGETS)),$(MAKE) cerberus-oracle)

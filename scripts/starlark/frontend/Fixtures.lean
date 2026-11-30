@@ -13,6 +13,8 @@ import Silmaril.Languages.Starlark.Frontend.Module.ReturnCallChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.ReturnCallChecks
 import Silmaril.Languages.Starlark.Frontend.Module.AssignmentCallChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.AssignmentCallChecks
+import Silmaril.Languages.Starlark.Frontend.Module.PatternAssignmentChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.PatternAssignmentChecks
 import Silmaril.Languages.Starlark.Frontend.Module.CallStatementChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.CallStatementChecks
 import Silmaril.Languages.Starlark.Frontend.Module.LogicalCallChecks
@@ -45,7 +47,8 @@ open Silmaril.Languages.Starlark.Frontend.Module
   (Observation controls spreadControls computedCallControls returnCallControls assignmentCallControls callStatementControls logicalCallControls
     conditionalCallControls branchCallControls branchSyntaxControls branchSpanSource branchTestSpans
     listDisplayControls listSyntaxControls listSpanSource listDisplaySpans
-    tupleDisplayControls tupleSyntaxControls tupleSpanSource tupleDisplaySpans forControls forSyntaxControls)
+    tupleDisplayControls tupleSyntaxControls tupleSpanSource tupleDisplaySpans forControls forSyntaxControls
+    patternAssignmentControls patternAssignmentSyntax)
 
 private def moduleObservation (expected : Observation) : Json :=
   let (phase, want) := match expected with
@@ -200,7 +203,7 @@ public def main (args : List String) : IO Unit := do
     [("name", toJson fixture.name), ("source", toJson fixture.source),
      ("accepts", toJson fixture.goAccepts)]
   let moduleControls := controls ++ spreadControls ++ computedCallControls ++
-    returnCallControls ++ assignmentCallControls ++ callStatementControls ++ logicalCallControls ++
+    returnCallControls ++ assignmentCallControls ++ patternAssignmentControls ++ callStatementControls ++ logicalCallControls ++
       conditionalCallControls ++ branchCallControls ++ forControls ++ listDisplayControls ++ tupleDisplayControls ++
       collectorModuleControls ++ kwargsModuleControls
   let modules := moduleControls.toArray.map fun control =>
@@ -216,8 +219,10 @@ public def main (args : List String) : IO Unit := do
       defaultLoaderFixture "go-default-call-failure-retains-prefix-effects" true true] ++
     kwargsControls.toArray.flatMap (fun control => #[kwargsLoaderFixture control false, kwargsLoaderFixture control true]) ++
     liveSpreadControls.toArray.flatMap (fun control => #[liveSpreadLoaderFixture control false, liveSpreadLoaderFixture control true])
-  let moduleSyntax := (branchSyntaxControls ++ listSyntaxControls ++ tupleSyntaxControls ++ forSyntaxControls).toArray.map
-    fun (name, source, _, accepts) =>
+  let moduleSyntax := (branchSyntaxControls ++ listSyntaxControls ++ tupleSyntaxControls ++ forSyntaxControls)
+    |>.map fun (name, source, _, accepts) => (name, source, accepts)
+  let moduleSyntax := (moduleSyntax ++ patternAssignmentSyntax).toArray.map
+    fun (name, source, accepts) =>
       Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson accepts)]
   let branchSpans := Json.mkObj [("name", toJson "utf8-branch-test-spans"),
     ("source", toJson branchSpanSource), ("accepts", toJson true),

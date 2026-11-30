@@ -10,6 +10,8 @@ import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Gua
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.State.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Thms
+import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Verdict.Thms
+import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Compilation.Thms
 import Mathlib.Tactic.FinCases
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.LiveBit.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Recognize.Thms
@@ -1796,6 +1798,59 @@ example : renamedModel.Sat
     (checkedCaller false) (checkedCaller true) (rebound false) (rebound true) noSelection selectLast renamedModel).mpr
   exact LiveOutList.compareCallers_satisfies (checkedCaller false) (checkedCaller true)
     configurations replies stores stores noSelection selectLast (by decide +kernel) _
+
+private def renamedReplies : ReplyEnumeration (Recognize.signature renamedSignature.Instr) :=
+  ⟨fun op => replies.packets (opcodeMap.symm op), fun op => replies.complete (opcodeMap.symm op)⟩
+
+private def renamedVerdict (targetStores : LiveOutList.CallerStores Reg) (selected : Tag → Bool) :=
+  LiveOutList.compareCallers? ((rebind? false).map Subtype.val) ((rebind? true).map Subtype.val)
+    configurations renamedReplies stores targetStores noSelection selected
+
+example : renamedVerdict stores selectLast = some true := by decide +kernel
+
+example : renamedVerdict stores noSelection = some false := by decide +kernel
+
+example (selected : Tag → Bool) :
+    LiveOutList.compareCallers? (some (checkedCaller false)) (some (checkedCaller true))
+      configurations replies stores stores noSelection selected =
+    LiveOutList.compareCallers? (some (rebound false).val) (some (rebound true).val)
+      configurations renamedReplies stores stores noSelection selected :=
+  (LiveOutList.compareCallers_rebindOpcode_eq_iff (P := signature) (Q := renamedSignature) opcodeMap
+    (checkedCaller false) (checkedCaller true) (rebound false) (rebound true) configurations configurations
+    replies renamedReplies stores stores stores stores noSelection selected).mpr rfl
+
+-- The same relabelled pair is unknown when just its right seed check fails.
+example : renamedVerdict sameSeed noSelection = none := by decide +kernel
+
+-- Losing a target-side admission also removes the verdict independently.
+example :
+    LiveOutList.compareCallers? (P := renamedSignature) (source := (callerSource false).mapOp opcodeMap)
+      none ((rebind? true).map Subtype.val) configurations renamedReplies stores stores noSelection noSelection =
+      none := rfl
+
+example (fixedLast : Bool) :
+    ((checkedCaller fixedLast).rebindOpcode? (Q := renamedSignature) opcodeMap
+      ((checkedCaller fixedLast).compileRenameOpcode swapPoll).val.admitted).isSome = true := by
+  cases fixedLast <;> decide +kernel
+
+private def compiledRenameVerdict (targetStores : LiveOutList.CallerStores Reg) (selected : Tag → Bool) :=
+  LiveOutList.compareCallers? (P := renamedSignature)
+    (some ((checkedCaller false).compileRenameOpcode swapPoll).val)
+    (some ((checkedCaller true).compileRenameOpcode swapPoll).val)
+    configurations renamedReplies stores targetStores noSelection selected
+
+example : compiledRenameVerdict stores selectLast = some true := by decide +kernel
+
+example : compiledRenameVerdict stores noSelection = some false := by decide +kernel
+
+example (selected : Tag → Bool) :
+    LiveOutList.compareCallers? (some (checkedCaller false)) (some (checkedCaller true))
+      configurations replies stores sameSeed noSelection selected =
+    compiledRenameVerdict sameSeed selected :=
+  LiveOutList.compareCallers_compileRenameOpcode (checkedCaller false) (checkedCaller true) swapPoll
+    configurations configurations replies renamedReplies stores sameSeed noSelection selected
+
+example : compiledRenameVerdict sameSeed noSelection = none := by decide +kernel
 
 end Callers
 
