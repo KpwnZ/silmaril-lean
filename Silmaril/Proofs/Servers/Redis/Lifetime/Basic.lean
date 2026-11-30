@@ -23,10 +23,12 @@ private theorem setExpiry_now (db : Database) (key : Key)
     (argument : Silmaril.Servers.Redis.Bytes) (base : Millis) :
     (step.setExpiry db key argument base).2.now = db.now := by
   unfold step.setExpiry
-  split <;> try rfl
-  dsimp only
-  split <;> try rfl
-  split <;> rfl
+  split
+  · rfl
+  · unfold Database.applyExpiry
+    split <;> try rfl
+    dsimp only
+    split <;> rfl
 
 theorem step_now (db : Database) (command : Command) : (step db command).2.now = db.now := by
   cases command with
