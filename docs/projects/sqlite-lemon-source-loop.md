@@ -75,6 +75,45 @@ existing grammar acceptance theorem by supplying that theorem's policy and
 runtime agreement premises. [Syntax bridge](../../Silmaril/Formats/Lemon/Semantics/Execution/SourceLoop/Thms.lean) ·
 [Grammar acceptance](../../Silmaril/Formats/Lemon/Semantics/Execution/Thms.lean)
 
+### Source acceptance and syntax trees
+
+`SourceAccepted` keeps the bounded source returns, every replayed call
+report, the accepting EOF report, and the exact concatenated events. The
+accepted summary has an empty stack. `sourceAccepted_iff` relates this
+result to a policy derivation with a bound per call and a source tree whose
+yield is the original token list. The tree and the observations are those
+of the abstract syntax hooks and grammar, with ordinary grammar premises.
+`not_sourceAccepted_of_exhaustion` excludes an exhausted run from the
+acceptance relation.
+
+`sourceAccepted_iff_of_queries` takes the reference `QueryAgreement`
+certificate and a `QueryBridge` to the source table. The bridge
+covers payload-free decisions, productions at policy occurrences, and
+goto and target validity along policy edges. The theorem transports these
+facts into the source table's policy agreement and applies the same
+acceptance proof. This allows a sparse query certificate to supply the
+reference premises. [Acceptance header](../../Silmaril/Formats/Lemon/Semantics/Execution/SourceLoop/Acceptance/Thms.lean)
+
+`Profile.source_stream_accepted_iff` closes the policy and query premises
+for both pinned SQLite profiles. For each supplied positive fixed stack
+capacity and per-call fuel, the decoded source loop accepts a complete
+token list at explicit EOF with the given syntax trace exactly when the
+checked policy has a `Stream` derivation at that capacity and within that
+fuel. The derivation records its maximum decision count across calls and
+a syntax tree whose yield is the original token list. The source witnesses
+keep every call report and the same ordered abstract events. Exhaustion
+remains a separate outcome.
+
+The equivalence describes the checked committed policy at finite bounds.
+Recognition of the unrestricted context-free grammar and native C
+execution are outside its scope. An existential version follows by
+quantifying over positive capacity and fuel and choosing fuel equal to the
+derivation's maximum decision count in the reverse direction. This
+consequence still quantifies over finite-stack derivations and has no
+separate theorem in the public header.
+[Pinned theorem](../../Silmaril/Formats/Sqlite/Grammar/Lemon/Emitted/SourceLoop/Acceptance/Thms.lean) ·
+[Query certificate](sqlite-lemon-emitted-bridge.md)
+
 The fixed-depth native fixture, generated with the pinned template, checks
 that shift and empty-rule overflow destroy the three live entries top first,
 then invoke the overflow hook. It checks the exact recorded event order and
@@ -87,7 +126,8 @@ committed pending reduction with later calls still scheduled. [Fixture](../../te
 
 ```sh
 lake build --wfail +Silmaril.Formats.Sqlite.Grammar.Lemon.Emitted.SourceLoop.Sequence.Thms \
-  +Silmaril.Formats.Lemon.Semantics.Execution.SourceLoop.Thms
+  +Silmaril.Formats.Lemon.Semantics.Execution.SourceLoop.Acceptance.Thms \
+  +Silmaril.Formats.Sqlite.Grammar.Lemon.Emitted.SourceLoop.Acceptance.Thms
 ```
 
 The SQLite Lemon target list also includes the theorem for `make check`

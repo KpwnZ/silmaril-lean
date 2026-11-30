@@ -25,9 +25,10 @@ theorem readCodeNames_iff {table : CodeTable} {fn : Function} {names : List Stri
 
 theorem eval_prepared_call {layout : Layout} {globals : GlobalLookup} {heap : Heap} {frame : Frame layout}
     (callee : NameRead layout) (arguments : List (PreparedArgument layout)) :
-    evalPreparedCall globals heap frame callee arguments =
-      (evalCallIn globals heap frame callee.operand (arguments.map PreparedArgument.operand)).bind
-        (fun (saved, values) => invokePrepared heap saved values) :=
+    evalPreparedCall Preparation.ordinary globals frame callee arguments heap =
+      match evalCallIn globals heap frame callee.operand (arguments.map PreparedArgument.operand) with
+      | .ok (saved, values) reached => invokePrepared Preparation.ordinary reached saved values
+      | .error failure reached => .error failure reached :=
   Proofs.Languages.Python.Core.Closure.Executor.eval_prepared_call callee arguments
 
 theorem stepIn_iff {table : CodeTable} {globals : GlobalLookup} {source target : State} {label : Option Event} :

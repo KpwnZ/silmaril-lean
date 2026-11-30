@@ -25,10 +25,11 @@ structure FreevarsTest (layout : Layout) where
   needle : List UInt32
   expected : Bool
 
-/-- A pure input to one prepared positional call. -/
+/-- A checked input to one prepared positional call. -/
 inductive PreparedArgument (layout : Layout) where
   | name (read : NameRead layout)
   | text (value : Core.Text)
+  | nullaryCall (callee : NameRead layout)
 
 /-- Check that a literal is absent from the receiver's profiled cell tuple. -/
 structure CellvarsTest (layout : Layout) where
@@ -253,67 +254,139 @@ def evalTupleIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
     (items : List (TupleItem layout)) : Except Failure Value :=
   (evalTupleContentsIn globals heap frame items).map .tuple
 
-def invokePrepared (heap : Heap) (callee : Value) (arguments : List Value) : Except Failure Value :=
+/-- The two heap presentations share operand evaluation. Only the stock
+nullary constructor can update the heap during preparation. -/
+structure Preparation (H : Type) where
+  project : H → Heap
+  callStockObject : H → Nat → EStateM.Result Failure H Value
+
+def Preparation.ordinary : Preparation Heap where
+  project := id
+  callStockObject heap arity :=
+    match heap.callStockObject arity with
+    | (.ok value, reached) => .ok value reached
+    | (.error error, reached) => .error (.defined error) reached
+
+def withHeap {H α : Type} (heap : H) : Except Failure α → EStateM.Result Failure H α
+  | .ok value => .ok value heap
+  | .error failure => .error failure heap
+
+/-- The value or failure observed from a preparation. -/
+def preparationResult {H α : Type} : EStateM.Result Failure H α → Except Failure α
+  | .ok value _ => .ok value
+  | .error failure _ => .error failure
+
+def invokePrepared {H : Type} (ops : Preparation H) (heap : H) (callee : Value)
+    (arguments : List Value) : EStateM.Result Failure H Value :=
   match callee.nativeCallable? with
-  | some native => native.invokePure heap arguments
+  | some .stockObject => ops.callStockObject heap arguments.length
+  | some native => withHeap heap (native.invokePure (ops.project heap) arguments)
   | none =>
     match callee with
-    | .function _ | .exceptionClass _ => .error .unsupportedPreparedCall
-    | _ => .error (.defined .notCallable)
+    | .function _ | .exceptionClass _ => .error .unsupportedPreparedCall heap
+    | _ => .error (.defined .notCallable) heap
 
 def PreparedArgument.operand : PreparedArgument layout → Operand layout
   | .name read => read.operand
   | .text value => .literal (.text value)
+  | .nullaryCall callee => .preparedCall callee []
 
-def PreparedArgument.evalIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout) :
-    PreparedArgument layout → Except Failure Value
-  | .name read => read.evalIn globals heap frame
-  | .text value => .ok (.text value)
+/-- Resolve the callee before any arguments, and invoke it only after all
+arguments have succeeded. Any error carries the heap reached at that point. -/
+def prepareArguments {H α : Type} (eval : α → EStateM Failure H Value) :
+    List α → EStateM Failure H (List Value)
+  | [] => fun heap => .ok [] heap
+  | input :: rest => fun heap =>
+    match eval input heap with
+    | .error failure reached => .error failure reached
+    | .ok value reached =>
+      match prepareArguments eval rest reached with
+      | .error failure after => .error failure after
+      | .ok values after => .ok (value :: values) after
 
-/-- Capture the inner callee before reading the inner arguments. The
-caller has already captured the outer callee before visiting this operand. -/
-def evalPreparedCall (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
-    (callee : NameRead layout) (arguments : List (PreparedArgument layout)) : Except Failure Value := do
-  let saved ← callee.evalIn globals heap frame
-  let values ← arguments.mapM (PreparedArgument.evalIn globals heap frame)
-  invokePrepared heap saved values
+def prepareCall {H : Type} (callee : EStateM Failure H Value)
+    (arguments : EStateM Failure H (List Value)) : EStateM Failure H (Value × List Value) := fun heap =>
+  match callee heap with
+  | .error failure reached => .error failure reached
+  | .ok saved reached =>
+    match arguments reached with
+    | .error failure after => .error failure after
+    | .ok values after => .ok (saved, values) after
 
-def Operand.evalIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout) : Operand layout → Except Failure Value
-  | .literal value => .ok value
-  | .read slot => frame.read heap slot
-  | .readGlobal name => (NameRead.global name).evalIn globals heap frame
-  | .intDivMod op numerator divisor => (op.eval numerator divisor).map Value.int |>.mapError .defined
-  | .dictionaryGet test => evalDictionaryGet heap globals test
-  | .readStockClass receiver => (receiver.evalIn globals heap frame).bind (Value.readStockClass heap)
-  | .stockObjectNe left right =>
+def readHeap {H α : Type} (ops : Preparation H) (read : Heap → Except Failure α) :
+    EStateM Failure H α :=
+  fun heap => withHeap heap (read (ops.project heap))
+
+def PreparedArgument.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
+    (frame : Frame layout) : PreparedArgument layout → EStateM Failure H Value
+  | .name read => fun heap => withHeap heap (read.evalIn globals (ops.project heap) frame)
+  | .text value => pure (.text value)
+  | .nullaryCall callee => fun heap =>
+    match callee.evalIn globals (ops.project heap) frame with
+    | .ok saved => invokePrepared ops heap saved []
+    | .error failure => .error failure heap
+
+def evalPreparedCall {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout)
+    (callee : NameRead layout) (arguments : List (PreparedArgument layout)) : EStateM Failure H Value := fun heap =>
+  match prepareCall (readHeap ops (callee.evalIn globals · frame))
+      (prepareArguments (PreparedArgument.evalWith ops globals frame) arguments) heap with
+  | .ok (saved, values) reached => invokePrepared ops reached saved values
+  | .error failure reached => .error failure reached
+
+def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout) :
+    Operand layout → EStateM Failure H Value
+  | .preparedCall callee arguments => evalPreparedCall ops globals frame callee arguments
+  | .binaryInt op left right => do
+    let lhs ← left.evalWith ops globals frame
+    let rhs ← right.evalWith ops globals frame
+    fun heap => withHeap heap (Value.binaryInt op lhs rhs)
+  | .literal value => pure value
+  | .read slot => readHeap ops (frame.read · slot)
+  | .readGlobal name => readHeap ops ((NameRead.global name).evalIn globals · frame)
+  | .intDivMod op numerator divisor => fun heap =>
+    withHeap heap ((op.eval numerator divisor).map Value.int |>.mapError .defined)
+  | .dictionaryGet test => readHeap ops (evalDictionaryGet · globals test)
+  | .readStockClass receiver => readHeap ops fun heap =>
+    (receiver.evalIn globals heap frame).bind (Value.readStockClass heap)
+  | .stockObjectNe left right => readHeap ops fun heap =>
     (left.evalIn globals heap frame).bind fun lhs =>
       (right.evalIn globals heap frame).bind (Value.stockObjectNe heap lhs)
-  | .preparedCall callee arguments => evalPreparedCall globals heap frame callee arguments
-  | .intTrueDiv numerator divisor => (trueDivideInt numerator divisor).map Value.float64 |>.mapError .defined
-  | .floatDivMod op operands => (Core.Closure.floatDivMod op operands).map Value.float64
-  | .floatDiv operands => (trueDivideFloat operands).map Value.float64
-  | .mixedAdd integer floating => Closure.mixedAdd integer floating
-  | .floatAdd left right => Closure.floatAdd left right
-  | .floatSub operands => Closure.floatSub operands
-  | .floatMul operands => Closure.floatMul operands
-  | .eqInt left right => (left.evalIn globals heap frame).bind (·.equalInt right)
-  | .tuple items => evalTupleIn globals heap frame items
-  | .textSlice receiver bounds =>
-    (receiver.slice? bounds).elim (.error (.defined .zeroSliceStep)) (fun result => .ok (.text result))
-  | .binaryInt op left right =>
-    (left.evalIn globals heap frame).bind fun lhs =>
-      (right.evalIn globals heap frame).bind (Value.binaryInt op lhs)
-  | .closure code select => .ok (.function (frame.closure code select))
+  | .intTrueDiv numerator divisor => fun heap =>
+    withHeap heap ((trueDivideInt numerator divisor).map Value.float64 |>.mapError .defined)
+  | .floatDivMod op operands => fun heap =>
+    withHeap heap ((Core.Closure.floatDivMod op operands).map Value.float64)
+  | .floatDiv operands => fun heap => withHeap heap ((trueDivideFloat operands).map Value.float64)
+  | .mixedAdd integer floating => fun heap => withHeap heap (Closure.mixedAdd integer floating)
+  | .floatAdd left right => fun heap => withHeap heap (Closure.floatAdd left right)
+  | .floatSub operands => fun heap => withHeap heap (Closure.floatSub operands)
+  | .floatMul operands => fun heap => withHeap heap (Closure.floatMul operands)
+  | .eqInt left right => readHeap ops fun heap => (left.evalIn globals heap frame).bind (·.equalInt right)
+  | .tuple items => readHeap ops (evalTupleIn globals · frame items)
+  | .textSlice receiver bounds => fun heap =>
+    withHeap heap ((receiver.slice? bounds).elim (.error (.defined .zeroSliceStep)) (fun result => .ok (.text result)))
+  | .closure code select => pure (.function (frame.closure code select))
 
-def evalArgumentsIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout) :
-    List (Operand layout) → Except Failure (List Value)
-  | [] => .ok []
-  | head :: tail =>
-    (head.evalIn globals heap frame).bind fun value => (evalArgumentsIn globals heap frame tail).map (value :: ·)
+def Operand.prepareIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+    (operand : Operand layout) : EStateM.Result Failure Heap Value :=
+  operand.evalWith Preparation.ordinary globals frame heap
+
+/-- Inspect the completion of an operand evaluation. Execution uses
+`prepareIn` to settle its reached heap. -/
+def Operand.evalIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+    (operand : Operand layout) : Except Failure Value :=
+  preparationResult (operand.prepareIn globals heap frame)
+
+def evalArgumentsIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+    (arguments : List (Operand layout)) : EStateM.Result Failure Heap (List Value) :=
+  prepareArguments (Operand.evalWith Preparation.ordinary globals frame) arguments heap
+
+def evalCallWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout)
+    (callee : Operand layout) (arguments : List (Operand layout)) : EStateM Failure H (Value × List Value) :=
+  prepareCall (callee.evalWith ops globals frame) (prepareArguments (Operand.evalWith ops globals frame) arguments)
 
 def evalCallIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout) (callee : Operand layout)
-    (arguments : List (Operand layout)) : Except Failure (Value × List Value) :=
-  (callee.evalIn globals heap frame).bind fun value => (evalArgumentsIn globals heap frame arguments).map (value, ·)
+    (arguments : List (Operand layout)) : EStateM.Result Failure Heap (Value × List Value) :=
+  evalCallWith Preparation.ordinary globals frame callee arguments heap
 
 def fault (heap : Heap) (stack : Stack) (error : Fault) : Transition :=
   (some (.fault error), .faulted heap stack error)
@@ -361,9 +434,9 @@ def enter (active : Dispatch.Active Body Continuation) : State :=
 /-- The exact stock constructor returns through the saved continuation
 without entering a Python function frame. -/
 def callStockObject (heap : Heap) (caller : Call.Saved Continuation) (stack : Stack) (arity : Nat) : Transition :=
-  match heap.callStockObject arity with
-  | (.ok value, reached) => (none, .receiving reached caller stack (.ok value))
-  | (.error error, reached) => (none, .delivering reached stack (.error error))
+  match Preparation.ordinary.callStockObject heap arity with
+  | .ok value reached => (none, .receiving reached caller stack (.ok value))
+  | .error error reached => fail reached stack error
 
 def invokeNative (heap : Heap) (caller : Call.Saved Continuation) (stack : Stack)
     (arguments : List Value) : NativeCallable → Transition
@@ -375,7 +448,10 @@ def invokeNative (heap : Heap) (caller : Call.Saved Continuation) (stack : Stack
 
 def tryOperations (globals : GlobalLookup) :
     Try.Operations layout (Call.Environment layout) (Operand layout) (NameRead layout) where
-  eval environment operand := operand.evalIn globals environment.1 environment.2
+  eval environment operand :=
+    match operand.prepareIn globals environment.1 environment.2 with
+    | .ok value heap => .ok value (heap, environment.2)
+    | .error failure heap => .error failure (heap, environment.2)
   readName environment name := name.evalIn globals environment.1 environment.2
   heap environment := environment.1
   write environment slot value := environment.2.write environment.1 slot value
@@ -389,22 +465,22 @@ def afterTry (outcome : Try.Outcome (Call.Environment layout)) (next : Body layo
 /-- Execute one transition, preserving the heap in terminal states. -/
 def advanceIn (table : CodeTable) (globals : GlobalLookup) : State → Option Transition
   | .running heap frame (.ret operand) stack =>
-    some <| match operand.evalIn globals heap frame with
-    | .ok value => (none, .delivering heap stack (.ok value))
-    | .error error => fail heap stack error
+    some <| match operand.prepareIn globals heap frame with
+    | .ok value reached => (none, .delivering reached stack (.ok value))
+    | .error error reached => fail reached stack error
   | .running heap frame (.store destination operand next) stack =>
-    some <| match operand.evalIn globals heap frame with
-    | .ok value => resumeStore heap frame destination value next stack
-    | .error error => fail heap stack error
+    some <| match operand.prepareIn globals heap frame with
+    | .ok value reached => resumeStore reached frame destination value next stack
+    | .error error reached => fail reached stack error
   | .running heap frame (.storeDictionary destination entries next) stack =>
     let (object, reached) := heap.materializeDictionary entries
     some (resumeStore reached frame (.local destination) (.dictionary object) next stack)
   | .running heap frame (.assert test next) stack =>
-    some <| match test.evalIn globals heap frame with
-    | .ok value =>
-      if value.truth heap then (none, .running heap frame next stack)
-      else (none, .delivering heap stack (.error .assertionError))
-    | .error error => fail heap stack error
+    some <| match test.prepareIn globals heap frame with
+    | .ok value reached =>
+      if value.truth reached then (none, .running reached frame next stack)
+      else (none, .delivering reached stack (.error .assertionError))
+    | .error error reached => fail reached stack error
   | .running heap frame (.assertFreevars test next) stack =>
     some <| match test.evalIn table globals heap frame with
     | .ok true => (none, .running heap frame next stack)
@@ -424,15 +500,15 @@ def advanceIn (table : CodeTable) (globals : GlobalLookup) : State → Option Tr
     some (afterTry (Try.run (tryOperations globals) (heap, frame) plan) next stack)
   | .running heap frame (.invoke callee arguments continuation) stack =>
     some <| match evalCallIn globals heap frame callee arguments with
-    | .error error => fail heap stack error
-    | .ok (value, values) =>
+    | .error error reached => fail reached stack error
+    | .ok (value, values) reached =>
       let caller := ⟨_, frame, continuation⟩
       match value.nativeCallable? with
-      | some native => invokeNative heap caller stack values native
+      | some native => invokeNative reached caller stack values native
       | none =>
-        match Dispatch.dispatch table value values heap caller stack with
+        match Dispatch.dispatch table value values reached caller stack with
         | .ok active => (some (.enter value), enter active)
-        | .error error => failDispatch heap stack error
+        | .error error => failDispatch reached stack error
   | .delivering heap stack result =>
     let exit := Call.finish heap stack result
     some <| match exit.delivery with
@@ -458,84 +534,95 @@ def runPrefixIn (table : CodeTable) (globals : GlobalLookup) : Nat → State →
       (label.toList ++ log, residual)
 
 /-- Slot reads are the primitive operations shared with the frame interface. -/
-inductive EvaluatesIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout) :
-    Operand layout → Except Failure Value → Prop where
-  | literal (value : Value) : EvaluatesIn globals heap frame (.literal value) (.ok value)
-  | read (slot : Slot layout) : EvaluatesIn globals heap frame (.read slot) (frame.read heap slot)
-  | globalFound {name value} : globals name = some value →
-      EvaluatesIn globals heap frame (.readGlobal name) (.ok value)
-  | globalMissing {name} : globals name = none →
-      EvaluatesIn globals heap frame (.readGlobal name) (.error (.defined (.nameError name)))
-  | intDivMod (op : IntDivModOp) (numerator divisor : Int) :
-      EvaluatesIn globals heap frame (.intDivMod op numerator divisor)
-        ((op.eval numerator divisor).map Value.int |>.mapError .defined)
-  | dictionaryGet (test : Core.Module.Dictionary.Get) :
-      EvaluatesIn globals heap frame (.dictionaryGet test) (evalDictionaryGet heap globals test)
-  | readStockClass {receiver : NameRead layout} {result : Except Failure Value} :
-      EvaluatesIn globals heap frame receiver.operand result →
-      EvaluatesIn globals heap frame (.readStockClass receiver) (result.bind (Value.readStockClass heap))
-  | stockObjectNe {left right : NameRead layout} {lhs rhs : Except Failure Value} :
-      EvaluatesIn globals heap frame left.operand lhs →
-      EvaluatesIn globals heap frame right.operand rhs →
-      EvaluatesIn globals heap frame (.stockObjectNe left right)
-        (lhs.bind fun a => rhs.bind (Value.stockObjectNe heap a))
-  | preparedCall (callee : NameRead layout) (arguments : List (PreparedArgument layout)) :
-      EvaluatesIn globals heap frame (.preparedCall callee arguments)
-        (evalPreparedCall globals heap frame callee arguments)
-  | intTrueDiv (numerator divisor : Int) : EvaluatesIn globals heap frame (.intTrueDiv numerator divisor)
-      ((trueDivideInt numerator divisor).map Value.float64 |>.mapError .defined)
-  | floatDivMod (op : Core.Binary64.FloatDivModOp) (operands : Core.Binary64.FloatOperands) :
-      EvaluatesIn globals heap frame (.floatDivMod op operands) ((Core.Closure.floatDivMod op operands).map Value.float64)
-  | floatDiv (operands : Core.Binary64.FloatOperands) : EvaluatesIn globals heap frame (.floatDiv operands)
-      ((trueDivideFloat operands).map Value.float64)
-  | mixedAdd (integer : Int) (floating : Silmaril.Numeric.Ieee754.F64.Finite) :
-      EvaluatesIn globals heap frame (.mixedAdd integer floating) (Closure.mixedAdd integer floating)
-  | floatAdd (left right : Silmaril.Numeric.Ieee754.F64.Finite) :
-      EvaluatesIn globals heap frame (.floatAdd left right) (Closure.floatAdd left right)
-  | floatSub (operands : Core.Binary64.FloatOperands) :
-      EvaluatesIn globals heap frame (.floatSub operands) (Closure.floatSub operands)
-  | floatMul (operands : Core.Binary64.FloatOperands) :
-      EvaluatesIn globals heap frame (.floatMul operands) (Closure.floatMul operands)
-  | eqInt {left : NameRead layout} {right result} :
-      EvaluatesIn globals heap frame left.operand result →
-      EvaluatesIn globals heap frame (.eqInt left right) (result.bind (·.equalInt right))
-  | binaryLeftError {op left right error} :
-      EvaluatesIn globals heap frame left (.error error) →
-      EvaluatesIn globals heap frame (.binaryInt op left right) (.error error)
-  | binaryRightError {op left right value error} :
-      EvaluatesIn globals heap frame left (.ok value) →
-      EvaluatesIn globals heap frame right (.error error) →
-      EvaluatesIn globals heap frame (.binaryInt op left right) (.error error)
-  | binaryValues {op left right lhs rhs} :
-      EvaluatesIn globals heap frame left (.ok lhs) →
-      EvaluatesIn globals heap frame right (.ok rhs) →
-      EvaluatesIn globals heap frame (.binaryInt op left right) (Value.binaryInt op lhs rhs)
-  | tuple (items : List (TupleItem layout)) :
-      EvaluatesIn globals heap frame (.tuple items) (evalTupleIn globals heap frame items)
-  | textSlice (receiver : Core.Text) (bounds : Core.SliceBounds) :
-      EvaluatesIn globals heap frame (.textSlice receiver bounds)
-        ((receiver.slice? bounds).elim (.error (.defined .zeroSliceStep)) (fun result => .ok (.text result)))
-  | closure (code : CodeRef) (select : Fin code.layout.captures → CaptureSlot layout) :
-      EvaluatesIn globals heap frame (.closure code select) (.ok (.function (frame.closure code select)))
+inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
+    Heap → Operand layout → EStateM.Result Failure Heap Value → Prop where
+  | literal (heap : Heap) (value : Value) : EvaluatesIn globals frame heap (.literal value) (.ok value heap)
+  | read (heap : Heap) (slot : Slot layout) :
+      EvaluatesIn globals frame heap (.read slot) (withHeap heap (frame.read heap slot))
+  | globalFound {heap name value} : globals name = some value →
+      EvaluatesIn globals frame heap (.readGlobal name) (.ok value heap)
+  | globalMissing {heap name} : globals name = none →
+      EvaluatesIn globals frame heap (.readGlobal name) (.error (.defined (.nameError name)) heap)
+  | intDivMod (heap : Heap) (op : IntDivModOp) (numerator divisor : Int) :
+      EvaluatesIn globals frame heap (.intDivMod op numerator divisor)
+        (withHeap heap ((op.eval numerator divisor).map Value.int |>.mapError .defined))
+  | dictionaryGet (heap : Heap) (test : Core.Module.Dictionary.Get) :
+      EvaluatesIn globals frame heap (.dictionaryGet test) (withHeap heap (evalDictionaryGet heap globals test))
+  | readStockClass (heap : Heap) (receiver : NameRead layout) :
+      EvaluatesIn globals frame heap (.readStockClass receiver)
+        (withHeap heap ((receiver.evalIn globals heap frame).bind (Value.readStockClass heap)))
+  | stockObjectNe (heap : Heap) (left right : NameRead layout) :
+      EvaluatesIn globals frame heap (.stockObjectNe left right)
+        (withHeap heap ((left.evalIn globals heap frame).bind fun a =>
+          (right.evalIn globals heap frame).bind (Value.stockObjectNe heap a)))
+  | preparedCall (heap : Heap) (callee : NameRead layout) (arguments : List (PreparedArgument layout)) :
+      EvaluatesIn globals frame heap (.preparedCall callee arguments)
+        (evalPreparedCall Preparation.ordinary globals frame callee arguments heap)
+  | intTrueDiv (heap : Heap) (numerator divisor : Int) :
+      EvaluatesIn globals frame heap (.intTrueDiv numerator divisor)
+        (withHeap heap ((trueDivideInt numerator divisor).map Value.float64 |>.mapError .defined))
+  | floatDivMod (heap : Heap) (op : Core.Binary64.FloatDivModOp) (operands : Core.Binary64.FloatOperands) :
+      EvaluatesIn globals frame heap (.floatDivMod op operands)
+        (withHeap heap ((Core.Closure.floatDivMod op operands).map Value.float64))
+  | floatDiv (heap : Heap) (operands : Core.Binary64.FloatOperands) :
+      EvaluatesIn globals frame heap (.floatDiv operands)
+        (withHeap heap ((trueDivideFloat operands).map Value.float64))
+  | mixedAdd (heap : Heap) (integer : Int) (floating : Silmaril.Numeric.Ieee754.F64.Finite) :
+      EvaluatesIn globals frame heap (.mixedAdd integer floating) (withHeap heap (Closure.mixedAdd integer floating))
+  | floatAdd (heap : Heap) (left right : Silmaril.Numeric.Ieee754.F64.Finite) :
+      EvaluatesIn globals frame heap (.floatAdd left right) (withHeap heap (Closure.floatAdd left right))
+  | floatSub (heap : Heap) (operands : Core.Binary64.FloatOperands) :
+      EvaluatesIn globals frame heap (.floatSub operands) (withHeap heap (Closure.floatSub operands))
+  | floatMul (heap : Heap) (operands : Core.Binary64.FloatOperands) :
+      EvaluatesIn globals frame heap (.floatMul operands) (withHeap heap (Closure.floatMul operands))
+  | eqInt (heap : Heap) (left : NameRead layout) (right : Int) :
+      EvaluatesIn globals frame heap (.eqInt left right)
+        (withHeap heap ((left.evalIn globals heap frame).bind (·.equalInt right)))
+  | binaryLeftError {heap reached op left right error} :
+      EvaluatesIn globals frame heap left (.error error reached) →
+      EvaluatesIn globals frame heap (.binaryInt op left right) (.error error reached)
+  | binaryRightError {heap afterLeft reached op left right value error} :
+      EvaluatesIn globals frame heap left (.ok value afterLeft) →
+      EvaluatesIn globals frame afterLeft right (.error error reached) →
+      EvaluatesIn globals frame heap (.binaryInt op left right) (.error error reached)
+  | binaryValues {heap afterLeft reached op left right lhs rhs} :
+      EvaluatesIn globals frame heap left (.ok lhs afterLeft) →
+      EvaluatesIn globals frame afterLeft right (.ok rhs reached) →
+      EvaluatesIn globals frame heap (.binaryInt op left right) (withHeap reached (Value.binaryInt op lhs rhs))
+  | tuple (heap : Heap) (items : List (TupleItem layout)) :
+      EvaluatesIn globals frame heap (.tuple items) (withHeap heap (evalTupleIn globals heap frame items))
+  | textSlice (heap : Heap) (receiver : Core.Text) (bounds : Core.SliceBounds) :
+      EvaluatesIn globals frame heap (.textSlice receiver bounds)
+        (withHeap heap ((receiver.slice? bounds).elim (.error (.defined .zeroSliceStep)) (fun result => .ok (.text result))))
+  | closure (heap : Heap) (code : CodeRef) (select : Fin code.layout.captures → CaptureSlot layout) :
+      EvaluatesIn globals frame heap (.closure code select) (.ok (.function (frame.closure code select)) heap)
 
-inductive ArgumentsIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout) :
-    List (Operand layout) → Except Failure (List Value) → Prop where
-  | nil : ArgumentsIn globals heap frame [] (.ok [])
-  | headError {head tail error} : EvaluatesIn globals heap frame head (.error error) →
-      ArgumentsIn globals heap frame (head :: tail) (.error error)
-  | tailError {head tail value error} : EvaluatesIn globals heap frame head (.ok value) →
-      ArgumentsIn globals heap frame tail (.error error) → ArgumentsIn globals heap frame (head :: tail) (.error error)
-  | cons {head tail value values} : EvaluatesIn globals heap frame head (.ok value) →
-      ArgumentsIn globals heap frame tail (.ok values) → ArgumentsIn globals heap frame (head :: tail) (.ok (value :: values))
+inductive ArgumentsIn (globals : GlobalLookup) (frame : Frame layout) :
+    Heap → List (Operand layout) → EStateM.Result Failure Heap (List Value) → Prop where
+  | nil (heap : Heap) : ArgumentsIn globals frame heap [] (.ok [] heap)
+  | headError {heap reached head tail error} : EvaluatesIn globals frame heap head (.error error reached) →
+      ArgumentsIn globals frame heap (head :: tail) (.error error reached)
+  | tailError {heap afterHead reached head tail value error} :
+      EvaluatesIn globals frame heap head (.ok value afterHead) →
+      ArgumentsIn globals frame afterHead tail (.error error reached) →
+      ArgumentsIn globals frame heap (head :: tail) (.error error reached)
+  | cons {heap afterHead reached head tail value values} :
+      EvaluatesIn globals frame heap head (.ok value afterHead) →
+      ArgumentsIn globals frame afterHead tail (.ok values reached) →
+      ArgumentsIn globals frame heap (head :: tail) (.ok (value :: values) reached)
 
-inductive InputsIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout) :
-    Operand layout → List (Operand layout) → Except Failure (Value × List Value) → Prop where
-  | calleeError {callee arguments error} : EvaluatesIn globals heap frame callee (.error error) →
-      InputsIn globals heap frame callee arguments (.error error)
-  | argumentError {callee arguments value error} : EvaluatesIn globals heap frame callee (.ok value) →
-      ArgumentsIn globals heap frame arguments (.error error) → InputsIn globals heap frame callee arguments (.error error)
-  | ok {callee arguments value values} : EvaluatesIn globals heap frame callee (.ok value) →
-      ArgumentsIn globals heap frame arguments (.ok values) → InputsIn globals heap frame callee arguments (.ok (value, values))
+inductive InputsIn (globals : GlobalLookup) (frame : Frame layout) :
+    Heap → Operand layout → List (Operand layout) → EStateM.Result Failure Heap (Value × List Value) → Prop where
+  | calleeError {heap reached callee arguments error} : EvaluatesIn globals frame heap callee (.error error reached) →
+      InputsIn globals frame heap callee arguments (.error error reached)
+  | argumentError {heap afterCallee reached callee arguments value error} :
+      EvaluatesIn globals frame heap callee (.ok value afterCallee) →
+      ArgumentsIn globals frame afterCallee arguments (.error error reached) →
+      InputsIn globals frame heap callee arguments (.error error reached)
+  | ok {heap afterCallee reached callee arguments value values} :
+      EvaluatesIn globals frame heap callee (.ok value afterCallee) →
+      ArgumentsIn globals frame afterCallee arguments (.ok values reached) →
+      InputsIn globals frame heap callee arguments (.ok (value, values) reached)
 
 /-- Failure premises inspect the code table, captures and arity. -/
 inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
@@ -585,34 +672,34 @@ inductive Stores (heap : Heap) (frame : Frame layout) (destination : Slot layout
 
 /-- The body and delivery rules do not refer to the machine's selector. -/
 inductive StepIn (table : CodeTable) (globals : GlobalLookup) : State → Option Event → State → Prop where
-  | ret {heap stack layout} {frame : Frame layout} {operand value} :
-      EvaluatesIn globals heap frame operand (.ok value) →
-      StepIn table globals (.running heap frame (.ret operand) stack) none (.delivering heap stack (.ok value))
-  | retError {heap stack layout} {frame : Frame layout} {operand error} :
-      EvaluatesIn globals heap frame operand (.error error) →
-      StepIn table globals (.running heap frame (.ret operand) stack) (fail heap stack error).1 (fail heap stack error).2
-  | store {heap stack layout} {frame : Frame layout} {destination operand next value transition} :
-      EvaluatesIn globals heap frame operand (.ok value) → Stores heap frame destination value next stack transition →
+  | ret {heap reached stack layout} {frame : Frame layout} {operand value} :
+      EvaluatesIn globals frame heap operand (.ok value reached) →
+      StepIn table globals (.running heap frame (.ret operand) stack) none (.delivering reached stack (.ok value))
+  | retError {heap reached stack layout} {frame : Frame layout} {operand error} :
+      EvaluatesIn globals frame heap operand (.error error reached) →
+      StepIn table globals (.running heap frame (.ret operand) stack) (fail reached stack error).1 (fail reached stack error).2
+  | store {heap reached stack layout} {frame : Frame layout} {destination operand next value transition} :
+      EvaluatesIn globals frame heap operand (.ok value reached) → Stores reached frame destination value next stack transition →
       StepIn table globals (.running heap frame (.store destination operand next) stack) transition.1 transition.2
-  | storeError {heap stack layout} {frame : Frame layout} {destination operand next error} :
-      EvaluatesIn globals heap frame operand (.error error) →
+  | storeError {heap reached stack layout} {frame : Frame layout} {destination operand next error} :
+      EvaluatesIn globals frame heap operand (.error error reached) →
       StepIn table globals (.running heap frame (.store destination operand next) stack)
-        (fail heap stack error).1 (fail heap stack error).2
+        (fail reached stack error).1 (fail reached stack error).2
   | storeDictionary {heap stack layout} {frame : Frame layout} {destination entries next transition} :
       Stores (heap.materializeDictionary entries).2 frame (.local destination)
         (.dictionary (heap.materializeDictionary entries).1) next stack transition →
       StepIn table globals (.running heap frame (.storeDictionary destination entries next) stack) transition.1 transition.2
-  | assertTrue {heap stack layout} {frame : Frame layout} {test next value} :
-      EvaluatesIn globals heap frame test (.ok value) → value.truth heap = true →
-      StepIn table globals (.running heap frame (.assert test next) stack) none (.running heap frame next stack)
-  | assertFalse {heap stack layout} {frame : Frame layout} {test next value} :
-      EvaluatesIn globals heap frame test (.ok value) → value.truth heap = false →
+  | assertTrue {heap reached stack layout} {frame : Frame layout} {test next value} :
+      EvaluatesIn globals frame heap test (.ok value reached) → value.truth reached = true →
+      StepIn table globals (.running heap frame (.assert test next) stack) none (.running reached frame next stack)
+  | assertFalse {heap reached stack layout} {frame : Frame layout} {test next value} :
+      EvaluatesIn globals frame heap test (.ok value reached) → value.truth reached = false →
       StepIn table globals (.running heap frame (.assert test next) stack) none
-        (.delivering heap stack (.error .assertionError))
-  | assertError {heap stack layout} {frame : Frame layout} {test next error} :
-      EvaluatesIn globals heap frame test (.error error) →
+        (.delivering reached stack (.error .assertionError))
+  | assertError {heap reached stack layout} {frame : Frame layout} {test next error} :
+      EvaluatesIn globals frame heap test (.error error reached) →
       StepIn table globals (.running heap frame (.assert test next) stack)
-        (fail heap stack error).1 (fail heap stack error).2
+        (fail reached stack error).1 (fail reached stack error).2
   | assertFreevarsTrue {heap stack layout} {frame : Frame layout} {test next} :
       test.evalIn table globals heap frame = .ok true →
       StepIn table globals (.running heap frame (.assertFreevars test next) stack)
@@ -653,24 +740,24 @@ inductive StepIn (table : CodeTable) (globals : GlobalLookup) : State → Option
       StepIn table globals (.running heap frame (.tryExcept plan next) stack)
         (afterTry (Try.run (tryOperations globals) (heap, frame) plan) next stack).1
         (afterTry (Try.run (tryOperations globals) (heap, frame) plan) next stack).2
-  | call {heap stack layout} {frame : Frame layout} {callee arguments continuation value values active} :
-      InputsIn globals heap frame callee arguments (.ok (value, values)) →
-      Dispatch.Dispatches table values heap ⟨layout, frame, continuation⟩ stack value active →
+  | call {heap reached stack layout} {frame : Frame layout} {callee arguments continuation value values active} :
+      InputsIn globals frame heap callee arguments (.ok (value, values) reached) →
+      Dispatch.Dispatches table values reached ⟨layout, frame, continuation⟩ stack value active →
       StepIn table globals (.running heap frame (.invoke callee arguments continuation) stack)
         (some (.enter value)) (enter active)
-  | nativeCall {heap stack layout} {frame : Frame layout} {callee arguments continuation values native} :
-      InputsIn globals heap frame callee arguments (.ok (NativeCallable.value native, values)) →
+  | nativeCall {heap reached stack layout} {frame : Frame layout} {callee arguments continuation values native} :
+      InputsIn globals frame heap callee arguments (.ok (NativeCallable.value native, values) reached) →
       StepIn table globals (.running heap frame (.invoke callee arguments continuation) stack)
-        (invokeNative heap ⟨layout, frame, continuation⟩ stack values native).1
-        (invokeNative heap ⟨layout, frame, continuation⟩ stack values native).2
-  | callError {heap stack layout} {frame : Frame layout} {callee arguments continuation error} :
-      InputsIn globals heap frame callee arguments (.error error) →
+        (invokeNative reached ⟨layout, frame, continuation⟩ stack values native).1
+        (invokeNative reached ⟨layout, frame, continuation⟩ stack values native).2
+  | callError {heap reached stack layout} {frame : Frame layout} {callee arguments continuation error} :
+      InputsIn globals frame heap callee arguments (.error error reached) →
       StepIn table globals (.running heap frame (.invoke callee arguments continuation) stack)
-        (fail heap stack error).1 (fail heap stack error).2
-  | rejected {heap stack layout} {frame : Frame layout} {callee arguments continuation value values error} :
-      InputsIn globals heap frame callee arguments (.ok (value, values)) → Rejects table values heap value error →
+        (fail reached stack error).1 (fail reached stack error).2
+  | rejected {heap reached stack layout} {frame : Frame layout} {callee arguments continuation value values error} :
+      InputsIn globals frame heap callee arguments (.ok (value, values) reached) → Rejects table values reached value error →
       StepIn table globals (.running heap frame (.invoke callee arguments continuation) stack)
-        (failDispatch heap stack error).1 (failDispatch heap stack error).2
+        (failDispatch reached stack error).1 (failDispatch reached stack error).2
   | complete (heap : Heap) (result : Result) :
       StepIn table globals (.delivering heap [] result) (some (.complete result)) (.finished heap result)
   | resume (heap : Heap) (caller : Call.Saved Continuation) (stack : Stack) (result : Result) :
