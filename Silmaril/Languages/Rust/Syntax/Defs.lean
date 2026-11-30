@@ -95,11 +95,25 @@ structure MultiSegmentPath (α : Type) where
   deriving Repr
 
 /-- A path from its optional root through its final segment and arguments.
-The source AST uses this carrier for paths with a root or a keyword segment. -/
+The source AST uses this carrier for rooted and keyword paths and for the
+trait path in a qualification. -/
 structure SourcePath (α : Type) where
   span : Span
   leadingColonColon : Option Span
   first : PathSegment α PathName
+  rest : List (PathStep α PathName)
+  deriving Repr
+
+/-- A qualified path from `<` through its last segment. The optional clause
+records the written `as` and trait path. The first step includes the required
+`::` after `>`. -/
+structure QualifiedPath (α : Type) where
+  span : Span
+  openAngle : Span
+  selfTy : α
+  asTrait : Option (Span × SourcePath α)
+  closeAngle : Span
+  first : PathStep α PathName
   rest : List (PathStep α PathName)
   deriving Repr
 
@@ -111,6 +125,7 @@ inductive Ty where
   | ref (span : Span) (lifetime : Option Lifetime) (mutability : Mutability) (pointee : Ty)
   | multiPath (span : Span) (path : MultiSegmentPath Ty)
   | sourcePath (path : SourcePath Ty)
+  | qualifiedPath (path : QualifiedPath Ty)
   | paren (span openParen : Span) (inner : Ty) (closeParen : Span)
   /-- The elements and all written commas, including a trailing comma, are in source order.
   A parsed tuple has at least one element. The empty form uses `unit`. -/
@@ -126,6 +141,7 @@ inductive Ty where
 def Ty.span : Ty → Span
   | .path span .. | .unit span | .ref span .. | .multiPath span .. => span
   | .sourcePath source => source.span
+  | .qualifiedPath qualified => qualified.span
   | .paren span .. | .tuple span .. | .slice span .. | .array span .. | .rawPtr span .. => span
 
 mutual
@@ -149,6 +165,7 @@ inductive Expr where
       (typeArgs : Option (Span × List Ty)) (argsSpan : Span) (args : List Expr)
   | multiPath (span : Span) (path : MultiSegmentPath Ty)
   | sourcePath (path : SourcePath Ty)
+  | qualifiedPath (path : QualifiedPath Ty)
 
 /-- A statement with a written semicolon. A `let` may omit its type annotation
 and has an initializer in this fragment. -/
@@ -181,6 +198,7 @@ def Expr.span : Expr → Span
   | .path span .. | .unit span | .natLit span .. | .paren span .. | .borrow span ..
   | .deref span .. | .assign span .. | .call span .. | .methodCall span .. | .multiPath span .. => span
   | .sourcePath source => source.span
+  | .qualifiedPath qualified => qualified.span
   | .block body => body.span
 
 /-- The statement range including its semicolon. -/

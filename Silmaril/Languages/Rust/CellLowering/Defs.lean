@@ -163,8 +163,10 @@ def callParts (expr : Expr) : Except SourceError (Ident × List Expr) :=
     | .path _ name [] => .ok (name, operands)
     | .path span _ (_ :: _) => .error ⟨span, .unexpectedTypeArguments⟩
     | .sourcePath path => .error ⟨path.span, .unsupportedPath⟩
+    | .qualifiedPath path => .error ⟨path.span, .unsupportedPath⟩
     | _ => .error ⟨callee.span, .expectedDirectCall⟩
   | .sourcePath path => .error ⟨path.span, .unsupportedPath⟩
+  | .qualifiedPath path => .error ⟨path.span, .unsupportedPath⟩
   | _ => .error ⟨expr.span, .expectedDirectCall⟩
 
 /-- Operands are bare parameter paths, unit, or nonnegative decimal `i32`
@@ -177,6 +179,7 @@ def readOperand (locals : Locals) (expr : Expr) : Except SourceError Value :=
     | none => .error ⟨name.span, .unresolvedOperand⟩
   | .unit _ => .ok .unit
   | .sourcePath path => .error ⟨path.span, .unsupportedPath⟩
+  | .qualifiedPath path => .error ⟨path.span, .unsupportedPath⟩
   | .natLit span digits =>
     let decimal := if digits.toList.head?.any Char.isDigit then
         (String.ofList (digits.toList.filter (· != '_'))).toNat?
