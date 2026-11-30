@@ -18,6 +18,11 @@ instance sumHeader_fractional (l : Location) (i size maxSize : Nat) :
     Fractional (sumHeader (GF := GF) l i size maxSize) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.Packed.sumHeader_fractional l i size maxSize
 
+/-- A selected variant fits in the sum's reserved payload width. -/
+theorem sum_payload_fits (types : List (PackedType GF)) (tag : Nat) (ty : PackedType GF)
+    (lookup : types[tag]? = some ty) : ty.size ≤ sumPayloadSize types :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.Packed.sum_payload_fits types tag ty lookup
+
 theorem sum_ownership_has_size (types : List (PackedType GF)) :
     OwnershipHasSize (sumOwnership types) (1 + sumPayloadSize types) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.Packed.sum_ownership_has_size types

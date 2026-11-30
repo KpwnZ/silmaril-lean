@@ -73,6 +73,27 @@ theorem mapsto_agree (l : Location) (p q : Qp) (v w : Value) :
   ipureintro
   exact DiscreteO.eqv_inj (Agree.toAgree_inj (Agree.op_inv agree))
 
+theorem mapstoVec_append (l : Location) (q : Qp) (vs ws : List Value) :
+    mapstoVec (GF := GF) l q (vs ++ ws) ⊣⊢
+      mapstoVec l q vs ∗ mapstoVec (l.shift vs.length) q ws := by
+  induction vs generalizing l with
+  | nil =>
+    simp only [List.nil_append, List.length_nil, Int.ofNat_zero, mapstoVec]
+    have zero : l.shift 0 = l := by cases l; simp [Location.shift]
+    rw [zero]
+    exact ⟨by iintro H; iframe H, by iintro ⟨_, H⟩; iexact H⟩
+  | cons v vs ih =>
+    have step : (l.shift 1).shift vs.length = l.shift (v :: vs).length := by
+      have shifted : (l.shift 1).shift vs.length = l.shift (1 + (vs.length : Int)) := by
+        cases l
+        simp [Location.shift, Int.add_assoc]
+      rw [shifted]
+      congr 1
+      simp [Int.add_comm]
+    simp only [List.cons_append, mapstoVec]
+    rw [(ih (l.shift 1)).to_eq, step]
+    exact sep_assoc.symm
+
 theorem mapstoVec_op (l : Location) (p q : Qp) {vs ws : List Value}
     (length_eq : vs.length = ws.length) :
     mapstoVec (GF := GF) l p vs ∗ mapstoVec l q ws ⊣⊢

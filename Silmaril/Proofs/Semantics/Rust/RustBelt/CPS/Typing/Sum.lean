@@ -22,24 +22,6 @@ private theorem shift_shift (l : Location) (a b : Int) :
   cases l
   simp [Location.shift, Int.add_assoc]
 
-private theorem mapstoVec_append (l : Location) (q : Qp) (vs ws : List Value) :
-    mapstoVec (GF := GF) l q (vs ++ ws) ⊣⊢
-      mapstoVec l q vs ∗ mapstoVec (l.shift vs.length) q ws := by
-  induction vs generalizing l with
-  | nil =>
-    simp only [List.nil_append, List.length_nil, Int.ofNat_zero, mapstoVec]
-    have zero : l.shift 0 = l := by cases l; simp [Location.shift]
-    rw [zero]
-    exact ⟨by iintro H; iframe H, by iintro ⟨_, H⟩; iexact H⟩
-  | cons v vs ih =>
-    have step : (l.shift 1).shift vs.length = l.shift (v :: vs).length := by
-      rw [shift_shift]
-      congr 1
-      simp [Int.add_comm]
-    simp only [List.cons_append, mapstoVec]
-    rw [(ih (l.shift 1)).to_eq, step]
-    exact sep_assoc.symm
-
 theorem sumHeader_fractional (l : Location) (i size maxSize : Nat) :
     Fractional (sumHeader (GF := GF) l i size maxSize) where
   fractional q r := by
@@ -66,6 +48,19 @@ theorem sumHeader_fractional (l : Location) (i size maxSize : Nat) :
         [$Hpad1 $Hpad2] with ⟨_, Hpad⟩
       iexists pad1
       iframe Hpad %len1
+
+theorem sum_payload_fits (types : List (PackedType GF)) (tag : Nat) (ty : PackedType GF)
+    (lookup : types[tag]? = some ty) : ty.size ≤ sumPayloadSize types := by
+  induction types generalizing tag with
+  | nil => simp at lookup
+  | cons head tail ih =>
+    cases tag with
+    | zero =>
+      have eq : head = ty := Option.some.inj lookup
+      subst head
+      exact Nat.le_max_left _ _
+    | succ i =>
+      exact Nat.le_trans (ih i lookup) (Nat.le_max_right _ _)
 
 theorem sum_ownership_has_size (types : List (PackedType GF)) :
     OwnershipHasSize (sumOwnership types) (1 + sumPayloadSize types) := by
