@@ -702,6 +702,32 @@ The parent continues through a real continuation call with a separate
 boxed Boolean and its original local lifetime.
 [Lean client][spawn-typing-checks]
 
+## Child call_once and the finish continuation
+
+`functionOwnership` extends the guarded function ownership to any fixed
+arity. It records the actual recursive value and a boxed body contract
+with boxed arguments and result. `type_call_iris_values` covers the
+evaluated-value case of the frozen application rule with an empty
+borrowed-lifetime list and empty caller local context. Its external
+satisfiability premise is quantified over the fresh call lifetime.
+The beta step exposes the body contract. The call allocates that
+lifetime in the recursive registry and runs the checked `Endlft` rule
+before passing the box, the same non-atomic pool, and the original
+static token fraction to the result continuation.
+[Frozen function ownership][source-spawn-function-own] ·
+[Frozen application][source-spawn-call-iris] ·
+[Frozen call syntax][source-spawn-call-syntax] · [Lean application][spawn-call-rule]
+
+`wp_fork_call_once` uses that rule in the actual child, after allocating
+its distinct pool. It transports the boxed environment to the child and
+the boxed result to the parent index before the continuation applies
+`finish` to the handle and result. The parent retains its pool and frame.
+The checked Boolean identity closure returns its boxed environment to
+that continuation, and the deletion client discharges the two-argument
+result sink with the existing box-deletion rule.
+[Frozen child and result handoff][source-spawn-type] ·
+[Lean fork and handoff][spawn-call-handoff] · [Lean clients][spawn-call-checks]
+
 ## Remaining lifetime rules and adequacy
 
 - The source's recursive `Copy` instance remains open. Its limit step
@@ -709,10 +735,10 @@ boxed Boolean and its original local lifetime.
   layout-dependent masks, pool, and lifetime token.
   [Frozen Copy record][source-recursive-copy-judgment] · [Frozen Copy induction][source-fixpoint-traits]
 - The spawn library proof still needs the two-cell join state, distinct
-  finish and join handles, and the finishing thread's result transfer
-  back to the caller. The full library theorem must compose that
-  protocol with the typed unary `call_once` call, its outlives-static
-  premises, and join-handle boxing.
+  finish and join handles, and publication of the parent-index result
+  through `finish_spec`. The full library theorem also needs the combined
+  outlives-static premises and join-handle boxing. General call typing
+  still needs path evaluation and loans for a nonempty borrowed-lifetime list.
   [Frozen spawn, finish, and join protocol][source-spawn-protocol]
 - The CPS model has a WP adequacy bridge and closed soundness from semantic
   typing of `main`. Semantic typing proofs for the remaining language rules,
@@ -736,6 +762,7 @@ lake build --wfail +Silmaril.Semantics.Rust.RustBelt.Lifetime.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.PackedType.Recursive.Monotone.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.PackedType.Recursive.Traits.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Spawn.Checks \
+  +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Spawn.CallOnce.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Checks
 scripts/check-layout.sh
@@ -829,6 +856,12 @@ scripts/check-layout.sh
 [spawn-fork-wp]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Operational/Iris/Fork/Thms.lean
 [spawn-typing]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/Thms.lean
 [spawn-typing-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/Checks.lean
+[source-spawn-function-own]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L11-48
+[source-spawn-call-iris]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L245-322
+[source-spawn-call-syntax]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lang/notation.v#L90-94
+[spawn-call-rule]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Function/Thms.lean
+[spawn-call-handoff]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/CallOnce/Thms.lean
+[spawn-call-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/CallOnce/Checks.lean
 [source-arc-traits]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lib/arc.v#L201-216
 [source-shr-contractive]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/shr_bor.v#L10-54
 [source-type-bool]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/bool.v#L10-19
