@@ -18,13 +18,13 @@ open Example18.Entry.Scheduled.Read (FinitePoolCode ReaderTables finite_pool_run
 open PhaseScheduler (Model runtimePool)
 open Concurrent (PoolSafe)
 
-theorem restrict_safeUsing {program : OpenCall.Program} {source : Pool}
-    (closes : ∀ {e : Source.Expr} {s s' : Sparse.State} {next : Thread}, Scheduled.Read.FiniteCode e →
-      Scheduled.Step program s e next s' → ∀ out, next = .inl out → Scheduled.Read.FiniteCode out) (code : FinitePoolCode source)
+theorem restrict_safeUsing {program : OpenCall.Program} {source : Pool} {depth : Bool}
+    (closes : ∀ {e : Source.Expr} {s s' : Sparse.State} {next : Thread}, Scheduled.Read.FiniteCodeAt depth e →
+      Scheduled.Step program s e next s' → ∀ out, next = .inl out → Scheduled.Read.FiniteCodeAt depth out) (code : Scheduled.Read.FinitePoolCodeAt depth source)
     (safe : PoolSafe (Scheduled.Step program) source) : PoolSafe (Activation.Step program) source := by
   intro schedule last run i expr lookup
   have actual := Scheduled.Adequacy.lift_run run
-  have after : FinitePoolCode last := by
+  have after : Scheduled.Read.FinitePoolCodeAt depth last := by
     clear run safe lookup
     induction actual with
     | refl => exact code
@@ -41,7 +41,7 @@ theorem restrict_safeUsing {program : OpenCall.Program} {source : Pool}
         · rw [List.getElem?_set_ne same] at found
           exact code found
   obtain ⟨next, state, step⟩ := safe actual lookup
-  exact ⟨next, state, Scheduled.Aliases.Read.Termination.finite_covered (after lookup) step⟩
+  exact ⟨next, state, Scheduled.Read.finite_coveredAt (after lookup) step⟩
 
 theorem restrict_safe {program : OpenCall.Program} {pF pG : Sparse.Place} {source : Pool}
     (tables : ReaderTables program pF pG) (code : FinitePoolCode source)

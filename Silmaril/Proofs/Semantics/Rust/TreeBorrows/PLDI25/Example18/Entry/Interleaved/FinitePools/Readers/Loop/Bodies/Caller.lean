@@ -16,11 +16,11 @@ open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18
 open Example18.Entry
 open Example18.Entry.Interleaved.FinitePools
 open Example18.Entry.Interleaved.FinitePools.Readers (CallAdvance ReadSites)
-open Example18.Entry.Interleaved.FinitePools.Readers.Loop (Peers CallerCode)
+open Example18.Entry.Interleaved.FinitePools.Readers.Loop (Peers CallerCodeAt)
 open Example18.Entry.Interleaved.FinitePools.Readers.Loop.Bodies
 open PhaseScheduler (Model)
-open Scheduled.Read (FiniteCode)
-open Callee.Read (CallCertificateUsing PendingUsing AccessEffect)
+open Scheduled.Read (FiniteCodeAt)
+open Callee.Read (CallCertificateAt ChildCertificate PendingAt AccessEffect)
 open OpenCall (callExpr overwrite)
 open PhaseScheduler.Peer (Keeps StablePermit)
 
@@ -41,12 +41,13 @@ theorem preserve_peer_permits {m : Model} {t s t' s' : Sparse.State}
   | pure => exact ⟨target, source⟩
   | store => exact ⟨overwrite_permit target _ _, overwrite_permit source _ _⟩
 
-private theorem advance {m : Model} {name : String} {places : Sparse.Place → Prop}
+private theorem advance {m : Model} {depth : Bool} {name : String} {places : Sparse.Place → Prop}
     {argT argS : Source.Result} {restT restS eT eS : Source.Expr} {t s : Sparse.State}
     {view : HeapletView} {frame : Sparse.State → Sparse.State → Prop}
     (known : name = "f" ∨ name = "g")
-    (tables : CallCertificateUsing m.targetProgram m.sourceProgram name places m.allowed m.scalarRel)
-    (codeT : FiniteCode restT) (codeS : FiniteCode restS)
+    (tables : CallCertificateAt m.targetProgram m.sourceProgram name places m.allowed m.scalarRel depth)
+    (child : depth = true → ChildCertificate m.targetProgram m.sourceProgram places m.allowed m.scalarRel)
+    (codeT : FiniteCodeAt depth restT) (codeS : FiniteCodeAt depth restS)
     (runT : restT.toResult = none) (runS : restS.toResult = none)
     (world : StateRel m.scalarRel view m.owners t s)
     (ready : ReadSites places view m.owners m.loc t s)
@@ -55,10 +56,10 @@ private theorem advance {m : Model} {name : String} {places : Sparse.Place → P
     (transport : ∀ {p v w oldT oldS}, m.allowed p → m.scalarRel v w →
       t.heap p.location = some oldT → s.heap p.location = some oldS →
       frame (overwrite t p.location v) (overwrite s p.location w))
-    (pending : PendingUsing places m.allowed m.scalarRel name argT argS eT eS) :
-    CallAdvance m (PendingUsing places m.allowed m.scalarRel name argT argS) frame restT restS eT eS t s := by
+    (pending : PendingAt places m.allowed m.scalarRel depth name argT argS eT eS) :
+    CallAdvance m (PendingAt places m.allowed m.scalarRel depth name argT argS) frame restT restS eT eS t s := by
   obtain ⟨nextT, nextS, t', s', target, unique, source, after, effect, _⟩ :=
-    Callee.Read.body_step_with_stores known tables codeT codeS world ready writes pending
+    Callee.Read.body_stepAt known tables child codeT codeS world ready writes pending
   refine ⟨nextT, nextS, t', s', target, fun actual => unique
     ((Scheduled.activation_step_iff ⟨_, _, target⟩).mpr actual), source, ?_, ?_⟩
   · cases after with
@@ -75,48 +76,56 @@ private theorem advance {m : Model} {name : String} {places : Sparse.Place → P
         fun same => policy.callees p allowed (congrArg Prod.fst same)
       exact ⟨overwrite_keeps_iff.mpr (.inl apart), overwrite_keeps_iff.mpr (.inl apart)⟩
 
-theorem caller {m : Model} {placesF placesG : Sparse.Place → Prop} (programs : Programs m placesF placesG) :
-    Caller m (Phase m placesF placesG) := by
+theorem caller {m : Model} {depth : Bool} {placesF placesG : Sparse.Place → Prop} (programs : ProgramsAt m placesF placesG depth) :
+    Caller m (PhaseAt m placesF placesG depth) := by
   apply Readers.callerUsing
   refine ⟨fun p hp => (programs.storeSite p hp).protectedBlock, programs.zero, .dispatch, ?_, ?_⟩
   · intro _ _ _ _ held pending
-    exact advance (Or.inl rfl) programs.f (Scheduled.Read.after_f_code _ _ _ true)
-      (Scheduled.Read.after_f_code _ _ _ false) rfl rfl held.held.world.framed.related held.f held.held.world.writes held
+    exact advance (Or.inl rfl) programs.f programs.childF (Scheduled.Read.after_f_codeAt depth _ _ _ true)
+      (Scheduled.Read.after_f_codeAt depth _ _ _ false) rfl rfl held.held.world.framed.related held.f held.held.world.writes held
       (fun {p} _ _ _ _ allowed values atT atS =>
         Readers.overwrite_reserved_sites (programs.storeSite p allowed) values atT atS held) pending
   · intro _ _ _ _ held pending
-    exact advance (Or.inr rfl) programs.g (Scheduled.Read.after_g_code _ _ true)
-      (Scheduled.Read.after_g_code _ _ false) rfl rfl held.held.world.framed.related held.g held.held.world.writes held
+    exact advance (Or.inr rfl) programs.g programs.childG (Scheduled.Read.after_g_codeAt depth _ _ true)
+      (Scheduled.Read.after_g_codeAt depth _ _ false) rfl rfl held.held.world.framed.related held.g held.held.world.writes held
       (fun {p} _ _ _ _ allowed values atT atS =>
         Readers.overwrite_active_sites (programs.storeSite p allowed) values atT atS held) pending
 
-private theorem source_dispatch {m : Model} {placesF placesG : Sparse.Place → Prop}
-    (programs : Programs m placesF placesG) {name : String} {fn : OpenCall.Function} {arg : Source.Result}
-    (installed : m.sourceProgram name = some fn) (code : FiniteCode (callExpr name arg)) :
-    FiniteCode (fn.apply arg) := by
-  have possible : name = "f" ∨ name = "g" := by
-    simpa only [callExpr, FiniteCode, Expr.val.injEq, List.cons.injEq, Sparse.Scalar.function.injEq,
-      and_true] using code.1
+private theorem source_dispatch {m : Model} {depth : Bool} {placesF placesG : Sparse.Place → Prop}
+    (programs : ProgramsAt m placesF placesG depth) {name : String} {fn : OpenCall.Function} {arg : Source.Result}
+    (installed : m.sourceProgram name = some fn) (code : FiniteCodeAt depth (callExpr name arg)) :
+    FiniteCodeAt depth (fn.apply arg) := by
   have preserves {name : String} {places : Sparse.Place → Prop}
-      (pair : CallCertificateUsing m.targetProgram m.sourceProgram name places m.allowed m.scalarRel)
+      (pair : CallCertificateAt m.targetProgram m.sourceProgram name places m.allowed m.scalarRel depth)
       (atName : m.sourceProgram name = some fn) :=
     let ⟨_, _, bodies⟩ := pair.related fn atName
-    (Callee.Read.body_code (bodies arg arg)).2
-  rcases possible with rfl | rfl
-  · exact preserves programs.f installed
-  · exact preserves programs.g installed
+    (Callee.Read.body_codeAt (bodies arg arg) id).2
+  cases depth
+  · have possible : name = "f" ∨ name = "g" := by
+      simpa only [callExpr, FiniteCodeAt, Expr.val.injEq, List.cons.injEq,
+        Sparse.Scalar.function.injEq, and_true] using code.1
+    rcases possible with rfl | rfl
+    · exact preserves programs.f installed
+    · exact preserves programs.g installed
+  · have possible : (name = "f" ∨ name = "g") ∨ name = "h" := by
+      simpa only [callExpr, FiniteCodeAt, Expr.val.injEq, List.cons.injEq,
+        Sparse.Scalar.function.injEq, and_true] using code.1
+    rcases possible with (rfl | rfl) | rfl
+    · exact preserves programs.f installed
+    · exact preserves programs.g installed
+    · exact (programs.childF rfl).sourceCode _ _ installed
 
-theorem admission {m : Model} {placesF placesG : Sparse.Place → Prop} {spin : Sparse.Place} {v w : Sparse.Scalar}
-    (programs : Programs m placesF placesG) : CallerAdmission m (Peers m.scalarRel spin v w) CallerCode := by
+theorem admission {m : Model} {depth : Bool} {placesF placesG : Sparse.Place → Prop} {spin : Sparse.Place} {v w : Sparse.Scalar}
+    (programs : ProgramsAt m placesF placesG depth) : CallerAdmission m (Peers m.scalarRel spin v w) (CallerCodeAt depth) := by
   have closes {e : Source.Expr} {s s' : Sparse.State} {next : Thread}
-      (code : FiniteCode e) (step : Scheduled.Step m.sourceProgram s e next s') :
-      ∀ out, next = .inl out → FiniteCode out :=
-    Scheduled.Read.finite_closes (fun _ _ _ => source_dispatch programs) code step
+      (code : FiniteCodeAt depth e) (step : Scheduled.Step m.sourceProgram s e next s') :
+      ∀ out, next = .inl out → FiniteCodeAt depth out :=
+    Scheduled.Read.finite_closesAt (fun _ _ _ => source_dispatch programs) code step
   refine ⟨?_, Loop.caller_closesUsing closes, Loop.caller_safeUsing closes⟩
   intro _ _ _ lookup _ expr found
   have eq := Sum.inl.inj (Option.some.inj (lookup.symm.trans found))
   subst expr
-  exact Scheduled.Read.reader_code (Or.inl rfl) (p := m.cell) (value := .poison)
-    (Scheduled.Read.after_f_code _ _ _ false) 4
+  exact ⟨Scheduled.Read.outer_call_code depth (Or.inl rfl) m.argFS,
+    Scheduled.Read.after_f_codeAt depth _ _ _ false⟩
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Bodies

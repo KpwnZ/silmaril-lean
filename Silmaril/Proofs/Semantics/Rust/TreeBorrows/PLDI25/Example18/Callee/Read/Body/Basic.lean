@@ -12,17 +12,29 @@ open Silmaril.Semantics.Rust.TreeBorrows.PLDI25
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read
 open Entry.Scheduled (Step Head)
-open Entry.Scheduled.Read (FiniteCode PublicRead)
+open Entry.Scheduled.Read (FiniteCode FiniteCodeAt PublicRead)
 open OpenCall (Program ScalarRel Function callExpr seq)
 
-theorem code {reads writes : Sparse.Place → Prop} {rel : ScalarRel} {t s : Source.Expr}
-    (related : BodyUsing reads writes rel t s) : FiniteCode t ∧ FiniteCode s := by
+theorem codeAt {reads writes : Sparse.Place → Prop} {rel : ScalarRel} {t s : Source.Expr}
+    {depth nested : Bool} (related : BodyAt reads writes rel depth t s) (admits : depth = true → nested = true) :
+    FiniteCodeAt nested t ∧ FiniteCodeAt nested s := by
   induction related with
   | ret _ => exact ⟨trivial, trivial⟩
-  | read _ _ ih | discard _ _ ih => exact ⟨⟨trivial, ih.1⟩, ⟨trivial, ih.2⟩⟩
+  | read _ _ ih | discard _ _ ih => exact ⟨⟨trivial, (ih admits).1⟩, ⟨trivial, (ih admits).2⟩⟩
   | last _ | bind _ => exact ⟨⟨trivial, rfl⟩, ⟨trivial, rfl⟩⟩
-  | store _ _ _ ih => exact ⟨⟨⟨trivial, trivial⟩, ih.1⟩, ⟨⟨trivial, trivial⟩, ih.2⟩⟩
-  | stored _ ih => exact ⟨⟨trivial, ih.1⟩, ⟨trivial, ih.2⟩⟩
+  | store _ _ _ ih => exact ⟨⟨⟨trivial, trivial⟩, (ih admits).1⟩, ⟨⟨trivial, trivial⟩, (ih admits).2⟩⟩
+  | stored _ ih => exact ⟨⟨trivial, (ih admits).1⟩, ⟨trivial, (ih admits).2⟩⟩
+  | invoke _ =>
+    have enabled := admits rfl
+    subst nested
+    exact ⟨⟨⟨Or.inr rfl, rfl⟩, rfl⟩, ⟨⟨Or.inr rfl, rfl⟩, rfl⟩⟩
+  | child _ ih =>
+    obtain ⟨t, s⟩ := ih (by intro impossible; cases impossible)
+    exact ⟨⟨t, rfl⟩, ⟨s, rfl⟩⟩
+
+theorem code {reads writes : Sparse.Place → Prop} {rel : ScalarRel} {t s : Source.Expr}
+    (related : BodyUsing reads writes rel t s) : FiniteCode t ∧ FiniteCode s :=
+  codeAt related id
 
 theorem compiled {allowed writes : Sparse.Place → Prop} {rel : ScalarRel}
     {before : List Sparse.Place} {last : Sparse.Place}
@@ -72,17 +84,24 @@ theorem read_values {rel : ScalarRel} {view : HeapletView} {owners : CallMap}
     by simp [Source.readMem, permit.size, heapS],
     blocks_read_of_fixed_write permit.size treeT fixedT, blocks_read_of_fixed_write permit.size treeS fixedS⟩
 
-theorem checked {program : Program} {s s' : Sparse.State} {e out : Source.Expr}
+theorem checkedAt {nested : Bool} {program : Program} {s s' : Sparse.State} {e out : Source.Expr}
     (primitive : Source.PrimStep (Entry.Allocation.Head program) e s out s' [])
-    (admitted : FiniteCode e) :
+    (admitted : FiniteCodeAt nested e) :
     Step program s e (asThread out) s' ∧ Activation.Step program s e (asThread out) s' ∧
       ∀ {next after}, Step program s e next after → next = asThread out ∧ after = s' := by
   obtain ⟨k, a, b, h, j, rule⟩ := primitive
   have planned : Step program s e (asThread out) s' := ⟨_, ⟨k, a, b, h, j, .inl rule⟩, rfl⟩
-  refine ⟨planned, Entry.Scheduled.Read.finite_covered admitted planned, ?_⟩
+  refine ⟨planned, Entry.Scheduled.Read.finite_coveredAt admitted planned, ?_⟩
   intro next after actual
   obtain ⟨_, step, rfl⟩ := actual
   cases Entry.Scheduled.primitive_unique ⟨k, a, b, h, j, rule⟩ step
   exact ⟨rfl, rfl⟩
+
+theorem checked {program : Program} {s s' : Sparse.State} {e out : Source.Expr}
+    (primitive : Source.PrimStep (Entry.Allocation.Head program) e s out s' [])
+    (admitted : FiniteCode e) :
+    Step program s e (asThread out) s' ∧ Activation.Step program s e (asThread out) s' ∧
+      ∀ {next after}, Step program s e next after → next = asThread out ∧ after = s' :=
+  checkedAt primitive admitted
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body

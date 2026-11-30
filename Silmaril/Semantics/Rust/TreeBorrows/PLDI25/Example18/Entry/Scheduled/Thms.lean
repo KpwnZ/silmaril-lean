@@ -44,6 +44,14 @@ theorem activation_step_iff {program : OpenCall.Program} {e : Source.Expr} {s ne
   ⟨Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.activation_of_step ready,
     Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.of_activation⟩
 
+/-- An explicit child `InitCall` under any evaluation context is outside
+the current post-entry caller. It still executes in the combined runtime. -/
+theorem init_call_focus {program : OpenCall.Program} (s : Sparse.State) (frames : List Source.Frame) :
+    Step program s (Source.fill frames .initCall)
+      (asThread (Source.fill frames (.val [.callId s.nextCall]))) (Entry.initCall s) ∧
+    ¬ Concurrent.Reducible (Activation.Step program) s (Source.fill frames .initCall) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.init_call_focus s frames
+
 /-- The twelve forced entry steps of the actual singleton pools reach the
 Reserved phase derived from allocation and retag. Under the source safety
 premise at that phase, the ranked adequacy result lifts to the full entry

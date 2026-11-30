@@ -348,4 +348,18 @@ theorem activation_of_step {program : OpenCall.Program} {e : Source.Expr} {s nex
     (step : Step program s e thread next) : Activation.Step program s e thread next :=
   (step_coverage step).resolve_right (fun added => added.2 ready)
 
+/-- Opening an explicit fresh scope is a combined-runtime transition, but
+the current post-entry caller cannot take an InitCall head under a let. -/
+theorem init_call_focus {program : OpenCall.Program} (s : Sparse.State) (frames : List Source.Frame) :
+    Step program s (Source.fill frames .initCall)
+      (asThread (Source.fill frames (.val [.callId s.nextCall]))) (Entry.initCall s) ∧
+    ¬ Concurrent.Reducible (Activation.Step program) s (Source.fill frames .initCall) := by
+  have entry : Head program .initCall s (.val [.callId s.nextCall]) (Entry.initCall s) [] :=
+    .inl (.entry (.initCallIS s))
+  refine ⟨⟨_, ⟨frames, _, _, rfl, rfl, entry⟩, rfl⟩, ?_⟩
+  rintro ⟨_, _, actual⟩
+  obtain ⟨_, ⟨_, _, _, input, _, rule⟩, _⟩ := activation_prim.mp actual
+  obtain ⟨_, rfl⟩ := same_focus (summarize entry) (summarize (inject_head rule)) input
+  exact no_entry_effect rule .initCall
+
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled
