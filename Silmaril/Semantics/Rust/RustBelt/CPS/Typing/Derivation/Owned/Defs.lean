@@ -16,6 +16,7 @@ The rules use the pinned λRust
 [memcpy](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L244-291),
 [sum initialization](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_sum.v#L184-264),
 [borrowing](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/borrow.v#L15-24),
+[blocked context extraction](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v#L250-275),
 [unblocking](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v#L291-311),
 [owned case](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_sum.v#L11-55),
 [owned product contexts](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/product_split.v#L86-138),
@@ -78,7 +79,7 @@ def Slot.allocation : Slot → Nat
   | .slice n _ => n
   | .unique _ ty | .blockedBox _ ty => ty.width
 
-/-- A blocked owner is framed through extraction until its lifetime ends. -/
+/-- A blocked owner is unavailable to hasty extraction until its lifetime ends. -/
 def Slot.isHasty : Slot → Bool
   | .blockedBox .. => false
   | _ => true
@@ -129,12 +130,15 @@ inductive Extract : Expr → Slot → Context → Context → Prop where
       (owning : owner.isOwner := by rfl) :
       Extract p owner T rest
 
-/-- Consume a context in contract order, one linear extraction per argument.
-The last extraction must leave an empty context. -/
+/-- Consume a context in continuation argument order. Move blocked entries
+intact and use ordinary extraction for hasty entries. The remainder is empty. -/
 inductive ExtractInputs : Context → Context → Prop where
   | nil : ExtractInputs [] []
   | cons {p slot T rest inputs} :
       Extract p slot T rest → ExtractInputs rest inputs → ExtractInputs T ((p, slot) :: inputs)
+  | blocked {p κ ty T rest inputs} :
+      T.Perm ((p, .blockedBox κ ty) :: rest) → ExtractInputs rest inputs →
+      ExtractInputs T ((p, .blockedBox κ ty) :: inputs)
 
 /-- Every argument supplies the owned slot at the same vector index. -/
 def argumentContext {n : Nat} (names : Vector String n) (slots : Vector Slot n) : Context :=

@@ -43,13 +43,27 @@ theorem extract_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
     TypeCtxExtractHasty E L (env.close p) (owner.own (GF := GF)) (Context.interp env T) (Context.interp env rest) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.extract_interp E L env extract
 
+/-- Transfer the exact declared inputs, preserving blocked entries at their original paths. -/
+theorem extract_inputs_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
+    {T inputs : Context} (take : ExtractInputs T inputs) :
+    TypeCtxIncl E L (Context.interp (GF := GF) env T) (Context.interp env inputs) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.extract_inputs_interp E L env take
+
+/-- Substitution instantiates each declared slot at its actual argument value.
+The slot's ownership predicate, blocked status and lifetime are retained. -/
+theorem argument_context_interp {n : Nat} (env : Environment) (names : Vector String n)
+    (slots : Vector Slot n) (args : Vector Value n)
+    (values : ∀ (i : Nat) (hi : i < n), env.close (.var names[i]) = args[i].toExpr) :
+    Context.interp (GF := GF) env (argumentContext names slots) = ownedInputs slots args :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.argument_context_interp env names slots args values
+
 /-- Lower the syntactic product steps to linear context inclusion. -/
 theorem product_context_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
     {T U : Context} (step : ProductContext T U) :
     TypeCtxIncl E L (Context.interp (GF := GF) env T) (Context.interp env U) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.product_context_interp E L env step
 
-/-- All extraction forms select hasty resources. A blocked box can only be framed. -/
+/-- Ordinary path extraction selects hasty resources, including through product rules. -/
 theorem extract_hasty {p : Expr} {slot : Slot} {T rest : Context}
     (take : Extract p slot T rest) : slot.isHasty :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.extract_hasty take
