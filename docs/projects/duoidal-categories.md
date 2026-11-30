@@ -20,6 +20,15 @@ subsingleton elimination once both sides have the same source and target.
 Associator endpoints can still require an isomorphism in a thin category.
 [Core definitions][core] · [Aguiar–Mahajan][am] · [Garner–López Franco][glf]
 
+Putting a bare monoidal category in both product slots reuses its tensor and
+unit and fixes the shape of `χ`. Coherent middle-four interchange still
+requires additional data. A braiding `c` on the shared tensor suffices
+mathematically. The middle-four map uses `id_A ⊗ c_{B,C} ⊗ id_D` with
+reassociation, and the unit comparisons come from the common unit. Lean
+verification of the braided construction is under separate assessment. The
+checked example here uses Brookes commands.
+[Aguiar–Mahajan, §6.1][am] · [Garner–López Franco, Example 2][glf]
+
 ## Brookes commands
 
 An object is `Brookes.Command Store`, a stutter- and mumble-closed language
