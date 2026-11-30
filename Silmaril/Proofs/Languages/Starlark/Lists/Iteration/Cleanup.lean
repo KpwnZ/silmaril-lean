@@ -144,6 +144,31 @@ private theorem keeps_displayEntry (entries : List Entry) (key value : Value) :
   · rfl
   · split <;> rfl
 
+private theorem keeps_concatenate {elements : Address → Meaning (List Value)}
+    {pack : List Value → Meaning Value}
+    (readPreserves : ∀ address, Preserves (elements address))
+    (packPreserves : ∀ fields, Preserves (pack fields)) (left right : Address) :
+    Preserves (concatenateContainers elements pack left right) := by
+  unfold concatenateContainers
+  exact keeps_bind (readPreserves left) fun _ =>
+    keeps_bind (readPreserves right) fun _ => keeps_bind (keeps_except _) fun () => packPreserves _
+
+private theorem keeps_repeat {elements : Address → Meaning (List Value)}
+    {pack : List Value → Meaning Value}
+    (readPreserves : ∀ address, Preserves (elements address))
+    (packPreserves : ∀ fields, Preserves (pack fields)) (address : Address) (count : Int) :
+    Preserves (repeatContainer elements pack address count) := by
+  unfold repeatContainer
+  exact keeps_bind (readPreserves address) fun _ => keeps_bind (keeps_except _) fun _ => packPreserves _
+
+private theorem keeps_scalarOp (op : ScalarOp) (values : List Value) : Preserves (op.apply values) := by
+  unfold ScalarOp.apply
+  split <;> first
+  | exact keeps_except _
+  | exact keeps_bind (keeps_except _) fun _ => keeps_pure _
+  | exact keeps_concatenate (fun _ => keeps_project _ _) (fun _ _ => rfl) _ _
+  | exact keeps_repeat (fun _ => keeps_project _ _) (fun _ _ => rfl) _ _
+
 private theorem keeps_code {α : Type} (code : Code α) : Preserves (denote code) := by
   induction code with
   | scalar | builtin | string => exact keeps_pure _
@@ -180,7 +205,7 @@ private theorem keeps_code {α : Type} (code : Code α) : Preserves (denote code
     exact keeps_bind ih keeps_slice
   | scalarOp op operands ih =>
     rw [denote]
-    exact keeps_bind ih fun values state => keeps_except _ state
+    exact keeps_bind ih (keeps_scalarOp op)
   | compare op left right ihLeft ihRight =>
     rw [denote]
     exact keeps_bind ihLeft fun a => keeps_bind ihRight fun b state =>

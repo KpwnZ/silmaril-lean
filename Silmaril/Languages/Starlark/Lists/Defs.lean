@@ -181,6 +181,8 @@ inductive Error where
   | augmentedType (op : AugmentedOp) (left right : Value)
   | augmentedArithmetic (error : Starlark.RuntimeError)
   | scalarOperation (error : Starlark.RuntimeError)
+  | repeatCountOutOfRange (count : Int)
+  | sequenceSizeLimit (size : Nat)
   | appendTarget
   | frozen (address : Address)
   | activeIteration (address : Address)
@@ -369,8 +371,59 @@ def ScalarOp.eval : ScalarOp → List Value → Starlark.Result Starlark.Value
   | .binary .div, [.scalar (.int dividend), _] => Starlark.applyIntDivision dividend none
   | .binary op, _ => .error (.binaryType op)
 
-def ScalarOp.apply (op : ScalarOp) (operands : List Value) : Meaning Value :=
-  fromExcept (((op.eval operands).map Value.scalar).mapError Error.scalarOperation)
+/-- Maximum result bytes for strings or immediate element slots for lists and tuples. -/
+def sequenceSizeLimit : Nat := 65536
+
+def checkSequenceSize (size : Nat) : Except Error Unit :=
+  if size ≤ sequenceSizeLimit then .ok () else .error (.sequenceSizeLimit size)
+
+/-- Go bypasses count conversion for empty sequences. For nonempty sequences
+it checks the signed 32-bit count before treating nonpositive counts as empty. -/
+def checkedRepeatCount (size : Nat) (count : Int) : Except Error Nat := do
+  if size = 0 then return 0
+  if count < -2147483648 || count > 2147483647 then
+    throw (.repeatCountOutOfRange count)
+  checkSequenceSize (size * count.toNat)
+  return count.toNat
+
+/-- Copy the references in source order without traversing their objects. -/
+def repeatFields {α : Type} (fields : List α) (copies : Nat) : List α :=
+  (List.replicate copies fields).flatten
+
+def concatenateContainers (elements : Address → Meaning (List Value))
+    (pack : List Value → Meaning Value) (left right : Address) : Meaning Value := do
+  let lhs ← elements left
+  let rhs ← elements right
+  fromExcept (checkSequenceSize (lhs.length + rhs.length))
+  pack (lhs ++ rhs)
+
+def repeatContainer (elements : Address → Meaning (List Value))
+    (pack : List Value → Meaning Value) (address : Address) (count : Int) : Meaning Value := do
+  let fields ← elements address
+  let copies ← fromExcept (checkedRepeatCount fields.length count)
+  pack (repeatFields fields copies)
+
+/-- The heap expression route also admits sequence operations. Augmentation
+uses its separately staged operation and the scalar-only `eval`. -/
+def ScalarOp.apply : ScalarOp → List Value → Meaning Value
+  | .binary .add, [.string left, .string right] => do
+    fromExcept (checkSequenceSize (left.utf8ByteSize + right.utf8ByteSize))
+    pure (.string (left ++ right))
+  | .binary .add, [.list left, .list right] =>
+    concatenateContainers listElements allocate left right
+  | .binary .add, [.tuple left, .tuple right] =>
+    concatenateContainers tupleElements allocateTuple left right
+  | .binary .mul, [.string text, .scalar (.int count)]
+  | .binary .mul, [.scalar (.int count), .string text] => do
+    let copies ← fromExcept (checkedRepeatCount text.utf8ByteSize count)
+    pure (.string (if copies = 0 then "" else String.ofList (repeatFields text.toList copies)))
+  | .binary .mul, [.list address, .scalar (.int count)]
+  | .binary .mul, [.scalar (.int count), .list address] =>
+    repeatContainer listElements allocate address count
+  | .binary .mul, [.tuple address, .scalar (.int count)]
+  | .binary .mul, [.scalar (.int count), .tuple address] =>
+    repeatContainer tupleElements allocateTuple address count
+  | op, operands => fromExcept (((op.eval operands).map Value.scalar).mapError Error.scalarOperation)
 
 /-- The string profile only admits well-formed UTF-8. -/
 def decodeString (bytes : ByteArray) (invalid : Error) : Except Error Value :=

@@ -64,6 +64,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
     comparisonControls comparisonProfileControls comparisonSyntaxControls
     stringRangeMembershipControls sequenceOrderingControls
     arithmeticExpressionControls arithmeticExpressionProfileControls
+    sequenceArithmeticControls loadedSequenceArithmeticControls sequenceArithmeticProfileControls
     floatExpressionControls
     bitwiseExpressionControls bitwiseExpressionProfileControls
     frozenStoreLabel frozenStoreSource
@@ -251,6 +252,8 @@ private def storeExpected : StoreResult → String × String
   | .zeroDivisor .mod => ("runtime", "integer modulo by zero")
   | .zeroDivisor _ => ("runtime", "floored division by zero")
   | .expressionArithmetic _ diagnostic | .augmentedArithmetic _ diagnostic => ("runtime", diagnostic)
+  | .repeatCountOutOfRange count => ("runtime", s!"repeat count {count} too large")
+  | .sequenceSizeLimit _ => ("runtime", "excessive repeat")
   | .listSubtraction => ("runtime", "unknown binary op: list - int")
   | .immutableTuple => ("runtime", "tuple value does not support item assignment")
   | .guarded frozen => ("runtime", if frozen then "frozen" else "during iteration")
@@ -323,9 +326,10 @@ public def main (args : List String) : IO Unit := do
   let stores := subscriptControls ++ addIndexControls ++ indexedArithmeticControls ++ nameAugmentControls ++
     moduleIndexedControls ++ subscriptReadControls ++ sliceReadControls ++ comparisonControls ++
     stringRangeMembershipControls ++ sequenceOrderingControls ++ arithmeticExpressionControls ++ bitwiseExpressionControls ++
-    floatExpressionControls ++ numericAugmentControls
+    floatExpressionControls ++ numericAugmentControls ++ sequenceArithmeticControls
   let profiles := subscriptReadProfileControls ++ sliceReadProfileControls ++ comparisonProfileControls ++
-    arithmeticExpressionProfileControls ++ bitwiseExpressionProfileControls ++ numericAugmentProfileControls
+    arithmeticExpressionProfileControls ++ bitwiseExpressionProfileControls ++ numericAugmentProfileControls ++
+    sequenceArithmeticProfileControls
   let profileFixtures := profiles.toArray.map fun (name, source, phase, want) =>
     Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson true),
       ("module", Json.mkObj [("phase", toJson phase), ("want", toJson want)])]
@@ -348,7 +352,7 @@ public def main (args : List String) : IO Unit := do
     liveSpreadControls.toArray.flatMap (fun control => #[liveSpreadLoaderFixture control false, liveSpreadLoaderFixture control true]) ++
     patternLoadControls.toArray.flatMap (fun control => #[patternLoadFixture control false, patternLoadFixture control true]) ++
     frozenStores.toArray.map (fun control => frozenStoreFixture control) ++
-    (loadedModuleIndexedControls ++ loadedNumericAugmentControls).toArray.flatMap
+    (loadedModuleIndexedControls ++ loadedNumericAugmentControls ++ loadedSequenceArithmeticControls).toArray.flatMap
       (fun control => #[frozenStoreFixture control, frozenStoreFixture control true])
   let moduleSyntax := (branchSyntaxControls ++ listSyntaxControls ++ tupleSyntaxControls ++ forSyntaxControls)
     |>.map fun (name, source, _, accepts) => (name, source, accepts)

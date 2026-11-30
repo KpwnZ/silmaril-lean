@@ -126,8 +126,32 @@ theorem comparisonAction (op : ComparisonOp) (left right : Value) :
   · intro state
     exact (actionExcept _).2 state
 
-theorem scalarOpAction (op : ScalarOp) (operands : List Value) : FrameAction (op.apply operands) :=
-  actionExcept _
+private theorem concatenateAction {elements : Address → Meaning (List Value)}
+    {pack : List Value → Meaning Value}
+    (readAction : ∀ address, FrameAction (elements address))
+    (packAction : ∀ fields, FrameAction (pack fields)) (left right : Address) :
+    FrameAction (concatenateContainers elements pack left right) := by
+  unfold concatenateContainers
+  exact actionBind (readAction left) fun _ =>
+    actionBind (readAction right) fun _ => actionBind (actionExcept _) fun () => packAction _
+
+private theorem repeatAction {elements : Address → Meaning (List Value)}
+    {pack : List Value → Meaning Value}
+    (readAction : ∀ address, FrameAction (elements address))
+    (packAction : ∀ fields, FrameAction (pack fields)) (address : Address) (count : Int) :
+    FrameAction (repeatContainer elements pack address count) := by
+  unfold repeatContainer
+  exact actionBind (readAction address) fun _ => actionBind (actionExcept _) fun _ => packAction _
+
+theorem scalarOpAction (op : ScalarOp) (operands : List Value) : FrameAction (op.apply operands) := by
+  unfold ScalarOp.apply
+  split <;> first
+  | exact actionExcept _
+  | exact actionBind (actionExcept _) fun _ => actionPure _
+  | exact concatenateAction actionList actionAllocate _ _
+  | exact concatenateAction actionTuple actionAllocateTuple _ _
+  | exact repeatAction actionList actionAllocate _ _
+  | exact repeatAction actionTuple actionAllocateTuple _ _
 
 private theorem editAction (address : Address) (edit : Contents → Except Error Contents) :
     FrameAction (editCell address edit) := by
