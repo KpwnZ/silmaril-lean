@@ -57,19 +57,29 @@ coordinates, and cancellation recovers equality at the original interface.
 [Joined presentation][phase-bound] · [Denotation comparison][exact-pack]
 
 The chosen guarded iterator supplies fixpoint, naturality, codiagonal and
-strength. Installing a strong Elgot Freyd structure still requires
-`StructuralUniformity` for every structural state map and every commuting
-square in the joined quotient. `PhaseUniform.fold` covers phase folds whose
-squares already commute in standard Paper. The chosen graph coherence lemma
-covers determined typing, so admitting the whole syntax model also requires
-`RegionTypingCoherent` for unrestricted exact typing and the locally small
-universe comparison. Reflection in that model remains a separate obligation.
-[Phase seed][phase-seed] · [Structural uniformity and coherence][syntax-coherence]
+strength. The opt-in `WithInstructionFreeUniformity` closes the joined
+seeds under a typed inference rule. Its commuting premise is an equation
+in the same native closure. `project_eq_iff` recovers that premise from
+quotient equality, and `iterate_of_square` proves uniformity for arbitrary
+quotient steps when the state map has an instruction-free return
+representative. Those representatives may use projections, case and abort.
+Their denotations are images of value maps in every model quantified by
+`Valid`. The closure's `pack_eq_iff` still applies at every exact input and
+ordered-exit interface. [Native closure][uniformity-defs] · [Quotient law][uniformity-law] · [Joined instance and soundness][uniformity-instance]
+
+To obtain the existing `StructuralUniformity` field, the next obligation
+is to give every central, copy- and discard-preserving arrow in this
+quotient a representative covered by the rule. If the certified state-map
+class needs to grow, each added map needs a value-functor witness in every
+`Valid` model. The chosen graph coherence lemma covers determined typing.
+Admission of the whole syntax model still requires unrestricted
+`RegionTypingCoherent` and the locally small universe comparison, followed
+by reflection at the packed interfaces. [Coverage criterion][uniformity-law] · [Chosen-model coherence][syntax-coherence]
 
 ```sh
 lake build --wfail \
   +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.EntryLet.Obstruction.Categorical.Validity.Thms \
-  +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.WithBoundEntryEta.Thms \
+  +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.WithBoundEntryEta.WithInstructionFreeUniformity.Thms \
   +Silmaril.SSA.Isotope.LetIter.Categorical.Equations.Thms \
   +Silmaril.SSA.Isotope.LetIter.Categorical.Empty.Validity.Thms \
   +Silmaril.SSA.Isotope.LetIter.AbortSequence.Intrinsic.Model.Default.Thms
@@ -90,5 +100,7 @@ lake build --wfail \
 [bounded]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/WithBoundEntryEta/Thms.lean
 [phase-bound]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/WithAdministrativeReturns/WithGuardedTablePacking/WithPhaseUniformity/WithBoundEntryEta/Thms.lean
 [exact-pack]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/Extension/Singleton/ExactPacking/Thms.lean
-[phase-seed]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/WithAdministrativeReturns/WithGuardedTablePacking/WithPhaseUniformity/Defs.lean
+[uniformity-defs]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/Extension/Singleton/Uniformity/Defs.lean
+[uniformity-law]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/Extension/Singleton/Uniformity/Thms.lean
+[uniformity-instance]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/WithAdministrativeReturns/WithGuardedTablePacking/WithPhaseUniformity/WithBoundEntryEta/WithInstructionFreeUniformity/Thms.lean
 [syntax-coherence]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/Extension/Singleton/StructuralValues/Freyd/Iteration/Coherence/Thms.lean
