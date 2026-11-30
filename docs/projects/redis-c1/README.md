@@ -54,11 +54,12 @@ documentation, image and module identities are in [reference.json](reference.jso
 - The experimental typed choice-trace VM replays completed HGETALL and counted SPOP calls
   with explicit reply-order and sampling witnesses. [Profile](experimental/typed-choice-trace.md) ·
   [Evidence shard](experimental/typed-choice-trace.toml)
-- **[Post-#6042 / #6257 coverage reconciliation](reconciliation.md)** reconciles
-  this pinned `8.12.0` baseline against `main` (`2e1b672474`), separating
+- **[Post-#6305 / #6349 / #6379 / #6404 coverage reconciliation](reconciliation.md)** reconciles
+  this pinned `8.12.0` baseline against `main` (`ecdc29dfb0`), separating
   formal models, argv grammars, wire drivers, typed histories/EXEC (including
-  the `WireHistory.Strings` vs. `WireExec` boundary), runnable VMs, empirical
-  probes, upstream refinement, and grouped residual gaps.
+  A1 `#6305` and cumulative A2 phases `#6349` foundation, `#6379` keyspace,
+  and `#6404` dense bitmaps vs. backward-compatible profiles), runnable VMs,
+  empirical probes, upstream refinement, and grouped residual gaps.
 - [Experimental architecture, composition, and coverage guide](experimental/architecture-and-coverage.md)
   traces binary framing through typed handlers to client histories and compares
   consistency and composition boundaries (historical snapshot at `a5d72da9e`;
@@ -68,8 +69,12 @@ documentation, image and module identities are in [reference.json](reference.jso
   [set-argv](experimental/set-argv.md), and [string-argv](experimental/string-argv.md)
   (19 binary string forms); composed in
   [mixed wire histories](experimental/wire-admissible-histories.md),
-  [binary string wire histories](experimental/wire-string-histories.md), and
-  [clean framed EXEC](experimental/wire-exec.md).
+  [binary string wire histories](experimental/wire-string-histories.md),
+  [clean framed EXEC](experimental/wire-exec.md),
+  [clean framed EXEC with strings](experimental/wire-string-exec.md),
+  [foundation wire replay](experimental/wire-foundation.md),
+  [keyspace wire replay](experimental/wire-keyspace.md), and
+  [dense bitmap wire replay](experimental/wire-bitmaps.md).
 - Sequential `Data.Store` binding shards (14 reconciled by
   [reconcile_sequential.py](experimental/reconcile_sequential.py)):
   [foundation](data-bindings.toml), [strings](data-bindings-strings.toml),
