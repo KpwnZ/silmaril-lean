@@ -76,26 +76,28 @@ private theorem lea_value (arg : Word) (disp : BitVec 32) :
     simp [h, show bit < 64 by omega, BitVec.getLsbD_eq_getElem]
   rw [BitVec.setWidth_add _ _ (by decide : 32 ≤ 64), low]
 
-private def CmpReady (known : Bool) (s : State) : Prop :=
+@[expose] def CmpReady (known : Bool) (s : State) : Prop :=
   known = true → ∀ c : Cond, (c.eval s.flags).isSome = true
 
 private theorem eval_cmpReady (op : RegisterOp) (known : Bool) (s : State)
     (ready : CmpReady known s) : CmpReady (op.cmpAfter known) (op.eval s) := by
   cases op with
-  | cmpImm8 src imm | cmpReg64 src imm =>
+  | cmpImm8 | cmp64Imm8 | cmpReg64 =>
     simp [CmpReady, RegisterOp.cmpAfter, RegisterOp.eval, eval_subFlagsN]
   | zero32 | andMask => simp [CmpReady, RegisterOp.cmpAfter]
-  | move32 | leaArg | selectGe32 | moveRax64 | setAeAl | zeroExtendAl => exact ready
+  | move32 | copy32 | move64 | leaArg | selectGe32 | moveRax64 | setAeAl | zeroExtendAl =>
+    exact ready
 
 private theorem read_rsp (op : RegisterOp) (s : State) : (op.eval s).read .rsp = s.read .rsp := by
   cases op with
-  | move32 dst | zero32 dst | selectGe32 dst => cases dst <;> simp [RegisterOp.eval, WriteReg32.reg]
-  | leaArg | andMask | cmpImm8 | moveRax64 | cmpReg64 | setAeAl | zeroExtendAl =>
+  | move32 dst | copy32 dst | move64 dst | zero32 dst | selectGe32 dst =>
+    cases dst <;> simp [RegisterOp.eval, WriteReg32.reg]
+  | leaArg | andMask | cmpImm8 | cmp64Imm8 | moveRax64 | cmpReg64 | setAeAl | zeroExtendAl =>
     simp [RegisterOp.eval, writeByte, Sz.write]
 
 /-- Each registered form implements its IR effect with one register-only
 fallthrough. CMP establishes the flag premise for later selection. -/
-private theorem stepOp {i : Instr} {op : RegisterOp} {known : Bool}
+theorem stepOp {i : Instr} {op : RegisterOp} {known : Bool}
     (h : i ∈ op.instructions) (allowed : op.allowed known = true)
     (m : MState) (ready : CmpReady known m.core) :
     i ≠ .ret ∧ extAccesses i m.core i.length = [] ∧
@@ -104,6 +106,14 @@ private theorem stepOp {i : Instr} {op : RegisterOp} {known : Bool}
   cases op with
   | move32 dst val =>
     have hi : i = .movI32 dst.reg val := by simpa [RegisterOp.instructions] using h
+    subst i
+    exact ⟨by simp, rfl, rfl⟩
+  | copy32 dst src =>
+    have hi : i = .mov .d (.reg dst.reg) src := by simpa [RegisterOp.instructions] using h
+    subst i
+    exact ⟨by simp, rfl, rfl⟩
+  | move64 dst val =>
+    have hi : i = .movabs dst.reg val := by simpa [RegisterOp.instructions] using h
     subst i
     exact ⟨by simp, rfl, rfl⟩
   | leaArg disp =>
@@ -126,6 +136,10 @@ private theorem stepOp {i : Instr} {op : RegisterOp} {known : Bool}
   | cmpImm8 src imm =>
     have hi : i = .aluI8 .d .cmp (.reg src) imm := by
       simpa [RegisterOp.instructions] using h
+    subst i
+    exact ⟨by simp, rfl, exec_cmpI8_reg ..⟩
+  | cmp64Imm8 src imm =>
+    have hi : i = .aluI8 .q .cmp (.reg src) imm := by simpa [RegisterOp.instructions] using h
     subst i
     exact ⟨by simp, rfl, exec_cmpI8_reg ..⟩
   | selectGe32 dst src =>
