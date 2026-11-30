@@ -114,13 +114,15 @@ private def lowerError (items : List FnItem) (block : Block) : Option Error :=
   | .ok _ => none
   | .error error => some error
 
+private def lowerErrorKind (items : List FnItem) (block : Block) : Option ErrorKind :=
+  (lowerError items block).map Error.kind
+
 #guard lowerError [] (afterPrefix (rebind "q" Fixtures.sharedBorrow)) ==
   some ⟨.unsupportedBorrow, Fixtures.sharedBorrow.span⟩
 
-#guard (lowerError [] (afterPrefix writeChild)).map Error.kind == some .unknownLocal
-#guard (lowerError [] (afterPrefix (rebind "p" Fixtures.mutableBorrow))).map Error.kind ==
-  some .duplicateLocal
-#guard (lowerError [] (afterPrefix (write Fixtures.readDeref (byte "256")))).map Error.kind ==
+#guard lowerErrorKind [] (afterPrefix writeChild) == some .unknownLocal
+#guard lowerErrorKind [] (afterPrefix (rebind "p" Fixtures.mutableBorrow)) == some .duplicateLocal
+#guard lowerErrorKind [] (afterPrefix (write Fixtures.readDeref (byte "256"))) ==
   some .invalidByteLiteral
 
 private def call (name : String) (types : List Ty) (args : List Expr) : Expr :=
@@ -139,27 +141,31 @@ private def genericActions : Except Error (List StackedBorrows.Action) := do
 
 private def identityItems : List FnItem := [Fixtures.genericIdentity]
 
-#guard (lowerError identityItems (store (call "id" [] [byte "1"]))).map Error.kind ==
+#guard lowerErrorKind identityItems (store (call "id" [] [byte "1"])) ==
   some .expectedByteTypeArgument
-#guard (lowerError identityItems (store (call "id" [.path synthetic (ident "u16") []]
-    [byte "1"]))).map Error.kind == some .expectedByteTypeArgument
-#guard (lowerError identityItems (store Fixtures.explicitInstantiation)).map Error.kind ==
+#guard lowerErrorKind identityItems (store (call "id" [.path synthetic (ident "u16") []]
+    [byte "1"])) == some .expectedByteTypeArgument
+#guard lowerErrorKind identityItems (store (call "id" [.path synthetic ⟨synthetic, "u8", true⟩ []]
+    [byte "1"])) == some .expectedByteTypeArgument
+#guard lowerErrorKind identityItems (store Fixtures.explicitInstantiation) ==
   some .expectedByteTypeArgument
-#guard (lowerError identityItems (store (call "id" [u8Ty, u8Ty] [byte "1"]))).map Error.kind ==
+#guard lowerErrorKind identityItems (store (call "id" [u8Ty, u8Ty] [byte "1"])) ==
   some .expectedByteTypeArgument
-#guard (lowerError identityItems (store (call "id" [u8Ty] []))).map Error.kind ==
-  some .expectedOneArgument
+#guard lowerErrorKind identityItems (store (call "id" [u8Ty] [])) == some .expectedOneArgument
+#guard lowerErrorKind identityItems (store (call "id" [u8Ty] [Fixtures.readDeref])) ==
+  some .expectedByte
+#guard lowerErrorKind [] (store Fixtures.readLocal) == some .expectedByte
 
 private def nonIdentity : FnItem :=
   { Fixtures.genericIdentity with body := .mk synthetic [] (some (byte "1")) }
 
-#guard (lowerError [nonIdentity] (store (call "id" [u8Ty] [byte "1"]))).map Error.kind ==
-  some .invalidIdentity
-#guard (lowerError [] (store (call "id" [u8Ty] [byte "1"]))).map Error.kind == some .unknownFunction
-#guard (lowerError (identityItems ++ identityItems) (store (call "id" [u8Ty] [byte "1"]))).map
-  Error.kind == some .ambiguousFunction
-#guard (lowerError identityItems (.mk synthetic (initialStatements ++ [rebind "id" Fixtures.mutableBorrow,
-    write Fixtures.readDeref (call "id" [u8Ty] [byte "1"])]) none)).map Error.kind ==
+#guard lowerErrorKind [nonIdentity] (store (call "id" [u8Ty] [byte "1"])) == some .invalidIdentity
+#guard lowerErrorKind [] (store (call "id" [u8Ty] [byte "1"])) == some .unknownFunction
+#guard lowerErrorKind (identityItems ++ identityItems) (store (call "id" [u8Ty] [byte "1"])) ==
+  some .ambiguousFunction
+#guard lowerErrorKind identityItems (.mk synthetic (initialStatements ++
+    [rebind "id" Fixtures.mutableBorrow,
+     write Fixtures.readDeref (call "id" [u8Ty] [byte "1"])]) none) ==
   some .expectedIdentityCall
 
 end Silmaril.Languages.Rust.BorrowLowering

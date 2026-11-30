@@ -57,6 +57,18 @@ private theorem place_scoped {ctx : Context} (h : Scoped ctx) {expr : Expr}
   · exact reference_scoped h resolved
   · contradiction
 
+private theorem mapM_projectStacked_cons {entry : LocatedAction} {rest : List LocatedAction}
+    {action : StackedBorrows.Action} {stacked : List StackedBorrows.Action}
+    (head : entry.projectStacked = .ok action)
+    (projected : (entry :: rest).mapM LocatedAction.projectStacked = .ok stacked) :
+    ∃ tail, rest.mapM LocatedAction.projectStacked = .ok tail ∧ stacked = action :: tail := by
+  simp only [List.mapM_cons, head, Bind.bind, Pure.pure, Except.bind, Except.pure] at projected
+  split at projected
+  · cases projected
+  next tail equation =>
+    cases projected
+    exact ⟨tail, equation, rfl⟩
+
 private theorem body_project_scoped {items : List FnItem} {ctx : Context}
     {stmts : List Stmt} {tail : Option Expr} {actions : List LocatedAction}
     (body : Body items ctx stmts tail actions) (scope : Scoped ctx)
@@ -75,25 +87,15 @@ private theorem body_project_scoped {items : List FnItem} {ctx : Context}
   | cons first _ ih =>
     cases first with
     | borrow _ resolved =>
-      simp only [Option.toList_some, List.singleton_append, List.mapM_cons,
-        LocatedAction.projectStacked, Bind.bind, Pure.pure, Except.bind, Except.pure] at projected
-      split at projected
-      · cases projected
-      next rest equation =>
-        cases projected
-        simp only [StackedBorrows.admittedFrom, StackedBorrows.Action.admitted,
-          StackedBorrows.Action.tag, Bool.and_eq_true]
-        exact ⟨decide_eq_true (place_scoped scope resolved), ih (bind_scoped scope _ _) equation⟩
+      rcases mapM_projectStacked_cons rfl projected with ⟨_, equation, rfl⟩
+      simp only [StackedBorrows.admittedFrom, StackedBorrows.Action.admitted,
+        StackedBorrows.Action.tag, Bool.and_eq_true]
+      exact ⟨decide_eq_true (place_scoped scope resolved), ih (bind_scoped scope _ _) equation⟩
     | write _ resolved =>
-      simp only [Option.toList_some, List.singleton_append, List.mapM_cons,
-        LocatedAction.projectStacked, Bind.bind, Pure.pure, Except.bind, Except.pure] at projected
-      split at projected
-      · cases projected
-      next rest equation =>
-        cases projected
-        simp only [StackedBorrows.admittedFrom, StackedBorrows.Action.admitted,
-          StackedBorrows.Action.tag, Bool.and_eq_true]
-        exact ⟨decide_eq_true (place_scoped scope resolved), ih scope equation⟩
+      rcases mapM_projectStacked_cons rfl projected with ⟨_, equation, rfl⟩
+      simp only [StackedBorrows.admittedFrom, StackedBorrows.Action.admitted,
+        StackedBorrows.Action.tag, Bool.and_eq_true]
+      exact ⟨decide_eq_true (place_scoped scope resolved), ih scope equation⟩
     | read =>
       simp only [Option.toList_some, List.singleton_append, List.mapM_cons,
         LocatedAction.projectStacked] at projected
