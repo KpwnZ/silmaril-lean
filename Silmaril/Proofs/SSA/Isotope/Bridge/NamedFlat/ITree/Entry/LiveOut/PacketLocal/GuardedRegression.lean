@@ -12,6 +12,7 @@ import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Gua
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Verdict.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Compilation.Thms
+import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Composition.Thms
 import Mathlib.Tactic.FinCases
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.LiveBit.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Recognize.Thms
@@ -1851,6 +1852,76 @@ example (selected : Tag → Bool) :
     configurations configurations replies renamedReplies stores sameSeed noSelection selected
 
 example : compiledRenameVerdict sameSeed noSelection = none := by decide +kernel
+
+private abbrev secondSwap : Equiv.Perm Op := Equiv.swap .flip (.literal false)
+private abbrev combinedSwap : Equiv.Perm Op := swapPoll.trans secondSwap
+
+example : swapPoll .poll = .flip ∧ secondSwap .flip = .literal false ∧
+    combinedSwap .poll = .literal false := ⟨rfl, rfl, rfl⟩
+
+private def combinedSignature := LiveOutList.renameSignature signature combinedSwap
+private instance : DecidableEq combinedSignature.Instr := inferInstanceAs (DecidableEq Op)
+private def combinedReplies : ReplyEnumeration (Recognize.signature combinedSignature.Instr) :=
+  ⟨fun op => replies.packets (combinedSwap.symm op), fun op => replies.complete (combinedSwap.symm op)⟩
+
+private def renamedTwice (fixedLast : Bool) :=
+  (((checkedCaller fixedLast).compileRenameOpcode swapPoll).val.compileRenameOpcode secondSwap).val
+
+private def renamedOnce (fixedLast : Bool) :=
+  ((checkedCaller fixedLast).compileRenameOpcode combinedSwap).val
+
+example (fixedLast : Bool) :
+    (renamedTwice fixedLast).admitted.versioned.source = (renamedOnce fixedLast).admitted.versioned.source :=
+  (checkedCaller fixedLast).compileRenameOpcode_versioned_comp swapPoll secondSwap
+
+private def twoStepVerdict (selected : Tag → Bool) :=
+  LiveOutList.compareCallers? (P := combinedSignature)
+    (some (renamedTwice false)) (some (renamedTwice true))
+    configurations combinedReplies stores stores noSelection selected
+
+private def combinedVerdict (selected : Tag → Bool) :=
+  LiveOutList.compareCallers? (P := combinedSignature)
+    (some (renamedOnce false)) (some (renamedOnce true))
+    configurations combinedReplies stores stores noSelection selected
+
+example : twoStepVerdict selectLast = some true ∧ combinedVerdict selectLast = some true := by decide +kernel
+
+example : twoStepVerdict noSelection = some false ∧ combinedVerdict noSelection = some false := by decide +kernel
+
+private def composedSentence (selected : Tag → Bool) :=
+  LiveOutList.refinementSentence (renamedOnce false) (renamedOnce true) noSelection selected
+
+private def twiceSentence (selected : Tag → Bool) :=
+  LiveOutList.refinementSentence (renamedTwice false) (renamedTwice true) noSelection selected
+
+private abbrev combinedOpcodeMap : signature.Instr ≃ combinedSignature.Instr := combinedSwap
+
+private def combinedModel : CodedModel combinedSignature.Instr Bit :=
+  LiveOutList.reduct combinedOpcodeMap.symm (replyModel leftBit)
+
+private theorem composeSat (selected : Tag → Bool) : combinedModel.Sat (twiceSentence selected) ↔
+    combinedModel.Sat (composedSentence selected) :=
+  Iff.of_eq (congrArg combinedModel.Sat (LiveOutList.refinementSentence_compileRenameOpcode_comp
+    (checkedCaller false) (checkedCaller true) noSelection selected swapPoll secondSwap))
+
+private theorem composedSat_iff (selected : Tag → Bool) :
+    combinedModel.Sat (composedSentence selected) ↔
+      (replyModel leftBit).Sat (LiveOutList.refinementSentence (checkedCaller false) (checkedCaller true)
+        noSelection selected) := by
+  have square := LiveOutList.refinementSentence_compileRenameOpcode_sat_iff (Ψ := combinedSignature.Instr)
+    (checkedCaller false) (checkedCaller true) noSelection selected combinedOpcodeMap configurations combinedModel
+  have modelEq : LiveOutList.reduct combinedOpcodeMap combinedModel = replyModel leftBit :=
+    LiveOutList.reduct_inverse combinedOpcodeMap (replyModel leftBit)
+  exact square.trans (Iff.of_eq (congrArg (fun M : CodedModel signature.Instr Bit =>
+    M.Sat (LiveOutList.refinementSentence (checkedCaller false) (checkedCaller true) noSelection selected)) modelEq))
+
+example : combinedModel.Sat (twiceSentence selectLast) :=
+  (composeSat selectLast).mpr ((composedSat_iff selectLast).mpr
+    (LiveOutList.compareCallers_satisfies (checkedCaller false) (checkedCaller true)
+      configurations replies stores stores noSelection selectLast (by decide +kernel) (replyModel leftBit)))
+
+example : ¬ combinedModel.Sat (twiceSentence noSelection) :=
+  fun sat => countermodel_with_bad_seed.1 ((composedSat_iff noSelection).mp ((composeSat noSelection).mp sat))
 
 end Callers
 
