@@ -34,7 +34,7 @@ variable {N M m : Nat} {g : UnitTable N m} {h : UnitTable M m}
   {a : Bool → ResidualAction N m} {b : Bool → ResidualAction M m}
 
 section
-variable {F : Type → Type} [Monad F] [LawfulMonad F]
+variable {F : Type → Type _} [Monad F] [LawfulMonad F]
   (request : Bool → value Bit → F (value Answer))
 
 /-- Read back the model interpretation at the exact literal Unit region. -/
@@ -48,6 +48,12 @@ theorem denote_eq_erased [Iterate F] [LawfulElgotMonad F]
       (Semantics.extend (fun _ => .unit) (encodeBit (bit q))) (g.enter a) =
       denote request g (a q) :=
   selected_unit_eval_with request raw badTerm badRegion compat g.row a q
+
+end
+
+section
+variable {F : Type → Type} [Monad F] [LawfulMonad F]
+  (request : Bool → value Bit → F (value Answer))
 
 variable [∀ X : Type, Preorder (F X)] [∀ X : Type, OrderBot (F X)]
 

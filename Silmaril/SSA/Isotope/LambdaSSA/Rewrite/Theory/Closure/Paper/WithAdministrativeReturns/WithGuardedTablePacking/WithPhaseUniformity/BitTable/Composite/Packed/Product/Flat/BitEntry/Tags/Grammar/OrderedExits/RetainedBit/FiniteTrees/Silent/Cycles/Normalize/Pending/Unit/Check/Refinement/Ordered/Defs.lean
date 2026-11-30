@@ -16,7 +16,10 @@ open Silmaril.Elgot.OrderedKleisli (bottomApprox BindMonotone BottomIteration)
 open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Reply.Payload (Bit Answer)
 open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Kleisli (value)
 
-variable {F : Type → Type} [Monad F] {N M m : Nat}
+variable {N M m : Nat}
+
+section
+variable {F : Type → Type _} [Monad F]
 
 /-- The single-step dispatcher of the literal Unit table. -/
 noncomputable def body (request : Bool → value Bit → F (value Answer)) (g : UnitTable N m) :
@@ -28,15 +31,19 @@ the specified meaning of their target position. -/
 def select (rows : Fin (N+1) → F TwoExitPoll.Result) (a : ResidualAction N m) : F TwoExitPoll.Result :=
   Sum.elim pure rows (actionResult a)
 
-noncomputable def approx [∀ X : Type, LE (F X)] [∀ X : Type, OrderBot (F X)]
-    (request : Bool → value Bit → F (value Answer)) (g : UnitTable N m) (n : Nat)
-    (a : ResidualAction N m) : F TwoExitPoll.Result :=
-  select (bottomApprox (body request g) n) a
-
 /-- Interpret an original selector with the model's actual iteration. -/
 noncomputable def denote [Iterate F] (request : Bool → value Bit → F (value Answer))
     (g : UnitTable N m) (a : ResidualAction N m) : F TwoExitPoll.Result :=
   select (iter (body request g)) a
+
+end
+
+variable {F : Type → Type} [Monad F]
+
+noncomputable def approx [∀ X : Type, LE (F X)] [∀ X : Type, OrderBot (F X)]
+    (request : Bool → value Bit → F (value Answer)) (g : UnitTable N m) (n : Nat)
+    (a : ResidualAction N m) : F TwoExitPoll.Result :=
+  select (bottomApprox (body request g) n) a
 
 /-- The public Bit selectors as a single arrow in the existing Kleisli category. -/
 noncomputable def denoteArrow [LawfulMonad F] [Iterate F]

@@ -12,22 +12,6 @@ open Paper.WithCaseBind.BitQuery.RequestTree (Word event)
 
 variable {N M m : Nat} (g : UnitTable N m) (h : UnitTable M m)
 
-private theorem request_outcomes (g : UnitTable N m) (i : Fin N) (r : Except RequestTag TwoExitPoll.Result) (w : Word) :
-    (r,w) ∈ (action g.row (.jump i.succ)).outcomes ↔
-      (r = .error (g.opcode i,g.query i) ∧ w = 1) ∨
-      ∃ tag pl tail, (r,tail) ∈ (action g.row (g.reply i tag pl)).outcomes ∧
-        FreeMonoid.of (event (g.opcode i) (g.query i) (tag,pl)) * tail = w := by
-  rw [action_jump, UnitTable.row, Fin.cases_succ, UnitTable.requestRow, plan_ask_outcomes]
-  have unit (x : ResidualAction N m) : unitAction (ResidualAction.toTransfer x) = x := by cases x <;> rfl
-  have arm_eq (tag pl : Bool) : plan g.row (arm tag pl
-      (.stop (ResidualAction.toTransfer (g.reply i false false)))
-      (.stop (ResidualAction.toTransfer (g.reply i false true)))
-      (.stop (ResidualAction.toTransfer (g.reply i true false)))
-      (.stop (ResidualAction.toTransfer (g.reply i true true)))) =
-      action g.row (g.reply i tag pl) := by
-    cases tag <;> cases pl <;> simp only [arm, Bool.false_eq_true, ↓reduceIte, plan_stop, unit]
-  simp only [arm_eq]
-
 private theorem peek_of_subset {a : ResidualAction N m} {b : ResidualAction M m}
     {o : Observed m} (incl : ActionSubset g h a b) (seen : peek g a = some o) : peek h b = some o :=
   (peek_spec h b o).1 (incl ((peek_spec g a o).2 seen))
@@ -46,8 +30,8 @@ theorem request_subset_proof (i : Fin N) (j : Fin M) :
     rw [op,query] at right
     exact (response h j tag pl r w).1 right
   · rintro ⟨op,query,arms⟩ ⟨r,w⟩ seen
-    apply (request_outcomes h j r w).2
-    rcases (request_outcomes g i r w).1 seen with pending | ⟨tag,pl,tail,observed,word⟩
+    apply (unit_request_outcomes h j r w).2
+    rcases (unit_request_outcomes g i r w).1 seen with pending | ⟨tag,pl,tail,observed,word⟩
     · exact .inl (by simpa only [op,query] using pending)
     · exact .inr ⟨tag,pl,tail,arms tag pl observed,by simpa only [op,query] using word⟩
 
@@ -102,8 +86,8 @@ theorem relation_subset_proof {R : Fin N → Fin M → Prop}
     | exit e v => rwa [action_exit h.row, ← action_exit g.row]
     | request i j related =>
       obtain ⟨op,query,arms⟩ := step i j related
-      apply (request_outcomes h j r w).2
-      rcases (request_outcomes g i r w).1 seen with pending | ⟨tag,pl,tail,observed,word⟩
+      apply (unit_request_outcomes h j r w).2
+      rcases (unit_request_outcomes g i r w).1 seen with pending | ⟨tag,pl,tail,observed,word⟩
       · exact .inl (by simpa only [op,query] using pending)
       · have shorter : (FreeMonoid.toList tail).length < n := by
           rw [← word] at size

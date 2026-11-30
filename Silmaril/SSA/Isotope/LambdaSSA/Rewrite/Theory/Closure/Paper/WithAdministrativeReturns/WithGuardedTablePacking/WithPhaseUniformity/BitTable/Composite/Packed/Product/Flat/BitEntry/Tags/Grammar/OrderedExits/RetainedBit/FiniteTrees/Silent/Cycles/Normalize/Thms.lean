@@ -134,7 +134,7 @@ theorem Closed.normalize_valid {t : Table K m} (c : Closed t) (h : RankedHops c.
 
 /-- Parameterized semantics of the exact selected Unit CFG. The raw
 primitive agrees with the typed request at each constructor query. -/
-theorem selected_unit_eval_with {F : Type → Type} [Monad F] [LawfulMonad F]
+theorem selected_unit_eval_with {F : Type → Type _} [Monad F] [LawfulMonad F]
     [Silmaril.Elgot.Iterate F] [Silmaril.Elgot.LawfulElgotMonad F]
     (request : Bool → value Bit → F (value Answer))
     (raw : Semantics.Erasure.Primitive F Instr (Sigma Atoms))
