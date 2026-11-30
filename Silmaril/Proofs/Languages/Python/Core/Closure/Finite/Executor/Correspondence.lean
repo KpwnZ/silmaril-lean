@@ -18,11 +18,11 @@ open Silmaril.Languages.Python.Core.Closure.Finite
 open Silmaril.Languages.Python.Core.Closure.Finite.Executor
 open Silmaril.Languages.Python.Core.Closure.Executor
   (Continuation Event GlobalLookup MetadataFailure MetadataField Stack Operand PreparedArgument Preparation
-    evalCallIn evalCallWith evalPreparedCall prepareArguments prepareCall invokePrepared withHeap readHeap callLinkedClass evalClassBaseWith evalClassWith afterClass evalMutationWith commitDictionaryWith afterMutation)
+    evalCallIn evalCallWith evalPreparedCall prepareArguments prepareCall invokePrepared withHeap readHeap callLinkedClass prepareLinkedClass initializerCaller evalClassBaseWith evalClassWith afterClass evalMutationWith commitDictionaryWith afterMutation)
 open Silmaril.Languages.Python.Core.Closure.Executor renaming advanceWith → coreAdvanceWith, advanceIn → coreAdvance,
   fail → coreFail, failDispatch → coreFailDispatch, failMetadata → coreFailMetadata, resumeStore → coreResumeStore,
   enter → coreEnter, runPrefixIn → coreRunPrefix, runPrefixWith → coreRunPrefixWith, stepIn_iff → coreStepIff,
-  callStockObject → coreCallStockObject, invokeNative → coreInvokeNative,
+  callStockObject → coreCallStockObject, invokeNative → coreInvokeNative, receiveInitializer → coreReceiveInitializer,
   afterTry → coreAfterTry, tryOperations → coreTryOperations,
   State → CoreState, Body → CoreBody
 open Semantics.Operational
@@ -74,17 +74,23 @@ private theorem dictionary_heap_project (table : HeapTable) (display : List Core
       (table.project.materializeDictionary display).2 :=
   allocate_project table _
 
+private theorem prepareLinkedClass_project (heap : HeapTable) (definition : LinkedClass) (arity : Nat)
+    (enterInitializer : Bool) :
+    Try.mapReached HeapTable.project (prepareLinkedClass preparation heap definition arity enterInitializer) =
+      prepareLinkedClass Preparation.ordinary heap.project definition arity enterInitializer := by
+  have heapProjection : preparation.project heap = heap.project := rfl
+  have idProjection : Preparation.ordinary.project heap.project = heap.project := rfl
+  cases resolved : Class.initializer heap.project definition with
+  | error => simp [prepareLinkedClass, heapProjection, idProjection, resolved, Try.mapReached]
+  | ok init =>
+    cases init <;> cases enterInitializer <;> cases arity <;>
+      simp [prepareLinkedClass, heapProjection, idProjection, resolved, Try.mapReached, allocate_project]
+
 private theorem linkedClass_project (heap : HeapTable) (definition : LinkedClass) (arity : Nat) :
     Try.mapReached HeapTable.project (callLinkedClass preparation heap definition arity) =
       callLinkedClass Preparation.ordinary heap.project definition arity := by
-  have heapProjection : preparation.project heap = heap.project := rfl
-  have idProjection : Preparation.ordinary.project heap.project = heap.project := rfl
-  simp only [callLinkedClass, heapProjection, idProjection]
-  split
-  · rfl
-  · split
-    · rfl
-    · simp only [Try.mapReached, allocate_project]
+  simp only [callLinkedClass, ← prepareLinkedClass_project]
+  cases prepareLinkedClass preparation heap definition arity false <;> rfl
 
 private theorem stockObject_project (heap : HeapTable) (arity : Nat) :
     Try.mapReached HeapTable.project (preparation.callStockObject heap arity) =
@@ -280,7 +286,7 @@ private theorem evalClassWith_project {layout : Layout} (globals : GlobalLookup)
       cases builder with
       | stock =>
         simp only [projection, ordinaryProjection]
-        cases Class.build globals reached.project frame plan.name value plan.assignments with
+        cases Class.build globals reached.project frame plan.name value plan.assignments plan.method with
         | error => rfl
         | ok definition => simp [allocate_project]
       | _ => rfl
@@ -300,17 +306,32 @@ private theorem try_eval_project {layout : Layout} (globals : GlobalLookup)
   rw [← evalWith_project]
   cases operand.evalWith preparation globals environment.frame environment.heap <;> rfl
 
-private theorem invokeNative_project (heap : HeapTable) (caller : Call.Saved Continuation)
+private theorem invokeNative_project (rows : CodeRows) (heap : HeapTable) (caller : Call.Saved Continuation)
     (stack : Stack) (arguments : List Value) (native : NativeCallable) :
-    (invokeNative heap caller stack arguments native).project =
-      coreInvokeNative heap.project caller stack arguments native := by
+    (invokeNative rows heap caller stack arguments native).project =
+      coreInvokeNative rows.project heap.project caller stack arguments native := by
   cases native with
   | stockObject => exact callStockObject_project heap caller stack arguments.length
   | linkedClass definition =>
-    rw [invokeNative, coreInvokeNative, ← linkedClass_project]
-    cases callLinkedClass preparation heap definition arguments.length with
-    | ok => rfl
+    rw [invokeNative, coreInvokeNative, ← prepareLinkedClass_project]
+    cases prepareLinkedClass preparation heap definition arguments.length true with
     | error failure reached => exact fail_project reached stack failure
+    | ok result reached =>
+      obtain ⟨instanceValue, init⟩ := result
+      cases init with
+      | none => rfl
+      | some fn =>
+        let callee := Value.function fn
+        let operands := Value.linkedInstance instanceValue :: arguments
+        let saved := initializerCaller caller instanceValue
+        change Transition.project (match Dispatch.dispatch rows callee operands reached saved stack with
+          | .ok active => (some (Event.enter callee), enter active)
+          | .error failure => failDispatch reached stack failure) = _
+        simp only [Try.mapReached]
+        rw [← Dispatch.dispatch_project rows callee operands reached saved stack]
+        cases Dispatch.dispatch rows callee operands reached saved stack with
+        | ok => rfl
+        | error failure => exact failDispatch_project reached stack failure
   | stockType =>
     simp only [invokeNative, coreInvokeNative]
     cases NativeCallable.invokePure heap.project arguments .stockType with
@@ -414,7 +435,7 @@ theorem advanceWith_project (rows : CodeRows) (globals : GlobalLookup) (builder 
         let caller : Call.Saved Continuation := ⟨_, environment.frame, continuation⟩
         cases native : value.nativeCallable? with
         | some call =>
-          simpa [Try.mapReached, native] using congrArg some (invokeNative_project reached caller stack values call)
+          simpa [Try.mapReached, native] using congrArg some (invokeNative_project rows reached caller stack values call)
         | none =>
           simp only [Try.mapReached, native]
           have agrees := Dispatch.dispatch_project rows value values reached caller stack
@@ -436,6 +457,12 @@ theorem advanceWith_project (rows : CodeRows) (globals : GlobalLookup) (builder 
             congrArg some (resumeStore_project ⟨heap, caller.frame⟩ slot value body stack)
         | discard =>
           simp [advanceWith, coreAdvanceWith, State.project, continuation, Transition.project]
+        | initializer instanceValue destination =>
+          simp only [advanceWith, coreAdvanceWith, State.project, continuation, Option.map_some,
+            receiveInitializer, coreReceiveInitializer]
+          cases Class.finishInitializer heap.project instanceValue value with
+          | ok => rfl
+          | error failure => exact congrArg some (fail_project heap stack failure)
     | error failure => rfl
   | finished heap result => rfl
   | faulted heap stack failure => rfl

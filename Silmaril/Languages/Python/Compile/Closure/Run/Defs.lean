@@ -241,7 +241,7 @@ def classPlan? {layout : Layout} (source : Class.Plan layout (Body.Expr layout))
   let base ← match source.base with
     | none => some none
     | some base => (argument? base).map (some ∘ Subtype.val)
-  return ⟨source.name, base, source.assignments⟩
+  return ⟨source.name, base, source.assignments, source.method⟩
 
 def mutation? {layout : Layout} :
     Class.Mutation (Body.Expr layout) → Option (Class.Mutation (Operand layout))
@@ -288,9 +288,9 @@ inductive Translation {layout : Layout} :
       (calleeTranslation : OperandTranslation callee function)
       (argumentTranslation : ArgumentsTranslation arguments operands) (tail : Translation rest next) :
       Translation (.discardCall callee arguments rest) (.callTo .discard function operands next)
-  | defineClass {slot source plan rest next} (checked : classPlan? source = some plan)
+  | defineClass {slot source plan method rest next} (checked : classPlan? source = some plan)
       (tail : Translation rest next) :
-      Translation (.defineClass slot source rest) (.defineClass slot plan next)
+      Translation (.defineClass slot source method rest) (.defineClass slot plan next)
   | mutate {source target rest next} (checked : mutation? source = some target)
       (tail : Translation rest next) :
       Translation (.mutate source rest) (.mutate target next)
@@ -350,7 +350,7 @@ def lowerCode {layout : Layout} : (code : Link.Code layout) →
     let tail ← lowerCode rest
     return ⟨.callTo .discard function.val operands.val tail.val,
       .discardCall function.property operands.property tail.property⟩
-  | .defineClass slot source rest => do
+  | .defineClass slot source _ rest => do
     match checked : classPlan? source with
     | none => none
     | some plan =>

@@ -872,23 +872,33 @@ before their metaclass call reports the exact type error. Allocations
 from the base expression survive subsequent errors.
 
 The class body starts with the implicit `__name__` read for `__module__`.
-It runs passes and assignments of exact scalar or text values in its own
-namespace. An analyzed class-name read checks the reached namespace before
-the module and builtin lookup. An analyzed free read checks the namespace
-before reading its owned or forwarded enclosing cell. A new class reaches
-the enclosing destination only after successful body and base settlement.
-The heap retains its identity, explicit attributes, module name and linked
-base. The profile excludes method bodies, decorators, custom metaclasses,
-metadata access and descriptor hooks.
+It runs passes and scalar or text assignments in its own namespace. It
+can define one undecorated fixed-positional method among those statements.
+An analyzed class-name read checks the reached namespace before globals
+and builtins. An analyzed free read checks the namespace before the live
+enclosing cell. The method's closure captures the enclosing function's
+cells through the class scope. Its body does not use the class namespace
+as a lexical environment. The destination binds after class body and base
+settlement. The class retains its attributes, method, module name and base.
+Decorators, custom metaclasses, class cells, and general descriptor access
+are outside the profile.
 
-The checked class call validates the live class witness and accepts zero
-arguments. It allocates a fresh instance and a persistent dictionary
-handle. A named instance's `__dict__` operand verifies both heap witnesses
-and reads that handle. Direct exact dictionary displays in linked
-operands use the same allocation and equality rules as module calls.
-The ordinary and Finite runners preserve the reached heap and agree on
-all steps with the supplied class builder. Seeded invocation uses the
-same executor and records its existing published-call receipt.
+A stock class call captures the class before preparing the positional
+arguments from left to right. It validates the class and the linked base
+chain used to select an initializer. Without an initializer, construction
+accepts zero arguments. With an initializer, stock allocation gives the
+instance a live dictionary. The executor prepends the receiver and uses the
+ordinary positional binder to enter the Python frame. The saved constructor continuation publishes
+the instance after a `None` result. A reached non-`None` result raises the
+stock `TypeError`, and an initializer exception propagates with its reached
+heap. Operand-only prepared calls cannot enter an initializer frame.
+
+The ordinary and Finite executors agree on the reached allocation,
+initializer entry, return receipt, and final construction result. The seeded
+runner retains its published-call settlement. A named instance's `__dict__`
+operand validates the instance and class witnesses and reads its current
+dictionary handle. Exact dictionary displays use the existing allocation
+and comparison rules.
 
 Ordinary linked instance attributes use the same backing dictionary as
 the live `__dict__` handle. A checked attribute store looks up the receiver
@@ -905,14 +915,15 @@ the existing dictionary equality and insertion rules. A missing deletion
 reports `KeyError` with the original evaluated key. A failed preparation
 retains the reached heap and leaves the dictionary cell untouched. Ordinary
 and Finite execution agree on the write and the reached state. These
-mutations are in straight-line linked bodies. Initializers, replacement or
-deletion of `__dict__`, and descriptor dispatch remain outside this profile.
+mutations are in straight-line linked bodies, including admitted
+initializers. Replacement or deletion of `__dict__` and descriptor
+dispatch remain outside this profile.
 
-The byte-exact `test_object_class.py` prefix completes through the mutation
-and equality checkpoint on line 28 with supplemental stock bindings and
+The byte-exact `test_object_class.py` prefix completes through the
+construction checkpoint on line 34 with supplemental stock bindings and
 both pinned helper placements. The four fixed profiles stop at missing
 `object` on line 3 of the admitted prefix. The full pin parses and checked
-lowering first rejects the class on line 30, whose body defines `__init__`.
+lowering first rejects replacement of the dictionary on line 35.
 
 The adjacent keyword discard profile checks a bare call immediately
 after its undecorated function definition. The definition has one required

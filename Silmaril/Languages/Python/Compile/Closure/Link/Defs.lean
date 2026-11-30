@@ -119,7 +119,15 @@ def linkBody {layout : Layout} (first : Nat) (tree : ScopeTree) : Body.Code layo
     ⟨.discardCall callee arguments tail.code, tail.children⟩
   | .defineClass destination plan rest =>
     let tail := linkBody first tree rest
-    ⟨.defineClass destination plan tail.code, tail.children⟩
+    ⟨.defineClass destination plan none tail.code, tail.children⟩
+  | .defineClassMethod destination plan after name path methodLayout parameters captures body rest =>
+    let nested := linkBody (first + 1) tree body
+    let tail := linkBody (first + 1 + nested.children.length) tree rest
+    let entry : Entry Code := ⟨methodLayout, { parameters, body := nested.code }⟩
+    let ref : CodeRef := ⟨first, methodLayout⟩
+    let linked := { plan with method := some (⟨name, ref, captures⟩, after) }
+    let block := (((Block.mk path entry).withFreeVars tree).withCellVars tree).withCodeNames tree
+    ⟨.defineClass destination linked (some (path, ref)) tail.code, block :: (nested.children ++ tail.children)⟩
   | .mutate mutation rest =>
     let tail := linkBody first tree rest
     ⟨.mutate mutation tail.code, tail.children⟩

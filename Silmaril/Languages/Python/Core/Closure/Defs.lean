@@ -105,6 +105,7 @@ structure LinkedClass where
   moduleName : Core.Text
   base : Option CellId
   attributes : List (String × Core.Module.TupleDispatch.Element)
+  method : Option (String × Function) := none
   deriving DecidableEq, Repr
 
 structure LinkedInstance where

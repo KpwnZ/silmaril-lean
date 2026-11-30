@@ -98,17 +98,31 @@ def callStockObject (heap : HeapTable) (caller : Call.Saved Closure.Executor.Con
   | .ok value reached => (none, .receiving reached caller stack (.ok value))
   | .error error reached => fail reached stack error
 
-def invokeNative (heap : HeapTable) (caller : Call.Saved Closure.Executor.Continuation)
+def invokeNative (rows : CodeRows) (heap : HeapTable) (caller : Call.Saved Closure.Executor.Continuation)
     (stack : Stack) (arguments : List Value) : NativeCallable → Transition
   | .stockObject => callStockObject heap caller stack arguments.length
   | .linkedClass definition =>
-    match Closure.Executor.callLinkedClass preparation heap definition arguments.length with
-    | .ok value reached => (none, .receiving reached caller stack (.ok value))
-    | .error error reached => fail reached stack error
+    match Closure.Executor.prepareLinkedClass preparation heap definition arguments.length true with
+    | .error failure reached => fail reached stack failure
+    | .ok (instanceValue, none) reached =>
+      (none, .receiving reached caller stack (.ok (.linkedInstance instanceValue)))
+    | .ok (instanceValue, some fn) reached =>
+      let callee := Value.function fn
+      match Dispatch.dispatch rows callee (.linkedInstance instanceValue :: arguments) reached
+          (Closure.Executor.initializerCaller caller instanceValue) stack with
+      | .ok active => (some (.enter callee), enter active)
+      | .error failure => failDispatch reached stack failure
   | native =>
     match native.invokePure heap.project arguments with
     | .ok value => (none, .receiving heap caller stack (.ok value))
     | .error error => fail heap stack error
+
+def receiveInitializer (heap : HeapTable) (caller : Call.Saved Closure.Executor.Continuation) (stack : Stack)
+    (instanceValue : LinkedInstance) (destination : Option (Closure.Executor.Destination caller.layout))
+    (body : Closure.Executor.Body caller.layout) (value : Value) : Transition :=
+  match Class.finishInitializer heap.project instanceValue value with
+  | .ok result => (none, .receiving heap (Closure.Executor.afterInitializerCaller caller destination body) stack (.ok result))
+  | .error failure => fail heap stack failure
 
 def tryOperations {layout : Layout} (globals : GlobalLookup) :
     Try.Operations layout (Snapshot layout) (Closure.Executor.Operand layout) (Closure.Executor.NameRead layout) where
@@ -178,7 +192,7 @@ def advanceWith (rows : CodeRows) (globals : GlobalLookup) (builder : Class.Buil
     | .ok (value, values) reached =>
       let caller := ⟨_, source.frame, continuation⟩
       match value.nativeCallable? with
-      | some native => invokeNative reached caller stack values native
+      | some native => invokeNative rows reached caller stack values native
       | none =>
         match Dispatch.dispatch rows value values reached caller stack with
         | .ok active => (some (.enter value), enter active)
@@ -192,6 +206,8 @@ def advanceWith (rows : CodeRows) (globals : GlobalLookup) (builder : Class.Buil
     some <| match caller.continuation with
     | some (.store slot, body) => resumeStore ⟨heap, caller.frame⟩ slot value body stack
     | some (.discard, body) => (none, .running ⟨heap, caller.frame⟩ body stack)
+    | some (.initializer instanceValue destination, body) =>
+      receiveInitializer heap caller stack instanceValue destination body value
     | none => (none, .delivering heap stack (.ok value))
   | .receiving heap _ stack (.error error) => some (none, .delivering heap stack (.error error))
   | .finished .. | .faulted .. => none

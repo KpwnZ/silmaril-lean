@@ -23,10 +23,18 @@ inductive Read (layout : Layout) where
   | capture (name : String) (slot : CaptureSlot layout)
   deriving Repr
 
+structure Method (layout : Layout) where
+  name : String
+  ref : CodeRef
+  captures : Fin ref.layout.captures → CaptureSlot layout
+
+abbrev Assignments (layout : Layout) := List (String × Read layout)
+
 structure Plan (layout : Layout) (operand : Type) where
   name : String
   base : Option operand
-  assignments : List (String × Read layout)
+  assignments : Assignments layout
+  method : Option (Method layout × Assignments layout) := none
 
 def reserved (name : String) : Bool := name.startsWith "__"
 
@@ -34,16 +42,22 @@ def unboundFreeName (name : String) : RuntimeError :=
   .raisedInstance (.message .nameError (Core.Text.ofString
     s!"cannot access free variable '{name}' where it is not associated with a value in enclosing scope"))
 
+def readNamespace (fields : Fields) (method : Option (String × Function)) (name : String) :
+    Option Value :=
+  match fields.lookup name with
+  | some value => some (Value.ofTupleElement value)
+  | none => (method.filter (·.1 == name)).map fun entry => .function entry.2
+
 def Read.eval {layout : Layout} (globals : String → Option Value) (heap : Heap)
-    (frame : Frame layout) (fields : Fields) : Read layout → Except Failure Value
+    (frame : Frame layout) (fields : Fields) (method : Option (String × Function)) :
+    Read layout → Except Failure Value
   | .literal value => .ok (Value.ofTupleElement value)
   | .namespaceName name =>
-    match fields.lookup name with
-    | some value => .ok (Value.ofTupleElement value)
-    | none => (globals name).elim (.error (.defined (.nameError name))) .ok
+    ((readNamespace fields method name).orElse fun _ => globals name).elim
+      (.error (.defined (.nameError name))) .ok
   | .capture name slot =>
-    match fields.lookup name with
-    | some value => .ok (Value.ofTupleElement value)
+    match readNamespace fields method name with
+    | some value => .ok value
     | none => heap.read (frame.captureCell slot) (unboundFreeName name)
 
 def bindField (fields : Fields) (name : String) (value : Core.Module.TupleDispatch.Element) : Fields :=
@@ -52,9 +66,10 @@ def bindField (fields : Fields) (name : String) (value : Core.Module.TupleDispat
   else fields ++ [(name, value)]
 
 def runBody {layout : Layout} (globals : String → Option Value) (heap : Heap)
-    (frame : Frame layout) (assignments : List (String × Read layout)) : Except Failure Fields :=
-  assignments.foldlM (init := []) fun fields (name, read) => do
-    let value ← read.eval globals heap frame fields
+    (frame : Frame layout) (assignments : Assignments layout) (before : Fields := [])
+    (method : Option (String × Function) := none) : Except Failure Fields :=
+  assignments.foldlM (init := before) fun fields (name, read) => do
+    let value ← read.eval globals heap frame fields method
     let some scalar := value.tupleElement? | throw .unsupportedClass
     return bindField fields name scalar
 
@@ -88,16 +103,24 @@ def selectBase (heap : Heap) : Option Value → Except Failure Base
 /-- Evaluate the implicit module read and then the assignments. A rejected
 metaclass call cannot publish the class. The body has a fresh namespace. -/
 def build {layout : Layout} (globals : String → Option Value) (heap : Heap) (frame : Frame layout)
-    (name : String) (base : Option Value) (assignments : List (String × Read layout)) :
-    Except Failure LinkedClass := do
+    (name : String) (base : Option Value) (assignments : Assignments layout)
+    (method : Option (Method layout × Assignments layout) := none) : Except Failure LinkedClass := do
   let selected ← selectBase heap base
   let some value := globals "__name__" | throw (.defined (.nameError "__name__"))
   let .text moduleName := value | throw .unsupportedClass
   let fields ← runBody globals heap frame assignments
+  let (fields, method) ← match method with
+    | none => pure (fields, none)
+    | some (checked, remaining) => do
+      let fn := frame.closure checked.ref checked.captures
+      let method := some (checked.name, fn)
+      let priorFields := fields.filter (·.1 != checked.name)
+      let after ← runBody globals heap frame remaining priorFields method
+      pure (after, if (after.lookup checked.name).isSome then none else method)
   match selected with
   | .rejects error => throw (.defined error)
-  | .object => return ⟨⟨heap.next⟩, name, moduleName, none, fields⟩
-  | .linked identity => return ⟨⟨heap.next⟩, name, moduleName, some identity, fields⟩
+  | .object => return ⟨⟨heap.next⟩, name, moduleName, none, fields, method⟩
+  | .linked identity => return ⟨⟨heap.next⟩, name, moduleName, some identity, fields, method⟩
 
 def instanceParts (heap : Heap) : Value →
     Except Failure (LinkedClass × Core.Module.Dictionary.Object × List Core.Module.Dictionary.Entry)
@@ -126,18 +149,70 @@ def instanceDictionary (heap : Heap) : Value → Except Failure Value
     else .error .unsupportedClass
   | receiver => (instanceParts heap receiver).map fun (_, dictionary, _) => .dictionary dictionary
 
-/-- Class namespace fallback follows only live, earlier class definitions. -/
-def lookupField (heap : Heap) (field : String) : Nat → LinkedClass → Except Failure (Option Core.Module.Dictionary.Atom)
+/-- Class namespace lookup follows only live, earlier class definitions. -/
+def lookupMember {α : Type} (heap : Heap) (select : LinkedClass → Option α) :
+    Nat → LinkedClass → Except Failure (Option α)
   | 0, _ => .error .unsupportedClass
   | fuel + 1, definition =>
-    match definition.attributes.lookup field, definition.base with
+    match select definition, definition.base with
     | some value, _ => .ok (some value)
     | none, none => .ok none
     | none, some base => do
       let some (some (.linkedClass parent)) := heap.lookup base | throw .unsupportedClass
       unless parent.identity = base && base.address < definition.identity.address do
         throw .unsupportedClass
-      lookupField heap field fuel parent
+      lookupMember heap select fuel parent
+
+def lookupField (heap : Heap) (field : String) (definition : LinkedClass) :
+    Except Failure (Option Core.Module.Dictionary.Atom) := do
+  let member ← lookupMember heap (fun cls =>
+    match cls.attributes.lookup field with
+    | some value => some (some value)
+    | none => (cls.method.filter (·.1 == field)).map fun _ => none) heap.next definition
+  match member with
+  | some none => throw .unsupportedClass
+  | _ => return member.join
+
+def initializer (heap : Heap) (definition : LinkedClass) : Except Failure (Option Function) :=
+  if Heap.liveClass heap definition then
+    lookupMember heap (fun cls => (cls.method.filter (·.1 == "__init__")).map Prod.snd) heap.next definition
+  else .error .unsupportedClass
+
+def returnTypeName (heap : Heap) : Value → Option String
+  | .int _ => some "int"
+  | .bool _ => some "bool"
+  | .float64 _ => some "float"
+  | .text _ => some "str"
+  | .none => some "NoneType"
+  | .function _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper => some "function"
+  | .tuple _ | .tupleObject _ => some "tuple"
+  | .dictionary _ => some "dict"
+  | .stockHasattr => some "builtin_function_or_method"
+  | .stockObject _ => some "object"
+  | .stockObjectClass | .stockTypeClass | .linkedClass _ | .exceptionClass _ => some "type"
+  | .linkedInstance instanceValue => (instanceParts heap (.linkedInstance instanceValue)).toOption.map
+      fun (definition, _, _) => definition.name
+  | .exceptionInstance exception => some <| match exception.classify with
+    | .exception => "Exception"
+    | .assertionError => "AssertionError"
+    | .attributeError => "AttributeError"
+    | .keyError => "KeyError"
+    | .nameError => "NameError"
+    | .unboundLocalError => "UnboundLocalError"
+    | .typeError => "TypeError"
+    | .valueError => "ValueError"
+    | .zeroDivisionError => "ZeroDivisionError"
+    | .overflowError => "OverflowError"
+    | .runtimeError => "RuntimeError"
+  | .dictionaryData _ => none
+
+def finishInitializer (heap : Heap) (instanceValue : LinkedInstance) :
+    Value → Except Failure Value
+  | .none => .ok (.linkedInstance instanceValue)
+  | value => do
+    let some name := returnTypeName heap value | throw .unsupportedClass
+    let typeName := String.fromUTF8Lossy (name.toUTF8.extract 0 200)
+    throw (.defined (typeError s!"__init__() should return None, not '{typeName}'"))
 
 def readAttribute (heap : Heap) (receiver : Value) (field : String) : Except Failure Value := do
   if reserved field then throw .unsupportedClass
@@ -149,7 +224,7 @@ def readAttribute (heap : Heap) (receiver : Value) (field : String) : Except Fai
     let (definition, _, entries) ← instanceParts heap receiver
     let value ← match Core.Module.Dictionary.lookup entries (attributeKey field) with
       | some value => pure (some value)
-      | none => lookupField heap field heap.next definition
+      | none => lookupField heap field definition
     (value.map Value.ofTupleElement).elim (.error (missingAttribute definition.name field)) .ok
 
 /-- The source expression of a store precedes target evaluation. For item
