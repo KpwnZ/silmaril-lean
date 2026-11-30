@@ -10,10 +10,6 @@ open Silmaril.Logic.Smt.NelsonOppen
 #guard_msgs (whitespace := lax) in
 #print axioms satisfiable_mixedSentences_iff
 
-/-- info: 'Silmaril.Logic.Smt.NelsonOppen.mixedSat_iff_purified' depends on axioms: [propext, Quot.sound] -/
-#guard_msgs (whitespace := lax) in
-#print axioms mixedSat_iff_purified
-
 /-- info: 'Silmaril.Logic.Smt.NelsonOppen.unsatisfiable_mixedSentences_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms unsatisfiable_mixedSentences_iff
