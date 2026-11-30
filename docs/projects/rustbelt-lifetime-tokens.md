@@ -571,6 +571,34 @@ converted reference, integer, local context, and pool.
 | [`typing/lft_contexts.v`][source-lctx-incl] | `4ef1eeb3df38b8e9b7666a9117adc39a7521cdc16e3189491052ef2cf947de09` |
 | [`typing/type_context.v`][source-subtype-tctx] | `6b460831ab51b183ab61862e9842276015ee5c2cb2927d5fe15336f57237158b` |
 
+## Packed semantic types
+
+`PackedType` is the subtype of the frozen product of discrete size,
+pointwise ownership, and pointwise sharing. Its predicate checks
+persistent sharing, ownership length, sharing with the exact token
+at any mask containing `↑lftN`, and shortening from `κ` to `κ'`
+given `κ' ⊑ κ`. `packPointee` uses these existing pointee fields
+and the ownership-size proof. Packing and unpacking recover the same
+data, and projection recovers the original `PointeeSharing`.
+[Frozen type record][source-type-record] · [Frozen packing][source-type-pack] ·
+[Lean packed API][packed-thms]
+
+The packed OFE has the data's pointwise distance. Completion preserves
+all four laws. The sharing law uses non-expansiveness of the borrowed
+payload and the fancy update at the same mask. Size, ownership, and
+sharing projections respect distance, and `type_incl` is persistent and
+non-expansive in both arguments. The source's separate `TyWf` and
+constructor contractiveness classes remain outside this packed record.
+[Frozen laws at completion][source-type-cofe] · [Frozen inclusion][source-type-incl]
+
+`type_incl_trans` composes `a → b → c` for size, ownership, and sharing.
+`subtype_trans` reuses the same local context fraction and external
+context for both premises. `shr_mono` uses the proved shortening and
+covariance rule through the packed projection. The client widens a
+literal through nonnegative integers to all integers, shortens a static
+shared reference, and reads it with the local token loan.
+[Frozen composition][source-type-incl-trans] · [Lean client][packed-checks]
+
 ## Remaining lifetime rules and adequacy
 
 - The CPS model has a WP adequacy bridge and closed soundness from semantic
@@ -590,6 +618,7 @@ lake build --wfail +Silmaril.Semantics.Rust.RustBelt.Lifetime.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.Fracture.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.Nested.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.Subtype.Checks \
+  +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.PackedType.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Checks
 scripts/check-layout.sh
@@ -652,6 +681,12 @@ scripts/check-layout.sh
 [shared-nested-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Shared/Nested/Checks.lean
 [source-shr-subtype]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/shr_bor.v#L22-39
 [source-type-incl]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L523-532
+[source-type-record]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L22-48
+[source-type-pack]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L154-208
+[source-type-cofe]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L210-222
+[source-type-incl-trans]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L542-573
+[packed-thms]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/PackedType/Thms.lean
+[packed-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/PackedType/Checks.lean
 [source-lctx-incl]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lft_contexts.v#L86-90
 [source-subtype-tctx]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v#L217-223
 [shared-subtype-thms]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Shared/Subtype/Thms.lean
