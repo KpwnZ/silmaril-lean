@@ -35,18 +35,28 @@ CERBERUS_TARGETS := CerberusTests cerb-lean ail-lean core-lean core-elab cfront 
 CCOMP_TARGETS := ccomp ccomp-legacy ccomp-verified csem decompile
 CHECK_TARGETS ?= sqlite_file_format_compatibility sqlite_lean sqlite_image_lean Silmaril SilmarilSpecTec SilmarilSpecTecMeta SilmarilWasiWit SilmarilWasmProject SilmarilLogicGraphData ProjectSelfTest wasm-pages elf-pages wasm-region-map $(WASM_TOOLS) wasm-shell-lean $(CERBERUS_TARGETS) SysVTvExample CompilesToExamples cexplorer-export $(CCOMP_TARGETS)
 CHECK_TARGETS += +Silmaril.X86.PureLeaf.Thms +Silmaril.X86.PureLeaf.CFG.Thms sqlite-pure-propose
+CHECK_TARGETS += +Silmaril.Proofs.Semantics.ModuleTranslation.Link.Checks \
+	+Silmaril.Proofs.Elf.Link.Translation.Checks
 CHECK_TARGETS += +Silmaril.Elf.Corpus.SqliteJulianDay.Thms
 CHECK_TARGETS += +Silmaril.Elf.Corpus.SqliteJulianDay.Bag.Thms +Silmaril.Elf.Corpus.SqliteJulianDay.Bag.Call.Thms
 CHECK_TARGETS += +Silmaril.Elf.Corpus.SqliteTranslationRecord.Checks
 CHECK_TARGETS += +Silmaril.Elf.LeafBundle.Thms +Silmaril.Elf.LeafBundle.Dasl.Thms
+SQLITE_LEMON_LOOKAHEAD_TARGET := +Silmaril.Formats.Sqlite.Grammar.Lemon.Pinned.Lookahead.Thms
+SQLITE_LEMON_FIRST_TARGET := +Silmaril.Formats.Sqlite.Grammar.Lemon.Pinned.First.Thms
+SQLITE_LEMON_AUTOMATON_TARGET := +Silmaril.Formats.Sqlite.Grammar.Lemon.Pinned.Construction.Thms
 SQLITE_LEMON_TARGETS := sqlite-lemon-tables +Silmaril.Formats.Lemon.Runtime.Tests \
+	+Silmaril.Formats.Sqlite.Grammar.Lemon.Normalized.Thms \
 	+Silmaril.Formats.Sqlite.Sql.Transactions.Lemon.Pinned.Thms \
 	+Silmaril.Formats.Lemon.Runtime.Execution.Thms +Silmaril.Formats.Lemon.Table.Thms \
 	+Silmaril.Formats.Lemon.Table.Runtime.Thms +Silmaril.Formats.Lemon.Table.Runtime.Push.Thms \
 	+Silmaril.Formats.Lemon.Semantics.Tests
+SQLITE_LEMON_TARGETS += $(SQLITE_LEMON_AUTOMATON_TARGET) $(SQLITE_LEMON_FIRST_TARGET) $(SQLITE_LEMON_LOOKAHEAD_TARGET)
 CHECK_TARGETS += $(SQLITE_LEMON_TARGETS)
 CHECK_TARGETS += +Silmaril.Proofs.Semantics.FunctionBag.Example +Silmaril.Machine.FunctionBag.Defs
+CHECK_TARGETS += +Silmaril.Semantics.FunctionBag.Graph.Thms \
+	+Silmaril.Elf.Corpus.SqliteJulianDay.Bag.Graph.Examples
 CHECK_TARGETS += +Silmaril.Wasm.Execution.Core.MemoryProfile.Thms LetIterPackingImportTests LetIterWeakTreeSoundnessTests PEGCoreTests
+CHECK_TARGETS += +Silmaril.Wasm.Link.Relational.Checks
 CHECK_TARGETS += PEGIRBridgeTests PEGForwardCFGTests
 CHECK_TARGETS += DuoidalTests
 CHECK_TARGETS += PeggyDialectTests
@@ -64,6 +74,7 @@ CHECK_TARGETS += PEGRulesTests
 CHECK_TARGETS += PEGCanonicalWhileTests
 CHECK_TARGETS += +Silmaril.SSA.Isotope.LetParIter.Refinement.Thms
 CHECK_TARGETS += +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Lowering.Axioms
+CHECK_TARGETS += +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.Axioms
 CHECK_TARGETS += +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Axioms
 CHECK_TARGETS += DatetimeFalsehoodClockTests
 
@@ -72,6 +83,8 @@ SQLITE_LEMON_TARGETS += $(SQLITE_LEMON_SOURCE_TARGET)
 SQLITE_LEMON_CONTROL := +Silmaril.Formats.Sqlite.Grammar.Lemon.Emitted.Thms
 SQLITE_LEMON_TARGETS += $(SQLITE_LEMON_CONTROL)
 SQLITE_LEMON_TARGETS += +Silmaril.Formats.Sqlite.Grammar.Lemon.Emitted.SourceLoop.Thms
+SQLITE_LEMON_TARGETS += +Silmaril.Formats.Sqlite.Grammar.Lemon.Emitted.SourceLoop.Sequence.Thms \
+	+Silmaril.Formats.Lemon.Semantics.Execution.SourceLoop.Thms
 
 # Files Lake never reads. Source gates and standalone tool checks are separate.
 SCOPE_EXCLUDE := 'docs/**' '**/*.md' 'scripts/**' 'apps/**' 'problems/**' 'specs/wasm/**' \
@@ -115,6 +128,8 @@ CHECK_TARGETS += parquet-physical-writer-regression
 CHECK_TARGETS += +Silmaril.Formats.Parquet.FlatScan.Thms parquet-flat-scan-regression
 CHECK_TARGETS += +Silmaril.SSA.MLIR.Arith.ModuleTranslation.Checks
 CHECK_TARGETS += +Silmaril.SSA.LambdaRTL.ModuleTranslation.Checks
+CHECK_TARGETS += +Silmaril.Semantics.RelationSandwich.Checks
+CHECK_TARGETS += +Silmaril.Elf.Corpus.SqliteLeaves.TranslationCeiling.SandwichChecks
 CHECK_TARGETS += +Silmaril.Semantics.TranslationCeiling.Thms +Silmaril.Logic.Inst.TranslationCeiling.Thms
 CHECK_TARGETS += +Silmaril.Elf.Corpus.SqliteLeaves.TranslationCeiling.Checks
 CHECK_TARGETS += +Silmaril.Proofs.Semantics.PureCallEvidence.Examples
@@ -129,10 +144,27 @@ CHECK_TARGETS += +Silmaril.Logic.ACL2.Standard.BitSelection.Tests
 CHECK_TARGETS += +Silmaril.Logic.ACL2.Standard.FixedWidth.Tests
 CHECK_TARGETS += +Silmaril.Logic.ACL2.Standard.FixedLayout.Tests
 CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Schema.Tests
-CHECK_TARGETS += +Silmaril.Logic.Smt.DPLLT.Calculus.Tests +Silmaril.Logic.Smt.DPLLT.Calculus.Search.Tests
-CHECK_TARGETS += +Silmaril.Logic.Smt.DPLLT.Calculus.Uflia.Tests
-CHECK_TARGETS += +Silmaril.Logic.Smt.DPLLT.Clausification.Adapter.Tests
-CHECK_TARGETS += +Silmaril.Logic.Smt.DPLLT.Clausification.Uflia.Tests
+PROOF_SOLVER_TARGETS := +Silmaril.Logic.Institution.Specification.Examples \
+	+Silmaril.Logic.Institution.Solving.Examples +Silmaril.Logic.Institution.Solving.Nonhalting.Examples \
+	+Silmaril.Logic.SAT.Carrier.Examples +Silmaril.Logic.SAT.Institution.Examples \
+	+Silmaril.Proofs.Logic.SAT.LRAT.Examples +Silmaril.Logic.ATP.LRAT.Examples \
+	+Silmaril.ProofFormats.Alethe.Examples +Silmaril.ProofFormats.Alethe.RigidEquality.Examples \
+	+Silmaril.ProofFormats.Alethe.Convention.Examples \
+	+Silmaril.Logic.Tableau.Propositional.Tests +Silmaril.Logic.Tableau.Propositional.Search.Tests \
+	+Silmaril.Logic.Tableau.FirstOrder.Tests +Silmaril.Logic.Smt.Euf.Tests \
+	+Silmaril.Logic.Smt.DPLLT.Calculus.Tests +Silmaril.Logic.Smt.DPLLT.Calculus.Search.Tests \
+	+Silmaril.Logic.Smt.DPLLT.Calculus.Uflia.Tests +Silmaril.Logic.Smt.DPLLT.Clausification.Tests \
+	+Silmaril.Logic.Smt.DPLLT.Clausification.Adapter.Tests +Silmaril.Logic.Smt.DPLLT.Clausification.Uflia.Tests \
+	+Silmaril.Logic.Smt.DPLLT.Clausification.Adapter.Uflia.Examples \
+	+Silmaril.Logic.Smt.DPLLT.Clausification.Adapter.Uflia.Audits \
+	+Silmaril.Logic.Smt.NelsonOppen +Silmaril.Logic.Smt.NelsonOppen.Examples \
+	+Silmaril.Logic.Smt.NelsonOppen.Audits \
+	+Silmaril.Logic.LinArith.Integer.Examples +Silmaril.Logic.LinArith.Integer.Audits
+CHECK_TARGETS += $(PROOF_SOLVER_TARGETS)
+
+.PHONY: check-proof-solvers
+check-proof-solvers:
+	$(MAKE) check CHECK_TARGETS='$(PROOF_SOLVER_TARGETS)'
 
 # The release suites run when CHECK_TARGETS holds the executables. A change scoped to a library
 # that wasm-opt imports puts only wasm-opt in scope, so the other release binaries are built first.
@@ -229,6 +261,7 @@ check-runtime-core:
 	$(if $(filter Silmaril +Silmaril.Logic.ACL2.X86Run.WithStep.Frontier.Defs +Silmaril.Logic.ACL2.X86Run.WithStep.Frontier.Tests,$(CHECK_TARGETS)),\
 		LAKE="$(LAKE)" $(PYTHON) -B tools/acl2-x86isa/check_frontier_dependencies.py --lean)
 	$(if $(filter Silmaril +Silmaril.Logic.ACL2.Packages.% +Silmaril.ProofFormats.ACL2.Packages.%,$(CHECK_TARGETS)),$(MAKE) acl2-package-source-check)
+	$(if $(filter Silmaril +Silmaril.ProofFormats.ACL2.Packages.Recursive.% +Silmaril.Proofs.ProofFormats.ACL2.Packages.Recursive,$(CHECK_TARGETS)),$(MAKE) acl2-package-recursive-source-check)
 	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.%,$(CHECK_TARGETS)),$(MAKE) tla-acp-source-check)
 	$(if $(filter Silmaril +Silmaril.Logic.Abstraction +Silmaril.Logic.Abstraction.% +Silmaril.Proofs.Logic.Abstraction.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.Logic.Abstraction && \
 		for suite in Regression Soundness Comparisons; do \
@@ -349,6 +382,11 @@ acl2-package-source-check:
 	$(LAKE) build --wfail +Silmaril.ProofFormats.ACL2.Packages.Defs +Silmaril.ProofFormats.ACL2.Defs +Silmaril.Logic.ACL2.Books.Examples
 	$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true --run tests/acl2/CheckPackages.lean
 	$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true --run tests/acl2/CheckSource.lean
+
+.PHONY: acl2-package-recursive-source-check
+acl2-package-recursive-source-check:
+	$(LAKE) build --wfail +Silmaril.ProofFormats.ACL2.Packages.Recursive.Thms +Silmaril.Logic.ACL2.Standard.Objects.CdrSize
+	$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true --run tests/acl2/CheckPackageRecursion.lean
 
 tla-acp-source-check:
 	LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-acp-source-acceptance/check.py
@@ -484,7 +522,12 @@ check-integrations-tools:
 	$(if $(filter Silmaril +Silmaril.Elf.Corpus.SqliteTranslationRecord.%,$(CHECK_TARGETS)),$(PYTHON) -I scripts/check-sqlite-translation-record.py)
 	$(if $(filter sqlite-lemon-tables $(SQLITE_LEMON_CONTROL),$(CHECK_TARGETS)),\
 	  $(LAKE) build --wfail sqlite-lemon-tables && bash tools/sqlite-lemon/check.sh --push,\
-	  $(if $(filter $(SQLITE_LEMON_SOURCE_TARGET),$(CHECK_TARGETS)),bash tools/sqlite-lemon/check.sh --source-only))
+	  $(if $(filter $(SQLITE_LEMON_SOURCE_TARGET) $(SQLITE_LEMON_AUTOMATON_TARGET) $(SQLITE_LEMON_FIRST_TARGET) $(SQLITE_LEMON_LOOKAHEAD_TARGET),$(CHECK_TARGETS)),\
+	    bash tools/sqlite-lemon/check.sh \
+	      $(if $(filter $(SQLITE_LEMON_SOURCE_TARGET),$(CHECK_TARGETS)),--source-only) \
+	      $(if $(filter $(SQLITE_LEMON_AUTOMATON_TARGET),$(CHECK_TARGETS)),--automaton-only) \
+	      $(if $(filter $(SQLITE_LEMON_FIRST_TARGET),$(CHECK_TARGETS)),--first-only) \
+	      $(if $(filter $(SQLITE_LEMON_LOOKAHEAD_TARGET),$(CHECK_TARGETS)),--lookahead-only)))
 	$(if $(filter Silmaril +Silmaril.Wasm.Execution.Core.Entry.Determinism.Thms,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true tests/wasm/operational-determinism/Regression.lean)
 	$(if $(filter Silmaril +Silmaril.Wasm.Execution.Core.GlobalProfile.Thms,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true tests/wasm/global-profile/Regression.lean)
 	$(if $(filter Silmaril +Silmaril.Wasm.Execution.Core.Entry.ClosedFunctional.Thms,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.Wasm.Det.NaN.Litmus.Thms +Silmaril.Wasm.Execution.Core.Exec.InstantiateIff && $(LAKE) env lean -DwarningAsError=true tests/wasm/closed-functional/Regression.lean)
