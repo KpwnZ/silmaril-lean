@@ -216,8 +216,6 @@ private def segmentEnd (segment : PathSegment Ty PathName) : Nat :=
 private def parsePath (context : PathContext)
     (parse : Cursor → Except Diagnostic (Parsed Ty)) (fuel : Nat) (c : Cursor) :
     Except Diagnostic (Parsed (SourcePath Ty)) := do
-  if (punct '<' c).isSome then
-    throw (diagnostic .unsupported c.span "qualified paths are outside this profile")
   let (leading, c) := match colonColon c with
     | some (span, rest) => (some span, rest)
     | none => (none, c)
@@ -229,6 +227,24 @@ private def parsePath (context : PathContext)
   let start := leading.elim first.name.span.startByte Span.startByte
   let last := steps.getLast?.elim first (·.segment)
   return (⟨⟨start, segmentEnd last⟩, leading, first, steps⟩, rest)
+
+private def parseQualifiedPath (context : PathContext)
+    (parse : Cursor → Except Diagnostic (Parsed Ty)) (fuel : Nat) (c : Cursor) :
+    Except Diagnostic (Parsed (QualifiedPath Ty)) := do
+  let (openAngle, rest) ← requirePunct '<' c
+  let (selfTy, rest) ← parse rest
+  let (asTrait, rest) ←
+    if let some (asSpan, rest) := word "as" rest then do
+      let (traitPath, rest) ← parsePath .ty parse fuel rest
+      pure (some (asSpan, traitPath), rest)
+    else pure (none, rest)
+  let (closeAngle, rest) ← requirePunct '>' rest
+  let (separator, rest) ← require (colonColon rest) rest "::"
+  let (first, rest) ← pathSegment parse fuel context rest
+  let (steps, rest) ← pathSteps parse context fuel fuel rest
+  let last := steps.getLast?.elim first (·.segment)
+  return (⟨⟨openAngle.startByte, segmentEnd last⟩, openAngle, selfTy, asTrait, closeAngle,
+    ⟨separator, first⟩, steps⟩, rest)
 
 private def identSegment (segment : PathSegment Ty PathName) : Option (PathSegment Ty) := do
   let .ident name := segment.name | none
@@ -282,6 +298,9 @@ private def parseTy : Nat → Cursor → Except Diagnostic (Parsed Ty)
         else throw (expected afterStar "const or mut after *")
       let (pointee, rest) ← parseTy fuel afterQualifier
       return (.rawPtr ⟨star.startByte, pointee.span.endByte⟩ star qualifier mutability pointee, rest)
+    if (punct '<' c).isSome then
+      let (path, rest) ← parseQualifiedPath .ty (parseTy fuel) fuel c
+      return (.qualifiedPath path, rest)
     let (path, rest) ← parsePath .ty (parseTy fuel) fuel c
     return (pathAs Ty.path Ty.multiPath Ty.sourcePath path, rest)
 termination_by structural fuel _ => fuel
@@ -357,6 +376,9 @@ private def parseAtom : Nat → Cursor → Except Diagnostic (Parsed Operand)
       return (⟨.block block, trivial⟩, rest)
     if let .leaf span (.decimal digits) :: rest := c.trees then
       return (⟨.natLit span digits, trivial⟩, { c with trees := rest })
+    if (punct '<' c).isSome then
+      let (path, rest) ← parseQualifiedPath .expr (parseTy fuel) fuel c
+      return (⟨.qualifiedPath path, trivial⟩, rest)
     let (path, rest) ← parsePath .expr (parseTy fuel) fuel c
     return (pathAs (fun span name args => ⟨.path span name args, trivial⟩)
       (fun span path => ⟨.multiPath span path, trivial⟩)
@@ -492,11 +514,18 @@ public def identPrefix (eofByte : Nat) (trees : List TokenTree) :
   let (name, rest) ← identifier ⟨trees, eofByte⟩
   return (name, rest.trees)
 
-/-- Use the shared general path production at the front of grouped siblings. -/
+/-- Use the shared unqualified path production at the front of grouped siblings. -/
 public def pathPrefix (context : PathContext) (eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (SourcePath Ty × List TokenTree) := do
   let fuel := budget eofByte
   let (path, rest) ← parsePath context (parseTy fuel) fuel ⟨trees, eofByte⟩
+  return (path, rest.trees)
+
+/-- Use the shared qualified path production at the front of grouped siblings. -/
+public def qualifiedPathPrefix (context : PathContext) (eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (QualifiedPath Ty × List TokenTree) := do
+  let fuel := budget eofByte
+  let (path, rest) ← parseQualifiedPath context (parseTy fuel) fuel ⟨trees, eofByte⟩
   return (path, rest.trees)
 
 /-- Use the existing type grammar with the source-sized budget. -/

@@ -154,9 +154,6 @@ example : issue (parseExpr "a::b<T>") = some (.parse, .trailingInput, ⟨4, 5⟩
 example : issue (parseExpr "a::b::<T U>") = some (.parse, .expected, ⟨9, 10⟩) := by cbv
 example : issue (parseExpr "a::b::<T") = some (.parse, .expected, ⟨8, 8⟩) := by cbv
 
-example : issue (parseExpr "<T as Tr>::m") = some (.parse, .unsupported, ⟨0, 1⟩) := by cbv
-example : issue (parseFile "fn f(x: <T as Tr>::A) {}") =
-    some (.parse, .unsupported, ⟨8, 9⟩) := by cbv
 example : issue (parseExpr "::") = some (.parse, .expected, ⟨2, 2⟩) := by cbv
 example : issue (parseExpr "::self::") = some (.parse, .expected, ⟨8, 8⟩) := by cbv
 example : issue (parseFile "fn f(x: Self::) {}") = some (.parse, .expected, ⟨14, 14⟩) := by cbv

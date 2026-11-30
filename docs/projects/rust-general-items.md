@@ -205,8 +205,8 @@ An array length is exactly one grouped `Leaf.decimal` token, an unsuffixed
 base-10 integer spelling with any lexer-admitted underscores. Const names,
 suffixed or nondecimal integers, inferred lengths, and other const expressions
 are deferred, along with length evaluation and validation. Type macros, `_`,
-`!`, bare function types, trait object and `impl Trait` types, qualified paths,
-and parenthesized path arguments are outside this fragment.
+`!`, bare function types, trait object and `impl Trait` types, and parenthesized
+path arguments are outside this fragment.
 [Pinned Rust Reference, types](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/types.md)
 
 These types compose wherever the shared parser already reads a type, including
@@ -246,6 +246,64 @@ With `-Zparse-crate-root-only` in place of `-Zunpretty=ast-tree`, rustc rejects
 `type Probe = FORM;` for each of `[T;]`, `[T 1]`, `(T U)`, `(T,,U)`, `*T`, and
 `*mut`. It parses `[T; N]`, `[T; 0x10]`, `[T; 1usize]`, and `[T; 1+2]`, which
 are outside the decimal-token length scope above.
+
+## Qualified paths
+
+The shared type and expression grammar accepts `<Ty>::Item` and
+`<Ty as TraitPath>::Item`, each with further `::Segment` steps. The `Ty`
+position accepts the existing type grammar, including compound types and nested
+qualifications. The trait path after `as` uses type-path syntax in both
+contexts. Each following segment accepts the existing type-shaped angle
+arguments. Type tails allow `<...>` or `::<...>`, and expression tails require
+`::<...>`. Expression calls are parsed as a postfix on the qualified path.
+[Pinned Rust Reference, paths](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/paths.md#qualified-paths)
+
+`Ty.qualifiedPath` and `Expr.qualifiedPath` both carry `QualifiedPath Ty`.
+It records the full half-open UTF-8 range, the two qualification angles, the
+self type, the optional `as` range and `SourcePath Ty`, and each following
+segment with its joint `::` and written arguments. Nested types retain their
+existing AST ranges. `Grammar.parseQualifiedPathPrefix` takes an explicit
+type or expression context and returns the original following siblings, such
+as an expression's call group. `Grammar.parsePathPrefix` takes an unqualified
+path. [Exact AST, sibling and diagnostic fixtures](../../Silmaril/Languages/Rust/Frontend/QualifiedPathChecks.lean)
+
+The legacy `File` still admits free functions, whose signatures and bodies use
+this shared syntax. General item fields and associated function signatures and
+bodies also use it. Impl headers still require unqualified identifier paths
+without arguments. Borrow and Cell lowering reject qualified expression paths
+at their closed admissions, and their type checks retain their original
+accepted shapes. `$crate`, parenthesized type path arguments, generic lifetime
+and const parameters and arguments, bounds, and `where` clauses remain open.
+Expansion, resolution, and semantic checking are outside this syntax layer.
+
+### Rust 1.85.0 parse evidence
+
+Edition 2024 on `rustc 1.85.0` (`4d91de4e48198da2e33413efdcd9cd2cc0c46688`)
+yields `QSelf` nodes in the pre-expansion AST. Their `position` is zero for
+`<T>::Item` and counts the path segments before the associated tail when `as`
+is written. The probes exercise unresolved names and do not require type
+checking. [Pinned rustc qualified path parser](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_parse/src/parser/path.rs#L74-L114)
+
+```sh
+probe() {
+  RUSTC_BOOTSTRAP=1 rustup run 1.85.0 rustc --edition=2024 --crate-type=lib -Zunpretty=ast-tree -
+}
+probe <<'RS'
+type A = <T>::Item;
+type B = (<<T>::A as Tr>::Item<<U>::B,>::End::<V>, Next);
+fn paths() {
+    call(<T>::A,<U as Tr>::B());
+    /*é*/ <(T, [*mut U; 1]) as ::a::Tr<V<W>>>::r#type::<Z,>::m()
+}
+RS
+for ty in '<as Tr>::Item' '<T r#as Tr>::Item' '<T as>::Item' '<T as Tr::>::Item' \
+          '<T as Tr<U>::Item' '<T>Item' '<T>: :Item' '<T>::::Item' '<T>' '<T>::'; do
+  if printf 'type A = %s;\n' "$ty" | probe >/dev/null; then exit 1; fi
+done
+for expr in '<T>::Item::' '<T>::Item : : tail' '<T>::Item<U>' 'call(<T>::A <U as Tr>::B())'; do
+  if printf 'fn paths() { %s }\n' "$expr" | probe >/dev/null; then exit 1; fi
+done
+```
 
 ## Extending and checking the grammar
 

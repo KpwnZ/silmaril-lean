@@ -200,7 +200,7 @@ private def sourceError (source : String) : Option ErrorKind :=
   | some (.ok plan) => plan.initial == 1 && plan.actions.isEmpty
   | _ => false
 
-#guard ["(u8)", "(u8,)", "[u8]", "[u8; 1]", "*const u8", "*mut u8"].all fun ty =>
+#guard ["(u8)", "(u8,)", "[u8]", "[u8; 1]", "*const u8", "*mut u8", "<T as Tr>::Byte"].all fun ty =>
   sourceError ("fn test() { let mut cell: " ++ ty ++ " = 1; }") == some .expectedCell &&
   sourceError ("fn id<T>(x: T) -> T { x } fn test() { let mut cell = id::<" ++ ty ++ ">(1); }") ==
     some .expectedByteTypeArgument
@@ -213,5 +213,8 @@ private def sourceError (source : String) : Option ErrorKind :=
 
 #guard sourceError "fn test() { let mut cell = 1; let p: *mut u8 = &mut cell; }" ==
   some .unsupportedStatement
+
+#guard ["<T>::cell = 2;", "*<T>::p = 2;", "cell = <T>::VALUE;", "cell = (<T as Tr>::id)(2);"].all
+  fun stmt => sourceError ("fn test() { let mut cell = 1; " ++ stmt ++ " }") == some .unsupportedPath
 
 end Silmaril.Languages.Rust.BorrowLowering

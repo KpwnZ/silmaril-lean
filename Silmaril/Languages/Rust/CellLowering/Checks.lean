@@ -167,10 +167,16 @@ private def rejected (source : String) (inputs : List Value) (imports : List Bin
 #guard (lowered "fn test(x: i32) -> () {}" [.word 0]).isSome
 
 #guard ["(i32)", "(i32,)", "[i32]", "[i32; 1]", "*const i32", "*mut i32",
-    "&(i32)", "&Cell<(i32)>"].all fun ty =>
+    "&(i32)", "&Cell<(i32)>", "<T as Tr>::Word"].all fun ty =>
   rejected ("fn test(x: " ++ ty ++ ") {}") [.word 0] == some .wrongEntryType
 
 #guard rejected "fn test() -> (()) {}" [] = some .unsupportedEntry
+
+#guard rejected (wrappers ++ "fn test(c: &Cell<i32>) { (<T as Tr>::put)(c, 20); }") [.cellRef 0] =
+  some .unsupportedPath
+
+#guard rejected (wrappers ++ "fn test(c: &Cell<i32>) { put(c, <T>::WORD); }") [.cellRef 0] =
+  some .unsupportedPath
 
 #guard rejected ("fn peek(c: &Cell<(i32)>) -> i32 {} " ++
     "fn test(c: &Cell<i32>) -> i32 { peek(c) }") [.cellRef 0] = some .wrongImportSignature
