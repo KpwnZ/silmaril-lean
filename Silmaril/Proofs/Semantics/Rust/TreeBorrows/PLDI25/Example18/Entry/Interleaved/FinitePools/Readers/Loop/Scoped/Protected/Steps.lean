@@ -66,7 +66,7 @@ private theorem retag_advance {m : Model} {borrow : Reborrow} {reads : Sparse.Pl
     obtain ⟨target, unique, source, live⟩ := Callee.Read.Scoped.Protected.acquire
       held.frame.world held.targetWF held.site held.bounds (frames m.restFT) (frames m.restFS)
     exact ⟨_, _, _, _, target, unique, source,
-      .inl (.live (.bindResult (.pointer _)) (acquired_frame programs held live)), keep⟩
+      .inl (.live .bindResult (acquired_frame programs held live)), keep⟩
   | read =>
     let bind := Source.Frame.letRhs (some "protected") (readPointer (.var "protected"))
     obtain ⟨target, unique, source, live⟩ := Callee.Read.Scoped.Protected.acquire
@@ -88,8 +88,8 @@ private theorem empty_advance {m : Model} {borrow : Reborrow} {reads : Sparse.Pl
     have source := dispatch_plan (child := child) (s := s) (arg := .val [.callId child]) lookupS
     rw [atT] at target
     rw [atS] at source
-    exact planned target source (.inl (.empty (.retag mode) held))
-  | retag mode => exact retag_advance programs held mode
+    exact planned target source (.inl (.empty (.retagging mode) held))
+  | retagging mode => exact retag_advance programs held mode
 
 theorem bind_pointer {program : OpenCall.Program} (s : Sparse.State) (child : CallId)
     (loc : Location) (tag : Sparse.NumericTag) :
@@ -145,9 +145,9 @@ private theorem live_advance {m : Model} {borrow : Reborrow} {reads : Sparse.Pla
     obtain ⟨_, _, rel, target, unique, source⟩ := Callee.Read.Scoped.Protected.copy_byte
       (Callee.Read.Scoped.Protected.live_child_read held.world)
       [resultFrame child, .letRhs none m.restFT] [resultFrame child, .letRhs none m.restFS]
-    exact ⟨_, _, _, _, target, unique, source, .inl (.live (.bindResult (.read rel)) held),
+    exact ⟨_, _, _, _, target, unique, source, .inl (.live (.bindingResult (.read rel)) held),
       fun _ _ => ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩⟩
-  | @bindResult v w results =>
+  | @bindingResult v w results =>
     exact planned (bind_value t child v) (bind_value s child w) (.inl (.live (.closing results) held))
   | @closing v w results =>
     obtain ⟨target, unique, source, _, _, _, _⟩ := Callee.Read.Scoped.Protected.close held.world
@@ -188,8 +188,8 @@ theorem advance {m : Model} {borrow : Reborrow} {reads : Sparse.Place → Prop}
   | @resuming t s v w values held =>
     cases runT
     cases runS
-    exact planned (resume t v) (resume s w) (.inl (.result values held))
-  | @result t s v w _ held =>
+    exact planned (resume t v) (resume s w) (.inl (.resultValue values held))
+  | @resultValue t s v w _ held =>
     cases runT
     cases runS
     obtain ⟨target, unique⟩ := checked [] (bind_head (program := m.targetProgram) (s := t)

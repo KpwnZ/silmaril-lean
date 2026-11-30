@@ -95,7 +95,7 @@ structure LiveFrame (m : Model) (borrow : Reborrow) (reads : Sparse.Place → Pr
 inductive BeforeRetag (borrow : Reborrow) (child : CallId) : Source.Expr → Prop where
   | bindId : BeforeRetag borrow child (.letE (some "childCall") (.val [.callId child]) (callAndClose (.var "childCall")))
   | dispatch : BeforeRetag borrow child (inside child (callExpr "h" (.val [.callId child])))
-  | retag (mode : ChildMode) :
+  | retagging (mode : ChildMode) :
       BeforeRetag borrow child (inside child (mode.body borrow (.val [.callId child])))
 
 /-- Pointer results are matched literally. Values loaded from the byte
@@ -118,7 +118,7 @@ inductive AfterRetag (m : Model) (borrow : Reborrow) (child : CallId) (via : Spa
       AfterRetag m borrow child via
         (inside child (.copy (.place (bytePlace borrow.location via))))
         (inside child (.copy (.place (bytePlace borrow.location via))))
-  | bindResult {v w} : ChildResult m borrow v w →
+  | bindingResult {v w} : ChildResult m borrow v w →
       AfterRetag m borrow child via (inside child (.val [v])) (inside child (.val [w]))
   | closing {v w} : ChildResult m borrow v w →
       AfterRetag m borrow child via (Callee.Read.Scoped.exit child v) (Callee.Read.Scoped.exit child w)
@@ -133,9 +133,18 @@ inductive Local (m : Model) (borrow : Reborrow) (reads : Sparse.Place → Prop) 
   | resuming {t s v w} : ChildResult m borrow v w → Ready m reads t s →
       Local m borrow reads (.inl (seq (seq (.val [.poison]) (.val [v])) m.restFT), t)
         (.inl (seq (seq (.val [.poison]) (.val [w])) m.restFS), s)
-  | result {t s v w} : ChildResult m borrow v w → Ready m reads t s →
+  | resultValue {t s v w} : ChildResult m borrow v w → Ready m reads t s →
       Local m borrow reads (.inl (seq (.val [v]) m.restFT), t)
         (.inl (seq (.val [w]) m.restFS), s)
+
+theorem BeforeRetag.retag {borrow : Reborrow} {child : CallId} :
+    BeforeRetag borrow child (inside child (redex borrow.location borrow.old child)) :=
+  .retagging .pointer
+
+theorem AfterRetag.bindResult {m : Model} {borrow : Reborrow} {child : CallId} {via : Sparse.NumericTag} :
+    AfterRetag m borrow child via (inside child (.val [.pointer borrow.location via]))
+      (inside child (.val [.pointer borrow.location via])) :=
+  .bindingResult (.pointer via)
 
 /-- The pointer-returning child reaches the original close phase. -/
 theorem AfterRetag.close {m : Model} {borrow : Reborrow} {child : CallId} {via : Sparse.NumericTag} :
@@ -149,6 +158,12 @@ theorem Local.resume {m : Model} {borrow : Reborrow} {reads : Sparse.Place → P
     Local m borrow reads (.inl (seq (seq (.val [.poison]) (.val [.pointer borrow.location via])) m.restFT), t)
       (.inl (seq (seq (.val [.poison]) (.val [.pointer borrow.location via])) m.restFS), s) :=
   .resuming (.pointer via) held
+
+theorem Local.result {m : Model} {borrow : Reborrow} {reads : Sparse.Place → Prop}
+    {t s : Sparse.State} {via : Sparse.NumericTag} (held : Ready m reads t s) :
+    Local m borrow reads (.inl (seq (.val [.pointer borrow.location via]) m.restFT), t)
+      (.inl (seq (.val [.pointer borrow.location via]) m.restFS), s) :=
+  .resultValue (.pointer via) held
 
 abbrev Phase (m : Model) (borrow : Reborrow) (reads : Sparse.Place → Prop) (t s : Slot) :=
   Local m borrow reads t s ∨ Tail m reads reads t s

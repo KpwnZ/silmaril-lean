@@ -31,7 +31,7 @@ private theorem overwrite_local {m : Model} {borrow : Reborrow} {reads : Sparse.
   | empty stage held => exact .empty stage (overwrite_empty policy.toSeparate values atT atS held)
   | live stage held => exact .live stage (overwrite_live held policy.toSeparate apart values atT atS)
   | resuming valuesLoaded held => exact .resuming valuesLoaded (Readers.overwrite_reserved_sites policy.toSeparate values atT atS held)
-  | result valuesLoaded held => exact .result valuesLoaded (Readers.overwrite_reserved_sites policy.toSeparate values atT atS held)
+  | resultValue valuesLoaded held => exact .resultValue valuesLoaded (Readers.overwrite_reserved_sites policy.toSeparate values atT atS held)
 
 theorem caller {m : Model} {borrow : Reborrow} {reads : Sparse.Place → Prop} (programs : Programs m borrow reads) :
     PhysicalCallerFor m (Phase m borrow reads) (fun s => PoolSafe (Scheduled.Step m.sourceProgram) (runtimePool s))
