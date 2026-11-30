@@ -12,6 +12,18 @@ meta import Silmaril.Languages.Rust.Token.Lex
 
 namespace Silmaril.Languages.Rust
 
+/-- info: 'Silmaril.Languages.Rust.lex_lossless' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms lex_lossless
+
+/-- info: 'Silmaril.Languages.Rust.lex_spansCover' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms lex_spansCover
+
+/-- info: 'Silmaril.Languages.Rust.lex_span_endpoints' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms lex_span_endpoints
+
 private def grouped (source : String) : Except Diagnostic TokenStream :=
   (lex source).bind group
 
