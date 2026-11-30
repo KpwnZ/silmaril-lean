@@ -4,6 +4,7 @@ import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministr
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.ReplyDispatch.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.DelimitedTree.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.Regrouping.Thms
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.ClosedTail.Example.Thms
 
 namespace Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll.Tests
 
@@ -220,5 +221,24 @@ example (right : Bool) :
   exact TwoExitPoll.Regrouping.afterRepeat_mem right
 
 end Regrouping
+
+namespace ClosedTail
+
+open Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.NTable.ClosedTail.Example
+  (original pruned cycleWord same_ordered_traces cycle_mem large first_unreachable)
+
+example : original ≠ pruned := by
+  intro same
+  change Region.cfg _ 3 _ = Region.cfg _ 2 _ at same
+  cases same
+
+example : ¬ large.Reachable 0 := first_unreachable
+
+example (out : Bool) :
+    (.ok ((if out then 1 else 0), .unit), cycleWord out) ∈ (observe original false).outcomes := by
+  rw [same_ordered_traces]
+  exact cycle_mem out
+
+end ClosedTail
 
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll.Tests

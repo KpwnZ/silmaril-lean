@@ -23,7 +23,9 @@ public section
 namespace Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll
 
 open Silmaril.Elgot (iter)
-open Paper.WithCaseBind.BitQuery (signature Trace)
+open Paper.WithCaseBind.BitQuery (signature Trace request)
+open _root_.Silmaril.Isotope.LambdaSSA.Semantics (Env extend)
+open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Kleisli (value)
 open Paper.WithCaseBind.BitQuery.RequestTree (event)
 open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Reply.Payload (Bit bit)
 open Paper.WithCaseReturns.BinaryFold.WithTripling.WithComputedCalls.WithUnaryReturns.TableReadback
@@ -61,10 +63,22 @@ theorem observe_eq_of_eqv {r s : Region signature.Instr} (h : Eqv false [Bit] r 
 
 /-- Categorical validity implies equality in the ordered trace model,
 which satisfies the coherence and tensor assumptions of `Valid`. -/
-theorem observe_eq_of_valid {r s : Region signature.Instr}
-    {hr : HasType [Bit] r Exits} {hs : HasType [Bit] s Exits} (h : Valid hr hs) (g : Bool) :
+theorem observe_eq_of_valid {r s : Region signature.Instr} {L : LCtx (Ty Empty)}
+    {hr : HasType [Bit] r L} {hs : HasType [Bit] s L} (h : Valid hr hs) (g : Bool) :
     observe r g = observe s g :=
   observe_eq_of_valid_proof h g
+
+/-- A literal case on a request consumes the actual reply exactly once. -/
+theorem eval_request_case (label : Bool) (g : value Bit) (env : Env (Sigma Atoms))
+    (l r : Region signature.Instr) :
+    Semantics.Erasure.region failure failure raw (extend env (encodeBit g))
+        (.case (.op (.ask label) (.var 0)) l r) =
+      (request label g >>= fun
+      | .inl x => Semantics.Erasure.region failure failure raw
+          (extend (extend env (encodeBit g)) (encodeBit x)) l
+      | .inr x => Semantics.Erasure.region failure failure raw
+          (extend (extend env (encodeBit g)) (encodeBit x)) r) :=
+  request_region label g env l r
 
 theorem Poll.observe_canonical (a : Poll) (g : Bool) :
     observe a.canonical g = iter a.round g :=
