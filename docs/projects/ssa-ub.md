@@ -1817,6 +1817,26 @@ checks the state change and ordered third-field distinction, and also
 compares two successive literal renames with their composite.
 [Versioned opcode corridor][ssa-ub-named-dispatch-versioned-opcodes]
 
+`admitLexical?` also checks a supplied named lexical SSA table directly
+with `SSA.admit`, then reconstructs the same exact numbered Bit
+dispatcher. The source supplies the argument-plus-unit block packets
+and writes the unit-plus-Bits exit packets in the declared field order.
+The recognized rows can request typed replies, transfer packets, branch
+on a decoded Bit, or return explicit ordered Bit fields. Exact
+reconstruction checks decoder uses and label numbering independently of
+typing. A branch on a local literal in the regression passes typing
+and fails reconstruction of the required packet discriminator.
+
+At the agreeing caller binding, `LexicalChecked.observe_codedEntry`
+equates the actual handled lexical runner with the decorated packed
+entry, including selected UB. The shared product result gives acceptance
+or a separating handler and initial state at the supplied caller.
+The handwritten cyclic regression joins a polling edge and a backedge
+at one block argument, revisits the block with a changed Bit, and
+returns an ordered pair of live-outs after changing handler state.
+This is the block-argument form of φ in the packet-local grammar.
+[Independent named SSA admission][ssa-ub-named-dispatch-independent-ssa]
+
 ## Coverage and gaps
 
 | Language | Refinement and institutions in the repository | UB construction and remaining hypotheses |
@@ -1994,6 +2014,7 @@ lake build --wfail +Silmaril.SSA.Isotope.Institution.UndefinedBehaviour.LambdaSS
 [ssa-ub-named-ordered-liveout-silent]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Thms.lean
 [ssa-ub-named-ordered-identity]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Identity/Thms.lean
 [ssa-ub-open-guarded-silent]: ../../Silmaril/SSA/Isotope/Institution/UndefinedBehaviour/LambdaSSA/Overlay/Shape/Separation/DependentRequestTree/Native/OpenOperands/Step/Silent/Thms.lean
+[ssa-ub-named-dispatch-independent-ssa]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Handled/NamedSSA/Thms.lean
 [ssa-ub-named-dispatch-versioned-opcodes]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Opcode/Versioned/Thms.lean
 [ssa-ub-named-dispatch-versioned]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Handled/Versioned/Thms.lean
 [ssa-ub-named-dispatch-handled]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Handled/Thms.lean

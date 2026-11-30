@@ -10,6 +10,7 @@ import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Gua
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Handled.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Handled.Versioned.Thms
+import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Handled.NamedSSA.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.State.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Verdict.Thms
@@ -1573,6 +1574,110 @@ example : LiveOutList.observeNamed (listSource false) keys repeated seedStore li
   change checkedRepeated.profile.machine.observeAt configurations leftBit ⟨1, leftBit⟩ handler 1 noSelection = _
   rw [checkedRepeated.profile.machine.observe_step leftBit configurations ⟨1, leftBit⟩]
   rfl
+
+namespace IndependentSSA
+
+-- The join argument is written on both incoming edges. The poll supplies
+-- false, then the self-edge supplies true to the same lexical parameter.
+private def lexicalSource (last : Bool) (wrongDecoder : Bool := false) :
+    CFG Reg Labels signature.Instr :=
+  ⟨.term (.br (keys 0) (.pair (.var .seed) .unit)),
+    [(keys 0, ⟨.arg, .let2 .again .alt (.val (.var .arg))
+      (.term (.case (.app .poll (.var .again))
+        .left (.br (keys 1) (.pair (.var .left) .unit))
+        .rest (.case (.val (.var .rest))
+          .left (.br (keys 3) (.pair (.var .left) .unit))
+          .tail (.case (.val (.var .tail))
+            .right (.br (keys 3) (.pair (.var .right) .unit))
+            .impossible (.br (keys 3) (.pair .unit .unit))))))⟩),
+     (keys 1, ⟨.arg, .let2 .again .alt (.val (.var .arg))
+       (.let1 .rest (.app (.literal true) .unit)
+         (.term (.case (.val (.var (if wrongDecoder then .rest else .again)))
+           .left (.br (keys 1) (.pair (.var .rest) .unit))
+           .right (.br (keys 2) (.pair (.var .again) .unit)))))⟩),
+     (keys 2, ⟨.arg, .let2 .again .alt (.val (.var .arg))
+       (.let1 .rest (.app (.literal last) .unit)
+         (.term (.br (keys 4) (.pair .unit (.pair (.var .again) (.pair (.var .rest) .unit))))))⟩),
+     (keys 3, ⟨.arg, .let2 .again .alt (.val (.var .arg))
+       (.let1 .left (.app (.literal false) .unit)
+         (.term (.br (keys 5) (.pair .unit (.pair (.var .left) (.pair (.var .left) .unit))))))⟩)]⟩
+
+private def admitLexical (last : Bool) (wrongDecoder : Bool := false) :=
+  LiveOutList.admitLexical? (P := signature) (slots := slots) (seed := Reg.seed) (names := keys)
+    (lexicalSource last wrongDecoder) literalValues 2
+
+private def lexical (last : Bool) : LiveOutList.LexicalChecked
+    (P := signature) (slots := slots) (seed := Reg.seed) (names := keys) (lexicalSource last) literalValues 2 :=
+  (admitLexical last).get (by cases last <;> decide +kernel)
+
+example (last : Bool) : (lexical last).admitted.source = lexicalSource last :=
+  (lexical last).source_eq
+
+-- Branching on the local literal instead of the decoded argument still
+-- typechecks, but fails exact readback of the recognized row.
+example : (admitLexical false true).isNone = true := by decide +kernel
+
+example : (Silmaril.Isotope.Bridge.NamedFlat.Entry.SSA.admit (P := signature)
+    (I := LiveOutList.lexicalInterface Reg.seed keys 2) (lexicalSource false true)
+    (fun i => .product (FixedCarrier.OrderedLiveOut.Identity.argumentType (slots := slots) i) .unit)).isSome = true := by
+  decide +kernel
+
+-- Inspect the inferred transition after the reply. The same written label
+-- receives a different Bit before the branch to the returning row.
+example : ((lexical true).profile.machine.control noSelection).step leftBit ⟨1, leftBit⟩ =
+    .inl ⟨1, rightBit⟩ := by rfl
+
+private theorem returns (last : Bool) :
+    (lexical last).observe seedStore handler 0 noSelection =
+      WithTop.some {Outcome.ret (0 : Tag) (projectedList [true, last]) 1} := by
+  rw [(lexical last).observe_machine configurations leftBit seedStore rfl,
+    (lexical last).profile.machine.observe_step leftBit configurations ⟨0, leftBit⟩]
+  cases last
+  · change (lexical false).profile.machine.observeAt configurations leftBit ⟨1, leftBit⟩ handler 1 noSelection = _
+    rw [(lexical false).profile.machine.observe_step leftBit configurations ⟨1, leftBit⟩]
+    rfl
+  · change (lexical true).profile.machine.observeAt configurations leftBit ⟨1, leftBit⟩ handler 1 noSelection = _
+    rw [(lexical true).profile.machine.observe_step leftBit configurations ⟨1, leftBit⟩]
+    rfl
+
+open LambdaSSA.UB.Overlay.Shape.DependentRequestTree.NativeExtraction.OpenOperands.Silent.Dispatch
+  (CodedModel)
+
+example :
+    let M : CodedModel signature.Instr Bit := ⟨Nat, leftBit, handler⟩
+    let entry := (lexical true).profile.codedEntry noSelection
+    LambdaSSA.UB.Overlay.denote entry.region (M.atEntry entry) (0 : Nat) =
+      WithTop.some {Outcome.ret (0 : Tag) (projectedList [true, true]) (1 : Nat)} :=
+  ((lexical true).observe_codedEntry configurations ⟨Nat, leftBit, handler⟩ seedStore rfl 0 noSelection).symm.trans
+    (returns true)
+
+example : (lexical true).observe seedStore handler 0 firstSelected = ⊤ := by
+  rw [(lexical true).observe_machine configurations leftBit seedStore rfl,
+    (lexical true).profile.machine.observe_step leftBit configurations ⟨0, leftBit⟩]
+  change (lexical true).profile.machine.observeAt configurations leftBit ⟨1, leftBit⟩ handler 1 firstSelected = _
+  rw [(lexical true).profile.machine.observe_step leftBit configurations ⟨1, leftBit⟩]
+  rfl
+
+private def secondReply : Syntax.StatePrimitives signature.Instr Nat :=
+  fun _ _ n => .ret (pack (L := Replies) ⟨1, unitPacket⟩) (n + 1)
+
+example : (lexical true).observe seedStore secondReply 0 noSelection =
+    WithTop.some {Outcome.ret (1 : Tag) (projectedList [false, false]) 1} := by
+  rw [(lexical true).observe_machine configurations leftBit seedStore rfl,
+    (lexical true).profile.machine.observe_step leftBit configurations ⟨0, leftBit⟩]
+  change (lexical true).profile.machine.observeAt configurations leftBit ⟨3, unitPacket⟩ secondReply 1 noSelection = _
+  rw [(lexical true).profile.machine.observe_step leftBit configurations ⟨3, unitPacket⟩]
+  rfl
+
+example :
+    let cutoff := (lexical false).profile.machine.productCutoff configurations leftBit
+      (lexical true).profile.machine replies noSelection noSelection
+    ∃ (prim : Syntax.Primitives signature.Instr cutoff) (s : Fin cutoff),
+      ¬ (lexical false).observe seedStore prim s noSelection ≤ (lexical true).observe seedStore prim s noSelection :=
+  (lexical false).rejection_witness (lexical true) configurations leftBit replies seedStore seedStore
+    noSelection noSelection rfl rfl (by decide +kernel)
+
+end IndependentSSA
 
 namespace Callers
 
