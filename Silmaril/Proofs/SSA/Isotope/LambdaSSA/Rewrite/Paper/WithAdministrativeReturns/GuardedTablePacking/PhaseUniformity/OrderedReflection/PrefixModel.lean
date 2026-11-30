@@ -23,10 +23,40 @@ local instance atomValues : AtomValues Empty := ⟨Atoms⟩
 local instance : LetIter.ProofRelevant.Semantics.TypeModel.{0, 0} (Ty Empty) :=
   typeModel (κ := Empty)
 
-local notation "J" => typeJ (m := Trace)
-local notation "T" => Semantics.Categorical.ofMonadicTypeModel (τ := Ty Empty)
+theorem input_encodes (g : Bool) :
+    EncodesEnv (Γ := [Bit]) (PUnit.unit, bit g)
+      (extend (fun _ => .unit) (encodeBit (bit g))) := by
+  intro i A hi
+  cases i with
+  | zero => cases Option.some.inj hi; rfl
+  | succ i => simp [At] at hi
+
+open Silmaril.Elgot (Iterate LawfulElgotMonad)
 
 set_option backward.isDefEq.respectTransparency false in
+theorem erased_eq_of_valid_with {M : Type → Type}
+    [Monad M] [LawfulMonad M] [Iterate M] [LawfulElgotMonad M]
+    {r s : Region signature.Instr} {L : LCtx (Ty Empty)}
+    {hr : HasType [Bit] r L} {hs : HasType [Bit] s L} (h : Valid hr hs) (g : Bool)
+    (run : (f : signature.Instr) → value (instrSrc f) → M (value (instrTrg f)))
+    (raw : Primitive M signature.Instr (Sigma Atoms))
+    (badTerm : M (Value (Sigma Atoms))) (badRegion : M TwoExitPoll.Result)
+    (compatible : ∀ f x, raw f (Isotope.Semantics.encodeValue Atoms _ x) =
+      (run f x >>= fun y => pure (Isotope.Semantics.encodeValue Atoms _ y))) :
+    region badTerm badRegion raw (extend (fun _ => .unit) (encodeBit (bit g))) r =
+      region badTerm badRegion raw (extend (fun _ => .unit) (encodeBit (bit g))) s := by
+  let _ : InstructionModel signature.Instr (Ty Empty) Bool M :=
+    { denote := run
+      denotePure := fun f h => False.elim (by cases f; cases h)
+      denote_pure := fun f h _ => False.elim (by cases f; cases h) }
+  let typed := Semantics.Categorical.ofMonadicInstructionModel
+    (τ := Ty Empty) (Φ := signature.Instr) (ε := Bool) (m := M)
+  let coherent := Semantics.Erasure.regionTypingCoherent (m := M) raw badTerm badRegion compatible
+  let den := h (typeJ (m := M)) (Semantics.Categorical.ofMonadicTypeModel (τ := Ty Empty))
+    (fun _ _ => ⟨rfl, rfl⟩)
+  rw [← Semantics.Erasure.denoteRegion_encoded raw badTerm badRegion compatible hr _ _ (input_encodes g),
+    ← Semantics.Erasure.denoteRegion_encoded raw badTerm badRegion compatible hs _ _ (input_encodes g), den]
+
 theorem erased_eq_of_valid {r s : Region signature.Instr} {L : LCtx (Ty Empty)}
     {hr : HasType [Bit] r L} {hs : HasType [Bit] s L} (h : Valid hr hs) (g : Bool)
     (run : (f : signature.Instr) → value (instrSrc f) → Trace (value (instrTrg f)))
@@ -34,24 +64,8 @@ theorem erased_eq_of_valid {r s : Region signature.Instr} {L : LCtx (Ty Empty)}
     (compatible : ∀ f x, raw f (Isotope.Semantics.encodeValue Atoms _ x) =
       (run f x >>= fun y => pure (Isotope.Semantics.encodeValue Atoms _ y))) :
     region TwoExitPoll.failure TwoExitPoll.failure raw (extend (fun _ => .unit) (encodeBit (bit g))) r =
-      region TwoExitPoll.failure TwoExitPoll.failure raw (extend (fun _ => .unit) (encodeBit (bit g))) s := by
-  let _ : InstructionModel signature.Instr (Ty Empty) Bool Trace :=
-    { denote := run
-      denotePure := fun f h => False.elim (by cases f; cases h)
-      denote_pure := fun f h _ => False.elim (by cases f; cases h) }
-  let typed := Semantics.Categorical.ofMonadicInstructionModel
-    (τ := Ty Empty) (Φ := signature.Instr) (ε := Bool) (m := Trace)
-  let coherent := Semantics.Erasure.regionTypingCoherent (m := Trace) raw failure failure compatible
-  let env : Env (Sigma Atoms) := extend (fun _ => .unit) (encodeBit (bit g))
-  let input : Semantics.Monadic.Env [Bit] := (PUnit.unit, bit g)
-  have encodes : EncodesEnv input env := by
-    intro i A hi
-    cases i with
-    | zero => cases Option.some.inj hi; rfl
-    | succ i => simp [At] at hi
-  have den := h J T (fun _ _ => ⟨rfl, rfl⟩)
-  rw [← Semantics.Erasure.denoteRegion_encoded raw failure failure compatible hr input env encodes,
-    ← Semantics.Erasure.denoteRegion_encoded raw failure failure compatible hs input env encodes, den]
+      region TwoExitPoll.failure TwoExitPoll.failure raw (extend (fun _ => .unit) (encodeBit (bit g))) s :=
+  erased_eq_of_valid_with h g run raw TwoExitPoll.failure TwoExitPoll.failure compatible
 
 theorem prefix_eq_of_valid_proof {r s : Region signature.Instr} {L : LCtx (Ty Empty)}
     {hr : HasType [Bit] r L} {hs : HasType [Bit] s L} (h : Valid hr hs) (g : Bool) :

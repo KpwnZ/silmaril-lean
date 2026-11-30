@@ -9,7 +9,7 @@ public section
 
 namespace Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RetainedBit
 
-open Silmaril.Elgot (iter LawfulElgotMonad liftPure)
+open Silmaril.Elgot (iter Iterate LawfulElgotMonad liftPure)
 open Silmaril.Semantics.NondeterministicTrace (Tagged)
 open Paper.WithCaseBind.BitQuery (Trace queryBit)
 open Paper.WithCaseBind.BitQuery.RequestTree (Word event)
@@ -17,6 +17,7 @@ open NTable.OrderedReflection (prefixObserve observeWith rawWith)
 open TwoExitPoll (Atoms Result failure encodeBit encodeAnswer)
 open BitLoop.Prefix (prefixRequest)
 open _root_.Silmaril.Isotope.LambdaSSA.Semantics (Env extend)
+open _root_.Silmaril.Isotope.LambdaSSA.Semantics.Erasure (Primitive region term)
 open _root_.Silmaril.Isotope.LambdaSSA.Semantics.Interaction (BlockInput)
 open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Reply.Payload (bit answer Answer)
 open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Kleisli (value)
@@ -36,10 +37,44 @@ local notation "route" => Semantics.Interaction.splitTransfer
     (env : RuntimeEnv) (s : RuntimeState n) : Trace (Result ⊕ RuntimeState n) :=
   eval (extend env s.2) (rows s.1) >>= pure ∘ route n
 
+section
+
+variable {M : Type → Type} [Monad M] [LawfulMonad M] [Iterate M]
+
+theorem at_input_with (raw : Primitive M Instr (Sigma Atoms))
+    (badTerm : M (Value (Sigma Atoms))) (badRegion : M Result)
+    (env : RuntimeEnv) (q : Bool) (l r : Region Instr) :
+    region badTerm badRegion raw (extend env (encodeBit (bit q))) (.case (.var 0) l r) =
+      region badTerm badRegion raw (extend (extend env (encodeBit (bit q))) .unit) (if q then r else l) := by
+  cases q <;> simp only [Semantics.Erasure.region, Semantics.Erasure.term, extend, pure_bind] <;> rfl
+
+theorem at_request_with (raw : Primitive M Instr (Sigma Atoms))
+    (badTerm : M (Value (Sigma Atoms))) (badRegion : M Result)
+    (env : RuntimeEnv) (label q : Bool) (arms : Bool → Bool → Region Instr)
+    (request : M (value Answer))
+    (compatible : raw (.ask label) (encodeBit (bit q)) = request >>= pure ∘ encodeAnswer) :
+    region badTerm badRegion raw env (.case (.op (.ask label) (literal q))
+      (.case (.var 0) (arms false false) (arms false true))
+      (.case (.var 0) (arms true false) (arms true true))) =
+      request >>= fun
+        | .inl p => region badTerm badRegion raw (extend (extend env (encodeBit p)) .unit) (arms false (queryBit p))
+        | .inr p => region badTerm badRegion raw (extend (extend env (encodeBit p)) .unit) (arms true (queryBit p)) := by
+  have literal_eval : term badTerm raw env (literal q) = pure (encodeBit (bit q)) := by
+    cases q <;>
+      simp [literal, Paper.WithCaseBind.BitQuery.constructorBit, Semantics.Erasure.term, bit, encodeBit,
+        Semantics.encodeValue]
+  simp only [Semantics.Erasure.region, Semantics.Erasure.term, literal_eval, pure_bind, compatible, bind_assoc]
+  apply bind_congr
+  intro reply
+  simp only [Function.comp_apply, pure_bind]
+  rcases reply with (p | p) <;> rcases p with (p | p) <;> cases p <;> rfl
+
+end
+
 theorem at_input (env : RuntimeEnv) (q : Bool) (l r : Region Instr) :
     eval (extend env (encodeBit (bit q))) (.case (.var 0) l r) =
-      eval (extend (extend env (encodeBit (bit q))) .unit) (if q then r else l) := by
-  cases q <;> simp only [Semantics.Erasure.region, Semantics.Erasure.term, extend, pure_bind] <;> rfl
+      eval (extend (extend env (encodeBit (bit q))) .unit) (if q then r else l) :=
+  at_input_with (rawWith true) failure failure env q l r
 
 theorem at_request (env : RuntimeEnv) (label q : Bool) (arms : Bool → Bool → Region Instr) :
     eval env (.case (.op (.ask label) (literal q))
@@ -47,18 +82,8 @@ theorem at_request (env : RuntimeEnv) (label q : Bool) (arms : Bool → Bool →
       (.case (.var 0) (arms true false) (arms true true))) =
       prefixRequest label (bit q) >>= fun
         | .inl p => eval (extend (extend env (encodeBit p)) .unit) (arms false (queryBit p))
-        | .inr p => eval (extend (extend env (encodeBit p)) .unit) (arms true (queryBit p)) := by
-  have literal_eval : Semantics.Erasure.term failure (rawWith true) env (literal q) = pure (encodeBit (bit q)) := by
-    cases q <;>
-      simp [literal, Paper.WithCaseBind.BitQuery.constructorBit, Semantics.Erasure.term, bit, encodeBit,
-        Semantics.encodeValue]
-  have request_eval : rawWith true (.ask label) (encodeBit (bit q)) =
-      prefixRequest label (bit q) >>= pure ∘ encodeAnswer := by cases q <;> rfl
-  simp only [Semantics.Erasure.region, Semantics.Erasure.term, literal_eval, pure_bind, request_eval, bind_assoc]
-  apply bind_congr
-  intro reply
-  simp only [Function.comp_apply, pure_bind]
-  rcases reply with (p | p) <;> rcases p with (p | p) <;> cases p <;> rfl
+        | .inr p => eval (extend (extend env (encodeBit p)) .unit) (arms true (queryBit p)) :=
+  at_request_with (rawWith true) failure failure env label q arms (prefixRequest label (bit q)) (by cases q <;> rfl)
 
 private theorem transfer_run (env : RuntimeEnv) (a : OrderedExits.Leaf K m × Bool) :
     (eval env (transfer a) >>= pure ∘ route (K+1)) =
