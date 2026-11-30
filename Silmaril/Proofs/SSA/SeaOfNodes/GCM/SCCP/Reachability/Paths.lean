@@ -19,7 +19,7 @@ private theorem mem_allIx (i : Ix blocks) : i ∈ allIx blocks := by
   | none => exact List.mem_cons_self
   | some i => exact List.mem_cons_of_mem _ (List.mem_map.mpr ⟨i, List.mem_finRange i, rfl⟩)
 
-private theorem index_of_mem_vertices {b : BlockId Label}
+theorem index_of_mem_vertices {b : BlockId Label}
     (listed : b ∈ NaturalLoop.vertices blocks) : ∃ i : Ix blocks, i.toBlockId = b := by
   rcases List.mem_cons.mp listed with rfl | member
   · exact ⟨none, rfl⟩

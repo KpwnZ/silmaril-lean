@@ -2,9 +2,12 @@ module
 
 import Silmaril.SSA.SeaOfNodes.GCM.SCCP.Reachability.Example.Defs
 meta import Silmaril.SSA.SeaOfNodes.GCM.SCCP.Reachability.Example.Defs
+import Silmaril.SSA.SeaOfNodes.GCM.SCCP.Reachability.Execution.Thms
 
 namespace Silmaril.Proofs.SSA.SeaOfNodes.GCM.SCCP.Reachability.Regression
 
+open Silmaril.MLIR.Arith (Env)
+open Silmaril.MLIR.Pure (Eval i1)
 open Silmaril.SSA.SeaOfNodes.GCM
 open Silmaril.SSA.SeaOfNodes.GCM.SCCP.Reachability
 open Silmaril.SSA.SeaOfNodes.GCM.SCCP.Reachability.Example
@@ -49,6 +52,42 @@ example : ¬ IndexedEntryPath cfg [target .exit] (some ⟨0, by decide⟩) := by
   intro path
   exact (by decide : solve cfg [target .exit] (some ⟨0, by decide⟩) ≠ true)
     ((solve_eq_true_iff_indexedEntryPath _).mpr path)
+
+private def evalOp : Eval (fun _ _ => Unit) := fun _ _ => 0
+
+private def input (value : BitVec 1) : Env [i1] := .cons value .nil
+
+private theorem closed : Dominance.checkClosed cfg blocks = true := by decide
+
+private theorem falseVisits : (Execution.runPrefix cfg evalOp 6 (input 0)).visited =
+    [none, block .right, block .header, block .exit] := rfl
+
+-- Both arms have structural marks. A zero input takes only the right arm.
+example : solve cfg blocks (some ⟨0, by decide⟩) = true ∧
+    solve cfg blocks (some ⟨1, by decide⟩) = true ∧
+    block .right ∈ (Execution.runPrefix cfg evalOp 6 (input 0)).visited ∧
+    block .left ∉ (Execution.runPrefix cfg evalOp 6 (input 0)).visited := by
+  rw [falseVisits]
+  decide
+
+example : solve cfg blocks (some ⟨1, by decide⟩) = true :=
+  solve_eq_true_of_mem_runPrefix closed (i := some ⟨1, by decide⟩) (by rw [falseVisits]; decide)
+
+example : (Execution.runPrefix cfg evalOp 6 (input 0)).result = some (input 0) :=
+  (Execution.runPrefix_result cfg evalOp 6 (input 0)).trans rfl
+
+-- A one input enters the loop. The budget records repeated visits with no return.
+example : (Execution.runPrefix cfg evalOp 6 (input 1)).visited =
+    [none, block .left, block .header, block .latch, block .header, block .latch] := rfl
+
+example : (Execution.runPrefix cfg evalOp 6 (input 1)).result = none :=
+  (Execution.runPrefix_result cfg evalOp 6 (input 1)).trans rfl
+
+example (fuel : Nat) (values : Env [i1]) :
+    block .dead ∉ (Execution.runPrefix cfg evalOp fuel values).visited := by
+  intro visited
+  exact (by decide : solve cfg blocks (some ⟨5, by decide⟩) ≠ true)
+    (solve_eq_true_of_mem_runPrefix closed (i := some ⟨5, by decide⟩) visited)
 
 -- Stabilization and leastness apply directly to this concrete instance;
 -- both are generic facts, reused here, not reproved.

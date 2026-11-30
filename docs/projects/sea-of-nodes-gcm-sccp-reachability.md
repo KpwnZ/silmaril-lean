@@ -71,9 +71,28 @@ incomplete inventories and duplicate targets. [Definitions][defs] · [Theorems][
 under `Dominance.checkClosed cfg blocks = true` and `i.toBlockId = b`.
 The adjacency bridge recovers a source slot for each indexed edge, and
 successor closure lets each predecessor on a CFG entry path be represented
-by an index. Both arms of a conditional contribute structural edges. Concrete
-branch feasibility and optimization soundness remain open here.
+by an index. Both arms of a conditional contribute structural edges.
 [CFG paths][gcm-paths] · [Dominance theorems][dominance-thms] · [Theorems][thms]
+
+## Concrete execution prefixes
+
+`GCM.Execution.runPrefix` records each block evaluated from entry, in execution
+order. It uses `Code.eval` and `Terminator.eval` with the same input and evaluated
+block arguments as `Cfg.runBlock`. Each evaluated block consumes one unit of
+fuel. A return stops the prefix, and exhaustion leaves the pending block out of
+the visit list. `runPrefix_result` recovers the original `Cfg.run` result at the
+same budget. [Pure CFG runner][cf] · [Prefix definitions][execution-defs] · [Prefix theorems][execution-thms]
+
+`evalAt_branch_target` follows the branch selected by the concrete evaluator,
+including the guard after local bindings, and recovers its typed structural
+edge. This gives `reachable_of_mem_runPrefix` independently of the inventory.
+Under `Dominance.checkClosed cfg blocks = true`,
+`exists_marked_index_of_mem_runPrefix` gives a matching marked index for every
+visit. `solve_eq_true_of_mem_runPrefix` applies to every index naming that block.
+Marks may include blocks skipped on a particular input. A general converse
+from marking to concrete feasibility, constant propagation, and preservation
+after removing code remain open in this development.
+[Prefix theorems][execution-thms] · [Mark soundness][execution-soundness]
 
 ## Example
 
@@ -84,7 +103,10 @@ CFG. `solve` marks the entry and all of `left`/`right`/`header`/`latch`/`exit`,
 and leaves `dead` unmarked. The regression constructs a path that returns from
 `latch` to `header` before reaching `exit`, rules out an indexed path to `dead`,
 and checks that omitting the intermediate blocks removes the indexed path to
-`exit`. [Example][example] · [Regression][regression]
+`exit`. Both arms are structurally marked. The zero input takes only `right`
+and returns from `exit`. The one input takes `left` and revisits `header` and
+`latch` before exhausting its budget. The regression excludes `dead` for every
+input and budget. [Example][example] · [Regression][regression]
 
 ```sh
 lake build --wfail +Silmaril.Proofs.SSA.SeaOfNodes.GCM.SCCP.Reachability.Regression
@@ -100,9 +122,13 @@ lake env leanchecker Silmaril.Proofs.SSA.SeaOfNodes.GCM.SCCP.Reachability.Regres
 [coverage]: sea-of-nodes/coverage.md#rice-dissertation
 [heightbound]: ../../Silmaril/Semantics/Dataflow/FiniteHeight/Thms.lean
 [gcm-paths]: ../../Silmaril/SSA/SeaOfNodes/GCM/Defs.lean
+[cf]: ../../Silmaril/SSA/MLIR/CF/Basic/Defs.lean
 [dominance]: ../../Silmaril/SSA/SeaOfNodes/GCM/Dominance/Defs.lean
 [dominance-thms]: ../../Silmaril/SSA/SeaOfNodes/GCM/Dominance/Thms.lean
 [defs]: ../../Silmaril/SSA/SeaOfNodes/GCM/SCCP/Reachability/Defs.lean
 [thms]: ../../Silmaril/SSA/SeaOfNodes/GCM/SCCP/Reachability/Thms.lean
+[execution-defs]: ../../Silmaril/SSA/SeaOfNodes/GCM/Execution/Defs.lean
+[execution-thms]: ../../Silmaril/SSA/SeaOfNodes/GCM/Execution/Thms.lean
+[execution-soundness]: ../../Silmaril/SSA/SeaOfNodes/GCM/SCCP/Reachability/Execution/Thms.lean
 [example]: ../../Silmaril/SSA/SeaOfNodes/GCM/SCCP/Reachability/Example/Defs.lean
 [regression]: ../../Silmaril/Proofs/SSA/SeaOfNodes/GCM/SCCP/Reachability/Regression.lean
