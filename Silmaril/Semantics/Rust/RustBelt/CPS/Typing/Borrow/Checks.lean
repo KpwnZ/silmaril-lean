@@ -74,4 +74,65 @@ theorem borrow_end_unblock (tid : NaInvPoolName) (p : Expr) (size : Nat) (own : 
   simp only [typeCtx]
   iframe Hblocked
 
+/-- Reborrow a unique reference made from a box, end the extra lifetime,
+and recover the original unique reference with its full token. -/
+theorem reborrow_uniq_end_restore (tid : NaInvPoolName) (p : Expr)
+    (size : Nat) (own : Ownership GF) :
+    ⊢ lftCtx -∗ typeCtx tid [.hasty p (boxOwnership size own)] ={⊤}[∅]▷=∗
+      ∃ parent : Lft, lft_tok G.atomicName 1 parent ∗
+        typeCtx tid [.hasty p (uniqOwnership parent own), .blocked p parent (boxOwnership size own)] := by
+  iintro #Hctx Hbox
+  ihave #Hregistry : recursive_lifetime_ctx G.atomicName G.intersectionName $$ [Hctx]
+  · iunfold lftCtx at Hctx
+    iexact Hctx
+  imod recursive_lifetime_create G.atomicName G.intersectionName ⊤ CoPset.subseteq_top $$
+    Hregistry with ⟨%a, Hparent, _⟩
+  imod recursive_lifetime_create G.atomicName G.intersectionName ⊤ CoPset.subseteq_top $$
+    Hregistry with ⟨%b, Hextra, #Hend⟩
+  let parent : Lft := {a}
+  let extra : Lft := {b}
+  let shorter := lft_intersect parent extra
+  let originalOwner := TypeCtxEntry.blocked p parent (boxOwnership size own)
+  have hborrow := tctx_borrow [] [] p size size own parent tid 1
+  rw [own_ptr_box] at hborrow
+  imod hborrow $$ Hctx [] [] Hbox with ⟨_, Hborrowed⟩
+  · unfold externalCtx
+    itrivial
+  · unfold localCtxAt
+    itrivial
+  ieval (simp only [typeCtx]) at Hborrowed
+  icases Hborrowed with ⟨Huniq, Howner, _⟩
+  have hincl : LocalLifetimeIncl (GF := GF) [] [] shorter parent := by
+    intro q
+    iintro _ !> _
+    iapply lft_intersect_incl_l (GF := GF) G.atomicName parent extra
+  imod tctx_reborrow_uniq [] [] p own parent shorter hincl tid 1 $$
+    Hctx [] [] [Huniq] with ⟨_, Hnew⟩
+  · unfold externalCtx
+    itrivial
+  · unfold localCtxAt
+    itrivial
+  · simp only [typeCtx]
+    iframe Huniq
+  ieval (simp only [typeCtx]) at Hnew
+  icases Hnew with ⟨_, Hblocked, _⟩
+  ihave Hdeath : (|={⊤}[∅]▷=> lft_dead G.atomicName extra) $$ [Hextra]
+  · iapply step_fupd_mask_mono LawfulSet.subset_refl CoPset.subseteq_top
+    iapply Hend $$ Hextra
+  imod Hdeath with Hnext
+  imodintro
+  inext
+  imod Hnext with Hd
+  ihave Hd : lft_dead G.atomicName shorter $$ [Hd]
+  · iapply (lft_dead_or G.atomicName parent extra).mp
+    iright
+    iexact Hd
+  imod unblock_tctx_head tid p shorter (uniqOwnership parent own) [originalOwner] $$
+    Hd [Hblocked Howner] with HctxRestored
+  · simp only [typeCtx, originalOwner]
+    iframe Hblocked Howner
+  imodintro
+  iexists parent
+  iframe Hparent HctxRestored
+
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow

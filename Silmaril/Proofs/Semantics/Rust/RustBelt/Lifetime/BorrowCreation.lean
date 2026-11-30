@@ -49,7 +49,7 @@ variable [ElemG GF (constOF (Auth IntersectionGhostMap))]
 
 attribute [local instance] intersection_registered_persistent
 
-private theorem allocate_stored_slice (γ : GName) (κ : Lft) (n : IntersectionNames)
+theorem allocate_stored_slice (γ : GName) (κ : Lft) (n : IntersectionNames)
     (B : BorrowMap) (i : SliceName) (P : IProp GF) (fresh : get? B i = none) :
     ⊢ intersection_registered γ κ n -∗ slice borN i P -∗
       own_borrow n (● to_borrow_map B) ==∗
@@ -70,7 +70,7 @@ private theorem allocate_stored_slice (γ : GName) (κ : Lft) (n : IntersectionN
     imodintro
     exact iff_refl_alias
 
-private theorem raw_bor_fake (γ : GName) (κ : Lft) (n : IntersectionNames)
+theorem raw_bor_fake (γ : GName) (κ : Lft) (n : IntersectionNames)
     (P : IProp GF) (E : CoPset) :
     ⊢ intersection_registered γ κ n -∗ ▷ entry_borrow_dead n ={E}=∗
       ▷ entry_borrow_dead n ∗ raw_bor γ κ P := by
@@ -142,7 +142,7 @@ private theorem raw_bor_insert_alive (γa γ : GName) (κ : Lft) (n : Intersecti
   iframe HB Hbox Haccount Hcount Hinh
   iapply frame_death_shift γa γ κ n P Pb Pi count $$ Hshift
 
-private theorem mask_under_management {E : CoPset} (hE : ↑lftN ⊆ E)
+theorem mask_under_management {E : CoPset} (hE : ↑lftN ⊆ E)
     (name : String) (hne : name ≠ "mgmt") :
     (↑(lftN .@ name) : CoPset) ⊆ E \ ↑mgmtN := by
   intro p hp

@@ -4,12 +4,15 @@ public import Silmaril.Semantics.Rust.RustBelt.Lifetime.Defs
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Accessors
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.BorrowCreation
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Entries
+import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Inclusion
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.OrderedDeath
+import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Rebor
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Reborrow
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.RecursiveEntries
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Registration
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Registry
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Tokens
+import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Unnest
 
 public section
 
@@ -468,6 +471,28 @@ theorem bor_acc (γa γ : GName) (κ : Lft) (P : IProp GF) (q : Qp)
       ▷ P ∗ (▷ P ={E}=∗ bor γa γ κ P ∗ lft_tok γa q κ) :=
   Proofs.Semantics.Rust.RustBelt.Lifetime.bor_acc γa γ κ P q E hE
 
+/-- Unnest an indexed borrow through the management invariant
+(`model/reborrow.v:101–146`). `hstrict` is proper submultiset inclusion. -/
+theorem raw_idx_bor_unnest (γa γ : GName) (κ target : Lft) (i : SliceName) (P : IProp GF)
+    (E : CoPset) (hE : ↑lftN ⊆ E) (hstrict : lft_strict κ target) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ slice borN i P -∗
+      raw_bor γ target (indexed_borrow_own γ κ i 1 .stored) ={E}=∗ raw_bor γ target P :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.raw_idx_bor_unnest γa γ κ target i P E hE hstrict
+
+/-- Move the raw borrow to a larger multiset key, reusing it when the keys agree
+(`model/reborrow.v:148–159`). -/
+theorem raw_bor_shorten (γa γ : GName) (κ κ' : Lft) (P : IProp GF)
+    (E : CoPset) (hE : ↑lftN ⊆ E) (hsub : κ ⊆ κ') :
+    ⊢ recursive_lifetime_ctx γa γ -∗ raw_bor γ κ P ={E}=∗ raw_bor γ κ' P :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.raw_bor_shorten γa γ κ κ' P E hE hsub
+
+/-- Reborrow at an included lifetime and recover the original borrow upon
+the included lifetime's death (`lifetime.v:156–167`). -/
+theorem rebor (γa γ : GName) (κ κ' : Lft) (P : IProp GF) (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ lft_incl γa κ' κ -∗ bor γa γ κ P ={E}=∗
+      bor γa γ κ' P ∗ (lft_dead γa κ' ={E}=∗ bor γa γ κ P) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.rebor γa γ κ κ' P E hE
+
 end Entry
 
 variable {GF : BundledGFunctors} [ElemG GF (constOF (Auth AtomicMap))]
@@ -510,7 +535,26 @@ theorem lft_tok_static (γ : GName) (q : Qp) : ⊢ lft_tok γ q static :=
 theorem lft_dead_static (γ : GName) : ⊢ lft_dead γ static -∗ False :=
   Proofs.Semantics.Rust.RustBelt.Lifetime.lft_dead_static γ
 
+/-- Lend a common fraction on the intersection and recover both original
+fractions (`model/primitive.v:354–361`). -/
+theorem lft_intersect_acc (γa : GName) (κ κ' : Lft) (q q' : Qp) :
+    ⊢ lft_tok (GF := GF) γa q κ -∗ lft_tok γa q' κ' -∗
+      ∃ p : Qp, lft_tok γa p (lft_intersect κ κ') ∗
+        (lft_tok γa p (lft_intersect κ κ') -∗ lft_tok γa q κ ∗ lft_tok γa q' κ') :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.lft_intersect_acc γa κ κ' q q'
+
 variable {hlc : HasLC} [InvGS_gen hlc GF]
+
+theorem lft_intersect_incl_l (γa : GName) (κ κ' : Lft) :
+    ⊢ lft_incl (GF := GF) γa (lft_intersect κ κ') κ :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.lft_intersect_incl_l γa κ κ'
+
+/-- Combine the two independent token loans and their recovery wands for the
+intersection (`model/primitive.v:363–376`). -/
+theorem lft_incl_glb (γa : GName) (κ κ' κ'' : Lft) :
+    ⊢ lft_incl (GF := GF) γa κ κ' -∗ lft_incl γa κ κ'' -∗
+      lft_incl γa κ (lft_intersect κ' κ'') :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.lft_incl_glb γa κ κ' κ''
 
 instance lft_incl_persistent (γa : GName) (κ κ' : Lft) :
     Persistent (lft_incl (GF := GF) γa κ κ') :=

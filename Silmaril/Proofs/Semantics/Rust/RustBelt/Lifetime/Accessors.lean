@@ -305,7 +305,7 @@ private theorem close_opened (γa γ : GName) (κ : Lft) (n : IntersectionNames)
 omit [ElemG GF (constOF (Auth AtomicMap))] [ElemG GF (constOF (Auth IntersectionGhostMap))]
   [ElemG GF (constOF (Auth BorrowGhostMap))] [ElemG GF (constOF (Auth Nat))]
   [ElemG GF (constOF (Auth InheritanceGhost))] [BoxG GF] in
-private theorem translate_payload (P P' : IProp GF) :
+theorem translate_payload (P P' : IProp GF) :
     ⊢ ▷ □ (P' ↔ P) -∗ ▷ P' -∗ ▷ P := by
   iintro #Heq HP
   inext

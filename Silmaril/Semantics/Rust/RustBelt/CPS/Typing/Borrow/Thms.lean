@@ -3,6 +3,7 @@ module
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Defs
 
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Context
+import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Reborrow
 
 /-!
 Frozen [`tctx_borrow`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/borrow.v#L15-24)
@@ -42,5 +43,14 @@ theorem tctx_borrow (E : ExternalCtx) (L : LocalCtx) (p : Expr) (n size : Nat)
     TypeCtxIncl E L [.hasty p (ownPtrOwnership n size own)]
       [.hasty p (uniqOwnership κ own), .blocked p κ (ownPtrOwnership n size own)] :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.Borrow.tctx_borrow E L p n size own κ
+
+/-- The ownership projection of
+[`uniq_bor.v:tctx_reborrow_uniq`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/uniq_bor.v#L112-121).
+The blocked reference recovers the original borrow upon the shorter lifetime's death. -/
+theorem tctx_reborrow_uniq (E : ExternalCtx) (L : LocalCtx) (p : Expr)
+    (own : Ownership GF) (κ κ' : Lft) (incl : LocalLifetimeIncl (GF := GF) E L κ' κ) :
+    TypeCtxIncl E L [.hasty p (uniqOwnership κ own)]
+      [.hasty p (uniqOwnership κ' own), .blocked p κ' (uniqOwnership κ own)] :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.Borrow.tctx_reborrow_uniq E L p own κ κ' incl
 
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow
