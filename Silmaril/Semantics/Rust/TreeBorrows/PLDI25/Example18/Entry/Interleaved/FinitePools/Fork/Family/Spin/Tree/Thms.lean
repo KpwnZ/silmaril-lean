@@ -387,6 +387,32 @@ theorem returns_for {m : Model} {framedRel : List Footprint → Pool → Pool �
     ∃ w, s.threads[i]? = some (.inr w) ∧ Observes (installed m site) i t v s w :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.returns_for ops rel found
 
+/-- Match a tree selection with or without the designated legacy spin slot. -/
+theorem ranked_match_step_in {m : Model} {framedRel : List Footprint → Pool → Pool → Prop} {site : Option Site} {fs : List Footprint} {plans : Plans} {t s t' : Pool}
+    {i : Nat} {spawned : List Source.Expr} (ops : OperationsFor m site framedRel) (policy : Policy m fs)
+    (rel : RelatedFor m framedRel site fs plans t s) (safe : Finite.Safe (runtime m site).sourceProgram s)
+    (actual : Step (runtime m site).targetProgram t i spawned t') :
+    ∃ n fs' plans' s', Finite.Steps (runtime m site).sourceProgram s (List.replicate n i) s' ∧
+      Policy m fs' ∧ RelatedFor m framedRel site fs' plans' t' s' ∧
+      t'.threads.length + remaining plans' = t.threads.length + remaining plans ∧
+      (n = 0 → i = 0 ∧ spawned = [] ∧ physicalRank t' i < physicalRank t i) ∧
+      ∀ {k : Nat}, k + 1 ≠ i → k < fs.length → fs'[k]? = fs[k]? ∧ plans'[k]? = plans[k]? :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ranked_match_step_in ops policy rel safe actual
+
+/-- Derive physical progress at a visible caller or peer selection. -/
+theorem progress_in {m : Model} {framedRel : List Footprint → Pool → Pool → Prop} {site : Option Site} {fs : List Footprint} {plans : Plans}
+    {t s : Pool} {i : Nat} {e : Source.Expr} (ops : OperationsFor m site framedRel) (rel : RelatedFor m framedRel site fs plans t s)
+    (safe : Finite.Safe (runtime m site).sourceProgram s) (found : t.threads[i]? = some (.inl e)) :
+    ∃ spawned next, Step (runtime m site).targetProgram t i spawned next :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.progress_in ops rel safe found
+
+/-- Observe a return at its original index and shared state. -/
+theorem returns_in {m : Model} {framedRel : List Footprint → Pool → Pool → Prop} {site : Option Site} {fs : List Footprint} {plans : Plans} {t s : Pool}
+    {i : Nat} {v : Source.Result} (ops : OperationsFor m site framedRel) (rel : RelatedFor m framedRel site fs plans t s)
+    (found : t.threads[i]? = some (.inr v)) :
+    ∃ w, s.threads[i]? = some (.inr w) ∧ Observes (runtime m site) i t v s w :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.returns_in ops rel found
+
 /-- A return stays observable at the same index in each later physical round. -/
 theorem round_return {program : OpenCall.Program} {start : Pool} (run : Fair.Run program start)
     {k n i : Nat} {v : Source.Result} (before : k ≤ n) (returned : (run.pool k).threads[i]? = some (.inr v)) :

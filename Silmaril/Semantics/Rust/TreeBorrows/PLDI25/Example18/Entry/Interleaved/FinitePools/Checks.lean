@@ -4884,91 +4884,80 @@ private theorem protected_tree_literal_fair
     change_fair_program eqS source sourceFair, atMiddle, first, liveCall, fork, liveCall, tail,
     released.targetEnded, by simp [middle, after, stored, closed, overwrite, Concurrent.Pool.replace], ⟨_, rfl⟩, ⟨_, rfl⟩⟩
 
-private def secondLoop : Tree.MultiLoop.Site :=
-  ⟨"spinSecond", additional, .integer 41, .integer 41⟩
+private def firstWrite : Tree.MultiLoop.Store := ⟨p, .integer 20, .integer 20⟩
 
-private def twoLoopProgram : OpenCall.Program :=
-  fun name => if name = secondLoop.name then some (secondLoop.fn secondLoop.targetValue) else pointerProgram name
+private def nextWrite : Tree.MultiLoop.Store := ⟨additional, .integer 41, .integer 41⟩
 
-private def extraLoops : Tree.MultiLoop.Layout := [none, none, some secondLoop]
+private def cyclicLoop : Tree.MultiLoop.Site :=
+  ⟨"spinScript", [p, additional], firstWrite, [nextWrite]⟩
 
-private def twoLoopPlan : Tree.Plan := .last [] [] (.val []) (.val []) (.val []) (.val [])
+private def cyclicProgram : OpenCall.Program :=
+  fun name => if name = cyclicLoop.name then some (cyclicLoop.fn true)
+    else if name = "spin" then none else pointerProgram name
 
-private def twoLoopPlans : Tree.Plans := [some twoLoopPlan, none, none]
+private def cyclicLayout : Tree.MultiLoop.Layout := [none, some cyclicLoop]
 
-private def twoLoopPeers : List Thread :=
-  [.inl twoLoopPlan.target, .inl Readers.Loop.call, .inl secondLoop.call]
+private def cyclicPlan : Tree.Plan := .last [] [] (.val []) (.val []) (.val []) (.val [])
 
-private def twoLoopStart (side : Bool) : Example18.Pool :=
-  pool (Scheduled.initial aliased (1, 0) 1 (.val []) (.val []) side) twoLoopPeers
+private def cyclicPlans : Tree.Plans := [some cyclicPlan, none]
 
-private theorem two_loop_installed :
-    Readers.Loop.install twoLoopProgram p (.integer 20) = twoLoopProgram := by
-  funext name
-  by_cases eq : name = "spin"
-  · subst name
-    rfl
-  · simp [Readers.Loop.install, eq]
+private def cyclicPeers : List Thread := [.inl cyclicPlan.target, .inl cyclicLoop.call]
 
-private theorem two_loop_site {j : Nat} {fp : Footprint} {r : Sparse.Place}
-    (found : ([[], [p], [additional]] : List Footprint)[j]? = some fp) (member : r ∈ fp) :
-    (j = 1 ∧ r = p) ∨ (j = 2 ∧ r = additional) := by
-  rcases j with _ | (_ | (_ | j))
+private def cyclicStart (side : Bool) : Example18.Pool :=
+  pool (Scheduled.initial aliased (1, 0) 1 (.val []) (.val []) side) cyclicPeers
+
+private theorem cyclic_peer_place {j : Nat} {fp : Footprint} {r : Sparse.Place}
+    (found : ([[], cyclicLoop.footprint] : List Footprint)[j]? = some fp) (member : r ∈ fp) :
+    j = 1 ∧ (r = p ∨ r = additional) := by
+  rcases j with _ | (_ | j)
   · cases Option.some.inj found
     cases member
   · cases Option.some.inj found
-    exact .inl ⟨rfl, List.mem_singleton.mp member⟩
-  · cases Option.some.inj found
-    exact .inr ⟨rfl, List.mem_singleton.mp member⟩
+    exact ⟨rfl, (List.mem_cons.mp member).imp id List.mem_singleton.mp⟩
   · simp at found
 
-private theorem two_loop_permits {j : Nat} {fp : Footprint}
-    (found : ([[], [p], [additional]] : List Footprint)[j]? = some fp) : Permits fp aliased := by
+private theorem cyclic_permits {j : Nat} {fp : Footprint}
+    (found : ([[], cyclicLoop.footprint] : List Footprint)[j]? = some fp) : Permits fp aliased := by
   intro r member
-  rcases two_loop_site found member with ⟨_, rfl⟩ | ⟨_, rfl⟩
+  rcases (cyclic_peer_place found member).2 with rfl | rfl
   · exact family_permit (b := 2) (by decide) (by decide)
   · exact family_permit (b := 4) (by decide) (by decide)
 
-private theorem two_loop_peers :
-    Tree.InitialPeers Eq protectedLoop [[], [p], [additional]] twoLoopPlans
-      (Tree.MultiLoop.park extraLoops (twoLoopStart true)) (Tree.MultiLoop.park extraLoops (twoLoopStart false)) := by
-  refine ⟨rfl, ⟨rfl, rfl, ?_⟩, rfl, rfl, .call, ?_⟩
+private theorem cyclic_peers :
+    Tree.InitialPeersFor Eq none [[], cyclicLoop.footprint] cyclicPlans
+      (Tree.MultiLoop.park cyclicLayout (cyclicStart true)) (Tree.MultiLoop.park cyclicLayout (cyclicStart false)) := by
+  refine ⟨rfl, ⟨rfl, rfl, ?_⟩, True.intro, True.intro, True.intro, ?_⟩
   · intro j fp found
-    have permit := two_loop_permits found
-    rcases j with _ | (_ | (_ | j))
-    · cases Option.some.inj found
-      exact ⟨_, _, rfl, rfl, .done, permit, permit⟩
+    have permit := cyclic_permits found
+    rcases j with _ | (_ | j)
     · cases Option.some.inj found
       exact ⟨_, _, rfl, rfl, .done, permit, permit⟩
     · cases Option.some.inj found
       exact ⟨_, _, rfl, rfl, .done, permit, permit⟩
     · simp at found
   · intro j plan found
-    rcases j with _ | (_ | (_ | j))
+    rcases j with _ | (_ | j)
     · cases Option.some.inj (Option.some.inj found)
       exact ⟨⟨.done, by simp [Tree.Plan.Separate], .done⟩, rfl, _, _, rfl, rfl, .ready⟩
     · cases Option.some.inj found
-    · cases Option.some.inj found
-    · simp [twoLoopPlans] at found
+    · simp [cyclicPlans] at found
 
-private theorem two_loop_cycles :
-    Tree.MultiLoop.Loops extraLoops [[], [p], [additional]] twoLoopPlans (twoLoopStart true) (twoLoopStart false) := by
+private theorem cyclic_phases :
+    Tree.MultiLoop.Loops cyclicLayout [[], cyclicLoop.footprint] cyclicPlans (cyclicStart true) (cyclicStart false) := by
   constructor
   intro j loop found
-  rcases j with _ | (_ | (_ | j))
-  · cases found
+  rcases j with _ | (_ | j)
   · cases found
   · cases Option.some.inj found
     exact ⟨rfl, rfl, .call⟩
-  · simp [extraLoops, Tree.MultiLoop.Layout.at] at found
+  · simp [cyclicLayout, Tree.MultiLoop.Layout.at] at found
 
-private theorem two_loop_adequacy (safe : Fork.Finite.Safe twoLoopProgram (twoLoopStart false)) :
+private theorem cyclic_adequacy (safe : Fork.Finite.Safe cyclicProgram (cyclicStart false)) :
     ∃ block,
-      let m := Scheduled.model twoLoopProgram twoLoopProgram (fun _ => False) Eq Eq view owners aliased
+      let m := Scheduled.model cyclicProgram cyclicProgram (fun _ => False) Eq Eq view owners aliased
         (1, 0) 1 block (.val []) (.val []) (.val []) (.val [])
-      Tree.MultiLoop.Adequacy m protectedLoop extraLoops
-        (PositionedFrames (installed m protectedLoop) reborrowSite (fun _ => False)) twoLoopPlans
-        (twoLoopStart true) (twoLoopStart false) := by
+      Tree.MultiLoop.Adequacy m cyclicLayout (PositionedFrames m reborrowSite (fun _ => False))
+        cyclicPlans (cyclicStart true) (cyclicStart false) := by
   have childRoot : aliased.blocks q.location.1 = some [childRoots] := by
     rw [alias_blocks_other (by decide)]
     rfl
@@ -4976,126 +4965,132 @@ private theorem two_loop_adequacy (safe : Fork.Finite.Safe twoLoopProgram (twoLo
       (fun _ => False) aliased aliased :=
     ⟨by decide, by simp [reborrowSite, HeapletView.privateAt, view], by decide, childRoot, childRoot,
       rfl, fun _ impossible => impossible.elim⟩
-  obtain ⟨bodyF, bodyH, bodyG⟩ := pointer_bodies (program := twoLoopProgram) rfl rfl rfl
+  obtain ⟨bodyF, bodyH, bodyG⟩ := pointer_bodies (program := cyclicProgram) rfl rfl rfl
   refine Tree.MultiLoop.protected_literal_adequacy aliased_related aliased_wf aliased_wf incoming incoming
     (byte (1, 0)) (fun _ _ _ _ impossible => nomatch impossible) child bodyF bodyH bodyG
     (fun _ no => no.elim) (fun _ no => no.elim) (fun _ no => no.elim) (fun _ no => no.elim) rfl
-    two_loop_peers two_loop_cycles (by decide) (by decide) ?_ ?_ rfl ?_ rfl (two_loop_installed.symm ▸ safe)
+    cyclic_peers cyclic_phases (by decide) (by decide) ?_ ?_ ?_ safe
   · intro j f found place member
-    rcases two_loop_site found member with ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
+    rcases (cyclic_peer_place found member).2 with rfl | rfl <;>
       exact ⟨by decide, by simp [HeapletView.privateAt, view], by decide, fun _ no => no.elim⟩
   · intro j k fp fq left right apart a b ha hb
-    rcases two_loop_site left ha with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-      rcases two_loop_site right hb with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-      first | decide | exact (apart rfl).elim
+    exact (apart ((cyclic_peer_place left ha).1.trans (cyclic_peer_place right hb).1.symm)).elim
   · intro j loop found
-    rcases j with _ | (_ | (_ | j))
-    · cases found
+    rcases j with _ | (_ | j)
     · cases found
     · cases Option.some.inj found
-      exact ⟨rfl, rfl, rfl⟩
-    · simp [extraLoops, Tree.MultiLoop.Layout.at] at found
+      refine ⟨rfl, rfl, ?_⟩
+      intro op member
+      change op ∈ [firstWrite, nextWrite] at member
+      rcases List.mem_cons.mp member with rfl | last
+      · exact ⟨by simp [cyclicLoop, firstWrite], rfl⟩
+      · cases List.mem_singleton.mp last
+        exact ⟨by simp [cyclicLoop, nextWrite], rfl⟩
+    · simp [cyclicLayout, Tree.MultiLoop.Layout.at] at found
 
-private theorem fair_schedule_program {a b : OpenCall.Program} {p : Example18.Pool} (eq : a = b)
-    (run : Fork.Fair.Run a p) (n : Nat) : (eq ▸ run : Fork.Fair.Run b p).schedule n = run.schedule n := by
-  subst b
-  rfl
-
--- The first physical round forks while protected and writes both loop bytes.
--- The fair suffix includes every live slot at each round boundary.
-private theorem protected_two_loop_fair
-    (safe : Fork.Finite.Safe twoLoopProgram (twoLoopStart false)) :
-    ∃ (child : CallId) (live born middle : Example18.Pool)
-      (target : Fork.Fair.Run twoLoopProgram (twoLoopStart true))
-      (source : Fork.Fair.Run twoLoopProgram (twoLoopStart false)),
+-- The actual first round forks while protected, writes both public blocks,
+-- and takes the terminal bind back to dispatch. The loop stays live.
+private theorem protected_cyclic_fair (safe : Fork.Finite.Safe cyclicProgram (cyclicStart false)) :
+    ∃ (child : CallId) (live born first second middle : Example18.Pool)
+      (target : Fork.Fair.Run cyclicProgram (cyclicStart true))
+      (source : Fork.Fair.Run cyclicProgram (cyclicStart false)),
       target.Fair ∧ source.Fair ∧ target.pool 1 = middle ∧
-      Fork.Finite.Steps twoLoopProgram (twoLoopStart true) (List.replicate 18 0) live ∧
-      Fork.Step twoLoopProgram live 1 [twoLoopPlan.shallow.childT] born ∧ child ∈ born.state.calls ∧
-      Fork.Finite.Steps twoLoopProgram born [2, 2, 3, 3] middle ∧
+      Fork.Finite.Steps cyclicProgram (cyclicStart true) (List.replicate 18 0) live ∧
+      Fork.Step cyclicProgram live 1 [cyclicPlan.shallow.childT] born ∧ child ∈ born.state.calls ∧
+      Fork.Finite.Steps cyclicProgram born [2, 2] first ∧
+      first.state.heap p.location = some (.integer 20) ∧
+      Fork.Finite.Steps cyclicProgram first [2, 2] second ∧
+      second.state.heap p.location = some (.integer 20) ∧
+      second.state.heap additional.location = some (.integer 41) ∧
+      Fork.Finite.Steps cyclicProgram second [2, 2, 2] middle ∧
       middle.state.heap p.location = some (.integer 20) ∧
       middle.state.heap additional.location = some (.integer 41) ∧
-      ∀ n, 2 ∈ target.schedule n ∧ 3 ∈ target.schedule n ∧ 2 ∈ source.schedule n ∧ 3 ∈ source.schedule n := by
-  obtain ⟨entryBlock, adequate⟩ := two_loop_adequacy safe
-  let entryModel := Scheduled.model twoLoopProgram twoLoopProgram (fun _ => False) Eq Eq view owners aliased
-    (1, 0) 1 entryBlock (.val []) (.val []) (.val []) (.val [])
-  have eqT : (installed entryModel protectedLoop).targetProgram = twoLoopProgram := two_loop_installed
-  have eqS : (installed entryModel protectedLoop).sourceProgram = twoLoopProgram := two_loop_installed
+      ∀ n, 2 ∈ target.schedule n ∧ 2 ∈ source.schedule n := by
+  obtain ⟨_, adequate⟩ := cyclic_adequacy safe
   obtain ⟨block, atFT, atFS, runT, _, held, _, permitA, permitP, _⟩ :=
-    literal_pointer_reborrow (program := twoLoopProgram) rfl rfl rfl
-  let m := Scheduled.model twoLoopProgram twoLoopProgram (fun _ => False) Eq Eq view owners aliased
+    literal_pointer_reborrow (program := cyclicProgram) rfl rfl rfl
+  let m := Scheduled.model cyclicProgram cyclicProgram (fun _ => False) Eq Eq view owners aliased
     (1, 0) 1 block (.val []) (.val []) (.val []) (.val [])
   let child := atFS.nextCall
   let via := atFS.nextTag
   let live := pool (.inl (seq (Callee.Read.Scoped.exit child (.pointer q.location via)) m.restFT),
-    taggedChildState atFT child) twoLoopPeers
+    taggedChildState atFT child) cyclicPeers
   let born := Fork.replaceAndAppend live 1 (.inl (Tree.Plan.discard (.val []))) live.state
-    [twoLoopPlan.shallow.childT]
-  have first := runT twoLoopPeers
-  have fork : Fork.Step twoLoopProgram live 1 [twoLoopPlan.shallow.childT] born := Fork.fork_selected rfl
-  let dispatchP := born.replace 2 (.inl (Readers.Loop.body p (.integer 20))) born.state
-  let writeP := dispatchP.replace 2 (.inl Readers.Loop.discard) (overwrite dispatchP.state p.location (.integer 20))
-  let dispatchA := writeP.replace 3 (.inl (secondLoop.body secondLoop.targetValue)) writeP.state
-  let middle := dispatchA.replace 3 (.inl secondLoop.discard)
-    (overwrite dispatchA.state additional.location (.integer 41))
-  have stepDP : Fork.Step twoLoopProgram born 2 [] dispatchP :=
-    Fork.empty_step_iff.mpr (.run rfl (Readers.Loop.dispatch rfl _))
-  have stepWP : Fork.Step twoLoopProgram dispatchP 2 [] writeP :=
-    Fork.empty_step_iff.mpr (.run rfl (Readers.Loop.store permitP.toPermit))
-  have stepDA : Fork.Step twoLoopProgram writeP 3 [] dispatchA :=
+    [cyclicPlan.shallow.childT]
+  have first := runT cyclicPeers
+  have fork : Fork.Step cyclicProgram live 1 [cyclicPlan.shallow.childT] born := Fork.fork_selected rfl
+  let dispatched := born.replace 2 (.inl (cyclicLoop.body true)) born.state
+  let firstStore := dispatched.replace 2 (.inl (cyclicLoop.discard true [nextWrite]))
+    (overwrite dispatched.state p.location (.integer 20))
+  let firstBind := firstStore.replace 2 (.inl (cyclicLoop.code true [nextWrite])) firstStore.state
+  let secondStore := firstBind.replace 2 (.inl (cyclicLoop.discard true []))
+    (overwrite firstBind.state additional.location (.integer 41))
+  let secondBind := secondStore.replace 2 (.inl cyclicLoop.call) secondStore.state
+  let redispatch := secondBind.replace 2 (.inl (cyclicLoop.body true)) secondBind.state
+  let middle := redispatch.replace 2 (.inl (cyclicLoop.discard true [nextWrite]))
+    (overwrite redispatch.state p.location (.integer 20))
+  have stepD : Fork.Step cyclicProgram born 2 [] dispatched :=
     Fork.empty_step_iff.mpr (.run rfl (Tree.MultiLoop.dispatch rfl _))
-  have keepA : PhaseScheduler.Peer.Keeps additional live.state dispatchA.state := by
+  have stepW : Fork.Step cyclicProgram dispatched 2 [] firstStore :=
+    Fork.empty_step_iff.mpr (.run rfl (Tree.MultiLoop.store (op := firstWrite) permitP))
+  have stepB : Fork.Step cyclicProgram firstStore 2 [] firstBind :=
+    Fork.empty_step_iff.mpr (.run rfl (Tree.MultiLoop.bind cyclicLoop true [nextWrite] _))
+  have keepA : PhaseScheduler.Peer.Keeps additional live.state firstBind.state := by
     refine ⟨?_, rfl⟩
     change (overwrite live.state p.location (.integer 20)).heap additional.location = live.state.heap additional.location
     simp [overwrite, additional, p]
   have permitA' := PhaseScheduler.Peer.Reciprocal.preserve_permit keepA permitA
-  have stepWA : Fork.Step twoLoopProgram dispatchA 3 [] middle :=
-    Fork.empty_step_iff.mpr (.run rfl (Tree.MultiLoop.store permitA'))
-  have tail : Fork.Finite.Steps twoLoopProgram born [2, 2, 3, 3] middle :=
-    .cons stepDP (.cons stepWP (.cons stepDA (.cons stepWA .refl)))
-  have round := Fork.Finite.append first (.cons fork tail)
-  have targetSafe : Fork.Finite.Safe twoLoopProgram (twoLoopStart true) := eqT ▸ adequate.targetSafe
-  have perpetual {schedule last} (reached : Fork.Finite.Steps twoLoopProgram middle schedule last) :
-      Fork.activeAt last 3 := by
-    obtain ⟨_, _, _, _, _, _, _, endpoint, _, _⟩ :=
-      adequate.finite (eqT.symm ▸ Fork.Finite.append round reached)
-    exact (Tree.MultiLoop.active endpoint.loopsAt (j := 2) (loop := secondLoop) rfl).1
-  obtain ⟨suffix, suffixFair⟩ := fair_live_suffix (Fork.Finite.reachable_safe targetSafe round) perpetual
-  have covers : Fork.Fair.Covers (twoLoopStart true) (List.replicate 18 0 ++ [1, 2, 2, 3, 3]) := by
+  have stepW2 : Fork.Step cyclicProgram firstBind 2 [] secondStore :=
+    Fork.empty_step_iff.mpr (.run rfl (Tree.MultiLoop.store (op := nextWrite) permitA'))
+  have stepB2 : Fork.Step cyclicProgram secondStore 2 [] secondBind :=
+    Fork.empty_step_iff.mpr (.run rfl (Tree.MultiLoop.bind cyclicLoop true [] _))
+  have stepD2 : Fork.Step cyclicProgram secondBind 2 [] redispatch :=
+    Fork.empty_step_iff.mpr (.run rfl (Tree.MultiLoop.dispatch rfl _))
+  have permitP' : StablePermit p redispatch.state :=
+    ⟨{ permitP.toPermit with allocated := ⟨.integer 20, by
+        change (overwrite (overwrite live.state p.location (.integer 20)) additional.location (.integer 41)).heap p.location = _
+        simp [overwrite, additional, p]⟩ }, permitP.unprotected⟩
+  have stepW3 : Fork.Step cyclicProgram redispatch 2 [] middle :=
+    Fork.empty_step_iff.mpr (.run rfl (Tree.MultiLoop.store (op := firstWrite) permitP'))
+  have toFirst : Fork.Finite.Steps cyclicProgram born [2, 2] firstStore := .cons stepD (.cons stepW .refl)
+  have toSecond : Fork.Finite.Steps cyclicProgram firstStore [2, 2] secondStore := .cons stepB (.cons stepW2 .refl)
+  have wraps : Fork.Finite.Steps cyclicProgram secondStore [2, 2, 2] middle := .cons stepB2 (.cons stepD2 (.cons stepW3 .refl))
+  have round := Fork.Finite.append first (.cons fork (Fork.Finite.append toFirst (Fork.Finite.append toSecond wraps)))
+  have forever {schedule last} (reached : Fork.Finite.Steps cyclicProgram middle schedule last) :
+      Fork.activeAt last 2 := by
+    obtain ⟨_, _, _, _, _, _, _, endpoint, _, _⟩ := adequate.finite (Fork.Finite.append round reached)
+    exact (Tree.MultiLoop.active endpoint.loopsAt (j := 1) (loop := cyclicLoop) rfl).1
+  obtain ⟨suffix, suffixFair⟩ := fair_live_suffix (Fork.Finite.reachable_safe adequate.targetSafe round) forever
+  have covers : Fork.Fair.Covers (cyclicStart true) (List.replicate 18 0 ++ [1, 2, 2, 2, 2, 2, 2, 2]) := by
     intro i ⟨e, found⟩
     have bound := (List.getElem?_eq_some_iff.mp found).1
-    change i < 4 at bound
-    have casesI : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
-    rcases casesI with rfl | rfl | rfl | rfl <;> decide
+    change i < 3 at bound
+    have casesI : i = 0 ∨ i = 1 ∨ i = 2 := by omega
+    rcases casesI with rfl | rfl | rfl <;> decide
   obtain ⟨target, fair, atMiddle⟩ := prepend_fair_round round (by decide) covers suffix suffixFair
-  let actual : Fork.Fair.Run (installed entryModel protectedLoop).targetProgram (twoLoopStart true) := eqT.symm ▸ target
-  have fairActual := change_fair_program eqT.symm target fair
-  obtain ⟨source, sourceFair, index, _, boundaries, _, _⟩ := adequate.fair actual fairActual
+  obtain ⟨source, sourceFair, _, _, boundaries, _, _⟩ := adequate.fair target fair
   have liveCall : child ∈ live.state.calls := held.world.world.framed.related.live child [([q.tag, via], q.location)] (by
     simp [child, via, reborrowSite, Callee.Read.Scoped.Protected.ChildOwners, Entry.ownCall])
-  refine ⟨child, live, born, middle, target, eqS ▸ source, fair, change_fair_program eqS source sourceFair,
-    atMiddle, first, fork, liveCall, tail, ?_, ?_, ?_⟩
-  · simp [middle, dispatchA, writeP, dispatchP, overwrite, Concurrent.Pool.replace, additional, p]
+  refine ⟨child, live, born, firstStore, secondStore, middle, target, source, fair, sourceFair, atMiddle,
+    first, fork, liveCall, toFirst, ?_, toSecond, ?_, ?_, wraps, ?_, ?_, ?_⟩
+  · simp [firstStore, overwrite, Concurrent.Pool.replace]
+  · simp [secondStore, firstBind, firstStore, overwrite, Concurrent.Pool.replace, additional, p]
+  · simp [secondStore, overwrite, Concurrent.Pool.replace]
   · simp [middle, overwrite, Concurrent.Pool.replace]
+  · simp [middle, redispatch, secondBind, secondStore, overwrite, Concurrent.Pool.replace, additional, p]
   · intro n
     obtain ⟨_, _, _, related, _⟩ := boundaries n
-    have reached (n : Nat) : ∃ schedule, Fork.Finite.Steps twoLoopProgram (twoLoopStart true) schedule (target.pool n) := by
+    have reached (n : Nat) : ∃ schedule, Fork.Finite.Steps cyclicProgram (cyclicStart true) schedule (target.pool n) := by
       induction n with
       | zero => exact ⟨[], target.start.symm ▸ .refl⟩
       | succ n ih =>
         obtain ⟨_, steps⟩ := ih
         exact ⟨_, Fork.Finite.append steps (target.steps n)⟩
-    obtain ⟨schedule, steps⟩ := reached n
-    have actualSteps : Fork.Finite.Steps (installed entryModel protectedLoop).targetProgram
-        (twoLoopStart true) schedule (target.pool n) := by
-      rw [eqT]
-      exact steps
-    obtain ⟨_, _, _, _, _, _, _, atTarget, _, _⟩ := adequate.finite actualSteps
-    have allT := Tree.MultiLoop.primary_active rfl atTarget
-    have allS := Tree.MultiLoop.primary_active rfl related
-    have additionalT := Tree.MultiLoop.active atTarget.loopsAt (j := 2) (loop := secondLoop) rfl
-    have additionalS := Tree.MultiLoop.active related.loopsAt (j := 2) (loop := secondLoop) rfl
-    rw [fair_schedule_program eqS source]
-    exact ⟨fair n 2 allT.1, fair n 3 additionalT.1, sourceFair n 2 allS.2, sourceFair n 3 additionalS.2⟩
+    obtain ⟨_, steps⟩ := reached n
+    obtain ⟨_, _, _, _, _, _, _, atTarget, _, _⟩ := adequate.finite steps
+    have liveT := Tree.MultiLoop.active atTarget.loopsAt (j := 1) (loop := cyclicLoop) rfl
+    have liveS := Tree.MultiLoop.active related.loopsAt (j := 1) (loop := cyclicLoop) rfl
+    exact ⟨fair n 2 liveT.1, sourceFair n 2 liveS.2⟩
 
 end ProtectedGrowthBridge
 
