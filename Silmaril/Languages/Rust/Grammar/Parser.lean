@@ -77,28 +77,13 @@ private def group (delim : Delimiter) (c : Cursor) : Option (Span × Cursor × C
     else none
   | _ => none
 
-/-- Rust 2024 strict and reserved keywords. Weak keywords are contextual. -/
-private def reserved (text : String) : Bool :=
-  ["as", "break", "const", "continue", "crate", "else", "enum", "extern", "false", "fn",
-   "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref",
-   "return", "self", "Self", "static", "struct", "super", "trait", "true", "type", "unsafe",
-   "use", "where", "while", "async", "await", "dyn", "abstract", "become", "box", "do",
-   "final", "macro", "override", "priv", "typeof", "unsized", "virtual", "yield", "try",
-   "gen"].contains text
-
-private def rawName (spelling : String) : Option String :=
-  match spelling.toList with
-  | 'r' :: '#' :: name => some (String.ofList name)
-  | _ => none
-
 private def identifier (c : Cursor) : Except Diagnostic (Parsed Ident) :=
   match c.trees with
   | .leaf span (.word spelling) :: rest =>
-    let rawSpelling := rawName spelling
+    let rawSpelling := rawIdentText spelling
     let raw := rawSpelling.isSome
     let text := rawSpelling.getD spelling
-    let forbidden := if raw then ["crate", "self", "Self", "super"].contains text
-      else reserved text
+    let forbidden := if raw then isForbiddenRawIdent text else isRust2024Reserved text
     if text.isEmpty || text == "_" || forbidden then .error (expected c "identifier")
     else .ok (⟨span, text, raw⟩, { c with trees := rest })
   | _ => .error (expected c "identifier")
@@ -106,7 +91,8 @@ private def identifier (c : Cursor) : Except Diagnostic (Parsed Ident) :=
 private def lifetime (c : Cursor) : Except Diagnostic (Parsed Lifetime) :=
   match c.trees with
   | .leaf openSpan (.punct '\'' .joint) :: .leaf nameSpan (.word text) :: rest =>
-    if !text.isEmpty && (rawName text).isNone && (text == "static" || !reserved text) then
+    if !text.isEmpty && (rawIdentText text).isNone &&
+        (text == "static" || !isRust2024Reserved text) then
       .ok (⟨⟨openSpan.startByte, nameSpan.endByte⟩, text⟩, { c with trees := rest })
     else .error (expected c "reference lifetime")
   | _ => .error (expected c "reference lifetime")
@@ -300,14 +286,22 @@ private def distinctNames (names : List Ident) : Except Diagnostic Unit := do
       throw (diagnostic .expected name.span "duplicate parameter name")
     seen := name.text :: seen
 
+/-- The optional type-parameter clause used immediately after a function name. -/
+public def fnTypeParams (fuel eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (List Ident × List TokenTree) := do
+  let c : Cursor := ⟨trees, eofByte⟩
+  let (typeParams, rest) ←
+    if (punct '<' c).isSome then
+      (angleList identifier fuel c).map fun (params, _, rest) => (params, rest)
+    else pure ([], c)
+  distinctNames typeParams
+  return (typeParams, rest.trees)
+
 private def parseFunction (fuel : Nat) (c : Cursor) : Except Diagnostic (Parsed FnItem) := do
   let (start, rest) ← require (word "fn" c) c "fn"
   let (name, rest) ← identifier rest
-  let (typeParams, rest) ←
-    if (punct '<' rest).isSome then
-      (angleList identifier fuel rest).map fun (params, _, rest) => (params, rest)
-    else pure ([], rest)
-  distinctNames typeParams
+  let (typeParams, trees) ← fnTypeParams fuel rest.eofByte rest.trees
+  let rest := { rest with trees }
   let (_, inside, rest) ← require (group .paren rest) rest "parameter group"
   let params ← groupList (parseParam fuel) fuel inside
   distinctNames (params.map (·.binder.name))

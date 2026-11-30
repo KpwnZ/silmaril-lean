@@ -1,7 +1,6 @@
 module
 
-public import Silmaril.Languages.Rust.Grammar.Rules
-public import Silmaril.Languages.Rust.Token.Defs
+public import Silmaril.Languages.Rust.Grammar.FnTypeParams
 import Silmaril.Languages.Rust.Grammar.Parser
 
 /-!
@@ -38,6 +37,14 @@ generics, paths, reference types, statements, and operator expressions.
 public section
 
 namespace Silmaril.Languages.Rust.Grammar
+
+/-- Parse the optional function type-parameter clause, returning the identifiers
+in source order and the unconsumed trees. The tree input follows the
+`TokenStream` contract. `fuel` is the comma-list recursion budget, and
+`eofByte` supplies the location for diagnostics at EOF. -/
+def parseFnTypeParams (fuel eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (List Ident × List TokenTree) :=
+  Parser.fnTypeParams fuel eofByte trees
 
 /-- Parse a complete file from explicit trees and an original-source EOF byte offset.
 The caller supplies the lexical, grouping, and span guarantees of `TokenStream`. -/

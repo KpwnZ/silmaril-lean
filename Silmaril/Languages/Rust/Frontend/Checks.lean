@@ -29,6 +29,11 @@ example : parseExpr "{ ; () }" =
 private def identitySource := "fn id<T>(x: T) -> T { x }"
 
 example : parseFile identitySource = .ok ⟨⟨0, 25⟩, [Fixtures.genericIdentity]⟩ := by cbv
+
+example : (parseFile "fn f<T, r#gen,>() {} fn g<>() {} fn h() {}").map
+    (fun file => file.items.map FnItem.typeParams) =
+    .ok [[⟨⟨5, 6⟩, "T", false⟩, ⟨⟨8, 13⟩, "gen", true⟩], [], []] := by cbv
+
 example : parseExpr "(id::<T>)(x,)" = .ok Fixtures.explicitInstantiation := by cbv
 
 example :
@@ -114,6 +119,8 @@ example : issue (parseFile "({ //é\r\n") =
     some (.group, .unclosedGroup, ⟨9, 9⟩, some ⟨1, 2⟩) := by cbv
 
 example : issue (parseFile "fn gen() {}") = some (.parse, .expected, ⟨3, 6⟩, none) := by cbv
+example : issue (parseFile "fn f<gen>() {}") = some (.parse, .expected, ⟨5, 8⟩, none) := by cbv
+example : issue (parseFile "fn f<T, r#T>() {}") = some (.parse, .expected, ⟨8, 11⟩, none) := by cbv
 
 -- Trivia breaks punctuation adjacency even though grouping discards it.
 example : issue (parseExpr "id:/*é*/:<T>") = some (.parse, .trailingInput, ⟨2, 3⟩, none) := by cbv
