@@ -5,6 +5,7 @@
 | `Silmaril.Logic.Arithmetic.Defs` / `.Thms` | Scoped first-order arithmetic, classical natural-deduction proof trees, Q and PA, standard-model soundness and proof reconstruction for closed quantifier-free formulas and their existential closures. |
 | `Silmaril.Logic.Arithmetic.Hierarchy.Defs` / `.Thms` | Bounded matrices, alternating prenex blocks at every finite level, standard realization, padding and negation duality. |
 | `Silmaril.Logic.AnalyticalHierarchy.Defs` / `.Thms` | Finite analytical hierarchy over ℕ and all its subsets, arithmetic translations and total-function graph coding. |
+| `Silmaril.Logic.AnalyticalHierarchy.SecondOrder.Thms` | Capture-safe compilation to native named second-order formulas, closure and full-standard realization. |
 | `Silmaril.Logic.Arithmetic.Soundness.Defs` / `.Thms` | Native derivability, soundness and consistency, with criteria for obtaining Σ⁰₁ soundness from ω-consistency. |
 | `Silmaril.Logic.SecondOrderArithmetic.Defs` / `.Thms` | Two-sorted finite syntax, independent subsystem proof trees, general Henkin structures and standard ω-structures, subsystem inclusions, soundness under explicit axiom assumptions, and native transport for the common Hilbert fragment. |
 | `Silmaril.Logic.Arithmetic.Institution.Thms` / `.Graph.Thms` | Designated standard rooms, proof-relevant PA compilation into full SOA, and satisfaction and entailment in the heterogeneous graph. |
@@ -163,6 +164,25 @@ The semantics is full and standard. Henkin semantics, normalization of
 arbitrary second-order formulas, strictness and separation of levels,
 and any identification with effective or descriptive set-theoretic
 presentations are outside these results.
+
+### Compilation to native second-order arithmetic
+
+Import `Silmaril.Logic.AnalyticalHierarchy.SecondOrder.Thms` to compile
+matrices and prenex presentations to `SecondOrderArithmetic.Formula ℕ`.
+Supply a `Names.ofSlots` map for each sort. Live names stay below that sort's
+next binder name, so each binder is fresh in its scope. The native language
+tags numbers and sets separately, and an equal numeric name in the two sorts
+denotes two distinct variables. Slots assigned the same name within one sort
+refer to the same native variable.
+
+`matrix_eval` and `prenex_eval` identify native `henkinEval fullStandard`
+with analytical realization at the assignments read from the native
+environment. `matrixClosed` and `prenexClosed` take zero-scope inputs.
+Their results satisfy the native `Formula.Closed` judgment and their
+evaluation agrees with the analytical sentence in every full-standard
+environment. The compiler translates formulas and preserves realization.
+Proof translation and classification of arbitrary native formulas are
+outside its scope.
 
 ## Set theory
 
