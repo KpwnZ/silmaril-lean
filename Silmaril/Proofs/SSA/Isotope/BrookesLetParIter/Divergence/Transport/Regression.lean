@@ -2,6 +2,10 @@ module
 
 import Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Thms
 
+public section
+
+namespace Silmaril.Isotope.BrookesLetParIter.Divergence.Transport.Regression
+
 open Silmaril Isotope
 open BrookesLetParIter BrookesLetParIter.Divergence
 open LetIter.ProofRelevant.Semantics
@@ -19,7 +23,7 @@ private def contract : BoundCtx.Renaming δ β :=
 private def older : Parallel.Derivation Instr Γ δ (.bv 1 : LetParIter.Tm Unit Instr 2) word :=
   .bv
 
-example (x : Nat) : lower (Typing.rename contract older) PUnit.unit (PUnit.unit, x) =
+theorem contraction (x : Nat) : lower (Typing.rename contract older) PUnit.unit (PUnit.unit, x) =
     Lowered.returning x := by
   refine (lower_rename older contract PUnit.unit (PUnit.unit, x)).trans ?_
   exact congrArg Lowered.returning (get_pullBound contract (PUnit.unit, x) 1)
@@ -37,12 +41,12 @@ private def concurrent : Parallel.Derivation Instr Γ β
   .par (.op .bv)
     (.iter .bv (.case (A := word) (B := U) (.inl (.op .unit)) (.inr .bv) (.inl .bv)))
 
-example (ρ : BoundDen β) (extra : Unit) :
+theorem lifted_parallel_loop (ρ : BoundDen β) (extra : Unit) :
     lower (Typing.lift (B := U) concurrent) PUnit.unit (ρ, extra) =
       lower concurrent PUnit.unit ρ :=
   lower_lift (X := U) concurrent PUnit.unit ρ extra
 
-example (ρ : BoundDen β) (extra : Unit) (newest : Nat) :
+theorem under_one (ρ : BoundDen β) (extra : Unit) (newest : Nat) :
     lower (Typing.underBinder (X := U) older) PUnit.unit ((ρ, extra), newest) =
       Lowered.returning (BoundDen.get ρ 0) :=
   lower_underBinder (X := U) older PUnit.unit ρ extra newest
@@ -51,7 +55,9 @@ private def twoSlots : Parallel.Derivation Instr Γ (.snoc (.snoc β .unit) word
     (.pair (.bv 1) (.bv 0) : LetParIter.Tm Unit Instr 3) (product .unit word) :=
   .pair .bv .bv
 
-example (ρ : BoundDen β) (extra : Nat) (middle : Unit) (newest : Nat) :
+theorem under_two (ρ : BoundDen β) (extra : Nat) (middle : Unit) (newest : Nat) :
     lower (Typing.underTwoBinders (X := word) twoSlots) PUnit.unit (((ρ, extra), middle), newest) =
       lower twoSlots PUnit.unit ((ρ, middle), newest) :=
   lower_underTwoBinders (X := word) twoSlots PUnit.unit ρ extra middle newest
+
+end Silmaril.Isotope.BrookesLetParIter.Divergence.Transport.Regression
