@@ -34,11 +34,11 @@ count is bounded by a polynomial in `size + fuel`. The checked overhead theorem
 absorbs that polynomial into a clock of the original kind. The equivalence
 uses a `ClockCompiler` supplying these certificates for every source and clock.
 A single certificate suffices for `hasTimeDecider_of_clockedSimulation`.
-The library proves the TM2 transformation and a representative clock-and-scan
-implementation. General forward closure in TM2 remains a hypothesis, and the
-statements concern canonical Nat inputs. A result about the corresponding
-standard word-language classes would also need to account for noncanonical
-words and the comparison with the chosen standard machine model.
+The library proves the TM2 transformation and supplies a concrete compiler for
+the polynomial case. The exponential case still uses the `ClockCompiler`
+hypothesis. The statements concern canonical Nat inputs. Corresponding
+word-language class results would also need to account for noncanonical words
+and the cost comparison with the chosen standard machine model.
 [Closure contract](../../Silmaril/Computability/UniformHaltingClock/Defs.lean) ·
 [Forward proof](../../Silmaril/Proofs/Computability/UniformHaltingClock/Equivalence.lean)
 
@@ -101,10 +101,35 @@ and `fuel + 1`; lifting the simulator into the combined program adds no
 transitions. `compileLinear` supplies a `ClockedSimulation` for the fixed
 deadline `size + 1`, for arbitrary fixed source code and either input encoding.
 The `ClockCompiler` interface requires a certificate for every clock of a
-given kind. Its other polynomial and exponential deadlines still require
-certified constructors.
+given kind.
 [Checked examples](../../Silmaril/Computability/UniformHaltingClock/Initialization/Examples.lean)
 
 ```sh
 lake build --wfail +Silmaril.Computability.UniformHaltingClock.Initialization.Examples
+```
+
+## Polynomial tally compiler
+
+For a fixed positive coefficient `c` and degree `k`, `PolynomialTally.setup`
+materializes exactly `c * (size + 1)^k` unary ticks. It saves the raw word on
+scratch and borrows the input stack for a unary copy of the base `size + 1`.
+Each multiplication copies and restores the base once per current-power token.
+The fixed coefficient is a sequence of pushes in a TM2 statement. Preparation
+then restores the raw word in order, clears scratch, and transfers control to
+the simulator. The other source stacks and source control are preserved.
+[Construction](../../Silmaril/Computability/UniformHaltingClock/PolynomialTally/Defs.lean)
+
+The preparation bound is `(6*k + 12) * (size + fuel + 1)` TM2 transitions.
+`PolynomialTally.compiler` uses the verified handoff and the simulator's
+`fuel + 1` bound to instantiate `ClockCompiler` for every polynomial clock.
+`hasPolynomialClock_iff_hasPolynomialDecider` therefore holds without compiler
+hypotheses for either canonical encoding. `polynomial_majorant` also covers
+deadlines given by arbitrary `Polynomial Nat` evaluations, including the zero
+polynomial and size zero. These theorems use fixed finite TM2 and the repository's
+transition count.
+[Theorems](../../Silmaril/Computability/UniformHaltingClock/PolynomialTally/Thms.lean) ·
+[Checked examples](../../Silmaril/Computability/UniformHaltingClock/PolynomialTally/Examples.lean)
+
+```sh
+lake build --wfail +Silmaril.Computability.UniformHaltingClock.PolynomialTally.Examples
 ```
