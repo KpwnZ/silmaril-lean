@@ -67,17 +67,22 @@ whose effective permission was skipped by `nonchildren_only`. -/
     (offsets : List Int) : Option (Option Sparse.Tree) :=
   tree.mapM fun items => endTree items calls call offsets
 
+/-- The block fold of `trees_access_all_protected_initialized`. The accesses
+use the pre-exit call set. A covering plan can omit blocks and offsets with
+empty snapshots. -/
+@[expose] def accessAll (blocks : Sparse.Blocks) (calls : List CallId) (call : CallId)
+    (plan : EndPlan) : Option Sparse.Blocks := do
+  let patches ← plan.blocks.mapM fun b =>
+    (endBlock (blocks b) calls call (plan.offsets b)).map (b, ·)
+  pure fun b => (patches.lookup b).getD (blocks b)
+
 /-- The sparse borrow and state updates of `EndCallIS`. The successful result
-retains the heap and both freshness counters. The plan enumerates affected
-keys as specified by `EndPlan.Covers`. -/
+retains the heap and both freshness counters. -/
 @[expose] def endCall (state : Sparse.State) (call : CallId) (plan : EndPlan) :
     Option Sparse.State := do
   if !state.calls.contains call then none else
-    let patches ← plan.blocks.mapM fun b =>
-      (endBlock (state.blocks b) state.calls call (plan.offsets b)).map (b, ·)
-    pure { state with
-      blocks := fun b => (patches.lookup b).getD (state.blocks b)
-      calls := state.calls.filter (· != call) }
+    let blocks ← accessAll state.blocks state.calls call plan
+    pure { state with blocks, calls := state.calls.filter (· != call) }
 
 /-- Related optional allocations have a common domain and related sparse permissions. -/
 @[expose] def BlockEqual (calls : List CallId) (source target : Option Sparse.Tree) : Prop :=
