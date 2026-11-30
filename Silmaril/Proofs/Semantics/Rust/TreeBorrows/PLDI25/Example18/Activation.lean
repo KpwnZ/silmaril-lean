@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Trace.Defs
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Source.Thms
 
@@ -19,6 +19,24 @@ theorem includes_call (program : Program) : OpenCall.Includes (Step program) pro
 theorem after_g_to_step {program : Program} {s s' : Sparse.State} {e : Source.Expr} {next : Thread}
     (run : AfterGStep s e next s') : Step program s e next s' :=
   Or.inr run
+
+theorem trace_step {program : Program} {cell : Sparse.Place} {loc : Location}
+    {s s' : Sparse.State} {e : Source.Expr} {next : Thread}
+    (step : TraceStep program cell loc s e next s') : Step program s e next s' := by
+  obtain ⟨out, ⟨frames, head, result, input, output, rule⟩, rfl⟩ := step
+  cases rule with
+  | copy copy => exact Or.inr (Or.inr ⟨out, ⟨frames, _, _, input, output, .copyBind copy⟩, rfl⟩)
+  | deref => exact Or.inr (Or.inr ⟨out, ⟨frames, _, _, input, output, .derefPS⟩, rfl⟩)
+  | write _ write => exact Or.inl ⟨out, ⟨frames, _, _, input, output, write⟩, rfl⟩
+  | bind result => exact Or.inl ⟨out, ⟨frames, _, _, input, output, .pure (.letPS result)⟩, rfl⟩
+
+theorem trace_steps {program : Program} {cell : Sparse.Place} {loc : Location}
+    {n : Nat} {s s' : Sparse.State} {first last : Thread}
+    (run : Concurrent.LocalSteps (TraceStep program cell loc) n first s last s') :
+    Concurrent.LocalSteps (Step program) n first s last s' := by
+  induction run with
+  | refl => exact .refl
+  | cons step _ ih => exact .cons (trace_step step) ih
 
 private theorem one_offsets (loc : Location) (tag : Sparse.NumericTag) :
     (Sparse.Place.mk loc tag 1).offsets = [loc.2] := by
@@ -88,21 +106,21 @@ private theorem framed_load {program : Program} {s : Sparse.State} {cell : Spars
     {n : Nat} {next : Thread} {final : Sparse.State}
     (size : cell.size = 1) (pointer : s.heap cell.location = some (.pointer loc via))
     (read : s.blocks.read s.calls cell = some s.blocks)
-    (tail : Concurrent.LocalSteps (Step program) n
+    (tail : Concurrent.LocalSteps (TraceStep program cell loc) n
       (.inl (seq (.write (.place ⟨loc, via, 1⟩) (.val [.integer v])) rest)) s next final) :
-    Concurrent.LocalSteps (Step program) (n + 2)
+    Concurrent.LocalSteps (TraceStep program cell loc) (n + 2)
       (.inl (seq (.write (.deref (.copy (.place cell)) 1) (.val [.integer v])) rest)) s next final := by
   let p : Source.Expr := .val [.pointer loc via]
   let value : Source.Result := .val [.integer v]
   have heap : Source.readMem s.heap cell.location.1 cell.location.2 cell.size =
       some [.pointer loc via] := by simp [size, Source.readMem, pointer]
-  have copy : LoadHead (.copy (.place cell)) s p s [] :=
-    .copyBind (.copyPositive (by simp [size]) heap read)
+  have copy : TraceHead program cell loc (.copy (.place cell)) s p s [] :=
+    .copy (.copyPositive (by simp [size]) heap read)
   let mid := seq (.write (.deref p 1) value.toExpr) rest
   let last := seq (.write (.place ⟨loc, via, 1⟩) value.toExpr) rest
   refine .cons (next := .inl mid) (s' := s)
-    (.inr (.inr ⟨mid, ⟨[.deref 1, .writeL value, .letRhs none rest], _, _, rfl, rfl, copy⟩, rfl⟩)) ?_
-  exact .cons (.inr (.inr ⟨last, ⟨[.writeL value, .letRhs none rest], _, _, rfl, rfl, .derefPS⟩, rfl⟩)) tail
+    ⟨mid, ⟨[.deref 1, .writeL value, .letRhs none rest], _, _, rfl, rfl, copy⟩, rfl⟩ ?_
+  exact .cons ⟨last, ⟨[.writeL value, .letRhs none rest], _, _, rfl, rfl, .deref⟩, rfl⟩ tail
 
 private theorem local_reads {t s : Sparse.State} {cell : Sparse.Place} {loc : Location}
     {scalarRel : ScalarRel} {view : HeapletView} {owners : CallMap}
@@ -285,12 +303,12 @@ private theorem write_activation {s : Sparse.State} {loc : Location} {root via :
 
 private theorem write_then_let {program : Program} {s : Sparse.State} {loc : Location}
     {root via : Sparse.NumericTag} {call : CallId} {re we : Sparse.Entries}
-    {v : Int} {rest : Source.Expr}
+    {v : Int} {rest : Source.Expr} {cell : Sparse.Place}
     (distinct : root ≠ via) (tree : s.blocks loc.1 = some [rootItem root re, retagItem root via call we])
     (rootEntry : re loc.2 = some ⟨.initialized, .active⟩)
     (writerEntry : we loc.2 = some ⟨.initialized, .reserved false⟩)
     (allocated : (s.heap loc).isSome = true) :
-    Concurrent.LocalSteps (Step program) 2
+    Concurrent.LocalSteps (TraceStep program cell loc) 2
       (.inl (seq (.write (.place ⟨loc, via, 1⟩) (.val [.integer v])) rest)) s
       (asThread rest) (activatedState s loc via v) := by
   let next := activatedState s loc via v
@@ -308,8 +326,8 @@ private theorem write_then_let {program : Program} {s : Sparse.State} {loc : Loc
     rw [← eq]
     exact h
   let mid := seq (.val [.poison]) rest
-  refine .cons (next := .inl mid) (.inl ⟨mid, ⟨[.letRhs none rest], _, _, rfl, rfl, head⟩, rfl⟩) ?_
-  exact .cons (.inl ⟨rest, ⟨[], mid, rest, rfl, rfl, .pure (.letPS (r := .val [.poison]) rfl)⟩, rfl⟩) .refl
+  refine .cons (next := .inl mid) ⟨mid, ⟨[.letRhs none rest], _, _, rfl, rfl, .write rfl head⟩, rfl⟩ ?_
+  exact .cons ⟨rest, ⟨[], mid, rest, rfl, rfl, .bind (result := .val [.poison]) rfl⟩, rfl⟩ .refl
 
 -- Transport over the one-entry update.
 
@@ -703,14 +721,14 @@ private theorem derived_owned {view : HeapletView} {owners : CallMap} {loc : Loc
 
 -- Compose the concrete steps and pass their evidence across the calls.
 
-theorem activate_after_f {programT programS : Program} {scalarRel : ScalarRel}
+theorem activate_after_f_trace {programT programS : Program} {scalarRel : ScalarRel}
     {view : HeapletView} {owners : CallMap} {call : CallId} {root via : Sparse.NumericTag}
     {cell : Sparse.Place} {loc : Location} {t s : Sparse.State} (argGT argGS : Source.Result)
     (framed : FramedState scalarRel view owners call [root, via] cell.location loc (.reserved false) t s)
     (site : Site cell loc root via call t s) :
-    Concurrent.LocalSteps (Step programT) 4 (asThread (OpenCall.afterF cell call argGT true)) t
+    Concurrent.LocalSteps (TraceStep programT cell loc) 4 (asThread (OpenCall.afterF cell call argGT true)) t
       (.inl (seq (OpenCall.callExpr "g" argGT) (OpenCall.afterG cell call true))) (activatedState t loc via 0) ∧
-    Concurrent.LocalSteps (Step programS) 4 (asThread (OpenCall.afterF cell call argGS false)) s
+    Concurrent.LocalSteps (TraceStep programS cell loc) 4 (asThread (OpenCall.afterF cell call argGS false)) s
       (.inl (seq (OpenCall.callExpr "g" argGS) (OpenCall.afterG cell call false))) (activatedState s loc via 10) ∧
     FramedState scalarRel (activeView view [root, via] loc) owners call [root, via] cell.location loc .active
       (activatedState t loc via 0) (activatedState s loc via 10) ∧
@@ -741,6 +759,24 @@ theorem activate_after_f {programT programS : Program} {scalarRel : ScalarRel}
     (domain s loc via 10 site.allocated) (other_block t loc via 0 site.cleanup.separate)
     (other_block s loc via 10 site.cleanup.separate)
   exact ⟨loadT, loadS, ⟨rel, wf, frame⟩, owned, cleanup, by simp [activatedState, OpenCall.overwrite]⟩
+
+theorem activate_after_f {programT programS : Program} {scalarRel : ScalarRel}
+    {view : HeapletView} {owners : CallMap} {call : CallId} {root via : Sparse.NumericTag}
+    {cell : Sparse.Place} {loc : Location} {t s : Sparse.State} (argGT argGS : Source.Result)
+    (framed : FramedState scalarRel view owners call [root, via] cell.location loc (.reserved false) t s)
+    (site : Site cell loc root via call t s) :
+    Concurrent.LocalSteps (Step programT) 4 (asThread (OpenCall.afterF cell call argGT true)) t
+      (.inl (seq (OpenCall.callExpr "g" argGT) (OpenCall.afterG cell call true))) (activatedState t loc via 0) ∧
+    Concurrent.LocalSteps (Step programS) 4 (asThread (OpenCall.afterF cell call argGS false)) s
+      (.inl (seq (OpenCall.callExpr "g" argGS) (OpenCall.afterG cell call false))) (activatedState s loc via 10) ∧
+    FramedState scalarRel (activeView view [root, via] loc) owners call [root, via] cell.location loc .active
+      (activatedState t loc via 0) (activatedState s loc via 10) ∧
+    ProtectedScalar (activeView view [root, via] loc) owners (activatedState s loc via 10) call [root, via] loc ∧
+    LocalCleanup (activatedState t loc via 0) (activatedState s loc via 10) loc cell.location cell.tag ∧
+    (activatedState t loc via 0).heap loc = some (.integer 0) := by
+  obtain ⟨target, source, rest⟩ := activate_after_f_trace (programT := programT)
+    (programS := programS) argGT argGS framed site
+  exact ⟨trace_steps target, trace_steps source, rest⟩
 
 theorem resume_f_then_g {programT programS : Program} {scalarRel : ScalarRel}
     {resultRel : OpenCall.ResultRel} {view : HeapletView} {owners : CallMap}

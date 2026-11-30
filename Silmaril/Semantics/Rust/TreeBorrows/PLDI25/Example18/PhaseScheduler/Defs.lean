@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Trace.Defs
 
 /-!
 # Phase-indexed simulation of the selected Example 18 slot
@@ -97,8 +98,8 @@ inductive Phase (m : Model) : Slot → Slot → Prop where
       Phase m (.inl (seq eT m.restFT), t) (.inl (seq eS m.restFS), s)
   | activating {n : Nat} {t s : Slot} {endT endS : Sparse.State} :
       ActivationExpr m.cell m.atGT (n + 1) t.1 →
-      Concurrent.LocalSteps (Activation.Step m.targetProgram) (n + 1) t.1 t.2 (.inl m.atGT) endT →
-      Concurrent.LocalSteps (Activation.Step m.sourceProgram) (n + 1) s.1 s.2 (.inl m.atGS) endS →
+      Concurrent.LocalSteps (Activation.TraceStep m.targetProgram m.cell m.loc) (n + 1) t.1 t.2 (.inl m.atGT) endT →
+      Concurrent.LocalSteps (Activation.TraceStep m.sourceProgram m.cell m.loc) (n + 1) s.1 s.2 (.inl m.atGS) endS →
       Active m endT endS → Phase m t s
   | active {eT eS : Source.Expr} {t s : Sparse.State} :
       Callee.Pending m.allowed m.scalarRel m.resultRel eT eS →

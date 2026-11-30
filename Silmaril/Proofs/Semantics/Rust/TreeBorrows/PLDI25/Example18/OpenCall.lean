@@ -10,7 +10,7 @@ open Silmaril.Semantics.Rust.TreeBorrows.PLDI25
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall
 
-private theorem overwrite_domain {s : Sparse.State} {loc : Location} {old : Sparse.Scalar}
+theorem overwrite_domain {s : Sparse.State} {loc : Location} {old : Sparse.Scalar}
     (present : s.heap loc = some old) (value : Sparse.Scalar) (l : Location) :
     ((overwrite s loc value).heap l).isSome = (s.heap l).isSome := by
   by_cases same : l = loc
@@ -18,7 +18,7 @@ private theorem overwrite_domain {s : Sparse.State} {loc : Location} {old : Spar
     simp [overwrite, present]
   · simp [overwrite, same]
 
-private theorem overwrite_wf {s : Sparse.State} {loc : Location} {old value : Sparse.Scalar}
+theorem overwrite_wf {s : Sparse.State} {loc : Location} {old value : Sparse.Scalar}
     (wf : Source.StateWF s) (present : s.heap loc = some old) :
     Source.StateWF (overwrite s loc value) := by
   have absent (l : Location) : (overwrite s loc value).heap l = none ↔ s.heap l = none := by
@@ -48,7 +48,7 @@ private theorem overwrite_wf {s : Sparse.State} {loc : Location} {old value : Sp
         | exact (absent (b, off)).mpr before
         | exact (occupied (b, off)).mpr before
 
-private theorem overwrite_rel {scalarRel : ScalarRel} {view : HeapletView} {owners : CallMap}
+theorem overwrite_rel {scalarRel : ScalarRel} {view : HeapletView} {owners : CallMap}
     {t s : Sparse.State} {loc : Location} {oldT oldS newT newS : Sparse.Scalar}
     (related : StateRel scalarRel view owners t s)
     (presentT : t.heap loc = some oldT) (presentS : s.heap loc = some oldS)
@@ -118,7 +118,7 @@ private theorem public_head_frames {targetProgram sourceProgram : Program} {scal
         targetPointer := sameT.trans framed.frame.targetPointer
         sourcePointer := sameS.trans framed.frame.sourcePointer }⟩, kept⟩
 
-private theorem fixed_write {program : Program} {s : Sparse.State} {p : Sparse.Place}
+theorem fixed_write {program : Program} {s : Sparse.State} {p : Sparse.Place}
     {old value : Sparse.Scalar} {tree : Sparse.Tree}
     (size : p.size = 1) (present : s.heap p.location = some old)
     (block : s.blocks p.location.1 = some tree)

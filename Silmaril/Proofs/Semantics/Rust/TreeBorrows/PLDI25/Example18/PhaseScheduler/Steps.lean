@@ -162,12 +162,12 @@ private theorem deref_result {program : Program} {s s' : Sparse.State} {v : Spar
     | copyBind rule => cases rule
 
 theorem write_step_inv {program : Program} {s s' : Sparse.State} {p : Sparse.Place}
-    {rest : Source.Expr} {next : Thread}
-    (step : Activation.Step program s (seq (Callee.store p (.integer 0)) rest) next s') :
+    {v : Sparse.Scalar} {rest : Source.Expr} {next : Thread}
+    (step : Activation.Step program s (seq (Callee.store p v) rest) next s') :
     next = .inl (seq (.val [.poison]) rest) ∧
       ∃ tree updated, s.blocks p.location.1 = some tree ∧
         ProtectedWrite.write tree s.calls p = some updated ∧
-        s' = {overwrite s p.location (.integer 0) with blocks := replaceBlock s.blocks p.location.1 updated} := by
+        s' = {overwrite s p.location v with blocks := replaceBlock s.blocks p.location.1 updated} := by
   obtain ⟨out, prim, rfl⟩ := to_prim step
   obtain ⟨rhs, h, rfl⟩ := seq_inner rfl prim
   have base := literal_head (by
