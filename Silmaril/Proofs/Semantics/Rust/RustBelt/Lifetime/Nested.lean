@@ -35,7 +35,7 @@ attribute [local instance] recursive_lifetime_ctx_persistent intersection_regist
   lft_incl_persistent lft_dead_persistent idx_bor_persistent
 
 /-- The dead-branch operation from `model/faking.v:95–118`. -/
-private theorem bor_fake (γa γ : GName) (κ : Lft) (P : IProp GF) (E : CoPset)
+theorem bor_fake (γa γ : GName) (κ : Lft) (P : IProp GF) (E : CoPset)
     (hE : ↑lftN ⊆ E) :
     ⊢ recursive_lifetime_ctx γa γ -∗ lft_dead γa κ ={E}=∗ bor γa γ κ P := by
   iintro #Hctx Hd

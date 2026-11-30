@@ -448,10 +448,39 @@ disjoint namespace with a smaller public lifetime.
 | [`lifetime/at_borrow.v`][source-at-atomic] | `87760a92f5accfb55e20b0db74b34c42023aee723910aa2f400b63c973c02f5f` |
 | [`lifetime/model/accessors.v`][source-idx-atomic] | `0045e7e6825b252309f8b41f4367b2b693c8692e52c2bee5d19ad63e0056ef15` |
 
+## Token-free fracture
+
+`bor_fracture` consumes an ordinary borrow of the full payload `φ 1`
+and returns the persistent fractured borrow at the same public lifetime.
+It allocates the full fractional ghost and opens the ordinary borrow with
+`bor_acc_atomic_strong`. That accessor removes the live slice and closes
+with a new filled slice at the backing key. The replacement carries an
+empty-mask obligation to reconstruct the original payload at death.
+The live fracture fills it with the full payload and ghost, then deposits
+the stored index in the `lftN` invariant. Any complementary token would
+contradict death, so the obligation recovers the full payload. The dead
+branch closes the accessor and registers an empty slice at the dead public
+lifetime before sharing it at `lftN`. Both paths restore the caller's mask.
+[Frozen fracture][source-bor-fracture] · [Frozen replacement][source-ordinary-atomic] ·
+[Frozen empty borrow][source-bor-fake] · [Lean rules][fracture-thms]
+
+`frac_bor_atomic_acc` uses the same lifetime-namespace storage with
+`at_bor_acc_lftN`. The live close reassembles the stored package and
+restores the lent index. The dead result transports the backing death to
+the public lifetime and closes without a payload. The clients exercise
+both phases and use the existing fractional accessor to return a loan
+before ending the lifetime and recovering the original creation receipt.
+[Frozen accessor][source-frac-atomic] · [Lean clients][fracture-checks]
+
+| Frozen source | SHA-256 |
+| --- | --- |
+| [`lifetime/frac_borrow.v`][source-bor-fracture] | `3a666623bdf8076e30c2b4666cdad5e3496d5c04022317f7c71be356f3130f07` |
+| [`lifetime/model/faking.v`][source-bor-fake] | `e998770690c7447e7568182bf95d30ca310e6514df337afa3b021e372d8d8e9f` |
+
 ## Remaining lifetime rules and adequacy
 
-- Ordinary `bor_acc_atomic_strong`, `bor_acc_atomic`, and
-  `bor_persistent` remain open.
+- Ordinary `bor_acc_atomic_cons`, `bor_acc_atomic`, and `bor_persistent`
+  remain open.
   [Lifetime signatures][borrow-sig]
 - The CPS model has a WP adequacy bridge and closed soundness from semantic
   typing of `main`. Semantic typing proofs for the remaining language rules,
@@ -467,6 +496,7 @@ lake build --wfail +Silmaril.Semantics.Rust.RustBelt.Lifetime.Checks \
   +Silmaril.Semantics.Rust.RustBelt.Lifetime.SplittingChecks \
   +Silmaril.Semantics.Rust.RustBelt.Lifetime.NestedChecks \
   +Silmaril.Semantics.Rust.RustBelt.Lifetime.ReborChecks \
+  +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.Fracture.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Checks
 scripts/check-layout.sh
@@ -531,6 +561,12 @@ scripts/check-layout.sh
 [indexed-access]: ../../Silmaril/Semantics/Rust/RustBelt/Lifetime/IndexedAccess.lean
 [atomic-access]: ../../Silmaril/Semantics/Rust/RustBelt/Lifetime/AtomicBorrow/Thms.lean
 [atomic-checks]: ../../Silmaril/Semantics/Rust/RustBelt/Lifetime/AtomicBorrow/Checks.lean
+[source-bor-fracture]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/frac_borrow.v#L39-54
+[source-frac-atomic]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/frac_borrow.v#L56-67
+[source-ordinary-atomic]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/accessors.v#L215-264
+[source-bor-fake]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/faking.v#L95-118
+[fracture-thms]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Shared/Fracture/Thms.lean
+[fracture-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Shared/Fracture/Checks.lean
 [split-checks]: ../../Silmaril/Semantics/Rust/RustBelt/Lifetime/SplittingChecks.lean
 [source-raw-transfer]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/reborrow.v#L16-99
 [source-raw-unnest]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/reborrow.v#L101-146

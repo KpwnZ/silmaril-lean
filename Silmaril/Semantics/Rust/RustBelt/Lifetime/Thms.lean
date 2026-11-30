@@ -437,6 +437,24 @@ theorem bor_create (γa γ : GName) (κ : Lft) (P : IProp GF) (E : CoPset)
       bor γa γ κ P ∗ (lft_dead γa κ ={E}=∗ ▷ P) :=
   Proofs.Semantics.Rust.RustBelt.Lifetime.bor_create γa γ κ P E hE
 
+/-- A registered dead lifetime can supply an empty ordinary slice for any
+payload (`model/faking.v:95–118`). -/
+theorem bor_fake (γa γ : GName) (κ : Lft) (P : IProp GF) (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ lft_dead γa κ ={E}=∗ bor γa γ κ P :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.bor_fake γa γ κ P E hE
+
+/-- Token-free ordinary replacement (`model/accessors.v:215–264`).
+The live branch closes management with a fresh replacement slice and a
+delayed empty-mask obligation back to the original payload. -/
+theorem bor_acc_atomic_strong (γa γ : GName) (κ : Lft) (P : IProp GF) (E : CoPset)
+    (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ bor γa γ κ P ={E,E \ ↑lftN}=∗
+      (∃ backing : Lft, lft_incl γa κ backing ∗ ▷ P ∗
+        (∀ Q : IProp GF, ▷ (▷ Q -∗ lft_dead γa backing ={∅}=∗ ▷ P) -∗
+          ▷ Q ={E \ ↑lftN,E}=∗ bor γa γ backing Q)) ∨
+      (lft_dead γa κ ∗ |={E \ ↑lftN,E}=> True) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.bor_acc_atomic_strong γa γ κ P E hE
+
 /-- Open an exclusive borrow with a fractional lifetime token. Its close
 wand stores the delayed replacement and its delayed empty-mask death
 obligation, returns the replacement borrow and recovers the caller's original

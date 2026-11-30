@@ -314,7 +314,7 @@ theorem translate_payload (P P' : IProp GF) :
 
 omit [ElemG GF (constOF (Auth IntersectionGhostMap))] [ElemG GF (constOF (Auth BorrowGhostMap))]
   [ElemG GF (constOF (Auth Nat))] [ElemG GF (constOF (Auth InheritanceGhost))] [BoxG GF] in
-private theorem translate_replacement (γa : GName) (κ : Lft) (P P' Q : IProp GF) :
+theorem translate_replacement (γa : GName) (κ : Lft) (P P' Q : IProp GF) :
     ⊢ ▷ □ (P' ↔ P) -∗ ▷ (▷ Q -∗ lft_dead γa κ ={∅}=∗ ▷ P) -∗
       ▷ (▷ Q -∗ lft_dead γa κ ={∅}=∗ ▷ P') := by
   iintro #Heq Hreplace
