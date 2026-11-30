@@ -20,6 +20,7 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Thm
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.Thms
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Steps
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.World
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Steps
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Steps
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Basic
@@ -1836,6 +1837,8 @@ private theorem reborrow_client :
       m.call ≠ child ∧
       (Callee.Read.Scoped.Protected.ChildOwners m q.location q.tag via child).erase child = m.owners ∧
       StablePermit p target.state ∧ StablePermit p source.state ∧
+      Scheduled.Read.PublicRead m.view m.owners m.loc target.state source.state p ∧
+      target.state.heap p.location = some (.integer 20) ∧ source.state.heap p.location = some (.integer 20) ∧
       target.state.blocks q.location.1 = some (childTree childRoots q.location q.tag via child) ∧
       source.state.blocks q.location.1 = some (childTree childRoots q.location q.tag via child) := by
   obtain ⟨block, atFT, atFS, fresh, preT, preS, reserved, _⟩ :=
@@ -1892,8 +1895,19 @@ private theorem reborrow_client :
     Callee.Read.Scoped.Protected.peer_retag other (peer_opened permitS)
   have peerBlock : p.location.1 ≠ m.loc.1 := by change p.location.1 ≠ 1; decide
   have sep : PhaseScheduler.Peer.Separate m p := ⟨awayP, peerBlock, publicAt awayP⟩
+  have atT : atFT.heap p.location = some oldP := keptPT.heap.trans heapP
+  have atS : atFS.heap p.location = some oldP := keptPS.heap.trans heapP
   have interleaved := Callee.Read.Scoped.Protected.overwrite_live live sep other
-    (show Eq (.integer 20) (.integer 20) from rfl) (keptPT.heap.trans heapP) (keptPS.heap.trans heapP)
+    (show Eq (.integer 20) (.integer 20) from rfl) atT atS
+  have readBefore : Scheduled.Read.PublicRead m.view m.owners m.loc atFT atFS p :=
+    ⟨⟨permitT.size, fun eq => peerBlock (congrArg Prod.fst eq), sep.publicByte,
+      by rw [atT]; rfl, by rw [atS]; rfl, permitT.fixedTree, permitS.fixedTree⟩, peerBlock⟩
+  have readOpen := Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped.open_read
+    reserved.targetWF reserved.world.framed.wf readBefore
+  have readTagged := Callee.Read.Scoped.Protected.retag_read (old := q.tag) (root := childRoots) empty other readOpen
+  have readWritten := Readers.overwrite_read (v := .integer 20) (w := .integer 20)
+    (t := taggedChildState atFT child) (s := taggedChildState atFS child) atT atS readTagged
+  have readClosed := Callee.Read.Scoped.Protected.close_read interleaved other readWritten
   let closeFrames (rest : Source.Expr) : List Source.Frame :=
     [.letRhs none (.val [.pointer q.location via]), .letRhs none rest]
   obtain ⟨closeT, _, closeS, world, closeWF, ownerMap, released⟩ :=
@@ -1904,9 +1918,11 @@ private theorem reborrow_client :
       (closed (childAfterPeer s child) child) :=
     Callee.Read.Scoped.Protected.parent_memory rootBlock awayQ sep.pointerBlock
   have restored := Callee.Read.Scoped.Protected.resume_reserved reserved world closeWF (keeps atFT) (keeps atFS)
-  exact ⟨block, atFT, atFS, runT, runS, interleaved, restored, released, distinct, ownerMap,
+  refine ⟨block, atFT, atFS, runT, runS, interleaved, restored, released, distinct, ownerMap,
     peer_closed (overwrite_permit peerT p.location (.integer 20)),
-    peer_closed (overwrite_permit peerS p.location (.integer 20)), interleaved.target, interleaved.source⟩
+    peer_closed (overwrite_permit peerS p.location (.integer 20)), readClosed, ?_, ?_,
+    interleaved.target, interleaved.source⟩
+  all_goals simp [reborrowFinish, pool, closed, childAfterPeer, overwrite]
 
 private def reborrowSite : Loop.Scoped.Protected.Reborrow := ⟨q.location, q.tag, childRoots⟩
 
