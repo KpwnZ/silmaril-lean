@@ -129,6 +129,47 @@ private theorem cleanup_observations {m : Model} {p : Sparse.Place} {t s : Spars
     sourceReturned, obs.1, obs.2.1, ⟨obs.2.2.related, obs.2.2.publicByte,
       obs.2.2.targetEnded, obs.2.2.sourceEnded⟩⟩
 
+theorem prepare_two_reader_entry {programT programS : OpenCall.Program}
+    {scalarRel : OpenCall.ScalarRel} {view : HeapletView} {owners : CallMap}
+    {t s : Sparse.State} {loc : Location} {old : Sparse.NumericTag} {pF pG : Sparse.Place}
+    {argFT argFS argGT argGS : Source.Result}
+    (related : StateRel scalarRel view owners t s) (wfT : Source.StateWF t) (wfS : Source.StateWF s)
+    (rootT : RootWithAliases t loc old) (rootS : RootWithAliases s loc old)
+    (publicByte : PublicAt scalarRel t.heap s.heap loc) (bounds : OwnersBelow owners s.nextTag)
+    (readerF : PublicRead view owners loc t s pF) :
+    ∃ block atFT atFS,
+      let m := model (installReadG programT pG) (installReadG programS pG) (fun _ => False)
+        scalarRel Eq view owners s loc old block argFT argFS argGT argGS
+      Prefix (installReaders programT pF pG) 16 (initial t loc old argFT argGT true) (.inl m.restFT, atFT) ∧
+      Prefix (installReaders programS pF pG) 16 (initial s loc old argFS argGS false) (.inl m.restFS, atFS) ∧
+      RetagReplay t atFT loc old m.via m.call ∧ RetagReplay s atFS loc old m.via m.call ∧
+      PhaseScheduler.Aliases.Reserved m atFT atFS ∧
+      (∀ p, PublicRead view owners loc t s p → Callee.PublicStore m.view m.owners loc atFT atFS p) := by
+  let pt := installReaders programT pF pG
+  let ps := installReaders programS pF pG
+  obtain ⟨block, atFT, atFS, runT, runS, framed, wfEntryT, cleanup, _, _, replayT, replayS,
+    shapeT, shapeS, fresh, outsideT, outsideS⟩ :=
+    Allocation.init_allocate_retag_with_aliases (programT := pt) (programS := ps)
+      related wfT wfS rootT rootS publicByte bounds argFT argFS argGT argGS
+  let m := model (installReadG programT pG) (installReadG programS pG) (fun _ => False)
+    scalarRel Eq view owners s loc old block argFT argFS argGT argGS
+  have held : PhaseScheduler.Aliases.Reserved m atFT atFS :=
+    ⟨⟨framed, fun _ h => h.elim⟩, wfEntryT, rfl, cleanup, shapeT, shapeS⟩
+  have preserve (p : Sparse.Place) (site : PublicRead view owners loc t s p) :
+      Callee.PublicStore m.view m.owners loc atFT atFS p :=
+    public_store_after_entry wfT wfS fresh outsideT outsideS site.separate site.store
+  have hand : Handoff m pF atFT atFS := ⟨held, preserve pF readerF⟩
+  obtain ⟨_, _, _, _, _, firstReader⟩ := reader_ranked hand
+  have readFT : Prefix pt 4 (entryT m atFT) (.inl m.restFT, atFT) :=
+    reader_run (fun n rank => (firstReader n rank).1)
+  have readFS : Prefix ps 4 (entryS m atFS) (.inl m.restFS, atFS) :=
+    reader_run (fun n rank => (firstReader n rank).2)
+  have beforeActivationT : Prefix pt 16 (initial t loc old argFT argGT true) (.inl m.restFT, atFT) :=
+    prefix_append (of_steps runT rfl) readFT
+  have beforeActivationS : Prefix ps 16 (initial s loc old argFS argGS false) (.inl m.restFS, atFS) :=
+    prefix_append (of_steps runS rfl) readFS
+  exact ⟨block, atFT, atFS, beforeActivationT, beforeActivationS, replayT, replayS, held, preserve⟩
+
 theorem init_call_two_readers {programT programS : OpenCall.Program}
     {scalarRel : OpenCall.ScalarRel} {view : HeapletView} {owners : CallMap}
     {t s : Sparse.State} {loc : Location} {old : Sparse.NumericTag} {pF pG : Sparse.Place}
@@ -154,28 +195,12 @@ theorem init_call_two_readers {programT programS : OpenCall.Program}
       Active m activeT activeS ∧ Observations m pF target source := by
   let pt := installReaders programT pF pG
   let ps := installReaders programS pF pG
-  obtain ⟨block, atFT, atFS, runT, runS, framed, wfEntryT, cleanup, _, _, replayT, replayS,
-    shapeT, shapeS, fresh, outsideT, outsideS⟩ :=
-    Allocation.init_allocate_retag_with_aliases (programT := pt) (programS := ps)
-      related wfT wfS rootT rootS publicByte bounds argFT argFS argGT argGS
+  obtain ⟨block, atFT, atFS, beforeActivationT, beforeActivationS, replayT, replayS, held, keepRead⟩ :=
+    prepare_two_reader_entry (programT := programT) (programS := programS) (pG := pG)
+      (argFT := argFT) (argFS := argFS) (argGT := argGT) (argGS := argGS)
+      related wfT wfS rootT rootS publicByte bounds readerF
   let m := model (installReadG programT pG) (installReadG programS pG) (fun _ => False)
     scalarRel Eq view owners s loc old block argFT argFS argGT argGS
-  have held : PhaseScheduler.Aliases.Reserved m atFT atFS :=
-    ⟨⟨framed, fun _ h => h.elim⟩, wfEntryT, rfl, cleanup, shapeT, shapeS⟩
-  have loadF : Callee.PublicStore m.view m.owners loc atFT atFS pF :=
-    public_store_after_entry wfT wfS fresh outsideT outsideS readerF.separate readerF.store
-  have loadG : Callee.PublicStore m.view m.owners loc atFT atFS pG :=
-    public_store_after_entry wfT wfS fresh outsideT outsideS readerG.separate readerG.store
-  have hand : Handoff m pF atFT atFS := ⟨held, loadF⟩
-  obtain ⟨_, _, _, _, _, firstReader⟩ := reader_ranked hand
-  have readFT : Prefix pt 4 (entryT m atFT) (.inl m.restFT, atFT) :=
-    reader_run (fun n rank => (firstReader n rank).1)
-  have readFS : Prefix ps 4 (entryS m atFS) (.inl m.restFS, atFS) :=
-    reader_run (fun n rank => (firstReader n rank).2)
-  have beforeActivationT : Prefix pt 16 (initial t loc old argFT argGT true) (.inl m.restFT, atFT) :=
-    prefix_append (of_steps runT rfl) readFT
-  have beforeActivationS : Prefix ps 16 (initial s loc old argFS argGS false) (.inl m.restFS, atFS) :=
-    prefix_append (of_steps runS rfl) readFS
   have reached := Adequacy.prefix_run beforeActivationS
   have safeAfterF : PoolSafe (Step ps) (runtimePool (.inl m.restFS, atFS)) := by
     intro _ _ run _ _ lookup
@@ -185,7 +210,7 @@ theorem init_call_two_readers {programT programS : OpenCall.Program}
   let activeT := Activation.activatedCousinState atFT loc old m.via 0
   let activeS := Activation.activatedCousinState atFS loc old m.via 10
   have activeLoad : PublicRead m.activeView m.owners m.loc activeT activeS pG :=
-    ⟨preserve_public_store (m := m) loadG readerG.separate, readerG.separate⟩
+    ⟨preserve_public_store (m := m) (keepRead pG readerG) readerG.separate, readerG.separate⟩
   obtain ⟨_, _, _, _, _, secondReader⟩ := active_reader_ranked active activeLoad
     (programT := pt) (programS := ps) (by simp [pt, installReaders, installReadF, installReadG])
     (by simp [ps, installReaders, installReadF, installReadG])

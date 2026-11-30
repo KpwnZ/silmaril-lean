@@ -105,11 +105,47 @@ pointer and referent at `g`.
 
 This one-slot no-fork interface admits the two installed named
 one-byte bodies. Each read retains its fixed-write certificate, public
-view and block separation from the referent. Fair-divergence transfer,
-mixed readers with arbitrary admitted bodies, and contextual or peer
-refinement are outside this theorem. The earlier f-only theorem continues
+view and block separation from the referent. The observation theorem here covers safety and returns. The earlier f-only theorem continues
 to admit the existing finite g grammar.
 [Active reader and two-call theorem](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Scheduled/Aliases/Read/Adapter/Thms.lean)
+
+## Fair rounds and fixed store peers
+
+The readers admit only the literal `f` and `g` dispatches to their installed
+one-byte bodies. The rank counts dispatch as three steps for dispatch,
+copy, and the named bind. The surrounding anonymous let accounts for the
+discard. Each local operation and anonymous let contributes one, and
+result expressions contribute zero. The syntax admits named identity
+lets, the local activation and cleanup operations, and fixed peer store
+scripts. Every actual `Scheduled.Step` in this syntax preserves it and
+decreases the rank by exactly one, even if the heaps change between selections.
+
+`init_call_two_readers_bounded` combines the two forced 16-step entry and
+`f` prefixes with ranks 12 (target) and 16 (source) at the literal post-`f`
+continuations. Consequently every finite schedule from InitCall has at most
+28 target selections or 32 source selections. These bounds also hold for
+runs that get stuck. For the full observation result, the earlier entry,
+public-byte and activation facts give safety under source safety. The
+frozen fair-round rule requires a nonempty set of active slots and selects
+all of them in each round. Lean's `ScheduledRun` uses nonempty schedules
+and the same coverage condition. Concatenating one more round than the
+selection bound would exceed it. `init_call_two_readers_adequacy` therefore
+adds fair-divergence transfer by proving the target has no infinite schedule
+of nonempty rounds.
+
+`fixed_peers_bounded` reuses the physical finite-pool `Frames`. Once slot zero
+is in the admitted caller syntax, the existing `PeerRelated` store scripts
+supply the syntax for all other slots. The sum of their ranks decreases on
+every actual selection, with no heap or footprint independence premise
+needed for this bound. The checked schedule `[1, 0, 0]` overwrites the former
+`f` byte with 91, then dispatches `g` and reads 53 from a separate allocation.
+The pool rank goes from 14 to 11. Full pool matching from InitCall would also
+need the reader phase and read certificates to survive paired peer writes
+and the finite-pool entry and source-safety handoff to admit the installed
+reader tables. The current pool theorem transfers the termination bound
+from the admitted caller phase. Its scope is fixed slots and finite store
+scripts, and the one-slot adequacy scope is the two installed readers.
+[Termination and fair-divergence theorems](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Scheduled/Aliases/Read/Termination/Thms.lean)
 
 ## Frozen anchors
 
@@ -131,3 +167,5 @@ SHA-256 `13f8d9320f228e29eb41cfb72166bf5a8ba542f2b92da330d76d324e794a7b9b`.
   public copy using actual reads, shared heap domains and the permission
   relation. The checked fixed-write class derives those accesses by
   computing the sparse fixed point.
+- `simulation/language.v:506–521` and `simulation/fairness.v:202–207` define
+  indexed finite pool schedules and the fair rounds used by the bound.
