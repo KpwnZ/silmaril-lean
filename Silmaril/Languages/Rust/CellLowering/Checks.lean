@@ -144,6 +144,8 @@ private def rejected (source : String) (inputs : List Value) (imports : List Bin
 #guard rejected (wrappers ++ "fn test<T>(c: &Cell<i32>) { put(c, 20); }") [.cellRef 0] =
     some .unsupportedEntry
 
+#guard (checked "struct S<T> {} fn test() {}" [] []).isNone
+
 -- The v1 parser rejects duplicate parameter names; `openEntry` also guards hand-built ASTs.
 #guard
   let zero : Span := ⟨0, 0⟩

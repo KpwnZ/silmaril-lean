@@ -37,8 +37,14 @@ retain their existing contracts.
 - Named structs preserve braces and ordered fields, including the empty list.
   Each field preserves its identifier, colon, type and optional following
   comma. The parser uses the existing function-signature type grammar through
-  `Grammar.parseTyPrefix`. Unit structs preserve their semicolon. Tuple structs,
-  struct generics and `where` clauses are outside this fragment.
+  `Grammar.parseTyPrefix`. `Item.structItem` continues to represent named and
+  unit structs with neither header clause. Unit structs preserve their
+  semicolon. A named struct with a written generic parameter list, a `where`
+  clause, or both uses `Item.genericStructItem`. It retains both optional
+  clauses in their shared ASTs and uses the same field and decoration
+  productions. This applies at file scope and in inline modules. Tuple structs
+  and unit structs with either header clause are outside this fragment.
+  [Rust generics contract and probes](rust-generics.md#named-field-struct-integration)
   [Rust Reference, structs](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/structs.md)
 - Enums preserve the name and braces and accept empty variant lists. Each
   variant has an identifier and a unit, tuple, or named body. Tuple and named

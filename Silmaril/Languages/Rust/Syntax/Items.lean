@@ -4,6 +4,7 @@ public import Silmaril.Languages.Rust.Attribute.Defs
 public import Silmaril.Languages.Rust.Grammar.MacroInvocation
 public import Silmaril.Languages.Rust.Syntax.AssociatedFunction.Defs
 public import Silmaril.Languages.Rust.Syntax.Defs
+public import Silmaril.Languages.Rust.Syntax.Generics
 
 /-! # Source syntax for the general item fragment -/
 
@@ -57,12 +58,26 @@ inductive StructBody where
   | unit (semiSpan : Span)
   deriving Repr
 
-/-- A struct declaration, from `struct` through its closing brace or semicolon. -/
+/-- A struct with neither a generic parameter list nor a `where` clause, from
+`struct` through its closing brace or semicolon. -/
 structure StructItem where
   span : Span
   keywordSpan : Span
   name : Ident
   body : StructBody
+  deriving Repr
+
+/-- A named-field struct with a written generic parameter list, a `where`
+clause, or both. Its span runs from `struct` through the closing brace. -/
+structure GenericStructItem where
+  span : Span
+  keywordSpan : Span
+  name : Ident
+  generics : Option GenericParams
+  whereClause : Option WhereClause
+  openSpan : Span
+  closeSpan : Span
+  fields : List (Decorated StructField)
   deriving Repr
 
 /-- An unnamed field. The span covers its type and the following comma is separate. -/
@@ -251,6 +266,7 @@ inductive Item where
   | traitItem (item : TraitItem)
   | macroRulesItem (item : MacroRulesItem)
   | unionItem (item : UnionItem)
+  | genericStructItem (item : GenericStructItem)
 
 def Item.span : Item → Span
   | .fnItem item => item.span
@@ -264,6 +280,7 @@ def Item.span : Item → Span
   | .traitItem item => item.span
   | .macroRulesItem item => item.span
   | .unionItem item => item.span
+  | .genericStructItem item => item.span
 
 /-- A complete source file. Its span includes trivia. Inner attributes precede
 every item and all lists retain source order. -/
