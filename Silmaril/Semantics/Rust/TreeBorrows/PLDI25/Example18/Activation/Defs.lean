@@ -26,6 +26,13 @@ post-call suffix. -/
 @[expose] def retagInfo (root via : Sparse.NumericTag) (call : CallId) : Sparse.ItemInfo :=
   ⟨via, [root], some ⟨call, .strong⟩, .reserved false⟩
 
+abbrev rootItem (root : Sparse.NumericTag) (entries : Sparse.Entries) : Sparse.Item :=
+  ⟨rootInfo root, entries⟩
+
+abbrev retagItem (root via : Sparse.NumericTag) (call : CallId)
+    (entries : Sparse.Entries) : Sparse.Item :=
+  ⟨retagInfo root via call, entries⟩
+
 /-- The allocation contains its root and the mutable function-entry retag.
 Entries at every offset are supplied by the operational state. -/
 @[expose] def RetagAllocation (s : Sparse.State) (loc : Location)
