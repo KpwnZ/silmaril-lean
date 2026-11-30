@@ -39,6 +39,34 @@ theorem retag_reserved_runtime {s next : Sparse.State} {loc : Location} {call : 
     ReservedRetag next call (parent.info.path ++ [s.nextTag]) loc :=
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.retag_reserved_runtime lookup found fresh run
 
+/-- Replay the literal paired copy, function-entry retag, writeback and
+let with stable old aliases. The Reserved frame retains the exact new
+protector footprint and the two ordered trees retain every old item. -/
+theorem retag_setup_reserved_with_aliases {programT programS : OpenCall.Program} {scalarRel : OpenCall.ScalarRel}
+    {view : HeapletView} {owners : CallMap} {t s : Sparse.State} {loc : Location}
+    {old : Sparse.NumericTag} {cell : Sparse.Place} {call : CallId}
+    (related : StateRel scalarRel view owners t s)
+    (wfT : Source.StateWF t) (wfS : Source.StateWF s)
+    (rootT : RootWithAliases t loc old) (rootS : RootWithAliases s loc old)
+    (opened : FreshEntryCall owners s call) (bound : OwnersBelow owners s.nextTag)
+    (pointer : PointerCell view t s cell loc old)
+    (publicValue : PublicAt scalarRel t.heap s.heap loc)
+    (argFT argFS argGT argGS : Source.Result) :
+    ∃ tag t' s', tag = [old, s.nextTag] ∧
+      Source.Steps (Head programT) 4 (retagThen cell call (beforeF cell call argFT argGT true))
+        t (beforeF cell call argFT argGT true) t' ∧
+      Source.Steps (Head programS) 4 (retagThen cell call (beforeF cell call argFS argGS false))
+        s (beforeF cell call argFS argGS false) s' ∧
+      OpenCall.FramedState scalarRel view (ownCall owners call [(tag, loc)])
+        call tag cell.location loc (.reserved false) t' s' ∧
+      Source.StateWF t' ∧ LocalCleanup t' s' loc cell.location cell.tag ∧
+      OwnersBelow (ownCall owners call [(tag, loc)]) s'.nextTag ∧
+      PublicAt scalarRel t'.heap s'.heap loc ∧
+      RetagReplay t t' loc old s.nextTag call ∧ RetagReplay s s' loc old s.nextTag call ∧
+      Outside loc.1 cell.location.1 t t' ∧ Outside loc.1 cell.location.1 s s' :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.retag_setup_reserved_with_aliases
+    related wfT wfS rootT rootS opened bound pointer publicValue argFT argFS argGT argGS
+
 /-- For a singleton incoming referent root, prove the literal local copy,
 function-entry retag, pointer writeback and let on both sides. The resulting
 Reserved frame supplies the input of `OpenCall.resume_f_then_g`, together

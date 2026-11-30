@@ -79,6 +79,36 @@ structure RootReferent (s : Sparse.State) (loc : Location) (old : Sparse.Numeric
   allocated : (s.heap loc).isSome = true
   root : ∃ item, s.blocks loc.1 = some [item] ∧ item.info.tag = old
 
+/-- Explicit byte entries left intact by the implicit read from a fresh
+sibling. A lazy Disabled entry is allowed even under a live protector. -/
+@[expose] def StableAliasAt (item : Sparse.Item) (off : Int) : Prop :=
+  item.entries off = some ⟨.lazy, .disabled⟩ ∨
+    ∃ init, item.entries off = some ⟨init, .frozen⟩
+
+/-- An incoming allocation root, followed by old aliases with stable
+entries at the retagged byte. Other bytes can carry arbitrary well-formed
+permissions and protectors. -/
+structure RootWithAliases (s : Sparse.State) (loc : Location) (old : Sparse.NumericTag) : Prop where
+  allocated : (s.heap loc).isSome = true
+  tree : ∃ root aliases, s.blocks loc.1 = some (root :: aliases) ∧
+    root.info.tag = old ∧ root.info.ancestors = [] ∧
+    ∀ item ∈ aliases, StableAliasAt item loc.2
+
+/-- The child after the one-byte implicit read. All other offsets use the
+original lazy Reserved default. -/
+@[expose] def reservedChild (parent : Tag) (fresh : Sparse.NumericTag) (call : CallId)
+    (off : Int) : Sparse.Item :=
+  { newChild parent fresh call with
+    entries := fun o => if o = off then some ⟨.initialized, .reserved false⟩ else none }
+
+/-- Exact before/after replay of the retained nodes of the selected block. -/
+structure RetagReplay (before after : Sparse.State) (loc : Location) (old via : Sparse.NumericTag)
+    (call : CallId) : Prop where
+  ordered : ∃ root aliases, before.blocks loc.1 = some (root :: aliases) ∧
+    root.info.tag = old ∧ root.info.ancestors = [] ∧
+    after.blocks loc.1 = some (root :: reservedChild [old] via call loc.2 :: aliases)
+  heapAt : after.heap loc = before.heap loc
+
 /-- The pure tag validity consequence of the incoming call-map interpretation. -/
 @[expose] def OwnersBelow (owners : CallMap) (nextTag : Sparse.NumericTag) : Prop :=
   ∀ c payload path loc, owners c = some payload → (path, loc) ∈ payload →
