@@ -75,6 +75,7 @@ inductive ExceptionClass where
   | zeroDivisionError
   | overflowError
   | runtimeError
+  | stopIteration
   deriving DecidableEq, Repr
 
 /-- The ancestry relation of the represented stock classes. -/
@@ -132,6 +133,11 @@ structure BoundMethod where
   function : Function
   deriving DecidableEq, Repr
 
+inductive IteratorOperation where
+  | iter
+  | next
+  deriving DecidableEq, Repr
+
 inductive Value where
   | none
   | int (value : Int)
@@ -161,6 +167,10 @@ inductive Value where
   | stockIsinstance
   | stockStrClass
   | assertInHelper
+  | stockIterator (operation : IteratorOperation)
+  | tupleIterator (identity : CellId)
+  /-- Remaining items, stored only in the iterator's heap slot. -/
+  | tupleIteratorData (remaining : List Core.Module.TupleDispatch.Element)
   deriving Repr
 
 inductive NativeCallable where
@@ -177,6 +187,7 @@ inductive NativeCallable where
   | stockIsinstance
   | stockStr
   | assertIn
+  | stockIterator (operation : IteratorOperation)
 
 def NativeCallable.value : NativeCallable → Value
   | .linkedClass value => .linkedClass value
@@ -192,6 +203,7 @@ def NativeCallable.value : NativeCallable → Value
   | .stockIsinstance => .stockIsinstance
   | .stockStr => .stockStrClass
   | .assertIn => .assertInHelper
+  | .stockIterator operation => .stockIterator operation
 
 def Value.nativeCallable? : Value → Option NativeCallable
   | .linkedClass value => some (.linkedClass value)
@@ -207,6 +219,7 @@ def Value.nativeCallable? : Value → Option NativeCallable
   | .stockIsinstance => some .stockIsinstance
   | .stockStrClass => some .stockStr
   | .assertInHelper => some .assertIn
+  | .stockIterator operation => some (.stockIterator operation)
   | _ => Option.none
 
 @[match_pattern] abbrev Value.stockException : Value := .exceptionClass .exception
@@ -215,8 +228,9 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .int value => some (.int value)
   | .bool value => some (.bool value)
   | .none => some .none
+  | .tupleIterator _ | .tupleIteratorData _ => Option.none
   | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
-  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper => Option.none
+  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper | .stockIterator _ => Option.none
 
 def Value.ofScalar : Core.Module.Value → Value
   | .int value => .int value
@@ -348,8 +362,9 @@ def Value.asInt? : Value → Option Int
   | .int value => some value
   | .bool false => some 0
   | .bool true => some 1
+  | .tupleIterator _ | .tupleIteratorData _ => Option.none
   | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
-  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper => Option.none
+  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper | .stockIterator _ => Option.none
 
 /-- Integer equality is checked before a comparison can consume a float. -/
 def Value.equalInt : Value → Int → Except Failure Value
@@ -360,7 +375,8 @@ def Value.equalInt : Value → Int → Except Failure Value
   | .none, _ | .text _, _ | .exceptionClass _, _ | .exceptionInstance _, _ | .function _, _ | .tuple _, _ | .tupleObject _, _
   | .dictionary _, _ | .dictionaryData _, _ | .stockObjectClass, _ | .stockTypeClass, _
   | .stockObject _, _ | .linkedClass _, _ | .linkedInstance _, _ | .boundMethod _, _ | .linkedInstanceData .., _
-  | .assertEqualHelper, _ | .assertTrueHelper, _ | .assertFalseHelper, _ | .assertFailHelper, _ | .stockHasattr, _ | .stockIsinstance, _ | .stockStrClass, _ | .assertInHelper, _ => .ok (.bool false)
+  | .assertEqualHelper, _ | .assertTrueHelper, _ | .assertFalseHelper, _ | .assertFailHelper, _ | .stockHasattr, _ | .stockIsinstance, _ | .stockStrClass, _ | .assertInHelper, _
+  | .stockIterator _, _ | .tupleIterator _, _ | .tupleIteratorData _, _ => .ok (.bool false)
 
 inductive IntegerOp where
   | add
@@ -633,7 +649,7 @@ def NativeCallable.invokePure (heap : Heap) (arguments : List Value) : NativeCal
     | [.text needle, .text haystack] =>
       (assertTextContains needle haystack).map (fun _ => Value.none) |>.mapError .defined
     | _ => .error .unsupportedPreparedCall
-  | .stockObject | .stockIsinstance | .linkedClass _ | .linkedInstance _ | .boundMethod _ => .error .unsupportedPreparedCall
+  | .stockObject | .stockIsinstance | .stockIterator _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ => .error .unsupportedPreparedCall
 
 def Value.truth (value : Value) (heap : Heap) : Bool :=
   match value with
@@ -643,11 +659,12 @@ def Value.truth (value : Value) (heap : Heap) : Bool :=
   | .float64 value => !value.val.isZero
   | .text value => value.truth
   | .exceptionClass _ | .exceptionInstance _ | .function _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _
-  | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper => true
+  | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper | .stockIterator _ => true
   | .tuple items => !items.isEmpty
   | .tupleObject object => !object.contents.isEmpty
   | .dictionary object => (heap.dictionaryEntries? object).any (!·.isEmpty)
-  | .dictionaryData .. | .linkedInstanceData .. => false
+  | .tupleIterator _ => true
+  | .dictionaryData .. | .linkedInstanceData .. | .tupleIteratorData _ => false
 
 def dictionaryFailure : Core.Module.Dictionary.Failure → Failure
   | .missingName name => .defined (.nameError name)
@@ -664,6 +681,21 @@ def clearDictionary (heap : Heap) (globals : String → Option Core.Module.Dicti
   let object ← call.prepare globals heap.dictionaryEntries?
   let some reached := heap.write ⟨object.address⟩ (.dictionaryData []) | throw .unsupported
   return reached
+
+inductive TupleWitness where
+  | allocated
+  | origin
+  deriving DecidableEq
+
+/-- Validate the contents of a nonempty tuple descriptor against either
+kind of slot used by module tuple preparation. -/
+def Heap.tupleWitness? (heap : Heap) : Core.Module.TupleDispatch.Object → Option TupleWitness
+  | descriptor@⟨some address, first :: rest⟩ =>
+    match heap.lookup ⟨address⟩ with
+    | some (some (.tuple stored)) => if stored = first :: rest then some .allocated else none
+    | some (some (.tupleObject saved)) => if saved = descriptor then some .origin else none
+    | _ => none
+  | _ => none
 
 /-- Save a positive witness for the evaluated constant. Its heap slot
 records the descriptor itself, so it is distinct from a fresh-object slot

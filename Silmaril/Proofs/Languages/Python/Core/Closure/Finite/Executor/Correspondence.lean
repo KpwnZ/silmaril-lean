@@ -21,7 +21,7 @@ open Silmaril.Languages.Python.Core.Closure.Executor
     evalCallIn evalCallWith evalPreparedCall prepareArguments prepareCall invokePrepared withHeap readHeap
     callLinkedClass prepareLinkedClass initializerCaller evalClassBaseWith evalClassWith afterClass
     evalMutationWith commitMutationWith afterMutation applyHeapUpdateWith dictionaryWith readDictionaryWith
-    linkedHasattrOperands? linkedHasattrWith invokeImmediate)
+    linkedHasattrOperands? linkedHasattrWith applyIteratorAction invokeImmediate)
 open Silmaril.Languages.Python.Core.Closure.Executor renaming advanceWith → coreAdvanceWith, advanceIn → coreAdvance,
   fail → coreFail, failDispatch → coreFailDispatch, failMetadata → coreFailMetadata, resumeStore → coreResumeStore,
   enter → coreEnter, runPrefixIn → coreRunPrefix, runPrefixWith → coreRunPrefixWith, stepIn_iff → coreStepIff,
@@ -173,6 +173,22 @@ private theorem linkedHasattrWith_project (heap : HeapTable) (instanceValue : Li
     cases dictionaryWith preparation heap (.linkedInstance instanceValue) <;> rfl
   · split <;> exact withHeap_project heap _
 
+private theorem applyIteratorAction_project (heap : HeapTable) (action : Except Failure Iterator.Action) :
+    Try.mapReached HeapTable.project (applyIteratorAction preparation heap action) =
+      applyIteratorAction Preparation.ordinary heap.project action := by
+  cases action with
+  | error => rfl
+  | ok action =>
+    cases action with
+    | reuse => rfl
+    | allocate items =>
+      exact congrArg (EStateM.Result.ok (ε := Failure) (Value.tupleIterator ⟨heap.next⟩))
+        (allocate_project heap (.tupleIteratorData items))
+    | advance identity first rest =>
+      simp only [applyIteratorAction, preparation, Preparation.ordinary]
+      rw [← HeapTable.write_project]
+      cases heap.write identity (.tupleIteratorData rest) <;> rfl
+
 private theorem invokeImmediate_project (heap : HeapTable) (arguments : List Value) (native : NativeCallable) :
     Try.mapReached HeapTable.project (invokeImmediate preparation heap arguments native) =
       invokeImmediate Preparation.ordinary heap.project arguments native := by
@@ -184,6 +200,7 @@ private theorem invokeImmediate_project (heap : HeapTable) (arguments : List Val
     | some operands =>
       obtain ⟨instanceValue, name⟩ := operands
       exact linkedHasattrWith_project heap instanceValue name
+  | stockIterator => exact applyIteratorAction_project heap _
   | _ => first | rfl | exact withHeap_project heap _
 
 private theorem invokePrepared_project (heap : HeapTable) (callee : Value) (arguments : List Value) :
@@ -445,6 +462,7 @@ private theorem invokeNative_project (rows : CodeRows) (heap : HeapTable) (calle
   | stockIsinstance => exact immediateCall_project heap caller stack arguments .stockIsinstance
   | stockStr => exact immediateCall_project heap caller stack arguments .stockStr
   | assertIn => exact immediateCall_project heap caller stack arguments .assertIn
+  | stockIterator operation => exact immediateCall_project heap caller stack arguments (.stockIterator operation)
 
 private theorem enter_project (active : Silmaril.Languages.Python.Core.Closure.Finite.Dispatch.Active CoreBody Continuation) :
     (enter active).project = coreEnter active.project := rfl
