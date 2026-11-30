@@ -339,8 +339,6 @@ example : issue (parseItemFile "use a::b") = some (.parse, .expected, ⟨8, 8⟩
 example : issue (parseItemFile "enum E { A B }") = some (.parse, .expected, ⟨11, 12⟩) := by cbv
 example : issue (parseItemFile "enum E { A,, }") = some (.parse, .expected, ⟨11, 12⟩) := by cbv
 example : issue (parseItemFile "enum E { , }") = some (.parse, .expected, ⟨9, 10⟩) := by cbv
-example : issue (parseItemFile "enum E<T> { A }") = some (.parse, .unsupported, ⟨6, 7⟩) := by cbv
-example : issue (parseItemFile "enum E where T: X { A }") = some (.parse, .unsupported, ⟨7, 12⟩) := by cbv
 example : issue (parseItemFile "enum E { A = 1 }") = some (.parse, .unsupported, ⟨11, 12⟩) := by cbv
 example : issue (parseItemFile "enum E { A() = 1 }") = some (.parse, .unsupported, ⟨13, 14⟩) := by cbv
 example : issue (parseItemFile "enum E { A { x T } }") = some (.parse, .expected, ⟨15, 16⟩) := by cbv

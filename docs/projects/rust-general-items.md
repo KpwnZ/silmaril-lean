@@ -55,9 +55,13 @@ retain their existing contracts.
   on variants and both field forms. The parser retains written visibility on
   each. Rust 1.85 parses it there and rejects it during validation (E0449).
   In a tuple field, bare `pub` can precede `()`, a parenthesized type, or a
-  tuple type. Enum generics, `where` clauses, and explicit discriminants
-  on any variant form are outside this fragment. Inner attributes are excluded
-  on variants, fields, and inside the enum or variant delimiters.
+  tuple type. `Item.enumItem` represents an enum without header clauses.
+  A written generic parameter list, a `where` clause, or both uses
+  `Item.genericEnumItem` at file scope and in inline modules, with the same
+  variant and decoration productions. Explicit discriminants on any variant
+  form and inner attributes on variants, fields, or inside the enum or variant
+  delimiters are outside this fragment.
+  [Rust generics contract and probes](rust-generics.md#enum-integration)
   [Rust Reference, enumerations](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/enumerations.md)
 - Unions produce `Item.unionItem` with the keyword, name, both braces, and
   ordered decorated `StructField` values. They use the named struct field grammar
