@@ -192,7 +192,12 @@ private theorem invokePrepared_project (heap : HeapTable) (callee : Value) (argu
   unfold invokePrepared
   cases h : callee.nativeCallable? with
   | none => cases callee <;> rfl
-  | some native => cases native <;> first | exact stockObject_project heap _ | exact linkedClass_project heap _ _ | exact invokeImmediate_project heap _ _
+  | some native =>
+    cases native <;> first
+      | exact stockObject_project heap _
+      | exact linkedClass_project heap _ _
+      | exact withHeap_project heap _
+      | exact invokeImmediate_project heap _ _
 
 private theorem prepareArguments_project {α : Type}
     {finite : α → EStateM Failure HeapTable Value} {ordinary : α → EStateM Failure Heap Value}
@@ -408,6 +413,16 @@ private theorem invokeNative_project (rows : CodeRows) (heap : HeapTable) (calle
         cases Dispatch.dispatch rows callee operands reached saved stack with
         | ok => rfl
         | error failure => exact failDispatch_project reached stack failure
+  | linkedInstance instanceValue =>
+    simp only [invokeNative, coreInvokeNative]
+    cases Class.instanceCall heap.project instanceValue with
+    | error failure => exact fail_project heap stack failure
+    | ok fn =>
+      simp only []
+      rw [← Dispatch.dispatch_project rows (.function fn) (.linkedInstance instanceValue :: arguments) heap caller stack]
+      cases Dispatch.dispatch rows (.function fn) (.linkedInstance instanceValue :: arguments) heap caller stack with
+      | ok => rfl
+      | error failure => exact failDispatch_project heap stack failure
   | stockType => exact immediateCall_project heap caller stack arguments .stockType
   | assertEqual => exact immediateCall_project heap caller stack arguments .assertEqual
   | assertTrue => exact immediateCall_project heap caller stack arguments .assertTrue

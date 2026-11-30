@@ -232,7 +232,7 @@ private theorem rejected_eq (rejected : Rejects table args heap callee failure) 
   | nonCallableText value => rfl
   | nonCallableTuple items | nonCallableTupleObject items | nonCallableDictionary items | dictionaryData items => rfl
   | linkedInstanceData _ _ => rfl
-  | unsupportedCallable kind | nonCallableInstance value | nonCallableStockObject value | nonCallableLinkedInstance value => rfl
+  | unsupportedCallable kind | nonCallableInstance value | nonCallableStockObject value => rfl
   | missing fn absent => simp [Dispatch.dispatch, Dispatch.resolve_missing absent]
   | mismatch fn entry found different => simp [Dispatch.dispatch, Dispatch.resolve_layout_mismatch found different]
   | dangling found first => simp [Dispatch.dispatch, Dispatch.resolve_iff.mpr found, Call.enter, first]
@@ -296,10 +296,7 @@ private theorem rejected_rule (native : callee.nativeCallable? = none)
     subst failure
     exact .linkedInstanceData instanceValue dictionary
   | linkedClass _ | stockObjectClass | stockTypeClass | assertEqualHelper | assertTrueHelper | assertFalseHelper | stockHasattr => simp [Value.nativeCallable?] at native
-  | linkedInstance value =>
-    simp [Dispatch.dispatch] at rejected
-    subst failure
-    exact .nonCallableLinkedInstance value
+  | linkedInstance _ => simp [Value.nativeCallable?] at native
   | stockObject identity =>
     simp [Dispatch.dispatch] at rejected
     subst failure

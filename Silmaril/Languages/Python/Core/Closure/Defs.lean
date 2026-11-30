@@ -142,6 +142,7 @@ inductive Value where
 
 inductive NativeCallable where
   | linkedClass (value : LinkedClass)
+  | linkedInstance (value : LinkedInstance)
   | stockObject
   | stockType
   | assertEqual
@@ -151,6 +152,7 @@ inductive NativeCallable where
 
 def NativeCallable.value : NativeCallable → Value
   | .linkedClass value => .linkedClass value
+  | .linkedInstance value => .linkedInstance value
   | .stockObject => .stockObjectClass
   | .stockType => .stockTypeClass
   | .assertEqual => .assertEqualHelper
@@ -160,6 +162,7 @@ def NativeCallable.value : NativeCallable → Value
 
 def Value.nativeCallable? : Value → Option NativeCallable
   | .linkedClass value => some (.linkedClass value)
+  | .linkedInstance value => some (.linkedInstance value)
   | .stockObjectClass => some .stockObject
   | .stockTypeClass => some .stockType
   | .assertEqualHelper => some .assertEqual
@@ -560,7 +563,7 @@ def NativeCallable.invokePure (heap : Heap) (arguments : List Value) : NativeCal
   | .assertTrue => invokeAssertBoolean true arguments
   | .assertFalse => invokeAssertBoolean false arguments
   | .stockHasattr => invokeStockHasattr heap arguments
-  | .stockObject | .linkedClass _ => .error .unsupportedPreparedCall
+  | .stockObject | .linkedClass _ | .linkedInstance _ => .error .unsupportedPreparedCall
 
 def Value.truth (value : Value) (heap : Heap) : Bool :=
   match value with

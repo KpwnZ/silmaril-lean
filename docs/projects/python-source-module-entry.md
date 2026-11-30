@@ -941,6 +941,29 @@ completes with supplemental stock bindings under both pinned helper
 placements. The four fixed profiles still stop at missing `object` on
 line 3 of the admitted full fixture.
 
+A one-method stock class can define `__call__`. The executor captures the
+instance before evaluating positional arguments from left to right. It
+validates the reached receiver and selects the method from the class and
+its linked bases. An instance dictionary entry given the same name has
+no effect on slot selection. The ordinary positional binder prepends the
+instance. The caller receives the method's result or error with the reached
+heap. An instance whose class has no call slot raises the stock
+`TypeError`. Ordinary and Finite execution agree on slot selection, frame
+entry, receipts and reached effects. Operand-only preparation cannot
+enter a method frame.
+
+The seeded runner can publish a live instance returned by a checked
+straight-line factory. The factory must be a recorded publication with
+the existing integer factory operands. Its linked body tracks local class
+definitions, calls to those classes, and their aliases through the return.
+Subsequent flat calls and nested module arguments dispatch through the
+ordinary executor when the operands have ordinary value representations.
+The byte-exact `nesting-through-class.py` fixture completes under both
+pinned helper placements with explicit stock `__build_class__` and module
+`__name__`. Its two factory results retain different enclosing cells. The
+four fixed profiles admit the pin and stop at missing `__build_class__`
+on line 2.
+
 The adjacent keyword discard profile checks a bare call immediately
 after its undecorated function definition. The definition has one required
 positional-or-keyword parameter without an annotation. The call has one

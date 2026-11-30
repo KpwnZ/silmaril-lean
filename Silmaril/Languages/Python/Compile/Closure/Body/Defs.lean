@@ -595,7 +595,8 @@ def classMethod? : (source : List Source.Stmt) → Option (ClassMethodSource sou
 def methodPlan? (parent child : Scope) (allowGlobals : Bool) (name : Name) (bases : List Source.Expr)
     {source : List Source.Stmt} (method : ClassMethodSource source) :
     Option (Class.Plan (frameLayout parent) (Expr (frameLayout parent)) × Class.Assignments (frameLayout parent)) := do
-  if (Class.reserved method.name && method.name != "__init__") || child.access method.name != some .className then none
+  if (Class.reserved method.name && method.name != "__init__" && method.name != "__call__") ||
+      child.access method.name != some .className then none
   else
     let plan ← classPlan? parent child allowGlobals name bases method.before
     let after ← classAssignments? parent child method.after

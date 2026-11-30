@@ -429,10 +429,14 @@ def observeDirectCall (space : Namespace) :
   | .running heap .. | .delivering heap .. | .receiving heap .. =>
     (.error .directCallFuelExhausted, heap)
 
+def ordinaryValueCall (space : Namespace) (context : CallContext) (callee : Core.Closure.Value)
+    (arguments : List Core.Module.Functions.Operand) : Core.Closure.Executor.State :=
+  let invocation := (callbackSession space context.heap).prepareCall .discard (.literal callee) arguments
+  (invocation.runPrefix context.table context.fuel).2.state
+
 def ordinaryCall (space : Namespace) (context : CallContext) (closure : Function)
     (arguments : List Core.Module.Functions.Operand) : Core.Closure.Executor.State :=
-  let invocation := (callbackSession space context.heap).prepareCall .discard (.literal (.function closure)) arguments
-  (invocation.runPrefix context.table context.fuel).2.state
+  ordinaryValueCall space context (.function closure) arguments
 
 /-- Enter a published function with one finite float through the ordinary
 binder. Integer-only operations remain checked by the executor. -/
@@ -490,6 +494,63 @@ def observeTupleResult (space : Namespace) (state : Core.Closure.Executor.State)
   | .finished heap (.ok _) => (.ok ⟨.error .unsupported, none⟩, heap)
   | _ => observeDirectCall space state
 
+namespace InstanceFactory
+
+inductive Constructed where
+  | other
+  | cls
+  | instanceValue
+  deriving DecidableEq
+
+def Constructed.bind {layout : Core.Closure.Layout}
+    (known : Core.Closure.Slot layout → Constructed) (slot : Core.Closure.Slot layout)
+    (kind : Constructed) : Core.Closure.Slot layout → Constructed :=
+  fun query => if query = slot then kind else known query
+
+/-- Track classes bound by a linked definition and instances returned by
+calls to those classes through the straight-line result path. -/
+def returnsInstance {layout : Core.Closure.Layout} :
+    Core.Closure.Executor.Body layout → (Core.Closure.Slot layout → Constructed) → Bool
+  | .ret (.read slot), known => known slot == .instanceValue
+  | .defineClass slot _ next, known => returnsInstance next (Constructed.bind known slot .cls)
+  | .store slot value next, known =>
+    let kind := match value with
+      | .read source => known source
+      | _ => .other
+    returnsInstance next (Constructed.bind known slot kind)
+  | .assert _ next, known | .mutate _ next, known => returnsInstance next known
+  | .invoke (.read callee) _ none, known => known callee == .cls
+  | .invoke (.read callee) _ (some (.store destination, next)), known =>
+    known callee == .cls && returnsInstance next (Constructed.bind known destination .instanceValue)
+  | _, _ => false
+
+end InstanceFactory
+
+def CallContext.acceptsInstanceFactory (context : CallContext) (closure : Function) (arity : Nat) : Bool :=
+  context.acceptsPublishedCall closure arity &&
+    match Core.Closure.Dispatch.resolve context.table closure.code with
+    | .ok definition => InstanceFactory.returnsInstance definition.body (fun _ => .other)
+    | .error _ => false
+
+def observeInstanceFactory (space : Namespace) (state : Core.Closure.Executor.State) :
+    Except ModuleFailure CallObservation × Heap :=
+  match state with
+  | .finished heap (.ok (.linkedInstance instanceValue)) =>
+    if (Core.Closure.Class.instanceParts heap instanceValue).isOk then observeDirectCall space state
+    else (.ok ⟨.error .unsupported, none⟩, heap)
+  | .finished heap (.ok _) => (.ok ⟨.error .unsupported, none⟩, heap)
+  | _ => observeDirectCall space state
+
+/-- Enter the ordinary instance call with operands already evaluated by
+the seeded runner. The executor validates the receiver and its type slot. -/
+def invokeLinkedInstance (space : Namespace) (context : CallContext)
+    (instanceValue : Core.Closure.LinkedInstance) (values : List Value) :
+    Except ModuleFailure CallObservation × Heap :=
+  match values.mapM ordinaryValue? with
+  | some operands => observeDirectCall space
+      (ordinaryValueCall space context (.linkedInstance instanceValue) (operands.map .literal))
+  | none => (.ok ⟨.error .unsupported, none⟩, context.heap)
+
 /-- Dispatch an already resolved flat call. Factory binding uses the current
 run's recorded descriptors and the bounded fixed integer argument profile. -/
 def invokeFlatCall (space : Namespace) (context : CallContext)
@@ -508,8 +569,11 @@ def invokeFlatCall (space : Namespace) (context : CallContext)
         observeFactory space (ordinaryCall space context closure operands)
       else if context.acceptsTupleResult closure operands.length then
         observeTupleResult space (ordinaryCall space context closure operands)
+      else if context.acceptsInstanceFactory closure operands.length then
+        observeInstanceFactory space (ordinaryCall space context closure operands)
       else (.ok ⟨.error .unsupported, none⟩, context.heap)
     | none => invokePublishedFloat space context closure values
+  | _, .linkedInstance instanceValue, values => invokeLinkedInstance space context instanceValue values
   | _, .function closure, [.float64 value] => invokePublishedFloat space context closure [.float64 value]
   | _, _, _ => invokeCall space context callee arguments
 
@@ -608,6 +672,7 @@ def invokeArgumentIn (space : Namespace) (context : CallContext) (allowEscaped :
       observeDirectCall space (ordinaryCall space context closure [.literal (.int value)])
     else (.ok ⟨.error .unsupported, none⟩, context.heap)
   | .function closure, [.float64 value] => invokePublishedFloat space context closure [.float64 value]
+  | .linkedInstance instanceValue, _ => invokeLinkedInstance space context instanceValue values
   | _, _ => let (result, heap) := invokeDescriptor context.heap callee values; (.ok result, heap)
 
 /-- Attribute a settled argument call to the inner name. A fault or live
@@ -650,12 +715,12 @@ def allowsEscapedArgument : Core.Module.Functions.Destination → Value → Bool
   | .discard, .helper .assertEqual => true
   | _, _ => false
 
-/-- Only a resolved same-run function can enter the ordinary binder with
-a finite float. Other targets use the existing checked descriptor rules. -/
+/-- Dispatch a saved outer target after preparing its nested arguments. -/
 def invokeNestedTarget (space : Namespace) (context : CallContext)
     (callee : Value) (values : List Value) : Except ModuleFailure CallObservation × Heap :=
   match callee, values with
   | .function closure, [.float64 value] => invokePublishedFloat space context closure [.float64 value]
+  | .linkedInstance instanceValue, _ => invokeLinkedInstance space context instanceValue values
   | _, _ => let (result, heap) := invokeDescriptor context.heap callee values; (.ok result, heap)
 
 /-- The callee and any earlier argument values have already been resolved.
