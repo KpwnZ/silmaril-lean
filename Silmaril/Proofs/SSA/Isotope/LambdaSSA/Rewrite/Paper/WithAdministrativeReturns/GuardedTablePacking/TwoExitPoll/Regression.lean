@@ -1,6 +1,8 @@
 module
 
 
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Thms
+
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Thms
 
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Thms
@@ -1090,17 +1092,13 @@ example : (mixed true).silentStep (1,false) = .inr (2,true) := rfl
 example : (mixed true).silentStep (2,true) = .inr (1,false) := rfl
 example : (mixed false).silentStep (1,false) = .inr (1,true) := rfl
 
-example : WithPhaseUniformity.Eqv false [Bit] (mixed true).source (mixed false).source (Bits 3) := by
+private theorem mixed_collapsed : (mixedClosed true).collapsed 0 = (mixedClosed false).collapsed 0 := by
   have rows : (mixedClosed true).row = (mixedClosed false).row := by
     funext j
     fin_cases j <;> rfl
-  exact ((mixedClosed true).collapse_replay 0).trans (by
-    have same : (mixedClosed true).collapsed 0 = (mixedClosed false).collapsed 0 := by
-      unfold Closed.collapsed
-      rw [rows]
-      rfl
-    rw [same]
-    exact ((mixedClosed false).collapse_replay 0).symm)
+  unfold Closed.collapsed
+  rw [rows]
+  rfl
 
 private abbrev component := mixedClosed true
 
@@ -1112,11 +1110,12 @@ private def rank : RankedHops component.row where
 
 private abbrev request := component.index (0,false)
 
-private theorem seed_request : rank.resolve request = .jump request := by
-  apply rank.resolve_ask (show request ≠ 0 by decide) (op := true) (q := false)
+private theorem seed_request (b : Bool) :
+    rank.resolve (component.index (0,b)) = .jump (component.index (0,b)) := by
+  apply rank.resolve_ask (show component.index (0,b) ≠ 0 by cases b <;> decide) (op := true) (q := false)
     (a := spinPlan 10 3) (b := spinPlan 10 3)
     (c := .stop (.jump (component.index (3,false)) false)) (d := .stop (.jump (component.index (3,true)) false))
-  rfl
+  cases b <;> rfl
 
 private theorem return_through_hop (b : Bool) :
     rank.resolve (component.index (3,b)) = .exit 2 (!b) := by
@@ -1128,26 +1127,27 @@ private theorem return_through_hop (b : Bool) :
       (j := component.index (4,false)) (b := false) rfl).trans
         (rank.resolve_exit (show component.index (4,false) ≠ 0 by decide) rfl)
 
-private theorem mixed_row : rank.normalRows request =
+private theorem mixed_row (b : Bool) : rank.normalRows (component.index (0,b)) =
     .ask true false (spinPlan 10 3) (spinPlan 10 3) (.stop (.exit 2 true)) (.stop (.exit 2 false)) := by
-  change RetainedBit.FiniteTrees.Silent.Cycles.mapPlan rank.redirect
+  cases b <;>
+    change RetainedBit.FiniteTrees.Silent.Cycles.mapPlan rank.redirect
     (.ask true false (.stop (.jump 0 false)) (.stop (.jump 0 false))
       (.stop (.jump (component.index (3,false)) false)) (.stop (.jump (component.index (3,true)) false))) = _
-  simp only [RetainedBit.FiniteTrees.Silent.Cycles.mapPlan, RankedHops.redirect, return_through_hop,
+  all_goals simp only [RetainedBit.FiniteTrees.Silent.Cycles.mapPlan, RankedHops.redirect, return_through_hop,
     rank.resolve_zero]
-  rfl
+  all_goals rfl
 
 private theorem mixed_prefix :
     prefixObserve (mixed true).source false = planPrefix rank.normalRows (rank.normalRows request) := by
   rw [show prefixObserve (mixed true).source false = _ from component.normalize_prefix rank 0 false]
-  rw [seed_request, action_jump_prefix]
+  rw [seed_request false, action_jump_prefix]
 
 example : (.error true, (1 : Word)) ∈ (prefixObserve (mixed true).source false).outcomes := by
-  rw [mixed_prefix, mixed_row, plan_request_empty]
+  rw [mixed_prefix, mixed_row false, plan_request_empty]
 
 example (r : Except Bool TwoExitPoll.Result) (w : Word) :
     (r, FreeMonoid.of (event true false (false,true)) * w) ∉ (prefixObserve (mixed true).source false).outcomes := by
-  rw [mixed_prefix, mixed_row, request_reply]
+  rw [mixed_prefix, mixed_row false, request_reply]
   change (r,w) ∉ (planPrefix rank.normalRows (spinPlan 10 3)).outcomes
   rw [spinPlan, plan_stop_prefix]
   change (r,w) ∉ (actionPrefix rank.normalRows (.jump 0)).outcomes
@@ -1156,7 +1156,7 @@ example (r : Except Bool TwoExitPoll.Result) (w : Word) :
 
 example : (.ok (2, encodeBit (bit true)), FreeMonoid.of (event true false (true,false))) ∈
     (prefixObserve (mixed true).source false).outcomes := by
-  rw [mixed_prefix, mixed_row, ← mul_one (FreeMonoid.of (event true false (true,false))), request_reply]
+  rw [mixed_prefix, mixed_row false, ← mul_one (FreeMonoid.of (event true false (true,false))), request_reply]
   change (.ok (2, encodeBit (bit true)), (1 : Word)) ∈ (planPrefix rank.normalRows (.stop (.exit 2 true))).outcomes
   rw [plan_stop_prefix]
   exact (action_exit_empty rank.normalRows (2 : Fin 3) true _).2 rfl
@@ -1261,6 +1261,105 @@ example (q : Bool) (i : Fin 3) :
   rw [Pending.plan_stop, show unitAction (.exit (2 : Fin 3) true : RetainedBit.FiniteTrees.Transfer 4 3) =
     .exit 2 true from rfl, Pending.action_exit]
   simp [Fin.ext_iff]
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+private def poll (n : Nat) (q returns : Bool) : Pending.UnitTable n 3 where
+  opcode _ := true
+  query _ := q
+  reply _ tag pl := if returns && tag then .exit 2 (!pl) else .jump 0
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+private theorem mixed_to_poll {n : Nat} (slot : Fin n → Bool) (entry : Bool → Fin n)
+    (seed : ∀ b, slot (entry b) = b) :
+    WithPhaseUniformity.Eqv false [Bit] (mixed true).source
+      ((poll n false true).enter (fun b => .jump (entry b).succ)) (Bits 3) := by
+  let f : Fin (n+1) → Fin 11 := Fin.cases 0 (fun j => component.index (0,slot j))
+  apply (component.normalize_replay rank 0).trans
+  apply (Pending.selected_map_replay f (poll n false true).row rank.normalRows _ _ _ _).symm
+  · intro j
+    induction j using Fin.cases with
+    | zero => exact rank.normalRows_spin.symm
+    | succ j =>
+      change _ = rank.normalRows (component.index (0,slot j))
+      rw [mixed_row]
+      rfl
+  · intro b
+    change .jump (component.index (0,slot (entry b))) = rank.resolve (component.index (0,b))
+    rw [seed, seed_request]
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+private theorem poll_compare {n k : Nat} (i : Fin n) (j : Fin k) :
+    Pending.action (poll n false true).row (.jump i.succ) =
+      Pending.action (poll k false true).row (.jump j.succ) := by
+  rw [Pending.action_jump, Pending.action_jump]
+  simp only [Pending.UnitTable.row, Fin.cases_succ, Pending.UnitTable.requestRow, poll]
+  refine (Pending.request_eq_iff_step _ _ _ _ _ _ _ _ _ _ _ _ _ _).2 ⟨rfl,rfl,?_⟩
+  intro tag pl
+  apply Silmaril.Semantics.NondeterministicTrace.Tagged.outcomes_injective
+  cases tag <;> cases pl <;>
+    simp only [Pending.arm, Bool.false_eq_true, ↓reduceIte, Bool.and_true, Bool.and_false, Bool.not_true, Bool.not_false,
+      Pending.plan_stop, Pending.ResidualAction.toTransfer, unitAction]
+  · rw [Pending.spin_empty _ rfl, Pending.spin_empty _ rfl]
+  · rw [Pending.spin_empty _ rfl, Pending.spin_empty _ rfl]
+  · rw [Pending.action_exit, Pending.action_exit]
+  · rw [Pending.action_exit, Pending.action_exit]
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+private theorem mixed_forms :
+    let first (b : Bool) : Fin 2 := if b then 1 else 0
+    let second (b : Bool) : Fin 3 := if b then 0 else 1
+    WithPhaseUniformity.Eqv false [Bit] (mixed true).source
+      ((poll 2 false true).enter (fun b => .jump (first b).succ)) (Bits 3) ∧
+    WithPhaseUniformity.Eqv false [Bit] (mixed false).source
+      ((poll 3 false true).enter (fun b => .jump (second b).succ)) (Bits 3) := by
+  dsimp only
+  refine ⟨mixed_to_poll (fun j => j == 1) _ (by intro b; cases b <;> rfl), ?_⟩
+  have right := mixed_to_poll (fun j => j == 0) (n := 3) (fun b => if b then 0 else 1)
+    (by intro b; cases b <;> rfl)
+  have normalize := (component.normalize_replay rank 0).symm.trans right
+  exact ((mixedClosed false).collapse_replay 0).trans
+    (by
+      rw [← mixed_collapsed]
+      exact (rank.normalize_replay (fun b => component.index (0,b))).trans normalize)
+
+-- Same first exchange into a two-row silent cycle on one side and
+-- a single flipping loop on the other. The literal Unit tables
+-- have different sizes and their public selectors are reversed.
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : WithPhaseUniformity.Eqv false [Bit] (mixed true).source (mixed false).source (Bits 3) := by
+  obtain ⟨l,r⟩ := mixed_forms
+  have compare (b : Bool) : Pending.observe ((poll 2 false true).enter
+        (fun b => .jump ((if b then 1 else 0) : Fin 2).succ)) b =
+      Pending.observe ((poll 3 false true).enter
+        (fun b => .jump ((if b then 0 else 1) : Fin 3).succ)) b := by
+    rw [Pending.UnitTable.enter, Pending.UnitTable.enter, Pending.selected_observe, Pending.selected_observe]
+    exact poll_compare _ _
+  exact l.trans ((Pending.unit_observe_eq_iff_replay.1 compare).trans r.symm)
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : ¬ WithPhaseUniformity.Eqv false [Bit] ((poll 1 false false).enter (fun _ => .jump 1))
+    ((poll 1 true false).enter (fun _ => .jump 1)) (Bits 3) := by
+  intro replay
+  have same := Pending.unit_observe_eq_iff_replay.2 replay false
+  simp only [Pending.UnitTable.enter, Pending.selected_observe, Pending.action_jump] at same
+  let spin := spinPlan 1 3
+  change Pending.plan (poll 1 false false).row (.ask true false spin spin spin spin) =
+    Pending.plan (poll 1 true false).row (.ask true true spin spin spin spin) at same
+  exact Bool.false_ne_true ((Pending.request_eq_iff_step _ _ _ _ _ _ _ _ _ _ _ _ _ _).1 same).2.1
+
+-- The pair relation can be empty when both public seeds resolve
+-- immediately, even if one side allocates an unused request row.
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : WithPhaseUniformity.Eqv false [Bit]
+    ((poll 0 false true).enter (fun b => if b then .jump 0 else .exit 2 true))
+    ((poll 1 true false).enter (fun b => if b then .jump 0 else .exit 2 true)) (Bits 3) := by
+  apply Pending.unit_observe_eq_iff_replay.1
+  intro b
+  rw [Pending.UnitTable.enter, Pending.UnitTable.enter, Pending.selected_observe, Pending.selected_observe]
+  apply Silmaril.Semantics.NondeterministicTrace.Tagged.outcomes_injective
+  cases b
+  · exact (Pending.action_exit _ 2 true).trans (Pending.action_exit _ 2 true).symm
+  · exact (Pending.spin_empty _ rfl).trans (Pending.spin_empty _ rfl).symm
 
 end MixedSilentCycles
 

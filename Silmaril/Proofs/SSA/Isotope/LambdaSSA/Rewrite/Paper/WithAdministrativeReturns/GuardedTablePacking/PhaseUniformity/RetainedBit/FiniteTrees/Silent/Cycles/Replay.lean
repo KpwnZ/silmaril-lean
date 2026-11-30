@@ -122,7 +122,7 @@ private theorem closed_square {t : Table K m} (c : Closed t) :
     simp only [silent_plan t hv, Function.comp_apply, mapPlan, Closed.map, Closed.index, marked, same, ite_true,
       Closed.row, Fin.cases_zero, spinPlan]
 
-private theorem projected_enter {g : (StateObj N) ⟶ Obj Y ⨿ (StateObj N)}
+theorem projected_enter {g : (StateObj N) ⟶ Obj Y ⨿ (StateObj N)}
     {h : (StateObj M) ⟶ Obj Y ⨿ (StateObj M)}
     (f : Fin (N+1) → Fin (M+1))
     (square : g ≫ coprod.map (𝟙 _) (ClassMaps.packedMap (X := U) f) = ClassMaps.packedMap (X := U) f ≫ h)

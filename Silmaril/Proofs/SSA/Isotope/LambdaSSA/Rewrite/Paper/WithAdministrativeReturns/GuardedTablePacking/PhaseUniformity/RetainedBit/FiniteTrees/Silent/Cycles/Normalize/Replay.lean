@@ -32,11 +32,11 @@ local notation "X" => Obj (ClassMaps.Tags U N)
 @[expose] noncomputable def actionArrow (a : ResidualAction N m) : Obj U ⟶ Y ⨿ X :=
   rowArrow (rowsTree (actionPlan a))
 
-private theorem action_jump (j : Fin (N+1)) :
+theorem action_jump (j : Fin (N+1)) :
     actionArrow (m := m) (.jump j) = dropUnit ≫ posTag j ≫ coprod.inr :=
   jump_row j false
 
-private theorem action_exit (e : Fin m) (b : Bool) :
+theorem action_exit (e : Fin m) (b : Bool) :
     actionArrow (N := N) (.exit e b) = choose b ≫ tag (fun _ : Fin m => Bit) e ≫ coprod.inl :=
   exit_row e b
 
@@ -139,14 +139,14 @@ theorem ranked_entered {rows : Fin (N+1) → Plan N m} (h : RankedHops rows) (i 
   rw [cut_merge, cut_factor, iterate_dinaturality, redirect_step] at law
   rw [← law, ← Category.assoc, chaseStep, ClassMaps.packedDesc_at]
 
-private theorem selectedBlocks_typed (rows : Fin (N+1) → Plan N m) (i : Fin (N+1)) :
+theorem selectedBlocks_typed (rows : Fin (N+1) → Plan N m) (i : Fin (N+1)) :
     ValueBranches [U,Bit] (unitBlock (rows i)) (Units (N+1) ++ Bits m) :=
   row_written (rows i) ▸ (rowsTree (rows i)).written_typed
 
-private noncomputable def readSelected (rows : Fin (N+1) → Plan N m) (a : Bool → ResidualAction N m) :=
+@[expose] noncomputable def readSelected (rows : Fin (N+1) → Plan N m) (a : Bool → ResidualAction N m) :=
   SplitReplay.unitsReadbackFor (selectedEntry_typed a) (selectedBlocks_typed rows)
 
-private theorem select_entered (rows : Fin (N+1) → Plan N m) (a : Bool → ResidualAction N m) (b : Bool) :
+theorem select_entered (rows : Fin (N+1) → Plan N m) (a : Bool → ResidualAction N m) (b : Bool) :
     injectBit b ≫ ofRegion (readSelected rows a).property =
       actionArrow (a b) ≫ coprod.desc (𝟙 Y) (iterate (unitStep rows)) := by
   unfold readSelected
@@ -160,6 +160,12 @@ theorem selected_unit_typed_proof (rows : Fin (N+1) → Plan N m) (a : Bool → 
     ValueBranches [Bit] (selectedUnitCFG rows a) (Bits m) :=
   .cfg (fun _ => U) (selectedEntry_typed a) (selectedBlocks_typed rows)
 
+theorem retract_selected (rows : Fin (N+1) → Plan N m) (a : Bool → ResidualAction N m) :
+    WithPhaseUniformity.Eqv false [Bit] (selectedUnitCFG rows a)
+      ((readSelected rows a).val.lsubst (fun _ => unpackExits (Bits m))) (Bits m) :=
+  WithPhaseUniformity.ofTablePacking false
+    (WithGuardedTablePacking.retraction false (fun _ => U) (selectedEntry_typed a) (selectedBlocks_typed rows))
+
 theorem normalize_unit_replay_proof {rows : Fin (N+1) → Plan N m} (h : RankedHops rows)
     (entry : Bool → Fin (N+1)) :
     WithPhaseUniformity.Eqv false [Bit] (unitCFG rows entry) (h.normalized entry) (Bits m) := by
@@ -170,9 +176,7 @@ theorem normalize_unit_replay_proof {rows : Fin (N+1) → Plan N m} (h : RankedH
     rw [unit_entered, select_entered]
     exact ranked_entered h (entry b)
   have lifted := congrArg (fun f => (WithPhaseUniformity.projection (τ := Ty Empty) (Φ := Instr) false).map f) he
-  have target := WithPhaseUniformity.ofTablePacking false
-    (WithGuardedTablePacking.retraction false (fun _ => U) (selectedEntry_typed a) (selectedBlocks_typed h.normalRows))
-  exact (retract_unit rows entry).trans ((readbacks_eqv _ _ lifted).trans target.symm)
+  exact (retract_unit rows entry).trans ((readbacks_eqv _ _ lifted).trans (retract_selected h.normalRows a).symm)
 
 theorem exists_normalization_proof (t : Table K m) :
     ∃ (c : Closed t) (h : RankedHops c.row),
