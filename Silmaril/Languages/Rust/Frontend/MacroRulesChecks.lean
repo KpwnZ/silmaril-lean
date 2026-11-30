@@ -256,19 +256,19 @@ private def compoundArm : MacroRule :=
     [.group .bracket ⟨17, 18⟩ ⟨36, 37⟩
       [.repetition ⟨18, 19⟩ ⟨19, 20⟩ ⟨30, 31⟩
         [.binding ⟨20, 21⟩ ⟨21, 24⟩ "gen" ⟨24, 25⟩ ⟨25, 30⟩ "ident"]
-        (some (.compound ⟨.fatArrow, ⟨31, 32⟩, ⟨32, 33⟩, .joint⟩)) .oneOrMore ⟨33, 34⟩,
+        (some (.compound ⟨.fatArrow, ⟨31, 32⟩, ⟨32, 33⟩, .joint, none⟩)) .oneOrMore ⟨33, 34⟩,
        .token ⟨⟨35, 36⟩, .word "z"⟩],
      .repetition ⟨38, 39⟩ ⟨39, 40⟩ ⟨45, 46⟩
        [.binding ⟨40, 41⟩ ⟨41, 42⟩ "x" ⟨42, 43⟩ ⟨43, 45⟩ "tt"]
-       (some (.compound ⟨.plusEq, ⟨46, 47⟩, ⟨47, 48⟩, .joint⟩)) .zeroOrMore ⟨48, 49⟩]⟩,
+       (some (.compound ⟨.plusEq, ⟨46, 47⟩, ⟨47, 48⟩, .joint, none⟩)) .zeroOrMore ⟨48, 49⟩]⟩,
    ⟨51, 52⟩, ⟨52, 53⟩,
    ⟨.brace, ⟨54, 55⟩, ⟨79, 80⟩,
     [.group .paren ⟨55, 56⟩ ⟨68, 69⟩
       [.repetition ⟨56, 57⟩ ⟨57, 58⟩ ⟨62, 63⟩ [.reference ⟨58, 59⟩ ⟨59, 62⟩ "gen"]
-        (some (.compound ⟨.starEq, ⟨63, 64⟩, ⟨64, 65⟩, .joint⟩)) .zeroOrMore ⟨65, 66⟩,
+        (some (.compound ⟨.starEq, ⟨63, 64⟩, ⟨64, 65⟩, .joint, none⟩)) .zeroOrMore ⟨65, 66⟩,
        .token ⟨⟨67, 68⟩, .word "q"⟩],
      .repetition ⟨70, 71⟩ ⟨71, 72⟩ ⟨74, 75⟩ [.reference ⟨72, 73⟩ ⟨73, 74⟩ "x"]
-       (some (.compound ⟨.fatArrow, ⟨75, 76⟩, ⟨76, 77⟩, .alone⟩)) .oneOrMore ⟨78, 79⟩]⟩⟩
+       (some (.compound ⟨.fatArrow, ⟨75, 76⟩, ⟨76, 77⟩, .alone, none⟩)) .oneOrMore ⟨78, 79⟩]⟩⟩
 
 set_option maxRecDepth 4096 in
 example :
@@ -295,6 +295,45 @@ example :
       punct 30 '=' .joint, punct 31 '+'] := by cbv
 
 example : ((checked (inBody "($($x:expr)*=*) => {}")).any Except.isOk) = true := by cbv
+
+private def dotCompoundSource : String :=
+  inBody "([$($x:ident)...+ z] $($y:tt)..=*) => {($($x)..=* q) $($y).. +}"
+
+private def dotCompoundArm : MacroRule :=
+  ⟨⟨.paren, ⟨16, 17⟩, ⟨49, 50⟩,
+    [.group .bracket ⟨17, 18⟩ ⟨35, 36⟩
+      [.repetition ⟨18, 19⟩ ⟨19, 20⟩ ⟨28, 29⟩
+        [.binding ⟨20, 21⟩ ⟨21, 22⟩ "x" ⟨22, 23⟩ ⟨23, 28⟩ "ident"]
+        (some (.compound ⟨.dotDotDot, ⟨29, 30⟩, ⟨31, 32⟩, .joint, some ⟨30, 31⟩⟩))
+        .oneOrMore ⟨32, 33⟩,
+       .token ⟨⟨34, 35⟩, .word "z"⟩],
+     .repetition ⟨37, 38⟩ ⟨38, 39⟩ ⟨44, 45⟩
+       [.binding ⟨39, 40⟩ ⟨40, 41⟩ "y" ⟨41, 42⟩ ⟨42, 44⟩ "tt"]
+       (some (.compound ⟨.dotDotEq, ⟨45, 46⟩, ⟨47, 48⟩, .joint, some ⟨46, 47⟩⟩))
+       .zeroOrMore ⟨48, 49⟩]⟩,
+   ⟨51, 52⟩, ⟨52, 53⟩,
+   ⟨.brace, ⟨54, 55⟩, ⟨78, 79⟩,
+    [.group .paren ⟨55, 56⟩ ⟨67, 68⟩
+      [.repetition ⟨56, 57⟩ ⟨57, 58⟩ ⟨60, 61⟩ [.reference ⟨58, 59⟩ ⟨59, 60⟩ "x"]
+        (some (.compound ⟨.dotDotEq, ⟨61, 62⟩, ⟨63, 64⟩, .joint, some ⟨62, 63⟩⟩))
+        .zeroOrMore ⟨64, 65⟩,
+       .token ⟨⟨66, 67⟩, .word "q"⟩],
+     .repetition ⟨69, 70⟩ ⟨70, 71⟩ ⟨73, 74⟩ [.reference ⟨71, 72⟩ ⟨72, 73⟩ "y"]
+       (some (.compound ⟨.dotDot, ⟨74, 75⟩, ⟨75, 76⟩, .alone, none⟩)) .oneOrMore ⟨77, 78⟩]⟩⟩
+
+set_option maxRecDepth 4096 in
+example :
+    (match opaqueDefinition dotCompoundSource with
+    | some item => MacroRulesGrammar MacroRuleForest item ⟨item, dotCompoundArm, [], none⟩
+    | none => False) := by
+  cbv
+  apply parseMacroRulesDefinition_iff.mp
+  cbv
+
+example : deepIssue "($($x:ident)..=?) => {}" =
+    some (.parse, .expected, ⟨28, 31⟩, some ⟨31, 32⟩, "`?` repetition takes no separator") := by cbv
+
+example : ((checked (inBody "($($x:expr)...*) => {}")).any Except.isOk) = true := by cbv
 
 -- The missing fragment is reported at the repetition closer, before its
 -- malformed separator. The dangling dollar uses the inner bracket closer.
@@ -348,6 +387,9 @@ example : [
     ("($($x:ident)+=) => {}", ⟨30, 30⟩),
     ("($($x:ident)= >+) => {}", ⟨30, 31⟩), ("($($x:ident)=/*gap*/>+) => {}", ⟨36, 37⟩),
     ("($($x:ident)=>>+) => {}", ⟨30, 31⟩), ("($($x:ident)=>+=) => {}", ⟨30, 31⟩),
+    ("($($x:ident). ..+) => {}", ⟨30, 31⟩), ("($($x:ident)../*gap*/.+) => {}", ⟨37, 38⟩),
+    ("($($x:ident).. =+) => {}", ⟨31, 32⟩), ("($($x:ident)....+) => {}", ⟨31, 32⟩),
+    ("($($x:ident)...=+) => {}", ⟨31, 32⟩), ("($($x:ident)..=+=) => {}", ⟨31, 32⟩),
     ("($($x:ident)::+) => {}", ⟨29, 30⟩)].all
       (fun (body, span) => issue body == some (.parse, .expected, span, none)) = true := by cbv
 

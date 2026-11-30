@@ -20,9 +20,46 @@ public theorem parseCompoundPunctuationPrefix_iff {trees rest : List TokenTree}
       exact .starEq
     · cases h
       exact .plusEq
+    · cases h
+      exact .dotDotDot
+    · cases h
+      exact .dotDotEq
+    · cases h
+      rename_i noDot noEquals
+      apply CompoundPunctuationPrefix.dotDot
+      intro continuation
+      cases continuation with
+      | dot => exact noDot _ _ _ rfl rfl
+      | equals => exact noEquals _ _ _ rfl rfl
     · contradiction
   · intro h
-    cases h <;> rfl
+    cases h with
+    | @dotDot left right spacing rest boundary =>
+      cases spacing with
+      | alone => rfl
+      | joint =>
+        cases rest with
+        | nil => rfl
+        | cons tree suffix =>
+          cases tree with
+          | group => rfl
+          | leaf span leaf =>
+            cases leaf with
+            | punct c finalSpacing =>
+              by_cases dot : c = '.'
+              · subst c
+                exact (boundary .dot).elim
+              by_cases equals : c = '='
+              · subst c
+                exact (boundary .equals).elim
+              simp [parseCompoundPunctuationPrefix, dot, equals]
+            | _ => rfl
+    | _ => rfl
+
+public theorem compoundPunctuationPrefix_width {trees rest : List TokenTree}
+    {punctuation : CompoundPunctuation} (h : CompoundPunctuationPrefix trees punctuation rest) :
+    trees.length = rest.length + punctuation.kind.width := by
+  cases h <;> rfl
 
 public theorem parseCompoundPunctuationPrefix_eq_none_iff {trees : List TokenTree} :
     parseCompoundPunctuationPrefix trees = none ↔
