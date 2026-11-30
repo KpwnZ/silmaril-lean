@@ -45,8 +45,9 @@ the close reports an empty expected-end span at the closing byte, and a
 comma left by a range is trailing input inside the group. The parser then
 consumes the single parenthesis tree and resumes at its original outer
 siblings. An outer range still needs EOF, comma, or semicolon after its
-endpoint. A standalone group leaves any following nonassignment,
-nonrange siblings for the caller. The complete entry reports those siblings
+endpoint. A standalone group leaves following siblings for the caller
+after any admitted method suffix and in the absence of assignment or range
+punctuation. The complete entry reports those siblings
 as trailing input. A plain assignment sign after a selected group is rejected
 as an unsupported target at the sign.
 
@@ -117,6 +118,41 @@ the already checked `SelectedCallArguments` relation and unchanged outer
 siblings when no range or assignment follows. `expressionPrefix_ranges_iff`
 covers the composed range endpoint. [Qualified call checks](../../Silmaril/Languages/Rust/Frontend/SelectedQualifiedCallChecks.lean)
 
+## One method suffix on a selected parenthesis
+
+The ranked expression gap in [#6631](https://github.com/hiloopai/silmaril-lean/pull/6631)
+includes selected postfix. This slice adds one plain method call at the
+existing marked-parenthesis receiver boundary. It reuses the selected
+argument-list relation and completes a tight range endpoint without
+requiring a wider callee grammar or method resolution.
+
+The parser consumes one dot, a method identifier, and a parenthesis
+argument group. Only a marked parenthesis receiver enters this branch.
+The result records the receiver, the dot's original span and spacing,
+the identifier, both argument delimiter spans, and argument ASTs and
+commas in source order. Receiver parsing must finish at its close byte
+and method arguments at theirs. The child parses share the decremented
+expression fuel. The method argument list uses the existing comma-list
+fuel rule, including an empty tail after a trailing comma. At fixed
+expression fuel a derivable list needs one more list step than commas.
+
+The dot and name must be followed by the argument group to commit.
+A missing or wrong group, a split dot, field access, turbofish, or bare
+invocation remains in the suffix. A shaped suffix with an invalid method
+name fails at that name. Malformed arguments propagate their existing
+child diagnostics, including inclusive end at the closing byte and full
+chain or ellipsis spans. A second same-level suffix is left untouched
+after the first method. Bare-name and trait-qualified calls, and
+unmarked legacy operands, keep their existing postfix behavior.
+
+`SelectedParenMethodPrefix` records the optional suffix and its exact
+remainder independently. `expressionPrefix_ranges_paren_postfix_of_child`
+composes it with a completed receiver derivation. The existing
+`expressionPrefix_ranges_paren_of_child` applies to suffixes outside the
+new envelope. `expressionPrefix_ranges_iff` also covers a method result
+used as a tight endpoint on derivable input.
+[Selected method checks](../../Silmaril/Languages/Rust/Frontend/SelectedParenMethodChecks.lean)
+
 ## Compatibility and proof scope
 
 The `.legacy` selections are equal to the original source, grouped and
@@ -169,7 +205,8 @@ the legacy atom and argument delegates.
 
 Unselected calls, unary operands, and block bodies retain their legacy child
 grammar. Other qualified forms such as `<T>::f` or `<Self as Tr>::f`,
-module paths, computed or generic callees, method argument lists, postfix application to a selected operand, tuples,
+module paths, computed or generic callees, method postfix on selected bare
+or qualified calls, same-level postfix chains, field access, and tuples,
 range assignment targets, unparenthesized nested or chained ranges, and
 richer operators are outside this slice. Type, place and other semantic
 validation and lowering are also outside it.
@@ -188,9 +225,8 @@ to a range fail at root parsing in the reproduced cases. Rust parses
 selected layer excludes that unparenthesized prefix endpoint. Parenthesized
 ranges at either endpoint and on the assignment right side pass all three
 phases. Inner or outer chaining, inner ellipsis and a missing inclusive end
-before the close fail during root parsing. Rust also admits borrowing or
-calling a method on a grouped range and tuple endpoints, which remain outside
-this selected composition.
+before the close fail during root parsing. Rust also admits borrowing a
+grouped range and tuple endpoints, which remain outside the selection.
 
 Mixed call lists, trailing commas, bare nested calls, call endpoints, and
 empty calls pass all three phases. A missing comma, doubled comma, missing
@@ -207,3 +243,10 @@ child chains and ellipsis fail at root parsing. The unresolved trait
 probe parses and fails name resolution during `-Z no-analysis`. Rust also
 admits the inherent and `Self` forms tested. The selected qualified branch
 is scoped to the named explicit-trait form. Resolution stays downstream.
+
+The method probes admit mixed arguments, tight range endpoints and spaced
+method tokens through metadata. Missing or malformed child syntax fails at
+root parsing. An unknown method reaches metadata before failing resolution.
+Field access, turbofish, same-receiver method chains, and method calls on
+bare-call receivers pass all three phases in the probes and are outside this
+selected postfix profile.

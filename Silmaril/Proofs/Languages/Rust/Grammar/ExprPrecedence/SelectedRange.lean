@@ -261,6 +261,25 @@ private theorem callArguments_written {eof exprFuel listFuel : Nat} {trees : Lis
       simp [commaList, withFollowingComma, child inner, punct, require, ih tail,
         bind, Except.bind, pure, Except.pure]
 
+private theorem selectedParenMethod_written {fuel eof : Nat}
+    {receiver result : SelectedRangeGroup} {trees rest : List TokenTree}
+    (child : ChildStep fuel) (derives : SelectedParenMethodPrefix fuel receiver trees result rest) :
+    selectedParenMethod (parseRangeEnabled fuel) fuel receiver ⟨trees, eof⟩ =
+      .ok (result, ⟨rest, eof⟩) := by
+  cases derives with
+  | omitted absent =>
+    unfold selectedParenMethod
+    split
+    · rename_i shape
+      exact (absent (by
+        change BeginsSelectedParenMethod (Cursor.trees ⟨trees, eof⟩)
+        rw [shape]
+        exact .method)).elim
+    · rfl
+  | method written arguments =>
+    simp [selectedParenMethod, ident_written written eof, groupList,
+      callArguments_written child arguments, bind, Except.bind, Except.map, pure, Except.pure]
+
 private theorem selectedTight_written {fuel eof : Nat} {trees rest : List TokenTree}
     {result : SelectedRangeOperand} (child : ChildStep fuel)
     (derives : SelectedTightPrefix eof fuel trees result rest) :
@@ -281,9 +300,10 @@ private theorem selectedTight_written {fuel eof : Nat} {trees rest : List TokenT
           exact (unmarked.1 ⟨op, cl, _, _, groupTokens_shape splitGroup,
             (hasParenRangeDot_iff _).mp seen⟩).elim
       simp [skip, found, bind, Except.bind, pure, Except.pure]
-  | paren marked inner =>
+  | paren marked inner suffixStep =>
     simp [selectedTight, markedCall, markedQualifiedCall, groupTokens,
       (hasParenRangeDot_iff _).mpr marked, child inner,
+      selectedParenMethod_written (eof := eof) child suffixStep,
       finish, bind, Except.bind, pure, Except.pure]
   | call name marked arguments =>
     simp [selectedTight, markedCall, (hasParenRangeDot_iff _).mpr marked, ident_written name eof, groupList,
@@ -346,14 +366,16 @@ public theorem expressionPrefix_ranges_of_derivation {fuel eof : Nat} {trees res
     expressionPrefix .ranges fuel eof trees = .ok (expr, rest) := by
   simp [expressionPrefix, rangeEnabled_written derives, bind, Except.bind, pure, Except.pure]
 
-public theorem expressionPrefix_ranges_paren_of_child {fuel eof : Nat} {opening closing : Span}
-    {children rest : List TokenTree} {inner : RangeEnabledExpr}
+public theorem expressionPrefix_ranges_paren_postfix_of_child {fuel eof : Nat}
+    {opening closing : Span} {children afterParen rest : List TokenTree}
+    {inner : RangeEnabledExpr} {receiver : SelectedRangeGroup}
     (marked : ParenRangeDot children)
     (child : SelectedExprPrefix closing.startByte fuel children inner [])
+    (suffixStep : SelectedParenMethodPrefix fuel (.paren opening closing inner) afterParen receiver rest)
     (noDot : ¬ RangeDotPrefix rest) (noAssign : ¬ ∃ suffix, AssignmentToken rest suffix) :
-    expressionPrefix .ranges (fuel + 1) eof (.group .paren opening closing children :: rest) =
-      .ok (.group (.paren opening closing inner), rest) :=
-  expressionPrefix_ranges_of_derivation (.group noDotAtGroup (.paren marked child) noDot noAssign)
+    expressionPrefix .ranges (fuel + 1) eof (.group .paren opening closing children :: afterParen) =
+      .ok (.group receiver, rest) :=
+  expressionPrefix_ranges_of_derivation (.group noDotAtGroup (.paren marked child suffixStep) noDot noAssign)
 
 public theorem expressionPrefix_ranges_call_of_arguments {fuel eof : Nat}
     {nameSpan opening closing : Span} {spelling : String} {callee : Ident}
