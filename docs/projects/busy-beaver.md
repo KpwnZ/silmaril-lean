@@ -10,6 +10,9 @@ returns a machine indexed by finite state and symbol types. `Program.parse`
 combines both stages. The format uses 1–26 states and 1–10 symbols and accepts
 no whitespace. [Paper, §2](https://arxiv.org/html/2509.12337v2#S2)
 
+The [bbchallenge Cryptids catalogue](bbchallenge-cryptids.md) pins the wiki’s
+literal tables, source variants, and observation conventions.
+
 The [BLC halting bridges](blc-turing-bridge.md) relate blank-tape halting
 of finite tables to full β-normalization of closed binary lambda words.
 
