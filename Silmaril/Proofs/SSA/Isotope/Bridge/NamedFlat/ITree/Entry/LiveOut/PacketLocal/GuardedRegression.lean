@@ -15,6 +15,7 @@ import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Gua
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Verdict.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Compilation.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Composition.Thms
+import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Versioned.Thms
 import Mathlib.Tactic.FinCases
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.LiveBit.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Recognize.Thms
@@ -2005,6 +2006,50 @@ example : combinedModel.Sat (twiceSentence selectLast) :=
 
 example : ¬ combinedModel.Sat (twiceSentence noSelection) :=
   fun sat => countermodel_with_bad_seed.1 ((composedSat_iff noSelection).mp ((composeSat noSelection).mp sat))
+
+private abbrev compiledPoll (fixedLast : Bool) :=
+  ((checkedCaller fixedLast).compileRenameOpcode opcodeMap).val
+
+-- The literal compiler output performs the renamed poll, changes state,
+-- and returns the full ordered tuple at the original exit.
+example (fixedLast : Bool) :
+    (compiledPoll fixedLast).observeVersioned (input leftBit) renamedModel.handler (0 : Nat) noSelection =
+      WithTop.some {Outcome.ret (1 : Tag) (projectedList [true, false, !fixedLast]) (1 : Nat)} := by
+  have handlerAgrees : (LiveOutList.reduct opcodeMap renamedModel).handler = unitHandler := by
+    funext op arg state
+    cases op <;> rfl
+  refine ((checkedCaller fixedLast).observeVersioned_compileRenameOpcode opcodeMap
+    configurations noSelection renamedModel (input leftBit) rfl (0 : Nat)).trans ?_
+  exact (congrArg (fun h : Syntax.StatePrimitives signature.Instr Nat =>
+    (checkedCaller fixedLast).observeVersioned (input leftBit) h 0 noSelection) handlerAgrees).trans
+      (((checkedCaller fixedLast).observeVersioned_eq_handled (input leftBit) unitHandler 0 noSelection).trans
+        (handled_left fixedLast))
+
+example (fixedLast : Bool) :
+    (renamedTwice fixedLast).observeVersioned (input leftBit) combinedModel.handler (0 : Nat) noSelection =
+      (renamedOnce fixedLast).observeVersioned (input leftBit) combinedModel.handler (0 : Nat) noSelection :=
+  (checkedCaller fixedLast).observeVersioned_compileRenameOpcode_comp swapPoll noSelection secondSwap
+    (input leftBit) combinedModel.handler (0 : Nat)
+
+example : renamedModel.Sat
+    (LiveOutList.refinementSentence (compiledPoll false) (compiledPoll true) noSelection selectLast) := by
+  apply (LiveOutList.refinementSentence_compileRenameOpcode_sat_iff_versioned
+    (checkedCaller false) (checkedCaller true) opcodeMap configurations noSelection selectLast
+    input input renamedModel rfl rfl).mpr
+  exact LiveOutList.compareCallers_versioned_sound (checkedCaller false) (checkedCaller true)
+    configurations input input noSelection selectLast replies (by decide +kernel)
+    (LiveOutList.reduct opcodeMap renamedModel)
+
+example :
+    let cutoff := LiveOutList.callersCutoff (checkedCaller false) (checkedCaller true)
+      configurations replies noSelection noSelection
+    ∃ (c : Syntax.Payload Bit) (h : Syntax.Primitives signature.Instr cutoff) (s : Fin cutoff),
+      let M := LiveOutList.reduct opcodeMap.symm (CodedModel.mk (Fin cutoff) c h)
+      ¬ M.Sat (LiveOutList.refinementSentence (compiledPoll false) (compiledPoll true) noSelection noSelection) ∧
+        ¬ (compiledPoll false).observeVersioned (input c) M.handler s noSelection ≤
+          (compiledPoll true).observeVersioned (input c) M.handler s noSelection :=
+  LiveOutList.compareCallers_compileRenameOpcode_versioned_countermodel (checkedCaller false) (checkedCaller true)
+    opcodeMap configurations noSelection noSelection input input replies wholeRejects
 
 end Callers
 
