@@ -103,14 +103,13 @@ def macro_map(raw):
     require(macros.get("__INT_MAX__") in ("2147483647", "0x7fffffff"), "unexpected signed int range")
 
 
-def profile_data(compiler, cwd, flags):
-    macros = run(compiler, cwd, *flags, "-dM", "-E", SOURCE_ARG)
-    macro_map(macros)
+def profile_data(compiler, cwd, flags, source_arg=SOURCE_ARG):
+    macros = run(compiler, cwd, *flags, "-dM", "-E", source_arg)
     normalized_macros = ("\n".join(sorted(macros.decode().splitlines())) + "\n").encode()
-    deps = run(compiler, cwd, *flags, "-M", "-MT", "headers", SOURCE_ARG)
+    deps = run(compiler, cwd, *flags, "-M", "-MT", "headers", source_arg)
     paths = shlex.split(deps.decode().removeprefix("headers:").replace("\\\n", ""))
-    headers = [(p, digest((cwd / p).read_bytes())) for p in sorted(paths) if p != SOURCE_ARG]
-    preprocessed = run(compiler, cwd, *flags, "-E", "-P", SOURCE_ARG)
+    headers = [(p, digest((cwd / p).read_bytes())) for p in sorted(paths) if p != source_arg]
+    preprocessed = run(compiler, cwd, *flags, "-E", "-P", source_arg)
     return {
         "headerCount": len(headers),
         "headerInventorySha256": digest(json.dumps(headers, separators=(",", ":")).encode()),
@@ -228,6 +227,7 @@ def generate(pin, root, *, check_negative):
         require(run(compiler, cwd, "-dumpmachine").decode().strip() == expected["target"],
                 f"{label} target mismatch")
         info, macros, preprocessed = profile_data(compiler, cwd, flags)
+        macro_map(macros)
         require(info == {key: expected[key] for key in info}, f"{label} headers or TU hash mismatch")
         macro_pin = matrix_pins["profiles"][f"matrix-3.54.1-{label}"]["macros_sha256"]
         require(digest(macros) == macro_pin, f"{label} matrix macro hash mismatch")
