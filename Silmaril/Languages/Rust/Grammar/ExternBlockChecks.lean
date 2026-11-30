@@ -32,7 +32,7 @@ example : blockPrefix ("/*é*/ unsafe extern \"C\" { safe fn r#safe(x: u8) -> u8
     [⟨⟨27, 55⟩, [], some (.safe ⟨27, 31⟩),
         .function ⟨⟨32, 34⟩, ⟨⟨35, 41⟩, "safe", true⟩, ⟨41, 42⟩, ⟨47, 48⟩,
           [⟨⟨42, 47⟩, .named ⟨⟨42, 43⟩, "x", false⟩, ⟨43, 44⟩, typeAt ⟨45, 47⟩ "u8", none⟩],
-          some (⟨49, 51⟩, .path ⟨52, 54⟩ ⟨⟨52, 54⟩, "u8", false⟩ [])⟩, ⟨54, 55⟩, none⟩,
+          some (⟨49, 51⟩, .path ⟨52, 54⟩ ⟨⟨52, 54⟩, "u8", false⟩ []), none⟩, ⟨54, 55⟩, none⟩,
      ⟨⟨56, 91⟩, [], some (.«unsafe» ⟨56, 62⟩),
         .static ⟨63, 69⟩ (some ⟨70, 73⟩) ⟨⟨74, 81⟩, "COUNTER", false⟩ ⟨81, 82⟩
           (.rawPtr ⟨83, 90⟩ ⟨83, 84⟩ ⟨84, 87⟩ .mutable (.path ⟨88, 90⟩ ⟨⟨88, 90⟩, "u8", false⟩ [])),
@@ -42,7 +42,7 @@ example : blockPrefix ("/*é*/ unsafe extern \"C\" { safe fn r#safe(x: u8) -> u8
           (.array ⟨105, 112⟩ ⟨105, 106⟩ (.path ⟨106, 108⟩ ⟨⟨106, 108⟩, "u8", false⟩ [])
             ⟨108, 109⟩ ⟨110, 111⟩ "1" ⟨111, 112⟩), ⟨112, 113⟩, none⟩,
      ⟨⟨114, 121⟩, [], none,
-        .function ⟨⟨114, 116⟩, ⟨⟨117, 118⟩, "f", false⟩, ⟨118, 119⟩, ⟨119, 120⟩, [], none⟩,
+        .function ⟨⟨114, 116⟩, ⟨⟨117, 118⟩, "f", false⟩, ⟨118, 119⟩, ⟨119, 120⟩, [], none, none⟩,
         ⟨120, 121⟩, none⟩]⟩,
     [.leaf ⟨124, 128⟩ (.word "next"), .leaf ⟨128, 129⟩ (.punct '!' .alone),
       .group .brace ⟨129, 130⟩ ⟨130, 131⟩ []]) := by cbv
@@ -59,11 +59,32 @@ example : blockPrefix
            ⟨⟨48, 58⟩, .named ⟨⟨48, 53⟩, "mut", true⟩, ⟨53, 54⟩, typeAt ⟨55, 58⟩ "u16", some ⟨58, 59⟩⟩,
            ⟨⟨60, 72⟩, .wildcard ⟨60, 61⟩, ⟨61, 62⟩,
              .rawPtr ⟨63, 72⟩ ⟨63, 64⟩ ⟨64, 69⟩ .immutable (typeAt ⟨70, 72⟩ "u8"), some ⟨72, 73⟩⟩],
-          some (⟨75, 77⟩, .unit ⟨78, 80⟩)⟩, ⟨80, 81⟩, some (.pub ⟨27, 30⟩)⟩,
-       ⟨⟨82, 89⟩, [], none, .function ⟨⟨82, 84⟩, ⟨⟨85, 86⟩, "g", false⟩, ⟨86, 87⟩, ⟨87, 88⟩, [], none⟩,
+          some (⟨75, 77⟩, .unit ⟨78, 80⟩), none⟩, ⟨80, 81⟩, some (.pub ⟨27, 30⟩)⟩,
+       ⟨⟨82, 89⟩, [], none, .function ⟨⟨82, 84⟩, ⟨⟨85, 86⟩, "g", false⟩, ⟨86, 87⟩, ⟨87, 88⟩, [], none, none⟩,
          ⟨88, 89⟩, none⟩]⟩,
       [.leaf ⟨92, 96⟩ (.word "next"), .leaf ⟨96, 97⟩ (.punct '!' .alone),
         .group .brace ⟨97, 98⟩ ⟨98, 99⟩ []]) := by cbv
+
+example : blockPrefix
+    "/*é*/ unsafe extern r##\"C-unwind\"## { pub safe fn f(x: i32, _: i32, ...,); fn g(); } next!{}" =
+  .ok (⟨⟨7, 85⟩, ⟨7, 13⟩, ⟨14, 20⟩, some ⟨⟨21, 36⟩, "r##\"C-unwind\"##"⟩, ⟨37, 38⟩, ⟨84, 85⟩,
+    [⟨⟨43, 75⟩, [], some (.safe ⟨43, 47⟩),
+      .function ⟨⟨48, 50⟩, ⟨⟨51, 52⟩, "f", false⟩, ⟨52, 53⟩, ⟨73, 74⟩,
+        [⟨⟨53, 59⟩, .named ⟨⟨53, 54⟩, "x", false⟩, ⟨54, 55⟩, typeAt ⟨56, 59⟩ "i32", some ⟨59, 60⟩⟩,
+         ⟨⟨61, 67⟩, .wildcard ⟨61, 62⟩, ⟨62, 63⟩, typeAt ⟨64, 67⟩ "i32", some ⟨67, 68⟩⟩],
+        none, some ⟨⟨69, 70⟩, ⟨70, 71⟩, ⟨71, 72⟩, some ⟨72, 73⟩⟩⟩,
+      ⟨74, 75⟩, some (.pub ⟨39, 42⟩)⟩,
+     ⟨⟨76, 83⟩, [], none, .function ⟨⟨76, 78⟩, ⟨⟨79, 80⟩, "g", false⟩, ⟨80, 81⟩, ⟨81, 82⟩, [], none, none⟩,
+      ⟨82, 83⟩, none⟩]⟩,
+    [.leaf ⟨86, 90⟩ (.word "next"), .leaf ⟨90, 91⟩ (.punct '!' .alone),
+      .group .brace ⟨91, 92⟩ ⟨92, 93⟩ []]) := by cbv
+
+#guard ["", " \"C\"", " r\"C\"", " r#\"C\"#", " \"C-unwind\"", " r##\"C-unwind\"##"].all fun abi =>
+  match blockPrefix ("unsafe extern" ++ abi ++ " { fn f(x: i32, ...) -> i32; }") with
+  | .ok (⟨_, _, _, _, _, _, [⟨_, _, _, .function header, _, _⟩]⟩, []) =>
+    header.variadic.any fun marker => marker.span == ⟨29 + abi.utf8ByteSize, 32 + abi.utf8ByteSize⟩ &&
+      marker.commaSpan.isNone && header.returnType.isSome
+  | _ => false
 
 #guard ["\"system\"", "\"x-未知\"", "\"\\x43\"", "r\"C\"", "r##\"C\"#\"##"].all fun spelling =>
   match blockPrefix ("unsafe extern " ++ spelling ++ " {}") with
@@ -112,6 +133,8 @@ private def failsAt (source : String) (code : ErrorCode) (span : Span) : Bool :=
 #guard failsAt "unsafe extern { fn f(_: u8) - > (); }" .expected ⟨28, 29⟩
 #guard failsAt "unsafe extern { fn f(_: u8) {} }" .unsupported ⟨28, 30⟩
 #guard failsAt "unsafe extern { fn f(x: u8, _: u8, r#x: u16); }" .expected ⟨35, 38⟩
+#guard failsAt "unsafe extern \"Rust\" { fn f(x: i32, ...); }" .unsupported ⟨36, 39⟩
+#guard failsAt "unsafe extern \"C\" { fn f(x: i32, .. .); }" .expected ⟨33, 34⟩
 
 private def isParseError (source : String) : Bool :=
   match blockPrefix source with
@@ -133,10 +156,23 @@ private def isParseError (source : String) : Bool :=
   "unsafe extern { fn f(ref x: u8); }", "unsafe extern { fn f((x, _): (u8, u8)); }",
   "unsafe extern { fn f(Some(x): Option<u8>); }", "unsafe extern { fn f(#[a] _: u8); }",
   "unsafe extern { fn f<T>(x: T); }", "unsafe extern { fn f() where T: Copy; }",
-  "unsafe extern \"C\" { fn f(x: i32, ...); }", "unsafe extern { type Opaque; }",
+  "unsafe extern { type Opaque; }",
   "unsafe extern { declare!(); }", "unsafe extern { pub(crate) declare!(); }",
   "unsafe extern { #![a] fn f(); }", "unsafe extern { fn f(); #![a] }",
   "unsafe extern { #[a] }", "#[a] unsafe extern {}"].all isParseError
+
+#guard ["...", "args: ...", "x: i32, args: ...", "x: i32, _: ...", "x: i32, . . .",
+  "x: i32, . ..", "x: i32, ./**/..", "x: i32, ....", "x: i32 ...", "x: i32, ..., y: i32",
+  "x: i32, ..., ...", "x: i32, ...,,", "x: i32,, ..."].all fun params =>
+  isParseError ("unsafe extern \"C\" { fn f(" ++ params ++ "); } next")
+
+#guard ["\"system\"", "\"cdecl\"", "\"\\x43\"", "r#\"Rust\"#", "\"unknown\""].all fun abi =>
+  isParseError ("unsafe extern " ++ abi ++ " { fn f(x: i32, ...); }")
+
+#guard match blockPrefix "unsafe extern \"Rust\" { fn f(x: i32,); }" with
+  | .ok (⟨_, _, _, _, _, _, [⟨_, _, _, .function header, _, _⟩]⟩, []) =>
+    header.variadic.isNone && header.params.any (·.commaSpan.isSome)
+  | _ => false
 
 private def correspondenceSource := "unsafe extern r#\"C\"# { pub(crate) safe fn f(_: u8,); } z"
 
@@ -144,7 +180,7 @@ private def correspondenceBlock : ExternBlock :=
   ⟨⟨0, 54⟩, ⟨0, 6⟩, ⟨7, 13⟩, some ⟨⟨14, 20⟩, "r#\"C\"#"⟩, ⟨21, 22⟩, ⟨53, 54⟩,
     [⟨⟨34, 52⟩, [], some (.safe ⟨34, 38⟩),
       .function ⟨⟨39, 41⟩, ⟨⟨42, 43⟩, "f", false⟩, ⟨43, 44⟩, ⟨50, 51⟩,
-        [⟨⟨44, 49⟩, .wildcard ⟨44, 45⟩, ⟨45, 46⟩, typeAt ⟨47, 49⟩ "u8", some ⟨49, 50⟩⟩], none⟩, ⟨51, 52⟩,
+        [⟨⟨44, 49⟩, .wildcard ⟨44, 45⟩, ⟨45, 46⟩, typeAt ⟨47, 49⟩ "u8", some ⟨49, 50⟩⟩], none, none⟩, ⟨51, 52⟩,
       some (.restricted ⟨23, 26⟩ ⟨26, 27⟩ .crate ⟨27, 32⟩ ⟨32, 33⟩)⟩]⟩
 
 private def correspondenceRest : List TokenTree := [.leaf ⟨55, 56⟩ (.word "z")]
@@ -174,43 +210,47 @@ example (eofByte : Nat) (rest : List TokenTree) :
   apply parseExternBlockPrefix_complete
   exact .block (.ordinary (by cbv)) .nil
 
+private def markerTokens : List TokenTree :=
+  [.leaf ⟨32, 33⟩ (.punct '.' .joint), .leaf ⟨33, 34⟩ (.punct '.' .joint),
+    .leaf ⟨34, 35⟩ (.punct '.' .joint), .leaf ⟨35, 36⟩ (.punct ',' .alone)]
+
 private def publicFnChildren : List TokenTree :=
   [.leaf ⟨25, 26⟩ (.word "_"), .leaf ⟨26, 27⟩ (.punct ':' .alone),
-    .leaf ⟨28, 30⟩ (.word "u8"), .leaf ⟨30, 31⟩ (.punct ',' .alone)]
+    .leaf ⟨28, 30⟩ (.word "u8"), .leaf ⟨30, 31⟩ (.punct ',' .alone)] ++ markerTokens
 
 private def publicFnTokens : List TokenTree :=
   [.leaf ⟨20, 22⟩ (.word "fn"), .leaf ⟨23, 24⟩ (.word "f"),
-    .group .paren ⟨24, 25⟩ ⟨31, 32⟩ publicFnChildren, .leaf ⟨32, 33⟩ (.punct ';' .alone)]
+    .group .paren ⟨24, 25⟩ ⟨36, 37⟩ publicFnChildren, .leaf ⟨37, 38⟩ (.punct ';' .alone)]
 
 private def wildcardParam : ForeignParam :=
   ⟨⟨25, 30⟩, .wildcard ⟨25, 26⟩, ⟨26, 27⟩, typeAt ⟨28, 30⟩ "u8", none⟩
 
 private def publicFn : ForeignFnHeader :=
-  ⟨⟨20, 22⟩, ⟨⟨23, 24⟩, "f", false⟩, ⟨24, 25⟩, ⟨31, 32⟩,
-    [{wildcardParam with commaSpan := some ⟨30, 31⟩}], none⟩
+  ⟨⟨20, 22⟩, ⟨⟨23, 24⟩, "f", false⟩, ⟨24, 25⟩, ⟨36, 37⟩,
+    [{wildcardParam with commaSpan := some ⟨30, 31⟩}], none,
+    some ⟨⟨32, 33⟩, ⟨33, 34⟩, ⟨34, 35⟩, some ⟨35, 36⟩⟩⟩
 
 example (eofByte : Nat) (rest : List TokenTree) :
     parseExternBlockPrefix eofByte
       (.leaf ⟨0, 6⟩ (.word "unsafe") :: .leaf ⟨7, 13⟩ (.word "extern") ::
-        .group .brace ⟨14, 15⟩ ⟨34, 35⟩ (.leaf ⟨16, 19⟩ (.word "pub") :: publicFnTokens) :: rest) =
-      .ok (⟨⟨0, 35⟩, ⟨0, 6⟩, ⟨7, 13⟩, none, ⟨14, 15⟩, ⟨34, 35⟩,
-        [⟨⟨20, 33⟩, [], none, .function publicFn, ⟨32, 33⟩, some (.pub ⟨16, 19⟩)⟩]⟩, rest) := by
+        .group .brace ⟨14, 15⟩ ⟨39, 40⟩ (.leaf ⟨16, 19⟩ (.word "pub") :: publicFnTokens) :: rest) =
+      .ok (⟨⟨0, 40⟩, ⟨0, 6⟩, ⟨7, 13⟩, none, ⟨14, 15⟩, ⟨39, 40⟩,
+        [⟨⟨20, 38⟩, [], none, .function publicFn, ⟨37, 38⟩, some (.pub ⟨16, 19⟩)⟩]⟩, rest) := by
   have visibility : VisibilityPrefix (.leaf ⟨16, 19⟩ (.word "pub") :: publicFnTokens)
       (some (.pub ⟨16, 19⟩)) publicFnTokens := .bare (by intro _ _ _ _ h; cases h)
-  have written : ForeignParamPatternPrefix productionForeignMemberGrammar 31 publicFnChildren
-      (.wildcard ⟨25, 26⟩) [.leaf ⟨26, 27⟩ (.punct ':' .alone), .leaf ⟨28, 30⟩ (.word "u8"),
-        .leaf ⟨30, 31⟩ (.punct ',' .alone)] := .wildcard
-  have typed : productionForeignMemberGrammar.ty 31
-      [.leaf ⟨28, 30⟩ (.word "u8"), .leaf ⟨30, 31⟩ (.punct ',' .alone)]
-      (typeAt ⟨28, 30⟩ "u8") [.leaf ⟨30, 31⟩ (.punct ',' .alone)] := by cbv
-  have parameter : ForeignParamPrefix productionForeignMemberGrammar 31 publicFnChildren
-      wildcardParam [.leaf ⟨30, 31⟩ (.punct ',' .alone)] :=
+  let afterType := .leaf ⟨30, 31⟩ (.punct ',' .alone) :: markerTokens
+  have written : ForeignParamPatternPrefix productionForeignMemberGrammar 36 publicFnChildren
+      (.wildcard ⟨25, 26⟩)
+      (.leaf ⟨26, 27⟩ (.punct ':' .alone) :: .leaf ⟨28, 30⟩ (.word "u8") :: afterType) := .wildcard
+  have typed : productionForeignMemberGrammar.ty 36
+      (.leaf ⟨28, 30⟩ (.word "u8") :: afterType) (typeAt ⟨28, 30⟩ "u8") afterType := by cbv
+  have parameter : ForeignParamPrefix productionForeignMemberGrammar 36 publicFnChildren wildcardParam afterType :=
     .param written (by rintro ⟨_, _, separator⟩; cases separator) typed
-  have parameters : ForeignParams productionForeignMemberGrammar 31 publicFnChildren.length
-      [] publicFnChildren publicFn.params := .comma parameter .wildcard .nil
-  have declaration : ForeignDeclarationPrefix productionForeignMemberGrammar 34 publicFnTokens
-      (.function publicFn) ⟨32, 33⟩ [] :=
-    .function (by cbv) parameters (.omitted (by intro _ _ _ h; cases h))
+  have parameters : ForeignParams productionForeignMemberGrammar 36 publicFnChildren.length
+      [] publicFnChildren publicFn.params publicFn.variadic := .variadic parameter .wildcard .trailingComma
+  have declaration : ForeignDeclarationPrefix productionForeignMemberGrammar true 39 publicFnTokens
+      (.function publicFn) ⟨37, 38⟩ [] :=
+    .function (by cbv) parameters (Or.inr rfl) (.omitted (by intro _ _ _ h; cases h))
   apply parseExternBlockPrefix_complete
   exact .block .omitted (.cons (.item (qualifier := []) (by cbv) visibility .omitted declaration) .nil)
 

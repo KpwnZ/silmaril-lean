@@ -39,8 +39,20 @@ structure ForeignParam where
   ty : Ty
   commaSpan : Option Span
 
-/-- A nongeneric foreign function signature with its written delimiters and
-optional return arrow. Its semicolon is stored on `ForeignItem`. -/
+/-- The written terminal `...`, with the span of each dot and any comma
+after the marker. The comma before the marker belongs to the last fixed
+parameter. -/
+structure ForeignVariadic where
+  firstDot : Span
+  secondDot : Span
+  thirdDot : Span
+  commaSpan : Option Span
+
+def ForeignVariadic.span (marker : ForeignVariadic) : Span :=
+  ⟨marker.firstDot.startByte, marker.thirdDot.endByte⟩
+
+/-- A nongeneric foreign function signature with written delimiters, optional
+return arrow and optional variadic marker. Its semicolon is on `ForeignItem`. -/
 structure ForeignFnHeader where
   keywordSpan : Span
   name : Ident
@@ -48,6 +60,7 @@ structure ForeignFnHeader where
   closeParen : Span
   params : List ForeignParam
   returnType : Option (Span × Ty)
+  variadic : Option ForeignVariadic := none
 
 /-- The supported declaration heads, with the semicolon stored on `ForeignItem`. -/
 inductive ForeignDeclaration where

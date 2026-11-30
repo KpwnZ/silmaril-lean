@@ -55,7 +55,6 @@ def probe_parameters(output):
           output)
     probe("raw and Unicode mutable bindings", "unsafe extern { safe fn f(mut r#safe: u8, mut é: u8); }",
           output, later_error="E0130")
-    probe("variadic after wildcard", 'unsafe extern "C" { fn f(_: u8, ...); }', output)
     probe("lifetime-generic wildcard", "unsafe extern { fn f<'a>(_: &'a u8); }", output)
     probe("attributed wildcard", "unsafe extern { fn f(#[allow(unused)] _: u8); }", output)
     probe("type-generic wildcard", "unsafe extern { fn f<T>(_: T); }", output, metadata_error="E0044")
@@ -72,6 +71,54 @@ def probe_parameters(output):
         ("untyped wildcard", "fn f(_);", "found `)`"),
     ]:
         probe(name, f"unsafe extern {{ {member} }}", output, parse_error=error)
+
+
+def probe_variadics(output):
+    for literal, metadata_error in [
+        ("", None),
+        ('"C"', None),
+        ('r##"C"##', None),
+        ('"C-unwind"', None),
+        ('r#"C-unwind"#', None),
+        (r'"\x43"', None),
+        ('"cdecl"', None),
+        ('"Rust"', "E0045"),
+        ('"system"', "E0658"),
+        ('"win64"', "E0658"),
+        ('"unknown"', "E0703"),
+    ]:
+        abi = " " + literal if literal else ""
+        probe(f"variadic ABI {literal or '(omitted)'}",
+              f"unsafe extern{abi} {{ fn f(x: i32, ...); }}", output,
+              metadata_error=metadata_error)
+
+    probe("wildcard and inner module with trailing marker comma",
+          'mod m { unsafe extern "C-unwind" { #[allow(dead_code)] '
+          'pub(in crate::m) unsafe fn f(x: i32, _: i32, ..., ) -> i32; } }', output)
+    for case, params in [
+        ("fixed wildcard and marker", "_: i32, ..."),
+        ("zero fixed", "..."),
+        ("named marker", "x: i32, args: ..."),
+        ("named marker with zero fixed", "args: ..."),
+        ("wildcard-named marker", "x: i32, _: ..."),
+        ("trailing marker comma", "x: i32, ...,"),
+    ]:
+        probe(case, f'unsafe extern "C" {{ safe fn f({params}); }}', output)
+    for case, params in [
+        ("nonterminal marker", "x: i32, ..., y: i32"),
+        ("repeated marker", "x: i32, ..., ..."),
+    ]:
+        probe(case, f'unsafe extern "C" {{ fn f({params}); }}', output,
+              later_error="must be the last argument")
+    for case, params, error in [
+        ("split dots", "x: i32, . . .", "expected parameter name"),
+        ("split after two dots", "x: i32, .. .", "unexpected token"),
+        ("split before two dots", "x: i32, . ..", "expected parameter name"),
+        ("comment between dots", "x: i32, ./**/..", "expected parameter name"),
+        ("four dots", "x: i32, ....", "unexpected token"),
+        ("missing fixed separator", "x: i32 ...", "found `...`"),
+    ]:
+        probe(case, f'unsafe extern "C" {{ fn f({params}); }}', output, parse_error=error)
 
 
 def main():
@@ -114,6 +161,7 @@ def main():
         ]:
             probe(name, f"unsafe extern {{ {member} }}", output, parse_error=error)
         probe_parameters(output)
+        probe_variadics(output)
 
 
 if __name__ == "__main__":
