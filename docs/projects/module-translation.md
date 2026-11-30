@@ -136,8 +136,13 @@ and error observations.
 
 ## Profiled syntax and semantic ceilings
 
-Fix the artifact types, a profile `P` on pairs, and a semantic ceiling `V`
-on the same pairs. A syntactic relation `R` is sound on `P` when
+The syntax interface is `SetRel A B` on the chosen artifact types.
+`BodyFamily` uses it at each signature, `Module.rel` lifts it to modules
+at a common interface, and `LinkSpec` uses it at a linking boundary for
+each placement or resolution witness. A candidate or checker supplies
+membership `(a, b) ∈ R`. Choose the interpretation and observations
+separately to obtain a semantic ceiling `V` on the same pairs.
+For a profile `P`, a syntactic relation `R` is sound on `P` when
 `P ⊓ R ≤ V` and complete on `P` when `P ⊓ V ≤ R`. Both together give
 equality after restriction to `P`. These are inclusions in Mathlib's
 `SetRel` lattice. A join is sound exactly when each branch is sound, and
@@ -193,6 +198,28 @@ above and the institution comorphisms have their own composition laws.
 [Satisfaction ceilings](../../Silmaril/Logic/Inst/TranslationCeiling/Thms.lean) ·
 [Institution API](../../Silmaril/Logic/Inst/Core/Thms.lean)
 
+### Choosing an interpretation
+
+- An **operational** ceiling can use `ObservationRefines`. For every
+  admitted scenario, every finite source observation must have a matching
+  target observation. The alphabet specifies which return values, state or
+  trace events the comparison preserves.
+  [Observation relation](../../Silmaril/Semantics/TranslationCeiling/Defs.lean)
+- A **denotational** ceiling compares the interpreted values or computations.
+  Fix the relation on denotations and the treatment of partiality and effects
+  on both sides. The SQLite ceiling requires a successful target decode and
+  equality of pure, total bitvector functions on every input.
+  [SQLite denotation](../../Silmaril/Elf/Corpus/SqliteLeaves/TranslationCeiling/Defs.lean)
+- An **executable model** supplies computed outputs or traces. An adequacy
+  theorem connects those results to the chosen operational or denotational
+  observations under its premises. For x86, `Returns.intro` turns a successful
+  `Machine.Execution.run` for the given number of retirements followed by a
+  returning step into a finite return witness. A finite test establishes a
+  result for the tested input and budget. Fuel exhaustion describes that
+  bounded execution attempt.
+  [Machine steps](../../Silmaril/X86/Ext/Machine.lean) ·
+  [Return witness](../../Silmaril/X86/Ext/SymExec.lean)
+
 ### SQLite rounding leaf
 
 `bodyMatch` compares the decoded LEA/AND/RET expression to the proposed
@@ -202,8 +229,17 @@ operate on the same source proposal and function object. A changed LEA
 displacement still decodes with the corresponding IR but fails the
 contract check. A stale IR fails the body check even when the contract
 check passes.
-[Syntactic relations](../../Silmaril/Elf/Corpus/SqliteLeaves/TranslationCeiling/Defs.lean) ·
+[Syntactic relations](../../Silmaril/Elf/Corpus/SqliteLeaves/TranslationCeiling/Syntax.lean) ·
 [Existing checker](../../tools/sqlite-leaf-check/README.md)
+
+The same intersection of syntax checks is sound for both
+`denotationCeiling` and `returnCeiling`. The altered LEA can satisfy
+the denotational ceiling with its matching IR. For the transfer to the
+machine, `denotation_inf_contract_le_returnCeiling` requires the checked
+contract as well. It combines executable decoding and bitvector
+normalization with the existing `function_returns` theorem under the
+admitted call premises.
+[Ceiling theorems](../../Silmaril/Elf/Corpus/SqliteLeaves/TranslationCeiling/Thms.lean)
 
 The source evaluates the bitvector expression on the low 32 bits of RDI.
 At a fixed load bias, each admitted call has executable body bytes at

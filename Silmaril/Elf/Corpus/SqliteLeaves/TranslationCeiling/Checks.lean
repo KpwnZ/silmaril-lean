@@ -51,6 +51,10 @@ theorem corpusRoundupReplay :
   have value : (16 : BitVec 32) ∈ sourceReturns source call := rfl
   exact ⟨corpus_fileEntry .memRoundup, joined, joint_soundOn 0 joined call ready value⟩
 
+/-- The same accepted pair satisfies the pure bitvector interpretation. -/
+theorem corpusRoundupDenotation : (source, corpusFunction) ∈ denotationCeiling :=
+  joint_denotation_soundOn 0 corpusRoundupReplay.2.1
+
 /-- The class consisting of the implemented joint checker is nontrivial on
 the zero-bias call profile, witnessed by the corpus replay. -/
 theorem joint_nontrivial :
@@ -84,7 +88,9 @@ private def changed : FunctionObject :=
   { corpusFunction with region := ⟨0xff10, [0x8d, 0x47, 0x06, 0x83, 0xe0, 0xf8, 0xc3]⟩ }
 
 -- Decoding still succeeds with the matching IR, but the contract check rejects the altered template.
-example : (six, changed) ∈ bodyMatch ∧ (six, changed) ∉ contractMatch := by decide +kernel
+theorem changed_denotation :
+    (six, changed) ∈ denotationCeiling ∧ (six, changed) ∉ contractMatch :=
+  ⟨bodyMatch_le_denotationCeiling (by decide +kernel), by decide +kernel⟩
 
 private def wrongContract : RoundupSource :=
   { source with request := { source.request with contractId := "constant-preserve-flags" } }

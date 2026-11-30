@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Elf.Corpus.SqliteLeaves.Defs
+public import Silmaril.Elf.Corpus.SqliteLeaves.TranslationCeiling.Syntax
 public import Silmaril.Semantics.TranslationCeiling.Defs
 
 @[expose] public section
@@ -11,26 +11,11 @@ open Silmaril.X86 (MState Word)
 open Silmaril.X86.Ext (Loaded Returns)
 open Silmaril.Semantics.TranslationCeiling (ObservationRefines)
 
-/-- A proposed source IR body and named contract for the rounding function.
-Both are compared against one target function object. -/
-structure RoundupSource where
-  expr : RoundupExpr
-  request : RuleRequest
-
-/-- The complete decoded body projects to the proposed register expression. -/
-def bodyMatch : SetRel RoundupSource FunctionObject :=
-  {p | liftRoundup p.2 = some p.1.expr}
-
-/-- The existing checker accepts the proposed contract for this function object.
-This also enforces its ABI, relocation and approved byte-template checks. -/
-def contractMatch : SetRel RoundupSource FunctionObject :=
-  {p | check p.2 p.1.request = some .memRoundup}
-
-instance (s : RoundupSource) (f : FunctionObject) : Decidable ((s, f) ∈ bodyMatch) :=
-  inferInstanceAs (Decidable (liftRoundup f = some s.expr))
-
-instance (s : RoundupSource) (f : FunctionObject) : Decidable ((s, f) ∈ contractMatch) :=
-  inferInstanceAs (Decidable (check f s.request = some .memRoundup))
+/-- The target admits a decoded expression. Its pure, total bitvector
+denotation agrees pointwise with the source expression. -/
+def denotationCeiling : SetRel RoundupSource FunctionObject :=
+  {p | ∃ decoded, liftRoundup p.2 = some decoded ∧
+    ∀ input, p.1.expr.eval input = decoded.eval input}
 
 structure Call where
   state : MState
