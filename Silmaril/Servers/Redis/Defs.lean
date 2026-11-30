@@ -101,18 +101,18 @@ def endings {Input : Type} (sem : Outcomes Input Observation) : Outcomes Input S
 
 /-- Invocation and response positions refer to a common event order.
 The response value is an observation of execution. -/
-structure Invocation where
+structure Invocation (Req : Type := Command) where
   id : Nat
   client : Nat
-  command : Command
+  command : Req
   invoked : Nat
   returned : Nat
   deriving DecidableEq, Repr
 
 /-- The enumeration of a completed history is arbitrary. IDs and event positions are unique. -/
-abbrev History := List Invocation
+abbrev History (Req : Type := Command) := List (Invocation Req)
 
-def History.Valid (history : History) : Prop :=
+def History.Valid {Req : Type} (history : History Req) : Prop :=
   (history.map Invocation.id).Nodup ∧
   (history.flatMap fun request => [request.invoked, request.returned]).Nodup ∧
   ∀ request ∈ history, request.invoked < request.returned
