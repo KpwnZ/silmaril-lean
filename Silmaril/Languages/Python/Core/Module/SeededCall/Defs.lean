@@ -92,6 +92,7 @@ inductive Value where
   | linkedInstance (value : Core.Closure.LinkedInstance)
   | boundMethod (value : Core.Closure.BoundMethod)
   | tupleIterator (identity : Core.Closure.CellId)
+  | boundIteratorNext (receiver : Core.Closure.CellId)
   | tupleIteratorData (remaining : List Core.Module.TupleDispatch.Element)
   | linkedInstanceData (instanceValue : Core.Closure.LinkedInstance) (dictionary : Option Dictionary.Object)
   | exceptionClass (kind : ExceptionClass)
@@ -107,7 +108,7 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .none => some .none
   | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .helper _ | .builtin _ | .function _ | .listObject _
   | .returnedTuple _ | .tupleObject _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData ..
-  | .tupleIterator _ | .tupleIteratorData _
+  | .tupleIterator _ | .tupleIteratorData _ | .boundIteratorNext _
   | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ => Option.none
 
 def Value.ofScalar : Core.Module.Value → Value

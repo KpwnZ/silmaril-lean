@@ -37,6 +37,23 @@ def nonIterableType? (heap : Heap) (value : Value) : Option String :=
   | .stockObject identity => if heap.hasStockObject identity then some "object" else none
   | _ => none
 
+def nextAttribute : String := "__next__"
+
+/-- Resolve the stock method wrapper against the receiver at lookup time. The
+saved handle still selects the live cursor when the call later executes. -/
+def bindNext (heap : Heap) (receiver : Value) : Except Failure Value :=
+  match receiver with
+  | .tupleIterator identity =>
+    if (remaining? heap identity).isSome then .ok (.boundIteratorNext identity)
+    else .error .unsupportedPreparedCall
+  | value =>
+    let exactType := match value with
+      | .tuple _ | .tupleObject ⟨none, []⟩ => some "tuple"
+      | .tupleObject descriptor => (heap.tupleWitness? descriptor).map fun _ => "tuple"
+      | .text _ => some "str"
+      | _ => nonIterableType? heap value
+    exactType.elim (.error .unsupportedClass) (fun name => .error (Class.missingAttribute name nextAttribute))
+
 def acquire (heap : Heap) (value : Value) : Except Failure Action :=
   match value with
   | .tuple items => .ok (.allocate items)
@@ -67,6 +84,10 @@ def advance (heap : Heap) (value : Value) : Except Failure Action :=
     match typeName? with
     | some name => .error (.defined (Class.typeError s!"'{name}' object is not an iterator"))
     | none => .error .unsupportedPreparedCall
+
+def prepareBoundNext (heap : Heap) (receiver : CellId) (arguments : List Value) : Except Failure Action :=
+  if arguments.isEmpty then advance heap (.tupleIterator receiver)
+  else .error (.defined (Class.typeError s!"expected 0 arguments, got {arguments.length}"))
 
 /-- Check arity after operand preparation. The two-argument protocols are
 outside this one-argument iterator profile. -/

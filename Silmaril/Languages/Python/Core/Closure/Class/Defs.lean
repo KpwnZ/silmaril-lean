@@ -264,6 +264,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .none => some "NoneType"
   | .function _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .assertInHelper => some "function"
   | .boundMethod _ => some "method"
+  | .boundIteratorNext _ => some "method-wrapper"
   | .tuple _ | .tupleObject _ => some "tuple"
   | .dictionary _ => some "dict"
   | .stockHasattr | .stockIsinstance | .stockIterator _ => some "builtin_function_or_method"

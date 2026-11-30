@@ -29,7 +29,7 @@ def Attribute.lower {layout : Layout} (read : Attribute) : Core.Closure.Executor
 def Attribute.read (heap : Heap) (globals : Core.Closure.Executor.GlobalLookup) (read : Attribute) :
     Except Core.Closure.Failure Value := do
   let some receiver := globals read.receiver | throw (.defined (.nameError read.receiver))
-  Core.Closure.Class.readAttribute heap receiver read.field
+  Core.Closure.Executor.readValueAttribute heap receiver read.field
 
 def Attribute.name (read : Attribute) : String := read.receiver ++ "." ++ read.field
 
@@ -44,8 +44,11 @@ inductive Argument where
   | attribute (read : Attribute)
   | attributeCall (read : Attribute) (arguments : List Core.Module.Functions.Operand)
 
+abbrev CallAssertionPlan := CallAssertion.Plan Argument Core.Module.Functions.Operand
+
 inductive TryStep (scope : Scope) where
   | plain (step : ExceptionalTry.Step scope)
+  | assertCall (plan : CallAssertionPlan)
   | flat (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Core.Module.Functions.Operand)
   | nested (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Argument)
 
@@ -53,6 +56,7 @@ inductive Instruction (scope : Scope) where
   | scalar (action : ModuleEntry.Action scope)
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
   | tryCalls (plan : ExceptionalTry.Plan (TryStep scope))
+  | assertCall (plan : CallAssertionPlan)
   | bindText (name : String) (value : Core.Text)
   | bindDictionary (name : String) (display : List Core.Module.Dictionary.Entry)
   | readDictionary (name : String) (test : Core.Module.Dictionary.Get)
@@ -126,8 +130,18 @@ def destination {scope : Scope} : Functions.Destination scope → Core.Module.Fu
   | .store name _ => .bindGlobal name
   | .assertion => .assert
 
+def lowerCallAssertion {scope : Scope}
+    (plan : CallAssertion.Plan (CallArgument scope) (CallValue scope)) : Option CallAssertionPlan := do
+  let call ← callArgument? plan.call
+  let test ← match plan.test with
+    | .equal (.scalar .none_) => some (.equal (.literal .none))
+    | .equal operand => (callValue? operand).map CallAssertion.Test.equal
+    | .andBoolean value => some (.andBoolean value)
+  return ⟨call, test⟩
+
 def lowerTryStep {scope : Scope} : ExceptionalTry.CallStep scope → Except CompileError (TryStep scope)
   | .plain step => .ok (.plain step)
+  | .assertCall plan => (lowerCallAssertion plan).elim (.error .callOperand) (fun code => .ok (.assertCall code))
   | .flat target name _ operands =>
     (operands.mapM callOperand?).elim (.error .callOperand) fun arguments =>
       .ok (.flat (destination target) name arguments)
@@ -173,6 +187,10 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) : L
   | .assertNot condition :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest
     return (.assertNot condition :: instructions, blocks)
+  | .assertCall plan :: rest => do
+    let some checked := lowerCallAssertion plan | throw .callOperand
+    let (instructions, blocks) ← lowerInstructions tree next rest
+    return (.assertCall checked :: instructions, blocks)
   | .assertIntegerBuiltin test :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest
     return (.assertIntegerBuiltin test :: instructions, blocks)
@@ -293,7 +311,7 @@ def tupleBinding (session : Session) : Option Core.Module.TupleDispatch.TypeBind
     | .int _ | .bool _ | .float64 _ | .text _ | .tuple _ | .tupleObject _
     | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObject _ => .nonCallable
     | .linkedInstance _ | .tupleIterator _ | .tupleIteratorData _ => .nonCallable
-    | .exceptionClass _ | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper | .stockIterator _ => .outsideProfile
+    | .exceptionClass _ | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper | .stockIterator _ | .boundIteratorNext _ => .outsideProfile
 
 def tupleLookup (session : Session) : TupleChain.Lookup :=
   ⟨fun _ => tupleBinding session, fun name => (session.globals name).map TupleChain.Compared.ofClosure⟩
@@ -359,6 +377,21 @@ def Argument.emit {layout : Layout} (destination : Fin layout.locals) (next : Bo
   | .attributeCall read arguments => .call (.local destination) read.lower
       (arguments.map Core.Module.Functions.Operand.lower) next
 
+/-- Evaluate the call once, then read its comparison operand or settle the
+literal conjunction as an ordinary assertion. The scratch slots stay private. -/
+def prepareCallAssertion (session : Session) (plan : CallAssertionPlan) : Invocation :=
+  let layout : Layout := ⟨2, 0, 0⟩
+  let left : Fin layout.locals := ⟨0, by decide⟩
+  let right : Slot layout := .local ⟨1, by decide⟩
+  let tail := match plan.test with
+    | .equal operand => Body.store right operand.lower
+        (.ret (.scalarEquality (.slot (.local left)) (.slot right)))
+    | .andBoolean true => .ret (.read (.local left))
+    | .andBoolean false => .ret (.literal (.bool false))
+  let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+  ⟨session.globals, .assert, .running session.heap frame (plan.call.emit left tail) [],
+    session.lists, session.classBuilder⟩
+
 /-- Save the outer callable first and evaluate each argument once in source
 order. The scratch slots are private to this frame and use no shared cells. -/
 def prepareNestedCallWith (session : Session) (destination : Core.Module.Functions.Destination)
@@ -423,7 +456,7 @@ def Completion.isPythonError : Completion → Bool
 def raiseValue : Value → ExceptionalTry.RaiseValue
   | .exceptionClass kind => .stockClass kind
   | .exceptionInstance value => .exceptionInstance value
-  | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper | .stockIterator _ => .otherCallable
+  | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper | .stockIterator _ | .boundIteratorNext _ => .otherCallable
   | _ => .nonCallable
 
 def raiseText? : Value → Option Core.Text
@@ -494,6 +527,7 @@ def advanceTry {scope : Scope} (table : CodeTable) : TryState scope → List Eve
       ([], match exceptionalStep session action with
         | .ok reached => .suite reached rest phase
         | .error failure => finishTrySuite session failure phase)
+    | .assertCall plan => ([], .calling (prepareCallAssertion session plan) rest phase)
     | .flat destination name arguments =>
       ([], .calling (session.prepareCall destination (.readGlobal name) arguments) rest phase)
     | .nested destination name arguments =>
@@ -693,6 +727,7 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
       ([], advanceListDisplayCall session destination name display rest)
     | .adjacentKeywordDiscard name value =>
       ([], .calling (session.prepareCall .discard (.readGlobal name) [.literal (.int value)]) rest)
+    | .assertCall plan => ([], .calling (prepareCallAssertion session plan) rest)
     | .nestedCall destination name arguments =>
       ([], .calling (prepareNestedCall session destination name arguments) rest)
     | .chainedCall destination factory inputs arguments =>

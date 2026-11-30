@@ -33,13 +33,14 @@ private def stop : RuntimeError := .raisedInstance (.empty .stopIteration)
 
 private def thrown (error : RuntimeError) : Result := .error (.raised (.runtime error))
 
-private def verifyIterator (source : Source.Module) (completion : Completion)
+private def verifyIteratorIn (spaceFor : Seeded.SeedPlacement → Namespace)
+    (source : Source.Module) (completion : Completion)
     (receipts : List (String × Result)) (invocations : Nat) (reached : List Value := [])
-    (bound : Bindings := []) (absent : List String := []) (pin : Bool := false) : Bool := Id.run do
+    (bound : Bindings := []) (absent : List String := []) : Bool := Id.run do
   let .ok compiled := compile source | return false
   let rows := compiled.entries.zipIdx.foldl (fun (rows : CodeRows) (entry, key) => rows.insert key entry) ∅
   return [Seeded.SeedPlacement.builtin, .preamble].all fun placement =>
-    let space := iteratorSeed placement pin
+    let space := spaceFor placement
     let initial := State.ready (Seeded.callbackSession space startingHeap) compiled.instructions
     let (_, state) := runPrefix compiled.table 512 initial
     match state with
@@ -61,6 +62,11 @@ private def verifyIterator (source : Source.Module) (completion : Completion)
           result.residual.lookupGlobal name == some value) &&
         absent.all (fun name => (ordinary.globals name).isNone && (result.residual.lookupGlobal name).isNone)
     | _ => false
+
+private def verifyIterator (source : Source.Module) (completion : Completion)
+    (receipts : List (String × Result)) (invocations : Nat) (reached : List Value := [])
+    (bound : Bindings := []) (absent : List String := []) (pin : Bool := false) : Bool :=
+  verifyIteratorIn (fun placement => iteratorSeed placement pin) source completion receipts invocations reached bound absent
 
 private def fixedPin (source : Source.Module) : Bool := Id.run do
   let .ok compiled := compile source | return false

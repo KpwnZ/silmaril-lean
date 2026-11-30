@@ -11,6 +11,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.NumericArg
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TextSlice.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TupleChain.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TupleIdentity.Defs
+public import Silmaril.Languages.Python.Core.Closure.Iterator.Defs
 
 /-! # Lower module function bindings and positional call sites
 
@@ -405,7 +406,7 @@ structure AttributeRead (scope : Scope) where
   receiver : Name
   reference : GlobalReference scope receiver
   field : Name
-  readable : Core.Closure.Class.readable field = true
+  readable : field = Core.Closure.Iterator.nextAttribute ∨ Core.Closure.Class.readable field = true
 
 def AttributeRead.source {scope : Scope} (read : AttributeRead scope) : Source.Expr :=
   .attribute (.name read.receiver) read.field
@@ -413,11 +414,14 @@ def AttributeRead.source {scope : Scope} (read : AttributeRead scope) : Source.E
 def attributeRead? (scope : Scope) (receivers : List Name) : (source : Source.Expr) →
     Option {read : AttributeRead scope // read.source = source}
   | .attribute (.name receiver) field => do
-    guard (receivers.contains receiver)
     let reference ← globalReference? scope receiver
-    if readable : Core.Closure.Class.readable field = true then
-      some ⟨⟨receiver, reference, field, readable⟩, rfl⟩
-    else none
+    if exact : field = Core.Closure.Iterator.nextAttribute then
+      some ⟨⟨receiver, reference, field, .inl exact⟩, rfl⟩
+    else
+      guard (receivers.contains receiver)
+      if readable : Core.Closure.Class.readable field = true then
+        some ⟨⟨receiver, reference, field, .inr readable⟩, rfl⟩
+      else none
   | _ => none
 
 /-- A module argument can contain one named call with flat value operands. -/
@@ -484,6 +488,47 @@ def lowerCallArguments (scope : Scope) (receivers : List Name) : (source : List 
     let tail ← lowerCallArguments scope receivers rest
     return ⟨argument.val :: tail.val, .cons argument.property tail.property⟩
   | _ => .error .argumentProfile
+
+namespace CallAssertion
+
+inductive Test (operand : Type) where
+  | equal (right : operand)
+  | andBoolean (right : Bool)
+
+structure Plan (argument operand : Type) where
+  call : argument
+  test : Test operand
+
+def isCall {scope : Scope} : CallArgument scope → Bool
+  | .call _ _ [] | .attributeCall .. => true
+  | _ => false
+
+inductive Translation (scope : Scope) :
+    Source.Stmt → Plan (CallArgument scope) (CallValue scope) → Prop where
+  | equal {left right call operand}
+      (lhs : ArgumentTranslation scope left call) (called : isCall call = true)
+      (rhs : CallValueTranslation scope right operand) :
+      Translation scope (.assert_ (.comparison left [(.eq, right)]) none) ⟨call, .equal operand⟩
+  | andBoolean {left right call}
+      (lhs : ArgumentTranslation scope left call) (called : isCall call = true) :
+      Translation scope (.assert_ (.booleanOp .and_ [left, .boolean right]) none) ⟨call, .andBoolean right⟩
+
+def check (scope : Scope) (receivers : List Name) :
+    (statement : Source.Stmt) → Option {plan // Translation scope statement plan}
+  | .assert_ (.comparison left [(.eq, right)]) none => do
+    let call ← (lowerCallArgument scope receivers left).toOption
+    let operand ← (lowerCallValue scope right).toOption
+    if called : isCall call.val = true then
+      return ⟨⟨call.val, .equal operand.val⟩, .equal call.property called operand.property⟩
+    else none
+  | .assert_ (.booleanOp .and_ [left, .boolean right]) none => do
+    let call ← (lowerCallArgument scope receivers left).toOption
+    if called : isCall call.val = true then
+      return ⟨⟨call.val, .andBoolean right⟩, .andBoolean call.property called⟩
+    else none
+  | _ => none
+
+end CallAssertion
 
 def tupleListDisplayScalar? : Source.Expr → Option Core.Module.Value := ListDisplay.literal?
 
@@ -815,6 +860,7 @@ namespace ExceptionalTry
 steps are the existing checked scalar and raise steps. -/
 inductive CallStep (scope : Scope) where
   | plain (step : Step scope)
+  | assertCall (plan : CallAssertion.Plan (CallArgument scope) (CallValue scope))
   | flat (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
       (inputs : List (Operand scope))
   | nested (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
@@ -825,6 +871,9 @@ inductive CallSuite (scope : Scope) (inactive : Bool) : List Source.Stmt → Lis
   | plain {source rest steps tail} (checked : Suite scope inactive [source] steps)
       (remaining : CallSuite scope inactive rest tail) :
       CallSuite scope inactive (source :: rest) (steps.map .plain ++ tail)
+  | assertCall {source rest plan tail} (checked : CallAssertion.Translation scope source plan)
+      (remaining : CallSuite scope inactive rest tail) :
+      CallSuite scope inactive (source :: rest) (.assertCall plan :: tail)
   | flat {source rest target callee args destination reference inputs tail}
       (site : CallSite source target callee args) (placed : destination.placement = target)
       (arguments : Positional scope args inputs) (remaining : CallSuite scope inactive rest tail) :
@@ -841,6 +890,8 @@ def callSuite? (scope : Scope) (receivers : List Name) (inactive : Bool) :
     let tail ← callSuite? scope receivers inactive rest
     if let some plain := suite? scope inactive [statement] then
       return ⟨plain.val.map .plain ++ tail.val, .plain plain.property tail.property⟩
+    else if let some checked := CallAssertion.check scope receivers statement then
+      return ⟨.assertCall checked.val :: tail.val, .assertCall checked.property tail.property⟩
     else
       let ⟨(target, name, args), site⟩ ← callSite? statement
       let destination ← (lowerDestination scope target).toOption
@@ -884,6 +935,7 @@ inductive Action (scope : Scope) where
   | scalar (action : ModuleEntry.Action scope)
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
   | tryCalls (plan : ExceptionalTry.Plan (ExceptionalTry.CallStep scope))
+  | assertCall (plan : CallAssertion.Plan (CallArgument scope) (CallValue scope))
   | bindText (name : Name) (reference : GlobalReference scope name) (value : Core.Text)
   | bindDictionary (name : Name) (reference : GlobalReference scope name)
       (display : List Core.Module.Dictionary.Entry)
@@ -965,6 +1017,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (translated : TestTranslation tree.scope condition operand)
       (remaining : Translation tree index rest tail) :
       Translation tree index (.assert_ (.unary .not_ condition) none :: rest) (.assertNot operand :: tail)
+  | assertCall {index statement rest plan tail}
+      (checked : CallAssertion.Translation tree.scope statement plan)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.assertCall plan :: tail)
   | assertIntegerBuiltin {index statement test rest tail}
       (checked : IntegerBuiltinTranslation tree.scope statement test)
       (remaining : Translation tree index rest tail) :
@@ -1138,6 +1194,9 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
     else if let some test := textSliceGuard? tree.scope statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.textSliceGuard test.val :: tail.val, .textSliceGuard test.property tail.property⟩
+    else if let some checked := CallAssertion.check tree.scope receivers statement then
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.assertCall checked.val :: tail.val, .assertCall checked.property tail.property⟩
     else if let some ⟨(name, .text points), binding⟩ := binding? statement then
       let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
       match checked : Core.Text.ofPoints? points with

@@ -62,6 +62,7 @@ inductive Operand (layout : Layout) where
   | floatSub (operands : Core.Binary64.FloatOperands)
   | floatMul (operands : Core.Binary64.FloatOperands)
   | eqInt (left : NameRead layout) (right : Int)
+  | scalarEquality (left right : NameRead layout)
   | binaryInt (op : IntegerOp) (left right : Operand layout)
   | tuple (items : List (TupleItem layout))
   | textSlice (receiver : Core.Text) (bounds : Core.SliceBounds)
@@ -234,7 +235,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
   | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .tuple _ | .tupleObject _
   | .tupleIterator _ | .tupleIteratorData _ => .error .nonFunction
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
-  | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper | .stockIterator _ => .error .nonFunction
+  | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper | .stockIterator _ | .boundIteratorNext _ => .error .nonFunction
 
 abbrev readFreevars := readMetadata .freevars
 abbrev readCellvars := readMetadata .cellvars
@@ -361,6 +362,10 @@ def linkedHasattrWith {H : Type} (ops : Preparation H) (heap : H)
   else withHeap heap ((Class.instanceAttribute (ops.project heap) instanceValue name).map
     fun (_, value) => .bool value.isSome)
 
+def readValueAttribute (heap : Heap) (receiver : Value) (field : String) : Except Failure Value :=
+  if field = Iterator.nextAttribute then Iterator.bindNext heap receiver
+  else Class.readAttribute heap receiver field
+
 def applyIteratorAction {H : Type} (ops : Preparation H) (heap : H) :
     Except Failure Iterator.Action → EStateM.Result Failure H Value
   | .error failure => .error failure heap
@@ -383,6 +388,8 @@ def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : Lis
     | none => withHeap heap (invokeStockHasattr (ops.project heap) arguments)
   | .stockIsinstance => withHeap heap (Class.invokeStockIsinstance (ops.project heap) arguments)
   | .stockIterator operation => applyIteratorAction ops heap (Iterator.prepare (ops.project heap) operation arguments)
+  | .boundIteratorNext receiver =>
+    applyIteratorAction ops heap (Iterator.prepareBoundNext (ops.project heap) receiver arguments)
   | native => withHeap heap (native.invokePure (ops.project heap) arguments)
 
 def invokePrepared {H : Type} (ops : Preparation H) (heap : H) (callee : Value)
@@ -461,7 +468,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .dictionaryGet test => readHeap ops (evalDictionaryGet · globals test)
   | .instanceDictionary receiver => readDictionaryWith ops globals frame receiver
   | .readAttribute receiver field => readHeap ops fun heap =>
-    (receiver.evalIn globals heap frame).bind (fun value => Class.readAttribute heap value field)
+    (receiver.evalIn globals heap frame).bind (fun value => readValueAttribute heap value field)
   | .dictionaryDisplay entries => fun heap =>
     let value := Value.dictionary ⟨(ops.project heap).next⟩
     .ok value (ops.allocate heap (.dictionaryData (Core.Module.Dictionary.build entries)))
@@ -480,6 +487,10 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .floatSub operands => fun heap => withHeap heap (Closure.floatSub operands)
   | .floatMul operands => fun heap => withHeap heap (Closure.floatMul operands)
   | .eqInt left right => readHeap ops fun heap => (left.evalIn globals heap frame).bind (·.equalInt right)
+  | .scalarEquality left right => readHeap ops fun heap => do
+    let first ← left.evalIn globals heap frame
+    let second ← right.evalIn globals heap frame
+    first.compareScalar second
   | .tuple items => readHeap ops (evalTupleIn globals · frame items)
   | .textSlice receiver bounds => fun heap =>
     withHeap heap ((receiver.slice? bounds).elim (.error (.defined .zeroSliceStep)) (fun result => .ok (.text result)))
@@ -789,7 +800,7 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
         (readDictionaryWith Preparation.ordinary globals frame receiver heap)
   | readAttribute (heap : Heap) (receiver : NameRead layout) (field : String) :
       EvaluatesIn globals frame heap (.readAttribute receiver field)
-        (withHeap heap ((receiver.evalIn globals heap frame).bind fun value => Class.readAttribute heap value field))
+        (withHeap heap ((receiver.evalIn globals heap frame).bind fun value => readValueAttribute heap value field))
   | dictionaryDisplay (heap : Heap) (entries : List Core.Module.Dictionary.Entry) :
       EvaluatesIn globals frame heap (.dictionaryDisplay entries)
         (.ok (.dictionary (heap.materializeDictionary entries).1) (heap.materializeDictionary entries).2)
@@ -820,6 +831,12 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | eqInt (heap : Heap) (left : NameRead layout) (right : Int) :
       EvaluatesIn globals frame heap (.eqInt left right)
         (withHeap heap ((left.evalIn globals heap frame).bind (·.equalInt right)))
+  | scalarEquality (heap : Heap) (left right : NameRead layout) :
+      EvaluatesIn globals frame heap (.scalarEquality left right)
+        (withHeap heap (do
+          let first ← left.evalIn globals heap frame
+          let second ← right.evalIn globals heap frame
+          first.compareScalar second))
   | binaryLeftError {heap reached op left right error} :
       EvaluatesIn globals frame heap left (.error error reached) →
       EvaluatesIn globals frame heap (.binaryInt op left right) (.error error reached)

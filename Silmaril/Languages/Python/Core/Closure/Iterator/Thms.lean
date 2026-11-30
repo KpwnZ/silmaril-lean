@@ -11,6 +11,14 @@ theorem acquire_live {heap : Heap} {identity : CellId} {items : Elements}
     acquire heap (.tupleIterator identity) = .ok (.reuse identity) := by
   simp [acquire, live]
 
+theorem bindNext_live {heap : Heap} {identity : CellId} {items : Elements}
+    (live : remaining? heap identity = some items) :
+    bindNext heap (.tupleIterator identity) = .ok (.boundIteratorNext identity) := by
+  simp [bindNext, live]
+
+theorem prepareBoundNext_nullary (heap : Heap) (identity : CellId) :
+    prepareBoundNext heap identity [] = advance heap (.tupleIterator identity) := rfl
+
 theorem advance_live {heap : Heap} {identity : CellId} {first : Core.Module.TupleDispatch.Element}
     {rest : Elements} (live : remaining? heap identity = some (first :: rest)) :
     advance heap (.tupleIterator identity) = .ok (.advance identity first rest) := by
