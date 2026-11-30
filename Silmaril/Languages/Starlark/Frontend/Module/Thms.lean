@@ -128,6 +128,38 @@ theorem assignTarget_agrees (span : Span) (target : TargetPattern) (value : Call
       (resolveTarget_lowerTarget _ _ _) operand, exec_assignTargetExpr_iff_denoteExpr _ _ _ _ _ _⟩
   simp [lowerBodyStmt_assignTarget, lowered, bind, Except.bind, pure, Except.pure]
 
+/-- A located simple indexed store declares no names. After elaboration,
+its exact outcome uses one RHS, receiver and index evaluation in that order,
+then performs the shared write in the resulting heap. -/
+theorem setIndex_agrees (span : Span) (receiver subscript value : CallOperand)
+    (target key rhs : LoweredOperand)
+    (targetLowered : lowerOperand receiver = .ok target)
+    (keyLowered : lowerOperand subscript = .ok key)
+    (rhsLowered : lowerOperand value = .ok rhs)
+    (block : Modules.Resolve.BlockContext) (program : Functions.Program)
+    (targetCode keyCode rhsCode : Functions.Lowering.Expr)
+    (targetReads keyReads rhsReads : List Binding)
+    (targetRead : Resolve.resolveTracked block.reads target.expression = .ok (targetCode, targetReads))
+    (keyRead : Resolve.resolveTracked block.reads key.expression = .ok (keyCode, keyReads))
+    (rhsRead : Resolve.resolveTracked block.reads rhs.expression = .ok (rhsCode, rhsReads))
+    (available : List Functions.DeclarationId) (state : Lists.State)
+    (out : Lists.Outcome Lists.Iteration.Flow) :
+    let statement := Modules.Resolve.Statement.setIndex target.expression key.expression rhs.expression
+    let code := Functions.Body.setIndexExpr targetCode keyCode rhsCode
+    lowerBodyStmt span (.setIndex receiver subscript value) =
+        .ok ⟨statement, target.applications ++ key.applications ++ rhs.applications⟩ ∧
+      statement.localNames = .ok [] ∧
+      Modules.Resolve.compileBody block statement program =
+        .ok (⟨code, rhsReads ++ (targetReads ++ keyReads)⟩, program) ∧
+      (Functions.Exec program available state code out ↔
+        (Lists.Outcome.resume (denoteExpr program available rhsCode state) fun value next =>
+          Lists.Outcome.resume (denoteExpr program available targetCode next) fun receiver next =>
+            Lists.Outcome.resume (denoteExpr program available keyCode next) fun index next =>
+              Lists.Outcome.resume (Lists.writeIndex receiver index value next) fun () => pure .next) = out) := by
+  refine ⟨?_, rfl, Modules.Resolve.compileBody_setIndex _ _ _ _ _ _ _ _ _ _ _ rhsRead targetRead keyRead,
+    exec_setIndexExpr_iff_denoteExpr _ _ _ _ _ _ _⟩
+  simp [lowerBodyStmt_setIndex, rhsLowered, targetLowered, keyLowered, bind, Except.bind, pure, Except.pure]
+
 /-- The collected loop binders are the target leaves followed by the suite's
 binders. The iterable contributes reads only. -/
 theorem forIn_localNames (target : TargetPattern) (iterable : Resolve.SourceExpr)
