@@ -123,7 +123,7 @@ private theorem terminal_row {Φ : Type} {slots : List Bool} {lit : Φ → Optio
   have result : p.machine.returnPacket caller q body.tag =
       packet body.tag (body.output.eval ((Syntax.emptyBindings.push caller).push incoming)) := by
     change p.returnPacket caller ⟨i, incoming⟩ body.tag = _
-    unfold Profile.returnPacket
+    unfold Profile.returnPacket Profile.output
     rw [row]
   simp only [PacketDispatch.headBody]
   rw [result]
