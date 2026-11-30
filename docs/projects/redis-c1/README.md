@@ -20,6 +20,8 @@ documentation, image and module identities are in [reference.json](reference.jso
 - The [experimental blocking-list scheduler](blocking-lists.md) covers a
   scoped set of list-pop, producer, cancellation and timeout traces. Its
   [coverage shard](blocking-lists.toml) records the admitted forms and exclusions.
+- [Experimental atomic EVAL effects](experimental/atomic-script.md) links the
+  decoded Lean model and the pinned standalone source and runtime checks.
 
 ## Inventory scope
 

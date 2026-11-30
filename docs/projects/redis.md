@@ -140,6 +140,12 @@ encoding or Redis resource limits.
 [Framing definitions](../../Silmaril/Servers/Redis/Resp/Defs.lean) ·
 [Redis protocol specification](https://redis.io/docs/latest/develop/reference/protocol-spec/)
 
+## Atomic script effects
+
+The experimental C1 EVAL fragment runs decoded calls to the five core handlers
+as one outer action, including protected errors and early return.
+[Model and pinned probes](redis-c1/experimental/atomic-script.md)
+
 ## Checking and extension
 
 Run from the repository root with the pinned Lean toolchain and Lake dependencies.
@@ -153,6 +159,6 @@ The model can grow by adding typed values, command productions and atomic cases.
 Counted LPOP and further collection commands can build on this store and trace
 interface. A later wire development can prove framing soundness and completeness
 against a separate grammar, add response encoding and connect histories to
-the server event monitor. Expiry, eviction, transactions, scripting, blocking,
-authorization, multiple databases, clusters, persistence and replication are
-outside the profile. Conformance of the Redis implementation is open.
+the server event monitor. Expiry, eviction, transactions, general Lua scripting,
+blocking, authorization, multiple databases, clusters, persistence and
+replication are outside the profile. Conformance of the Redis implementation is open.
