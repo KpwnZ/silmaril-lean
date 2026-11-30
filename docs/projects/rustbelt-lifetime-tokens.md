@@ -174,11 +174,29 @@ with the other half, and recombines them into the full token at `κ`.
   returned reference to a continuation that also requires the original
   local context. Its lifetime has two occurrences of the same parent.
   [Source assignment][source-assign] · [Heap WP][lean-heap-wp] · [Typed client][unique-checks]
-- Extending the assignment to arbitrary paths and context extraction
-  requires the hasty path evaluation and context inclusion rules at those
-  interfaces. `read_uniq` requires the source `Copy` ownership laws and
-  the read contract returning the pool token and the original payload.
-  [Source read][unique-access] · [Source assignment and dereference][source-assign]
+- `read_uniq` proves the boxed `typed_read` contract for any pointee vector.
+  Only the `copy_persistent` field of source `Copy` is needed for this
+  ownership projection. At the caller mask, `bor_acc` exposes full
+  points-to and a delayed copy of the pointee ownership. The close wand
+  takes the same vector with its points-to fraction, restores the borrow
+  with the original payload, and returns the pool token at the caller
+  mask and the local context at its original fraction.
+  [Source read][unique-access] · [Copy law][source-copy] · [Read judgment][source-read] ·
+  [Lean declarations][unique-thms]
+- `type_deref_uniq_instr` checks the one-cell size law and uses both
+  non-atomic read phases at an already evaluated path. The read step
+  discharges the later on the copied ownership. `type_deref_uniq` is
+  the body rule with one result binder, the reference at the head of the
+  input context, and the residual context framed through the instruction.
+  The integer client reads twice and passes the reference and both copied
+  integers to a three-argument continuation that requires the original
+  local context.
+  [Source dereference][source-deref] · [Heap WP][lean-heap-wp] · [Typed client][unique-checks]
+- Extending the executable rules to arbitrary paths and general context
+  extraction needs the corresponding hasty path evaluation and context
+  inclusion premises. Block reads require the source's separate memcpy rule.
+  [Source assignment][source-assign] · [Source dereference][source-deref] ·
+  [Source memcpy][source-memcpy]
 - `uniq_mono` uses `bor_shorten` for the ownership arm and `bor_iff` to
   change the pointee proof. The shared arm uses intersection monotonicity
   and `lft_incl_acc`. `shr_type_incl` uses `ty_shr_mono` on the shared
@@ -200,6 +218,7 @@ SHA-256 hashes.
 | --- | --- |
 | [`typing/uniq_bor.v`][unique-access] | `c38d5b37b6cea2ba9dba2a74affca46bb9c667d06e6c2540ab92d818cb84abea` |
 | [`typing/lft_contexts.v`][local-loan] | `4ef1eeb3df38b8e9b7666a9117adc39a7521cdc16e3189491052ef2cf947de09` |
+| [`typing/type.v`][source-copy] | `044011bd867cb15e58b7cbf2a2e24876e198858d70010ede2f2e4b0b4f800110` |
 | [`typing/programs.v`][source-write] | `e777ceb80a277cd31ffbba8d9a1b5044ae54405a08c9a8e7c99717cfda60702b` |
 | [`typing/int.v`][source-int] | `86977d35df74dd39495935e928ac1970f857a16e8ad795ddfbfa7748daf13571` |
 | [`lang/notation.v`][source-notation] | `9ad36eb70c713d97a9f35b46439cc0e96cc76c9dc548050b00852a1abc6c8ed7` |
@@ -286,7 +305,11 @@ scripts/check-layout.sh
 [unique-thms]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Unique/Thms.lean
 [unique-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Unique/Checks.lean
 [source-write]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L58-64
-[source-assign]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L192-242
+[source-assign]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L192-216
+[source-read]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L71-78
+[source-copy]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L392-402
+[source-deref]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L218-242
+[source-memcpy]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L244-292
 [source-int]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/int.v#L9-16
 [source-notation]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lang/notation.v#L44-46
 [lean-heap-wp]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Operational/Iris/Lifting/Thms.lean
