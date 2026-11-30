@@ -241,11 +241,13 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .stockObjectClass => some .stockObjectClass
   | .stockTypeClass => some .stockTypeClass
   | .stockObject identity => some (.stockObject identity)
-  | .exceptionClass .exception => some .stockException
+  | .exceptionClass kind => some (.exceptionClass kind)
   | .exceptionInstance value => some (.exceptionInstance value)
   | .helper .assertEqual => some .assertEqualHelper
   | .helper .assertTrue => some .assertTrueHelper
-  | .exceptionClass _ | .helper _ | .builtin _ | .listObject _ => none
+  | .helper .assertFalse => some .assertFalseHelper
+  | .builtin .hasattr => some .stockHasattr
+  | .helper _ | .builtin _ | .listObject _ => none
 
 def seededValue : Core.Closure.Value → Value
   | .int value => .int value
@@ -265,6 +267,8 @@ def seededValue : Core.Closure.Value → Value
   | .stockObject identity => .stockObject identity
   | .assertEqualHelper => .helper .assertEqual
   | .assertTrueHelper => .helper .assertTrue
+  | .assertFalseHelper => .helper .assertFalse
+  | .stockHasattr => .builtin .hasattr
 
 def callbackSession (space : Namespace) (heap : Heap) : Core.Module.Functions.Session :=
   ⟨fun name => (space.lookupGlobal name).bind ordinaryValue?, heap, .empty⟩
@@ -440,7 +444,8 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok (.dictionary _)) | .finished heap (.ok (.dictionaryData _))
   | .finished heap (.ok .stockObjectClass) | .finished heap (.ok (.stockObject _))
   | .finished heap (.ok .assertEqualHelper) | .finished heap (.ok .assertTrueHelper)
-  | .finished heap (.ok .stockTypeClass) =>
+  | .finished heap (.ok .stockTypeClass) | .finished heap (.ok .stockHasattr)
+  | .finished heap (.ok .assertFalseHelper) =>
     (.ok ⟨.error .unsupported, none⟩, heap)
   | _ => observeDirectCall space state
 

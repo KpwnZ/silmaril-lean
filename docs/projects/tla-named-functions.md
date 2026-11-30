@@ -136,8 +136,8 @@ interface. The proof front end uses its own premise model.
 
 | Original declaration or edge | Current limit |
 | --- | --- |
-| WriteThroughCache unit 3, `M == INSTANCE InternalMemory WITH mem <- wmem` | The intact graph resolves and level-checks all units, including the original `Sequences.SelectSeq` and both root theorem statements. `M` implicitly forwards the inherited four-argument `Send` and `Reply` by their `MemoryInterface` declaration IDs. The single-unit selection of `Init` skips the `M` plan and fails to resolve `M!IInit`. |
-| Memory unit 0, `Inner(mem, ctl, buf) == INSTANCE InternalMemory` | The parsed host's `LM!Spec` lowers the original `Spec` at unit 1, including `IInit` and bracketed `INext`. The full hidden behavior equation and type invariant base and partial preservation lemmas are checked. The original `ISpec => []TypeInvariant` entailment and refinement remain open. |
+| WriteThroughCache unit 3, `M == INSTANCE InternalMemory WITH mem <- wmem` | The intact graph resolves and level-checks all units, including the original `Sequences.SelectSeq` and both root theorem statements. `M` implicitly forwards the inherited four-argument `Send` and `Reply` by their `MemoryInterface` declaration IDs. Whole-registry selection of `Init` at unit 4 replays `M!IInit` with `mem <- wmem`. |
+| Memory unit 0, `Inner(mem, ctl, buf) == INSTANCE InternalMemory` | The parsed host's `LM!Spec` lowers the original `Spec` at unit 1, including `IInit` and bracketed `INext`. The gate proves the hidden behavior equation and, at `InternalMemory` unit 8, the original `ISpec => []TypeInvariant` under the same tagged premises. |
 
 The Memory gate checks full lowering through `LM!Spec` and
 `Inner(mem, ctl, buf)!ISpec`. The kernel checks the `IInit` equation over
@@ -156,9 +156,28 @@ behavior equation requires a witness with `IInit`, bracketed steps throughout,
 and a `memInt` trace matching up to stuttering.
 [Memory replay and equations](../../tests/semantics/tla-temporal-source/InstanceReplay.lean)
 
-The selected state certificate covers `vmem`. A value interpretation for
-`SelectSeq`, primed or action-level uses of the predecessor fragment, other
-recursive bodies, top-level named functions and refinement remain open.
+The same hash-checked temporal gate lowers the original WriteThroughCache
+`Init` using all six parsed modules. Its equation holds at the first state of
+any tagged behavior for fixed adapter policies, rigid values and interface
+interpretation. It gives the four replayed `IInit` constraints on `wmem`,
+`ctl`, `buf` and `memInt`, the constant nested cache function with value
+`NoVal`, and the empty tuple for `memQ`. The original `QLen` assumption
+remains in the checked graph. The equation for the `Req(p)` call under
+`Next`'s `Proc` binder uses set-valued `Adr` and `Val` and Boolean-valued
+`Send`. It combines the replayed request step with equality of the
+`<<cache, memQ>>` observation at both endpoints. Full `Next` and `Spec`
+lowering first reach the `CASE` in `Sequences.Tail` via `MemQWr`.
+`MemQRd` also needs `vmem` within an action. The parsed standard graph includes
+`SelectSeq`, which the WriteThroughCache actions never call.
+[Pinned Init](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/test-model/examples/SpecifyingSystems/CachingMemory/WriteThroughCache.tla#L5-L10) ·
+[Pinned Next and Spec](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/test-model/examples/SpecifyingSystems/CachingMemory/WriteThroughCache.tla#L81-L87) ·
+[Lean equations](../../tests/semantics/tla-temporal-source/InstanceReplay.lean)
+
+The selected state certificate covers `vmem`. The SelectSeq source adapter
+covers direct state calls. Primed or action-level uses of the predecessor
+fragment, other recursive bodies, top-level named functions and refinement
+remain open.
+[SelectSeq source adapter](tla-sequences.md#selectseq) ·
 [Pinned INSTANCE checks](../../tests/semantics/tla-named-functions/WriteThroughCache.lean) ·
 [Instance contract](tla-module-instantiation.md) ·
 [Pinned MemoryInterface](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/test-model/examples/SpecifyingSystems/CachingMemory/MemoryInterface.tla) ·

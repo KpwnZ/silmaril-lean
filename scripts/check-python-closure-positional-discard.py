@@ -178,7 +178,7 @@ def pin_cases(upstream):
                                preamble=global_seed)
         assert status == (None if seed else ("missing", "___assertEqual"))
     yield source, """#guard match compile pythonSource with
-  | .error (.source (.functionBody .expressionShape)) => true
+  | .error (.source (.functionBody .bodyShape)) => true
   | _ => false"""
     yield prefix, "#guard (compile pythonSource).isOk"
     yield "".join(lines[:3]), "#guard (compile pythonSource).isOk"

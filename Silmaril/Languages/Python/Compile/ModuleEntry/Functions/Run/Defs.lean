@@ -236,7 +236,7 @@ def tupleBinding (session : Session) : Option Core.Module.TupleDispatch.TypeBind
     | .none => .noneValue
     | .int _ | .bool _ | .float64 _ | .text _ | .tuple _ | .tupleObject _
     | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .stockObject _ => .nonCallable
-    | .exceptionClass _ | .function _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertTrueHelper => .outsideProfile
+    | .exceptionClass _ | .function _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => .outsideProfile
 
 def tupleLookup (session : Session) : TupleChain.Lookup :=
   ⟨fun _ => tupleBinding session, fun name => (session.globals name).map TupleChain.Compared.ofClosure⟩
@@ -340,7 +340,7 @@ def Completion.isPythonError : Completion → Bool
 def raiseValue : Value → ExceptionalTry.RaiseValue
   | .exceptionClass kind => .stockClass kind
   | .exceptionInstance value => .exceptionInstance value
-  | .function _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertTrueHelper => .otherCallable
+  | .function _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => .otherCallable
   | _ => .nonCallable
 
 def raiseText? : Value → Option Core.Text
@@ -353,10 +353,7 @@ def exceptionalStep {scope : Scope} (session : Session) : ExceptionalTry.Step sc
   | .raiseCall call => .error ((call.error session.globals raiseValue raiseText?).elim .scalarProfile .raised)
   | .raiseInactive => .error (.raised .noActiveException)
 
-def handlerClass : Value → ExceptionalTry.HandlerClass
-  | .exceptionClass kind => .stock kind
-  | .tuple _ | .tupleObject _ => .outsideProfile
-  | _ => .invalid
+abbrev handlerClass := Core.Closure.Exception.handlerClass
 
 def matchHandler (session : Session) (error : Completion) (name : String) : Except Completion Bool :=
   let matchType actual :=
@@ -440,6 +437,7 @@ def operandFailure : Core.Closure.Failure → Completion
   | .unsupportedEqualityOperands => .executorFault .unsupportedEqualityOperands
   | .unsupportedStockComparisonOperands => .executorFault .unsupportedStockComparisonOperands
   | .unsupportedPreparedCall => .executorFault .unsupportedPreparedCall
+  | .unsupportedHandlerFilter => .executorFault .unsupportedHandlerFilter
   | .unsupportedCallable => .executorFault .unsupportedCallable
 
 def bindTuple (session : Session) (name : String) (items : List Core.Closure.GlobalTupleItem)

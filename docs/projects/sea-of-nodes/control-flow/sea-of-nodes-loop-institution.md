@@ -88,3 +88,70 @@ extension's `keep` opcode falsifies the equation on `true`.
 ```sh
 make check CHECK_TARGETS='+Silmaril.SSA.SeaOfNodes.Loop.Theta.Institution.Admissible.Thms +Silmaril.Proofs.SSA.SeaOfNodes.Loop.Theta.Institution.Admissible.Regression'
 ```
+
+## MLIR CF and numbered θ satisfaction under relabelling
+
+`CFTheta.satisfaction_map` compares the two target sentences along a typed
+map `f : S ⟶ T` of CF-realized signatures over `Width`. The CF side relabels
+the admitted source sentence and lowers it through `T`'s realization. The θ
+side translates the original sentence and relabels its numbered graph,
+including the producer table stored by readback. Both sides use their existing
+partial observation semantics.
+[Public comparison](../../../../Silmaril/SSA/SeaOfNodes/Loop/Institution/CFTheta/Thms.lean)
+
+The CF target uses the fixed evaluator of the embedded Basic CFG. Its
+native model at `T` is the reduct of the concrete word model along `T`'s
+realization. The θ target can be any runtime satisfying the local routing and
+readback laws whose extracted primitive model equals that native model at
+`T`. `CFTheta.extract_reduct` derives agreement at `S` by reducing both
+models along `f.left`. On the θ side it uses extraction from the actual RVSDG
+opcode reduct. On the CF side the two successive native reducts compose to
+the reduct along `S`'s realization.
+[CF institution](../../../../Silmaril/SSA/SeaOfNodes/Loop/MLIR/CF/Institution/Thms.lean) ·
+[RVSDG extraction](../../../../Silmaril/SSA/SeaOfNodes/Loop/Theta/Institution/Admissible/Thms.lean)
+
+The comparison covers partial equations and universal termination for pure
+single loops with ordered word captures, one word latch and one word result.
+It uses exact partial denotations with unbounded finite-return witnesses.
+The i8 regression swaps two distinct zero-producing opcodes. It transfers
+an equation between a one-backedge loop and an immediate exit, and reflects
+failure of universal termination for a loop that feeds its latch back unchanged.
+[Regression](../../../../Silmaril/Proofs/SSA/SeaOfNodes/Loop/Institution/CFTheta/Regression.lean)
+
+```sh
+make check CHECK_TARGETS='+Silmaril.SSA.SeaOfNodes.Loop.Institution.CFTheta.Thms +Silmaril.Proofs.SSA.SeaOfNodes.Loop.Institution.CFTheta.Regression'
+```
+
+## Explicit SSA Φ satisfaction under relabelling
+
+The explicit Φ translation realizes the typed opcodes and reads both incoming
+columns from the emitted CF loop. At runtime, `Bank.Phi.Rows.run` reads the
+column selected by the predecessor occurrence. The return observation fixes
+the input and returned word and quantifies over finite block fuel. Partial
+equations compare these observations for every input and word. Universal
+termination requires a finite return on every input.
+[Φ translation and observations](../../../../Silmaril/SSA/SeaOfNodes/Loop/MLIR/CF/Phi/Institution/Defs.lean) ·
+[Φ runner](../../../../Silmaril/SSA/SeaOfNodes/Loop/MLIR/CF/Phi/Execution/Defs.lean)
+
+`translateProgram_returns_reduct` identifies finite returns after relabelling
+with native returns in the reduct of the target primitive model.
+`translateProgram_returns_map` transports the actual Φ observations in both
+directions when that reduct equals the original interpreted word model.
+`cf_satisfaction_map` uses the same compatibility to compare the translated
+Φ and CF sentences. `theta_satisfaction_map` also compares the Φ and numbered
+θ sentences along the realization-preserving maps of `CFTheta`, when θ's
+extracted primitives agree with the target word model.
+[Transport and satisfaction theorems](../../../../Silmaril/SSA/SeaOfNodes/Loop/MLIR/CF/Phi/Institution/Thms.lean)
+
+The shared sentence profile has ordered word captures, one word latch, one
+word result, total primitives and one backedge. Each side has independent
+finite fuel witnesses. The regression swaps addition and subtraction at width
+one, where their interpretations agree on every pair of operands. The map
+changes an emitted opcode. The relabelled Φ loop returns zero at block fuel
+four after one backedge, and the immediate-exit loop returns zero at fuel three.
+An unchanged nonzero latch excludes every finite return.
+[Regression](../../../../Silmaril/Proofs/SSA/SeaOfNodes/Loop/MLIR/CF/Phi/Institution/Regression.lean)
+
+```sh
+make check CHECK_TARGETS='+Silmaril.SSA.SeaOfNodes.Loop.MLIR.CF.Phi.Institution.Thms +Silmaril.Proofs.SSA.SeaOfNodes.Loop.MLIR.CF.Phi.Institution.Regression'
+```

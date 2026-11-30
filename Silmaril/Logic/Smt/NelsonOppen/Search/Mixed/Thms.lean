@@ -25,17 +25,12 @@ theorem satisfiable_mixedSentences_iff (input : List (Literal (L.sum R) Γ)) :
     (FOL.room (L.sum R).toFOL).Satisfiable (mixedSentences T U input) ↔ MixedSat T U input :=
   MixedProofs.satisfiable_mixedSentences_iff input
 
-/-- Purification preserves satisfiability in both directions under arbitrary tagged theories. -/
-theorem mixedSat_iff_purified (input : List (Literal (L.sum R) Γ)) :
-    MixedSat T U input ↔ CombinedSat T U (purify input).scope
-      (purify input).left (purify input).right :=
-  MixedProofs.mixedSat_iff_purified input
-
 /-- The room-level UNSAT judgment is equivalent to UNSAT after checked purification. -/
 theorem unsatisfiable_mixedSentences_iff (input : List (Literal (L.sum R) Γ)) :
     (FOL.room (L.sum R).toFOL).Unsatisfiable (mixedSentences T U input) ↔
       ¬ CombinedSat T U (purify input).scope (purify input).left (purify input).right :=
-  not_congr ((satisfiable_mixedSentences_iff input).trans (mixedSat_iff_purified input))
+  not_congr ((satisfiable_mixedSentences_iff input).trans
+    (sideSat_literals_iff_combinedSat_purify T U input))
 
 /-- Purification is a singleton sound reduction from the original room judgment. -/
 def purificationReduction (T : Set (FOL.Sentence L.toFOL)) (U : Set (FOL.Sentence R.toFOL))
@@ -93,7 +88,7 @@ def decideMixedSat {C : S → Type}
       Decidable (SideSat U _ (a.augment (purify input).right))) :
     Decidable (MixedSat T U input) :=
   letI := decideCombinedSat left right decideLeft decideRight
-  decidable_of_iff _ (mixedSat_iff_purified input).symm
+  decidable_of_iff _ (sideSat_literals_iff_combinedSat_purify T U input).symm
 
 variable
   {EL : {n : Nat} → (Δ : Fin n → S) → List (FOL.Formula L.toFOL Δ) → Type}

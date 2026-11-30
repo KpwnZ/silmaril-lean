@@ -45,23 +45,54 @@ structure Binder where
   mutability : Mutability
   deriving DecidableEq, Repr
 
-/-- An unresolved source type. A type path has one identifier and ordered
+/-- A written angle argument clause. `turbofish` records the preceding `::`
+when present. `commas` contains all comma spans in order, including a trailing
+comma when written. A segment can carry an explicit clause with zero arguments. -/
+structure PathArguments (α : Type) where
+  turbofish : Option Span
+  openAngle : Span
+  args : List α
+  commas : List Span
+  closeAngle : Span
+  deriving Repr
+
+/-- An identifier segment with its optional written generic clause. -/
+structure PathSegment (α : Type) where
+  name : Ident
+  arguments : Option (PathArguments α)
+  deriving Repr
+
+/-- A following segment and the `::` connector immediately before it. -/
+structure PathStep (α : Type) where
+  separator : Span
+  segment : PathSegment α
+  deriving Repr
+
+/-- An unresolved path with at least two identifier segments in source order. -/
+structure MultiSegmentPath (α : Type) where
+  first : PathSegment α
+  second : PathStep α
+  rest : List (PathStep α)
+  deriving Repr
+
+/-- An unresolved source type. A single identifier path retains its ordered
 type arguments. A reference without a written lifetime carries `none`. -/
 inductive Ty where
   | path (span : Span) (name : Ident) (args : List Ty)
   | unit (span : Span)
   | ref (span : Span) (lifetime : Option Lifetime) (mutability : Mutability) (pointee : Ty)
+  | multiPath (span : Span) (path : MultiSegmentPath Ty)
   deriving Repr
 
 /-- The source range of the type occurrence. -/
 def Ty.span : Ty → Span
-  | .path span .. | .unit span | .ref span .. => span
+  | .path span .. | .unit span | .ref span .. | .multiPath span .. => span
 
 mutual
 
 /-- An unresolved source expression. Paths carry explicit type arguments in
-source order. A call retains its callee expression. The operands of borrows,
-dereferences and plain assignments are expressions for later place analysis. -/
+source order. Calls retain their callee or receiver expression. The operands of
+borrows, dereferences and plain assignments are expressions for later place analysis. -/
 inductive Expr where
   | path (span : Span) (name : Ident) (typeArgs : List Ty)
   | unit (span : Span)
@@ -72,6 +103,11 @@ inductive Expr where
   | assign (span : Span) (lhs rhs : Expr)
   | block (body : Block)
   | call (span : Span) (callee : Expr) (args : List Expr)
+  /-- A method call with the dot and argument group spans. When written, the
+  type argument span covers `::<...>`, including both angle brackets. -/
+  | methodCall (span : Span) (receiver : Expr) (dotSpan : Span) (method : Ident)
+      (typeArgs : Option (Span × List Ty)) (argsSpan : Span) (args : List Expr)
+  | multiPath (span : Span) (path : MultiSegmentPath Ty)
 
 /-- A statement with a written semicolon. A `let` may omit its type annotation
 and has an initializer in this fragment. -/
@@ -102,7 +138,7 @@ def Block.tail : Block → Option Expr
 /-- The source range of the expression occurrence. -/
 def Expr.span : Expr → Span
   | .path span .. | .unit span | .natLit span .. | .paren span .. | .borrow span ..
-  | .deref span .. | .assign span .. | .call span .. => span
+  | .deref span .. | .assign span .. | .call span .. | .methodCall span .. | .multiPath span .. => span
   | .block body => body.span
 
 /-- The statement range including its semicolon. -/

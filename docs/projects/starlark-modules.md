@@ -1548,7 +1548,8 @@ lake build --wfail +Silmaril.Languages.Starlark.Modules.Checks \
   +Silmaril.Languages.Starlark.Modules.Resolve.Capture.Trace.Bindings.Defaults.Checks \
   +Silmaril.Languages.Starlark.Modules.Resolve.Capture.Trace.Defaults.Escape.Checks \
   +Silmaril.Languages.Starlark.Modules.Resolve.Capture.Trace.Defaults.Body.Checks \
-  +Silmaril.Languages.Starlark.Modules.Resolve.Capture.Trace.Defaults.Escape.Scoped.Checks
+  +Silmaril.Languages.Starlark.Modules.Resolve.Capture.Trace.Defaults.Escape.Scoped.Checks \
+  +Silmaril.Languages.Starlark.Modules.Resolve.Capture.Trace.Published.ReturnChecks
 ```
 
 Use Go 1.25 or newer and run from the repository root.
@@ -1562,13 +1563,14 @@ default_trace="$(pwd)/scripts/starlark/default-call-trace/check.go"
 escaping_defaults="$(pwd)/scripts/starlark/escaping-defaults/check.go"
 defaulted_body="$(pwd)/scripts/starlark/defaulted-body/check.go"
 nested_default_body="$(pwd)/scripts/starlark/nested-default-body/check.go"
+imported_checked="$(pwd)/scripts/starlark/imported-checked/check.go"
 oracle="$(mktemp -d)"
 git clone https://github.com/google/starlark-go.git "$oracle"
 git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 (cd "$oracle" && go run "$fixtures/modules/check.go" && go run "$fixtures/loader/check.go" &&
   go run "$fixtures/scope/check.go" && go run "$mixed_leaf" && go run "$multi_callee" &&
   go run "$defaults" && go run "$default_trace" && go run "$escaping_defaults" &&
-  go run "$defaulted_body" && go run "$nested_default_body")
+  go run "$defaulted_body" && go run "$nested_default_body" && go run "$imported_checked")
 ```
 
 [default-parameters]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#functions

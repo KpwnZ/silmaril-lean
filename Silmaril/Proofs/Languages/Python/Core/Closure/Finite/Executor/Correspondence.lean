@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Python.Core.Closure.Finite.Executor.Defs
 import Silmaril.Languages.Python.Core.Closure.Executor.Thms
+import Silmaril.Languages.Python.Core.Closure.Try.Thms
 import Silmaril.Languages.Python.Core.Closure.Thms
 import Silmaril.Languages.Python.Core.Closure.Finite.Dispatch.Thms
 import Silmaril.Languages.Python.Core.Closure.Finite.Thms
@@ -21,6 +22,7 @@ open Silmaril.Languages.Python.Core.Closure.Executor renaming advanceIn → core
   fail → coreFail, failDispatch → coreFailDispatch, failMetadata → coreFailMetadata, resumeStore → coreResumeStore,
   enter → coreEnter, runPrefixIn → coreRunPrefix, stepIn_iff → coreStepIff,
   callStockObject → coreCallStockObject, invokeNative → coreInvokeNative,
+  afterTry → coreAfterTry, tryOperations → coreTryOperations,
   State → CoreState, Body → CoreBody
 open Semantics.Operational
 
@@ -108,9 +110,28 @@ private theorem invokeNative_project (heap : HeapTable) (caller : Call.Saved Con
     cases NativeCallable.invokePure heap.project arguments .assertTrue with
     | ok value => rfl
     | error error => exact fail_project heap stack error
+  | assertFalse =>
+    simp only [invokeNative, coreInvokeNative]
+    cases NativeCallable.invokePure heap.project arguments .assertFalse with
+    | ok value => rfl
+    | error error => exact fail_project heap stack error
+  | stockHasattr =>
+    simp only [invokeNative, coreInvokeNative]
+    cases NativeCallable.invokePure heap.project arguments .stockHasattr with
+    | ok value => rfl
+    | error error => exact fail_project heap stack error
 
 private theorem enter_project (active : Silmaril.Languages.Python.Core.Closure.Finite.Dispatch.Active CoreBody Continuation) :
     (enter active).project = coreEnter active.project := rfl
+
+private theorem afterTry_project {layout : Layout} (outcome : Try.Outcome (Snapshot layout))
+    (next : CoreBody layout) (stack : Stack) :
+    (afterTry outcome next stack).project =
+      coreAfterTry (outcome.map Snapshot.project) next stack := by
+  obtain ⟨environment, result⟩ := outcome
+  cases result with
+  | ok result => cases result; rfl
+  | error failure => exact fail_project environment.heap stack failure
 
 theorem advanceIn_project (rows : CodeRows) (globals : GlobalLookup) (source : State) :
     (advanceIn rows globals source).map Transition.project = coreAdvance rows.project globals source.project := by
@@ -151,6 +172,12 @@ theorem advanceIn_project (rows : CodeRows) (globals : GlobalLookup) (source : S
       cases test.evalIn rows.project globals environment.heap.project environment.frame with
       | ok passes => cases passes <;> rfl
       | error failure => exact congrArg some (failMetadata_project .codeNames environment.heap stack failure)
+    | tryExcept plan next =>
+      simp only [advanceIn, coreAdvance, State.project, Option.map_some]
+      rw [afterTry_project, Try.run_project (left := tryOperations globals)
+        (right := coreTryOperations globals)
+        (fun _ _ => rfl) (fun _ => rfl) (fun _ _ => rfl) Snapshot.write_project]
+      rfl
     | invoke callee arguments continuation =>
       simp only [advanceIn, coreAdvance, State.project, Option.map_some]
       cases evalCallIn globals environment.heap.project environment.frame callee arguments with

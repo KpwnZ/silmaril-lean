@@ -20,7 +20,7 @@ variable {g : Program Γ carried result entrySigs headerSigs}
 
 set_option backward.isDefEq.respectTransparency false
 
-private theorem terminal_property {Term : List Width → Type} {args : List (Diamond.Ty Width)}
+theorem terminal_property {Term : List Width → Type} {args : List (Diamond.Ty Width)}
     {past sigs : List (List (Diamond.Ty Width))} (flow : Dataflow Op args past sigs)
     (scope : MLIR.Lowering.Scope args past Γ)
     (finish : ∀ {δ}, MLIR.Lowering.Scope args (extend past sigs) δ → Term δ)

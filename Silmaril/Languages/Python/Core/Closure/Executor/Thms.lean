@@ -24,9 +24,9 @@ theorem readCodeNames_iff {table : CodeTable} {fn : Function} {names : List Stri
   Proofs.Languages.Python.Core.Closure.Executor.readCodeNames_iff
 
 theorem eval_prepared_call {layout : Layout} {globals : GlobalLookup} {heap : Heap} {frame : Frame layout}
-    (callee : NameRead layout) (arguments : List (NameRead layout)) :
+    (callee : NameRead layout) (arguments : List (PreparedArgument layout)) :
     evalPreparedCall globals heap frame callee arguments =
-      (evalCallIn globals heap frame callee.operand (arguments.map NameRead.operand)).bind
+      (evalCallIn globals heap frame callee.operand (arguments.map PreparedArgument.operand)).bind
         (fun (saved, values) => invokePrepared heap saved values) :=
   Proofs.Languages.Python.Core.Closure.Executor.eval_prepared_call callee arguments
 

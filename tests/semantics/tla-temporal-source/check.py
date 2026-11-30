@@ -33,6 +33,7 @@ def main():
             lake, "build", "--wfail",
             "+Silmaril.Logic.Temporal.TLA.Surface.Parser.Defs",
             "+Silmaril.Logic.Temporal.TLA.Data.Tagged.Collections.Thms",
+            "+Silmaril.Logic.Temporal.TLA.Data.Tagged.Collections.RecordSet.Thms",
             "+Silmaril.Logic.Temporal.TLA.DataElab.Collections.Tagged",
             "+Silmaril.Logic.Temporal.TLA.DataElab.Tagged.Thms",
             "+Silmaril.Logic.Temporal.TLA.DataElab.Temporal.Thms",
@@ -60,7 +61,7 @@ def main():
             env={**os.environ, "SILMARIL_TLA_LIVE_CLOCK_FIXTURES": temporary},
             check=True,
         )
-        memory["stage_memory_sources"](staging, Path(temporary))
+        memory["stage_write_through_cache_sources"](staging, Path(temporary))
         subprocess.run(
             [lake, "env", "lean", "-DautoImplicit=false", "-DwarningAsError=true",
              str(HERE / "InstanceReplay.lean")],

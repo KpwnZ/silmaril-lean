@@ -178,4 +178,51 @@ example :
       w 7 "r#T", p 10 '>', g .paren 11 12 [], g .brace 13 14 []]) =
       some (.parse, .expected, ⟨7, 10⟩, none, "duplicate parameter name") := rfl
 
+private def fnSuffix : List TokenTree := [g .paren 13 14 [], g .brace 16 17 []]
+
+private def fnTypeParams : List TokenTree :=
+  [p 0 '<', w 1 "T", p 2 ',', w 4 "r#gen", p 9 ',' .joint, p 10 '>'] ++ fnSuffix
+
+private def fnTypeParamNames : List Ident := [⟨⟨1, 2⟩, "T", false⟩, ⟨⟨4, 9⟩, "gen", true⟩]
+
+example : FnTypeParams fnTypeParams fnTypeParamNames fnSuffix :=
+  .present (.comma (.plain rfl (by decide) (by decide) rfl)
+    (.comma (.raw rfl (by decide) (by decide) rfl) .close)) (by decide)
+
+example : parseFnTypeParams 3 18 fnTypeParams = .ok (fnTypeParamNames, fnSuffix) :=
+  parseFnTypeParams_complete
+    (.present (.comma (.plain rfl (by decide) (by decide) rfl)
+      (.comma (.raw rfl (by decide) (by decide) rfl) .close)) (by decide)) (by decide)
+
+example : FnTypeParams (p 0 '<' .joint :: p 1 '>' :: fnSuffix) [] fnSuffix :=
+  .present .close List.nodup_nil
+
+example : FnTypeParams fnSuffix [] fnSuffix :=
+  .omitted (by intro span spacing suffix h; cases h)
+
+example : parseFnTypeParams 0 18 fnSuffix = .ok ([], fnSuffix) := rfl
+
+example : failure (parseFnTypeParams 2 18 fnTypeParams) =
+    some (.parse, .unsupported, ⟨10, 11⟩, none, "parser recursion budget exhausted") := rfl
+
+-- A missing comma has no derivation, regardless of the proposed AST or suffix.
+example (names : List Ident) (rest : List TokenTree) :
+    ¬ FnTypeParams ([p 0 '<', w 1 "T", w 3 "U", p 4 '>'] ++ fnSuffix) names rest := by
+  intro h
+  cases h with
+  | omitted absent => exact absent _ _ _ rfl
+  | present params _ => cases params
+
+example (name : Ident) : ¬ FnTypeParamIdent ⟨1, 4⟩ "gen" name := by
+  intro h
+  cases h with
+  | plain _ _ _ allowed => cases (show true = false from allowed)
+  | raw prefixed _ _ _ => cases (show none = some _ from prefixed)
+
+example : ¬ FnTypeParams ([p 0 '<', w 1 "T", p 2 ',', w 3 "r#T", p 6 '>'] ++ fnSuffix)
+    [⟨⟨1, 2⟩, "T", false⟩, ⟨⟨3, 6⟩, "T", true⟩] fnSuffix := by
+  intro h
+  cases h with
+  | present _ unique => exact (by decide : ¬ (["T", "T"] : List String).Nodup) unique
+
 end Silmaril.Languages.Rust.Grammar

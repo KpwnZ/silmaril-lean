@@ -127,6 +127,38 @@ executions exhaust their respective one-below budgets.
 [Finite-return bridge](../../Silmaril/SSA/SeaOfNodes/Loop/MLIR/CF/Phi/Theta/Thms.lean) ·
 [Runnable regression](../../Silmaril/Proofs/SSA/SeaOfNodes/Loop/MLIR/CF/Phi/Regression.lean)
 
+## Two-backedge quad loop
+
+`TwoBackedges.MLIR.CF.Phi.readRows` reads three terminators from the
+emitted five-block source table. The external preheader represents
+source block `0`. The two feedback blocks retain source labels
+`3` and `4`. All three predecessors use their sole unconditional slot
+to reach header `1`, and each has a separate `PhiView` column.
+`rows.edge_is_actual` recovers the entire typed edge, preserving the
+ordered register widths. `rows.feedback_bank` relates each decoded
+column to its side's native post-assignment bank.
+[Two-backedge API](../../Silmaril/SSA/SeaOfNodes/Quads/Loop/Tail/TwoBackedges/MLIR/CF/Phi/Thms.lean)
+
+`rows.run` evaluates the entry and selected feedback columns after the
+respective predecessor's producers. The emitted header, dispatch and
+return blocks execute directly. Each visit consumes one unit of CF block
+fuel. `rows.run_eq` proves equality with `(lower p).run` for every typed
+input and budget, including exhaustion. `rows.runFrom_dispatch` accounts
+for the two visits from dispatch to the next header and identifies the
+bank supplied by the selected column.
+[Execution laws](../../Silmaril/SSA/SeaOfNodes/Quads/Loop/Tail/TwoBackedges/MLIR/CF/Phi/Execution/Thms.lean)
+
+The fixture carries two predicate bits, an `i8` byte, and an `i16`
+halfword. Both runners return `19` and `33` along the two respective
+dispatch paths at six visits. Zero and five visits exhaust the budget.
+Substituting the other feedback packet at the common header changes
+the return from `19` to `33` at the same continuation budget.
+[Runnable regression](../../Silmaril/Proofs/SSA/SeaOfNodes/Quads/Loop/Tail/TwoBackedges/MLIR/CF/Phi/Regression.lean)
+
+```sh
+lake build --wfail +Silmaril.Proofs.SSA.SeaOfNodes.Quads.Loop.Tail.TwoBackedges.MLIR.CF.Phi.Regression
+```
+
 ## Signed i64 operations shared with RTL
 
 The bank emitter maps subtraction to flag-free `arith.subi` and signed

@@ -54,19 +54,13 @@ noncomputable def denoteRanked (K : CoherentRegionInterpretation (σ := τ) J Φ
 
 end Denotation
 
-variable {τ υ ε δ : Type} [TypeFormers τ] [TypeFormers υ]
-  {P : InstrSig τ ε} {Q : InstrSig υ δ}
+section RankedRooms
+
+universe u v w x y h k
+
+variable {τ υ : Type u} {ε δ : Type w} [TypeFormers τ] [TypeFormers υ]
+  {P : InstrSig.WithUniverses.{u, v, w} τ ε} {Q : InstrSig.WithUniverses.{u, v, w} υ δ}
   {d : Nat} {β : BoundCtx τ d} {L : List τ}
-
-def RankedEntry.toFiniteExit (p : RankedEntry P.Instr β L) :=
-  p.table.toFiniteExit p.checked p.index p.entry
-
-def RankedEntry.toGrammar (p : RankedEntry P.Instr β L) : Program P.Instr β L :=
-  (tableGrammar p.table p.checked p.index p.entry).val
-
-/-- Reuse the reverse compiler on the witness of the actual rendered term. -/
-def ofGrammar (p : Program P.Instr β L) : RankedEntry P.Instr β L :=
-  RankedEntry.ofCheckedTable (show ResultGrammar p.toLetCase from ⟨p, rfl⟩).toTable
 
 def RankedEntry.mapSignature (g : SignatureMap P.Instr Q.Instr τ υ ε δ)
     [g.PreservesProducts] [g.PreservesSums] (p : RankedEntry P.Instr β L) :
@@ -74,8 +68,51 @@ def RankedEntry.mapSignature (g : SignatureMap P.Instr Q.Instr τ υ ε δ)
   ⟨p.size, p.table.mapSignature g, (p.table.check_mapSignature g).trans p.checked,
     p.index, p.entry.mapSignature g⟩
 
-abbrev RankedEquation (P : InstrSig τ ε) :=
+abbrev RankedEquation (P : InstrSig.WithUniverses.{u, v, w} τ ε) :=
   Σ i : FiniteExitIndex τ, RankedEntry P.Instr i.bound i.exits × RankedEntry P.Instr i.bound i.exits
+
+def RankedEntry.toFiniteExit (p : RankedEntry P.Instr β L) :=
+  p.table.toFiniteExit p.checked p.index p.entry
+
+def rankedFiniteExit (e : RankedEquation P) : FiniteExitEquation P :=
+  ⟨e.1, e.2.1.toFiniteExit, e.2.2.toFiniteExit⟩
+
+variable (g : SignatureMap P.Instr Q.Instr τ υ ε δ) [g.PreservesProducts] [g.PreservesSums]
+
+def mapRanked (e : RankedEquation P) : RankedEquation Q :=
+  ⟨⟨e.1.depth, e.1.bound.mapTypes g.ty, e.1.exits.map g.ty⟩,
+    e.2.1.mapSignature g, e.2.2.mapSignature g⟩
+
+variable {V : Type x} {C : Type y} [Category.{h} V] [Category.{k} C]
+  [CartesianMonoidalCategory V] [SymmetricCategory V]
+  [PremonoidalCategory C] [SymmetricPremonoidalCategory C]
+  [HasFiniteCoproducts V] [HasFiniteCoproducts C]
+  [DistributiveTensor V] [DistributivePremonoidalCategory C]
+  [Iteration C] [ElgotCategory C] (J : V ⥤ C) [StrongElgotFreydCategory J]
+
+/-- Satisfaction is equality of native arrows at the common ordered exit interface. -/
+noncomputable def rankedRoom (P : InstrSig.WithUniverses.{u, v, w} τ ε) :
+    Room.{max u v, 0, max u v x h k} where
+  Sen := RankedEquation P
+  Mod := coherentModelCategory J P
+  Sat K e := denoteRanked J K.fromShrinkHoms.as e.2.1 = denoteRanked J K.fromShrinkHoms.as e.2.2
+
+/-- Pull back the chosen coherent interpretation along a type-former-preserving map. -/
+noncomputable def rankedReduct : (rankedRoom J Q).Mod ⥤ (rankedRoom J P).Mod :=
+  pullbackModels g (regionWitnessPullback g)
+
+end RankedRooms
+
+variable {τ υ ε δ : Type} [TypeFormers τ] [TypeFormers υ]
+  {P : InstrSig τ ε} {Q : InstrSig υ δ}
+  {d : Nat} {β : BoundCtx τ d} {L : List τ}
+
+def RankedEntry.toGrammar (p : RankedEntry P.Instr β L) : Program P.Instr β L :=
+  (tableGrammar p.table p.checked p.index p.entry).val
+
+/-- Reuse the reverse compiler on the witness of the actual rendered term. -/
+def ofGrammar (p : Program P.Instr β L) : RankedEntry P.Instr β L :=
+  RankedEntry.ofCheckedTable (show ResultGrammar p.toLetCase from ⟨p, rfl⟩).toTable
 
 /-- A pair of grammar witnesses with a common ordered exit interface. Each
 program carries exactly its rendered LetCase term via `⟨p, rfl⟩`. -/
@@ -88,9 +125,6 @@ def readGrammar (e : RankedEquation P) : GrammarEquation P :=
 def numberGrammar (e : GrammarEquation P) : RankedEquation P :=
   ⟨e.1, ofGrammar e.2.1, ofGrammar e.2.2⟩
 
-def rankedFiniteExit (e : RankedEquation P) : FiniteExitEquation P :=
-  ⟨e.1, e.2.1.toFiniteExit, e.2.2.toFiniteExit⟩
-
 def grammarFiniteExit (e : GrammarEquation P) : FiniteExitEquation P :=
   ⟨e.1, e.2.1.toFiniteExit, e.2.2.toFiniteExit⟩
 
@@ -99,10 +133,6 @@ def grammarCase (e : GrammarEquation P) : CaseEquation P :=
   compileFiniteExit (grammarFiniteExit e)
 
 variable (g : SignatureMap P.Instr Q.Instr τ υ ε δ) [g.PreservesProducts] [g.PreservesSums]
-
-def mapRanked (e : RankedEquation P) : RankedEquation Q :=
-  ⟨⟨e.1.depth, e.1.bound.mapTypes g.ty, e.1.exits.map g.ty⟩,
-    e.2.1.mapSignature g, e.2.2.mapSignature g⟩
 
 def mapGrammar (e : GrammarEquation P) : GrammarEquation Q :=
   ⟨⟨e.1.depth, e.1.bound.mapTypes g.ty, e.1.exits.map g.ty⟩,
@@ -115,11 +145,6 @@ variable {V C : Type 1} [Category.{0} V] [Category.{0} C]
   [DistributiveTensor V] [DistributivePremonoidalCategory C]
   [Iteration C] [ElgotCategory C] (J : V ⥤ C) [StrongElgotFreydCategory J]
   [FreydCategory.CentralUnit J]
-
-noncomputable def rankedRoom (P : InstrSig τ ε) : Room.{0, 0, 1} where
-  Sen := RankedEquation P
-  Mod := (finiteExitRoom J P).Mod
-  Sat K e := denoteRanked J K.fromShrinkHoms.as e.2.1 = denoteRanked J K.fromShrinkHoms.as e.2.2
 
 /-- Evaluate the witnessed equations in the existing validated LetCase
 models. The grammar witness restricts which sentences can be used. -/
