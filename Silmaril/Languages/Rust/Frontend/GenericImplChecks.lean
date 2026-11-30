@@ -121,8 +121,8 @@ example : parseItemFile "impl<> S<T> {} mod m { impl W where u8: Copy, {} impl W
        ⟨_, .implItem ⟨_, _, some ⟨.multiPath .., _⟩, .multiPath .., _⟩⟩]⟩⟩]⟩ => true
   | _ => false
 
-#guard (parseItemFile ("impl pkg::S<T> where T: Copy {} impl ::pkg::W where {} " ++
-  "impl<T> S<Box<<T as Tr>::Assoc>> {}")).isOk
+#guard (parseItemFile ("impl<T> S<T> {} impl<T,> ::pkg::S<T> {} impl pkg::S<T> where T: Copy {} " ++
+  "impl ::pkg::W where {} impl<T> S<Box<<T as Tr>::Assoc>> {}")).isOk
 
 private def issue (source : String) : Option (Phase × ErrorCode × Span × String) :=
   match parseItemFile source with
