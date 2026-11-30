@@ -473,6 +473,14 @@ theorem bor_acc (γa γ : GName) (κ : Lft) (P : IProp GF) (q : Qp)
       ▷ P ∗ (▷ P ={E}=∗ bor γa γ κ P ∗ lft_tok γa q κ) :=
   Proofs.Semantics.Rust.RustBelt.Lifetime.bor_acc γa γ κ P q E hE
 
+/-- Read a persistent payload and close with the same delayed proposition,
+returning the caller's fraction and mask (`lifetime.v:132–139`). -/
+theorem bor_persistent_tok (γa γ : GName) (κ : Lft) (P : IProp GF) [Persistent P] (q : Qp)
+    (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ bor γa γ κ P -∗ lft_tok γa q κ ={E}=∗
+      ▷ P ∗ lft_tok γa q κ :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.bor_persistent_tok γa γ κ P q E hE
+
 /-- Unnest an indexed borrow through the management invariant
 (`model/reborrow.v:101–146`). `hstrict` is proper submultiset inclusion. -/
 theorem raw_idx_bor_unnest (γa γ : GName) (κ target : Lft) (i : SliceName) (P : IProp GF)

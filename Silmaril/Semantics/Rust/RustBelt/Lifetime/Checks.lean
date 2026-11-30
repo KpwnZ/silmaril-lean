@@ -53,4 +53,28 @@ example (γa γ : GName) (κ : Lft) (P : IProp GF) (E : CoPset) (hE : ↑lftN �
   iapply split.mpr
   iframe Htok Hframe
 
+/-- Read a persistent payload with a half token. Recombine the returned half
+with the untouched half, end the lifetime and use the original receipt. -/
+theorem persistent_tok_read_and_recover (P : IProp GF) [Persistent P] :
+    ⊢ ▷ P ={↑lftN}[∅]▷=∗ ▷ P ∗ ▷ P := by
+  iintro HP
+  imod recursive_lifetime_ctx_init (GF := GF) (↑lftN) with ⟨%γa, %γ, #Hctx⟩
+  imod recursive_lifetime_create γa γ (↑lftN) LawfulSet.subset_refl $$ Hctx with
+    ⟨%a, Htok, #Hend⟩
+  let κ : Lft := {a}
+  imod bor_create γa γ κ P _ LawfulSet.subset_refl $$ Hctx HP with ⟨Hbor, Hreturn⟩
+  let half := (1 : Qp).half
+  have hf := (lft_tok_fractional (GF := GF) γa κ).fractional half half
+  rw [Qp.half_add_half] at hf
+  icases hf.mp $$ Htok with ⟨Htok, Hframe⟩
+  imod bor_persistent_tok γa γ κ P half _ LawfulSet.subset_refl $$ Hctx Hbor Htok with ⟨HP, Htok⟩
+  ihave Htok := hf.mpr $$ [$Htok $Hframe]
+  imod Hend $$ Htok with Hnext
+  imodintro
+  inext
+  imod Hnext with Hd
+  imod Hreturn $$ Hd with Hrecovered
+  imodintro
+  iframe HP Hrecovered
+
 end Silmaril.Semantics.Rust.RustBelt.Lifetime

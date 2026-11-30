@@ -245,7 +245,8 @@ with the other half, and recombines them into the full token at `κ`.
 - `type_deref_uniq_uniq_instr` uses `bor_acc` for the pointer cell and
   `bor_unnest`, `lft_incl_glb`, and `bor_shorten` for the nested borrow.
   The checked `bor_exists` and `bor_sep` rules extract and split the borrowed
-  payload. The typing rule also needs `bor_persistent_tok`.
+  payload. The checked `bor_persistent_tok` rule handles impossible vector
+  shapes in the source proof.
   [Borrow and dereference typing][reference-typing] · [Unique reborrow][unique-reborrow]
 
 At the frozen revision, the checked unique-reference source files have these
@@ -407,10 +408,20 @@ lifetime has ended. [Lean clients][split-checks]
 | [`lifetime/model/borrow_sep.v`][source-bor-sep] | `afa37d1acfd20ae904f3a22305e4668906cd2b04466d9b116dc72030f1ba0fad` |
 | [`lifetime/lifetime.v`][source-bor-exists] | `7f814e0f4580ddd7ba164d9a54eaebba71a6d2537bf898d30fee88db71f2e0d7` |
 
+## Persistent access with a token
+
+`bor_persistent_tok` uses the ordinary accessor to open a borrow of a
+persistent proposition with the caller's fraction. It closes with a copy
+of the delayed payload and retains the other copy, returning the original
+fraction at mask `E`. A client reads with a half-token, ends the lifetime
+with the recovered full token, and recovers the original payload through
+the creation receipt. [Frozen accessor][source-bor-persistent-tok] ·
+[Lean statement][thms] · [Lean client][checks]
+
 ## Remaining lifetime rules and adequacy
 
-- `bor_persistent_tok` and the atomic and shared accessor
-  rules remain separate. [Lifetime signatures][borrow-sig]
+- Token-free `bor_acc_atomic` and `bor_persistent` remain open.
+  [Lifetime signatures][borrow-sig]
 - The CPS model has a WP adequacy bridge and closed soundness from semantic
   typing of `main`. Semantic typing proofs for the remaining language rules,
   including lifetime creation and ending, are needed to cover the source
@@ -482,6 +493,7 @@ scripts/check-layout.sh
 [source-bor-sep]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/borrow_sep.v#L13-73
 [source-bor-combine]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/borrow_sep.v#L75-140
 [source-bor-exists]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L76-85
+[source-bor-persistent-tok]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L132-139
 [split-checks]: ../../Silmaril/Semantics/Rust/RustBelt/Lifetime/SplittingChecks.lean
 [source-raw-transfer]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/reborrow.v#L16-99
 [source-raw-unnest]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/reborrow.v#L101-146
