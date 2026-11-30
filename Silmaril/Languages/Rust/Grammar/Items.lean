@@ -275,6 +275,16 @@ private def requirePlainImplPath (ty : Ty) : Except Diagnostic Unit := do
   unless isPlain do
     throw ⟨.parse, .unsupported, ty.span, none, "expected an identifier path without type arguments"⟩
 
+private def isUnqualifiedImplPath : Ty → Bool
+  | .path .. | .multiPath .. | .sourcePath .. => true
+  | _ => false
+
+private def implPathSpelling (ty : Ty) (trees : List TokenTree) : GenericSpelling Ty :=
+  ⟨ty, trees.takeWhile (·.span.endByte ≤ ty.span.endByte)⟩
+
+private def expectedImplTraitPath (span : Span) : Diagnostic :=
+  ⟨.parse, .unsupported, span, none, "expected an unqualified type path for impl trait reference"⟩
+
 private def rejectQualifiedImplPath (span : Span) : Diagnostic :=
   ⟨.parse, .unsupported, span, none, "qualified self types are outside this impl fragment"⟩
 
@@ -282,38 +292,43 @@ private def parseImpl (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTr
     Except Diagnostic (Item × List TokenTree) := do
   -- Preserve the rejection of an initial qualification, including the ambiguous `<T>::Assoc`.
   if let .leaf _ (.punct '<' _) :: _ := trees then
-    if let .ok (path, _) := parseQualifiedPathPrefix .ty eofByte trees then
+    if let .ok (path, rest) := parseQualifiedPathPrefix .ty eofByte trees then
+      if let .leaf _ (.word "for") :: _ := rest then
+        throw (expectedImplTraitPath path.span)
       throw (rejectQualifiedImplPath path.span)
-  let (generics, selfStart) ← parseGenericParamsPrefix eofByte trees
-  let (firstTy, rest) ← parseTyPrefix eofByte selfStart
-  if let .leaf forSpan (.word "for") :: afterFor := rest then
-    if let some params := generics then
-      throw ⟨.parse, .unsupported, params.span, none,
-        "generic parameters on trait impls are outside this fragment"⟩
-    requirePlainImplPath firstTy
-    let (selfTy, rest) ← parseTyPrefix eofByte afterFor
-    requirePlainImplPath selfTy
-    if let .leaf span (.word "where") :: _ := rest then
-      throw ⟨.parse, .unsupported, span, none, "where clauses on trait impls are outside this fragment"⟩
-    let (body, rest) ← parseAssociatedBody eofByte false rest
-    let span : Span := ⟨keywordSpan.startByte, body.closeBrace.endByte⟩
-    return (.implItem ⟨span, keywordSpan, some ⟨firstTy, forSpan⟩, selfTy, body⟩, rest)
+  let (generics, firstStart) ← parseGenericParamsPrefix eofByte trees
+  let (firstTy, rest) ← parseTyPrefix eofByte firstStart
+  let (traitRef, selfTy, selfStart, rest) ←
+    match rest with
+    | .leaf forSpan (.word "for") :: afterFor => do
+      let (selfTy, rest) ← parseTyPrefix eofByte afterFor
+      pure (some (⟨firstTy, forSpan⟩ : ImplTrait), selfTy, afterFor, rest)
+    | _ => pure (none, firstTy, firstStart, rest)
   let (whereClause, rest) ← parseWhereClausePrefix eofByte rest
   let hasClauses := generics.isSome || whereClause.isSome
   if hasClauses then
-    match firstTy with
-    | .path .. | .multiPath .. | .sourcePath .. => pure ()
-    | .qualifiedPath path => throw (rejectQualifiedImplPath path.span)
-    | _ => throw ⟨.parse, .unsupported, firstTy.span, none,
+    if let some traitRef := traitRef then
+      unless isUnqualifiedImplPath traitRef.path do
+        throw (expectedImplTraitPath traitRef.path.span)
+    unless isUnqualifiedImplPath selfTy do
+      if let .qualifiedPath path := selfTy then
+        throw (rejectQualifiedImplPath path.span)
+      throw ⟨.parse, .unsupported, selfTy.span, none,
         "expected an unqualified type path for impl self type"⟩
   else
-    requirePlainImplPath firstTy
+    if let some traitRef := traitRef then
+      requirePlainImplPath traitRef.path
+    requirePlainImplPath selfTy
   let (body, rest) ← parseAssociatedBody eofByte false rest
   let span : Span := ⟨keywordSpan.startByte, body.closeBrace.endByte⟩
   if hasClauses then
-    let spelling := selfStart.takeWhile (·.span.endByte ≤ firstTy.span.endByte)
-    return (.genericImplItem ⟨span, keywordSpan, generics, ⟨firstTy, spelling⟩, whereClause, body⟩, rest)
-  return (.implItem ⟨span, keywordSpan, none, firstTy, body⟩, rest)
+    let selfTy := implPathSpelling selfTy selfStart
+    if let some traitRef := traitRef then
+      let traitPath := implPathSpelling traitRef.path firstStart
+      return (.genericTraitImplItem
+        ⟨span, keywordSpan, generics, traitPath, traitRef.forSpan, selfTy, whereClause, body⟩, rest)
+    return (.genericImplItem ⟨span, keywordSpan, generics, selfTy, whereClause, body⟩, rest)
+  return (.implItem ⟨span, keywordSpan, traitRef, selfTy, body⟩, rest)
 
 private def parseTrait (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTree) :
     Except Diagnostic (Item × List TokenTree) := do

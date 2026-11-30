@@ -326,12 +326,10 @@ such as a trailing comma in `impl<T,> ::pkg::S<T>`.
 
 `Item.implItem` still carries plain inherent and positive trait impls with
 identifier paths and zero written header clauses or path arguments. A
-clause-free `impl S<T> {}` stays outside the fragment. The `for` keyword
-selects the trait impl production, which rejects written angle parameters or
-`where` and keeps the existing restrictions on both paths. Unsafe and
-negative impls, associated-function generics and receivers, and associated
-constants and types remain deferred. The syntax retains unresolved names
-and bounds. Coherence, resolution, and lowering belong to later stages.
+clause-free `impl S<T> {}` stays outside the fragment. Unsafe and negative
+impls, associated-function generics and receivers, and associated constants and
+types remain deferred. The syntax retains unresolved names and bounds.
+Coherence, resolution, and lowering belong to later stages.
 [Rust Reference, implementations](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/implementations.md)
 · [Rust 1.85.0 item parser](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_parse/src/parser/item.rs#L562)
 · [Generic-list and qualified-path ambiguity](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_parse/src/parser/generics.rs#L486-L515)
@@ -366,8 +364,6 @@ while IFS= read -r source; do probe "$source" >/dev/null; done <<'RS'
 impl<T> ::pkg::S<T> {}
 impl <T>::A {}
 impl<T> <T as Tr>::A {}
-impl<T> Tr for S<T> {}
-impl Tr for S where S: Copy {}
 impl Tr<T> for S {} impl Tr for S<T> {}
 impl S<> {} impl a::S<T> {}
 unsafe impl<T> Tr for S<T> {} impl<T> !Tr for S<T> {}
@@ -395,6 +391,100 @@ impl<T> S<T>> {}
 impl<T> S<T>
 impl<T> S<T> {};
 impl<T> S<T> {
+RS
+```
+
+## Positive trait impl integration
+
+At file scope and in inline modules, `impl` followed by optional angle
+parameters and a type path commits to a trait impl when followed by `for`.
+The production then reads the self type, optional `where` clause, and
+associated brace body. When either header clause is written, including
+`<>` or a bare `where`, the parser returns `Item.genericTraitImplItem`.
+The carrier holds both clause ASTs, the `impl` and `for` spans, and both paths
+with their shared `Ty` ASTs and original grouped punctuation.
+`GenericTraitImplItem.headerSpan` ends at the last written header token.
+`Item.span` runs through the closing brace. The decoration and associated
+body retain the outer attributes, visibility, both braces, leading inner
+attributes, and decorated function definitions. `Grammar.parseItemPrefix`
+returns the original siblings following the closing brace.
+
+Both paths must have an outer `Ty.path`, `Ty.multiPath`, or `Ty.sourcePath` form.
+Their angle arguments use the shared type grammar, including qualified paths
+as nested arguments. The outer trait reference and self type exclude
+qualified and non-path types. The treatment of an initial `<T>::Assoc`
+continues to reserve that spelling for qualification. For example,
+`impl<T> ::pkg::Tr<T> for S {}` is deferred, and a trailing comma makes the
+parameter list unambiguous in `impl<T,> ::pkg::Tr<T> for S {}`.
+
+Without a written clause, `Item.implItem` preserves the plain positive trait
+and plain inherent forms with identifier paths and no angle arguments.
+`Item.genericImplItem` continues to model only clause-bearing inherent impls.
+Unsafe and negative impls, lifetime or explicit const path arguments,
+associated type bindings, and additional associated body forms remain
+deferred. Coherence, resolution, and lowering are outside this parser.
+[Rust Reference, implementations](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/implementations.md)
+· [Rust 1.85.0 item parser](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_parse/src/parser/item.rs#L562)
+· [Generic-list and qualified-path ambiguity](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_parse/src/parser/generics.rs#L486-L515)
+
+`Silmaril.Languages.Rust.Frontend.GenericTraitImplChecks` checks exact ASTs,
+UTF-8 byte spans, diagnostics, and the unconsumed suffix. The following
+Edition 2024 probes run the pinned compiler before expansion.
+
+```sh
+set -eu
+rustup toolchain install 1.85.0 --profile minimal
+rustup run 1.85.0 rustc -vV |
+  grep -qx 'commit-hash: 4d91de4e48198da2e33413efdcd9cd2cc0c46688'
+probe() {
+  printf '%s\n' "$1" | RUSTC_BOOTSTRAP=1 rustup run 1.85.0 rustc \
+    --edition=2024 --crate-type=lib -Zunpretty=ast-tree -
+}
+
+# Both parsers admit these item files.
+while IFS= read -r source; do probe "$source" >/dev/null; done <<'RS'
+/*é*/ #[o] pub(crate) impl<β,> api::r#type<Box<β,>> for crate::Node<> where β: Copy, { #![i] #[a] pub fn f() {} } struct Tail;
+impl<> Tr<T> for S<T> {} mod m { impl Tr for W where u8: Copy, {} impl Tr for W {} impl W where {} } impl Tr for W where {}
+impl<T> Tr for S<T> {} impl Tr for S where S: Copy {}
+impl<T,> ::pkg::Tr::<T,> for ::pkg::S<T> {} impl ::pkg::Tr for crate::S where {}
+impl<T> crate::Tr<Box<<T as Has>::A>> for pkg::S<T> where T: Copy {}
+impl Tr<u8> for S<u8> where u8: Copy {}
+RS
+
+# Rustc parses these forms. The shared Lean item grammar defers them.
+while IFS= read -r source; do probe "$source" >/dev/null; done <<'RS'
+impl Tr<T> for S {} impl Tr for S<> {} impl ::pkg::Tr for S {} impl Tr for crate::S {}
+impl<T> ::pkg::Tr<T> for S {}
+impl<T> Tr for <T as Has>::A {}
+impl<T> Tr for &S {} impl<T> Tr for () {} impl<T> Tr for (S,) {}
+impl<T> Tr for [S; 1] {} impl<T> Tr for *const S {}
+unsafe impl<T> Tr for S<T> {} impl<T> !Tr for S<T> {}
+impl<'a> Tr<'a> for S {} impl<T> Tr<Item = u8> for S {} impl<T> Tr for S<1> {}
+impl<T = u8> Tr for S {} impl<T> Tr for S where for<'a> T: Bound<'a> {}
+impl<T> Tr for S { fn f(); }
+impl<T> Tr for S { fn f<U>() {} fn g(&self) {} type A = u8; }
+RS
+
+# Both parsers reject these item files.
+while IFS= read -r source; do
+  if probe "$source" >/dev/null 2>&1; then
+    printf 'unexpected rustc parser success: %s\n' "$source" >&2
+    exit 1
+  fi
+done <<'RS'
+impl<T> <T as Has>::A for S {}
+impl<T> &Tr for S {}
+impl<T,,U> Tr for S {}
+impl<T> Tr for {}
+impl Tr for S where , {}
+impl<T> Tr for S where T: Copy U: Copy {}
+impl<T> Tr for S where T: Copy;
+mod m { impl Tr for S where S: Copy }
+impl<T> Tr for S<T>> {}
+impl<T> Tr S {}
+impl<T> Tr for S
+impl<T> Tr for S {};
+impl<T> Tr for S {
 RS
 ```
 

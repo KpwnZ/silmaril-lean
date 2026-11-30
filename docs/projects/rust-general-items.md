@@ -93,6 +93,8 @@ retain their existing contracts.
   `for`. Inherent impls with a written angle parameter list, `where` clause,
   or both use `Item.genericImplItem` at file scope and in inline modules.
   Their self type uses the shared unqualified type paths with angle arguments.
+  Positive trait impls with either clause use `Item.genericTraitImplItem`
+  and retain the same shared path syntax on both sides of `for`.
   `Item.traitItem` represents plain `trait Name { … }`
   declarations. Traits with a written angle list, `where` clause, or both
   use `Item.genericTraitItem` at file scope and in inline modules. They retain
@@ -100,6 +102,7 @@ retain their existing contracts.
   and name. Impl and trait bodies retain both braces, any leading inner
   attributes and an ordered, possibly empty list of decorated functions.
   [Inherent impl contract and probes](rust-generics.md#inherent-impl-integration)
+  [Trait impl contract and probes](rust-generics.md#positive-trait-impl-integration)
   [Generic trait contract and probes](rust-generics.md#trait-integration)
   [Rust Reference, implementations](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/implementations.md)
   [Rust Reference, traits](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/traits.md)
@@ -305,8 +308,8 @@ path. [Exact AST, sibling and diagnostic fixtures](../../Silmaril/Languages/Rust
 
 The legacy `File` still admits free functions, whose signatures and bodies use
 this shared syntax. General item fields and associated function signatures and
-bodies also use it. Clause-bearing inherent impls can use qualified paths
-inside self type arguments. Their outer self type must be an unqualified path.
+bodies also use it. Clause-bearing impls can use qualified paths inside
+type arguments. The outer self type and trait reference must be unqualified paths.
 Borrow and Cell lowering reject qualified expression paths at their closed
 admissions, and their type checks retain their original accepted shapes.
 `$crate`, parenthesized type path arguments, lifetime arguments, and explicit
@@ -401,6 +404,7 @@ lake build --wfail \
   +Silmaril.Languages.Rust.Frontend.ItemChecks \
   +Silmaril.Languages.Rust.Frontend.AssociatedItemChecks \
   +Silmaril.Languages.Rust.Frontend.GenericImplChecks \
+  +Silmaril.Languages.Rust.Frontend.GenericTraitImplChecks \
   +Silmaril.Languages.Rust.Frontend.MacroChecks \
   +Silmaril.Languages.Rust.Frontend.ProfileChecks \
   +Silmaril.Languages.Rust.Frontend.AttributeChecks \
