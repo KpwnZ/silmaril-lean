@@ -12,8 +12,9 @@ The optional ABI accepts unsuffixed ordinary and raw Rust string tokens,
 including `"C"`, escaped spellings and unknown ABI names. `ExternAbi.spelling`
 includes the quotes, escapes and raw delimiters exactly as written. With the
 lexer’s token guarantees, a final quote or raw delimiter hash distinguishes
-an unsuffixed token from one followed by an identifier suffix. ABI decoding,
-defaults, and name and target validation are outside this API.
+an unsuffixed token from one followed by an identifier suffix. The token
+admission rule keeps the original spelling and byte span. Bounded decoding
+is used only for the variadic eligibility check.
 
 Each member admits outer attributes and outer doc comments, optional visibility,
 then an optional unraw `safe` or `unsafe` before `fn` or `static`.
@@ -61,12 +62,19 @@ dot. A comma before the marker belongs to the last fixed parameter.
 Positional construction of `ForeignVariadic` takes one additional field.
 
 `Grammar.supportsForeignVariadicAbi` admits the omitted ABI, which has
-the C default, and exact ordinary or raw spellings of `C` and `C-unwind`.
-Raw spellings allow matching hash delimiters. Escaped ABI spellings and
-`cdecl` are deferred even though the pinned compiler accepts the probe
-cases. This spelling policy applies to variadic declarations. Parameter
-attributes, including attributes on a variadic marker, remain outside the
-fragment. ABI checking for symbols or calls is outside this parser.
+the C default. Written ABIs must decode to `C`, `C-unwind`, `cdecl`, or
+`cdecl-unwind`. `Grammar.decodeExternAbiSpelling` accepts ordinary
+printable ASCII, with `\xNN` and `\u{NN}` escapes of exactly two hex
+digits that decode to printable ASCII. The raw fragment admits printable
+ASCII without interior quotes and up to 255 matching delimiter hashes.
+In a raw spelling, backslashes are literal.
+
+Padded or underscored Unicode escapes, line continuations, other escape
+forms, and non-ASCII payloads are outside the bounded decoder. Nonvariadic
+extern declarations still preserve ordinary and raw ABI tokens admitted by
+the lexer. Parameter attributes, including attributes on a variadic marker,
+remain outside the fragment. The eligibility check is a spelling profile
+for declarations. It performs no target or calling convention validation.
 
 ## Grouped-token correspondence
 
@@ -79,12 +87,19 @@ states both directions for `Grammar.productionForeignMemberGrammar`.
   and derives its exact block and untouched sibling suffix.
 - `Grammar.parseExternBlockPrefix_complete` takes a derivation and gives that
   exact production result for any enclosing EOF.
+- `Grammar.decodeExternAbiSpelling_iff` relates the executable decoder to
+  `ExternAbiDecoded`, with independent rules for plain characters, escape
+  digits, and matching raw delimiters.
+- `Grammar.supportsForeignVariadicAbi_iff` relates the production gate to
+  `ExternAbiVariadic`, using the C default or a decoded permitted name.
 
 The rules require the exact unraw `unsafe extern` words, the optional ABI
 token and one brace group. They preserve literal spelling, keyword and brace
 spans, and the full block span. They use the start byte of the closing brace
-as the child EOF. The ABI rule uses the lexer’s string-token guarantee when
-interpreting the final quote or hash as absence of a suffix.
+as the child EOF. The ABI token rule uses the lexer’s string-token guarantee
+when interpreting the final quote or hash as absence of a suffix. The block
+rule separately requires the ABI eligibility relation for the original
+spelling, and uses its decision to constrain the member derivation.
 
 Within the group, the rules account for member order, whole child-list
 consumption, optional unraw `safe` or `unsafe`, the declaration keyword
@@ -105,7 +120,7 @@ parameter's comma. It requires exact joint dots and an optional trailing
 comma via `ForeignVariadicDots`. Its named form uses
 `ForeignParamPatternPrefix` on one binder token, followed by the colon and
 dot suffix. The declaration rule uses the enclosing block's ABI
-spelling policy from `supportsForeignVariadicAbi`. Static declarations
+spelling policy from `ExternAbiVariadic`. Static declarations
 keep their optional unraw `mut`, colon, type and semicolon rules.
 
 The opaque contracts in `ForeignMemberGrammar` are outer attributes
@@ -128,6 +143,8 @@ It guards both theorems' axiom lists at `propext`,
 `Classical.choice` and `Quot.sound`. The standalone and
 `Frontend.ExternBlockChecks` fixtures exercise successful parses and
 rejections through the production parser and the actual item frontend.
+`Grammar.ExternBlock.Abi.Checks` constructs independent escape derivations
+and tests the bounded decoder on ordinary, raw and malformed spellings.
 
 ## Pinned grammar and diagnostics
 
@@ -188,7 +205,8 @@ last parameter to be written as `...` or with a name and colon.
 | Variadic probe | Root parse only | `-Zno-analysis` | Metadata |
 | --- | --- | --- | --- |
 | Omitted ABI, ordinary and raw `C` or `C-unwind` | Accepts | Accepts | Accepts |
-| Escaped `"\x43"` or `"cdecl"` | Accepts | Accepts | Accepts |
+| `"\x43"`, `"\u{43}"`, mixed escaped `C-unwind`, ordinary/raw/escaped `cdecl` and `cdecl-unwind` | Accepts | Accepts | Accepts |
+| Padded/underscored Unicode escape or continued line spelling of `C` | Accepts | Accepts | Accepts |
 | `"Rust"` | Accepts | Accepts | E0045 |
 | `"system"` or `"win64"` on the pinned target | Accepts | Accepts | E0658 and E0045 |
 | Unknown ABI | Accepts | Accepts | E0703 and E0045 |
@@ -198,6 +216,17 @@ last parameter to be written as `...` or with a name and colon.
 | `r#_: ...`, `mut _: ...`, or unraw `mut: ...` | Rejects | Rejects | Rejects |
 | Split dots, four dots, or missing fixed separator | Rejects | Rejects | Rejects |
 | Nonterminal or repeated marker | Accepts | Rejects | Rejects |
+
+The ABI literal probes exercise the same spellings with and without variadic
+parameters. On `x86_64-unknown-linux-gnu`, plain `system` and `sysv64`
+pass metadata for fixed declarations, while variadic declarations report
+E0658 and E0045. Plain `stdcall` reports E0570 on the Linux and WebAssembly
+targets, and passes metadata on `i686-pc-windows-msvc` for fixed declarations.
+It reports E0045 there when variadic. No ABI warnings were emitted for the
+admitted spellings in the declaration-only probes on the three targets.
+Malformed escapes and string suffixes fail root parsing. A raw spelling
+containing `\x43` passes root parsing and reports E0703 in metadata because
+its decoded text contains a literal backslash.
 
 Lean diagnostics describe the admitted fragment. Foreign safety, FFI type
 checks, visibility validation, symbol linkage and lowering are outside the
@@ -254,6 +283,8 @@ Edition 2024 visibility parser.
 ```sh
 rustup toolchain install 1.85.0 --profile minimal
 python3 docs/projects/rust-extern-blocks-probe.py
+rustup target add --toolchain 1.85.0 i686-pc-windows-msvc wasm32-unknown-unknown
+python3 docs/projects/rust-extern-blocks-probe.py --cross-targets
 ```
 
 Block inner attributes, foreign macros and types, generic

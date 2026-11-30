@@ -6,6 +6,7 @@ import all Silmaril.Languages.Rust.Frontend.Items
 import all Silmaril.Languages.Rust.Grammar.Attribute
 import all Silmaril.Languages.Rust.Grammar.Defs
 import all Silmaril.Languages.Rust.Grammar.ExternBlock
+import all Silmaril.Languages.Rust.Grammar.ExternBlock.Abi
 import all Silmaril.Languages.Rust.Grammar.Generics
 import all Silmaril.Languages.Rust.Grammar.Items
 import all Silmaril.Languages.Rust.Grammar.ItemSequence
@@ -63,6 +64,18 @@ example : parseItemFile fileSource = .ok ⟨⟨0, 144⟩, [bareAttr 0 "a" true],
       .structItem ⟨⟨133, 142⟩, ⟨133, 139⟩, ⟨⟨140, 141⟩, "S", false⟩, .unit ⟨141, 142⟩⟩⟩]⟩ := by cbv
 
 example : decoratedBlock.value.span = ⟨18, 132⟩ := rfl
+
+#guard match parseItemFile ("/*é*/ unsafe extern \"\\x43\" { fn f(...); } " ++
+    "mod m { unsafe extern \"c\\u{64}ecl-unwind\" { fn g(_: ...); } struct Tail; }") with
+  | .ok ⟨_, _, [⟨_, .externBlock outerBlock⟩,
+      ⟨_, .modItem ⟨_, _, _, .inline _ _ _ [⟨_, .externBlock innerBlock⟩, ⟨_, .structItem tail⟩]⟩⟩]⟩ =>
+    match outerBlock.abi, innerBlock.abi, outerBlock.items, innerBlock.items with
+    | some outerAbi, some innerAbi, [⟨_, _, _, .function f, _, _⟩], [⟨_, _, _, .function g, _, _⟩] =>
+      outerAbi.spelling == "\"\\x43\"" && outerAbi.span == ⟨21, 27⟩ &&
+      innerAbi.spelling == "\"c\\u{64}ecl-unwind\"" && innerAbi.span == ⟨65, 84⟩ &&
+      f.variadic.isSome && g.variadic.isSome && tail.span == ⟨103, 115⟩
+    | _, _, _, _ => false
+  | _ => false
 
 example : parseItemFile "unsafe extern { #[a] pub safe fn f(_: i32, ...); } struct Tail;" =
   .ok ⟨⟨0, 63⟩, [],
@@ -257,10 +270,10 @@ example : issue "unsafe extern { fn f(r#_: u8); }" =
     some (.lex, .invalidLexeme, ⟨21, 24⟩, "invalid raw identifier") := by cbv
 example : issue "unsafe extern \"Rust\" { fn f(x: i32, ...); } struct Tail;" =
     some (.parse, .unsupported, ⟨36, 39⟩,
-      "variadic parameters require a supported C or C-unwind ABI") := by cbv
+      "variadic parameters require a supported C-family ABI spelling") := by cbv
 example : issue "unsafe extern \"Rust\" { fn f(args: ...); } struct Tail;" =
     some (.parse, .unsupported, ⟨28, 37⟩,
-      "variadic parameters require a supported C or C-unwind ABI") := by cbv
+      "variadic parameters require a supported C-family ABI spelling") := by cbv
 example : issue "unsafe extern { fn f(mut args: ...); }" =
     some (.parse, .unsupported, ⟨21, 29⟩,
       "mutable bindings are not allowed in foreign function parameters") := by cbv

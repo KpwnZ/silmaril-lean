@@ -218,10 +218,11 @@ header and brace spans, and leaves following siblings untouched. -/
 public inductive ExternBlockPrefix (shared : ForeignMemberGrammar) :
     List TokenTree → ExternBlock → List TokenTree → Prop where
   | block {unsafeSpan externSpan openBrace closeBrace : Span} {abi : Option ExternAbi}
+      {allowVariadic : Bool}
       {abiTokens children rest : List TokenTree} {items : List ForeignItem}
       (writtenAbi : ExternAbiTokens abiTokens abi)
-      (body : ForeignMembers shared (supportsForeignVariadicAbi abi)
-        closeBrace.startByte children.length children items) :
+      (eligibility : allowVariadic = true ↔ ExternAbiVariadic abi)
+      (body : ForeignMembers shared allowVariadic closeBrace.startByte children.length children items) :
       ExternBlockPrefix shared
         (.leaf unsafeSpan (.word "unsafe") :: .leaf externSpan (.word "extern") ::
           (abiTokens ++ .group .brace openBrace closeBrace children :: rest))

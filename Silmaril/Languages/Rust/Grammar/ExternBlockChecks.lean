@@ -3,6 +3,8 @@ module
 meta import Lean.Elab.Tactic.Cbv
 import all Silmaril.Languages.Rust.Grammar.Attribute
 import all Silmaril.Languages.Rust.Grammar.ExternBlock
+import all Silmaril.Languages.Rust.Grammar.ExternBlock.Abi
+import Silmaril.Languages.Rust.Grammar.ExternBlock.Abi.Thms
 import all Silmaril.Languages.Rust.Grammar.ExternBlock.Defs
 import Silmaril.Languages.Rust.Grammar.ExternBlock.Thms
 import all Silmaril.Languages.Rust.Grammar.ItemSequence
@@ -192,13 +194,28 @@ private def isParseError (source : String) : Bool :=
   "x: i32, ..., ...", "x: i32, ...,,", "x: i32,, ..."].all fun params =>
   isParseError ("unsafe extern \"C\" { fn f(" ++ params ++ "); } next")
 
-#guard ["\"system\"", "\"cdecl\"", "\"\\x43\"", "r#\"Rust\"#", "\"unknown\""].all fun abi =>
+#guard ["\"system\"", "\"stdcall\"", "\"sysv64\"", "\"\\u{043}\"", "r#\"\\x43\"#",
+    "r#\"Rust\"#", "\"unknown\""].all fun abi =>
   ["x: i32, ...", "...", "x: i32, args: ...", "r#mut: ...,"].all fun params =>
     isParseError ("unsafe extern " ++ abi ++ " { fn f(" ++ params ++ "); }")
 
 #guard match blockPrefix "unsafe extern \"Rust\" { fn f(x: i32,); }" with
   | .ok (⟨_, _, _, _, _, _, [⟨_, _, _, .function header, _, _⟩]⟩, []) =>
     header.variadic.isNone && header.params.any (·.commaSpan.isSome)
+  | _ => false
+
+#guard ["\"\\x43\"", "\"\\u{43}\"", "\"C\\u{2D}unwind\"", "\"\\x63de\\u{63}l\"",
+    "r#\"cdecl\"#", "\"cdecl-unwind\"", "r#\"cdecl-unwind\"#"].all fun abi =>
+  ["x: i32, args: ...,", "...", "x: i32"].all fun params =>
+    match blockPrefix ("/*é*/ unsafe extern " ++ abi ++ " { fn f(" ++ params ++ "); } next") with
+    | .ok (⟨_, _, _, some written, _, _, [⟨_, _, _, .function header, _, _⟩]⟩, [.leaf _ (.word "next")]) =>
+      written.spelling == abi && written.span == ⟨21, 21 + abi.utf8ByteSize⟩ &&
+        header.variadic.isSome == (params != "x: i32")
+    | _ => false
+
+#guard ["\"\\x4G\"", "\"\\x4\"", "\"\\xC3\"", "\"\\u{D800}\"", "\"\\q\""].all fun abi =>
+  match blockPrefix ("unsafe extern " ++ abi ++ " { fn f(...); }") with
+  | .error d => d.phase == .lex && d.code == .invalidLexeme
   | _ => false
 
 private def correspondenceSource := "unsafe extern r#\"C\"# { pub(crate) safe fn f(_: u8,); } z"
@@ -235,7 +252,7 @@ example (eofByte : Nat) (rest : List TokenTree) :
       .ok (⟨⟨0, 20⟩, ⟨0, 6⟩, ⟨7, 13⟩, some ⟨⟨14, 17⟩, "\"C\""⟩,
         ⟨18, 19⟩, ⟨19, 20⟩, []⟩, rest) := by
   apply parseExternBlockPrefix_complete
-  exact .block (.ordinary (by cbv)) .nil
+  exact .block (.ordinary (by cbv)) supportsForeignVariadicAbi_iff .nil
 
 private def markerTokens : List TokenTree :=
   [.leaf ⟨28, 29⟩ (.punct '.' .joint), .leaf ⟨29, 30⟩ (.punct '.' .joint),
@@ -267,7 +284,8 @@ example (eofByte : Nat) (rest : List TokenTree) :
       (.function publicFn) ⟨33, 34⟩ [] :=
     .function (by cbv) parameters (Or.inr rfl) (.omitted (by intro _ _ _ h; cases h))
   apply parseExternBlockPrefix_complete
-  exact .block .omitted (.cons (.item (qualifier := []) (by cbv) visibility .omitted declaration) .nil)
+  exact .block .omitted supportsForeignVariadicAbi_iff
+    (.cons (.item (qualifier := []) (by cbv) visibility .omitted declaration) .nil)
 
 /-- info: 'Silmaril.Languages.Rust.Grammar.parseExternBlockPrefix_sound' depends on axioms:
     [propext, Classical.choice, Quot.sound] -/
