@@ -129,13 +129,24 @@ cover tag and payload extraction, numerical indices with a varying scope, and
 list-form assignment decoding and length checking at a fixed scope.
 [Scan and halting theorem](../../Silmaril/Logic/Halting/ZFC/Certificates/Godel/Thms.lean) · [Primitive recursive operations](../../Silmaril/Logic/Halting/ZFC/Certificates/Godel/Effective/Thms.lean)
 
-The full coded decoder and checker still need a Mathlib effectiveness proof. A sufficient
-interface for the next machine step is `Computable (fun code : Nat => Godel.coding.check code)`.
-With that proof, unbounded minimization provides a `Nat.Partrec` program that halts
-exactly when the scan finds a code. A matching `Nat.Partrec.Code` can then use the
-uniform halting-preserving reduction from #6097 to obtain a blank-start typed table.
-Producing a concrete table requires an explicit search code.
-[Uniform Partrec reduction](../../Silmaril/Computability/BusyBeaver/Uniform/Thms.lean) · [PR #6097](https://github.com/hiloopai/silmaril-lean/pull/6097)
+The numeric formula validator computes the least acceptable scope from the raw code.
+Its Boolean test is primitive recursive uniformly in the scope and agrees with
+`decodeFormula` on all inputs, including malformed codes. The numeric hypothesis
+and equality reflexivity tests are primitive recursive and match the corresponding
+native rules on encoded contexts and goals. Reflexivity also checks the raw term index.
+[Formula validation](../../Silmaril/Logic/Halting/ZFC/Certificates/Godel/Effective/Formula/Thms.lean) · [Leaf rules](../../Silmaril/Logic/Halting/ZFC/Certificates/Godel/Effective/Leaf/Thms.lean)
+
+The remaining validator must handle numeric weakening and substitution, lowering and
+checking the named schema instances, and the other native rule checks. Its recursion across
+candidate subtrees must preserve the correspondence to the native decoder and checker, including
+under weakened contexts and discharged hypotheses. The end-to-end goal is
+`Computable (fun code : Nat => Godel.coding.check code)`.
+
+`refutationSearch` minimizes the exact closed refutation check. Its domain is native
+refutability. Given the computability proof above, Lean already proves partial recursiveness
+of this minimization and uses #6097 to obtain existence of a typed blank-start table
+with the same halting condition. Concrete table bytes require an explicit search code.
+[Minimization and conditional table theorem](../../Silmaril/Computability/BusyBeaver/ZFC/Thms.lean) · [Uniform Partrec reduction](../../Silmaril/Computability/BusyBeaver/Uniform/Thms.lean) · [PR #6097](https://github.com/hiloopai/silmaril-lean/pull/6097)
 
 Internal arithmetization still needs concrete open formulas with the local ZFC proofs,
 the standard-model interpretation, and the derivability conditions and diagonalization
