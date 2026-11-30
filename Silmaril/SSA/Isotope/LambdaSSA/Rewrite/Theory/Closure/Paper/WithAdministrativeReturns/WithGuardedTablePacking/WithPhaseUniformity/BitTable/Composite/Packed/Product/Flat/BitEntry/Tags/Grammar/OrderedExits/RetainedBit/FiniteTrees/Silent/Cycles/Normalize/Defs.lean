@@ -13,7 +13,9 @@ open OrderedExits (Bits)
 open Paper.WithCaseBind.BitQuery (Trace queryBit)
 open BitLoop.Prefix (prefixRequest)
 open TwoExitPoll (Result encodeBit)
-open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Reply.Payload (Bit bit)
+open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Reply.Payload (Bit bit Answer)
+
+open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Kleisli (value)
 
 variable {K N m : Nat}
 
@@ -58,6 +60,15 @@ def RankedHops.normalized {rows : Fin (N+1) → Plan N m} (h : RankedHops rows)
 def actionResult : ResidualAction N m → Result ⊕ Fin (N+1)
   | .exit e b => .inl (e.val, encodeBit (bit b))
   | .jump j => .inr j
+
+/-- Execute one closed request tree with the selected instruction
+interpretation, then transfer to another row or the exact outward exit. -/
+noncomputable def planStepWith {M : Type → Type} [Monad M]
+    (request : Bool → value Bit → M (value Answer)) : Plan N m → M (Result ⊕ Fin (N+1))
+  | .stop a => pure (actionResult (unitAction a))
+  | .ask op q a b c d => request op (bit q) >>= fun
+    | .inl v => if queryBit v then planStepWith request b else planStepWith request a
+    | .inr v => if queryBit v then planStepWith request d else planStepWith request c
 
 /-- Interpret one closed request tree before transferring to another row.
 The observation uses the existing visible prefix alphabet. -/

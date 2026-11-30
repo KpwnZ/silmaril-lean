@@ -1,6 +1,8 @@
 module
 
 
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Thms
+
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Thms
@@ -1194,6 +1196,71 @@ private theorem blind_not_valid :
 example : ¬ WithPhaseUniformity.Eqv false [Bit] (blind false).source (blind true).source (Bits 3) :=
   fun replay => blind_not_valid (WithPhaseUniformity.valid_of_eqv false replay
     (blind false).source_typed.hasType (blind true).source_typed.hasType)
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+private theorem blind_full_pending (q b : Bool) (tag : Bool × Bool) :
+    (.error tag, (1 : Word)) ∈ (Pending.observe (blind q).source b).outcomes ↔ tag = (true,q) := by
+  rw [show Pending.observe (blind q).source b = _ from Pending.observe_collapsed (blindClosed q) 0 b,
+    Pending.action_jump, blind_ask, Pending.pending_at_empty, Except.error.injEq]
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example (b : Bool) : Pending.observe (blind false).source b ≠ Pending.observe (blind true).source b := by
+  intro eq
+  have seen := (blind_full_pending false b (true,false)).2 rfl
+  rw [eq, blind_full_pending] at seen
+  cases seen
+
+private def nestedProbe (q : Bool) : RetainedBit.FiniteTrees.Silent.Cycles.Table 1 3 where
+  start := 0
+  program i :=
+    if i = 0 then
+      .ask false (fun _ => true)
+        (.ask true (fun _ => q) (.stop fun _ => .jump 1 false) (.stop fun _ => .jump 1 true))
+        (.stop fun h => .exit 2 (h 0))
+    else .stop fun h => .jump 1 (!(h 0))
+
+private def nestedClosed (q : Bool) : Closed (nestedProbe q) where
+  marked s := s.1 == 1
+  closed := by cases q <;> decide
+
+private def lastRequest (q : Bool) : RetainedBit.FiniteTrees.Plan 4 3 :=
+  .ask true q (spinPlan 4 3) (spinPlan 4 3) (spinPlan 4 3) (spinPlan 4 3)
+
+private theorem nested_ask (q : Bool) :
+    (nestedClosed q).row ((nestedClosed q).index (0,false)) =
+      .ask false true (lastRequest q) (lastRequest q) (.stop (.exit 2 false)) (.stop (.exit 2 true)) :=
+  rfl
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+private theorem nested_pending (q : Bool) (tag : Bool × Bool) :
+    (.error tag, FreeMonoid.of (event false true (false,true))) ∈
+      (Pending.observe (nestedProbe q).source false).outcomes ↔ tag = (true,q) := by
+  rw [show Pending.observe (nestedProbe q).source false = _ from Pending.observe_collapsed (nestedClosed q) 0 false,
+    Pending.action_jump, nested_ask, ← mul_one (FreeMonoid.of (event false true (false,true))),
+    Pending.exchange_reply]
+  change (.error tag, (1 : Word)) ∈
+    (Pending.plan (nestedClosed q).row (.ask true q (spinPlan 4 3) (spinPlan 4 3) (spinPlan 4 3) (spinPlan 4 3))).outcomes ↔ _
+  rw [Pending.pending_at_empty, Except.error.injEq]
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : Pending.observe (nestedProbe false).source false ≠ Pending.observe (nestedProbe true).source false := by
+  intro eq
+  have seen := (nested_pending false (true,false)).2 rfl
+  rw [eq, nested_pending] at seen
+  cases seen
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example (q : Bool) (i : Fin 3) :
+    (.ok (i.val, encodeBit (bit true)), FreeMonoid.of (event false true (true,true))) ∈
+      (Pending.observe (nestedProbe q).source false).outcomes ↔ i = 2 := by
+  rw [show Pending.observe (nestedProbe q).source false = _ from Pending.observe_collapsed (nestedClosed q) 0 false,
+    Pending.action_jump, nested_ask, ← mul_one (FreeMonoid.of (event false true (true,true))),
+    Pending.exchange_reply]
+  change (.ok (i.val, encodeBit (bit true)), (1 : Word)) ∈
+    (Pending.plan (nestedClosed q).row (.stop (.exit 2 true))).outcomes ↔ _
+  rw [Pending.plan_stop, show unitAction (.exit (2 : Fin 3) true : RetainedBit.FiniteTrees.Transfer 4 3) =
+    .exit 2 true from rfl, Pending.action_exit]
+  simp [Fin.ext_iff]
 
 end MixedSilentCycles
 

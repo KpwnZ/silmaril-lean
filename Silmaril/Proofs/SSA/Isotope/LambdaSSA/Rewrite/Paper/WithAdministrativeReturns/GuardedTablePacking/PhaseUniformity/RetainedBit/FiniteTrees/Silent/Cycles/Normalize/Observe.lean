@@ -11,24 +11,34 @@ public section
 
 namespace Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RetainedBit.FiniteTrees.Silent.Cycles
 
-open Silmaril.Elgot (iter LawfulElgotMonad)
+open Silmaril.Elgot (iter Iterate LawfulElgotMonad liftPure)
 open Silmaril.Semantics.NondeterministicTrace (Tagged Finite)
 open Paper.WithCaseBind.BitQuery (Trace queryBit)
 open Paper.WithCaseBind.BitQuery.RequestTree (Word event)
 open NTable.OrderedReflection (prefixObserve observeWith rawWith)
-open TwoExitPoll (Result failure encodeBit)
+open TwoExitPoll (Atoms Result failure encodeBit encodeAnswer)
 open BitLoop.Prefix (prefixRequest)
 open _root_.Silmaril.Isotope.LambdaSSA.Semantics (extend)
-open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Reply.Payload (bit answer)
+open _root_.Silmaril.Isotope.LambdaSSA.Semantics.Erasure (Primitive)
+open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Reply.Payload (Bit Answer bit answer)
+open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Kleisli (value)
 open Silmaril.Proofs.SSA.Isotope.LambdaSSA.Rewrite.Paper.WithAdministrativeReturns.GuardedTablePacking.BitLoop
   (iter_induction mem_pure)
-open RetainedBit (RuntimeEnv RuntimeState runtimeStep inputEnv at_input at_request iter_runtime)
+open RetainedBit (RuntimeEnv RuntimeState inputEnv at_input_with at_request_with)
 
 variable {N m : Nat}
-local notation "eval" => Semantics.Erasure.region failure failure (rawWith true)
+section
+
+variable {M : Type → Type} [Monad M] [LawfulMonad M] [Iterate M] [LawfulElgotMonad M]
+  (request : Bool → value Bit → M (value Answer))
+  (raw : Primitive M Instr (Sigma Atoms))
+  (badTerm : M (Value (Sigma Atoms))) (badRegion : M Result)
+
+local notation "eval" => Semantics.Erasure.region badTerm badRegion raw
 local notation "route" => Semantics.Interaction.splitTransfer
 private def unitState (j : Fin (N+1)) : RuntimeState (N+1) := (j,.unit)
 
+omit [LawfulElgotMonad M] in
 private theorem run_action (env : RuntimeEnv) (a : ResidualAction N m) :
     (eval env a.render >>= pure ∘ route (N+1)) = pure (Sum.map id unitState (actionResult a)) := by
   cases a with
@@ -40,17 +50,21 @@ private theorem run_action (env : RuntimeEnv) (a : ResidualAction N m) :
     simp [ResidualAction.render, actionResult, Semantics.Erasure.region, Semantics.Erasure.term,
       Semantics.Interaction.splitTransfer, j.isLt, unitState]
 
-private theorem run_plan (p : Plan N m) (env : RuntimeEnv) :
+omit [LawfulElgotMonad M] in
+private theorem run_plan
+    (compat : ∀ op q, raw (.ask op) (encodeBit (bit q)) = request op (bit q) >>= pure ∘ encodeAnswer)
+    (p : Plan N m) (env : RuntimeEnv) :
     (eval env (unitBlock p) >>= pure ∘ route (N+1)) =
-      planStep p >>= pure ∘ Sum.map id unitState := by
+      planStepWith request p >>= pure ∘ Sum.map id unitState := by
   induction p generalizing env with
-  | stop a => simpa only [unitBlock, planStep, pure_bind, Function.comp_apply] using run_action env (unitAction a)
+  | stop a => simpa only [unitBlock, planStepWith, pure_bind, Function.comp_apply] using run_action raw badTerm badRegion env (unitAction a)
   | ask op q a b c d ha hb hc hd =>
     let plans (tag pl : Bool) := if tag then (if pl then d else c) else if pl then b else a
     have written : unitBlock (.ask op q a b c d) = .case (.op (.ask op) (literal q))
         (.case (.var 0) (unitBlock (plans false false)) (unitBlock (plans false true)))
         (.case (.var 0) (unitBlock (plans true false)) (unitBlock (plans true true))) := rfl
-    rw [written, at_request _ _ _ (fun tag pl => unitBlock (plans tag pl)), planStep, bind_assoc, bind_assoc]
+    rw [written, at_request_with raw badTerm badRegion env op q (fun tag pl => unitBlock (plans tag pl))
+      (request op (bit q)) (compat op q), planStepWith, bind_assoc, bind_assoc]
     apply bind_congr
     intro reply
     cases reply with
@@ -59,33 +73,57 @@ private theorem run_plan (p : Plan N m) (env : RuntimeEnv) :
     | inr p =>
       cases h : queryBit p <;> simp only [h, Bool.false_eq_true, ↓reduceIte, plans, hc, hd]
 
-private theorem runtime_square (rows : Fin (N+1) → Plan N m) (env : RuntimeEnv) (i : Fin (N+1)) :
-    runtimeStep (unitBlock ∘ rows) env (unitState i) =
-      (planStep ∘ rows) i >>= pure ∘ Sum.map id unitState :=
-  run_plan (rows i) (extend env .unit)
+private noncomputable def evalStep (rows : Fin (N+1) → Plan N m)
+    (env : RuntimeEnv) (s : RuntimeState (N+1)) : M (Result ⊕ RuntimeState (N+1)) :=
+  eval (extend env s.2) (unitBlock (rows s.1)) >>= pure ∘ route (N+1)
 
-theorem selected_unit_prefix_proof (rows : Fin (N+1) → Plan N m)
-    (a : Bool → ResidualAction N m) (b : Bool) :
-    prefixObserve (selectedUnitCFG rows a) b = actionPrefix rows (a b) := by
-  unfold prefixObserve observeWith selectedUnitCFG selectedEntry
-  rw [Semantics.Erasure.region, at_input]
+theorem selected_eval_with
+    (compat : ∀ op q, raw (.ask op) (encodeBit (bit q)) = request op (bit q) >>= pure ∘ encodeAnswer)
+    (rows : Fin (N+1) → Plan N m) (a : Bool → ResidualAction N m) (b : Bool) :
+    eval (extend (fun _ => .unit) (encodeBit (bit b))) (selectedUnitCFG rows a) =
+      Sum.elim pure (iter (planStepWith request ∘ rows)) (actionResult (a b)) := by
+  change eval (inputEnv b) (selectedUnitCFG rows a) = _
+  unfold selectedUnitCFG selectedEntry
+  rw [Semantics.Erasure.region, inputEnv, at_input_with raw badTerm badRegion (fun _ => .unit) b]
   have branch : (if b then (a true).render else (a false).render) = (a b).render := by cases b <;> rfl
   rw [branch]
+  let step := evalStep raw badTerm badRegion rows (inputEnv b)
   change eval (extend (inputEnv b) .unit) (a b).render >>=
-      (Sum.elim pure (iter (runtimeStep (unitBlock ∘ rows) (inputEnv b))) ∘ route (N+1)) = _
+      (Sum.elim pure (iter step) ∘ route (N+1)) = _
   have factoring :
-      eval (extend (inputEnv b) .unit) (a b).render >>=
-        (Sum.elim pure (iter (runtimeStep (unitBlock ∘ rows) (inputEnv b))) ∘ route (N+1)) =
+      eval (extend (inputEnv b) .unit) (a b).render >>= (Sum.elim pure (iter step) ∘ route (N+1)) =
       (eval (extend (inputEnv b) .unit) (a b).render >>= pure ∘ route (N+1)) >>=
-        Sum.elim pure (iter (runtimeStep (unitBlock ∘ rows) (inputEnv b))) := by
+        Sum.elim pure (iter step) := by
     rw [bind_assoc]
     simp only [Function.comp_apply, pure_bind]
     rfl
   rw [factoring, run_action, pure_bind]
-  unfold actionPrefix
   cases he : actionResult (a b) with
   | inl r => rfl
-  | inr i => exact iter_runtime (planStep ∘ rows) unitState (unitBlock ∘ rows) (inputEnv b) (runtime_square rows _) i
+  | inr i =>
+    let f := planStepWith request ∘ rows
+    have square : (f >=> liftPure (Sum.map id unitState)) = (liftPure unitState >=> step) := by
+      funext j
+      simpa [liftPure, Bind.kleisliRight, step, f, evalStep, unitState]
+        using (run_plan request raw badTerm badRegion compat (rows j) (extend (inputEnv b) .unit)).symm
+    change iter step (unitState i) = iter f i
+    simpa [liftPure, Bind.kleisliRight] using (congrFun (LawfulElgotMonad.uniformity f step unitState square) i).symm
+
+end
+
+private theorem planStep_prefix : (planStepWith prefixRequest : Plan N m → _) = planStep := by
+  funext p
+  induction p with
+  | stop a => rfl
+  | ask op q a b c d ha hb hc hd => simp only [planStepWith, planStep, ha, hb, hc, hd]
+
+theorem selected_unit_prefix_proof (rows : Fin (N+1) → Plan N m)
+    (a : Bool → ResidualAction N m) (b : Bool) :
+    prefixObserve (selectedUnitCFG rows a) b = actionPrefix rows (a b) := by
+  have same := selected_eval_with prefixRequest (rawWith true) failure failure
+    (by intro op q; cases q <;> rfl) rows a b
+  rw [planStep_prefix] at same
+  exact same
 
 theorem action_exit_empty_proof (rows : Fin (N+1) → Plan N m) (e : Fin m) (b : Bool) (r : Except Bool Result) :
     (r, (1 : Word)) ∈ (actionPrefix rows (.exit e b)).outcomes ↔
