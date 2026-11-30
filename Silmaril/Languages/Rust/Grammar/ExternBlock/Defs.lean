@@ -87,25 +87,49 @@ public inductive ForeignParamNames : List String → ForeignParamPattern → Lis
   | named {seen : List String} {name : Ident} (fresh : name.text ∉ seen) :
       ForeignParamNames seen (.named name) (name.text :: seen)
 
+/-- The entire suffix after a fixed parameter's comma. The first two dots
+must be joint. The final dot can be joint to a trailing comma. -/
+public inductive ForeignVariadicSuffix : List TokenTree → ForeignVariadic → Prop where
+  | marker {first second third : Span} {thirdSpacing : Spacing} :
+      ForeignVariadicSuffix
+        [.leaf first (.punct '.' .joint), .leaf second (.punct '.' .joint),
+          .leaf third (.punct '.' thirdSpacing)] ⟨first, second, third, none⟩
+  | trailingComma {first second third comma : Span} {thirdSpacing commaSpacing : Spacing} :
+      ForeignVariadicSuffix
+        [.leaf first (.punct '.' .joint), .leaf second (.punct '.' .joint),
+          .leaf third (.punct '.' thirdSpacing), .leaf comma (.punct ',' commaSpacing)]
+        ⟨first, second, third, some comma⟩
+
 /-- Consume all parameter-group children in order, including each written
-comma. A comma followed by the empty rule records a trailing comma. -/
+comma. Only a fixed parameter followed by a comma can introduce the terminal
+variadic suffix. A comma followed by the empty rule is nonvariadic. -/
 public inductive ForeignParams (shared : ForeignMemberGrammar) (eofByte : Nat) :
-    Nat → List String → List TokenTree → List ForeignParam → Prop where
-  | nil {budget : Nat} {seen : List String} : ForeignParams shared eofByte budget seen [] []
+    Nat → List String → List TokenTree → List ForeignParam → Option ForeignVariadic → Prop where
+  | nil {budget : Nat} {seen : List String} : ForeignParams shared eofByte budget seen [] [] none
   | last {budget : Nat} {seen next : List String} {first : TokenTree} {trees : List TokenTree}
       {param : ForeignParam}
       (head : ForeignParamPrefix shared eofByte (first :: trees) param [])
       (fresh : ForeignParamNames seen param.pattern next) :
-      ForeignParams shared eofByte (budget + 1) seen (first :: trees) [param]
+      ForeignParams shared eofByte (budget + 1) seen (first :: trees) [param] none
   | comma {budget : Nat} {seen next : List String} {first : TokenTree}
       {trees rest : List TokenTree} {param : ForeignParam} {params : List ForeignParam}
-      {commaSpan : Span} {spacing : Spacing}
+      {commaSpan : Span} {spacing : Spacing} {variadic : Option ForeignVariadic}
       (head : ForeignParamPrefix shared eofByte (first :: trees) param
         (.leaf commaSpan (.punct ',' spacing) :: rest))
       (fresh : ForeignParamNames seen param.pattern next)
-      (tail : ForeignParams shared eofByte budget next rest params) :
+      (noMarker : ∀ marker, ¬ ForeignVariadicSuffix rest marker)
+      (tail : ForeignParams shared eofByte budget next rest params variadic) :
       ForeignParams shared eofByte (budget + 1) seen (first :: trees)
-        ({param with commaSpan := some commaSpan} :: params)
+        ({param with commaSpan := some commaSpan} :: params) variadic
+  | variadic {budget : Nat} {seen next : List String} {first : TokenTree}
+      {trees rest : List TokenTree} {param : ForeignParam}
+      {commaSpan : Span} {spacing : Spacing} {marker : ForeignVariadic}
+      (head : ForeignParamPrefix shared eofByte (first :: trees) param
+        (.leaf commaSpan (.punct ',' spacing) :: rest))
+      (fresh : ForeignParamNames seen param.pattern next)
+      (suffix : ForeignVariadicSuffix rest marker) :
+      ForeignParams shared eofByte (budget + 1) seen (first :: trees)
+        [{param with commaSpan := some commaSpan}] (some marker)
 
 /-- Optional return type, with the full span of a joint arrow. A leading
 hyphen commits to a written return type. -/
@@ -123,18 +147,21 @@ public inductive ForeignReturnTypePrefix (shared : ForeignMemberGrammar) (eofByt
 /-- An unraw declaration keyword, followed by the function or static syntax.
 Functions have a parameter group and optional return type. Both declarations
 terminate at a semicolon. -/
-public inductive ForeignDeclarationPrefix (shared : ForeignMemberGrammar) (eofByte : Nat) :
+public inductive ForeignDeclarationPrefix (shared : ForeignMemberGrammar)
+    (allowVariadic : Bool) (eofByte : Nat) :
     List TokenTree → ForeignDeclaration → Span → List TokenTree → Prop where
   | function {keywordSpan openParen closeParen semi : Span} {spacing : Spacing}
       {trees children afterGroup rest : List TokenTree} {name : Ident}
       {params : List ForeignParam} {returnType : Option (Span × Ty)}
+      {variadic : Option ForeignVariadic}
       (identifier : shared.ident eofByte trees name
         (.group .paren openParen closeParen children :: afterGroup))
-      (parameters : ForeignParams shared closeParen.startByte children.length [] children params)
+      (parameters : ForeignParams shared closeParen.startByte children.length [] children params variadic)
+      (abi : variadic = none ∨ allowVariadic = true)
       (result : ForeignReturnTypePrefix shared eofByte afterGroup returnType
         (.leaf semi (.punct ';' spacing) :: rest)) :
-      ForeignDeclarationPrefix shared eofByte (.leaf keywordSpan (.word "fn") :: trees)
-        (.function ⟨keywordSpan, name, openParen, closeParen, params, returnType⟩) semi rest
+      ForeignDeclarationPrefix shared allowVariadic eofByte (.leaf keywordSpan (.word "fn") :: trees)
+        (.function ⟨keywordSpan, name, openParen, closeParen, params, returnType, variadic⟩) semi rest
   | static {keywordSpan colon semi : Span} {mutSpan : Option Span}
       {trees nameInput typeInput rest : List TokenTree} {name : Ident} {ty : Ty}
       {colonSpacing semiSpacing : Spacing}
@@ -143,13 +170,13 @@ public inductive ForeignDeclarationPrefix (shared : ForeignMemberGrammar) (eofBy
       (singleColon : ¬ ∃ span suffix,
         SimplePathSeparator (.leaf colon (.punct ':' colonSpacing) :: typeInput) span suffix)
       (type : shared.ty eofByte typeInput ty (.leaf semi (.punct ';' semiSpacing) :: rest)) :
-      ForeignDeclarationPrefix shared eofByte (.leaf keywordSpan (.word "static") :: trees)
+      ForeignDeclarationPrefix shared allowVariadic eofByte (.leaf keywordSpan (.word "static") :: trees)
         (.static keywordSpan mutSpan name colon ty) semi rest
 
 /-- A member with its exact AST and suffix. The shared visibility relation
 consumes the optional prefix between the outer attributes and safety qualifier.
 The member span starts at the safety qualifier or declaration keyword. -/
-public inductive ForeignItemPrefix (shared : ForeignMemberGrammar) (eofByte : Nat) :
+public inductive ForeignItemPrefix (shared : ForeignMemberGrammar) (allowVariadic : Bool) (eofByte : Nat) :
     List TokenTree → ForeignItem → List TokenTree → Prop where
   | item {trees afterAttrs qualifier declarationInput rest : List TokenTree} {attrs : List Attribute}
       {visibility : Option Visibility} {safety : Option ForeignSafety}
@@ -157,8 +184,8 @@ public inductive ForeignItemPrefix (shared : ForeignMemberGrammar) (eofByte : Na
       (attributes : shared.outerAttrs eofByte trees attrs afterAttrs)
       (visibilitySyntax : VisibilityPrefix afterAttrs visibility (qualifier ++ declarationInput))
       (qualifierSyntax : ForeignSafetyTokens qualifier safety)
-      (written : ForeignDeclarationPrefix shared eofByte declarationInput declaration semi rest) :
-      ForeignItemPrefix shared eofByte trees
+      (written : ForeignDeclarationPrefix shared allowVariadic eofByte declarationInput declaration semi rest) :
+      ForeignItemPrefix shared allowVariadic eofByte trees
         ⟨⟨(qualifier ++ declarationInput).head?.elim eofByte (·.span.startByte), semi.endByte⟩,
           attrs, safety, declaration, semi, visibility⟩ rest
 
@@ -166,14 +193,14 @@ public inductive ForeignItemPrefix (shared : ForeignMemberGrammar) (eofByte : Na
 steps and is initially the number of child siblings. This includes the actual
 loop's success on empty input at budget zero, without a decrease assumption
 on the shared productions. -/
-public inductive ForeignMembers (shared : ForeignMemberGrammar) (eofByte : Nat) :
+public inductive ForeignMembers (shared : ForeignMemberGrammar) (allowVariadic : Bool) (eofByte : Nat) :
     Nat → List TokenTree → List ForeignItem → Prop where
-  | nil {budget : Nat} : ForeignMembers shared eofByte budget [] []
+  | nil {budget : Nat} : ForeignMembers shared allowVariadic eofByte budget [] []
   | cons {budget : Nat} {first : TokenTree} {trees rest : List TokenTree}
       {item : ForeignItem} {items : List ForeignItem}
-      (head : ForeignItemPrefix shared eofByte (first :: trees) item rest)
-      (tail : ForeignMembers shared eofByte budget rest items) :
-      ForeignMembers shared eofByte (budget + 1) (first :: trees) (item :: items)
+      (head : ForeignItemPrefix shared allowVariadic eofByte (first :: trees) item rest)
+      (tail : ForeignMembers shared allowVariadic eofByte budget rest items) :
+      ForeignMembers shared allowVariadic eofByte (budget + 1) (first :: trees) (item :: items)
 
 /-- Exactly `unsafe extern [ABI] { MEMBERS }` at the front of a sibling list.
 The block uses the closing brace's start as child EOF, preserves the written
@@ -183,7 +210,8 @@ public inductive ExternBlockPrefix (shared : ForeignMemberGrammar) :
   | block {unsafeSpan externSpan openBrace closeBrace : Span} {abi : Option ExternAbi}
       {abiTokens children rest : List TokenTree} {items : List ForeignItem}
       (writtenAbi : ExternAbiTokens abiTokens abi)
-      (body : ForeignMembers shared closeBrace.startByte children.length children items) :
+      (body : ForeignMembers shared (supportsForeignVariadicAbi abi)
+        closeBrace.startByte children.length children items) :
       ExternBlockPrefix shared
         (.leaf unsafeSpan (.word "unsafe") :: .leaf externSpan (.word "extern") ::
           (abiTokens ++ .group .brace openBrace closeBrace children :: rest))

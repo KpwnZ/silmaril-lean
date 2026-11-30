@@ -27,7 +27,7 @@ typed wildcards, with an optional return type. Repeated wildcards introduce
 no names. The existing duplicate-name restriction compares identifier texts,
 so `x` and `r#x` count as the same name. Mutable bindings produce an
 `.unsupported` diagnostic over the binding. Receivers, other patterns,
-parameter attributes, variadics, generics and `where` clauses are outside
+parameter attributes, generics and `where` clauses are outside
 the fragment. Foreign function bodies are rejected at the brace group.
 Statics accept `static [mut] name: Ty;`, using the same type grammar as
 function parameters and returns. Inner attributes, foreign macros and foreign
@@ -41,6 +41,26 @@ Each parameter has a `ForeignParamPattern.named Ident` or
 spans. The parameter span ends at the type. A comma after the last parameter
 is recorded on that entry. The free and associated function APIs still
 use `Param` and its `Binder`.
+
+### C-variadic declarations
+
+A nonempty fixed parameter list may end with a comma and an unnamed `...`,
+optionally followed by one trailing comma. The marker consumes the rest of
+the parenthesis group's children. Its first two dots must be joint.
+`ForeignFnHeader.variadic` defaults to `none`. A written `ForeignVariadic`
+records the three dot spans and optional trailing comma span. Its aggregate
+`span` covers the dots. The comma before the marker remains on the final
+fixed parameter. Positional construction of `ForeignFnHeader` takes the
+additional field. The `ForeignDeclaration.function` constructor still
+takes a single header.
+
+`Grammar.supportsForeignVariadicAbi` admits the omitted ABI, which has
+the C default, and exact ordinary or raw spellings of `C` and `C-unwind`.
+Raw spellings allow matching hash delimiters. Escaped ABI spellings and
+`cdecl` are deferred even though the pinned compiler accepts the probe
+cases. This spelling policy applies to variadic declarations. The scope
+also defers zero-fixed and named markers, which rustc accepts through
+metadata. ABI checking for symbols or calls is outside this parser.
 
 ## Grouped-token correspondence
 
@@ -72,9 +92,13 @@ unraw underscore or delegates a named parameter to the identifier parser.
 `ForeignParamPrefix` requires a colon distinct from joint `::` and a type.
 `ForeignParams` preserves separator spans, consumes the whole group, and
 tracks distinct names in order. Like the member sequence, it has at most one
-step per initial child sibling. A trailing comma is a step followed by the
-empty rule. Static declarations keep their optional unraw `mut`, colon,
-type and semicolon rules.
+step per initial child sibling. A nonvariadic trailing comma is a step
+followed by the empty rule. The variadic rule requires a fixed parameter
+with a comma and a `ForeignVariadicSuffix` derivation for the entire
+remainder. That relation specifies joint dots and any trailing comma by
+their exact tokens. The declaration rule uses the enclosing block's ABI
+spelling policy from `supportsForeignVariadicAbi`. Static declarations
+keep their optional unraw `mut`, colon, type and semicolon rules.
 
 The opaque contracts in `ForeignMemberGrammar` are outer attributes
 (`ItemSequence.parseOuterAttrs`), identifiers (`Parser.identPrefix`) and
@@ -90,7 +114,7 @@ ABI, FFI, linking and lowering exclusions below still apply.
 
 `Grammar.ExternBlockChecks` instantiates soundness on a lexed and grouped
 block with a restricted wildcard declaration and applies completeness to an
-empty block and to a public function with a trailing wildcard comma, both
+empty block and to a public variadic function with a fixed wildcard, both
 with arbitrary sibling suffixes.
 It guards both theorems' axiom lists at `propext`,
 `Classical.choice` and `Quot.sound`. The standalone and
@@ -146,8 +170,23 @@ fail with E0130 at the early-check stage. The pinned AST validation admits
 unmodified identifier bindings and wildcards. rustc accepts duplicate names
 in foreign declarations, while the Lean profile retains its existing
 distinct-name restriction. The [pinned reproducer](rust-extern-blocks-probe.py)
-also covers excluded receiver, pattern, generic, variadic and attributed
+also covers excluded receiver, pattern, generic and attributed
 forms. [rustc foreign pattern validation](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_ast_passes/src/ast_validation.rs#L239-L252)
+
+The variadic probes use the same three compiler modes. Rust permits the
+last parameter to be written as `...` or with a name and colon.
+[Rust Reference on variadic functions](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/external-blocks.md#variadic-functions)
+
+| Variadic probe | Root parse only | `-Zno-analysis` | Metadata |
+| --- | --- | --- | --- |
+| Omitted ABI, ordinary and raw `C` or `C-unwind` | Accepts | Accepts | Accepts |
+| Escaped `"\x43"` or `"cdecl"` | Accepts | Accepts | Accepts |
+| `"Rust"` | Accepts | Accepts | E0045 |
+| `"system"` or `"win64"` on the pinned target | Accepts | Accepts | E0658 and E0045 |
+| Unknown ABI | Accepts | Accepts | E0703 and E0045 |
+| Zero fixed, named marker, trailing marker comma | Accepts | Accepts | Accepts |
+| Split dots, four dots, or missing fixed separator | Rejects | Rejects | Rejects |
+| Nonterminal or repeated marker | Accepts | Rejects | Rejects |
 
 Lean diagnostics describe the admitted fragment. Foreign safety, FFI type
 checks, visibility validation, symbol linkage and lowering are outside the
@@ -206,7 +245,7 @@ rustup toolchain install 1.85.0 --profile minimal
 python3 docs/projects/rust-extern-blocks-probe.py
 ```
 
-Block inner attributes, foreign macros and types, variadics, generic
+Block inner attributes, foreign macros and types, generic
 signatures and `where` clauses remain deferred. Extern functions,
 extern crate declarations and items in function
 bodies are outside the shared item frontend. The integration is source syntax

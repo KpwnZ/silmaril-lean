@@ -35,6 +35,21 @@ private def parseAbi (trees : List TokenTree) :
     throw (unsupported span "an extern ABI string cannot have a suffix")
   | _ => .ok (none, trees)
 
+/-- The admitted ABI spellings for variadic declarations. An omitted ABI
+uses the extern block's C default. Explicit spellings are literal `C` and
+`C-unwind`, ordinary or raw. This test does not decode escapes or validate
+ABIs on other declarations. -/
+public def supportsForeignVariadicAbi : Option ExternAbi → Bool
+  | none => true
+  | some abi =>
+    let c := "\"C\"".toList
+    let cUnwind := "\"C-unwind\"".toList
+    match abi.spelling.toList with
+    | 'r' :: raw =>
+      let (hashes, body) := raw.span (· == '#')
+      body == c ++ hashes || body == cUnwind ++ hashes
+    | ordinary => ordinary == c || ordinary == cUnwind
+
 private def parseForeignParamPattern (eofByte : Nat) :
     List TokenTree → Except Diagnostic (ForeignParamPattern × List TokenTree)
   | .leaf span (.word "_") :: rest => .ok (.wildcard span, rest)
@@ -65,18 +80,30 @@ private def addForeignParamName (seen : List String) :
       .error ⟨.parse, .expected, name.span, none, "duplicate parameter name"⟩
     else .ok (name.text :: seen)
 
+private def foreignVariadicSuffix : List TokenTree → Option ForeignVariadic
+  | .leaf first (.punct '.' .joint) :: .leaf second (.punct '.' .joint) ::
+      .leaf third (.punct '.' _) :: rest =>
+    match rest with
+    | [] => some ⟨first, second, third, none⟩
+    | [.leaf comma (.punct ',' _)] => some ⟨first, second, third, some comma⟩
+    | _ => none
+  | _ => none
+
 private def parseForeignParams (eofByte : Nat) :
-    Nat → List String → List TokenTree → Except Diagnostic (List ForeignParam)
-  | _, _, [] => .ok []
+    Nat → List String → List TokenTree → Except Diagnostic (List ForeignParam × Option ForeignVariadic)
+  | _, _, [] => .ok ([], none)
   | 0, _, tree :: _ => .error (unsupported tree.span "parser recursion budget exhausted")
   | fuel + 1, seen, tree :: trees => do
     let (param, rest) ← parseForeignParam eofByte (tree :: trees)
     let seen ← addForeignParamName seen param.pattern
     match rest with
-    | [] => return [param]
+    | [] => return ([param], none)
     | .leaf span (.punct ',' _) :: rest => do
-      let params ← parseForeignParams eofByte fuel seen rest
-      return {param with commaSpan := some span} :: params
+      let param := {param with commaSpan := some span}
+      if let some marker := foreignVariadicSuffix rest then
+        return ([param], some marker)
+      let (params, marker) ← parseForeignParams eofByte fuel seen rest
+      return (param :: params, marker)
     | _ => throw (expected eofByte rest ",")
 
 private def parseForeignReturnType (eofByte : Nat) :
@@ -87,16 +114,24 @@ private def parseForeignReturnType (eofByte : Nat) :
   | trees@(.leaf _ (.punct '-' _) :: _) => .error (expected eofByte trees "->")
   | trees => .ok (none, trees)
 
-private def parseForeignFunction (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTree) :
+private def checkForeignVariadicAbi (allowVariadic : Bool) : Option ForeignVariadic → Except Diagnostic Unit
+  | none => .ok ()
+  | some marker =>
+    if allowVariadic then .ok ()
+    else .error (unsupported marker.span "variadic parameters require a supported C or C-unwind ABI")
+
+private def parseForeignFunction (allowVariadic : Bool) (eofByte : Nat) (keywordSpan : Span)
+    (trees : List TokenTree) :
     Except Diagnostic (ForeignDeclaration × Span × List TokenTree) := do
   let (name, rest) ← Parser.identPrefix eofByte trees
   let .group .paren openParen closeParen children :: rest := rest
     | throw (expected eofByte rest "parameter group")
-  let params ← parseForeignParams closeParen.startByte children.length [] children
+  let (params, marker) ← parseForeignParams closeParen.startByte children.length [] children
+  checkForeignVariadicAbi allowVariadic marker
   let (returnType, rest) ← parseForeignReturnType eofByte rest
   match rest with
   | .leaf semiSpan (.punct ';' _) :: suffix =>
-    return (.function ⟨keywordSpan, name, openParen, closeParen, params, returnType⟩, semiSpan, suffix)
+    return (.function ⟨keywordSpan, name, openParen, closeParen, params, returnType, marker⟩, semiSpan, suffix)
   | tree@(.group .brace ..) :: _ =>
     throw (unsupported tree.span "a foreign function declaration must end with a semicolon")
   | _ => throw (expected eofByte rest ";")
@@ -123,29 +158,29 @@ private def splitForeignSafety : List TokenTree → Option ForeignSafety × List
   | .leaf span (.word "unsafe") :: rest => (some (.«unsafe» span), rest)
   | trees => (none, trees)
 
-private def parseForeignDeclaration (eofByte : Nat) (trees : List TokenTree) :
+private def parseForeignDeclaration (allowVariadic : Bool) (eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (ForeignDeclaration × Span × List TokenTree) :=
   match trees with
-  | .leaf span (.word "fn") :: afterFn => parseForeignFunction eofByte span afterFn
+  | .leaf span (.word "fn") :: afterFn => parseForeignFunction allowVariadic eofByte span afterFn
   | .leaf span (.word "static") :: afterStatic => parseForeignStatic eofByte span afterStatic
   | _ => throw (expected eofByte trees "a foreign fn or static declaration")
 
-private def parseForeignItem (eofByte : Nat) (trees : List TokenTree) :
+private def parseForeignItem (allowVariadic : Bool) (eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (ForeignItem × List TokenTree) := do
   let (outerAttrs, rest) ← ItemSequence.parseOuterAttrs eofByte trees
   let (visibility, rest) ← parseVisibilityPrefix rest
   let start := rest.head?.elim eofByte (·.span.startByte)
   let (safety, rest) := splitForeignSafety rest
-  let (declaration, semiSpan, suffix) ← parseForeignDeclaration eofByte rest
+  let (declaration, semiSpan, suffix) ← parseForeignDeclaration allowVariadic eofByte rest
   return (⟨⟨start, semiSpan.endByte⟩, outerAttrs, safety, declaration, semiSpan, visibility⟩, suffix)
 
-private def parseForeignItems (eofByte : Nat) :
+private def parseForeignItems (allowVariadic : Bool) (eofByte : Nat) :
     Nat → List TokenTree → List ForeignItem → Except Diagnostic (List ForeignItem)
   | _, [], itemsRev => .ok itemsRev.reverse
   | 0, tree :: _, _ => .error (unsupported tree.span "parser recursion budget exhausted")
   | fuel + 1, trees, itemsRev => do
-    let (item, rest) ← parseForeignItem eofByte trees
-    parseForeignItems eofByte fuel rest (item :: itemsRev)
+    let (item, rest) ← parseForeignItem allowVariadic eofByte trees
+    parseForeignItems allowVariadic eofByte fuel rest (item :: itemsRev)
 
 /-- Parse one undecorated `unsafe extern` block from source-produced grouped
 tokens. The closing brace supplies child EOF, and all following siblings are
@@ -159,7 +194,8 @@ public def parseExternBlockPrefix (eofByte : Nat) (trees : List TokenTree) :
   let (abi, rest) ← parseAbi afterExtern
   let .group .brace openBrace closeBrace children :: suffix := rest
     | throw (expected eofByte rest "extern block braces")
-  let items ← parseForeignItems closeBrace.startByte children.length children []
+  let items ← parseForeignItems (supportsForeignVariadicAbi abi)
+    closeBrace.startByte children.length children []
   return (⟨⟨unsafeSpan.startByte, closeBrace.endByte⟩, unsafeSpan, externSpan, abi,
     openBrace, closeBrace, items⟩, suffix)
 
