@@ -4,6 +4,7 @@
 | --- | --- |
 | `Silmaril.Logic.Arithmetic.Defs` / `.Thms` | Scoped first-order arithmetic, classical natural-deduction proof trees, Q and PA, standard-model soundness and proof reconstruction for closed quantifier-free formulas and their existential closures. |
 | `Silmaril.Logic.Arithmetic.Hierarchy.Defs` / `.Thms` | Bounded matrices, alternating prenex blocks at every finite level, standard realization, padding and negation duality. |
+| `Silmaril.Logic.AnalyticalHierarchy.Defs` / `.Thms` | Finite analytical hierarchy over ℕ and all its subsets, arithmetic translations and total-function graph coding. |
 | `Silmaril.Logic.Arithmetic.Soundness.Defs` / `.Thms` | Native derivability, soundness and consistency, with criteria for obtaining Σ⁰₁ soundness from ω-consistency. |
 | `Silmaril.Logic.SecondOrderArithmetic.Defs` / `.Thms` | Two-sorted finite syntax, independent subsystem proof trees, general Henkin structures and standard ω-structures, subsystem inclusions, soundness under explicit axiom assumptions, and native transport for the common Hilbert fragment. |
 | `Silmaril.Logic.Arithmetic.Institution.Thms` / `.Graph.Thms` | Designated standard rooms, proof-relevant PA compilation into full SOA, and satisfaction and entailment in the heterogeneous graph. |
@@ -103,6 +104,65 @@ pulls that result back to PA. The reverse transport is checked for the proof
 image with PA provenance, where injectivity of the sentence compiler recovers a
 source proof. Reflection of arbitrary full SOA proofs into PA would require a
 separate result.
+
+## Analytical hierarchy
+
+`AnalyticalHierarchy.Sigma level n s` and `Pi level n s` store exactly
+`level` alternating nonempty **set** blocks, beginning with ∃ and ∀
+respectively. Their matrices use native arithmetic terms, equality, set
+membership, Boolean connectives and unrestricted number quantifiers. Level
+zero is an arithmetical matrix, so number quantifiers at any depth leave the
+analytical level unchanged. A matrix can express set equality by universal
+agreement on membership.
+
+The two scopes are independent. `n` gives the number slots, with index zero
+the newest number under a number binder. `s` gives the free set slots,
+followed in each inner scope by the preceding blocks in outer-to-inner
+order. Each set block appends its new variables in tuple order. The
+`LightfaceSigma` and `LightfacePi` aliases fix `s = 0` while permitting free
+number variables. Use `n = s = 0` for sentences. The general types permit any
+finite list of free set parameters.
+
+`Matrix.Realize` and `Prenex.Realize` take explicit assignments for both
+scopes. They use standard ℕ and quantify over the whole `Set ℕ` in every
+bound set slot. `SetBlock.holds_append` checks the interpretation of a
+block as successive quantification of the same kind. The corresponding
+`realize_rename` theorems identify realization after syntax renaming with
+realization at the pulled-back assignments, including under both kinds of
+binders. They provide satisfaction laws for a future institution or Hets adapter.
+
+`IsSemanticallyPrenex` classifies relations that agree with a presentation
+uniformly in both assignments. Lean predicates occur here as candidate
+denotations, while the matrix grammar is finite object syntax. The
+saturation is closed under conjunction and disjunction at fixed polarity
+and level. Its presentations merge corresponding blocks, allocating
+separate bound slots for the two operands. Negation flips every set block
+and negates the matrix. A vacuous innermost block preserves starting
+polarity, and a vacuous outermost block changes it. Both operations give
+inclusions to the next level, and `IsSemanticallyPrenex.mono` iterates the
+same-polarity inclusions.
+
+`Matrix.ofArithmetic`, `Matrix.ofBounded` and `Prenex.ofArithmeticPrenex`
+reuse the native number scope. The last translation compiles the source
+bounded matrix and all its number blocks into one analytical level-zero
+matrix. The public `realize_ofArithmetic*` and `realize_ofBounded` theorems
+commute with the native standard semantics, and the lightface corollaries
+permit arbitrary free number slots.
+
+`Graph.atom` uses the polynomial pair code `(x + y) * (x + y) + x` and
+`Graph.guard` checks totality, single-valuedness and membership only of
+pair codes, all inside the matrix. `Graph.isGraph_iff` identifies the sets
+satisfying those conditions with the exact encodings of total functions
+ℕ → ℕ. `Graph.exists_encode` and `Graph.forall_encode` implement the
+corresponding guarded quantifier equivalences for predicates of the
+encoded graph. The hierarchy uses set quantifiers throughout. The results
+cover graph quantification, with a syntax-wide translation of a language
+with function variables and application outside this development.
+
+The semantics is full and standard. Henkin semantics, normalization of
+arbitrary second-order formulas, strictness and separation of levels,
+and any identification with effective or descriptive set-theoretic
+presentations are outside these results.
 
 ## Set theory
 
