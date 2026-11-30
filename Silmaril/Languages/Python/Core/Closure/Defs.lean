@@ -483,6 +483,10 @@ def Value.rejectStockAttributeStore (heap : Heap) (name : String) : Value → Fa
     else .unsupportedStockAttributeStore
   | _ => .unsupportedStockAttributeStore
 
+/-- A live exact stock object also lacks an instance dictionary. -/
+def stockHasattrQuery (name : Core.Text) : Option Bool :=
+  if name = Core.Text.ofString "__dict__" then some false else stockHasattrName name
+
 /-- Argument evaluation has already completed. CPython validates the name
 before querying the receiver. Exact integer names have a defined TypeError. -/
 def invokeStockHasattr (heap : Heap) (arguments : List Value) : Except Failure Value :=
@@ -490,7 +494,7 @@ def invokeStockHasattr (heap : Heap) (arguments : List Value) : Except Failure V
   | [_, .int _] => .error (.defined .integerAttributeName)
   | [.stockObject identity, .text name] =>
     if heap.hasStockObject identity then
-      (stockHasattrName name).elim (.error .unsupportedPreparedCall) (fun result => .ok (.bool result))
+      (stockHasattrQuery name).elim (.error .unsupportedPreparedCall) (fun result => .ok (.bool result))
     else .error .unsupportedPreparedCall
   | [_, _] => .error .unsupportedPreparedCall
   | _ => .error (.defined (.positionalArity 2 arguments.length))

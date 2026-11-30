@@ -146,3 +146,29 @@ project policy.
 It runs in `make check` with the library, sequence profile or DataElab
 temporal targets.
 [Gate](../../tests/semantics/tla-sequence-source/check.py) · [Axiom policy](../../policy.toml)
+
+## WriteThroughCache enqueue actions
+
+The enqueue gate replays the original `Next` in the same six SHA-256-pinned
+modules and checks exact term equality for `RdMiss` and `DoWr` in its
+processor scope. The terms retain the resolved binding for `p`, the reads
+of the current `buf[p]`, and the source origin and key binder of the
+concatenation constructor inside `Append`.
+
+On a tuple-valued current queue the expanded `Len` choice agrees with tagged
+length, and the expanded `Append` produces the tagged enqueue of the exact
+pair `<<p, buf[p]>>`. The proof uses the existing interpretations at the parsed
+Naturals IDs for `Nat`, `+`, `-`, `<`, `\leq` and `..`. The sequence
+constructor and length choice are evaluated from their expanded terms.
+
+The endpoint equations assume a tagged integer `QLen` and require
+`entries.length < QLen`. They express `RdMiss` with its cache-miss test and
+the controller update to `"waiting"`. They express `DoWr` with the cache
+constructor over `Proc`, the buffer update to the original `NoVal` choice,
+and the controller update to `"done"`. Both equations include the source
+frame. The cache constructor uses the ordinary tagged collection policy for
+the `Proc` bound. These are branch equations under the enclosing `Next`
+scope, where `Proc` membership is checked by the outer quantifier.
+[Importable equations](../../Silmaril/Logic/Temporal/TLA/DataElab/WriteThroughCache/Thms.lean) ·
+[Exact source regression](../../tests/semantics/tla-temporal-source/WriteThroughCacheEnqueue.lean) ·
+[Pinned action definitions](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/test-model/examples/SpecifyingSystems/CachingMemory/WriteThroughCache.tla#L28-L52)

@@ -795,13 +795,19 @@ The same checked equality rule covers exact integers and the exact stock
 assertion payload. The enclosing published call settles its own receipt.
 Fixed seed entries are unchanged.
 
-A linked positional argument can prepare one nested call through a name.
-The outer callee is read before its operands. The nested argument saves
-the inner callee, prepares its name and text literal operands left to
-right, and dispatches only a checked pure native operation. A supplemental `type` descriptor
-returns the stock `object` class for a live exact instance. The same
-descriptor works under an alias after rebinding. Operand calls needing an
-entered function frame or allocation remain outside this profile.
+A linked positional argument can prepare a call through a live name.
+The executor saves the outer callee before visiting its operands. Each
+prepared call saves its own callee, then evaluates named arguments, text
+literals, and nullary named calls from left to right. The exact stock
+`object()` call allocates a fresh instance on the shared heap. Each later
+operand and the enclosing dispatch receive that heap, including when a
+read, profile check, or call fails. Native calls used as operands do not
+publish separate receipts. The ordinary and Finite executions agree on
+each step, including the reached heap. A supplemental `type` descriptor
+returns the stock `object` class for a live exact instance and can be
+resolved through an alias. Operand calls that require entering a Python
+frame are outside this profile.
+
 Linked `left != right` for two names reads the operands left to right.
 After both reads succeed, the executor checks that the reached heap contains
 both exact stock-object witnesses and compares their references. The same
@@ -818,9 +824,9 @@ The linked pinned `___assertFalse` descriptor uses the same checked Boolean
 rule with the opposite expected value. A true operand raises with the
 Boolean payload `True`. A supplemental stock `hasattr` descriptor validates
 the exact object's reference in the reached heap. It recognizes
-`__class__` and missing text names that lack the double-underscore prefix.
-Other double-underscore names and nonstock receivers with text names are
-outside the profile. An exact integer attribute name raises a type error
+`__class__`, the absent `__dict__`, and missing text names that lack the
+double-underscore prefix. Other double-underscore names and nonstock
+receivers with text names are outside the profile. An exact integer attribute name raises a type error
 after argument preparation and before any receiver query.
 
 With stock `hasattr` and the pinned false helper also supplied, the prefix
@@ -846,8 +852,8 @@ their completions and reached environments.
 Attribute assignment first evaluates its RHS through the linked operand
 path, then reads the named receiver. A live exact stock object and a
 checked missing attribute produce the stock `AttributeError` text
-without changing the frame or heap. The payload carries the exception
-class and message. Exception attributes such as `name` and `obj`, nonstock
+with the heap reached by operand evaluation. The payload carries the
+exception class and message. Exception attributes such as `name` and `obj`, nonstock
 receivers, and descriptor writes are outside this profile. A message-bearing
 assertion evaluates the message only if its condition is false. Exact text
 becomes the single `AssertionError` argument. A reached message evaluation
@@ -855,12 +861,12 @@ error propagates as the completion.
 
 Entered calls inside these suites, handler targets, nested try, cleanup,
 and exception chaining are outside the profile. The unchanged
-`test_object_class.py` prefix through line 16 completes with the
-supplemental stock classes and both pinned helper placements. It throws
-on the store and selects the tuple handler. The four fixed seeds still
-reach missing `object` on the prefix. The next rejected prefix adds
-`hasattr(object(), "__dict__")` at line 17. Preparing the allocated
-receiver and checking that double-underscore name need separate rules.
+`test_object_class.py` prefix through line 17 completes with the
+supplemental stock bindings and both pinned helper placements. It throws
+on the store, selects the tuple handler, and queries a third instance
+for `__dict__`. The four fixed profiles stop at missing `object` on line 3
+of the admitted prefix. The full pin is rejected during function-body
+lowering at the first nested class definition on line 19.
 
 The adjacent keyword discard profile checks a bare call immediately
 after its undecorated function definition. The definition has one required

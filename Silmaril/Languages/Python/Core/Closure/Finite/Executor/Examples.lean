@@ -122,8 +122,8 @@ private theorem returnedRun (value : Value) :
     (semanticIn table.project globals).Execution (returning value).project
       [none, some (.resume (.ok value)), none, none, some (.complete (.ok value))] (completed value)
       [(returning value).project, returned value, resumed value, stored value, delivered value, completed value] := by
-  refine .stepL (.ret (.literal value)) (.stepL (.resume _ caller [] (.ok value)) ?_)
-  refine .stepL (.receive rfl (.ok ?_)) (.stepL (.ret (.read output)) (.stepL (.complete _ _) (.refl _)))
+  refine .stepL (.ret (.literal residual.project value)) (.stepL (.resume _ caller [] (.ok value)) ?_)
+  refine .stepL (.receive rfl (.ok ?_)) (.stepL (.ret (.read residual.project output)) (.stepL (.complete _ _) (.refl _)))
   rfl
 
 private theorem returnReadback (value : Value) :
@@ -179,7 +179,7 @@ private theorem failingAssertionRun :
       [(asserting (.literal .none)).project, .delivering residual.project [assertionCaller] assertionFailure,
         .receiving residual.project assertionCaller [] assertionFailure,
         .delivering residual.project [] assertionFailure, .finished residual.project assertionFailure] :=
-  .stepL (.assertFalse (.literal .none) rfl)
+  .stepL (.assertFalse (.literal residual.project .none) rfl)
     (.stepL (.resume _ _ _ _) (.stepL (.receiveError _ _ _ _) (.stepL (.complete _ _) (.refl _))))
 
 example : ∃ final states, (presentedIn table globals).Execution (asserting (.literal .none))

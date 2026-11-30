@@ -27,7 +27,7 @@ structure Plan (layout : Layout) (operand read : Type) where
   otherwise : List (Action layout operand)
 
 structure Operations (layout : Layout) (environment operand read : Type) where
-  eval : environment → operand → Except Failure Value
+  eval : environment → operand → EStateM.Result Failure environment Value
   readName : environment → read → Except Failure Value
   heap : environment → Heap
   write : environment → Slot layout → Value → Except Failure environment
@@ -42,36 +42,54 @@ def Outcome.map {first second : Type} (project : first → second) (outcome : Ou
 
 variable {layout : Layout} {environment operand read : Type}
 
-def assertionFailure (eval : operand → Except Failure Value) : Option operand → Failure
-  | none => .defined .assertionError
+/-- Project both success and failure with their reached state. -/
+def mapReached {first second α : Type} (project : first → second) :
+    EStateM.Result Failure first α → EStateM.Result Failure second α
+  | .ok value reached => .ok value (project reached)
+  | .error failure reached => .error failure (project reached)
+
+def assertionFailure (eval : environment → operand → EStateM.Result Failure environment Value)
+    (before : environment) : Option operand → EStateM.Result Failure environment Unit
+  | none => .error (.defined .assertionError) before
   | some message =>
-    match eval message with
-    | .ok (.text text) => .defined (.raisedInstance (.message .assertionError text))
-    | .ok _ => .unsupportedAssertionMessage
-    | .error failure => failure
+    match eval before message with
+    | .ok (.text text) reached => .error (.defined (.raisedInstance (.message .assertionError text))) reached
+    | .ok _ reached => .error .unsupportedAssertionMessage reached
+    | .error failure reached => .error failure reached
 
 def step (ops : Operations layout environment operand read) (active : Option RuntimeError)
-    (before : environment) : Action layout operand → Except Failure environment
-  | .store destination source => (ops.eval before source).bind (ops.write before destination)
+    (before : environment) : Action layout operand → EStateM.Result Failure environment Unit
+  | .store destination source =>
+    match ops.eval before source with
+    | .ok value reached =>
+      match ops.write reached destination value with
+      | .ok next => .ok () next
+      | .error failure => .error failure reached
+    | .error failure reached => .error failure reached
   | .storeAttribute receiver name source =>
-    (ops.eval before source).bind fun _ =>
-      (ops.eval before receiver).bind fun target =>
-        .error (target.rejectStockAttributeStore (ops.heap before) name)
+    match ops.eval before source with
+    | .ok _ afterSource =>
+      match ops.eval afterSource receiver with
+      | .ok target reached => .error (target.rejectStockAttributeStore (ops.heap reached) name) reached
+      | .error failure reached => .error failure reached
+    | .error failure reached => .error failure reached
   | .assert test message =>
-    (ops.eval before test).bind fun value =>
-      if value.truth (ops.heap before) then .ok before
-      else .error (assertionFailure (ops.eval before) message)
-  | .reraise => .error (.defined (active.getD .noActiveException))
+    match ops.eval before test with
+    | .ok value reached =>
+      if value.truth (ops.heap reached) then .ok () reached
+      else assertionFailure ops.eval reached message
+    | .error failure reached => .error failure reached
+  | .reraise => .error (.defined (active.getD .noActiveException)) before
 
 /-- Successful writes settle before the next action. The failed action's
-environment remains available to the handler in the same frame. -/
+reached environment remains available to the handler in the same frame. -/
 def runSuite (ops : Operations layout environment operand read) (active : Option RuntimeError) :
     environment → List (Action layout operand) → Outcome environment
   | before, [] => ⟨before, .ok ()⟩
   | before, action :: rest =>
     match step ops active before action with
-    | .ok reached => runSuite ops active reached rest
-    | .error failure => ⟨before, .error failure⟩
+    | .ok _ reached => runSuite ops active reached rest
+    | .error failure reached => ⟨reached, .error failure⟩
 
 def checkedClass (value : Value) : Except Failure ExceptionClass :=
   (Exception.handlerClass value).checked.mapError

@@ -1,5 +1,6 @@
 schema = 1
 status = "obligations-only"
+shards = ["lifetime.toml", "blocking-lists.toml", "pubsub-coverage.toml", "experimental/atomic-script.toml"]
 
 [claim]
 unit = "Pinned release × build × loaded components × mode and role × initial settings × environment assumptions × observation boundary"

@@ -937,7 +937,8 @@ theorem textSliceOperand_agrees {layout : Core.Closure.Layout} (space : Namespac
           | _ => .unsupported) := by
   cases sliced : receiver.slice? bounds <;>
     simp [lowerCallOperand, Core.Module.SeededCall.Operand.eval, Core.Module.Functions.Operand.lower,
-      Core.Closure.Executor.Operand.evalIn, sliced, Except.map, Except.mapError, seededValue]
+      Core.Closure.Executor.Operand.evalIn, Core.Closure.Executor.Operand.prepareIn,
+      Core.Closure.Executor.Operand.evalWith, Core.Closure.Executor.withHeap, Core.Closure.Executor.preparationResult, sliced, Except.map, Except.mapError, seededValue]
 
 theorem observeArgumentIn_textSlice {space : Namespace} {context : CallContext}
     {receiver result : Core.Text} {bounds : Core.SliceBounds} (allowEscaped : Bool)
