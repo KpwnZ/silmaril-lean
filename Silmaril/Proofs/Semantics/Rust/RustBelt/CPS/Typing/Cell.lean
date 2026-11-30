@@ -17,15 +17,13 @@ open Iris Iris.BI Iris.Std Iris.ProgramLogic Lifetime
 variable {GF : BundledGFunctors} [G : TypeG GF]
 local bi (IProp GF)
 
-private theorem identity_typed (source target : PackedType GF) (src : TyWf source)
-    (dst : TyWf target) (box : packedBox source = packedBox target) :
-    TypedVal cellNew (packedUnaryFunction (cellUnaryParams source target src dst)).own := by
-  let sig := cellUnaryParams source target src dst
-  let fp := fun _ : Unit => sig
+theorem cell_identity_own {A : Type} (fp : A → FunctionParams GF 1)
+    (box : ∀ a, packedBox (fp a).args[0] = packedBox (fp a).result) (tid : NaInvPoolName) :
+    ⊢ functionOwnership fp tid [cellNew] := by
   let params := Vector.singleton (.named "x" : Binder)
-  have body (x : Unit) (κ : Lft) (k : Value) (args : Vector Value 1) :
-      ⊢ typedBody ((fp x).external κ) [(κ, [])] [returnCont κ k (packedBox (fp x).result)]
-        (functionInputs (fp x) args)
+  have body (a : A) (κ : Lft) (k : Value) (args : Vector Value 1) :
+      ⊢ typedBody ((fp a).external κ) [(κ, [])] [returnCont κ k (packedBox (fp a).result)]
+        (functionInputs (fp a) args)
         (functionBody .anon (.named "return") params cellIdentityBody rfl k args) := by
     have single : args = Vector.singleton args[0] := by
       apply Vector.ext
@@ -40,36 +38,44 @@ private theorem identity_typed (source target : PackedType GF) (src : TyWf sourc
       have fixed := subst_eq_self_of_closed _ "return" k.toExpr (args[0]).closed (by simp)
       simp [cellIdentityBody, params, Expr.substValues, Expr.substList, Expr.substBinder,
         Expr.subst, Expr.substEach, fixed]
-    have inputs : functionInputs (fp x) args = [.hasty args[0].toExpr (packedBox target)] := by
+    have arg : (fp a).args = Vector.singleton (fp a).args[0] := by
+      apply Vector.ext
+      intro i hi
+      obtain rfl : i = 0 := by omega
+      exact (Vector.getElem_singleton _).symm
+    have input : (fp a).args.toList = [(fp a).args[0]] := congrArg Vector.toList arg
+    have inputs : functionInputs (fp a) args =
+        [.hasty args[0].toExpr (packedBox (fp a).result)] := by
       unfold functionInputs
-      rw [list]
-      change [TypeCtxEntry.hasty args[0].toExpr (packedBox source)] = _
-      rw [box]
+      rw [list, input]
+      change [TypeCtxEntry.hasty args[0].toExpr (packedBox (fp a).args[0])] = _
+      rw [box a]
     rw [reduced, inputs]
-    let ret := returnCont κ k (packedBox target)
-    change ⊢ typedBody (sig.external κ) [(κ, [])] [ret]
-      [.hasty args[0].toExpr (packedBox target)] (.app k.toExpr [args[0].toExpr])
-    exact typed_body_jump (sig.external κ) [ret] ret (Vector.singleton args[0]) List.mem_cons_self
+    let ret := returnCont κ k (packedBox (fp a).result)
+    exact typed_body_jump ((fp a).external κ) [ret] ret (Vector.singleton args[0]) List.mem_cons_self
+  exact function_value_own fp .anon (.named "return") params cellIdentityBody rfl body tid
+
+theorem cell_identity_typed {A : Type} (fp : A → FunctionParams GF 1)
+    (box : ∀ a, packedBox (fp a).args[0] = packedBox (fp a).result) :
+    TypedVal cellNew (functionOwnership fp) := by
   intro E L
   iunfold typedInstruction
   iintro %tid _ _ Hpool Hlocal _
   iapply wp_value (show Language.IntoVal cellNew.toExpr cellNew from ⟨rfl⟩)
   iframe Hpool Hlocal
-  iapply (type_ctx_value tid cellNew (packedUnaryFunction sig).own).mpr
-  have own : (packedUnaryFunction sig).own = functionOwnership fp := rfl
-  isimp only [own]
-  have typed := function_value_own fp .anon (.named "return") params cellIdentityBody rfl body tid
-  change ⊢ functionOwnership fp tid [cellNew] at typed
-  iapply typed
+  iapply (type_ctx_value tid cellNew (functionOwnership fp)).mpr
+  iapply cell_identity_own fp box tid
 
 theorem cell_new_type (ty : PackedType GF) (wf : TyWf ty) :
     TypedVal cellNew (packedUnaryFunction (cellUnaryParams ty (cellType ty) wf (cellWf ty wf))).own :=
-  identity_typed ty (cellType ty) wf (cellWf ty wf) rfl
+  cell_identity_typed (fun _ : Unit => cellUnaryParams ty (cellType ty) wf (cellWf ty wf))
+    (fun _ => rfl)
 
 theorem cell_into_inner_type (ty : PackedType GF) (wf : TyWf ty) :
     TypedVal cellIntoInner
       (packedUnaryFunction (cellUnaryParams (cellType ty) ty (cellWf ty wf) wf)).own :=
-  identity_typed (cellType ty) ty (cellWf ty wf) wf rfl
+  cell_identity_typed (fun _ : Unit => cellUnaryParams (cellType ty) ty (cellWf ty wf) wf)
+    (fun _ => rfl)
 
 theorem wp_cell_bool_store (κ : Lft) (tid : NaInvPoolName) (l : Location) (q : Qp)
     (E F : CoPset) (hE : ↑lftN ⊆ E) (hNE : ↑(shrCellN l) ⊆ E) (hNF : ↑(shrCellN l) ⊆ F) :
