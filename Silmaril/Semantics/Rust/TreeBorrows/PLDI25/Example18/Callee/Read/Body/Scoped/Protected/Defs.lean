@@ -105,6 +105,44 @@ abbrev Closes (m : Model) (loc : Location) (old via : Sparse.NumericTag)
   Parent m t' s' ∧ Source.StateWF t' ∧
   (ChildOwners m loc old via child).erase child = m.owners ∧ Released child t' s'
 
+/-- The initialized byte in the child reborrow, addressed by an actual numeric tag. -/
+@[expose] def bytePlace (loc : Location) (tag : Sparse.NumericTag) : Sparse.Place :=
+  ⟨loc, tag, 1⟩
+
+/-- A related byte and a read-only access certificate. Neither side needs
+write permission at this tag. -/
+abbrev ByteRead (m : Model) (loc : Location) (tag : Sparse.NumericTag) (t s : Sparse.State) :=
+  ∃ v w, m.scalarRel v w ∧ t.heap loc = some v ∧ s.heap loc = some w ∧
+    t.blocks.read t.calls (bytePlace loc tag) = some t.blocks ∧
+    s.blocks.read s.calls (bytePlace loc tag) = some s.blocks
+
+/-- Paired copies of the certified byte with universal inversion of the target. -/
+abbrev Copies (m : Model) (loc : Location) (tag : Sparse.NumericTag) (t s : Sparse.State)
+    (framesT framesS : List Source.Frame) :=
+  let copy : Source.Expr := .copy (.place (bytePlace loc tag))
+  ∃ v w, m.scalarRel v w ∧
+    Entry.Scheduled.Step m.targetProgram t (Source.fill framesT copy)
+      (asThread (Source.fill framesT (.val [v]))) t ∧
+    (∀ {next state}, Entry.Scheduled.Step m.targetProgram t (Source.fill framesT copy) next state →
+      next = asThread (Source.fill framesT (.val [v])) ∧ state = t) ∧
+    Entry.Scheduled.Step m.sourceProgram s (Source.fill framesS copy)
+      (asThread (Source.fill framesS (.val [w]))) s
+
+/-- A literal resumed read in the continuation of the explicit close. -/
+@[expose] def closeThenCopy (child : CallId) (loc : Location) (tag : Sparse.NumericTag) : Source.Expr :=
+  OpenCall.seq (.endCall (.val [.callId child])) (.copy (.place (bytePlace loc tag)))
+
+abbrev ClosesAndCopies (m : Model) (loc : Location) (old via tag : Sparse.NumericTag)
+    (child : CallId) (t s : Sparse.State) :=
+  let input : Thread := .inl (closeThenCopy child loc tag)
+  let afterT := closed t child
+  let afterS := closed s child
+  ∃ v w, m.scalarRel v w ∧
+    Concurrent.LocalSteps (Entry.Scheduled.Step m.targetProgram) 3 input t (.inr (.val [v])) afterT ∧
+    Concurrent.LocalSteps (Entry.Scheduled.Step m.sourceProgram) 3 input s (.inr (.val [w])) afterS ∧
+    Parent m afterT afterS ∧ (ChildOwners m loc old via child).erase child = m.owners ∧
+    Released child afterT afterS
+
 /-- Only the initialized Reserved byte contributes an implicit read. -/
 @[expose] def closePlan (loc : Location) : ProtectorEnd.EndPlan :=
   ⟨[loc.1], fun _ => [loc.2]⟩

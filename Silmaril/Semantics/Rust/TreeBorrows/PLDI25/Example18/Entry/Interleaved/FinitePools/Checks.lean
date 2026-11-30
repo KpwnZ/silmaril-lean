@@ -21,6 +21,7 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Sco
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.Thms
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Steps
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.World
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.ChildRead
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Steps
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Steps
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Basic
@@ -1729,7 +1730,8 @@ example (safe : PoolSafe (Scheduled.Step scopedProgram) (loopPool false)) :
   exact ⟨block, atFT, matched, after, actual, aligned, source⟩
 
 
-open Callee.Read.Scoped.Protected (redex childTree)
+open Callee.Read.Scoped.Protected (childTree bytePlace ByteRead)
+open Loop.Scoped.Protected (ChildMode readPointer)
 open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped (resume)
 
 private def reborrowBody (id : Source.Expr) : Source.Expr :=
@@ -1738,8 +1740,12 @@ private def reborrowBody (id : Source.Expr) : Source.Expr :=
 private def reborrowParent : OpenCall.Function :=
   ⟨"unused", .letE (some "childCall") .initCall (reborrowBody (.var "childCall"))⟩
 
+private def childRoots : Sparse.Item := Allocation.root 3
+
+private def reborrowSite : Loop.Scoped.Protected.Reborrow := ⟨q.location, q.tag, childRoots⟩
+
 private def reborrowChild : OpenCall.Function :=
-  ⟨"id", .retag (.val [.pointer q.location q.tag]) (.var "id") .mutable false 1 .fnEntry⟩
+  ⟨"id", ChildMode.read.body reborrowSite (.var "id")⟩
 
 private def reborrowProgram : OpenCall.Program := fun name =>
   if name = "f" then some reborrowParent
@@ -1756,11 +1762,14 @@ private theorem reborrow_parent_applies :
     Option.some.injEq, childBinder, nestedBinder, reduceCtorEq, ite_false]
 
 private theorem reborrow_child_applies (child : CallId) :
-    reborrowChild.apply (.val [.callId child]) = redex q.location q.tag child := by
-  simp only [reborrowChild, OpenCall.Function.apply, redex, Expr.subst.eq_12,
-    Expr.subst.eq_17, Expr.subst.eq_1, ite_true, Result.toExpr]
+    reborrowChild.apply (.val [.callId child]) = ChildMode.read.body reborrowSite (.val [.callId child]) := by
+  have distinct : "protected" ≠ "id" := by decide
+  simp only [reborrowChild, OpenCall.Function.apply, ChildMode.body, readPointer,
+    Expr.subst.eq_13, Expr.subst.eq_12, Expr.subst.eq_17, Expr.subst.eq_9, Expr.subst.eq_7,
+    Expr.subst.eq_1, Option.some.injEq, distinct, ite_false, ite_true, Result.toExpr]
 
-private def childRoots : Sparse.Item := Allocation.root 3
+private def afterChildRetag (via : Sparse.NumericTag) : Source.Expr :=
+  .letE (some "protected") (.val [.pointer q.location via]) (readPointer (.var "protected"))
 
 private def taggedChildState (s : Sparse.State) (child : CallId) : Sparse.State :=
   Entry.retagRoot (Entry.initCall s) q.location q.tag child childRoots
@@ -1772,22 +1781,26 @@ private def reborrowFinish (rest : Source.Expr) (s : Sparse.State) (child : Call
   pool (asThread rest, closed (childAfterPeer s child) child) [.inl Loop.call]
 
 private theorem reborrow_schedule {side : Bool} {block : Block} {atF : Sparse.State} {rest : Source.Expr}
-    {child : CallId} {via : Sparse.NumericTag}
+    {child : CallId} {via : Sparse.NumericTag} {value : Sparse.Scalar}
     (entryRun : Prefix reborrowProgram 1 block 12 (Scheduled.initial aliased (1, 0) 1 (.val []) (.val []) side)
       (.inl (seq (OpenCall.callExpr "f" (.val [])) rest), atF))
     (opened : Scheduled.Step reborrowProgram atF
       (seq (.letE (some "childCall") .initCall (reborrowBody (.var "childCall"))) rest)
       (.inl (seq (.letE (some "childCall") (.val [.callId child]) (reborrowBody (.var "childCall"))) rest))
       (Entry.initCall atF))
-    (tagged : Scheduled.Step reborrowProgram (Entry.initCall atF) (seq (inside child (redex q.location q.tag child)) rest)
-      (.inl (seq (inside child (.val [.pointer q.location via])) rest)) (taggedChildState atF child))
+    (tagged : Scheduled.Step reborrowProgram (Entry.initCall atF)
+      (seq (inside child (ChildMode.read.body reborrowSite (.val [.callId child]))) rest)
+      (.inl (seq (inside child (afterChildRetag via)) rest)) (taggedChildState atF child))
+    (loaded : Scheduled.Step reborrowProgram (childAfterPeer atF child)
+      (seq (inside child (.copy (.place (bytePlace q.location via)))) rest)
+      (.inl (seq (inside child (.val [value])) rest)) (childAfterPeer atF child))
     (closedChild : Scheduled.Step reborrowProgram (childAfterPeer atF child)
-      (seq (Callee.Read.Scoped.exit child (.pointer q.location via)) rest)
-      (.inl (seq (seq (.val [.poison]) (.val [.pointer q.location via])) rest))
+      (seq (Callee.Read.Scoped.exit child value) rest)
+      (.inl (seq (seq (.val [.poison]) (.val [value])) rest))
       (closed (childAfterPeer atF child) child))
     (peerReady : StablePermit p (taggedChildState atF child)) :
     PoolSteps (Scheduled.Step reborrowProgram) (loopPool side)
-      (List.replicate 12 0 ++ [0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0]) (reborrowFinish rest atF child) := by
+      (List.replicate 12 0 ++ [0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0]) (reborrowFinish rest atF child) := by
   have outer {a b : Source.Expr} {s s' : Sparse.State}
       (plan : Source.PrimStep (Allocation.Head reborrowProgram) a s b s' []) :
       Scheduled.Step reborrowProgram s (seq a rest) (.inl (seq b rest)) s' :=
@@ -1800,13 +1813,18 @@ private theorem reborrow_schedule {side : Bool} {block : Block} {atF : Sparse.St
   have callH := outer (dispatch_plan (program := reborrowProgram) (s := Entry.initCall atF)
     (child := child) (arg := .val [.callId child]) (fn := reborrowChild) rfl)
   rw [reborrow_child_applies] at callH
-  let ptr := Sparse.Scalar.pointer q.location via
   let afterPeer := childAfterPeer atF child
   let returned := closed afterPeer child
-  have bound := outer (bind_value (program := reborrowProgram) afterPeer child ptr)
-  have resumed := outer (resume (program := reborrowProgram) returned ptr)
+  have bindPtr := outer
+    (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.bind_pointer
+      afterPeer child q.location via)
+  have deref :=
+    (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.deref_pointer
+      (program := reborrowProgram) afterPeer child q.location via rest).1
+  have bound := outer (bind_value (program := reborrowProgram) afterPeer child value)
+  have resumed := outer (resume (program := reborrowProgram) returned value)
   have continued := (checked [] (bind_head (program := reborrowProgram) (s := returned)
-    (v := ptr) (binder := none) (body := rest))).1
+    (v := value) (binder := none) (body := rest))).1
   apply append_steps (prefix_pool entryRun _)
   apply PoolSteps.cons (.run rfl callF)
   apply PoolSteps.cons (.run rfl opened)
@@ -1814,11 +1832,12 @@ private theorem reborrow_schedule {side : Bool} {block : Block} {atF : Sparse.St
   apply PoolSteps.cons (.run rfl callH)
   apply PoolSteps.cons (.run rfl tagged)
   exact append_steps (Loop.cycle_at (by rfl) peerReady)
-    (.cons (.run rfl bound) (.cons (.run rfl closedChild) (.cons (.run rfl resumed) (.cons (.run rfl continued) .refl))))
+    (.cons (.run rfl bindPtr) (.cons (.run rfl deref) (.cons (.run rfl loaded)
+      (.cons (.run rfl bound) (.cons (.run rfl closedChild) (.cons (.run rfl resumed) (.cons (.run rfl continued) .refl)))))))
 
--- In both literal pools h returns the fresh reborrow. The loop writes at p
--- while the new strong protector is live at q. The close executes its read
--- and releases the child before the original caller continues.
+-- The looping peer writes at p while the strong protector at q is live.
+-- Each h loads the same byte through its newly returned pointer and closes
+-- the child. Both retained numeric paths are still readable after close.
 private theorem reborrow_client :
     ∃ block atFT atFS,
       let m := Scheduled.model reborrowProgram reborrowProgram (fun _ => False) Eq Eq view owners aliased
@@ -1827,7 +1846,7 @@ private theorem reborrow_client :
       let via := atFS.nextTag
       let target := reborrowFinish m.restFT atFT child
       let source := reborrowFinish m.restFS atFS child
-      let schedule := List.replicate 12 0 ++ [0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0]
+      let schedule := List.replicate 12 0 ++ [0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0]
       PoolSteps (Scheduled.Step reborrowProgram) (loopPool true) schedule target ∧
       PoolSteps (Scheduled.Step reborrowProgram) (loopPool false) schedule source ∧
       Callee.Read.Scoped.Protected.Live m q.location q.tag via child childRoots
@@ -1838,6 +1857,8 @@ private theorem reborrow_client :
       (Callee.Read.Scoped.Protected.ChildOwners m q.location q.tag via child).erase child = m.owners ∧
       StablePermit p target.state ∧ StablePermit p source.state ∧
       Scheduled.Read.PublicRead m.view m.owners m.loc target.state source.state p ∧
+      ByteRead m q.location q.tag target.state source.state ∧ ByteRead m q.location via target.state source.state ∧
+      target.state.heap q.location = some (.integer 3) ∧ source.state.heap q.location = some (.integer 3) ∧
       target.state.heap p.location = some (.integer 20) ∧ source.state.heap p.location = some (.integer 20) ∧
       target.state.blocks q.location.1 = some (childTree childRoots q.location q.tag via child) ∧
       source.state.blocks q.location.1 = some (childTree childRoots q.location q.tag via child) := by
@@ -1883,7 +1904,9 @@ private theorem reborrow_client :
   have bound : Entry.OwnersBelow m.owners (Entry.initCall atFS).nextTag :=
     single_parent_bound (s := atFS) (block := block) reserved.world.framed
   obtain ⟨tagT, _, tagS, live⟩ :=
-    Callee.Read.Scoped.Protected.acquire empty wfT site' bound (childFrames m.restFT) (childFrames m.restFS)
+    Callee.Read.Scoped.Protected.acquire empty wfT site' bound
+      (.letRhs (some "protected") (readPointer (.var "protected")) :: childFrames m.restFT)
+      (.letRhs (some "protected") (readPointer (.var "protected")) :: childFrames m.restFS)
   have permitT := Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
     keptPT loop_permit
   have permitS := Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
@@ -1908,23 +1931,38 @@ private theorem reborrow_client :
   have readWritten := Readers.overwrite_read (v := .integer 20) (w := .integer 20)
     (t := taggedChildState atFT child) (s := taggedChildState atFS child) atT atS readTagged
   have readClosed := Callee.Read.Scoped.Protected.close_read interleaved other readWritten
+  have heapQ3 : aliased.heap q.location = some (.integer 3) := rfl
+  have atQT : atFT.heap q.location = some (.integer 3) := keptQT.heap.trans heapQ3
+  have atQS : atFS.heap q.location = some (.integer 3) := keptQS.heap.trans heapQ3
+  have differentByte : q.location ≠ p.location := by decide
+  have valueT : (childAfterPeer atFT child).heap q.location = some (.integer 3) := by
+    simpa [childAfterPeer, overwrite, taggedChildState, Entry.retagRoot, Entry.initCall, differentByte] using atQT
+  have valueS : (childAfterPeer atFS child).heap q.location = some (.integer 3) := by
+    simpa [childAfterPeer, overwrite, taggedChildState, Entry.retagRoot, Entry.initCall, differentByte] using atQS
+  obtain ⟨_, _, _, _, _, accessT, accessS⟩ := Callee.Read.Scoped.Protected.live_child_read interleaved
+  have readT := (checked (childFrames m.restFT)
+    (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped.Protected.copy_byte_head
+      (program := reborrowProgram) (s := childAfterPeer atFT child) valueT accessT)).1
+  have readS := (checked (childFrames m.restFS)
+    (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped.Protected.copy_byte_head
+      (program := reborrowProgram) (s := childAfterPeer atFS child) valueS accessS)).1
   let closeFrames (rest : Source.Expr) : List Source.Frame :=
-    [.letRhs none (.val [.pointer q.location via]), .letRhs none rest]
+    [.letRhs none (.val [.integer 3]), .letRhs none rest]
   obtain ⟨closeT, _, closeS, world, closeWF, ownerMap, released⟩ :=
     Callee.Read.Scoped.Protected.close interleaved (closeFrames m.restFT) (closeFrames m.restFS)
-  have runT := reborrow_schedule preT startT tagT closeT peerT
-  have runS := reborrow_schedule preS startS tagS closeS peerS
+  have runT := reborrow_schedule preT startT tagT readT closeT peerT
+  have runS := reborrow_schedule preS startS tagS readS closeS peerS
+  have rootRead := Callee.Read.Scoped.Protected.resumed_read interleaved (.inl rfl)
+  have childRead := Callee.Read.Scoped.Protected.resumed_read interleaved (.inr rfl)
   have keeps (s : Sparse.State) : Callee.Read.Scoped.Protected.ParentMemory m s
       (closed (childAfterPeer s child) child) :=
     Callee.Read.Scoped.Protected.parent_memory rootBlock awayQ sep.pointerBlock
   have restored := Callee.Read.Scoped.Protected.resume_reserved reserved world closeWF (keeps atFT) (keeps atFS)
   refine ⟨block, atFT, atFS, runT, runS, interleaved, restored, released, distinct, ownerMap,
     peer_closed (overwrite_permit peerT p.location (.integer 20)),
-    peer_closed (overwrite_permit peerS p.location (.integer 20)), readClosed, ?_, ?_,
+    peer_closed (overwrite_permit peerS p.location (.integer 20)), readClosed, rootRead, childRead, valueT, valueS, ?_, ?_,
     interleaved.target, interleaved.source⟩
   all_goals simp [reborrowFinish, pool, closed, childAfterPeer, overwrite]
-
-private def reborrowSite : Loop.Scoped.Protected.Reborrow := ⟨q.location, q.tag, childRoots⟩
 
 private theorem reborrow_peers : Loop.Scoped.Protected.PeerSites reborrowSite [[p]] :=
   fun lookup member => store_away lookup member q rfl
@@ -1946,7 +1984,7 @@ private theorem reborrow_ready :
   have f : Loop.Scoped.Protected.EntryBodies reborrowProgram reborrowProgram (.val []) (.val []) :=
     ⟨reborrowParent, reborrowParent, rfl, rfl, reborrow_parent_applies, reborrow_parent_applies⟩
   have h : Loop.Scoped.Protected.ChildBodies reborrowProgram reborrowProgram reborrowSite :=
-    ⟨reborrowChild, reborrowChild, rfl, rfl, fun child => ⟨reborrow_child_applies child, reborrow_child_applies child⟩⟩
+    ⟨reborrowChild, reborrowChild, .read, rfl, rfl, fun child => ⟨reborrow_child_applies child, reborrow_child_applies child⟩⟩
   have g : Loop.Scoped.GCertificate reborrowProgram reborrowProgram (.val []) (.val []) (· = p) (fun _ => False) Eq :=
     .inl (Callee.Read.read_body_certificate (by rfl) (by rfl) (by simp) rfl)
   obtain ⟨block, policy, programs, linked⟩ :=
@@ -1967,7 +2005,7 @@ example (safe : PoolSafe (Scheduled.Step reborrowProgram) (loopPool false)) :
         (1, 0) 1 modelBlock (.val []) (.val []) (.val []) (.val [])
       let rest := OpenCall.afterF (Allocation.cell aliased block) aliased.nextCall (.val []) true
       let target := reborrowFinish rest atFT child
-      let schedule := List.replicate 12 0 ++ [0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0]
+      let schedule := List.replicate 12 0 ++ [0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0]
       PoolSteps (Scheduled.Step reborrowProgram) (loopPool true) schedule target ∧
       MatchesSchedule schedule matched ∧
       PoolSteps (Scheduled.Step reborrowProgram) (loopPool false) matched after ∧
