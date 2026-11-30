@@ -71,7 +71,6 @@ CHECK_TARGETS += PEGRulesTests
 CHECK_TARGETS += PEGCanonicalWhileTests
 CHECK_TARGETS += +Silmaril.SSA.Isotope.LetParIter.Refinement.Thms
 CHECK_TARGETS += +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Lowering.Axioms
-CHECK_TARGETS += +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Obstruction.Axioms
 CHECK_TARGETS += DatetimeFalsehoodClockTests
 
 SQLITE_LEMON_SOURCE_TARGET := +Silmaril.Formats.Sqlite.Grammar.Lemon.Pinned.Thms
@@ -385,7 +384,6 @@ check-integrations:
 # RVSDG and LambdaSSA, Wasm component and Cerberus oracle regressions.
 check-integrations-ssa:
 	$(if $(filter Silmaril +Silmaril.SSA.Isotope.LetParIter.Refinement.% +Silmaril.Proofs.SSA.Isotope.LetParIter.Refinement.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.SSA.Isotope.LetParIter.Refinement.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/LetParIterRefinement.lean)
-	$(if $(filter Silmaril +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Obstruction.Axioms +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Obstruction.Regression,$(CHECK_TARGETS)),$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/BrookesLetParIterObstruction.lean)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.ActionScript.% +Silmaril.Proofs.SSA.RVSDG.ActionScript.% +Silmaril.Languages.Rust.ActionScript.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.SSA.RVSDG.ActionScript.Thms +Silmaril.Languages.Rust.ActionScript.Defs +Silmaril.SSA.RVSDG.Isomorphism.Defs && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDGActionScript.lean)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.OrderedRuntime.% +Silmaril.Proofs.SSA.RVSDG.OrderedRuntime.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.SSA.RVSDG.OrderedRuntime.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDGOrderedRuntime.lean)
 	$(if $(filter ci_cerberus_genuine_oracle,$(CHECK_TARGETS)),$(MAKE) cerberus-oracle)

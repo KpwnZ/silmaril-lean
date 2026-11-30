@@ -1,6 +1,7 @@
 module
 
 import Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Obstruction.Regression
+import Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Obstruction.Checks
 meta import Lean.Elab.Command
 meta import Lean.Util.CollectAxioms
 
