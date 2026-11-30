@@ -87,10 +87,10 @@ def matches_spec(actual, spec):
             and (spec["replacement"] or len(set(actual)) == len(actual)))
 
 
-def check_model(cases, path, reference, expected_encodings):
+def check_model(cases, path, reference, expected_encodings, client_type=Client):
     seen_encodings = set()
     with connect(path) as connection:
-        client = Client(connection)
+        client = client_type(connection)
         info = bytes(client.request(b"INFO", b"server")["bulk"]).splitlines()
         assert f"redis_version:{reference['release']}".encode() in info
         assert b"redis_mode:standalone" in info and b"arch_bits:64" in info

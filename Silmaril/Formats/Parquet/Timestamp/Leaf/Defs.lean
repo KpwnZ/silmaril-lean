@@ -180,6 +180,8 @@ inductive DictionaryPageError where
   | payload (cause : Payload.Error)
   | parameters (cause : Timestamp.Page.Error)
   | references (cause : DictionaryIndex.Error)
+  | indexChunkByteLimit (remaining actual : Nat)
+  | indexChunkValueLimit (remaining actual : Nat)
   | plain (cause : ScalarPage.Error)
   deriving DecidableEq, Repr
 
@@ -202,11 +204,13 @@ inductive Error where
   | chunkByteLimit
   | chunkOverlap
   | framing (cause : Parquet.Page.Error)
+  | framingPage (pageIndex headerOffset : Nat) (cause : Parquet.Page.Error)
   | rowCount (expected actual : Nat)
   | crcUnsupported (pageIndex : Nat)
   | pageChecksum (pageIndex headerOffset : Nat) (cause : Parquet.Page.Checksum.Error)
   | page (pageIndex : Nat) (cause : Timestamp.Page.Error)
   | dictionaryChunkLimit
+  | dictionaryExpandedChunkLimit (maximum actual : Nat)
   | dictionaryMissing
   | dictionaryOffset
   | dictionaryMissingData
@@ -350,18 +354,22 @@ inductive ChunkPolicy (bound : Bound) where
   | standard (encoding : ChunkEncoding)
   | lz4RawPlain (admitted : bound.ModernOptional)
   | lz4RawRequiredPlain (admitted : bound.ModernRequired)
+  | lz4RawDictionary (admitted : bound.ModernOptional)
+  | lz4RawRequiredDictionary (admitted : bound.ModernRequired)
 
 @[expose] def ChunkPolicy.admitsCodec {bound : Bound} (policy : ChunkPolicy bound)
     (limits : Limits) (code : Int) : Bool :=
   match policy with
   | .standard encoding => encoding.admitsCodec limits code
-  | .lz4RawPlain _ | .lz4RawRequiredPlain _ => code == 7
+  | .lz4RawPlain _ | .lz4RawRequiredPlain _ | .lz4RawDictionary _ | .lz4RawRequiredDictionary _ => code == 7
 
 @[expose] def ChunkPolicy.admitsMetadata {bound : Bound} (policy : ChunkPolicy bound)
     (metadata : Footer.ColumnMetadata) (rows : Int) : Bool :=
   match policy with
   | .standard encoding => encoding.admitsMetadata metadata rows
   | .lz4RawPlain _ | .lz4RawRequiredPlain _ => ChunkEncoding.plain.admitsMetadata metadata rows
+  | .lz4RawDictionary _ | .lz4RawRequiredDictionary _ =>
+    metadata.encodings.contains 0 && ChunkEncoding.snappyDictionary.admitsMetadata metadata rows
 
 @[expose] def selectChunkFor (limits : Limits) (bound : Bound) (policy : ChunkPolicy bound)
     (index : Nat) : Except Error Chunk := do

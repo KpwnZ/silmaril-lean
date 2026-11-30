@@ -54,6 +54,22 @@ theorem Corresponds.mutable_step (c : Corresponds a g caller query instr input r
   Proofs.SSA.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.mutable_step c state pending encoded
 
 omit [HasTy P.Instr Syntax.Ty] in
+/-- Exact entry and local replay lift through the actual lexical runner
+without requiring compiler provenance for the named table. -/
+theorem lexical_tree_of_steps {C W : Type 1} [DecidableEq W]
+    (graph : CFG W K P.Instr) (exits : List K) (initial : W → Value α)
+    (start : C) (next : C → Tree E (Transfer α ⊕ C)) (encode : C → K × Value α)
+    (entry : graph.entry.evalJump (treeModel instr) initial = pure (encode start))
+    (localStep : ∀ c,
+      (next c >>= liftPure (Sum.map id encode)) =
+        mapReturn (CFG.Cyclic.stepSSA (treeModel instr) graph.blocks initial)
+          (liftPure fun p => FiniteCFG.packedTreeOutput (treeExitNumber exits p)) (encode c)) :
+    (CFG.Cyclic.runSSA (treeModel instr) graph initial >>= fun p =>
+      pure (FiniteCFG.packedTreeOutput (treeExitNumber exits p))) = iter next start :=
+  Proofs.SSA.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.lexical_tree_of_steps
+    graph exits initial start next encode entry localStep
+
+omit [HasTy P.Instr Syntax.Ty] in
 /-- Lift a checked packet representation through the original mutable runner.
 The encoded state may retain a typed payload at a pending ordered exit. -/
 theorem observe_eq_of_steps {C : Type 1}

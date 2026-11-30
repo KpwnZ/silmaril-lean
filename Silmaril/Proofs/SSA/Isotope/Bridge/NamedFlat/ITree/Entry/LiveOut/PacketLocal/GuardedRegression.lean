@@ -8,7 +8,18 @@ import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Gua
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Thms
+import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Handled.Thms
+import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Handled.Versioned.Thms
+import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Handled.NamedSSA.Thms
+import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Handled.NamedSSA.Callers.Thms
+import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Handled.Mixed.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.State.Thms
+import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Thms
+import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Verdict.Thms
+import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Compilation.Thms
+import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Composition.Thms
+import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Versioned.Thms
+import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Mixed.Thms
 import Mathlib.Tactic.FinCases
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.LiveBit.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Recognize.Thms
@@ -1567,6 +1578,324 @@ example : LiveOutList.observeNamed (listSource false) keys repeated seedStore li
   rw [checkedRepeated.profile.machine.observe_step leftBit configurations ⟨1, leftBit⟩]
   rfl
 
+namespace IndependentSSA
+
+-- The join argument is written on both incoming edges. The poll supplies
+-- false, then the self-edge supplies true to the same lexical parameter.
+private def lexicalSource (last : Bool) (wrongDecoder : Bool := false) :
+    CFG Reg Labels signature.Instr :=
+  ⟨.term (.br (keys 0) (.pair (.var .seed) .unit)),
+    [(keys 0, ⟨.arg, .let2 .again .alt (.val (.var .arg))
+      (.term (.case (.app .poll (.var .again))
+        .left (.br (keys 1) (.pair (.var .left) .unit))
+        .rest (.case (.val (.var .rest))
+          .left (.br (keys 3) (.pair (.var .left) .unit))
+          .tail (.case (.val (.var .tail))
+            .right (.br (keys 3) (.pair (.var .right) .unit))
+            .impossible (.br (keys 3) (.pair .unit .unit))))))⟩),
+     (keys 1, ⟨.arg, .let2 .again .alt (.val (.var .arg))
+       (.let1 .rest (.app (.literal true) .unit)
+         (.term (.case (.val (.var (if wrongDecoder then .rest else .again)))
+           .left (.br (keys 1) (.pair (.var .rest) .unit))
+           .right (.br (keys 2) (.pair (.var .again) .unit)))))⟩),
+     (keys 2, ⟨.arg, .let2 .again .alt (.val (.var .arg))
+       (.let1 .rest (.app (.literal last) .unit)
+         (.term (.br (keys 4) (.pair .unit (.pair (.var .again) (.pair (.var .rest) .unit))))))⟩),
+     (keys 3, ⟨.arg, .let2 .again .alt (.val (.var .arg))
+       (.let1 .left (.app (.literal false) .unit)
+         (.term (.br (keys 5) (.pair .unit (.pair (.var .left) (.pair (.var .left) .unit))))))⟩)]⟩
+
+private def admitLexical (last : Bool) (wrongDecoder : Bool := false) :=
+  LiveOutList.admitLexical? (P := signature) (slots := slots) (seed := Reg.seed) (names := keys)
+    (lexicalSource last wrongDecoder) literalValues 2
+
+private def lexical (last : Bool) : LiveOutList.LexicalChecked
+    (P := signature) (slots := slots) (seed := Reg.seed) (names := keys) (lexicalSource last) literalValues 2 :=
+  (admitLexical last).get (by cases last <;> decide +kernel)
+
+example (last : Bool) : (lexical last).admitted.source = lexicalSource last :=
+  (lexical last).source_eq
+
+-- Branching on the local literal instead of the decoded argument still
+-- typechecks, but fails exact readback of the recognized row.
+example : (admitLexical false true).isNone = true := by decide +kernel
+
+example : (Silmaril.Isotope.Bridge.NamedFlat.Entry.SSA.admit (P := signature)
+    (I := LiveOutList.lexicalInterface Reg.seed keys 2) (lexicalSource false true)
+    (fun i => .product (FixedCarrier.OrderedLiveOut.Identity.argumentType (slots := slots) i) .unit)).isSome = true := by
+  decide +kernel
+
+-- Inspect the inferred transition after the reply. The same written label
+-- receives a different Bit before the branch to the returning row.
+example : ((lexical true).profile.machine.control noSelection).step leftBit ⟨1, leftBit⟩ =
+    .inl ⟨1, rightBit⟩ := by rfl
+
+private theorem returns (last : Bool) :
+    (lexical last).observe seedStore handler 0 noSelection =
+      WithTop.some {Outcome.ret (0 : Tag) (projectedList [true, last]) 1} := by
+  rw [(lexical last).observe_machine configurations leftBit seedStore rfl,
+    (lexical last).profile.machine.observe_step leftBit configurations ⟨0, leftBit⟩]
+  cases last
+  · change (lexical false).profile.machine.observeAt configurations leftBit ⟨1, leftBit⟩ handler 1 noSelection = _
+    rw [(lexical false).profile.machine.observe_step leftBit configurations ⟨1, leftBit⟩]
+    rfl
+  · change (lexical true).profile.machine.observeAt configurations leftBit ⟨1, leftBit⟩ handler 1 noSelection = _
+    rw [(lexical true).profile.machine.observe_step leftBit configurations ⟨1, leftBit⟩]
+    rfl
+
+open LambdaSSA.UB.Overlay.Shape.DependentRequestTree.NativeExtraction.OpenOperands.Silent.Dispatch
+  (CodedModel)
+
+example :
+    let M : CodedModel signature.Instr Bit := ⟨Nat, leftBit, handler⟩
+    let entry := (lexical true).profile.codedEntry noSelection
+    LambdaSSA.UB.Overlay.denote entry.region (M.atEntry entry) (0 : Nat) =
+      WithTop.some {Outcome.ret (0 : Tag) (projectedList [true, true]) (1 : Nat)} :=
+  ((lexical true).observe_codedEntry configurations ⟨Nat, leftBit, handler⟩ seedStore rfl 0 noSelection).symm.trans
+    (returns true)
+
+example : (lexical true).observe seedStore handler 0 firstSelected = ⊤ := by
+  rw [(lexical true).observe_machine configurations leftBit seedStore rfl,
+    (lexical true).profile.machine.observe_step leftBit configurations ⟨0, leftBit⟩]
+  change (lexical true).profile.machine.observeAt configurations leftBit ⟨1, leftBit⟩ handler 1 firstSelected = _
+  rw [(lexical true).profile.machine.observe_step leftBit configurations ⟨1, leftBit⟩]
+  rfl
+
+private def secondReply : Syntax.StatePrimitives signature.Instr Nat :=
+  fun _ _ n => .ret (pack (L := Replies) ⟨1, unitPacket⟩) (n + 1)
+
+example : (lexical true).observe seedStore secondReply 0 noSelection =
+    WithTop.some {Outcome.ret (1 : Tag) (projectedList [false, false]) 1} := by
+  rw [(lexical true).observe_machine configurations leftBit seedStore rfl,
+    (lexical true).profile.machine.observe_step leftBit configurations ⟨0, leftBit⟩]
+  change (lexical true).profile.machine.observeAt configurations leftBit ⟨3, unitPacket⟩ secondReply 1 noSelection = _
+  rw [(lexical true).profile.machine.observe_step leftBit configurations ⟨3, unitPacket⟩]
+  rfl
+
+example :
+    let cutoff := (lexical false).profile.machine.productCutoff configurations leftBit
+      (lexical true).profile.machine replies noSelection noSelection
+    ∃ (prim : Syntax.Primitives signature.Instr cutoff) (s : Fin cutoff),
+      ¬ (lexical false).observe seedStore prim s noSelection ≤ (lexical true).observe seedStore prim s noSelection :=
+  (lexical false).rejection_witness (lexical true) configurations leftBit replies seedStore seedStore
+    noSelection noSelection rfl rfl (by decide +kernel)
+
+-- Only the left caller can poll and reach the differing ordered field.
+-- These tables write all their own lexical bindings and packet operands.
+private def callerLexicalSource (last : Bool) : CFG Reg Labels signature.Instr :=
+  ⟨.term (.br (keys 0) (.pair (.var .seed) .unit)),
+    [(keys 0, ⟨.arg, .let2 .again .alt (.val (.var .arg))
+      (.let1 .rest (.app (.literal false) .unit)
+        (.term (.case (.val (.var .again))
+          .left (.br (keys 1) (.pair (.var .rest) .unit))
+          .right (.br (keys 2) (.pair (.var .again) .unit)))))⟩),
+     (keys 1, ⟨.arg, .let2 .again .alt (.val (.var .arg))
+      (.term (.case (.app .poll (.var .again))
+        .left (.br (keys 2) (.pair (.var .left) .unit))
+        .rest (.case (.val (.var .rest))
+          .left (.br (keys 3) (.pair (.var .left) .unit))
+          .tail (.case (.val (.var .tail))
+            .right (.br (keys 3) (.pair (.var .right) .unit))
+            .impossible (.br (keys 3) (.pair .unit .unit))))))⟩),
+     (keys 2, ⟨.arg, .let2 .again .alt (.val (.var .arg))
+       (.let1 .rest (.app (.literal false) .unit)
+         (.term (.br (keys 4) (.pair .unit (.pair (.var .again) (.pair (.var .rest) .unit))))))⟩),
+     (keys 3, ⟨.arg, .let2 .again .alt (.val (.var .arg))
+       (.let1 .left (.app (.literal true) .unit)
+         (.let1 .right (.app (.literal last) .unit)
+           (.term (.br (keys 5) (.pair .unit (.pair (.var .left) (.pair (.var .right) .unit)))))))⟩)]⟩
+
+private def admitCallerLexical (last : Bool) :=
+  LiveOutList.admitLexical? (P := signature) (slots := slots) (seed := Reg.seed) (names := keys)
+    (callerLexicalSource last) literalValues 2
+
+private def callerLexical (last : Bool) : LiveOutList.LexicalChecked
+    (P := signature) (slots := slots) (seed := Reg.seed) (names := keys)
+    (callerLexicalSource last) literalValues 2 :=
+  (admitCallerLexical last).get (by cases last <;> decide +kernel)
+
+private def callerStores : LiveOutList.CallerStores Reg := fun caller reg => input caller (reg, 0)
+private def selectSecond : Tag → Bool := fun i => i == 1
+
+private def wholeVerdict (rightStores : LiveOutList.CallerStores Reg) (selected : Tag → Bool) :=
+  LiveOutList.compareLexicalCallers? (some (callerLexical false)) (some (callerLexical true))
+    configurations replies callerStores rightStores noSelection selected
+
+private theorem rejectsLeft : wholeVerdict callerStores noSelection = some false := by decide +kernel
+
+private theorem agreesRight :
+    (callerLexical false).profile.machine.checkProduct configurations rightBit
+      (callerLexical true).profile.machine replies noSelection noSelection = true := by decide +kernel
+
+-- The left caller alone would reject, but the right caller has an invalid
+-- target seed, so the combined lexical comparison is unknown.
+example : wholeVerdict (fun _ => callerStores leftBit) noSelection = none := by decide +kernel
+
+example : LiveOutList.compareLexicalCallers? (admitCallerLexical false) (admitLexical false true)
+    configurations replies callerStores callerStores noSelection noSelection = none := by
+  decide +kernel
+
+example :
+    let cutoff := LiveOutList.lexicalCallersCutoff (callerLexical false) (callerLexical true)
+      configurations replies noSelection noSelection
+    ∃ (prim : Syntax.Primitives signature.Instr cutoff) (s : Fin cutoff),
+      ¬ (callerLexical false).observe (callerStores leftBit) prim s noSelection ≤
+        (callerLexical true).observe (callerStores leftBit) prim s noSelection := by
+  obtain ⟨caller, prim, s, failed, _, bad⟩ := LiveOutList.compareLexicalCallers_rejection_witness
+    (callerLexical false) (callerLexical true) configurations callerStores callerStores
+    noSelection noSelection replies rejectsLeft
+  have chosen : caller = leftBit := by
+    obtain ⟨value, typed⟩ := caller
+    cases typed with
+    | inl h => cases h; rfl
+    | inr h =>
+      cases h
+      change (callerLexical false).profile.machine.checkProduct configurations rightBit
+        (callerLexical true).profile.machine replies noSelection noSelection = false at failed
+      rw [agreesRight] at failed
+      cases failed
+  subst caller
+  exact ⟨prim, s, bad⟩
+
+-- Selecting the differing target return gives guarded satisfaction at
+-- both callers throughout the shared finite cutoff.
+example (caller : Syntax.Payload Bit)
+    (handler : Syntax.Primitives signature.Instr
+      (LiveOutList.lexicalCallersCutoff (callerLexical false) (callerLexical true)
+        configurations replies noSelection selectSecond)) :
+    (CodedModel.mk _ caller handler).Sat
+      (LiveOutList.lexicalRefinementSentence (callerLexical false) (callerLexical true) noSelection selectSecond) :=
+  ((LiveOutList.compareLexicalCallers_cutoff_satisfies_iff (callerLexical false) (callerLexical true)
+    configurations callerStores callerStores noSelection selectSecond replies).mp (by decide +kernel)).2 caller handler
+
+-- Use the mutable polling table at the same two ordered exits. Its second
+-- exit agrees with the SSA table; only the first exit's second Bit differs.
+private def mixedRTLSource : CFG Reg Labels signature.Instr :=
+  let graph := source false
+  let secondExit : CFG.Body Reg Labels signature.Instr :=
+    .let1 .alt (.app (.literal false) .unit)
+      (.let1 .left (.app (.literal false) .unit) (.term (.br (keys 5) .unit)))
+  { graph with blocks := graph.blocks.map fun (k, block) =>
+      if k = keys 3 then (k, { block with body := secondExit }) else (k, block) }
+
+private abbrev mixedRegisters : List Reg := [.alt, .left]
+
+private def mixedRTLChecked : LiveOutList.Checked
+    (P := signature) (slots := slots) (seed := Reg.seed) (names := keys)
+    mixedRegisters mixedRTLSource literalValues :=
+  (LiveOutList.admit? mixedRegisters mixedRTLSource literalValues).get (by decide +kernel)
+
+private abbrev MixedEndpoint := LiveOutList.HandledEndpoint
+  (P := signature) (slots := slots) (seed := Reg.seed) (names := keys) mixedRegisters literalValues
+
+private def mixedRTL : MixedEndpoint := .rtl mixedRTLChecked
+private def mixedSSA : MixedEndpoint := .ssa (lexical false)
+
+private def mixedVerdict (left right : MixedEndpoint) (selected selected' : Tag → Bool) :=
+  LiveOutList.compareHandledCallers? (some left) (some right) configurations replies
+    callerStores callerStores selected selected'
+
+example : mixedVerdict mixedSSA mixedRTL noSelection noSelection = some false := by decide +kernel
+
+private theorem mixedAccepts : mixedVerdict mixedSSA mixedRTL noSelection firstSelected = some true := by
+  decide +kernel
+
+private theorem mixedRejects : mixedVerdict mixedRTL mixedSSA firstSelected noSelection = some false := by
+  decide +kernel
+
+example : mixedSSA.observe seedStore handler 0 noSelection =
+    WithTop.some {Outcome.ret (0 : Tag) (projectedList [true, false]) 1} :=
+  returns false
+
+example : mixedRTL.observe seedStore handler 0 noSelection =
+    WithTop.some {Outcome.ret (0 : Tag) (projectedList [true, true]) 1} := by
+  change LiveOutList.observeHandled mixedRTLSource keys mixedRegisters seedStore literalValues handler 0 noSelection = _
+  rw [LiveOutList.observeHandled_eq_observeNamed mixedRTLSource keys mixedRegisters seedStore
+    literalValues handler 0 noSelection,
+    mixedRTLChecked.observe_normalized configurations leftBit seedStore rfl,
+    mixedRTLChecked.profile.machine.observe_step leftBit configurations ⟨0, leftBit⟩]
+  change mixedRTLChecked.profile.machine.observeAt configurations leftBit ⟨1, leftBit⟩ handler 1 noSelection = _
+  rw [mixedRTLChecked.profile.machine.observe_step leftBit configurations ⟨1, leftBit⟩]
+  rfl
+
+example (M : CodedModel signature.Instr Bit) (s : M.store) :
+    mixedSSA.observe (callerStores M.caller) M.handler s noSelection ≤
+      mixedRTL.observe (callerStores M.caller) M.handler s firstSelected :=
+  LiveOutList.compareHandledCallers_acceptance_sound mixedSSA mixedRTL configurations
+    callerStores callerStores noSelection firstSelected replies mixedAccepts M s
+
+example :
+    let cutoff := LiveOutList.handledCallersCutoff mixedRTL mixedSSA configurations replies firstSelected noSelection
+    ∃ (caller : Syntax.Payload Bit) (prim : Syntax.Primitives signature.Instr cutoff) (s : Fin cutoff),
+      ¬ (CodedModel.mk (Fin cutoff) caller prim).Sat
+          (LiveOutList.handledRefinementSentence mixedRTL mixedSSA firstSelected noSelection) ∧
+        ¬ mixedRTL.observe (callerStores caller) prim s firstSelected ≤
+          mixedSSA.observe (callerStores caller) prim s noSelection :=
+  LiveOutList.compareHandledCallers_rejection_witness mixedRTL mixedSSA configurations
+    callerStores callerStores firstSelected noSelection replies mixedRejects
+
+private abbrev swapPoll : Equiv.Perm Op := Equiv.swap .poll .flip
+private abbrev renamedSignature := LiveOutList.renameSignature signature swapPoll
+private instance : DecidableEq renamedSignature.Instr := inferInstanceAs (DecidableEq Op)
+private abbrev opcodeMap : signature.Instr ≃ renamedSignature.Instr := swapPoll
+
+private def renamedModel : CodedModel renamedSignature.Instr Bit :=
+  LiveOutList.reduct opcodeMap.symm (CodedModel.mk Nat leftBit handler)
+
+example : ((lexical false).renameOpcode opcodeMap).admitted.source =
+    (lexicalSource false).mapOp opcodeMap :=
+  ((lexical false).renameOpcode opcodeMap).source_eq
+
+example : (LiveOutList.admitLexical? (P := renamedSignature) (slots := slots)
+    (seed := Reg.seed) (names := keys) ((lexicalSource false).mapOp opcodeMap)
+    (literalValues ∘ opcodeMap.symm) 2).isSome = true := by
+  decide +kernel
+
+-- The renamed lexical runner still takes a visible reply and changes state
+-- before revisiting its lexical parameter and returning the ordered pair.
+example : (mixedSSA.renameOpcode opcodeMap).observe seedStore renamedModel.handler (0 : Nat) noSelection =
+    WithTop.some {Outcome.ret (0 : Tag) (projectedList [true, false]) (1 : Nat)} := by
+  refine (mixedSSA.observe_renameOpcode opcodeMap configurations noSelection renamedModel seedStore rfl (0 : Nat)).trans ?_
+  have back : (LiveOutList.reduct opcodeMap renamedModel).handler = handler := by
+    funext op arg state
+    change handler (opcodeMap.symm (opcodeMap op)) arg state = handler op arg state
+    rw [Equiv.symm_apply_apply]
+  rw [back]
+  exact returns false
+
+private def renamedReplies : ReplyEnumeration (Recognize.signature renamedSignature.Instr) :=
+  ⟨fun op => replies.packets (opcodeMap.symm op), fun op => replies.complete (opcodeMap.symm op)⟩
+
+private def renamedVerdict (left right : MixedEndpoint) (selected selected' : Tag → Bool) :=
+  letI : DecidableEq (LiveOutList.renameSignature signature opcodeMap).Instr := inferInstanceAs (DecidableEq Op)
+  LiveOutList.compareHandledCallers? (some (left.renameOpcode opcodeMap)) (some (right.renameOpcode opcodeMap))
+    configurations renamedReplies callerStores callerStores selected selected'
+
+example : renamedVerdict mixedSSA mixedRTL noSelection firstSelected = some true := by decide +kernel
+
+example : renamedVerdict mixedRTL mixedSSA firstSelected noSelection = some false := by decide +kernel
+
+example : renamedModel.Sat
+    (LiveOutList.handledRefinementSentence (mixedSSA.renameOpcode opcodeMap) (mixedRTL.renameOpcode opcodeMap)
+      noSelection firstSelected) :=
+  (LiveOutList.handledRefinementSentence_renameOpcode_sat_iff_handled mixedSSA mixedRTL opcodeMap
+    configurations callerStores callerStores noSelection firstSelected renamedModel rfl rfl).mpr
+    (LiveOutList.compareHandledCallers_acceptance_sound mixedSSA mixedRTL configurations
+      callerStores callerStores noSelection firstSelected replies mixedAccepts (LiveOutList.reduct opcodeMap renamedModel))
+
+example :
+    let cutoff := LiveOutList.handledCallersCutoff mixedRTL mixedSSA configurations replies firstSelected noSelection
+    ∃ (caller : Syntax.Payload Bit) (prim : Syntax.Primitives signature.Instr cutoff) (s : Fin cutoff),
+      let M := LiveOutList.reduct opcodeMap.symm (CodedModel.mk (Fin cutoff) caller prim)
+      ¬ M.Sat (LiveOutList.handledRefinementSentence (mixedRTL.renameOpcode opcodeMap) (mixedSSA.renameOpcode opcodeMap)
+          firstSelected noSelection) ∧
+        ¬ (mixedRTL.renameOpcode opcodeMap).observe (callerStores caller) M.handler s firstSelected ≤
+          (mixedSSA.renameOpcode opcodeMap).observe (callerStores caller) M.handler s noSelection :=
+  LiveOutList.compareHandledCallers_renameOpcode_countermodel mixedRTL mixedSSA opcodeMap configurations
+    callerStores callerStores firstSelected noSelection replies mixedRejects
+
+end IndependentSSA
+
 namespace Callers
 
 -- Only the left caller reaches the polling row. Its unit reply reaches
@@ -1624,7 +1953,9 @@ example : LiveOutList.compareCallers? (source := callerSource false) none (some 
   rfl
 
 private def unitHandler : Syntax.StatePrimitives signature.Instr Nat :=
-  fun _ _ n => if n = 0 then .ret (pack (L := Replies) ⟨1, unitPacket⟩) 1 else .fault n
+  fun op _ n => match (show Op from op) with
+    | .poll => if n = 0 then .ret (pack (L := Replies) ⟨1, unitPacket⟩) 1 else .fault n
+    | _ => .fault n
 
 private noncomputable def observed {σ : Type} (fixedLast : Bool) (caller : Syntax.Payload Bit)
     (prim : Syntax.StatePrimitives signature.Instr σ) (s : σ) :=
@@ -1698,6 +2029,87 @@ private theorem countermodel_with_bad_seed :
   have hit := values (Set.mem_singleton _)
   simp [projectedList, Recognize.bitValue] at hit
 
+-- Handling the actual polling continuation changes state and exposes
+-- only the third-field difference at the same ordered exit.
+private theorem handled_left (fixedLast : Bool) :
+    LiveOutList.observeHandled (callerSource fixedLast) keys three (stores leftBit) literalValues
+      unitHandler 0 noSelection =
+      WithTop.some {Outcome.ret (1 : Tag) (projectedList [true, false, !fixedLast]) 1} := by
+  exact (LiveOutList.observeHandled_eq_observeNamed (callerSource fixedLast) keys three (stores leftBit)
+    literalValues unitHandler 0 noSelection).trans (observes_left fixedLast)
+
+example :
+    ¬ LiveOutList.observeHandled (callerSource false) keys three (stores leftBit) literalValues
+        unitHandler 0 noSelection ≤
+      LiveOutList.observeHandled (callerSource true) keys three (stores leftBit) literalValues
+        unitHandler 0 noSelection := by
+  rw [handled_left false, handled_left true]
+  intro order
+  have hit := WithTop.coe_le_coe.mp order (Set.mem_singleton _)
+  simp [projectedList, Recognize.bitValue] at hit
+
+private theorem handled_selected :
+    LiveOutList.observeHandled (callerSource true) keys three (stores leftBit) literalValues
+      unitHandler 0 selectLast = ⊤ := by
+  refine (LiveOutList.observeHandled_eq_observeNamed (callerSource true) keys three (stores leftBit)
+    literalValues unitHandler 0 selectLast).trans ?_
+  rw [(checkedCaller true).observe_normalized configurations leftBit (stores leftBit) rfl,
+    (checkedCaller true).profile.machine.observe_step leftBit configurations ⟨0, leftBit⟩]
+  change (checkedCaller true).profile.machine.observeAt configurations leftBit
+    ⟨3, unitPacket⟩ unitHandler 1 selectLast = _
+  rw [(checkedCaller true).profile.machine.observe_step leftBit configurations ⟨3, unitPacket⟩]
+  rfl
+
+example (c : Syntax.Payload Bit) (s : Nat) :
+    LiveOutList.observeHandled (callerSource false) keys three (stores c) literalValues
+        unitHandler s noSelection ≤
+      LiveOutList.observeHandled (callerSource true) keys three (stores c) literalValues
+        unitHandler s selectLast :=
+  LiveOutList.compareCallers_handled_sound (checkedCaller false) (checkedCaller true)
+    configurations replies stores stores noSelection selectLast (by decide +kernel) ⟨Nat, c, unitHandler⟩ s
+
+example :
+    let cutoff := LiveOutList.callersCutoff (checkedCaller false) (checkedCaller true)
+      configurations replies noSelection noSelection
+    ∃ (c : Syntax.Payload Bit) (prim : Syntax.Primitives signature.Instr cutoff) (s : Fin cutoff),
+      ¬ (CodedModel.mk (Fin cutoff) c prim).Sat
+        (LiveOutList.refinementSentence (checkedCaller false) (checkedCaller true) noSelection noSelection) ∧
+      ¬ LiveOutList.observeHandled (callerSource false) keys three (stores c) literalValues
+          prim s noSelection ≤
+        LiveOutList.observeHandled (callerSource true) keys three (stores c) literalValues
+          prim s noSelection :=
+  LiveOutList.compareCallers_handled_countermodel (checkedCaller false) (checkedCaller true)
+    configurations replies stores stores noSelection noSelection wholeRejects
+
+-- The installed SSA performs the same poll and returns the attached tuple.
+example (fixedLast : Bool) :
+    (checkedCaller fixedLast).observeVersioned (input leftBit) unitHandler 0 noSelection =
+      WithTop.some {Outcome.ret (1 : Tag) (projectedList [true, false, !fixedLast]) 1} :=
+  ((checkedCaller fixedLast).observeVersioned_eq_handled (input leftBit) unitHandler 0 noSelection).trans
+    (handled_left fixedLast)
+
+-- Selection tests the original exit number in the generated SSA packet.
+example :
+    (checkedCaller true).observeVersioned (input leftBit) unitHandler 0 selectLast = ⊤ :=
+  ((checkedCaller true).observeVersioned_eq_handled (input leftBit) unitHandler 0 selectLast).trans handled_selected
+
+example (c : Syntax.Payload Bit) (s : Nat) :
+    (checkedCaller false).observeVersioned (input c) unitHandler s noSelection ≤
+      (checkedCaller true).observeVersioned (input c) unitHandler s selectLast :=
+  LiveOutList.compareCallers_versioned_sound (checkedCaller false) (checkedCaller true)
+    configurations input input noSelection selectLast replies (by decide +kernel) ⟨Nat, c, unitHandler⟩ s
+
+example :
+    let cutoff := LiveOutList.callersCutoff (checkedCaller false) (checkedCaller true)
+      configurations replies noSelection noSelection
+    ∃ (c : Syntax.Payload Bit) (prim : Syntax.Primitives signature.Instr cutoff) (s : Fin cutoff),
+      ¬ (CodedModel.mk (Fin cutoff) c prim).Sat
+        (LiveOutList.refinementSentence (checkedCaller false) (checkedCaller true) noSelection noSelection) ∧
+      ¬ (checkedCaller false).observeVersioned (input c) prim s noSelection ≤
+        (checkedCaller true).observeVersioned (input c) prim s noSelection :=
+  LiveOutList.compareCallers_versioned_countermodel (checkedCaller false) (checkedCaller true)
+    configurations input input noSelection noSelection replies wholeRejects
+
 private abbrev swapStates : Equiv.Perm Nat := Equiv.swap 0 1
 
 private def replyModel (caller : Syntax.Payload Bit) : CodedModel signature.Instr Bit :=
@@ -1733,6 +2145,233 @@ example :
   fun sat => countermodel_with_bad_seed.1
     ((LiveOutList.refinementSentence_renameState_iff (checkedCaller false) (checkedCaller true)
       configurations noSelection noSelection (replyModel leftBit) swapStates).mp sat)
+
+private abbrev swapPoll : Equiv.Perm Op := Equiv.swap .poll .flip
+
+private def renamedSignature := LiveOutList.renameSignature signature swapPoll
+private instance : DecidableEq renamedSignature.Instr := inferInstanceAs (DecidableEq Op)
+
+private abbrev opcodeMap : signature.Instr ≃ renamedSignature.Instr := swapPoll
+
+private def renamedAdmission? (fixedLast : Bool) :=
+  LiveOutList.admit? (P := renamedSignature) (slots := slots) (seed := Reg.seed) (names := keys)
+    three ((callerSource fixedLast).mapOp opcodeMap) (literalValues ∘ opcodeMap.symm)
+
+private def rebind? (fixedLast : Bool) := do
+  let accepted ← renamedAdmission? fixedLast
+  (checkedCaller fixedLast).rebindOpcode? (Q := renamedSignature) opcodeMap accepted.admitted
+
+private opaque rebound (fixedLast : Bool) :
+    (checkedCaller fixedLast).OpcodeRebinding (Q := renamedSignature) opcodeMap :=
+  (rebind? fixedLast).get (by cases fixedLast <;> decide +kernel)
+
+private def renamedModel : CodedModel renamedSignature.Instr Bit :=
+  LiveOutList.reduct opcodeMap.symm (replyModel leftBit)
+
+example : swapPoll .poll = .flip := Equiv.swap_apply_left _ _
+
+-- The handler distinguishes the names, accepting the renamed request only.
+example : renamedModel.handler .poll leftBit (0 : Nat) = .fault (0 : Nat) ∧
+    renamedModel.handler .flip leftBit (0 : Nat) = .ret (pack (L := Replies) ⟨1, unitPacket⟩) (1 : Nat) := by
+  exact ⟨rfl, rfl⟩
+
+-- Both original named endpoints are relabelled, including the checked
+-- changed-packet case and the ordered live-out reads.
+example (fixedLast : Bool) :
+    LiveOutList.observeNamed ((callerSource fixedLast).mapOp opcodeMap) keys three (stores leftBit)
+      (literalValues ∘ opcodeMap.symm) renamedModel.handler (0 : Nat) noSelection =
+      WithTop.some {Outcome.ret (1 : Tag) (projectedList [true, false, !fixedLast]) (1 : Nat)} := by
+  refine (LiveOutList.observeNamed_rebindOpcode (P := signature) (Q := renamedSignature) opcodeMap configurations (checkedCaller fixedLast)
+    (rebound fixedLast) noSelection renamedModel (0 : Nat) (stores leftBit) rfl).trans ?_
+  have handlerAgrees : (LiveOutList.reduct opcodeMap renamedModel).handler = unitHandler := by
+    funext op arg state
+    cases op <;> rfl
+  rw [handlerAgrees]
+  exact observes_left fixedLast
+
+example :
+    ¬ renamedModel.Sat (LiveOutList.refinementSentence (rebound false).val (rebound true).val noSelection noSelection) := by
+  intro sat
+  have original := (LiveOutList.refinementSentence_rebindOpcode_iff (P := signature) (Q := renamedSignature) opcodeMap configurations
+    (checkedCaller false) (checkedCaller true) (rebound false) (rebound true) noSelection noSelection renamedModel).mp sat
+  have oldModel : LiveOutList.reduct opcodeMap renamedModel = replyModel leftBit :=
+    LiveOutList.reduct_inverse opcodeMap (replyModel leftBit)
+  rw [oldModel] at original
+  exact countermodel_with_bad_seed.1 original
+
+example : renamedModel.Sat
+    (LiveOutList.refinementSentence (rebound false).val (rebound true).val noSelection selectLast) := by
+  apply (LiveOutList.refinementSentence_rebindOpcode_iff (P := signature) (Q := renamedSignature) opcodeMap configurations
+    (checkedCaller false) (checkedCaller true) (rebound false) (rebound true) noSelection selectLast renamedModel).mpr
+  exact LiveOutList.compareCallers_satisfies (checkedCaller false) (checkedCaller true)
+    configurations replies stores stores noSelection selectLast (by decide +kernel) _
+
+private def renamedReplies : ReplyEnumeration (Recognize.signature renamedSignature.Instr) :=
+  ⟨fun op => replies.packets (opcodeMap.symm op), fun op => replies.complete (opcodeMap.symm op)⟩
+
+private def renamedVerdict (targetStores : LiveOutList.CallerStores Reg) (selected : Tag → Bool) :=
+  LiveOutList.compareCallers? ((rebind? false).map Subtype.val) ((rebind? true).map Subtype.val)
+    configurations renamedReplies stores targetStores noSelection selected
+
+example : renamedVerdict stores selectLast = some true := by decide +kernel
+
+example : renamedVerdict stores noSelection = some false := by decide +kernel
+
+example (selected : Tag → Bool) :
+    LiveOutList.compareCallers? (some (checkedCaller false)) (some (checkedCaller true))
+      configurations replies stores stores noSelection selected =
+    LiveOutList.compareCallers? (some (rebound false).val) (some (rebound true).val)
+      configurations renamedReplies stores stores noSelection selected :=
+  (LiveOutList.compareCallers_rebindOpcode_eq_iff (P := signature) (Q := renamedSignature) opcodeMap
+    (checkedCaller false) (checkedCaller true) (rebound false) (rebound true) configurations configurations
+    replies renamedReplies stores stores stores stores noSelection selected).mpr rfl
+
+-- The same relabelled pair is unknown when just its right seed check fails.
+example : renamedVerdict sameSeed noSelection = none := by decide +kernel
+
+-- Losing a target-side admission also removes the verdict independently.
+example :
+    LiveOutList.compareCallers? (P := renamedSignature) (source := (callerSource false).mapOp opcodeMap)
+      none ((rebind? true).map Subtype.val) configurations renamedReplies stores stores noSelection noSelection =
+      none := rfl
+
+example (fixedLast : Bool) :
+    ((checkedCaller fixedLast).rebindOpcode? (Q := renamedSignature) opcodeMap
+      ((checkedCaller fixedLast).compileRenameOpcode swapPoll).val.admitted).isSome = true := by
+  cases fixedLast <;> decide +kernel
+
+private def compiledRenameVerdict (targetStores : LiveOutList.CallerStores Reg) (selected : Tag → Bool) :=
+  LiveOutList.compareCallers? (P := renamedSignature)
+    (some ((checkedCaller false).compileRenameOpcode swapPoll).val)
+    (some ((checkedCaller true).compileRenameOpcode swapPoll).val)
+    configurations renamedReplies stores targetStores noSelection selected
+
+example : compiledRenameVerdict stores selectLast = some true := by decide +kernel
+
+example : compiledRenameVerdict stores noSelection = some false := by decide +kernel
+
+example (selected : Tag → Bool) :
+    LiveOutList.compareCallers? (some (checkedCaller false)) (some (checkedCaller true))
+      configurations replies stores sameSeed noSelection selected =
+    compiledRenameVerdict sameSeed selected :=
+  LiveOutList.compareCallers_compileRenameOpcode (checkedCaller false) (checkedCaller true) swapPoll
+    configurations configurations replies renamedReplies stores sameSeed noSelection selected
+
+example : compiledRenameVerdict sameSeed noSelection = none := by decide +kernel
+
+private abbrev secondSwap : Equiv.Perm Op := Equiv.swap .flip (.literal false)
+private abbrev combinedSwap : Equiv.Perm Op := swapPoll.trans secondSwap
+
+example : swapPoll .poll = .flip ∧ secondSwap .flip = .literal false ∧
+    combinedSwap .poll = .literal false := ⟨rfl, rfl, rfl⟩
+
+private def combinedSignature := LiveOutList.renameSignature signature combinedSwap
+private instance : DecidableEq combinedSignature.Instr := inferInstanceAs (DecidableEq Op)
+private def combinedReplies : ReplyEnumeration (Recognize.signature combinedSignature.Instr) :=
+  ⟨fun op => replies.packets (combinedSwap.symm op), fun op => replies.complete (combinedSwap.symm op)⟩
+
+private def renamedTwice (fixedLast : Bool) :=
+  (((checkedCaller fixedLast).compileRenameOpcode swapPoll).val.compileRenameOpcode secondSwap).val
+
+private def renamedOnce (fixedLast : Bool) :=
+  ((checkedCaller fixedLast).compileRenameOpcode combinedSwap).val
+
+example (fixedLast : Bool) :
+    (renamedTwice fixedLast).admitted.versioned.source = (renamedOnce fixedLast).admitted.versioned.source :=
+  (checkedCaller fixedLast).compileRenameOpcode_versioned_comp swapPoll secondSwap
+
+private def twoStepVerdict (selected : Tag → Bool) :=
+  LiveOutList.compareCallers? (P := combinedSignature)
+    (some (renamedTwice false)) (some (renamedTwice true))
+    configurations combinedReplies stores stores noSelection selected
+
+private def combinedVerdict (selected : Tag → Bool) :=
+  LiveOutList.compareCallers? (P := combinedSignature)
+    (some (renamedOnce false)) (some (renamedOnce true))
+    configurations combinedReplies stores stores noSelection selected
+
+example : twoStepVerdict selectLast = some true ∧ combinedVerdict selectLast = some true := by decide +kernel
+
+example : twoStepVerdict noSelection = some false ∧ combinedVerdict noSelection = some false := by decide +kernel
+
+private def composedSentence (selected : Tag → Bool) :=
+  LiveOutList.refinementSentence (renamedOnce false) (renamedOnce true) noSelection selected
+
+private def twiceSentence (selected : Tag → Bool) :=
+  LiveOutList.refinementSentence (renamedTwice false) (renamedTwice true) noSelection selected
+
+private abbrev combinedOpcodeMap : signature.Instr ≃ combinedSignature.Instr := combinedSwap
+
+private def combinedModel : CodedModel combinedSignature.Instr Bit :=
+  LiveOutList.reduct combinedOpcodeMap.symm (replyModel leftBit)
+
+private theorem composeSat (selected : Tag → Bool) : combinedModel.Sat (twiceSentence selected) ↔
+    combinedModel.Sat (composedSentence selected) :=
+  Iff.of_eq (congrArg combinedModel.Sat (LiveOutList.refinementSentence_compileRenameOpcode_comp
+    (checkedCaller false) (checkedCaller true) noSelection selected swapPoll secondSwap))
+
+private theorem composedSat_iff (selected : Tag → Bool) :
+    combinedModel.Sat (composedSentence selected) ↔
+      (replyModel leftBit).Sat (LiveOutList.refinementSentence (checkedCaller false) (checkedCaller true)
+        noSelection selected) := by
+  have square := LiveOutList.refinementSentence_compileRenameOpcode_sat_iff (Ψ := combinedSignature.Instr)
+    (checkedCaller false) (checkedCaller true) noSelection selected combinedOpcodeMap configurations combinedModel
+  have modelEq : LiveOutList.reduct combinedOpcodeMap combinedModel = replyModel leftBit :=
+    LiveOutList.reduct_inverse combinedOpcodeMap (replyModel leftBit)
+  exact square.trans (Iff.of_eq (congrArg (fun M : CodedModel signature.Instr Bit =>
+    M.Sat (LiveOutList.refinementSentence (checkedCaller false) (checkedCaller true) noSelection selected)) modelEq))
+
+example : combinedModel.Sat (twiceSentence selectLast) :=
+  (composeSat selectLast).mpr ((composedSat_iff selectLast).mpr
+    (LiveOutList.compareCallers_satisfies (checkedCaller false) (checkedCaller true)
+      configurations replies stores stores noSelection selectLast (by decide +kernel) (replyModel leftBit)))
+
+example : ¬ combinedModel.Sat (twiceSentence noSelection) :=
+  fun sat => countermodel_with_bad_seed.1 ((composedSat_iff noSelection).mp ((composeSat noSelection).mp sat))
+
+private abbrev compiledPoll (fixedLast : Bool) :=
+  ((checkedCaller fixedLast).compileRenameOpcode opcodeMap).val
+
+-- The literal compiler output performs the renamed poll, changes state,
+-- and returns the full ordered tuple at the original exit.
+example (fixedLast : Bool) :
+    (compiledPoll fixedLast).observeVersioned (input leftBit) renamedModel.handler (0 : Nat) noSelection =
+      WithTop.some {Outcome.ret (1 : Tag) (projectedList [true, false, !fixedLast]) (1 : Nat)} := by
+  have handlerAgrees : (LiveOutList.reduct opcodeMap renamedModel).handler = unitHandler := by
+    funext op arg state
+    cases op <;> rfl
+  refine ((checkedCaller fixedLast).observeVersioned_compileRenameOpcode opcodeMap
+    configurations noSelection renamedModel (input leftBit) rfl (0 : Nat)).trans ?_
+  exact (congrArg (fun h : Syntax.StatePrimitives signature.Instr Nat =>
+    (checkedCaller fixedLast).observeVersioned (input leftBit) h 0 noSelection) handlerAgrees).trans
+      (((checkedCaller fixedLast).observeVersioned_eq_handled (input leftBit) unitHandler 0 noSelection).trans
+        (handled_left fixedLast))
+
+example (fixedLast : Bool) :
+    (renamedTwice fixedLast).observeVersioned (input leftBit) combinedModel.handler (0 : Nat) noSelection =
+      (renamedOnce fixedLast).observeVersioned (input leftBit) combinedModel.handler (0 : Nat) noSelection :=
+  (checkedCaller fixedLast).observeVersioned_compileRenameOpcode_comp swapPoll noSelection secondSwap
+    (input leftBit) combinedModel.handler (0 : Nat)
+
+example : renamedModel.Sat
+    (LiveOutList.refinementSentence (compiledPoll false) (compiledPoll true) noSelection selectLast) := by
+  apply (LiveOutList.refinementSentence_compileRenameOpcode_sat_iff_versioned
+    (checkedCaller false) (checkedCaller true) opcodeMap configurations noSelection selectLast
+    input input renamedModel rfl rfl).mpr
+  exact LiveOutList.compareCallers_versioned_sound (checkedCaller false) (checkedCaller true)
+    configurations input input noSelection selectLast replies (by decide +kernel)
+    (LiveOutList.reduct opcodeMap renamedModel)
+
+example :
+    let cutoff := LiveOutList.callersCutoff (checkedCaller false) (checkedCaller true)
+      configurations replies noSelection noSelection
+    ∃ (c : Syntax.Payload Bit) (h : Syntax.Primitives signature.Instr cutoff) (s : Fin cutoff),
+      let M := LiveOutList.reduct opcodeMap.symm (CodedModel.mk (Fin cutoff) c h)
+      ¬ M.Sat (LiveOutList.refinementSentence (compiledPoll false) (compiledPoll true) noSelection noSelection) ∧
+        ¬ (compiledPoll false).observeVersioned (input c) M.handler s noSelection ≤
+          (compiledPoll true).observeVersioned (input c) M.handler s noSelection :=
+  LiveOutList.compareCallers_compileRenameOpcode_versioned_countermodel (checkedCaller false) (checkedCaller true)
+    opcodeMap configurations noSelection noSelection input input replies wholeRejects
 
 end Callers
 

@@ -169,14 +169,19 @@ Terms used above:
 
 ## Component and evaluator confidence ledger
 
-This is a snapshot of evidence on `main` and on separate branches as of
-2026-11-30. A theorem about one model or fragment is not a conformance claim
-for the entire toolchain. The linked ledgers give the precise domains and open goals.
+This ledger records the evidence in this revision as of 2026-11-30.
+The linked ledgers give the theorem domains and open goals.
+
+Of the 48 reviewed PRs, GitHub marks 35 merged. Eleven closed review slices
+are included by exact commit ancestry, #913's residual-store proof was ported,
+and #800's lazy-start variant was superseded by eager instantiation. The
+[landing inventory](https://github.com/hiloopai/silmaril-lean/pull/931#issuecomment-7277710726) records every disposition and inclusion commit.
 
 | Evidence on `main` | What is proved | What it does not establish |
 | --- | --- | --- |
 | [REF and IR byte reading](../../Silmaril/Wasi/Component/Accept/Ref/Bridge/Thms.lean), #709 (`532414bea`) | `bytesOf?_toRefVal`: the reference machine (REF) and the component IR read the same bytes from a converted value. | Agreement of acceptance languages or machine runs. |
 | [Direct kernel memory run](../../Silmaril/Wasi/Component/Accept/Ref/Examples.lean), #707 (`bc74e4a5f`) | `hi_mem_direct` uses the direct `ByteArray` evaluator `acceptRun` with fuel `4000` to witness one accepting run for `"hi!"`. It uses the fixed `accept: func(list<u8>)` logging host, `core3 neverFail`, and `first.prof`. The conclusion is membership in the untyped `bytesSystemUntyped` (`Accepted`). | Default typed acceptance (`bytesSystem` / `AcceptedTyped`), uniqueness, all-outcomes agreement, termination of all runs, or equivalence of memory engines. |
+| [Kernel memory evaluator and transfer](wasm-memrep.md), #796 (`b107988e9`) | `runHiK_true` kernel-checks the fixed `"hi!"` run on `core3K neverFail` with fuel `4000`. `hi_mem` transfers that `Accepted` witness through `accepted_of_storeSim` to `bytesSystemUntyped` on `core3 neverFail`, with the same logging host and `first.prof` as `hi_mem_direct`. The memory representation and simulation theorems give the domains of the general transfer. | Default typed acceptance or full canonical ABI and component equivalence. |
 | [Policy-parametric REF acceptance](../../Silmaril/Wasi/Component/Accept/Ref/Thms.lean), #802 (`feb9e3ce8`) | A successful finite `acceptRunWith` that records the bytes is sound for its `EnvPolicy` and the oracle's profile. For bytes that `decodeValid` accepts, the default system uses the typed policy and is contained in the untyped system. The linked host supplies `accept: func(list<u8>)`; no host waitable is ready. | Completeness of finite search, equality with the untyped language, or equivalence with the IR or arbitrary typed hosts. |
 | [Decoder and start bridges](component-tests.md), #1020 (`568ec9b0c`) | `DecoderBridge.startAdequacyFrag` proves `Task.startAdequacyFrag` on `MultiImpFrag` using the unnamed `Binary.parseComponent`. `DecoderBridge.startAdequacyNamed_of_multiImpFrag` uses `parseComponentN b = .ok n` and requires `n.imports = hostIN`, P2 validity, `InFrag` and `MultiImpFrag`. Under the stated premises, a ready IR instantiation and a no-argument first-export play at `profile neverFail` yield a REF session with the same result and ordered host log at `first.prof` for the fixed logging host `f: func(x: u32)`. `starts_ref_of_ir'` gives the concrete `get` result `42` and log. | The general `Task.startAdequacyNamed` and `Task.startAdequacyChecked` goals remain open beyond the proved fragment. `paramname.wasm` refutes the original unguarded goal and falls outside the named import hypothesis. |
 | [Quiet later-node failure](component-tests.md), #989 (`e39131465`) | For a valid P2 import-wired binary in `MultiImpFailFrag` with the fixed host import, quiet ready nodes followed by a quiet preparation or start failure at node `k ≥ 1` imply a REF instantiation trap under the bridge's `first.prof` and logging host. The guard does not require the successful-start fragment's `splitNodes` or `liftsCall` checks. | `Task.failRefWiredRest''` remains a hypothesis for the other cases. This proves neither general failure adequacy nor a broader successful-start theorem. |
@@ -184,34 +189,25 @@ for the entire toolchain. The linked ledgers give the precise domains and open g
 | [Well-typed jco adaptors](component-caveats.md#streams-async-and-jco), #1025 (`2441a12ba`) | Core 3.0 matching runs for the covered `memory.copy`, control and integer-store code with `CallsTyped`, `MemOk` and `CallsKeepMem`; the trap result also needs `CallsTrapCore`. The moving `cabi_realloc` shim agrees with allocation followed by a bounded copy when `alloc` returns one `i32`. | General adaptor correctness, including float loads/stores, or agreement with the full canonical ABI. |
 | [Core ↔ SpecTec bridge](wasm-spec-bridge.md#bridge-matrix), #1027 (`f39e5bd24`, includes #1015 and #1024) | Two-way whole-step results on typed/plain Wasm 1.0 with aligned memories and `GoodV1`, at the top-level Wasm 2.0 `growB` domain, and on selected bounded Wasm 3.0 domains (up to configuration equality and Core's choices). Round 9 lifts 140 backward cases (74 `Step_read`, 66 `Step_pure`); the matrix gives the exact profile and host hypotheses. | Whole-step equivalence on all valid configurations. Backward rule lift and provenance, broader memory/SIMD and export/host coverage, and official validation and instantiation correspondence remain separate. |
 
-### Evidence not yet on `main`
+### Selected WAST corpus
 
-- **KMem evaluator.** [#796](https://github.com/hiloopai/silmaril-lean/pull/796)
-  is open, with a conflicting head at `746b31b1`. The split-store proof and
-  fixture build passed historically on `wip/wasm-796-reviewed-compatibility`,
-  based on `e3434564594c5c646054e10bc594fabb7bfdbe6e`. That build covers only
-  the [compatibility commit](https://github.com/hiloopai/silmaril-lean/commit/e7f9dc50fdf3dde6f96988e9f3f32686ee735d34).
-  There, `hi_mem` carries a kernel-checked `KMem` run to the `ByteArray` REF
-  engine (`core3 neverFail`) using `accepted_of_storeSim`, which transfers
-  untyped `Accepted`. The result is `bytesSystemUntyped` membership for the
-  same fixture, logging host and `first.prof` as `hi_mem_direct`. The default
-  typed system (`bytesSystem` / `AcceptedTyped`) is outside this result.
-- **Selected WAST corpus.** The open [#931](https://github.com/hiloopai/silmaril-lean/pull/931)
-  was checked on its stacked base, which includes an earlier evaluator
-  snapshot. The [pinned report](https://github.com/hiloopai/silmaril-lean/blob/6f8c669d1f008b4ff6979db10e048b6f24d01435/examples/wasm-wast/report.json)
-  covers `WebAssembly/spec` revision `608711107b7f1edb13efd57b7d79b49477462d36`.
-  It classifies **8,674 commands** as **8,620 proved**, 25 context and 29
-  unsupported, with zero undetermined. The [pinned oracle record](https://github.com/hiloopai/silmaril-lean/blob/6f8c669d1f008b4ff6979db10e048b6f24d01435/examples/wasm-wast/oracle.json)
-  records **8,626/8,626** Wasmtime 50.0.0 passes, covering the 8,620 proved
-  commands and six native-only context actions. The historical replay rechecked
-  script digests, rejected 16 wrong expectations, and passed five controls.
-  This agreement covers the recorded assertions with the specified inputs.
-  Universal equivalence to the official specification and agreement on arbitrary
-  host logs are outside its scope.
-  At the recorded branch head, follow the pins and replay commands in
-  [the oracle guide](https://github.com/hiloopai/silmaril-lean/blob/6f8c669d1f008b4ff6979db10e048b6f24d01435/docs/projects/wasm-wast.md#the-ci-oracle-job):
-  replay `verify --scripts`, `oracle --check`, and `regress`, and build
-  `Silmaril.Project.WasmWast.Thms` with `lake build --wfail` for the kernel checks.
+The WAST stack landed in #931 at merge `9fc043d780`.
+[Merge commit](https://github.com/hiloopai/silmaril-lean/commit/9fc043d780ab7525de78b7db4236172bea8084df)
+
+The [corpus report](../../examples/wasm-wast/report.json) covers 19 files from
+`WebAssembly/spec` revision `608711107b7f1edb13efd57b7d79b49477462d36`.
+It classifies **8,674 commands** as **8,620 proved**, 25 context and 29
+unsupported, with zero undetermined. The
+[pinned oracle record](../../examples/wasm-wast/oracle.json) records
+**8,626/8,626** Wasmtime 50.0.0 passes, covering 8,620 kernel-proved commands
+and six native-only context actions. The replay checks script digests, rejects
+16 wrong expectations, and passes five controls. The agreement covers the
+recorded assertions with the specified inputs. Universal equivalence to the
+official specification and agreement on arbitrary host logs remain open.
+
+Follow the pins and commands in the [oracle guide](wasm-wast.md#the-ci-oracle-job).
+Run `verify --scripts`, `oracle --check`, and `regress` for the independent
+replay and `lake build --wfail Silmaril.Project.WasmWast.Thms` for the kernel checks.
 
 The WAST counts combine different kinds of evidence:
 
@@ -247,9 +243,7 @@ pinned corpus gives `scriptK` and `scriptKM` `100,000` steps per checked call.
 counter of `100,000` for host-call continuation. Fuel exhaustion makes the
 checker return `false` and is inconclusive about traps and divergence.
 
-The next coverage step is to land the evaluator and WAST stack without losing
-the typed-host, residual-store or negative cases. General component linking and
-behavioral correspondence still need proofs for shared memories and tables,
+General component linking and behavioral correspondence still need proofs for shared memories and tables,
 canonical ABI options and resources, and the outstanding adaptor, stream and
 async cases in the [component ledger](component-caveats.md).
 

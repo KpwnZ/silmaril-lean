@@ -7,6 +7,7 @@ coverage_ledger = "coverage.toml"
 foundation = "data-bindings.toml"
 sequential_queue = "experimental/sequential-queue.toml"
 queue_batch = "shared-strings"
+related = ["data-bindings-lcs.toml"]
 
 [profile]
 release = "8.12.0"
@@ -15,7 +16,7 @@ mode = "standalone-primary"
 platform = "linux/amd64 (LP64, two's complement)"
 observations = ["logical reply or handler error", "logical key/type/byte contents after each step"]
 assumptions = [
-  "The expiry-free single-database profile of the foundation shard applies, with strings, nonempty lists and nonempty hashes with distinct fields.",
+  "The expiry-free single-database profile of the foundation shard applies, using the shared store's value types.",
   "Inputs are admitted command forms with decoded names and options. Numeric operands are the original bytes.",
 ]
 excluded_observations = [
@@ -55,7 +56,7 @@ set = [
   "SET with IFDEQ or IFDNE, with or without GET. Both are registered and depend on Redis's XXH3 digest and digest argument handling.",
 ]
 getex = ["GETEX with EX, PX, EXAT, PXAT or PERSIST"]
-other = ["Other string entries, including MSETEX, INCREX, INCRBYFLOAT, DIGEST and LCS"]
+other = ["Other string entries, including MSETEX, INCREX, INCRBYFLOAT and DIGEST"]
 
 [[forms]]
 id = "getdel"

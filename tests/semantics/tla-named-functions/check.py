@@ -151,6 +151,7 @@ def main():
          "+Silmaril.Logic.Temporal.TLA.DataElab.NamedFunctions.Examples",
          "+Silmaril.Logic.Temporal.TLA.DataElab.NamedFunctions.Source.Thms",
          "+Silmaril.Logic.Temporal.TLA.DataElab.Sequences.Thms",
+         "+Silmaril.Logic.Temporal.TLA.Data.Thms",
          "+Silmaril.Logic.Temporal.TLA.Data.Tagged.Collections.Binders.Thms",
          "+Silmaril.Logic.Temporal.TLA.Data.Tagged.Collections.RecordSet.Thms",
          "+Silmaril.Logic.Temporal.TLA.Data.Tagged.Collections.Union.Thms"],

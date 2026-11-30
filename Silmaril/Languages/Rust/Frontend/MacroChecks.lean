@@ -2,6 +2,7 @@ module
 
 meta import Lean.Elab.Tactic.Cbv
 import all Silmaril.Languages.Rust.Frontend.Macro
+import all Silmaril.Languages.Rust.Grammar.MacroInvocation
 import all Silmaril.Languages.Rust.Grammar.SimplePath
 import all Silmaril.Languages.Rust.Token.Group
 import all Silmaril.Languages.Rust.Token.Lex
@@ -34,6 +35,13 @@ example : parseMacroInvocation "/*é*/ ::dep /*gap*/ ::r#gen ! [$(x => {\"é\"})
 example : parseMacroInvocation "crate::m /*t*/ ! (2)" = .ok
     ⟨⟨0, 20⟩, ⟨⟨0, 8⟩, none, ⟨⟨0, 5⟩, "crate"⟩, [⟨⟨5, 7⟩, ⟨⟨7, 8⟩, "m"⟩⟩]⟩,
       ⟨15, 16⟩, ⟨.paren, ⟨17, 18⟩, ⟨19, 20⟩, [.leaf ⟨18, 19⟩ (.decimal "2")]⟩⟩ := by cbv
+
+#guard match parseMacroInvocation "m!('λ\r\n'r#gen)" with
+  | .ok ⟨⟨0, 15⟩, ⟨⟨0, 1⟩, none, ⟨⟨0, 1⟩, "m"⟩, []⟩, ⟨1, 2⟩,
+      ⟨.paren, ⟨2, 3⟩, ⟨14, 15⟩,
+        [.leaf ⟨3, 4⟩ (.punct '\'' .joint), .leaf ⟨4, 6⟩ (.word "λ"),
+         .leaf ⟨8, 9⟩ (.punct '\'' .joint), .leaf ⟨9, 14⟩ (.word "r#gen")]⟩⟩ => true
+  | _ => false
 
 #guard match parseMacroInvocation "/*é*/ λ::r#東京!({é r#é})" with
   | .ok ⟨⟨7, 32⟩,

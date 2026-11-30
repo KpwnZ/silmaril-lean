@@ -87,8 +87,8 @@ private def addInt64 (store : Store) (key : Key) (delta : Int) : Except Error (R
   return (.integer result, store.setString key (int64Bytes result))
 
 /-- Logical handlers in the standalone-primary LP64 profile of `Data.execute`.
-The store has strings, nonempty lists and nonempty hashes. The environment admits
-the request and its byte arguments. An error carries no replacement store. -/
+The handlers use the shared store's value types. The environment admits the request
+and its byte arguments. An error carries no replacement store. -/
 def execute (store : Store) : Command → Except Error (Reply × Store)
   | .getdel key => do
     let old ← store.getString key

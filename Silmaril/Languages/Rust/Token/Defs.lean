@@ -30,14 +30,32 @@ inductive Spacing where
   | joint
   deriving DecidableEq, Repr
 
-/-- Literal kinds carried with their spelling. Unsuffixed decimal integers
-have their existing dedicated raw and grouped constructors. -/
+/-- The radix of an integer token, independent of what its suffix means in an expression. -/
+inductive IntegerBase where
+  | decimal
+  | binary
+  | octal
+  | hexadecimal
+  deriving DecidableEq, Repr
+
+/-- Literal kinds carried with their full spelling, including any suffix.
+Unsuffixed integers use the dedicated decimal, binary, octal, and hexadecimal
+cases. Numeric kinds also record the verbatim suffix when present. Float
+tokens have a decimal point or exponent in their primary spelling. -/
 inductive LiteralKind where
   | string
   | rawString
   | binary
   | octal
   | hexadecimal
+  | suffixedInteger (base : IntegerBase) (suffix : String)
+  | decimalFloat (suffix : Option String)
+  | char
+  | byteChar
+  | byteString
+  | rawByteString
+  | cString
+  | rawCString
   deriving DecidableEq, Repr
 
 /-- Shape of an individual raw lexeme. Words include keywords and keep their
@@ -54,6 +72,8 @@ inductive RawKind where
   | lineComment
   | blockComment
   | docComment
+  | bom
+  | shebang
   deriving DecidableEq, Repr
 
 /-- A raw lexeme with its exact spelling and byte span. -/
@@ -62,6 +82,16 @@ structure Lexeme where
   kind : RawKind
   text : String
   deriving DecidableEq, Repr
+
+/-- The lexemes cover the byte interval from `start` to `stop` in order.
+Each span starts where the previous span ended and has the UTF-8 byte width
+of its spelling. The empty list covers exactly an empty interval. -/
+def Lexeme.SpansCover : Nat → Nat → List Lexeme → Prop
+  | start, stop, [] => start = stop
+  | start, stop, lexeme :: rest =>
+    lexeme.span.startByte = start ∧
+    lexeme.span.endByte = start + lexeme.text.utf8ByteSize ∧
+    SpansCover lexeme.span.endByte stop rest
 
 /-- Successful scanner output. The lexemes partition the bytes from zero to
 `eofByte` in order. Concatenating their `text` recovers the original string,
@@ -74,7 +104,7 @@ structure RawStream where
 
 /-- A significant leaf. Words retain original spelling, including any `r#`.
 Literal leaves carry the complete token spelling, including quotes, escapes,
-raw string hash markers, and integer base prefixes and separators.
+raw string hash markers, numeric base prefixes, separators, and suffixes.
 Ordinary punctuation is joint if the next raw lexeme at the same level is
 punctuation with an adjacent byte range. Trivia and physical delimiters break
 this adjacency. The lifetime projection emits a joint apostrophe followed by

@@ -37,12 +37,6 @@ inductive NotationError
   | invalidTarget (row column target : Nat)
   deriving Repr, DecidableEq
 
-/-- A machine with a nonempty state set and alphabet. The maxima are zero-based indices. -/
-structure Program where
-  maxState : Nat
-  maxSymbol : Nat
-  machine : Machine (Fin (maxState + 1)) (Fin (maxSymbol + 1))
-
 private def parseCell (row column : Nat) (write move target : Char) : Except NotationError Cell :=
   if write == '-' && move == '-' && target == '-' then
     .ok .undefined

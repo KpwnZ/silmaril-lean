@@ -31,6 +31,12 @@ theorem iterate_stepArrow (hp : ValueBranches [A] p [A, B]) :
     iterate (stepArrow hp) = ofRegion (stepFeedback_typed hp) :=
   Silmaril.Proofs.SSA.Isotope.LambdaSSA.Rewrite.Paper.BoundOrdinarySquare.iterate_stepArrow hp
 
+/-- At the chosen sum, exact label substitution sequences another round
+only after a repeat, preserving the original outward result. -/
+theorem stepArrow_thenLocal (hp : ValueBranches [A] p [A, B]) (hq : ValueBranches [A] q [A, B]) :
+    stepArrow (thenLocal_typed hp hq) = stepArrow hp ≫ coprod.desc coprod.inl (stepArrow hq) :=
+  Silmaril.Proofs.SSA.Isotope.LambdaSSA.Rewrite.Paper.BoundOrdinarySquare.stepArrow_thenLocal hp hq
+
 /-- A guarded singleton return changes the local state. This permits a
 state change that packages its retained input along with the new state. -/
 theorem ordinary_square_of_region_iff {r : Region Φ} (hp : ValueBranches [A] p [A, B])

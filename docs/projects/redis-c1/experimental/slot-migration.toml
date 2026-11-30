@@ -1,0 +1,31 @@
+schema = 1
+status = "experimental"
+area = "cluster"
+reference = "../reference.json"
+
+[profile]
+mode = "Healthy, fully assigned Redis OSS Cluster of primaries, DB 0, shared current owner map and one explicitly open legacy migration slot"
+input = "Admitted ASKING, GET, plain SET, DEL, LPUSH and count-free LPOP"
+observations = ["Core reply or typed CROSSSLOT, ASK, TRYAGAIN or MOVED", "Per-primary logical stores", "One ASKING bit per connection"]
+exclusions = [
+  "Legacy and atomic migration orchestration, key transfer, handoff protocol, gossip and stale views",
+  "Networking, wire reply bytes, admission policy, expiry, trimming and cluster-down",
+  "Transactions, scripts, replicas and managed failover",
+]
+
+[source_sha256]
+"src/cluster.c" = "595ad6d9f981102e8a2fa34267bff353c1a8a97f5e850659173019848adea1f4"
+"src/cluster_legacy.c" = "9a5cb27c20d5bde4ae29a7609e298adf32d1178e2dc87c462439ee0bac815b1b"
+"src/networking.c" = "e73f1a34accc75529526d7287d2877ed7c2f71d4d14fede6adc0261144201f9c"
+"src/server.c" = "7f30ba83792e79bbb7d76a493cb33e8b4fcaa60b20add9ae5b23d7cb074fdd9e"
+"src/commands/asking.json" = "910edf59a0cb584de27620dd26f49ddc0fbbb8017ac15c17732703ffa6cb6657"
+
+[upstream_test_sha256]
+"tests/unit/cluster/base.tcl" = "4d6188c53b47dbb6bdb06576d9a1aee8344d0edd8212de0a00b263cab4ef27cf"
+"tests/unit/cluster/slot-migration-response.tcl" = "7d942bbe0353d1efa4a5830907dae30a0658a69a5995ebd89cda1e1d541b7e7b"
+
+[evidence]
+defs = "Silmaril/Servers/Redis/Cluster/Migration/Defs.lean"
+theorems = "Silmaril/Servers/Redis/Cluster/Migration/Thms.lean"
+checks = "Silmaril/Servers/Redis/Cluster/Migration/Checks.lean"
+probe = "docs/projects/redis-c1/experimental/check_slot_migration.py"

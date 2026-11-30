@@ -31,6 +31,17 @@ theorem evaluates_iff_denoteExpr (program : Program) (available : List Declarati
       (coreClosureMeaning program available)
       (fun _ _ => (exec_iff_denoteBody _ _ _ _ _).mpr rfl) admitted state⟩
 
+/-- The receiver runs once before the subscript. The primitive reads from the
+reached heap and earlier errors bypass the remaining work. -/
+theorem execExpr_index_iff_denoteExpr (program : Program) (available : List DeclarationId)
+    (receiver subscript : Expr) (state : State) (out : Outcome Lists.Value) :
+    ExecExpr program available state (.index receiver subscript) out ↔
+      (Outcome.resume (denoteExpr program available receiver state) fun value next =>
+        Outcome.resume (denoteExpr program available subscript next) (Lists.readIndex value)) = out := by
+  rw [Functions.execExpr_iff_denoteExpr]
+  change denoteExpr program available (.index receiver subscript) state = out ↔ _
+  simp only [denoteExpr, denoteExprWith]
+
 /-- Native return delivers the direct expression result or error with its exact residual state. -/
 theorem exec_returnExpr_iff_denoteExpr (program : Program) (available : List DeclarationId)
     (expression : Expr) (state : State) (out : Outcome Flow) :
@@ -66,17 +77,49 @@ theorem exec_setIndexExpr_iff_denoteExpr (program : Program) (available : List D
             Outcome.resume (Lists.writeIndex target index value next) fun _ => pure .next) = out := by
   rw [exec_iff_denoteBody, denoteBody]
 
-/-- Integer `+=` reads the saved target before the RHS and writes the sum
-through the same receiver and subscript in the resulting state. -/
-theorem exec_addIndexExpr_iff_denoteExpr (program : Program) (available : List DeclarationId)
-    (receiver subscript rhs : Expr) (state : State) (out : Outcome Flow) :
-    Exec program available state (.addIndexExpr receiver subscript rhs) out ↔
+/-- Indexed augmentation reads before its RHS and writes through the saved
+target, passing the reached state of the operation to the final store. -/
+theorem exec_augmentIndexExpr_iff_denoteExpr (program : Program) (available : List DeclarationId)
+    (op : AugmentedOp) (receiver subscript rhs : Expr) (state : State) (out : Outcome Flow) :
+    Exec program available state (.augmentIndexExpr op receiver subscript rhs) out ↔
       (Outcome.resume (denoteExpr program available receiver state) fun target next =>
         Outcome.resume (denoteExpr program available subscript next) fun index next =>
           Outcome.resume (Lists.readIndex target index next) fun previous next =>
             Outcome.resume (denoteExpr program available rhs next) fun value next =>
-              Outcome.resume (Lists.fromExcept (applyIntegerAdd previous value) next) fun sum next =>
-                Outcome.resume (Lists.writeIndex target index sum next) fun _ => pure .next) = out := by
+              Outcome.resume (applyIndexedAugment op previous value next) fun result next =>
+                Outcome.resume (Lists.writeIndex target index result next) fun _ => pure .next) = out := by
+  rw [exec_iff_denoteBody, denoteBody]
+
+abbrev exec_addIndexExpr_iff_denoteExpr (program : Program) (available : List DeclarationId) :=
+  exec_augmentIndexExpr_iff_denoteExpr program available .add
+
+/-- A reached write failure reports the write's state, including the
+successful operation's effects. -/
+theorem exec_augmentIndexExpr_of_write_failure
+    {op : AugmentedOp} {program : Program} {available : List DeclarationId} {receiver subscript rhs : Expr}
+    {initial selected indexed loaded evaluated updated failed : State}
+    {target index previous value result : Lists.Value} {error : Lists.Error}
+    (receiverRan : denoteExpr program available receiver initial = .ok target selected)
+    (indexRan : denoteExpr program available subscript selected = .ok index indexed)
+    (read : Lists.readIndex target index indexed = .ok previous loaded)
+    (rhsRan : denoteExpr program available rhs loaded = .ok value evaluated)
+    (operation : applyIndexedAugment op previous value evaluated = .ok result updated)
+    (write : Lists.writeIndex target index result updated = .error error failed) :
+    Exec program available initial (.augmentIndexExpr op receiver subscript rhs) (.error error failed) :=
+  (exec_augmentIndexExpr_iff_denoteExpr _ _ _ _ _ _ _ _).2 (by
+    simp only [receiverRan, indexRan, read, rhsRan, operation, write, Outcome.resume])
+
+abbrev exec_addIndexExpr_of_write_failure := @exec_augmentIndexExpr_of_write_failure .add
+
+/-- Read the lexical slot before evaluating the RHS, then write only after
+the operation succeeds, using the state it leaves. -/
+theorem exec_augmentNameExpr_iff_denoteExpr (program : Program) (available : List DeclarationId)
+    (op : AugmentedOp) (target : Binding) (rhs : Expr) (state : State) (out : Outcome Flow) :
+    Exec program available state (.augmentNameExpr op target rhs) out ↔
+      (Outcome.resume (state.read (.bound target)) fun previous next =>
+        Outcome.resume (denoteExpr program available rhs next) fun value next =>
+          Outcome.resume (applyAugmented op previous value next) fun result next =>
+            .ok .next (next.write target result)) = out := by
   rw [exec_iff_denoteBody, denoteBody]
 
 /-- A successful test selects one body in its resulting state. Errors propagate with their state. -/

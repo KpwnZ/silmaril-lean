@@ -72,18 +72,19 @@ theorem mutable_step (c : Corresponds a g caller query instr input result) (stat
   | inr => rfl
 
 omit [HasTy P.Instr Syntax.Ty] in
-theorem observe_eq_of_steps {C : Type 1}
+theorem lexical_tree_of_steps {C W : Type 1} [DecidableEq W]
+    (graph : CFG W K P.Instr) (exits : List K) (initial : W → Value α)
     (start : C) (next : C → Tree E (Transfer α ⊕ C)) (encode : C → K × Value α)
-    (entry : a.versioned.source.entry.evalJump (treeModel instr) input = pure (encode start))
+    (entry : graph.entry.evalJump (treeModel instr) initial = pure (encode start))
     (localStep : ∀ c,
       (next c >>= liftPure (Sum.map id encode)) =
-        mapReturn (CFG.Cyclic.stepSSA (treeModel instr) a.versioned.source.blocks input)
-          (liftPure fun p => FiniteCFG.packedTreeOutput (treeExitNumber I.exits p)) (encode c)) :
-    LiveOut.observeRaw instr I.exits (fun k => (fields k).map Prod.fst) source
-      (fun reg => input (reg, 0)) = iter next start := by
+        mapReturn (CFG.Cyclic.stepSSA (treeModel instr) graph.blocks initial)
+          (liftPure fun p => FiniteCFG.packedTreeOutput (treeExitNumber exits p)) (encode c)) :
+    (CFG.Cyclic.runSSA (treeModel instr) graph initial >>= fun p =>
+      pure (FiniteCFG.packedTreeOutput (treeExitNumber exits p))) = iter next start := by
   let m := treeModel instr
-  let number := fun (p : K × Value α) => FiniteCFG.packedTreeOutput (treeExitNumber I.exits p)
-  let lexicalStep := CFG.Cyclic.stepSSA m a.versioned.source.blocks input
+  let number := fun (p : K × Value α) => FiniteCFG.packedTreeOutput (treeExitNumber exits p)
+  let lexicalStep := CFG.Cyclic.stepSSA m graph.blocks initial
   let actual := mapReturn lexicalStep (liftPure number)
   have same := congrFun (iterate_uniformity next actual encode
     (funext fun i => by
@@ -93,18 +94,26 @@ theorem observe_eq_of_steps {C : Type 1}
       exact localStep i)) start
   change iter next start = (pure (encode start) >>= iter actual) at same
   rw [pure_bind] at same
-  have versioned := CFG.Cyclic.Versioning.runPacketLocal_commutes m ⟨fun _ _ => rfl⟩
-    (CFG.Cyclic.LiveOut.attach (fun k => (fields k).map Prod.fst) source) a.closed input
   calc
-    _ = (CFG.Cyclic.runSSA m a.versioned.source input >>= liftPure number) := by
-      rw [a.compiled, ← versioned, CFG.Cyclic.LiveOut.run_project]
-      simp only [LiveOut.observeRaw, bind_map_left]
-      rfl
     _ = iter lexicalStep (encode start) >>= liftPure number := by
       simp only [CFG.Cyclic.runSSA, entry, pure_bind, lexicalStep, m]
+      rfl
     _ = iter actual (encode start) :=
       congrFun (iterate_naturality lexicalStep (liftPure number)) _
     _ = _ := same.symm
+
+omit [HasTy P.Instr Syntax.Ty] in
+theorem observe_eq_of_steps {C : Type 1}
+    (start : C) (next : C → Tree E (Transfer α ⊕ C)) (encode : C → K × Value α)
+    (entry : a.versioned.source.entry.evalJump (treeModel instr) input = pure (encode start))
+    (localStep : ∀ c,
+      (next c >>= liftPure (Sum.map id encode)) =
+        mapReturn (CFG.Cyclic.stepSSA (treeModel instr) a.versioned.source.blocks input)
+          (liftPure fun p => FiniteCFG.packedTreeOutput (treeExitNumber I.exits p)) (encode c)) :
+    LiveOut.observeRaw instr I.exits (fun k => (fields k).map Prod.fst) source
+      (fun reg => input (reg, 0)) = iter next start :=
+  (a.observe_versionedRaw instr input).symm.trans
+    (lexical_tree_of_steps a.versioned.source I.exits input start next encode entry localStep)
 
 theorem observe_eq (c : Corresponds a g caller query instr input result) :
     LiveOut.observeRaw instr I.exits (fun k => (fields k).map Prod.fst) source

@@ -62,6 +62,7 @@ pub const SCRIPTS: &[(&str, &str)] = &[
     script!("views/machine.js"),
     script!("views/wasm.js"),
     script!("views/component-tests.js"),
+    script!("views/wast.js"),
     script!("views/acceptors.js"),
     script!("elf_regions.js"),
     script!("views/elf.js"),

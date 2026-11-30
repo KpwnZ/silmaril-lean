@@ -43,7 +43,7 @@ private theorem reference_scoped {ctx : Context} (h : Scoped ctx) {expr : Expr}
       cases resolved
       exact h.2 _ tag found
     all_goals contradiction
-  · contradiction
+  all_goals contradiction
 
 private theorem place_scoped {ctx : Context} (h : Scoped ctx) {expr : Expr}
     {tag : TreeBorrows.Tag} (resolved : resolvePlace ctx expr = .ok tag) :
@@ -55,7 +55,7 @@ private theorem place_scoped {ctx : Context} (h : Scoped ctx) {expr : Expr}
       simpa [TreeBorrows.Tag.root] using h.1
     all_goals contradiction
   · exact reference_scoped h resolved
-  · contradiction
+  all_goals contradiction
 
 private theorem mapM_projectStacked_cons {entry : LocatedAction} {rest : List LocatedAction}
     {action : StackedBorrows.Action} {stacked : List StackedBorrows.Action}

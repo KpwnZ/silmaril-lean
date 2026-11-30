@@ -94,23 +94,24 @@ private theorem probe_selector (b : Bool) :
       (closed_toLambda (closed_ofSKI .I))))
   · exact .refl
 
-theorem query_correct {q : Code} (hq : TestCode q) (input fuel : Nat) :
+theorem query_correct_of_isChurch {q : Code} (hq : TestCode q) {input : Nat}
+    {argument : SKI} (hArgument : SKI.IsChurch input argument) (fuel : Nat) :
     ReflTransGen FullBeta
-      (toLambda (.app (.app (query q) (ofSKI (SKI.toChurch input))) (ofSKI (SKI.toChurch fuel))))
+      (toLambda (.app (.app (query q) (ofSKI argument)) (ofSKI (SKI.toChurch fuel))))
       (toLambda (selector (boundedHit (Nat.pair input fuel)))) := by
   let packed := Nat.pair input fuel
-  let pair := SKI.NatPair ⬝ SKI.toChurch input ⬝ SKI.toChurch fuel
+  let pair := SKI.NatPair ⬝ argument ⬝ SKI.toChurch fuel
   let probe := SKI.K ⬝ SKI.TT
   let no := SKI.FF
   have hPair : SKI.IsChurch packed pair :=
-    SKI.natPair_correct input fuel _ _ (SKI.toChurch_correct input) (SKI.toChurch_correct fuel)
+    SKI.natPair_correct input fuel _ _ hArgument (SKI.toChurch_correct fuel)
   have hVal : (if boundedHit packed then 1 else 0) ∈ q.eval packed := by
     rw [hq packed]
     exact Part.mem_some _
   have hProbe := q.toSKI_correct packed pair hPair _ hVal probe no
-  have hApply : ReflTransGen SKI.Red ((queryPoly q).toSKI ⬝ SKI.toChurch input ⬝ SKI.toChurch fuel)
+  have hApply : ReflTransGen SKI.Red ((queryPoly q).toSKI ⬝ argument ⬝ SKI.toChurch fuel)
       (q.toSKI ⬝ pair ⬝ probe ⬝ no) := by
-    exact (queryPoly q).toSKI_correct [SKI.toChurch input, SKI.toChurch fuel] rfl
+    exact (queryPoly q).toSKI_correct [argument, SKI.toChurch fuel] rfl
   apply (lambda_steps hApply).trans
   apply ReflTransGen.trans _ (probe_selector (boundedHit packed))
   cases h : boundedHit packed
@@ -119,5 +120,11 @@ theorem query_correct {q : Code} (hq : TestCode q) (input fuel : Nat) :
     simpa [h, SKI.Church, probe] using lambda_steps
       ((show ReflTransGen SKI.Red (q.toSKI ⬝ pair ⬝ probe ⬝ no) (probe ⬝ no) from
         by simpa [h, SKI.Church] using hProbe).trans hsteps)
+
+theorem query_correct {q : Code} (hq : TestCode q) (input fuel : Nat) :
+    ReflTransGen FullBeta
+      (toLambda (.app (.app (query q) (ofSKI (SKI.toChurch input))) (ofSKI (SKI.toChurch fuel))))
+      (toLambda (selector (boundedHit (Nat.pair input fuel)))) :=
+  query_correct_of_isChurch hq (SKI.toChurch_correct input) fuel
 
 end Silmaril.Calculi.BusyBeaver.BinaryLambda.Compiler.Proofs
