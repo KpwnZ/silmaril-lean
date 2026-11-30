@@ -53,7 +53,7 @@ theorem literal_related {programT programS : OpenCall.Program}
       let source := pool (initial s loc old argFS argGS false) peersS
       Policy m footprints ∧ Programs m placesF placesG ∧
         Related m placesF placesG spin v w footprints target source := by
-  obtain ⟨block, policy, sites, _, _, preT, preS, held⟩ :=
+  obtain ⟨block, _, policy, sites, _, _, preT, preS, held, _⟩ :=
     Bodies.literal_frames (programT := programT) (programS := programS)
       related wfT wfS rootT rootS publicByte bounds sitesF sitesG stores otherBlocks
       frames publicPeers storesApart pairwise

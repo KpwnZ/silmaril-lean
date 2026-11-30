@@ -17,20 +17,15 @@ open PhaseScheduler (Phase Slot entryT entryS)
 open PhaseScheduler.Peer (Policy StablePermit StablePools pool)
 open OpenCall (seq overwrite)
 
-/-- Freshness also keeps the peer outside the new local heaplet.
-Only the new token and local cell can add private facts. -/
-theorem entry_policy {programT programS : OpenCall.Program} {allowed : Sparse.Place → Prop}
+theorem entry_public {programT programS : OpenCall.Program} {allowed : Sparse.Place → Prop}
     {scalarRel : OpenCall.ScalarRel} {resultRel : OpenCall.ResultRel} {view : HeapletView}
     {owners : CallMap} {s : Sparse.State} {loc : Location} {old : Sparse.NumericTag}
-    {block : Block} {argFT argFS argGT argGS : Source.Result} {p : Sparse.Place}
-    (fresh : Allocation.FreshBlock s.heap block) (permit : StablePermit p s)
-    (otherRef : p.location.1 ≠ loc.1) (publicByte : ¬ view.privateAt owners p.location)
-    (calleeAway : ∀ q, allowed q → p.location.1 ≠ q.location.1) :
-    Policy (Scheduled.model programT programS allowed scalarRel resultRel view owners s loc old block
-      argFT argFS argGT argGS) p := by
-  obtain ⟨v, byte⟩ := permit.allocated
-  have otherCell := Nat.ne_of_lt (fresh.above p.location (by simp [byte]))
-  refine ⟨⟨otherCell, otherRef, ?_⟩, calleeAway⟩
+    {block : Block} {argFT argFS argGT argGS : Source.Result} {l : Location}
+    (otherCell : l.1 ≠ block) (otherRef : l.1 ≠ loc.1) (publicByte : ¬ view.privateAt owners l) :
+    let m := Scheduled.model programT programS allowed scalarRel resultRel view owners s loc old block
+      argFT argFS argGT argGS
+    ¬ m.view.privateAt m.owners l := by
+  dsimp only
   rintro (localAt | ⟨c, tag, payload, active, lookup, member⟩)
   · rcases localAt with allowed | before
     · exact otherCell (congrArg Prod.fst allowed)
@@ -44,6 +39,21 @@ theorem entry_policy {programT programS : OpenCall.Program} {allowed : Sparse.Pl
     · have oldLookup : owners c = some payload := by
         simpa [Scheduled.model, Entry.ownCall, isNew] using lookup
       exact publicByte (.inr ⟨c, tag, payload, active, oldLookup, member⟩)
+
+/-- Freshness also keeps the peer outside the new local heaplet.
+Only the new token and local cell can add private facts. -/
+theorem entry_policy {programT programS : OpenCall.Program} {allowed : Sparse.Place → Prop}
+    {scalarRel : OpenCall.ScalarRel} {resultRel : OpenCall.ResultRel} {view : HeapletView}
+    {owners : CallMap} {s : Sparse.State} {loc : Location} {old : Sparse.NumericTag}
+    {block : Block} {argFT argFS argGT argGS : Source.Result} {p : Sparse.Place}
+    (fresh : Allocation.FreshBlock s.heap block) (permit : StablePermit p s)
+    (otherRef : p.location.1 ≠ loc.1) (publicByte : ¬ view.privateAt owners p.location)
+    (calleeAway : ∀ q, allowed q → p.location.1 ≠ q.location.1) :
+    Policy (Scheduled.model programT programS allowed scalarRel resultRel view owners s loc old block
+      argFT argFS argGT argGS) p := by
+  obtain ⟨v, byte⟩ := permit.allocated
+  have otherCell := Nat.ne_of_lt (fresh.above p.location (by simp [byte]))
+  exact ⟨⟨otherCell, otherRef, entry_public otherCell otherRef publicByte⟩, calleeAway⟩
 
 theorem literal_interleaving {programT programS : OpenCall.Program} {allowed : Sparse.Place → Prop}
     {scalarRel : OpenCall.ScalarRel} {resultRel : OpenCall.ResultRel} {view : HeapletView}

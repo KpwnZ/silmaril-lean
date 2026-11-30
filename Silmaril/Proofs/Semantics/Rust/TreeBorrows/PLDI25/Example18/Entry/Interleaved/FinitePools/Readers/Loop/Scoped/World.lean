@@ -23,6 +23,30 @@ open Callee.Read.Scoped (opening entry closed)
 open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped
   (open_focus_core open_read close_read close_world wf_closed heap_private)
 
+theorem open_frame_with_wf {m : Model} {placesF placesG : Sparse.Place → Prop} {t s : Sparse.State}
+    (held : Reserved m placesF placesG t s) (framesT framesS : List Source.Frame) :
+    Scheduled.Step m.targetProgram t (Source.fill framesT .initCall)
+      (asThread (Source.fill framesT (.val [.callId s.nextCall]))) (initCall t) ∧
+    (∀ {next after}, Scheduled.Step m.targetProgram t (Source.fill framesT .initCall) next after →
+      next = asThread (Source.fill framesT (.val [.callId s.nextCall])) ∧ after = initCall t) ∧
+    Scheduled.Step m.sourceProgram s (Source.fill framesS .initCall)
+      (asThread (Source.fill framesS (.val [.callId s.nextCall]))) (initCall s) ∧
+    OpenFrame m placesF placesG s.nextCall (initCall t) (initCall s) ∧ Source.StateWF (initCall t) := by
+  obtain ⟨target, unique, source, world, _, wf⟩ := open_focus_core held.held.world held.held.targetWF framesT framesS
+  have site {reads : Sparse.Place → Prop} (before : Example18.Entry.Interleaved.FinitePools.Readers.ReadSites
+      reads m.view m.owners m.loc t s) :=
+    fun p hp => open_read held.held.targetWF held.held.world.framed.wf (before p hp)
+  have parent :=
+    (close_world world).2.2
+  have cleanup := held.held.cleanup
+  exact ⟨target, unique, source, ⟨world, site held.f,
+    ⟨⟨parent, wf_closed world.empty.target wf, held.held.size,
+        ⟨cleanup.separate, ⟨cleanup.targetCell.cell, cleanup.targetCell.root⟩,
+          ⟨cleanup.sourceCell.cell, cleanup.sourceCell.root⟩⟩,
+        held.held.targetTree, held.held.sourceTree⟩,
+      fun p hp => close_read world.empty (site held.f p hp),
+      fun p hp => close_read world.empty (site held.g p hp)⟩⟩, wf⟩
+
 theorem open_frame {m : Model} {placesF placesG : Sparse.Place → Prop} {t s : Sparse.State}
     (held : Reserved m placesF placesG t s) (framesT framesS : List Source.Frame) :
     Scheduled.Step m.targetProgram t (Source.fill framesT .initCall)
@@ -32,20 +56,8 @@ theorem open_frame {m : Model} {placesF placesG : Sparse.Place → Prop} {t s : 
     Scheduled.Step m.sourceProgram s (Source.fill framesS .initCall)
       (asThread (Source.fill framesS (.val [.callId s.nextCall]))) (initCall s) ∧
     OpenFrame m placesF placesG s.nextCall (initCall t) (initCall s) := by
-  obtain ⟨target, unique, source, world, _, wf⟩ := open_focus_core held.held.world held.held.targetWF framesT framesS
-  have site {reads : Sparse.Place → Prop} (before : Example18.Entry.Interleaved.FinitePools.Readers.ReadSites
-      reads m.view m.owners m.loc t s) :=
-    fun p hp => open_read held.held.targetWF held.held.world.framed.wf (before p hp)
-  have parent :=
-    (close_world world).2.2
-  have cleanup := held.held.cleanup
-  exact ⟨target, unique, source, world, site held.f,
-    ⟨⟨parent, wf_closed world.empty.target wf, held.held.size,
-        ⟨cleanup.separate, ⟨cleanup.targetCell.cell, cleanup.targetCell.root⟩,
-          ⟨cleanup.sourceCell.cell, cleanup.sourceCell.root⟩⟩,
-        held.held.targetTree, held.held.sourceTree⟩,
-      fun p hp => close_read world.empty (site held.f p hp),
-      fun p hp => close_read world.empty (site held.g p hp)⟩⟩
+  obtain ⟨target, unique, source, frame, _⟩ := open_frame_with_wf held framesT framesS
+  exact ⟨target, unique, source, frame⟩
 
 theorem overwrite_open {m : Model} {placesF placesG : Sparse.Place → Prop}
     {p : Sparse.Place} {v w oldT oldS : Sparse.Scalar} {child : CallId} {t s : Sparse.State}

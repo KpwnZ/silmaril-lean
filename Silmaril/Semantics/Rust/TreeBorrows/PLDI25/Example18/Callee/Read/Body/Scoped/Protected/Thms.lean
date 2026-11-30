@@ -2,17 +2,21 @@ module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.Defs
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Adapter.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Adapter.Defs
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.Open
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.ReadClose
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.Close
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.Peer
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.Read
 
 public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped.Protected
 
 open PhaseScheduler (Model)
 open PhaseScheduler.Peer (Separate StablePermit)
-open Entry (retagRoot)
+open Entry (retagRoot ownCall)
+open Entry.Scheduled.Read (PublicRead)
+open Callee.Read.Scoped (closed)
 open Entry.Interleaved.FinitePools (Footprint Permits PeerMachine)
 open OpenCall (overwrite)
 
@@ -105,5 +109,24 @@ theorem resume_reserved {m : Model} {beforeT beforeS t s : Sparse.State}
     (keptT : ParentMemory m beforeT t) (keptS : ParentMemory m beforeS s) :
     PhaseScheduler.Aliases.Reserved m t s :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped.Protected.resume_reserved before world wfT keptT keptS
+
+/-- A certified read on another allocation survives the retag and the
+singleton child-owner extension. -/
+theorem retag_read {m : Model} {loc : Location} {old : Sparse.NumericTag}
+    {child : CallId} {root : Sparse.Item} {t s : Sparse.State} {p : Sparse.Place}
+    (held : Empty m child t s) (other : p.location.1 ≠ loc.1)
+    (before : PublicRead m.view (ownCall m.owners child []) m.loc t s p) :
+    PublicRead m.view (ChildOwners m loc old s.nextTag child) m.loc
+      (retagRoot t loc old child root) (retagRoot s loc old child root) p :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped.Protected.retag_read held other before
+
+/-- The actual close from `close` uses the singleton implicit read plan.
+Read certificates on other blocks survive its state update and owner erasure. -/
+theorem close_read {m : Model} {loc : Location} {old via : Sparse.NumericTag}
+    {child : CallId} {root : Sparse.Item} {t s : Sparse.State} {p : Sparse.Place}
+    (held : Live m loc old via child root t s) (other : p.location.1 ≠ loc.1)
+    (before : PublicRead m.view (ChildOwners m loc old via child) m.loc t s p) :
+    PublicRead m.view m.owners m.loc (closed t child) (closed s child) p :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped.Protected.close_read held other before
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped.Protected

@@ -30,8 +30,10 @@ structure Caller (m : Model) (phase : Slot → Slot → Prop) : Prop where
     value = .val [] ∧ s.1 = .inr (.val []) ∧ PostExit m t.2 s.2
 
 /-- Match caller reductions directly in the physical no-fork runtime.
-The source readiness predicate is supplied at the selected physical slot. -/
-structure PhysicalCaller (m : Model) (phase : Slot → Slot → Prop) (ready : Slot → Prop) : Prop where
+The source readiness is supplied at the selected slot. The adapter supplies
+`peerSite` from membership in the actual fixed footprint. -/
+structure PhysicalCallerFor (m : Model) (phase : Slot → Slot → Prop) (ready : Slot → Prop)
+    (peerSite : Sparse.Place → Prop) : Prop where
   progress : ∀ {t s : Slot} {e : Source.Expr}, phase t s → t.1 = .inl e →
     ready s → Reducible (Scheduled.Step m.targetProgram) t.2 e
   step : ∀ {t s : Slot} {e : Source.Expr} {next : Thread} {t' : Sparse.State},
@@ -39,14 +41,17 @@ structure PhysicalCaller (m : Model) (phase : Slot → Slot → Prop) (ready : S
     Scheduled.Step m.targetProgram t.2 e next t' →
     ∃ n peer s', LocalSteps (Scheduled.Step m.sourceProgram) n s.1 s.2 peer s' ∧
       phase (next, t') (peer, s') ∧ (n = 0 → Callee.rank next < Callee.rank t.1) ∧
-      ∀ p, PhaseScheduler.Peer.Policy m p → Unprotected p t.2 → Unprotected p s.2 →
+      ∀ p, peerSite p → PhaseScheduler.Peer.Policy m p → Unprotected p t.2 → Unprotected p s.2 →
         Keeps p t.2 t' ∧ Keeps p s.2 s'
   overwrite : ∀ {t s : Slot} {p : Sparse.Place} {v w oldT oldS : Sparse.Scalar},
-    PhaseScheduler.Peer.Policy m p → m.scalarRel v w →
+    peerSite p → PhaseScheduler.Peer.Policy m p → m.scalarRel v w →
     t.2.heap p.location = some oldT → s.2.heap p.location = some oldS → phase t s →
     phase (t.1, overwrite t.2 p.location v) (s.1, overwrite s.2 p.location w)
   returned : ∀ {t s : Slot} {value : Source.Result}, phase t s → t.1 = .inr value →
     value = .val [] ∧ s.1 = .inr (.val []) ∧ PostExit m t.2 s.2
+
+abbrev PhysicalCaller (m : Model) (phase : Slot → Slot → Prop) (ready : Slot → Prop) :=
+  PhysicalCallerFor m phase ready (fun _ => True)
 
 /-- A post-entry source syntax invariant for the physical runtime. Its
 reducibility direction is needed to derive singleton caller safety. -/

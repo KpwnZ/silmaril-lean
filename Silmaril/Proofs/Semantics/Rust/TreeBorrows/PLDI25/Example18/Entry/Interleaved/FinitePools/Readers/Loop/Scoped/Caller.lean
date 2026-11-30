@@ -28,9 +28,10 @@ open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped (chec
 open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body (dispatch)
 open Concurrent (PoolSafe)
 
-private theorem g_dispatch {m : Model} {placesF placesG : Sparse.Place → Prop} (p : Programs m placesF placesG) :
+private theorem g_dispatch {m : Model} {placesG : Sparse.Place → Prop}
+    (g : GCertificate m.targetProgram m.sourceProgram m.argGT m.argGS placesG m.allowed m.scalarRel) :
     AtG m placesG (callExpr "g" m.argGT) (callExpr "g" m.argGS) := by
-  rcases p.g with body | ⟨_, _, target, source, atT, atS⟩
+  rcases g with body | ⟨_, _, target, source, atT, atS⟩
   · exact .flat body .dispatch
   · exact .emptyCall target source atT atS
 
@@ -51,8 +52,8 @@ private theorem g_pure {m : Model} {placesG : Sparse.Place → Prop} {t s : Spar
     fun actual => unique ((Scheduled.activation_step_iff ⟨_, _, Scheduled.Read.finite_covered codeT stepT⟩).mpr actual),
     Scheduled.Read.finite_covered codeS stepS, after⟩
 
-private theorem g_next {m : Model} {placesF placesG : Sparse.Place → Prop} {eT eS : Source.Expr}
-    {t s : Sparse.State} (p : Programs m placesF placesG) (held : ActiveReaderUsing m placesG t s)
+private theorem g_next {m : Model} {placesG : Sparse.Place → Prop} {eT eS : Source.Expr}
+    {t s : Sparse.State} (storeSite : ∀ p, m.allowed p → PhaseScheduler.Peer.Separate m p) (held : ActiveReaderUsing m placesG t s)
     (pending : AtG m placesG eT eS) :
     CallAdvance m (AtG m placesG) (ActiveReaderUsing m placesG) m.restGT m.restGS eT eS t s := by
   cases pending with
@@ -62,7 +63,7 @@ private theorem g_next {m : Model} {placesF placesG : Sparse.Place → Prop} {eT
         (Scheduled.Read.after_g_codeAt false _ _ true) (Scheduled.Read.after_g_codeAt false _ _ false)
         rfl rfl held.held.world.framed.related held.g held.held.world.writes held
         (fun {q} _ _ _ _ allowed values atT atS =>
-          Readers.overwrite_active_sites (p.storeSite q allowed) values atT atS held) body
+          Readers.overwrite_active_sites (storeSite q allowed) values atT atS held) body
     refine ⟨_, _, _, _, target, unique, source, ?_, newFrame, keep⟩
     cases after with
     | same next => exact .same (.flat certificate next)
@@ -80,10 +81,13 @@ private theorem g_next {m : Model} {placesF placesG : Sparse.Place → Prop} {eT
       ⟨[], _, _, rfl, rfl, .entry (.copyBind (.bind (r := .val []) rfl))⟩
     exact g_pure held (bindEmpty t m.restGT) (bindEmpty s m.restGS) trivial trivial .done
 
-private theorem tail_caller {m : Model} {placesF placesG : Sparse.Place → Prop} (p : Programs m placesF placesG) :
+theorem tail_caller {m : Model} {placesF placesG : Sparse.Place → Prop}
+    (g : GCertificate m.targetProgram m.sourceProgram m.argGT m.argGS placesG m.allowed m.scalarRel)
+    (storeSite : ∀ p, m.allowed p → PhaseScheduler.Peer.Separate m p)
+    (zero : m.scalarRel (.integer 0) (.integer 0)) :
     PhysicalCaller m (Tail m placesF placesG) (fun s => PoolSafe (Scheduled.Step m.sourceProgram) (runtimePool s)) := by
   apply Readers.physical_caller
-  refine ⟨fun q h => (p.storeSite q h).protectedBlock, p.zero, g_dispatch p, ?_, g_next p⟩
+  refine ⟨fun q h => (storeSite q h).protectedBlock, zero, g_dispatch g, ?_, g_next storeSite⟩
   intro _ _ _ _ _ impossible
   exact impossible.elim
 
@@ -107,23 +111,23 @@ theorem caller {m : Model} {placesF placesG : Sparse.Place → Prop} (programs :
     · obtain ⟨_, atS⟩ := source_running localPhase
       obtain ⟨_, _, _, _, step, _⟩ := advance programs localPhase running atS
       exact ⟨_, _, step⟩
-    · exact (tail_caller programs).progress tail running safe
+    · exact (tail_caller programs.g programs.storeSite programs.zero).progress tail running safe
   step phase running safe actual := by
     rcases phase with localPhase | tail
     · obtain ⟨_, atS⟩ := source_running localPhase
       obtain ⟨_, _, _, _, _, unique, source, linked, keep⟩ := advance programs localPhase running atS
       obtain ⟨rfl, rfl⟩ := unique actual
-      exact ⟨1, _, _, atS.symm ▸ .cons source .refl, linked, nofun, fun p hp _ _ => keep p hp⟩
-    · obtain ⟨n, peer, s', run, after, rank, keep⟩ := (tail_caller programs).step tail running safe actual
+      exact ⟨1, _, _, atS.symm ▸ .cons source .refl, linked, nofun, fun p _ hp _ _ => keep p hp⟩
+    · obtain ⟨n, peer, s', run, after, rank, keep⟩ := (tail_caller programs.g programs.storeSite programs.zero).step tail running safe actual
       exact ⟨n, peer, s', run, .inr after, rank, keep⟩
-  overwrite policy values atT atS phase := by
+  overwrite _ policy values atT atS phase := by
     rcases phase with localPhase | tail
     · exact .inl (overwrite_local policy values atT atS localPhase)
-    · exact .inr ((tail_caller programs).overwrite policy values atT atS tail)
+    · exact .inr ((tail_caller programs.g programs.storeSite programs.zero).overwrite trivial policy values atT atS tail)
   returned phase result := by
     rcases phase with localPhase | tail
     · cases localPhase <;> cases result
-    · exact (tail_caller programs).returned tail result
+    · exact (tail_caller programs.g programs.storeSite programs.zero).returned tail result
 
 theorem physical_admission {m : Model} {peerRel : Example18.Entry.Interleaved.FinitePools.Footprint → Thread → Thread → Prop} :
     CallerAdmissionFor m peerRel (fun _ => True)
