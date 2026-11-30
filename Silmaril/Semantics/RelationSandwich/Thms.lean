@@ -9,7 +9,7 @@ namespace Silmaril.Semantics.RelationSandwich
 
 open TranslationCeiling
 
-variable {A B C : Type*}
+variable {A B C D : Type*}
 variable {S T W : RelationSandwich A B} {P Q R V H : SetRel A B}
 
 @[simp] theorem lower_bounds (L U : SetRel A B) : (bounds L U).lower = L := rfl
@@ -17,6 +17,43 @@ variable {S T W : RelationSandwich A B} {P Q R V H : SetRel A B}
 @[simp] theorem bounds_lower_upper (S : RelationSandwich A B) : bounds S.lower S.upper = S := rfl
 
 theorem le_iff : S ≤ T ↔ S.lower ≤ T.lower ∧ T.upper ≤ S.upper := Iff.rfl
+
+theorem lower_mono : Monotone (lower : RelationSandwich A B → SetRel A B) :=
+  fun _ _ h => h.1
+
+theorem upper_antitone : Antitone (upper : RelationSandwich A B → SetRel A B) :=
+  fun _ _ h => h.2
+
+@[simp] theorem exactEmbedding_apply (R : SetRel A B) : exactEmbedding R = exactly R := rfl
+@[simp] theorem lower_exactly (R : SetRel A B) : (exactly R).lower = R := rfl
+@[simp] theorem upper_exactly (R : SetRel A B) : (exactly R).upper = R := rfl
+
+theorem exact_iff_eq_exactly_lower : S.Exact ↔ S = exactly S.lower :=
+  ⟨fun h => Prod.ext rfl h.symm, fun h => (congrArg upper h).symm⟩
+
+/-- The precision order restricted to the diagonal is equality. -/
+@[simp] theorem exactly_le_exactly_iff : exactly R ≤ exactly V ↔ R = V :=
+  ⟨fun h => le_antisymm h.1 h.2, fun h => h ▸ le_rfl⟩
+
+@[simp] theorem lowerEmbedding_lower (R : SetRel A B) : (lowerEmbedding R).lower = R := rfl
+@[simp] theorem lowerEmbedding_upper (R : SetRel A B) : (lowerEmbedding R).upper = ⊤ := rfl
+@[simp] theorem upperEmbedding_lower (R : (SetRel A B)ᵒᵈ) : (upperEmbedding R).lower = ⊥ := rfl
+@[simp] theorem upperEmbedding_upper (R : (SetRel A B)ᵒᵈ) :
+    (upperEmbedding R).upper = OrderDual.ofDual R := rfl
+
+theorem lowerOnly_iff_eq_lowerEmbedding : S.LowerOnly ↔ S = lowerEmbedding S.lower :=
+  ⟨fun h => Prod.ext rfl h, fun h => congrArg upper h⟩
+
+theorem upperOnly_iff_eq_upperEmbedding :
+    S.UpperOnly ↔ S = upperEmbedding (OrderDual.toDual S.upper) :=
+  ⟨fun h => Prod.ext h rfl, fun h => congrArg lower h⟩
+
+@[simp] theorem lowerEmbedding_le_iff : lowerEmbedding R ≤ S ↔ R ≤ S.lower :=
+  ⟨And.left, fun h => ⟨h, (le_top : S.upper ≤ ⊤)⟩⟩
+
+@[simp] theorem upperEmbedding_le_iff :
+    upperEmbedding (OrderDual.toDual R) ≤ S ↔ S.upper ≤ R :=
+  ⟨And.right, fun h => ⟨bot_le, h⟩⟩
 
 theorem bot_eq : (⊥ : RelationSandwich A B) = bounds ⊥ ⊤ := rfl
 theorem top_eq : (⊤ : RelationSandwich A B) = bounds ⊤ ⊥ := rfl
@@ -42,6 +79,12 @@ theorem iSup_eq {I : Sort*} (S : I → RelationSandwich A B) :
   Prod.ext (Prod.fst_iSup S) (Prod.snd_iSup S)
 
 theorem compatible_iff_le_exactly : S.Compatible R ↔ S ≤ exactly R := Iff.rfl
+
+theorem Compatible.mem_of_lower {p : A × B} (h : S.Compatible R) (hp : p ∈ S.lower) :
+    p ∈ R := h.1 hp
+
+theorem Compatible.mem_upper {p : A × B} (h : S.Compatible R) (hp : p ∈ R) :
+    p ∈ S.upper := h.2 hp
 
 theorem Compatible.of_le (h : T.Compatible R) (le : S ≤ T) : S.Compatible R :=
   ⟨le.1.trans h.1, h.2.trans le.2⟩
@@ -76,12 +119,38 @@ theorem exact_iff_existsUnique : S.Exact ↔ ∃! R, S.Compatible R := by
 @[simp] theorem compatible_exactly_iff : (exactly V).Compatible R ↔ R = V :=
   ⟨fun h => le_antisymm h.2 h.1, fun eq => ⟨eq.ge, eq.le⟩⟩
 
+@[simp] theorem lower_restrict (S : RelationSandwich A B) (P : SetRel A B) :
+    (S.restrict P).lower = P ⊓ S.lower := rfl
+
+@[simp] theorem upper_restrict (S : RelationSandwich A B) (P : SetRel A B) :
+    (S.restrict P).upper = P ⊓ S.upper := rfl
+
+@[simp] theorem restrict_exactly (P R : SetRel A B) :
+    (exactly R).restrict P = exactly (P ⊓ R) := rfl
+
 theorem restrict_mono (P : SetRel A B) : Monotone (fun S : RelationSandwich A B => S.restrict P) :=
   fun _ _ h => ⟨inf_le_inf_left P h.1, inf_le_inf_left P h.2⟩
 
 theorem compatibleOn_iff : S.CompatibleOn P R ↔ (S.restrict P).Compatible (P ⊓ R) :=
   Proofs.Semantics.RelationSandwich.compatibleOn_iff
 
+@[simp] theorem lowerEmbedding_compatibleOn_iff :
+    (lowerEmbedding R).CompatibleOn P V ↔ SoundOn P V R :=
+  ⟨And.left, fun h => ⟨h, le_top⟩⟩
+
+@[simp] theorem upperEmbedding_compatibleOn_iff :
+    (upperEmbedding (OrderDual.toDual R)).CompatibleOn P V ↔ CompleteOn P V R :=
+  ⟨And.right, fun h => ⟨inf_le_right.trans bot_le, h⟩⟩
+
+theorem compatibleOn_inf_iff :
+    S.CompatibleOn (P ⊓ H) V ↔
+      RelativeSoundOn P V S.lower H ∧ RelativeCompleteOn P V S.upper H := Iff.rfl
+
+/-- Equal endpoints fix the compatible relation within the given profile. -/
+theorem ExactOn.compatibleOn_iff (h : S.ExactOn P) :
+    S.CompatibleOn P V ↔ P ⊓ V = P ⊓ S.lower := by
+  have hs : S.restrict P = exactly (P ⊓ S.lower) := exact_iff_eq_exactly_lower.mp h
+  rw [RelationSandwich.compatibleOn_iff, hs, compatible_exactly_iff]
 /-- Coexistence with a fixed validity relation is refinement to its exact
 bounds on the profile. -/
 theorem compatibleOn_iff_le_exactly : S.CompatibleOn P V ↔ S.restrict P ≤ exactly (P ⊓ V) :=
@@ -125,6 +194,44 @@ theorem relativeSoundOn_upper_iff (h : S.ConsistentOn P) :
       RelativeSoundOn P V S.upper H :=
   Proofs.Semantics.RelationSandwich.relativeSoundOn_upper_iff h
 
+@[simp] theorem lower_comp (S : RelationSandwich A B) (T : RelationSandwich B C) :
+    (S.comp T).lower = S.lower.comp T.lower := rfl
+
+@[simp] theorem upper_comp (S : RelationSandwich A B) (T : RelationSandwich B C) :
+    (S.comp T).upper = S.upper.comp T.upper := rfl
+
+theorem mem_lower_comp {T : RelationSandwich B C} {a : A} {c : C} :
+    (a, c) ∈ (S.comp T).lower ↔ ∃ b, (a, b) ∈ S.lower ∧ (b, c) ∈ T.lower := Iff.rfl
+
+theorem mem_upper_comp {T : RelationSandwich B C} {a : A} {c : C} :
+    (a, c) ∈ (S.comp T).upper ↔ ∃ b, (a, b) ∈ S.upper ∧ (b, c) ∈ T.upper := Iff.rfl
+
+theorem comp_assoc (S : RelationSandwich A B) (T : RelationSandwich B C)
+    (W : RelationSandwich C D) : (S.comp T).comp W = S.comp (T.comp W) :=
+  Prod.ext (SetRel.comp_assoc _ _ _) (SetRel.comp_assoc _ _ _)
+
+@[simp] theorem identity_comp (S : RelationSandwich A B) : (identity A).comp S = S :=
+  Prod.ext (SetRel.id_comp _) (SetRel.id_comp _)
+
+@[simp] theorem comp_identity (S : RelationSandwich A B) : S.comp (identity B) = S :=
+  Prod.ext (SetRel.comp_id _) (SetRel.comp_id _)
+
+@[simp] theorem exactly_comp (R : SetRel A B) (Q : SetRel B C) :
+    (exactly R).comp (exactly Q) = exactly (R.comp Q) := rfl
+
+theorem lowerEmbedding_comp_le (R : SetRel A B) (Q : SetRel B C) :
+    lowerEmbedding (R.comp Q) ≤ (lowerEmbedding R).comp (lowerEmbedding Q) :=
+  lowerEmbedding_le_iff.mpr le_rfl
+
+theorem lowerEmbedding_comp [Nonempty B] (R : SetRel A B) (Q : SetRel B C) :
+    (lowerEmbedding R).comp (lowerEmbedding Q) = lowerEmbedding (R.comp Q) :=
+  Proofs.Semantics.RelationSandwich.lowerEmbedding_comp R Q
+
+theorem upperEmbedding_comp (R : SetRel A B) (Q : SetRel B C) :
+    (upperEmbedding (OrderDual.toDual R)).comp (upperEmbedding (OrderDual.toDual Q)) =
+      upperEmbedding (OrderDual.toDual (R.comp Q)) :=
+  Prod.ext (SetRel.empty_comp _) rfl
+
 theorem comp_mono {S' : RelationSandwich A B} {T T' : RelationSandwich B C}
     (hS : S ≤ S') (hT : T ≤ T') : S.comp T ≤ S'.comp T' :=
   ⟨SetRel.comp_subset_comp hS.1 hT.1, SetRel.comp_subset_comp hS.2 hT.2⟩
@@ -132,6 +239,12 @@ theorem comp_mono {S' : RelationSandwich A B} {T T' : RelationSandwich B C}
 theorem Compatible.comp {T : RelationSandwich B C} {Q : SetRel B C}
     (hS : S.Compatible R) (hT : T.Compatible Q) : (S.comp T).Compatible (R.comp Q) :=
   ⟨SetRel.comp_subset_comp hS.1 hT.1, SetRel.comp_subset_comp hS.2 hT.2⟩
+
+/-- Restrict each leg before composing so that the witness respects both profiles. -/
+theorem CompatibleOn.comp_restrict {T : RelationSandwich B C} {Q W : SetRel B C}
+    (hS : S.CompatibleOn P R) (hT : T.CompatibleOn Q W) :
+    ((S.restrict P).comp (T.restrict Q)).Compatible ((P ⊓ R).comp (Q ⊓ W)) :=
+  (compatibleOn_iff.mp hS).comp (compatibleOn_iff.mp hT)
 
 theorem Consistent.comp {T : RelationSandwich B C}
     (hS : S.Consistent) (hT : T.Consistent) : (S.comp T).Consistent :=

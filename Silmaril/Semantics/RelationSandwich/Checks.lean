@@ -93,4 +93,22 @@ theorem consistent_without_semantic_coexistence :
     (exactly knownEqual).Consistent ∧ ¬ (exactly knownEqual).CompatibleOn ⊤ equivalent :=
   ⟨le_rfl, fun h => (by decide : (false, false) ≠ (true, true)) (h.2 ⟨Set.mem_univ _, rfl⟩)⟩
 
+/-- A composite through an empty carrier has no witness even at the upper endpoint. -/
+theorem lower_only_comp_empty :
+    ¬ ((lowerEmbedding (⊥ : SetRel Unit Empty)).comp
+      (lowerEmbedding (⊥ : SetRel Empty Unit))).LowerOnly := by
+  intro h
+  have hu : ((), ()) ∈ ((lowerEmbedding (⊥ : SetRel Unit Empty)).comp
+      (lowerEmbedding (⊥ : SetRel Empty Unit))).upper := h.symm ▸ Set.mem_univ _
+  obtain ⟨b, _, _⟩ := mem_upper_comp.mp hu
+  exact nomatch b
+
+/-- The upper embedding sends the relational identity to bounds with an empty lower endpoint. -/
+theorem upper_embedding_id_ne_identity :
+    upperEmbedding (OrderDual.toDual (SetRel.id : SetRel Bool Bool)) ≠ identity Bool := by
+  intro h
+  have he : (⊥ : SetRel Bool Bool) = SetRel.id := congrArg lower h
+  have hp : (true, true) ∈ (⊥ : SetRel Bool Bool) := he.symm ▸ SetRel.mem_id.mpr rfl
+  exact Set.notMem_empty _ hp
+
 end Silmaril.Semantics.RelationSandwich.Checks
