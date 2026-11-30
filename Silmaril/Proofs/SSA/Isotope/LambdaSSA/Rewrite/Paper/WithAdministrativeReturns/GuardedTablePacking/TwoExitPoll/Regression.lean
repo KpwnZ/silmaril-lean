@@ -1,5 +1,6 @@
 module
 
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Refinement.Ordered.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Refinement.Thms
 meta import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Refinement.Defs
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Source.Thms
@@ -1655,6 +1656,18 @@ open RetainedBit.FiniteTrees.Silent.Cycles in
     match w.observation with
     | .pending op q => some (op,q)
     | .returned _ _ => none))
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : Pending.Check.Refinement.Ordered.ValidInBottomModels (poll 1 false false) (poll 1 false true)
+    (fun _ => .jump 1) (fun _ => .jump 1) :=
+  Pending.Check.Refinement.Ordered.included_eq_true_iff_valid.1 (by decide)
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : ¬ Pending.Check.Refinement.Ordered.ValidInBottomModels (poll 1 false true) (poll 1 false false)
+    (fun _ => .jump 1) (fun _ => .jump 1) := by
+  intro valid
+  have checked := Pending.Check.Refinement.Ordered.included_eq_true_iff_valid.2 valid
+  cases checked
 
 end MixedSilentCycles
 
