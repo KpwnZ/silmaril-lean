@@ -36,6 +36,13 @@ example : rawView (bom ++ interpreter ++ "\r\n{x}") =
 example : groupView (bom ++ interpreter ++ "\r\n{x}") =
     some (33, [.group .brace ⟨30, 31⟩ ⟨32, 33⟩ [.leaf ⟨31, 32⟩ (.word "x")]]) := by cbv
 
+#guard rawView (bom ++ "#!é🦀\r\n{é𐐀}") =
+    some (21, [⟨⟨0, 3⟩, .bom, bom⟩, ⟨⟨3, 11⟩, .shebang, "#!é🦀"⟩,
+      ⟨⟨11, 13⟩, .whitespace, "\r\n"⟩, ⟨⟨13, 14⟩, .openDelim .brace, "{"⟩,
+      ⟨⟨14, 20⟩, .word false, "é𐐀"⟩, ⟨⟨20, 21⟩, .closeDelim .brace, "}"⟩])
+
+example : rawView "" = some (0, []) := by cbv
+
 example : rawView bom = some (3, [⟨⟨0, 3⟩, .bom, bom⟩]) := by cbv
 example : groupView bom = some (3, []) := by cbv
 example : rawView "#!" = some (2, [⟨⟨0, 2⟩, .shebang, "#!"⟩]) := by cbv

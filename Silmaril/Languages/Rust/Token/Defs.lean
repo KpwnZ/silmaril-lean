@@ -83,6 +83,16 @@ structure Lexeme where
   text : String
   deriving DecidableEq, Repr
 
+/-- The lexemes cover the byte interval from `start` to `stop` in order.
+Each span starts where the previous span ended and has the UTF-8 byte width
+of its spelling. The empty list covers exactly an empty interval. -/
+def Lexeme.SpansCover : Nat → Nat → List Lexeme → Prop
+  | start, stop, [] => start = stop
+  | start, stop, lexeme :: rest =>
+    lexeme.span.startByte = start ∧
+    lexeme.span.endByte = start + lexeme.text.utf8ByteSize ∧
+    SpansCover lexeme.span.endByte stop rest
+
 /-- Successful scanner output. The lexemes partition the bytes from zero to
 `eofByte` in order. Concatenating their `text` recovers the original string,
 including trivia. -/
