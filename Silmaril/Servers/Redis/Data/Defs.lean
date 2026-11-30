@@ -15,6 +15,13 @@ structure SetMembers where
   distinct : members.Nodup
   deriving DecidableEq, Repr
 
+/-- Occupied slots of a logical sparse array, in strictly increasing index order.
+Stored arrays have at least one slot, and each index is below `2 ^ 64 - 1`.
+An empty byte string is an occupied slot. -/
+structure SparseArray where
+  entries : List (Nat × Bytes)
+  deriving DecidableEq, Repr
+
 /-- Logical values in a single database. Stored collections are nonempty. -/
 inductive Value where
   | string (bytes : Bytes)
@@ -22,6 +29,7 @@ inductive Value where
   | hash (value : HashValue)
   | memberSet (value : SetMembers)
   | sortedSet (value : SortedSets.SortedSet)
+  | array (value : SparseArray)
   deriving DecidableEq, Repr
 
 abbrev Store := Key → Option Value
