@@ -2,6 +2,20 @@ module
 
 import Silmaril.Semantics.Rust.RustBelt.Thms
 
+/-!
+# RustBelt `Cell` trace examples
+
+Kernel-checked concrete examples (`rfl`) exercising `Silmaril.Semantics.Rust.RustBelt`,
+including the §2.5.1 two-handle `Cell` set/get scenario and all five fault cases. These
+are concrete regression tests, distinct from the general preservation theorems in
+`Silmaril.Semantics.Rust.RustBelt.Thms`.
+
+Run with:
+```sh
+lake build --wfail +Silmaril.Semantics.Rust.RustBelt.Tests
+```
+-/
+
 namespace Silmaril.Semantics.Rust.RustBelt
 
 -- Handles 0 and 2 alias the Cell at location 1. Handle 1 reads the ordinary word.

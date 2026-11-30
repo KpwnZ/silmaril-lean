@@ -3,29 +3,63 @@ module
 /-!
 # RustBelt's sequential `Cell` example
 
-Jung, Jourdan, Krebbers, and Dreyer, *RustBelt: Securing the Foundations of the
-Rust Programming Language*, POPL 2018, <https://doi.org/10.1145/3158154>.
-§2.5.1 gives the aliasing example and the `get`/`set` interface. §4.3 and §5.3
-(Fig. 5) explain ordinary read-only sharing. §6.1 (Fig. 6) explains why `Cell`
-has a different sharing predicate that lets its library operations access the
-contents for the duration of a call.
+Ralf Jung, Jacques-Henri Jourdan, Robbert Krebbers, and Derek Dreyer, *RustBelt: Securing
+the Foundations of the Rust Programming Language*, POPL 2018,
+<https://doi.org/10.1145/3158154>.
+The authors' [paper PDF](https://plv.mpi-sws.org/rustbelt/popl18/paper.pdf) has
+SHA-256 `cadcc31e287cdb19b9faeffd807d85496c235b45259a16f9c1ac3a8acfad5cd9`.
 
-This operational fragment starts with allocated words and shared handles.
-Slots are tagged by the shared interface they offer. The initial state supplies
-the result of allocation and sharing, including aliases. Words are 32-bit
-patterns, following the paper's `i32` example. The store holds the contents and
-`get` returns a word by value. A single sequential step represents a whole call
-to `get` or `set` and exposes only its return value.
+## Semantics and paper correspondence
 
-The scope is a fixed store with a single thread and whole-word reads and
-replacements. It abstracts away allocation, borrowing and lifetime management,
-the library's internal code, and the paper's logical permissions.
+- **Ordinary shared words (§4.3, §5.3 Fig. 5):** `Slot.ordinary` permits `Operation.read`
+  (returning a copy of the `Word`) and rejects direct writes (`Fault.writeThroughShared`) and
+  `Cell` operations (`Fault.expectedCell`).
+- **`Cell<i32>` interior mutability (§2.5.1, §6.1 Fig. 6):** `Slot.cell` permits
+  `Operation.get` (returning the stored `Word` by value, never a reference into the cell) and
+  `Operation.set` (replacing the stored `Word` and returning `Observation.unit`), while
+  rejecting direct writes (`Fault.writeThroughShared`) and ordinary reads
+  (`Fault.expectedOrdinary`).
+- **Aliasing and steps:** `State.handles` maps handle indices to store locations so distinct
+  handles may alias the same `Slot` (modeling `let c2 = c1` in §2.5.1). Each `step` resolves
+  the handle and slot before dispatching on the operation, so unresolved handles and dangling
+  locations report `unknownHandle`/`missingSlot` even for `.write`. `run` executes left to
+  right and returns the first fault (without partial observations) or the final state and full
+  observation list.
+
+## Assumptions, caveats, and differences from the paper and Rust/Miri
+
+- **Fixed store and whole-call steps:** the model uses pre-allocated `BitVec 32` slots
+  (following the paper's `i32` example) and a caller-supplied handle table. Each `get`/`set`
+  call is a single atomic step exposing only its return value; `Cell::new`, `Cell::into_inner`,
+  allocation/deallocation, lifetimes, borrow checking, `Copy` bounds, and `λRust`'s internal
+  library code are outside this fragment.
+- **Sequentiality and scope of proof:** `Cell`'s thread confinement (`!Sync`, §6.1 Fig. 6) is
+  assumed by modeling a single sequential thread rather than enforced by separation-logic
+  thread tokens. There is no formal connection here to RustBelt's Iris model or to Miri.
+
+## Proofs vs. tests and running examples
+
+`Silmaril.Semantics.Rust.RustBelt.Thms` proves two general preservation theorems
+(`step_preserves_ordinary` and `admittedTrace_preserves_ordinary`, with proofs in
+`Silmaril.Proofs.Semantics.Rust.RustBelt.Cell`). `Silmaril.Semantics.Rust.RustBelt.Tests`
+contains kernel-checked concrete trace examples (`rfl`), including the §2.5.1 two-handle
+`Cell` example and all five fault cases. Run with:
+
+```sh
+lake build --wfail +Silmaril.Semantics.Rust.RustBelt.Tests
+```
+
+## Current scope
+
+Standalone sequential model-local API; typed-import and shared IR/RVSDG wiring are follow-up
+work.
 -/
 
 @[expose] public section
 
 namespace Silmaril.Semantics.Rust.RustBelt
 
+/-- 32-bit word payload, matching the `i32` value in RustBelt §2.5.1. -/
 abbrev Word := BitVec 32
 
 /-- An abstract index into the store. -/
@@ -34,11 +68,13 @@ abbrev Location := Nat
 /-- An index into the shared handle table. -/
 abbrev Handle := Nat
 
+/-- A store slot tagged by its shared interface: ordinary read-only word or `Cell`. -/
 inductive Slot where
   | ordinary (value : Word)
   | cell (value : Word)
   deriving DecidableEq, Repr
 
+/-- Fixed store of tagged slots together with a shared-handle table. -/
 structure State where
   /-- Distinct handle indices may name the same location. -/
   handles : List Location
@@ -51,6 +87,7 @@ def State.ordinaryWord (state : State) (location : Location) : Option Word :=
   | some (.ordinary value) => some value
   | _ => none
 
+/-- Candidate operation invoked through a shared handle. -/
 inductive Operation where
   | read
   | get
@@ -59,11 +96,13 @@ inductive Operation where
   | write (value : Word)
   deriving DecidableEq, Repr
 
+/-- One step's target handle and requested operation. -/
 structure Action where
   handle : Handle
   operation : Operation
   deriving DecidableEq, Repr
 
+/-- Observable return value of a successful step. -/
 inductive Observation where
   | value (word : Word)
   | unit

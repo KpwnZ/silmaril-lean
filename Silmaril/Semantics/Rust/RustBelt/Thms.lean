@@ -5,6 +5,15 @@ import Silmaril.Proofs.Semantics.Rust.RustBelt.Cell
 
 public section
 
+/-!
+# RustBelt `Cell` preservation theorems
+
+General preservation theorems showing that every successful `step` and every
+`AdmittedTrace` leaves `State.ordinaryWord` unchanged at every location. Proofs live in
+`Silmaril.Proofs.Semantics.Rust.RustBelt.Cell`; concrete trace examples live in
+`Silmaril.Semantics.Rust.RustBelt.Tests`.
+-/
+
 namespace Silmaril.Semantics.Rust.RustBelt
 
 /-- A successful call preserves the ordinary-slot view at every location. -/
