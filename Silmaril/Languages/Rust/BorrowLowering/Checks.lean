@@ -220,6 +220,11 @@ private def sourceError (source : String) : Option ErrorKind :=
 #guard sourceDiagnostic "fn f(){let mut cell=1_2;}" =
   some ⟨.invalidByteLiteral, ⟨20, 23⟩⟩
 
+#guard (["loop {}", "'r#λ: loop {}", "break 'missing 1", "continue 'missing"] : List String).all
+    fun expr =>
+      sourceDiagnostic ("fn f(){let mut cell=0;" ++ expr ++ "}") ==
+        some ⟨.unsupportedControlFlow, ⟨22, 22 + expr.utf8ByteSize⟩⟩
+
 #guard match sourcePlan "fn id<T>(x: T) -> T { x } fn test() { let mut cell: u8 = id::<u8>(1); }" with
   | some (.ok plan) => plan.initial == 1 && plan.actions.isEmpty
   | _ => false

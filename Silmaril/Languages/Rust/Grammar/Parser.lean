@@ -5,7 +5,20 @@ public import Silmaril.Languages.Rust.Token.Defs
 public import Silmaril.Languages.Rust.Syntax.AssociatedFunction.Defs
 import Silmaril.Languages.Rust.Grammar.SimplePath
 
-/-! # Recursive descent over grouped Rust tokens -/
+/-!
+# Recursive descent over grouped Rust tokens
+
+The loop fragment accepts plain and labeled `loop { ... }` and jumps with a
+written target. After the target, `break` accepts an optional expression from
+this profile and stops at a semicolon, argument comma, group end or input end.
+Labels are unresolved, and break values are unchecked.
+The block grammar still requires a semicolon before a following statement or
+tail. Unlabeled jumps, `while`, `for`, and labeled blocks are outside the fragment.
+
+The [Rust Reference loop grammar](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/expressions/loop-expr.md)
+specifies the label syntax. Rust 1.85.0 Edition 2024 rejects unraw `'_` and
+`'static` in label position during parsing and admits both in reference types.
+-/
 
 namespace Silmaril.Languages.Rust.Grammar.Parser
 
@@ -104,13 +117,34 @@ private def isReferenceLifetime (text : String) : Bool :=
   | none =>
     !text.isEmpty && !text.toList.contains '#' && (text == "static" || !isRust2024Reserved text)
 
-private def lifetime (c : Cursor) : Except Diagnostic (Parsed Lifetime) :=
+private def lifetimeToken (c : Cursor) : Option (Span × Span × String × Cursor) :=
   match c.trees with
   | .leaf openSpan (.punct '\'' .joint) :: .leaf nameSpan (.word text) :: rest =>
+    some (openSpan, nameSpan, text, { c with trees := rest })
+  | _ => none
+
+private def lifetime (c : Cursor) : Except Diagnostic (Parsed Lifetime) :=
+  match lifetimeToken c with
+  | some (openSpan, nameSpan, text, rest) =>
     if isReferenceLifetime text then
-      .ok (⟨⟨openSpan.startByte, nameSpan.endByte⟩, text⟩, { c with trees := rest })
+      .ok (⟨⟨openSpan.startByte, nameSpan.endByte⟩, text⟩, rest)
     else .error (expected c "reference lifetime")
-  | _ => .error (expected c "reference lifetime")
+  | none => .error (expected c "reference lifetime")
+
+private def label (c : Cursor) : Except Diagnostic (Parsed Label) := do
+  let (openSpan, nameSpan, text, rest) ← require (lifetimeToken c) c "loop label"
+  unless text != "_" && text != "static" && isReferenceLifetime text do
+    throw (diagnostic .expected ⟨openSpan.startByte, nameSpan.endByte⟩ "invalid loop label name")
+  return (⟨openSpan, nameSpan, text⟩, rest)
+
+private def loopLabel (c : Cursor) : Except Diagnostic (Option LoopLabel × Cursor) := do
+  if (punct '\'' c).isNone then return (none, c)
+  let (name, rest) ← label c
+  let (colonSpan, rest) ← require (colon rest) rest ": after loop label"
+  return (some ⟨name, colonSpan⟩, rest)
+
+private def breakEnd (c : Cursor) : Bool :=
+  c.trees.isEmpty || (punct ';' c).isSome || (punct ',' c).isSome
 
 private def mutability (c : Cursor) : Mutability × Cursor :=
   match word "mut" c with
@@ -332,7 +366,10 @@ private def parseExpr : Nat → (statementHead : Bool) → Cursor → Except Dia
     if statementHead && ((group .brace c).any fun (_, _, rest) => (methodDot rest).isNone) then
       let (block, rest) ← parseBlock fuel c
       return (⟨.block block, .operand trivial⟩, rest)
-    let (lhs, rest) ← parsePrefix fuel c
+    let (lhs, rest) ← parsePrefix fuel statementHead c
+    if statementHead then
+      if let .loopExpr .. := lhs.val then
+        return (⟨lhs.val, .operand lhs.property⟩, rest)
     if let some (_, rest) := equals rest then
       let (rhs, rest) ← parseExpr fuel false rest
       let span := ⟨lhs.val.span.startByte, rhs.val.span.endByte⟩
@@ -340,24 +377,28 @@ private def parseExpr : Nat → (statementHead : Bool) → Cursor → Except Dia
     return (⟨lhs.val, .operand lhs.property⟩, rest)
 termination_by structural fuel _ _ => fuel
 
-private def parsePrefix : Nat → Cursor → Except Diagnostic (Parsed Operand)
-  | 0, c => .error (exhausted c)
-  | fuel + 1, c => do
+private def parsePrefix : Nat → (statementHead : Bool) → Cursor → Except Diagnostic (Parsed Operand)
+  | 0, _, c => .error (exhausted c)
+  | fuel + 1, statementHead, c => do
     if let some (amp, rest) := punct '&' c then
       if let some (raw, qualifier, mutability, rest) := rawBorrowModifiers rest then
-        let (operand, rest) ← parsePrefix fuel rest
+        let (operand, rest) ← parsePrefix fuel false rest
         let span := ⟨amp.startByte, operand.val.span.endByte⟩
         return (⟨.rawBorrow span amp raw qualifier mutability operand.val, trivial⟩, rest)
       let (mutability, rest) := mutability rest
-      let (operand, rest) ← parsePrefix fuel rest
+      let (operand, rest) ← parsePrefix fuel false rest
       return (⟨.borrow ⟨amp.startByte, operand.val.span.endByte⟩ mutability operand.val,
         trivial⟩, rest)
     if let some (star, rest) := punct '*' c then
-      let (operand, rest) ← parsePrefix fuel rest
+      let (operand, rest) ← parsePrefix fuel false rest
       return (⟨.deref ⟨star.startByte, operand.val.span.endByte⟩ operand.val, trivial⟩, rest)
     let (atom, rest) ← parseAtom fuel c
+    -- Like a bare block, a loop at statement position only continues with a method suffix.
+    if statementHead && (methodDot rest).isNone then
+      if let .loopExpr .. := atom.val then
+        return (atom, rest)
     parsePostfix fuel atom rest
-termination_by structural fuel _ => fuel
+termination_by structural fuel _ _ => fuel
 
 private def parsePostfix : Nat → Operand → Cursor → Except Diagnostic (Parsed Operand)
   | 0, _, c => .error (exhausted c)
@@ -385,6 +426,26 @@ termination_by structural fuel _ _ => fuel
 private def parseAtom : Nat → Cursor → Except Diagnostic (Parsed Operand)
   | 0, c => .error (exhausted c)
   | fuel + 1, c => do
+    let (writtenLabel, start) ← loopLabel c
+    if let some (keyword, afterKeyword) := word "loop" start then
+      let (openBrace, closeBrace, inside, rest) ←
+        require (groupTokens .brace afterKeyword) afterKeyword "brace group after loop"
+      let (stmts, tail) ← parseBlockContents fuel inside
+      let body := Block.mk ⟨openBrace.startByte, closeBrace.endByte⟩ stmts tail
+      let span := ⟨c.span.startByte, closeBrace.endByte⟩
+      return (⟨.loopExpr span writtenLabel keyword openBrace closeBrace body, trivial⟩, rest)
+    if writtenLabel.isSome then throw (expected start "loop after label")
+    if let some (keyword, rest) := word "break" c then
+      let (target, rest) ← label rest
+      if breakEnd rest then
+        return (⟨.breakExpr ⟨keyword.startByte, target.span.endByte⟩ keyword target none, trivial⟩, rest)
+      let (value, rest) ← parseExpr fuel false rest
+      unless breakEnd rest do throw (expected rest "end of break value")
+      let span := ⟨keyword.startByte, value.val.span.endByte⟩
+      return (⟨.breakExpr span keyword target (some value.val), trivial⟩, rest)
+    if let some (keyword, rest) := word "continue" c then
+      let (target, rest) ← label rest
+      return (⟨.continueExpr ⟨keyword.startByte, target.span.endByte⟩ keyword target, trivial⟩, rest)
     if let some (span, inside, rest) := group .paren c then
       if inside.trees.isEmpty then return (⟨.unit span, trivial⟩, rest)
       let (inner, remainder) ← parseExpr fuel false inside

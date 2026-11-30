@@ -80,6 +80,11 @@ private def rejected (source : String) (inputs : List Value) (imports : List Bin
 #guard sourceDiagnostic "fn f(){1e2}" [] [] =
   some ⟨⟨7, 10⟩, .unsupportedNumericLiteral⟩
 
+#guard (["loop {}", "'r#λ: loop {}", "break 'missing 1", "continue 'missing"] : List String).all
+    fun expr =>
+      sourceDiagnostic ("fn f(){" ++ expr ++ "}") [] [] ==
+        some ⟨⟨7, 7 + expr.utf8ByteSize⟩, .unsupportedControlFlow⟩
+
 #guard actions aliasSource aliasInputs =
     some [⟨2, .get⟩, ⟨0, .set 20⟩, ⟨1, .read⟩, ⟨2, .get⟩]
 
