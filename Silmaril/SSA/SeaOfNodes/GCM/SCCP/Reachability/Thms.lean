@@ -16,10 +16,10 @@ variable [DecidableEq (Target Label)]
 variable {cfg : Cfg Op Label Input Result} {blocks : List (Target Label)}
 
 /-- `solve` stabilizes: sweeping the equations once more from the computed
-assignment changes nothing. Reached from the bottom assignment (nothing
-marked) in exactly `blocks.length` rounds -- the thesis's optimistic
-extremal initialization, not an arbitrary start. This is a direct instance
-of the existing generic finite-height solver
+assignment changes nothing. `solve` applies exactly `blocks.length + 1`
+rounds, counting the anonymous entry, from the bottom assignment (nothing
+marked), the thesis's optimistic extremal initialization. This is a direct
+instance of the existing generic finite-height solver
 (`HeightBound.solve_fixed`); no new fixed-point argument is proved here. -/
 theorem solve_fixed : transfer cfg blocks (solve cfg blocks) = solve cfg blocks :=
   (heightBound blocks).solve_fixed (transferHom cfg blocks)

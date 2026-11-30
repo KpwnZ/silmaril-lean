@@ -6,8 +6,8 @@ assumption in Ch. 2: initially assume nothing executes, and mark a block
 reachable only once an edge from an already-marked block proves it. §§3.2–3.5
 instantiate a monotone finite-height framework and establish termination at
 a fixed point in the thesis's order. This is the first instance of that
-framework over an **arbitrary** finite closed CFG inventory, not one fixed
-control shape: the existing `Diamond.SCCP`/`Loop.SCCP` trees already combine
+framework over a supplied finite CFG inventory, independent of control
+shape. The existing `Diamond.SCCP`/`Loop.SCCP` trees already combine
 reachability with constant facts, but only for their own fixed diamond or
 single-latch shapes.
 [Rice record][thesis] · [Coverage ledger][coverage]
@@ -50,6 +50,12 @@ two-point rank (unmarked/marked), so the combined bound is the inventory
 size plus one. `solve` sweeps from the all-unmarked bottom for exactly that
 many rounds.
 [Definitions][defs]
+
+The equations use only the entry and the listed blocks. `solve` accepts the
+supplied inventory as given. For a whole-CFG interpretation, supply a
+successor-closed inventory, which can be validated separately with
+`GCM.Dominance.checkClosed`. Equivalence to semantic path reachability remains
+open. [Closure check][dominance]
 
 `solve_fixed` and `solve_isLeast` (`Thms.lean`) instantiate the generic
 theorems directly: no new fixed-point argument is proved here.

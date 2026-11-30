@@ -6,7 +6,7 @@ public import Mathlib.Order.Basic
 public import Mathlib.Data.Fintype.Option
 public import Mathlib.Data.Fintype.Fin
 
-/-! # Reachability as a monotone finite-height dataflow solve, over any closed CFG
+/-! # Reachability as a monotone finite-height dataflow solve over a supplied CFG inventory
 
 Click's dissertation (Rice TR, Feb. 1995) §2 states the thesis's optimistic
 assumption: initially assume nothing executes, and only mark a block
@@ -21,10 +21,9 @@ describes, not an arbitrary start.
 
 This reuses the existing generic finite-height solver
 (`Silmaril.Semantics.Dataflow.FiniteHeight.HeightBound.solve`) and the
-existing executable adjacency (`GCM.Dominance.hasEdge`, `checkClosed`). It
-adds only the one transfer function and height bound for this concrete
-fact domain over an arbitrary finite closed CFG inventory -- not tied to
-any one control shape (diamond, single loop, ...). -/
+existing executable adjacency (`GCM.Dominance.hasEdge`). It supplies the
+transfer function and height bound for the Boolean equations over the entry
+and any supplied finite list of blocks. -/
 
 @[expose] public section
 
@@ -101,7 +100,11 @@ def transferHom (cfg : Cfg Op Label Input Result) (blocks : List (Target Label))
 
 /-- Sweep from the optimistic bottom (nothing marked) for exactly as many
 rounds as there are indexed blocks. This is the thesis's extremal
-initialization, not an arbitrary starting assignment. -/
+initialization. The solver accepts the inventory as supplied and computes
+the least fixed point relative to it. For a whole-CFG interpretation,
+callers must supply a successor-closed inventory, which they can validate
+separately with `Dominance.checkClosed`. Equivalence to semantic path
+reachability remains open. -/
 def solve (cfg : Cfg Op Label Input Result) (blocks : List (Target Label)) : State blocks :=
   (heightBound blocks).solve (transferHom cfg blocks)
 
