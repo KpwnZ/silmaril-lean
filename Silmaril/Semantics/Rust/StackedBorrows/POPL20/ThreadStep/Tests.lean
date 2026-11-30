@@ -1,6 +1,7 @@
 module
 
 import Silmaril.Semantics.Rust.StackedBorrows.POPL20.ThreadStep.Thms
+import Silmaril.Semantics.Rust.StackedBorrows.POPL20.ContextDecomposition.Thms
 import Silmaril.Semantics.Rust.StackedBorrows.POPL20.Lifecycle.Thms
 
 namespace Silmaril.Semantics.Rust.StackedBorrows.POPL20
@@ -36,6 +37,24 @@ private theorem allocation :
 
 private theorem letStep : ThreadStep fns middle finish :=
   .step (.context [argFrame] (.pure (.letE binder newPlace body)))
+
+-- Remove the outer right-call frame while keeping the let frame and the
+-- allocation's observation, spawn list and state change.
+example :
+    ∃ hole', middle.1 = Context.plug [argFrame] hole' ∧
+      PrimStep fns (.letE binder (.alloc ty) body) allocated
+        [.memory (.lifecycle (.alloc nextBase (.tagged 1) ty))] hole' after [] :=
+  PrimStep.fill_step_inv (ctx := [argFrame]) rfl allocation
+
+-- With the place already in the hole, the next step is at the enclosing let.
+example :
+    ∃ result, newPlace.toExpr.toResult = some result := by
+  rcases ThreadStep.fill_step_inv_2 (ctx := [.letRhs binder body, argFrame])
+      (hole := newPlace.toExpr) letStep with ⟨_, _, focused⟩ | returned
+  · have impossible := focused.toResult_eq_none
+    change some newPlace = none at impossible
+    cases impossible
+  · exact returned
 
 example : finish.Wf fns [] := by
   have stateWf : allocated.Wf :=
