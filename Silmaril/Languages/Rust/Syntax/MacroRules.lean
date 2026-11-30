@@ -14,6 +14,12 @@ structure MacroRuleToken where
   leaf : Leaf
   deriving Repr
 
+/-- The role of a group within a rule determines how it reads metavariables. -/
+inductive MacroRuleSide where
+  | matcher
+  | transcriber
+  deriving DecidableEq, Repr
+
 inductive MacroRepetitionOp where
   | zeroOrMore
   | oneOrMore
