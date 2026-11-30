@@ -31,6 +31,18 @@ theorem Body.step_mem (a : Body) (g : Bool) (z : Except Bool Result ⊕ Bool) (w
         z = Silmaril.Elgot.ExceptT.distribute (.ok (leaf out x)) :=
   step_mem_proof a g z w
 
+/-- Read an unmarked tree's exact iterator step, before any rounds are grouped. -/
+theorem Tree.step_mem (t : Tree) (g : Bool) (z : Except Bool Result ⊕ Bool) (w : Word) :
+    (z, w) ∈ (Silmaril.Elgot.ExceptT.body t.run g).outcomes ↔
+      ∃ out x, t.follow g w.toList = some (out, x) ∧
+        z = Silmaril.Elgot.ExceptT.distribute (.ok (leaf out x)) :=
+  tree_step_mem_proof t g z w
+
+/-- The erased one-row CFG runs the tree on the new state at every backedge. -/
+theorem Tree.observe_feedback (t : Tree) (g : Bool) :
+    observe (cfg (t.normal 1).region) g = iter t.run g :=
+  observe_tree_proof t g
+
 theorem Body.eq_of_iter {a b : Body} {g : Bool} (h : iter a.round g = iter b.round g) : a = b :=
   body_eq_of_iter_proof h
 
