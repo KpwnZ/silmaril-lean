@@ -1,0 +1,51 @@
+module
+
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Defs
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Step
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Frame
+
+public section
+namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork
+
+open PhaseScheduler (Model)
+open OpenCall (seq)
+
+/-- The empty spawn label recovers exactly the existing Scheduled pool step. -/
+theorem empty_step_iff {program : OpenCall.Program} {p p' : Pool} {i : Nat} :
+    Step program p i [] p' ↔ Concurrent.PoolStep (Scheduled.Step program) p i p' :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.empty_step_iff
+
+theorem fork_selected {program : OpenCall.Program} {p : Pool} {i : Nat} {child parent : Source.Expr}
+    (found : p.threads[i]? = some (.inl (seq (.fork child) parent))) :
+    Step program p i [child] (replaceAndAppend p i (.inl (seq (.val [.poison]) parent)) p.state [child]) :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.fork_selected found
+
+/-- Every actual selected step at this peer syntax has the frozen spawn list
+and exact physical successor. -/
+theorem fork_selected_inv {program : OpenCall.Program} {p p' : Pool} {i : Nat}
+    {child parent : Source.Expr} {spawned : List Source.Expr}
+    (found : p.threads[i]? = some (.inl (seq (.fork child) parent)))
+    (step : Step program p i spawned p') :
+    spawned = [child] ∧
+      p' = replaceAndAppend p i (.inl (seq (.val [.poison]) parent)) p.state [child] :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.fork_selected_inv found step
+
+theorem split_policy {m : Model} {fs : List Footprint} {j : Nat} {parent child : Footprint}
+    (policy : Policy m fs) (split : Split fs j parent child) :
+    Policy m (splitFootprints fs j parent child) :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.split_policy policy split
+
+/-- Match a selected peer fork by one source step and establish the ordinary
+alias-aware relation on the resulting physical pools. -/
+theorem match_peer_fork {m : Model} {fs : List Footprint} {j : Nat} {parent child : Footprint}
+    {parentT parentS childT childS : Source.Expr} {t s t' : Pool} {spawned : List Source.Expr}
+    (policy : Policy m fs) (split : Split fs j parent child)
+    (pending : Pending m fs j parent child parentT parentS childT childS t s)
+    (step : Step m.targetProgram t (j + 1) spawned t') :
+    spawned = [childT] ∧ Policy m (splitFootprints fs j parent child) ∧
+      ∃ s', Matched m.sourceProgram (j + 1) childT childS t s t' s' ∧
+        Aliases.Related m (splitFootprints fs j parent child) t' s' :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.match_peer_fork
+    policy split pending step
+
+end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork
