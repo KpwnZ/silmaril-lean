@@ -225,6 +225,18 @@ def checkLiftEnd (kind : EndKind) (t : Option (WIT.ClosedType RtId)) (ent : Hand
     return e
   | _ => trap .wrongHandleType
 
+/-- The result of checking the arena entry read after a readable endpoint has
+been removed from its source slot. The first failed check determines the trap. -/
+def checkLiftEndRead (kind : EndKind) (t : Option (WIT.ClosedType RtId)) :
+    Option (End E) → Except TrapReason Unit
+  | none => .error (.internal "dangling arena id")
+  | some en =>
+    if en.kind != kind then .error .wrongHandleType
+    else if en.t != t then .error .wrongHandleType
+    else if en.state != .idle then .error .liftBusyEnd
+    else if en.common.wset.isSome then .error .endInSet
+    else .ok ()
+
 /-- REF `lift_async_value(ReadableEndT, cx, i, t)` (L1447-1457); `kind` is the readable end
 class (`.readableStream` for `lift_stream`, `.readableFuture` for `lift_future`).
 `end = cx.inst.handles.remove(i)` (trap `unknownHandle`), the checks of `checkLiftEnd`, then
@@ -272,7 +284,7 @@ def lowerFuture (lim : Limits) (cx : LiftLowerContext E) (e : EndId) : P E σ Na
 dropped: `store.lift(rt.dtor or (lambda rep: []), ft, opts, rt.impl)` lowered into the
 current instance and called with `[h.rep]`. `dtor = none` is REF's no-op `lambda rep: []`,
 which is still called through `lift`/`lower`. -/
-structure DtorRequest (E : CoreEngine) where
+structure DtorRequest (E : CoreEngine.Static) where
   /-- The resource type of the dropped handle. -/
   rt : RtId
   /-- REF `rt.impl` (the instance the destructor runs in; `none` for host resources). -/

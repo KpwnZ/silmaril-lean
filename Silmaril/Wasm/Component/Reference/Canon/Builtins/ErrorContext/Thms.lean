@@ -35,10 +35,10 @@ variable {E : CoreEngine} {σ : Type}
 
 namespace P.Inv
 
-variable {I : CStore E → Prop}
+variable {I : CStore E → Prop} {W : σ → Prop}
 
 theorem expectErrCtx (e : HandleEntry) :
-    P.Inv I (Builtins.expectErrCtx e : P E σ ErrCtxId) := by
+    P.InvW I W (Builtins.expectErrCtx e : P E σ ErrCtxId) := by
   cases e <;> first | exact Canon.P.Inv.pure _ | exact Canon.P.Inv.trap _
 
 /-- `error-context.new` preserves `I` when allocating an error context and adding a handle
@@ -47,7 +47,7 @@ theorem errorContextNew (lim : Limits) (q : Quirks) (opts : CanonOpts E) (ptr un
     (halloc : ∀ ec s, I s → I (ArenaOps.allocSt ArenaField.errCtxs ec s))
     (hadd : ∀ inst x s, I s →
       I (ArenaField.insts.modify s inst (InstState.addHandle (.errCtx x)))) :
-    P.Inv I (Builtins.errorContextNew lim q opts ptr units : P E σ _) := by
+    P.InvW I W (Builtins.errorContextNew lim q opts ptr units : P E σ _) := by
   unfold Builtins.errorContextNew
   refine Canon.P.Inv.bind Canon.P.Inv.currentInst fun inst => ?_
   refine Canon.P.Inv.bind (Canon.P.Inv.getInst _) fun _ =>
@@ -61,10 +61,9 @@ theorem errorContextNew (lim : Limits) (q : Quirks) (opts : CanonOpts E) (ptr un
   · exact Canon.P.Inv.bind (Canon.P.Inv.allocObj _ _ (halloc _)) fun x =>
       Canon.P.Inv.bind (Canon.P.Inv.handlesAdd _ _ (hadd _ _)) fun _ => Canon.P.Inv.pure _
 
-/-- `error-context.debug-message` preserves `I` when memory writes do. -/
-theorem errorContextDebugMessage (lim : Limits) (q : Quirks) (opts : CanonOpts E) (i ptr : Nat)
-    (hw : ∀ m p bs s, I s → I (writeMemSt m p bs s)) :
-    P.Inv I (Builtins.errorContextDebugMessage lim q opts i ptr : P E σ _) := by
+/-- `error-context.debug-message` preserves every invariant `I`: it writes only memory. -/
+theorem errorContextDebugMessage (lim : Limits) (q : Quirks) (opts : CanonOpts E) (i ptr : Nat) :
+    P.InvW I W (Builtins.errorContextDebugMessage lim q opts i ptr : P E σ _) := by
   unfold Builtins.errorContextDebugMessage
   refine Canon.P.Inv.bind Canon.P.Inv.currentInst fun inst => ?_
   refine Canon.P.Inv.bind (Canon.P.Inv.getInst _) fun _ =>
@@ -75,12 +74,12 @@ theorem errorContextDebugMessage (lim : Limits) (q : Quirks) (opts : CanonOpts E
   refine Canon.P.Inv.bind (Canon.P.Inv.ptrSize _) fun sz => ?_
   refine Canon.P.Inv.bind (Canon.P.Inv.checkAligned _ _) fun _ => ?_
   refine Canon.P.Inv.bind (Canon.P.Inv.checkInBounds _ _ _) fun _ => ?_
-  exact Canon.P.Inv.bind (Canon.P.Inv.storeString _ _ _ _ _ hw) fun _ => Canon.P.Inv.pure _
+  exact Canon.P.Inv.bind (Canon.P.Inv.storeString _ _ _ _ _) fun _ => Canon.P.Inv.pure _
 
 /-- `error-context.drop` preserves `I` when removing a handle from an instance does. -/
 theorem errorContextDrop (i : Nat)
     (hrm : ∀ inst s, I s → I (ArenaField.insts.modify s inst (InstState.removeHandle i))) :
-    P.Inv I (Builtins.errorContextDrop i : P E σ _) := by
+    P.InvW I W (Builtins.errorContextDrop i : P E σ _) := by
   unfold Builtins.errorContextDrop
   refine Canon.P.Inv.bind Canon.P.Inv.currentInst fun inst => ?_
   refine Canon.P.Inv.bind (Canon.P.Inv.getInst _) fun _ =>

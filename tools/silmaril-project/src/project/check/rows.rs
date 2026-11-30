@@ -96,12 +96,22 @@ struct RecordRows {
     comorphisms: Vec<Comorphism>,
     morphisms: Vec<Morphism>,
     corridors: Vec<Corridor>,
+    ir_families: Vec<IrFamily>,
+    ir_syntax_kinds: Vec<IrSyntaxKind>,
+    ir_subsets: Vec<IrSubset>,
+    ir_models: Vec<IrModel>,
     logic_facts: Vec<LogicFact>,
     logic_audit: Vec<LogicAudit>,
     hets_logics: Vec<HetsLogic>,
     hets_comorphisms: Vec<HetsComorphism>,
     logic_pending: Vec<LogicPending>,
     logic_catalogue: Vec<LogicCatalogue>,
+    presentations: Vec<Presentation>,
+    logic_properties: Vec<LogicProperty>,
+    logic_problems: Vec<LogicProblem>,
+    logic_rows: Vec<LogicRow>,
+    derivation_systems: Vec<DerivationSystem>,
+    derivations: Vec<ProofDerivation>,
     logic_exclusions: Vec<LogicExclusion>,
     machines: Vec<Machine>,
     bindings: Vec<MachineBinding>,
@@ -276,6 +286,38 @@ fn record_rows(
                     ..x.clone()
                 });
             }
+            Record::IrFamily(x) => {
+                let sid = obj(o, &x.name, &x.sid_override);
+                rows.ir_families.push(IrFamily {
+                    sid,
+                    origin: org,
+                    ..x.clone()
+                });
+            }
+            Record::IrSyntaxKind(x) => {
+                let sid = obj(o, &x.name, &x.sid_override);
+                rows.ir_syntax_kinds.push(IrSyntaxKind {
+                    sid,
+                    origin: org,
+                    ..x.clone()
+                });
+            }
+            Record::IrSubset(x) => {
+                let sid = obj(o, &x.name, &x.sid_override);
+                rows.ir_subsets.push(IrSubset {
+                    sid,
+                    origin: org,
+                    ..x.clone()
+                });
+            }
+            Record::IrModel(x) => {
+                let sid = obj(o, &x.name, &x.sid_override);
+                rows.ir_models.push(IrModel {
+                    sid,
+                    origin: org,
+                    ..x.clone()
+                });
+            }
             Record::Institution(x) => {
                 let sid = obj(o, &x.name, &x.sid_override);
                 rows.institutions.push(Institution {
@@ -331,6 +373,30 @@ fn record_rows(
                 ..x.clone()
             }),
             Record::LogicCatalogue(x) => rows.logic_catalogue.push(LogicCatalogue {
+                origin: org,
+                ..x.clone()
+            }),
+            Record::Presentation(x) => rows.presentations.push(Presentation {
+                origin: org,
+                ..x.clone()
+            }),
+            Record::LogicProperty(x) => rows.logic_properties.push(LogicProperty {
+                origin: org,
+                ..x.clone()
+            }),
+            Record::LogicProblem(x) => rows.logic_problems.push(LogicProblem {
+                origin: org,
+                ..x.clone()
+            }),
+            Record::LogicRow(x) => rows.logic_rows.push(LogicRow {
+                origin: org,
+                ..x.clone()
+            }),
+            Record::DerivationSystem(x) => rows.derivation_systems.push(DerivationSystem {
+                origin: org,
+                ..x.clone()
+            }),
+            Record::ProofDerivation(x) => rows.derivations.push(ProofDerivation {
                 origin: org,
                 ..x.clone()
             }),
@@ -610,6 +676,10 @@ pub(super) fn run(
     db.push(&recs.comorphisms);
     db.push(&recs.morphisms);
     db.push(&recs.corridors);
+    db.push(&recs.ir_families);
+    db.push(&recs.ir_syntax_kinds);
+    db.push(&recs.ir_subsets);
+    db.push(&recs.ir_models);
     db.push(&edge_kind_rows());
     db.push(&recs.logic_facts);
     db.push(&recs.logic_audit);
@@ -618,6 +688,12 @@ pub(super) fn run(
     db.push(&recs.logic_pending);
     db.push(&recs.logic_catalogue);
     db.push(&recs.logic_exclusions);
+    db.push(&recs.presentations);
+    db.push(&recs.logic_properties);
+    db.push(&recs.logic_problems);
+    db.push(&recs.logic_rows);
+    db.push(&recs.derivation_systems);
+    db.push(&recs.derivations);
     db.push(&recs.machines);
     db.push(&recs.bindings);
     db.push(&recs.domains);

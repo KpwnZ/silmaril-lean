@@ -3,6 +3,15 @@ lean:
   - 'Silmaril/**'
   - '*.lean'
   - 'tools/**'
+  - 'tests/calculi/duoidal/**'
+  - 'tests/languages/python/source-scope/check_intake.py'
+  - 'tests/semantics/tla-acp-source-acceptance/**'
+  - 'tests/semantics/tla-temporal-source/**'
+  - 'tests/formats/arrow-ipc/**'
+  - 'tests/numeric/datetime-falsehoods/Zone.lean'
+  - 'tests/formats/sqlite-lemon/**'
+  - 'tests/formats/sqlite-split-leaf/**'
+  - 'corpus/elf/sqlite/x86_64/**'
   - 'scripts/**'
   - 'apps/**'
   - 'examples/**'
@@ -36,7 +45,13 @@ environments:
   - '.github/**'
 
 rust:
+  - 'tools/wiki-cas/**'
   - 'tools/silmaril-project/**'
+  # the Wasmtime acceptor harness, its suites and the component bytes they run
+  - 'tools/wasm-acceptor-harness/**'
+  - 'examples/wasm-acceptors/**'
+  # `make acceptor-report`, the fixed command that regenerates the committed report
+  - 'Makefile'
   # read by the crate's tests (include_str!): the Lean load order and the records JSON Schema
   - 'Silmaril/Project/Registry/Load/Defs.lean'
   - 'docs/schemas/**'
@@ -45,6 +60,8 @@ rust:
 # What `make project-registry` reads: the project manifest, registry and records, the Lake
 # manifests `sil project` loads, the files the registry names, and the tool itself.
 project:
+  - 'corpus/**'
+  - 'scripts/corpus/**'
   - 'silmaril.toml'
   - 'examples/wasm-components/**'
   - 'Silmaril/Project/WasmComponents/**'

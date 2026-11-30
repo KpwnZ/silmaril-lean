@@ -111,6 +111,35 @@ the models of a theory `T`). `Silmaril.LogicGraph.Consequence.Defs` registers th
 | extensional MLTT | `logic.consequence.mltt.extensional.derives` | `….extensional.entails` | extensional MLTT (sentences lifted by `ULift`) |
 | intensional MLTT (original rules) | `logic.consequence.mltt.intensional.derives` | `….intensional.entails` | intensional MLTT, at `⊤` |
 
+**Over concrete syntax.** `Silmaril.LogicGraph.Consequence.Concrete.Defs` registers HOL and
+extensional MLTT over their S-expression syntaxes ([consequence.md](consequence.md), "Concrete
+syntax"):
+
+| | HOL | extensional MLTT |
+|---|---|---|
+| institution | `logic.consequence.concrete.hol.institution` (a family over signatures) | `logic.consequence.concrete.mltt.institution` |
+| room | `logic.consequence.concrete.hol.room` | `logic.consequence.concrete.mltt.room` |
+| corridor to the abstract room | `logic.consequence.concrete.hol.corridor` | `logic.consequence.concrete.mltt.corridor` |
+| comorphism to the abstract institution | `logic.consequence.concrete.hol.to_abstract` (to `logic.institution.metatheory.hol.institution`) | `logic.consequence.concrete.mltt.to_abstract` (to `logic.type_theory.extensional_mltt.institution.bundled`) |
+| consequence systems | `logic.consequence.concrete.hol.kernel`, `….hol.seq`, `….hol.sequent.entails` | `logic.consequence.concrete.mltt.derives`, `….mltt.entails` |
+
+The corridors and comorphisms carry the proved fact `model_expansive`. The problems
+`translates_at` and `reflects_at` relate each concrete system to its abstract system, through the
+relation to the abstract syntax. The translation is conservative, and for derivability the encoding
+translates back. `sound_at` and `tarski_closed` carry over. The abstract HOL institution
+`⟨HolSig, HOL.inst⟩` is registered as the HOL comorphism's target.
+
+**The coverage matrix** (`Silmaril.LogicGraph.Consequence.Matrix.Defs`, registered as the evidence
+matrix `logic.consequence.coverage`) sets every family (HOL, extensional and intensional MLTT, λΠ,
+Metamath, PA, ZF, ZFC) against every feature. The features are abstract syntax, institution,
+derivability, semantic consequence, soundness, identity/weakening/cut, substitution, completeness,
+concrete syntax, concrete institution, concrete consequence systems, and registration here, in two
+columns of its own: `explorer: abstract` and `explorer: concrete`. A `proved` concrete cell is a formal
+statement; registration is a separate column. Each
+cell names its Lean declarations, and Lean checks that they exist. A cell is `defined`, `proved`,
+`registered`, `absent` or `not claimed`, and every absent cell says why. Completeness is
+`not claimed` for every family. The explorer shows the matrix at the end of `#/logic-consequence/`.
+
 The relations between them are standard consequence problems answered by the library's theorems:
 `sound_at` from each derivability to its semantic consequence (soundness), from ZF to ZFC (an
 inclusion), and `tarski_closed` (identity, weakening and cut). No completeness is claimed. The
@@ -128,6 +157,49 @@ silmaril institution logic.pl := Silmaril.Logic.Institution.Examples.PL.inst
 silmaril comorphism logic.pl_fol := Silmaril.Logic.Institution.Examples.plToFol
   (facts := [Silmaril.Logic.Institution.Examples.plToFol_modelExpansive])
 ```
+
+The [PER constraint institution](per-constraints.md) also registers a Boolean room
+and two answered CNF problems translated from dictionaries (SAT and UNS).
+
+## Lean NDJSON declarations in extensional MLTT
+
+`logic.proof_formats.lean_ndjson.mltt.fixed_budget` specializes `fixedBudget Lean.Name n`.
+Signatures are ordered prefixes of resolved named declarations. Sentences are typing queries
+whose translated judgments, including their declaration contexts, use universe levels below `n`.
+The adapter supports positive sorts with closed successor/max levels, monomorphic constants,
+bound variables, application, lambdas and dependent products. Its signature prefix takes safe
+axioms and definitions, and subsequent definitions and theorems supply typing queries. Import
+checks format and reference structure. Typing in extensional MLTT is a separate obligation.
+[Lean NDJSON adapter](formal-rows.md#named-declarations-in-extensional-mltt)
+
+`logic.proof_formats.lean_ndjson.mltt.to_finite_mltt` sends each sentence to its judgment in
+`logic.type_theory.extensional_mltt.finite.bundled` at the same `n`. The checked
+`toFiniteMLTT_modelExpansive` fact applies at every `n` because the model map is the identity
+on the finite ZFSet towers of that height. The tower type may be empty in the chosen Lean
+universe. Surjectivity still holds in that case.
+Satisfaction is validity under every assignment satisfying the event's declaration context,
+which may itself have no satisfying assignments. The syntax bound alone gives no bound on an
+arbitrary derivation. Bounded soundness uses the uniformly bounded MLTT rules.
+
+`Silmaril.ProofFormats.LeanNDJSON.MLTT.pi Lean.Name` is the syntactic API over the category
+of signatures. `derives_iff_mltt` identifies its entailment at each signature with extensional
+MLTT derivability on the translated judgment hypotheses and conclusion. The consequence
+coverage matrix links the API and this theorem. The institution graph's record kinds require
+ordinary institutions or rooms and their maps. A `consequence_system` record requires fixed
+context and conclusion types, so it cannot express this signature-indexed entailment family.
+
+## First-order arithmetic
+
+`logic.arithmetic.buchi` is binary Büchi arithmetic over the standard naturals.
+Its closed first-order sentences use equality, `0`, `1`, addition and the unary
+function `V₂`. For nonzero `n`, `V₂(n)` is the greatest power of two dividing
+`n`, so `V₂(12) = 4`. At zero, `V₂(0) = 0` (Zapryagaev, 2022, §1,
+`zapryagaev-2022-buchi-arithmetics` in [references.bib](../../references.bib)).
+
+The comorphism `logic.arithmetic.presburger_to_buchi` embeds sentences from
+`logic.arithmetic.presburger` by including the additive symbols. Its model map
+forgets `V₂` and reaches the unique standard Presburger model, so the embedding
+preserves and reflects semantic consequence on additive sentences.
 
 ## Database and explorer
 

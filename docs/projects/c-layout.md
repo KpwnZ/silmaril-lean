@@ -1,7 +1,7 @@
 # C aggregate layout: bit-fields under two policies, compared with compilers
 
-`Silmaril.Data.Layout` lays out C structs and unions for five System V and ILP32 data models,
-and rejects bit-fields. `Silmaril.Data.Layout.Bitfield` places aggregates **with** bit-fields at
+`Silmaril.Data.Layout` lays out ordinary C structs and unions for its supported data models.
+Its byte-level `layoutTy` rejects bit-fields. `Silmaril.Data.Layout.Bitfield` places aggregates **with** bit-fields at
 bit granularity under a **bit-field policy**:
 
 | policy | source of the rule | rule (module doc) |
@@ -53,3 +53,13 @@ passing, return values and the register discipline of Microsoft x64 are
 - layouts for other compilers, flags or psABIs than those measured;
 - that the policies match their ABIs beyond the 25 measured cases;
 - any calling-convention property.
+
+## Checks
+
+Run the generated-fixture check and build the Lean agreement theorems from
+the repository root. [Compiler fixture and regeneration](../../examples/layout/README.md)
+
+```sh
+examples/layout/gen-lean.sh --check
+lake build --wfail +Silmaril.Data.Layout.Bitfield.Examples.Thms
+```
