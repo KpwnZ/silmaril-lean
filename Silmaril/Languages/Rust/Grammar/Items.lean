@@ -124,15 +124,19 @@ private def parseVariant (eofByte : Nat) (trees : List TokenTree) :
   return (⟨decoration, ⟨⟨name.span.startByte, endByte⟩, name, body, comma⟩⟩, rest)
 
 private def parseEnum (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTree) :
-    Except Diagnostic (EnumItem × List TokenTree) := do
+    Except Diagnostic (Item × List TokenTree) := do
   let (name, rest) ← parseIdentPrefix eofByte trees
+  let (generics, rest) ← parseGenericParamsPrefix eofByte rest
+  let (whereClause, rest) ← parseWhereClausePrefix eofByte rest
   match rest with
   | .group .brace openSpan closeSpan children :: rest =>
     let variants ← parseGroupList parseVariant closeSpan children
-    return (⟨⟨keywordSpan.startByte, closeSpan.endByte⟩, keywordSpan, name,
-      openSpan, closeSpan, variants⟩, rest)
-  | .leaf span (.punct '<' _) :: _ | .leaf span (.word "where") :: _ =>
-    throw ⟨.parse, .unsupported, span, none, "enum generics and where clauses are outside this fragment"⟩
+    let span : Span := ⟨keywordSpan.startByte, closeSpan.endByte⟩
+    let item := if generics.isSome || whereClause.isSome then
+      Item.genericEnumItem ⟨span, keywordSpan, name, generics, whereClause, openSpan, closeSpan, variants⟩
+    else
+      Item.enumItem ⟨span, keywordSpan, name, openSpan, closeSpan, variants⟩
+    return (item, rest)
   | _ => throw (expectedItemSyntax eofByte rest "enum variant braces")
 
 private def parseUnion (eofByte : Nat) (keywordSpan : Span) (name : Ident)
@@ -302,7 +306,7 @@ private def parseItemBody (eofByte : Nat)
   | .leaf span (.word "use") :: rest =>
     parseUse eofByte span rest
   | .leaf span (.word "enum") :: rest =>
-    (parseEnum eofByte span rest).map fun (item, rest) => (.enumItem item, rest)
+    parseEnum eofByte span rest
   | .leaf span (.word "mod") :: rest =>
     (parseModule eofByte parseContents span rest).map fun (item, rest) => (.modItem item, rest)
   | .leaf span (.word "impl") :: rest =>

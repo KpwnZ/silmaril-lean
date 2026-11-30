@@ -128,7 +128,6 @@ struct S<T>(T);
 struct S<T>;
 struct S where u8: Copy;
 union U<T> { f: T }
-enum E<T> { A(T) }
 fn f<T: Tr>() {}
 fn f<T>() where T: Tr {}
 impl<T> S<T> {}
@@ -161,6 +160,71 @@ The integration regressions check exact header, field and decoration ASTs,
 original siblings, and diagnostics at source EOF and the module's closing
 brace. The test module is
 `Silmaril.Languages.Rust.Frontend.GenericStructChecks`.
+
+## Enum integration
+
+`Frontend.parseItemFile` and `Grammar.parseItemPrefix` admit brace-bodied
+enums at file scope and in inline modules. After the name, the enum production
+calls `parseGenericParamsPrefix` and then `parseWhereClausePrefix`. A written
+clause selects `Item.genericEnumItem`, including an explicit `<>` or a `where`
+with zero predicates. `GenericEnumItem` stores both optional clause ASTs, the
+keyword and name, both brace spans, and the ordered `Decorated EnumVariant`
+list. `Item.span` runs from `enum` through the closing brace, excluding item
+decoration. The prefix returns the original siblings after the brace.
+
+With neither clause, the production returns `Item.enumItem` with the existing
+`EnumItem` carrier. Both cases share the same unit, tuple, and named variant
+grammar, including variant and field decorations and optional commas. The
+shared parser reports explicit discriminants as unsupported at `=`. Generic
+validation and resolution, enum layout, and lowering are outside this API.
+[General file items](rust-general-items.md#accepted-syntax) · [Rust Reference, enumerations](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/enumerations.md)
+
+`Silmaril.Languages.Rust.Frontend.GenericEnumChecks` checks exact ASTs, UTF-8
+spans, the original sibling suffix, and diagnostics. These Edition 2024 probes
+use the same pinned compiler in pre-expansion parse-only mode.
+[Rust 1.85.0 item parser](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_parse/src/parser/item.rs)
+
+```sh
+set -eu
+rustup toolchain install 1.85.0 --profile minimal
+rustup run 1.85.0 rustc -vV |
+  grep -qx 'commit-hash: 4d91de4e48198da2e33413efdcd9cd2cc0c46688'
+probe() {
+  printf '%s\n' "$1" | RUSTC_BOOTSTRAP=1 rustup run 1.85.0 rustc \
+    --edition=2024 --crate-type=lib -Zunpretty=ast-tree -
+}
+
+# Both parsers admit these item files.
+while IFS= read -r source; do probe "$source" >/dev/null; done <<'RS'
+#[a] pub(crate) enum r#gen<'a,T,const N: usize> where Box<Vec<T>>: Tr+'a, { #[v] pub U, Tup(#[t] pub Box<Vec<T>>, &'a T,), Rec { #[f] pub β: Vec<T>, }, EmptyT(), EmptyR{} }
+enum E<T> { A(T) }
+enum Empty<> {} mod m { enum W where u8: Copy, { A } enum Plain {} } enum Z where {}
+RS
+
+# Rustc parses these explicit discriminants. The Lean variant grammar defers them.
+while IFS= read -r source; do probe "$source" >/dev/null; done <<'RS'
+enum E<T> { A = 1 }
+enum E where { A() = 1 }
+enum E<T> where T: Tr { A {} = 1 }
+RS
+
+# Both parsers reject these item files.
+while IFS= read -r source; do
+  if probe "$source" >/dev/null 2>&1; then
+    printf 'unexpected rustc parser success: %s\n' "$source" >&2
+    exit 1
+  fi
+done <<'RS'
+enum E<T,,U> {}
+enum E<T> where T: Tr U: Tr {}
+enum E<T> where , {}
+enum E<T> where T: Tr
+mod m { enum E<T> where T: Tr }
+enum E<T>> {}
+enum E<T> { A B }
+enum E<T> {
+RS
+```
 
 ## Pinned grammar and parser evidence
 
