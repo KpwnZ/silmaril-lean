@@ -138,7 +138,7 @@ def probe(nodes, ports):
     print("Live dispatch: local handlers, MOVED payload, CROSSSLOT precedence, duplicate DEL and store observations")
 
 
-def run_live(reference):
+def run_live(reference, exercise=probe):
     runtime = reference["runtime"]
     ports = reserve_ports()
     with tempfile.TemporaryDirectory(prefix="redis-stable-cluster-") as directory, ExitStack() as stack:
@@ -167,7 +167,7 @@ def run_live(reference):
         for index in (1, 2):
             nodes[0](OK, "CLUSTER", "MEET", "127.0.0.1", str(ports[index]), str(ports[index + 3]))
         wait_ready(nodes)
-        probe(nodes, ports)
+        exercise(nodes, ports)
 
 
 def main():
