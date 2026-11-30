@@ -67,7 +67,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/pw"
           cd "$RUNNER_TEMP/pw"
           npm install --no-save --no-audit --no-fund playwright-core@1.64.1
-          npx playwright-core install --with-deps chromium
+          # ubuntu-24.04 provides Chromium's native libraries; install the pinned browser.
+          # The browser launch and full suites still validate the actual runner environment.
+          npx playwright-core install chromium
       - name: Build the real corpus database and check browser navigation
         env:
           PLAYWRIGHT_CORE: ${{ runner.temp }}/pw/node_modules/playwright-core/index.mjs
@@ -76,6 +78,17 @@ jobs:
           python3 scripts/corpus/database.py --output "$RUNNER_TEMP/corpus-site/project.sqlite"
           build/bin/silmaril-project explore --db "$RUNNER_TEMP/corpus-site/project.sqlite" --out "$RUNNER_TEMP/corpus-site/index.html"
           node tools/silmaril-project/tests/explore/corpus.mjs "$RUNNER_TEMP/corpus-site"
+
+      - name: Check Explorer navigation and axiom profiles on desktop and mobile
+        env:
+          PLAYWRIGHT_CORE: ${{ runner.temp }}/pw/node_modules/playwright-core/index.mjs
+        run: node tools/silmaril-project/tests/explore/profiles.mjs build/bin/silmaril-project "$RUNNER_TEMP/explorer-profiles"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: explorer-profiles
+          path: ${{ runner.temp }}/explorer-profiles
+          if-no-files-found: ignore
 
   compiler:
     # Both required jobs retain their ten-minute limit; the reusable workflow
@@ -108,7 +121,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/pw"
           cd "$RUNNER_TEMP/pw"
           npm install --no-save --no-audit --no-fund playwright-core@1.64.1
-          npx playwright-core install --with-deps chromium
+          # ubuntu-24.04 provides Chromium's native libraries; install the pinned browser.
+          # The browser launch and full suites still validate the actual runner environment.
+          npx playwright-core install chromium
       - name: Build the combined public corpus and project schema
         run: |
           mkdir -p "$RUNNER_TEMP/corpus-site"
