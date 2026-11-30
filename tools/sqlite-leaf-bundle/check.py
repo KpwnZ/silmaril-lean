@@ -190,7 +190,7 @@ open Silmaril.X86
 """
 
 
-def render(manifest, inventory, candidate):
+def render_inputs(manifest, inventory, candidate):
     require_fields(manifest, "name", "rows", "imports")
     require_fields(candidate, "name", "builds")
     rows = lean_list(map(lean_row, manifest["rows"]))
@@ -242,10 +242,16 @@ def render(manifest, inventory, candidate):
     terms.extend([
         f"def inventory : List BuildReceipt := {lean_list(receipts)}",
         f"def bundle : Bundle := ⟨{lean_string(candidate['name'])}, {lean_list(builds)}⟩",
-        "theorem reflected : bundle.check plan inventory = true := by decide +kernel",
-        "theorem syntactic : bundle.Valid plan inventory := Bundle.check_sound reflected",
     ])
     return "\n\n".join(terms) + "\n\n"
+
+
+
+def render(manifest, inventory, candidate):
+    return render_inputs(manifest, inventory, candidate) + (
+        "theorem reflected : bundle.check plan inventory = true := by decide +kernel\n"
+        "theorem syntactic : bundle.Valid plan inventory := Bundle.check_sound reflected\n\n"
+    )
 
 
 def fixture_checks(candidate):
