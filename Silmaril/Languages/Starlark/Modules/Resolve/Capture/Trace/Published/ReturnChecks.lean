@@ -1937,7 +1937,6 @@ private def checkedKeywordWrapper (test : KeywordTest) {producer middle consumer
   apply checkedRelayWithSetup keywordWrapper rfl (keywordDownstream test) rfl prod mid top
   refine ⟨⟨wrapper, rfl, wrapper, rfl, wrapper, rfl, trivial⟩, ?_⟩
   funext name
-  change (none : Option Callee) = _
   by_cases isAlias : name = "bound"
   · subst name
     rfl
@@ -2144,7 +2143,6 @@ private def checkedCollectorWrapper (collectKeywords : Bool) (test : CollectorTe
   apply checkedRelayWithSetup (collectorWrapper collectKeywords) rfl (collectorDownstream collectKeywords test) rfl prod mid top
   refine ⟨⟨wrapper, rfl, wrapper, rfl, wrapper, rfl, trivial⟩, ?_⟩
   funext name
-  change (none : Option Callee) = _
   by_cases isAlias : name = "bound"
   · subst name
     rfl
@@ -2371,7 +2369,6 @@ private def checkedLiveSpread (test : LiveSpreadTest) {producer middle consumer 
   apply checkedRelayWithSetup (liveSpreadRelay test) rfl (liveSpreadDownstream test) rfl prod mid top
   refine ⟨⟨wrapper, rfl, trivial⟩, ?_⟩
   funext name
-  change (none : Option Callee) = _
   by_cases isAlias : name = "bound"
   · subst name
     rfl
@@ -2539,7 +2536,6 @@ private def checkedLiveMapping (test : LiveMappingTest) {producer middle consume
   apply checkedRelayWithSetup (liveMappingRelay test) rfl (liveMappingDownstream test) rfl prod mid top
   refine ⟨⟨wrapper, rfl, trivial⟩, ?_⟩
   funext name
-  change (none : Option Callee) = _
   by_cases isAlias : name = "bound"
   · subst name
     rfl

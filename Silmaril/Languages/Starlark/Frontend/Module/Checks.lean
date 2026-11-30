@@ -150,8 +150,7 @@ private def frontendDiagnostic (source : String) : Option Diagnostic :=
   | .error (.frontend diagnostic) => some diagnostic
   | _ => none
 
-example : frontendDiagnostic "out = f(1 / 2)" =
-    some ⟨.unsupported .operator, ⟨⟨10, 1, 11⟩, ⟨11, 1, 12⟩⟩⟩ := by decide +kernel
+example : frontendDiagnostic "out = f(1 / 2)" = none := by decide +kernel
 
 example : frontendDiagnostic "out = f(x=7, 8)" =
     some ⟨.callOrder .positionalAfterNamed, ⟨⟨13, 1, 14⟩, ⟨14, 1, 15⟩⟩⟩ := by decide +kernel

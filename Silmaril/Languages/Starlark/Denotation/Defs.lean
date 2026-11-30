@@ -9,6 +9,7 @@ namespace Silmaril.Languages.Starlark
 /-- Compose scalar meanings in source evaluation order. -/
 def denoteExpr : ResolvedExpr → Frame → Result Value
   | .int value, _ => .ok (.int value)
+  | .float bits, _ => .ok (.float bits)
   | .read ref, frame => frame.read ref
   | .unary op arg, frame => do
     applyUnary op (← denoteExpr arg frame)

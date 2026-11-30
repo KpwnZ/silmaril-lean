@@ -30,6 +30,7 @@ inductive StaticError where
 private def resolveExpr (name : String → Except StaticError Ref) :
     SourceExpr → Except StaticError ResolvedExpr
   | .int n => .ok (.int n)
+  | .float bits => .ok (.float bits)
   | .read x => return .read (← name x)
   | .unary op arg => return .unary op (← resolveExpr name arg)
   | .binary op lhs rhs => return .binary op (← resolveExpr name lhs) (← resolveExpr name rhs)

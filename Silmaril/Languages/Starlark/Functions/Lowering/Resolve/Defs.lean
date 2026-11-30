@@ -57,6 +57,7 @@ abbrev Tracked := StateT (List Binding) (Except Error)
 
 @[expose] def resolveScalar (context : Context) : Starlark.SourceExpr → Tracked Expr
   | .int value => pure (.atom (.scalar (.int value)))
+  | .float bits => pure (.atom (.scalar (.float bits)))
   | .read name => resolveRead context name
   | .unary op _ => throw (.unsupportedUnary op)
   | .binary op .. => throw (.unsupportedBinary op)

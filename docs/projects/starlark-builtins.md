@@ -176,11 +176,11 @@ can fail before comparing their numeric leaves. Lean compares the flattened
 cache without a recursive comparison depth limit.
 [Pinned display rules][spec-dict-display] · [Pinned Go display][go-key-display] · [Go float hashing][go-float-values] · [Go comparison limit][go-key-depth]
 
-The `float()` conversion, source literals and float arithmetic require
-separate rules. The Go controls distinguish finite-input conversion overflow,
-which gives an error, from explicit infinity and arithmetic overflow, which
-can give infinity. The Lean slice only observes an already supplied encoding.
-[Go conversion][go-float] · [Pinned float conversion][spec-float-conversion] · [Go controls](../../scripts/starlark/binary64/check.go)
+The UTF-8 expression path supports decimal literals, implicit integer
+conversion for numeric operators, and binary64 arithmetic. The separate
+`float()` builtin remains outside this profile. The Go controls below include
+its explicit conversion and special string spellings.
+[Expression profile](starlark-frontend.md#integer-and-binary64-arithmetic-expressions) · [Go conversion][go-float] · [Pinned float conversion][spec-float-conversion] · [Go controls](../../scripts/starlark/binary64/check.go)
 
 ## Agreement
 

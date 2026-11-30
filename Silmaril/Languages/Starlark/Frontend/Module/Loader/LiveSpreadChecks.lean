@@ -221,7 +221,8 @@ private def checkedGraph (overlap : Bool) {producer middle consumer : ResolvedMo
       · funext name
         by_cases same : name = "relay" <;>
           simp [exports, wrapper, loaded, middlePlan, trackSuite, Step.advance,
-            initial, track, relay, same] <;> rfl
+            initial, track, relay, same]
+        rfl
   · refine .ordered (finalEnv := some (initial "bound" wrapper)) (topPlan overlap) top throughMiddle
       (fun _ _ found => found) rfl ?_ ?_
     · exact .load (dependency := 1) (by decide) rfl (.found wrapper rfl (.done _))
@@ -249,7 +250,7 @@ private theorem parsedCommands (overlap : Bool) :
       parseUtf8 (forwardingConsumer overlap).toUTF8 = .ok consumer ∧ consumer.toCommands = (topPlan overlap).commands := by
   refine ⟨exampleParsed spreadProducer, exampleParsed (forwardingText overlap),
     exampleParsed (forwardingConsumer overlap), ?_, ?_, ?_, ?_, ?_, ?_⟩
-  all_goals cases overlap <;> first | rfl | cbv
+  all_goals cases overlap <;> cbv
 
 private def exampleResolved (commands : List Modules.Resolve.Command) (seed : Functions.Program) : ResolvedModule :=
   (resolve commands seed).toOption.getD ⟨#[], { globals := [], commands := [] }⟩

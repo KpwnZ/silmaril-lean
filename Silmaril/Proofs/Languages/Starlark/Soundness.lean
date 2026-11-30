@@ -94,6 +94,7 @@ theorem eval_denoteExpr (expr : ResolvedExpr) (frame : Frame) :
     Eval frame expr (denoteExpr expr frame) := by
   induction expr with
   | int => exact .int
+  | float => exact .float
   | read => exact .read
   | unary op arg ih =>
     cases h : denoteExpr arg frame with

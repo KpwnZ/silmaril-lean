@@ -1,6 +1,8 @@
 module
 
 public import Init
+import Silmaril.Languages.Starlark.Binary64.Arithmetic.Defs
+import Silmaril.Numeric.DecimalText
 
 /-! UTF-8 source positions, diagnostics and tokens for the scalar Starlark frontend. -/
 
@@ -23,7 +25,7 @@ structure Span where
 
 inductive Feature where
   | nonAsciiName
-  | floatLiteral | quotedLiteral
+  | quotedLiteral
   | compoundStatement | loadStatement | lateLoad | functionControl
   | inlineSuite | parameters | functionFile
   | augmentedAssignment | spreadKey
@@ -62,6 +64,7 @@ structure Diagnostic where
 inductive TokenKind where
   | name (text : String)
   | integer (value : Nat)
+  | float (bits : UInt64)
   /-- Unescaped text for load operands and mapping spread keys. -/
   | plainString (value : String)
   | keyword (text : String)
@@ -153,6 +156,22 @@ private def digitValue (c : Char) : Nat :=
   else if 'A' ≤ c && c ≤ 'F' then c.toNat - 'A'.toNat + 10
   else 16
 
+private def decimal (start : Position) (whole fraction : String) (rest : Cursor) :
+    Except Diagnostic (TokenKind × Cursor) := do
+  let (exponent, next) ← if rest.rest.head?.any (fun c => c == 'e' || c == 'E') then do
+    let afterE := rest.pop
+    let exponentStart :=
+      if afterE.rest.head?.any (fun c => c == '+' || c == '-') then afterE.pop else afterE
+    let (exponent, next) := exponentStart.take Char.isDigit
+    if exponent.isEmpty then return ← failAt .invalidFloat start next.pos
+    let magnitude : Int := Numeric.DecimalText.digitsValue exponent.toList
+    pure ((if afterE.rest.head? == some '-' then -magnitude else magnitude), next)
+    else pure (0, rest)
+  let coefficient := Numeric.DecimalText.digitsValue (whole.toList ++ fraction.toList)
+  let some bits := Binary64.decimalToFinite? coefficient (exponent - (fraction.length : Int))
+    | failAt .invalidFloat start next.pos
+  return (.float bits, next)
+
 private def number (s : Cursor) : Except Diagnostic (TokenKind × Cursor) := do
   match s.rest with
   | '0' :: radix :: _ =>
@@ -165,19 +184,11 @@ private def number (s : Cursor) : Except Diagnostic (TokenKind × Cursor) := do
       return (.integer (digits.toList.foldl (fun n c => n * base + digitValue c) 0), next)
   | _ => pure ()
   let (digits, afterDigits) := s.take Char.isDigit
-  let fraction := afterDigits.rest.head? == some '.'
-  let afterFraction :=
-    if fraction then (afterDigits.pop.take Char.isDigit).2 else afterDigits
-  let exp := afterFraction.rest.head?.any (fun c => c == 'e' || c == 'E')
-  if exp then
-    let afterE := afterFraction.pop
-    let exponentStart :=
-      if afterE.rest.head?.any (fun c => c == '+' || c == '-') then afterE.pop else afterE
-    let (exponent, next) := exponentStart.take Char.isDigit
-    if exponent.isEmpty then failAt .invalidFloat s.pos next.pos
-    else return (.outside .floatLiteral, next)
-  else if fraction then
-    return (.outside .floatLiteral, afterFraction)
+  if afterDigits.rest.head? == some '.' then
+    let (fraction, afterFraction) := afterDigits.pop.take Char.isDigit
+    decimal s.pos digits fraction afterFraction
+  else if afterDigits.rest.head?.any (fun c => c == 'e' || c == 'E') then
+    decimal s.pos digits "" afterDigits
   else if digits.length > 1 && digits.startsWith "0" then
     failAt .invalidInteger s.pos afterDigits.pos
   else
@@ -230,7 +241,10 @@ private def scanToken (fuel : Nat) (s : Cursor) (c : Char) :
   if c == '\'' || c == '"' then quoted fuel s 0 c
   else if prefixLength != 0 then quoted fuel s prefixLength ((s.popN prefixLength).rest.headD c)
   else if nameStart c then word s
-  else if c.isDigit || (c == '.' && s.rest[1]?.any Char.isDigit) then number s
+  else if c.isDigit then number s
+  else if c == '.' && s.rest[1]?.any Char.isDigit then
+    let (fraction, next) := s.pop.take Char.isDigit
+    decimal s.pos "" fraction next
   else if let some symbol := punctuation.find? (containsPrefix s) then
     return (.symbol symbol, s.popN symbol.length)
   else failAt (.invalidCharacter c) s.pos s.pop.pos

@@ -366,6 +366,7 @@ def ScalarOp.eval : ScalarOp → List Value → Starlark.Result Starlark.Value
   | .unary op, [.scalar operand] => Starlark.applyUnary op operand
   | .unary op, _ => .error (.unaryType op)
   | .binary op, [.scalar left, .scalar right] => Starlark.applyBinary op left right
+  | .binary .div, [.scalar (.int dividend), _] => Starlark.applyIntDivision dividend none
   | .binary op, _ => .error (.binaryType op)
 
 def ScalarOp.apply (op : ScalarOp) (operands : List Value) : Meaning Value :=

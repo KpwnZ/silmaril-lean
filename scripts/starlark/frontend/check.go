@@ -4,8 +4,10 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"go.starlark.net/starlark"
@@ -25,10 +27,11 @@ type fixture struct {
 }
 
 type moduleControl struct {
-	Phase  string
-	Want   string
-	Events string
-	Store  *storeControl
+	Phase     string
+	Want      string
+	FloatBits string
+	Events    string
+	Store     *storeControl
 }
 
 type loaderControl struct {
@@ -113,6 +116,10 @@ func checkStorePublication(globals starlark.StringDict, want string) error {
 	if !isInteger(globals["out"], want) {
 		return fmt.Errorf("want out = %s, got %v", want, globals["out"])
 	}
+	return checkFrozenStore(globals)
+}
+
+func checkFrozenStore(globals starlark.StringDict) error {
 	var err error
 	switch target := globals["target"].(type) {
 	case *starlark.List:
@@ -317,6 +324,23 @@ func checkModule(file *syntax.File, control moduleControl) error {
 		return fmt.Errorf("unexpected runtime error: %w", err)
 	}
 	globals.Freeze()
+	if control.FloatBits != "" {
+		f, ok := globals["out"].(starlark.Float)
+		if !ok {
+			return fmt.Errorf("want float out, got %v", globals["out"])
+		}
+		bits := strconv.FormatUint(math.Float64bits(float64(f)), 10)
+		if math.IsNaN(float64(f)) {
+			bits = "nan"
+		}
+		if bits != control.FloatBits {
+			return fmt.Errorf("want float out encoding %s, got %s", control.FloatBits, bits)
+		}
+		if control.Store != nil {
+			return checkFrozenStore(globals)
+		}
+		return nil
+	}
 	if control.Store != nil {
 		return checkStorePublication(globals, control.Want)
 	}
