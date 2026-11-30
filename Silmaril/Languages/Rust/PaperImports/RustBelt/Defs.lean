@@ -17,6 +17,7 @@ inductive Name where
   | get
   | set
   | write
+  deriving DecidableEq, Repr
 
 def Operand : Name → Type
   | .read | .get => Handle

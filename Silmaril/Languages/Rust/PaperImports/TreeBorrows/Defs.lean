@@ -16,6 +16,7 @@ inductive Name where
   | read
   | write
   | retag
+  deriving DecidableEq, Repr
 
 def Operand : Name → Type
   | .read => Tag

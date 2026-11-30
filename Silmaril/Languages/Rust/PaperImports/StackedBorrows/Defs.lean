@@ -15,13 +15,15 @@ open Silmaril.SSA.RVSDG.ActionScript.Imports (Adapter)
 inductive Name where
   | retag
   | write
+  deriving DecidableEq, Repr
 
 def Operand : Name → Type
   | .retag => Tag
   | .write => Tag × Int
 
 /-- Use the model's tag and integer domains and keep its retag/write observations
-and missing-grant faults. Each import performs one model step. -/
+and missing-grant faults. Each import performs one model step, swapping
+`StackedBorrows.step`'s `Observation × State` return pair to `State × Observation`. -/
 def adapter : Adapter Action State Observation Fault where
   Name := Name
   Operand := Operand
