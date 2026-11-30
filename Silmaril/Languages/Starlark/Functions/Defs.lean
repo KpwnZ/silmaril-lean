@@ -28,7 +28,7 @@ inductive Body where
   returned value. Target writes are outside the RHS scope. -/
   | assignTargetScoped (target : LoopTarget) (rhs : Body)
   | setIndexExpr (receiver subscript rhs : Lowering.Expr)
-  | addIndexExpr (receiver subscript rhs : Lowering.Expr)
+  | augmentIndexExpr (op : AugmentedOp) (receiver subscript rhs : Lowering.Expr)
   /-- Add two saved values using the integer augmented-assignment profile. -/
   | assignIntegerAdd (target left right : Binding)
   | evalExpr (value : Lowering.Expr)
@@ -137,6 +137,8 @@ def prepare (program : Program) (available : List DeclarationId) (arguments : Ar
     prepareExpanded program available actual callee
   | [] => throw .notCallable
 
+abbrev Body.addIndexExpr := Body.augmentIndexExpr .add
+
 def Body.validateIn (inLoop : Bool) : Body → Except CallStaticError Unit
   | .seq first rest => do
     first.validateIn inLoop
@@ -162,7 +164,7 @@ def Body.validateIn (inLoop : Bool) : Body → Except CallStaticError Unit
     rhs.validateCalls
     receiver.validateCalls
     subscript.validateCalls
-  | .addIndexExpr receiver subscript rhs => do
+  | .augmentIndexExpr _ receiver subscript rhs => do
     receiver.validateCalls
     subscript.validateCalls
     rhs.validateCalls
@@ -217,6 +219,15 @@ def applyIndexedAdd : Lists.Value → Lists.Value → Meaning Lists.Value
         | .error error _ => .error error
       | _ => .error (.wrongCellKind address)) state) fun () => pure (.list address)
   | left, right => fromExcept (applyIntegerAdd left right)
+
+/-- Non-additive indexed operations use the scalar integer denotation.
+Addition retains its in-place list case and existing type error. -/
+def applyIndexedAugment : AugmentedOp → Lists.Value → Lists.Value → Meaning Lists.Value
+  | .add, left, right => applyIndexedAdd left right
+  | op, .scalar (.int left), .scalar (.int right) =>
+    let result := (Starlark.applyBinary op.binaryOp (.int left) (.int right)).map Lists.Value.scalar
+    fromExcept (result.mapError Error.augmentedArithmetic)
+  | op, left, right => throw (.augmentedType op left right)
 
 def assignIntegerAdd (target left right : Binding) : Meaning Flow := do
   let left ← fun state : State => state.read (.bound left)

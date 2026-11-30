@@ -50,6 +50,7 @@ inductive Operand (layout : Layout) where
   | dictionaryGet (test : Core.Module.Dictionary.Get)
   | readStockClass (receiver : NameRead layout)
   | instanceDictionary (receiver : NameRead layout)
+  | readAttribute (receiver : NameRead layout) (field : String)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
   | stockObjectNe (left right : NameRead layout)
   | preparedCall (callee : NameRead layout) (arguments : List (PreparedArgument layout))
@@ -83,6 +84,7 @@ inductive Body (layout : Layout) where
   | assertCellvars (test : CellvarsTest layout) (next : Body layout)
   | assertCodeNames (test : CodeNamesTest layout) (next : Body layout)
   | defineClass (destination : Slot layout) (plan : Class.Plan layout (Operand layout)) (next : Body layout)
+  | mutate (mutation : Class.Mutation (Operand layout)) (next : Body layout)
   | tryExcept (plan : Try.Plan layout (Operand layout) (NameRead layout)) (next : Body layout)
   | invoke (callee : Operand layout) (arguments : List (Operand layout))
       (continuation : Option (Destination layout × Body layout))
@@ -259,16 +261,17 @@ def evalTupleIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
     (items : List (TupleItem layout)) : Except Failure Value :=
   (evalTupleContentsIn globals heap frame items).map .tuple
 
-/-- The two heap presentations share operand evaluation. Only the stock
-nullary constructor can update the heap during preparation. -/
+/-- The heap presentations share operand preparation and checked writes. -/
 structure Preparation (H : Type) where
   project : H → Heap
   allocate : H → Value → H
+  write : H → CellId → Value → Option H
   callStockObject : H → Nat → EStateM.Result Failure H Value
 
 def Preparation.ordinary : Preparation Heap where
   project := id
   allocate heap value := (heap.allocate value).2
+  write := Heap.write
   callStockObject heap arity :=
     match heap.callStockObject arity with
     | (.ok value, reached) => .ok value reached
@@ -367,6 +370,8 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .dictionaryGet test => readHeap ops (evalDictionaryGet · globals test)
   | .instanceDictionary receiver => readHeap ops fun heap =>
     (receiver.evalIn globals heap frame).bind (Class.instanceDictionary heap)
+  | .readAttribute receiver field => readHeap ops fun heap =>
+    (receiver.evalIn globals heap frame).bind (fun value => Class.readAttribute heap value field)
   | .dictionaryDisplay entries => fun heap =>
     let value := Value.dictionary ⟨(ops.project heap).next⟩
     .ok value (ops.allocate heap (.dictionaryData (Core.Module.Dictionary.build entries)))
@@ -438,6 +443,31 @@ def evalClassWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
         match Class.build globals (ops.project reached) frame plan.name value plan.assignments with
         | .ok definition => .ok (.linkedClass definition) (ops.allocate reached (.linkedClass definition))
         | .error failure => .error failure reached
+
+def commitDictionaryWith {H : Type} (ops : Preparation H)
+    (update : Heap → Except Failure Class.DictionaryUpdate) : EStateM Failure H Unit := fun heap =>
+  match update (ops.project heap) with
+  | .error failure => .error failure heap
+  | .ok (dictionary, entries) =>
+    match ops.write heap ⟨dictionary.address⟩ (.dictionaryData entries) with
+    | some reached => .ok () reached
+    | none => .error .unsupportedDictionaryOperand heap
+
+def evalMutationWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout) :
+    Class.Mutation (Operand layout) → EStateM Failure H Unit
+  | .storeAttribute receiver field source => do
+    let value ← source.evalWith ops globals frame
+    let target ← receiver.evalWith ops globals frame
+    commitDictionaryWith ops fun heap => Class.storeAttribute heap target field value
+  | .storeItem receiver key source => do
+    let value ← source.evalWith ops globals frame
+    let target ← receiver.evalWith ops globals frame
+    let index ← key.evalWith ops globals frame
+    commitDictionaryWith ops fun heap => Class.storeItem heap target index value
+  | .deleteItem receiver key => do
+    let target ← receiver.evalWith ops globals frame
+    let index ← key.evalWith ops globals frame
+    commitDictionaryWith ops fun heap => Class.deleteItem heap target index
 
 def fault (heap : Heap) (stack : Stack) (error : Fault) : Transition :=
   (some (.fault error), .faulted heap stack error)
@@ -525,6 +555,12 @@ def afterClass (builder : Class.Builder) (globals : GlobalLookup) (heap : Heap)
   | .ok value reached => resumeStore reached frame destination value next stack
   | .error failure reached => fail reached stack failure
 
+def afterMutation (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+    (mutation : Class.Mutation (Operand layout)) (next : Body layout) (stack : Stack) : Transition :=
+  match evalMutationWith Preparation.ordinary globals frame mutation heap with
+  | .ok _ reached => (none, .running reached frame next stack)
+  | .error failure reached => fail reached stack failure
+
 /-- Execute one transition, preserving the heap in terminal states. -/
 def advanceWith (table : CodeTable) (globals : GlobalLookup) (builder : Class.Builder) : State → Option Transition
   | .running heap frame (.ret operand) stack =>
@@ -561,6 +597,8 @@ def advanceWith (table : CodeTable) (globals : GlobalLookup) (builder : Class.Bu
     | .error error => failCodeNames heap stack error
   | .running heap frame (.defineClass destination plan next) stack =>
     some (afterClass builder globals heap frame destination plan next stack)
+  | .running heap frame (.mutate mutation next) stack =>
+    some (afterMutation globals heap frame mutation next stack)
   | .running heap frame (.tryExcept plan next) stack =>
     some (afterTry (Try.run (tryOperations globals) (heap, frame) plan) next stack)
   | .running heap frame (.invoke callee arguments continuation) stack =>
@@ -623,6 +661,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | instanceDictionary (heap : Heap) (receiver : NameRead layout) :
       EvaluatesIn globals frame heap (.instanceDictionary receiver)
         (withHeap heap ((receiver.evalIn globals heap frame).bind (Class.instanceDictionary heap)))
+  | readAttribute (heap : Heap) (receiver : NameRead layout) (field : String) :
+      EvaluatesIn globals frame heap (.readAttribute receiver field)
+        (withHeap heap ((receiver.evalIn globals heap frame).bind fun value => Class.readAttribute heap value field))
   | dictionaryDisplay (heap : Heap) (entries : List Core.Module.Dictionary.Entry) :
       EvaluatesIn globals frame heap (.dictionaryDisplay entries)
         (.ok (.dictionary (heap.materializeDictionary entries).1) (heap.materializeDictionary entries).2)
@@ -817,6 +858,10 @@ inductive StepWith (table : CodeTable) (globals : GlobalLookup) (builder : Class
       StepWith table globals builder (.running heap frame (.defineClass destination plan next) stack)
         (afterClass builder globals heap frame destination plan next stack).1
         (afterClass builder globals heap frame destination plan next stack).2
+  | mutate {heap stack layout} {frame : Frame layout} {mutation next} :
+      StepWith table globals builder (.running heap frame (.mutate mutation next) stack)
+        (afterMutation globals heap frame mutation next stack).1
+        (afterMutation globals heap frame mutation next stack).2
   | tryExcept {heap stack layout} {frame : Frame layout} {plan next} :
       StepWith table globals builder (.running heap frame (.tryExcept plan next) stack)
         (afterTry (Try.run (tryOperations globals) (heap, frame) plan) next stack).1

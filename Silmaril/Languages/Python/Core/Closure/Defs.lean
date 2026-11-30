@@ -67,6 +67,7 @@ inductive ExceptionClass where
   | exception
   | assertionError
   | attributeError
+  | keyError
   | nameError
   | unboundLocalError
   | typeError
@@ -247,6 +248,7 @@ inductive RuntimeError where
   | unequalIntegers (left right : Int)
   | unequalDictionaries (left right : List Core.Module.Dictionary.Entry)
   | missingBuildClass
+  | missingDictionaryKey (key : Core.Module.Dictionary.Atom)
   | raisedInstance (value : ExceptionInstance)
   | invalidRaiseOperand
   | invalidHandlerClass
@@ -262,6 +264,7 @@ inductive RuntimeError where
   | .assertionError | .assertionBoolean _ | .unequalIntegers .. | .unequalDictionaries .. => .assertionError
   | .unboundLocal _ | .unboundOwned _ => .unboundLocalError
   | .unboundCapture _ | .nameError _ | .missingBuildClass => .nameError
+  | .missingDictionaryKey _ => .keyError
   | .positionalArity .. | .typeArity _ | .integerAttributeName | .notCallable | .additionTypeError | .multiplicationTypeError
   | .tupleArgumentNotIterable | .invalidHandlerClass | .invalidRaiseOperand => .typeError
   | .zeroSliceStep => .valueError

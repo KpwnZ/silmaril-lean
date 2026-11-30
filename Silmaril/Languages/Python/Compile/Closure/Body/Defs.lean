@@ -35,6 +35,7 @@ inductive Expr (layout : Core.Closure.Layout) where
   | globalName (name : Name)
   | readStockClass (receiver : Expr layout)
   | instanceDictionary (receiver : Expr layout)
+  | readAttribute (receiver : Expr layout) (field : Name)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
   | stockObjectNe (left right : Expr layout)
   /-- Equality against an integer literal in a message-free assertion. -/
@@ -91,6 +92,9 @@ mutual
         ExprTranslation scope (.attribute (.name name) "__class__") (.readStockClass receiver)
     | instanceDictionary {name receiver} (read : ExprTranslation scope (.name name) receiver) :
         ExprTranslation scope (.attribute (.name name) "__dict__") (.instanceDictionary receiver)
+    | readAttribute {name receiver field} (read : ExprTranslation scope (.name name) receiver)
+        (ordinary : Class.reserved field = false) :
+        ExprTranslation scope (.attribute (.name name) field) (.readAttribute receiver field)
     | stockObjectNe {left right lhs rhs} (first : ExprTranslation scope (.name left) lhs)
         (second : ExprTranslation scope (.name right) rhs) :
         ExprTranslation scope (.comparison (.name left) [(.ne, .name right)]) (.stockObjectNe lhs rhs)
@@ -167,6 +171,11 @@ mutual
     | .attribute (.name name) "__dict__" => do
       let receiver ← lowerExprWith scope allowGlobals (.name name)
       return ⟨.instanceDictionary receiver.val, .instanceDictionary receiver.property⟩
+    | .attribute (.name name) field => do
+      if ordinary : Class.reserved field = false then
+        let receiver ← lowerExprWith scope allowGlobals (.name name)
+        return ⟨.readAttribute receiver.val field, .readAttribute receiver.property ordinary⟩
+      else throw .expressionShape
     | .comparison (.name left) [(.ne, .name right)] => do
       let lhs ← lowerExprWith scope allowGlobals (.name left)
       let rhs ← lowerExprWith scope allowGlobals (.name right)
@@ -263,6 +272,7 @@ inductive Code : Core.Closure.Layout → Type where
   | discardCall {layout} (callee : Expr layout) (arguments : List (Expr layout)) (next : Code layout) : Code layout
   | defineClass {layout} (destination : Slot layout) (plan : Class.Plan layout (Expr layout))
       (next : Code layout) : Code layout
+  | mutate {layout} (mutation : Class.Mutation (Expr layout)) (next : Code layout) : Code layout
   | tryExcept {layout} (plan : TryPlan layout) (next : Code layout) : Code layout
   | assign {layout} (destination : Slot layout) (value : Expr layout) (next : Code layout) : Code layout
   | closure {layout} (destination : Slot layout) (path : BlockPath) (childLayout : Core.Closure.Layout)
@@ -279,7 +289,7 @@ def Code.childPaths {layout : Core.Closure.Layout} : Code layout → List BlockP
   | .ret _ => []
   | .assign _ _ next | .assert _ next | .assertFreeVars _ _ _ next
   | .assertCellVars _ _ next | .assertCodeNames _ _ next | .discardCall _ _ next
-  | .tryExcept _ next | .defineClass _ _ next => next.childPaths
+  | .tryExcept _ next | .defineClass _ _ next | .mutate _ next => next.childPaths
   | .closure _ path _ _ _ child next => path :: (child.childPaths ++ next.childPaths)
   | .returnClosure path _ _ _ child _ => path :: child.childPaths
 
@@ -553,6 +563,35 @@ def classPlan? (parent child : Scope) (allowGlobals : Bool) (name : Name)
     let assignments ← classAssignments? parent child body
     return ⟨name, base, assignments⟩
 
+def mutationOperand? (scope : Scope) (allowGlobals : Bool) :
+    Source.Expr → Option (Expr (frameLayout scope))
+  | .none_ => some .none
+  | .boolean value => some (.boolean value)
+  | value =>
+    match value with
+    | .integer _ | .text _ | .name _ | .attribute (.name _) _
+    | .call (.name _) [] | .callWith (.name _) [] =>
+      (lowerExprWith scope allowGlobals value).toOption.map Subtype.val
+    | _ => none
+
+def mutation? (scope : Scope) (allowGlobals : Bool) :
+    Source.Stmt → Option (Class.Mutation (Expr (frameLayout scope)))
+  | .assignTargets [.attribute (.name name) field] source => do
+    if Class.reserved field then none else
+      let value ← mutationOperand? scope allowGlobals source
+      let receiver ← mutationOperand? scope allowGlobals (.name name)
+      return .storeAttribute receiver field value
+  | .assignTargets [.subscript target index] source => do
+    let value ← mutationOperand? scope allowGlobals source
+    let receiver ← mutationOperand? scope allowGlobals target
+    let key ← mutationOperand? scope allowGlobals index
+    return .storeItem receiver key value
+  | .deleteTargets [.subscript target index] => do
+    let receiver ← mutationOperand? scope allowGlobals target
+    let key ← mutationOperand? scope allowGlobals index
+    return .deleteItem receiver key
+  | _ => none
+
 inductive Translation : (tree : ScopeTree) → Nat → List Source.Stmt →
     Code (frameLayout tree.scope) → Prop where
   | ret {tree index source target} (ordinary : tree.scope.context.containsYield = false)
@@ -621,6 +660,10 @@ inductive Translation : (tree : ScopeTree) → Nat → List Source.Stmt →
         (.closure slot (tree.scope.context.path ++ [index]) (frameLayout child.scope) parameters
           (captureOperands captures) code next)
 
+  | mutate {tree index statement rest mutation next allowGlobals}
+      (checked : mutation? tree.scope allowGlobals statement = some mutation)
+      (tail : Translation tree index rest next) :
+      Translation tree index (statement :: rest) (.mutate mutation next)
   | defineClass {tree index name bases body rest child slot plan next allowGlobals}
       (found : tree.children[index]? = some child) (emptyChildren : child.children = [])
       (path : child.scope.context.path = tree.scope.context.path ++ [index])
@@ -758,12 +801,17 @@ private def lowerOrdinaryBody (tree : ScopeTree) (allowGlobals : Bool)
             parameterSlots.property.2 captures code.property next.property⟩
       else throw (.scopeTree path)
   | statement :: rest => do
-    let some ⟨(name, value), assignment⟩ := assignment? statement | throw .bodyShape
-    let destination ← lowerSlot tree.scope name
-    let target ← lowerExprWith tree.scope allowGlobals value
-    let next ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
-    return ⟨.assign destination.val target.val next.val,
-      .assign assignment destination.property target.property next.property⟩
+    match found : mutation? tree.scope allowGlobals statement with
+    | some mutation =>
+      let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
+      return ⟨.mutate mutation tail.val, .mutate found tail.property⟩
+    | none =>
+      let some ⟨(name, value), assignment⟩ := assignment? statement | throw .bodyShape
+      let destination ← lowerSlot tree.scope name
+      let target ← lowerExprWith tree.scope allowGlobals value
+      let next ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
+      return ⟨.assign destination.val target.val next.val,
+        .assign assignment destination.property target.property next.property⟩
   | [] =>
     if complete : childIndex = tree.children.length then
       .ok ⟨.ret .none, .fallthrough ordinary complete⟩

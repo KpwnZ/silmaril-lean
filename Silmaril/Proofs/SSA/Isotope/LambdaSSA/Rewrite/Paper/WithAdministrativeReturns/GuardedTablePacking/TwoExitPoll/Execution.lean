@@ -150,6 +150,12 @@ private theorem normal_agrees (t : Tree) (n : Nat) (env : Env (Sigma Atoms)) (g 
   | ask l r il ir =>
     exact request_agrees false env g (il _ _) (ir _ _)
 
+theorem observe_tree_proof (t : Tree) (g : Bool) :
+    observe (cfg (t.normal 1).region) g = iter t.run g := by
+  refine observe_cfg (t.normal 1).region t.run (fun env b => ?_) g
+  have query : queryBit (bit b) = b := by cases b <;> rfl
+  simpa only [step, state, query] using normal_agrees t 1 env (bit b)
+
 theorem observe_canonical_proof (a : Body) (g : Bool) :
     observe a.canonical g = iter a.round g := by
   refine observe_cfg a.normal.region a.round (fun env b => ?_) g

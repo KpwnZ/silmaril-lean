@@ -274,24 +274,26 @@ def lowerBodyStmt (span : Span) (source : FunctionStmt) : Except Diagnostic Lowe
     let subscript ← lowerOperand subscript
     return ⟨.setIndex receiver.expression subscript.expression rhs.expression,
       receiver.applications ++ subscript.applications ++ rhs.applications⟩
-  | .addIndex receiver subscript value =>
+  | .augmentIndex op receiver subscript value =>
     let receiver ← lowerOperand receiver
     let subscript ← lowerOperand subscript
     let rhs ← lowerOperand value
-    return ⟨.addIndex receiver.expression subscript.expression rhs.expression,
+    return ⟨.augmentIndex op receiver.expression subscript.expression rhs.expression,
       receiver.applications ++ subscript.applications ++ rhs.applications⟩
 termination_by sizeOf source
 decreasing_by all_goals (simp_all <;> omega)
 
 /-- Normalize augmented indexed assignment with one copy of each operand. -/
-theorem lowerBodyStmt_addIndex (span : Span) (receiver subscript value : CallOperand) :
-    lowerBodyStmt span (.addIndex receiver subscript value) = (do
+theorem lowerBodyStmt_augmentIndex (span : Span) (op : AugmentedOp) (receiver subscript value : CallOperand) :
+    lowerBodyStmt span (.augmentIndex op receiver subscript value) = (do
       let receiver ← lowerOperand receiver
       let subscript ← lowerOperand subscript
       let rhs ← lowerOperand value
-      return ⟨.addIndex receiver.expression subscript.expression rhs.expression,
+      return ⟨.augmentIndex op receiver.expression subscript.expression rhs.expression,
         receiver.applications ++ subscript.applications ++ rhs.applications⟩) := by
   rw [lowerBodyStmt.eq_11]
+
+abbrev lowerBodyStmt_addIndex (span : Span) := lowerBodyStmt_augmentIndex span .add
 
 /-- Preserve source-order locations and normalize the three store operands. -/
 theorem lowerBodyStmt_setIndex (span : Span) (receiver subscript value : CallOperand) :

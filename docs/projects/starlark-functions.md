@@ -846,12 +846,13 @@ profiles still apply. Field leaves and comprehension quotation remain separate.
 
 ### Integer augmented subscript assignment
 
-`Body.addIndexExpr` evaluates the receiver and subscript once, in that
-order, and reads the old value before evaluating the RHS. It then adds the
-old value and the RHS result as exact integers and writes the sum. The
+`Body.augmentIndexExpr` evaluates the receiver and subscript once, in that
+order, and reads the old value before evaluating the RHS. It applies the
+selected binary operation and writes the result. The
 first failure stops execution with its residual state. A failed read
-skips the RHS. A failed addition precedes any write guard. A frozen or
-active iterator error comes from the final write after the RHS effects.
+skips the RHS. An operation error precedes any write guard. For integer
+operations, a frozen or active iterator error comes from the final
+write after the RHS effects.
 
 Write-back uses the saved receiver identity and raw subscript in the heap
 left by the RHS. For a negative list index, the read and write each
@@ -860,12 +861,16 @@ write-back can replace a different element of the same list. The pinned
 spec requires target subexpressions to run once before the RHS. Pinned Go
 also confirms the read and write timing and negative-index behavior.
 
-`exec_addIndexExpr_iff_denoteExpr` compares the independent operational
+`exec_augmentIndexExpr_iff_denoteExpr` compares the independent operational
 rules with the direct denotation on the exact outcome, frame, heap and
 iterator stack under the existing finite declaration descent. Normalized
-function and module statements expose `addIndex receiver subscript rhs`
-without introducing a lexical binding. Successful writes cover existing
-list elements and dictionary entries.
+function and module statements expose `augmentIndex op receiver subscript rhs`
+without introducing a lexical binding. `addIndex` specializes the operation
+to addition. The integer branch delegates to the scalar binary denotation
+for `+`, `-`, `*`, `//` and `%`, including signed floor division and
+remainder. A zero divisor propagates the scalar error inside
+`augmentedArithmetic`. Unsupported pairs in the new operators report
+`augmentedType` with their operands and operator.
 [Augmented assignments in the pinned spec][augmented] · [Go compilation][go-augmented] · [Go operator dispatch][go-inplace-add] · [Go write dispatch][go-write] · [Lean fixtures](../../Silmaril/Languages/Starlark/Functions/NativeSubscriptChecks.lean) · [Pinned Go fixtures](../../examples/starlark/subscript-assignment/check.go)
 
 #### In-place list values in indexed augmentation
@@ -877,14 +882,16 @@ then extends the original address. Dictionary operands yield keys. This
 preserves element references and snapshots the RHS even when it is the
 same list. The resulting reference goes to the ordinary write-back.
 An active iterator on the outer list or dictionary can reject that write
-after the distinct inner list has already grown. The exact residual
-state keeps the in-place change. `exec_addIndexExpr_of_write_failure`
+after the distinct inner list has already grown. An immutable tuple
+receiver can likewise fail at write-back after a successful old-value
+read and inner list extension. The exact residual state keeps the
+in-place change. `exec_augmentIndexExpr_of_write_failure`
 exposes this case directly.
 
 Pinned Go performs this list mutation in `INPLACE_ADD`, then executes
 `SETINDEX`. The checked operation uses the existing core cursor
-snapshot. It admits integer addition and these list extensions.
-Other pairs report `integerAddType`. Go's wider binary fallback,
+snapshot. Addition admits integer pairs and these list extensions.
+Unsupported addition pairs retain `integerAddType`. Go's wider binary fallback,
 including string and tuple concatenation, remains outside this profile.
 The staged comprehension and lexical-name routes below still use
 integer addition.

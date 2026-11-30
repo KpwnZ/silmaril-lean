@@ -110,6 +110,20 @@ private def issue {α : Type} (result : Except Diagnostic α) :
   | .ok _ => none
   | .error d => some (d.phase, d.code, d.span, d.relatedSpan)
 
+#guard ["a", "_", "static"].all fun name =>
+  match parseFile ("fn f(x: &'" ++ name ++ " ()) {}") with
+  | .ok ⟨_, [item]⟩ =>
+    match item.params with
+    | [⟨_, _, .ref _ (some lifetime) .immutable (.unit _)⟩] =>
+      decide (lifetime = ⟨⟨9, 10 + name.utf8ByteSize⟩, name⟩)
+    | _ => false
+  | _ => false
+
+-- The lexer admits these spellings as tokens. The reference grammar stays ASCII.
+#guard ["'λ", "'aλ", "'é", "'r#a", "'r#λ", "'r#static", "'gen", "'Self"].all fun lifetime =>
+  issue (parseFile ("fn f(x: &" ++ lifetime ++ " ()) {}")) ==
+    some (.parse, .expected, ⟨9, 10⟩, none)
+
 -- Lexing reports its error before the unmatched delimiter reaches grouping.
 example : issue (parseExpr ") /*🦀") =
     some (.lex, .unterminatedComment, ⟨2, 8⟩, none) := by cbv

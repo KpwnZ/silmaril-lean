@@ -5,13 +5,22 @@ ordinary and raw identifiers. Underscore can start a word. The grammar reserves
 the bare `_` for its special uses. The lexer rejects `r#_`, `r#crate`, `r#self`,
 `r#Self`, and `r#super`. Keyword checks compare complete spellings. The lexer
 also uses the Unicode word boundary to detect reserved prefixes and unsupported
-literal suffixes. Ordinary lifetimes still use ASCII names, and raw lifetimes
-are outside the source profile. [Rust 1.85.0 Reference](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/identifiers.md)
+literal suffixes. [Rust 1.85.0 Reference](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/identifiers.md)
 
 The lexer excludes U+200C (ZWNJ) and U+200D (ZWJ) from identifier bodies as
 specified by the Reference. The released Rust 1.85.0 compiler accepts both in
 identifier bodies, consistent with its `unicode-xid` data. The reference probe
 records this difference.
+
+Lifetime tokens share the XID and joiner rules. Ordinary lifetime tokens admit
+keywords and `'_`. Raw lifetimes admit keywords such as `'r#gen` and
+`'r#static`, with the exclusions `_`, `crate`, `self`, `Self`, and `super`.
+Grouping projects a joint apostrophe and a word, retaining the `r#` marker and
+original UTF-8 bytes for the word. In reference types, the grammar continues
+to accept ASCII ordinary lifetimes, `'static`, and `'_`, with its existing
+keyword check. Unicode and raw lifetime tokens are available to callers of the
+lexer, grouper, and parsers that carry opaque token trees. Lifetime grammar and
+semantics for these spellings are deferred. [Lifetime tokens](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#lifetimes-and-loop-labels) · [Rust 1.85.0 parser-facing lexer](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_parse/src/lexer/mod.rs)
 
 Raw lexemes retain the exact source spelling, including the `r#` marker and
 trivia. Spans are half-open UTF-8 byte ranges. Grouped words retain the marker.

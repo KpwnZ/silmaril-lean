@@ -16,6 +16,9 @@ public inductive StoreResult where
   | bounds (index : Int) (length : Nat)
   | missingKey (key : String)
   | additionFailure (previous : Int)
+  | zeroDivisor (op : AugmentedOp)
+  | listSubtraction
+  | immutableTuple
   | guarded (frozen : Bool)
   | guardedValue (frozen : Bool)
 
@@ -82,6 +85,10 @@ public def frozenStoreSource := "items=" ++ listTarget ++ "\ntable=" ++ dictTarg
 private def loadedSetup (exported : String) : String :=
   "load('pkg:frozen-store', imported='" ++ exported ++ "')\n" ++ note ++ "target=imported\nalias=target\n"
 
+private def loadedValueSetup : String :=
+  "load('pkg:frozen-store', imported='boxed', saved='payload')\n" ++ note ++
+    "target=imported\nalias=target\nvalue=saved\n"
+
 public def frozenStoreControls : List StoreControl := [
   ⟨"subscript-frozen-list", loadedSetup "items" ++ runStore operands,
     .guarded true, listContents, [1,2,3], false⟩,
@@ -141,9 +148,39 @@ public def frozenAddIndexControls : List StoreControl := [
   ⟨"indexed-plus-missing-key-before-rhs", loadedSetup "table" ++
     runStore "note(1,alias)['absent'] += note(3,9)", .missingKey "absent", dictContents, [1], false⟩,
   ⟨"indexed-plus-frozen-list-value-stops-before-store",
-    "load('pkg:frozen-store', imported='boxed', saved='payload')\n" ++ note ++
-      "target=imported\nalias=target\nvalue=saved\n" ++ runStore indexedPlus,
+    loadedValueSetup ++ runStore indexedPlus,
     .guardedValue true, .listValue [.inl 7], [1,2,3], false⟩]
+
+public def indexedArithmeticControls : List StoreControl := [
+  ⟨"indexed-subtraction-list", setup listTarget ++ runStore "note(1,alias)[note(2,0)] -= note(3,9)",
+    .published 2, .list [-2,8], [1,2,3], false⟩,
+  ⟨"indexed-multiplication-dict", setup dictTarget ++ runStore "note(1,alias)['a'] *= note(3,6)",
+    .published 2, .dict [("b",7),("a",48)], [1,3], false⟩,
+  ⟨"indexed-floor-division-negative-dividend", setup listTarget ++
+    runStore "alias[0] = -7\n  note(1,alias)[note(2,0)] //= note(3,3)",
+    .published 2, .list [-3,8], [1,2,3], false⟩,
+  ⟨"indexed-modulo-negative-divisor", setup dictTarget ++ runStore "note(1,alias)['b'] %= -3",
+    .published 2, .dict [("b",-2),("a",8)], [1], false⟩,
+  ⟨"indexed-multiplication-saves-old-value-and-index", setup "[7]" ++
+    "holder=[target]\ndef grow():\n  alias[0]=101\n  holder[0]+=[77]\n  return note(3,2)\n" ++
+    "def store():\n  note(1,alias)[-1] *= grow()" ++ lastValue,
+    .published 14, .list [101,14], [1,3], false⟩,
+  ⟨"indexed-multiplication-active-write", setup listTarget ++
+    runStore "for item in target:\n    note(1,alias)[note(2,0)] *= note(3,2)",
+    .guarded false, listContents, [1,2,3], true⟩,
+  ⟨"indexed-plus-extends-before-immutable-tuple-write", boxedSetup "[value]" ++
+    runStore "note(1,(value,))[note(2,0)] += note(3,[9])",
+    .immutableTuple, .listValue [.inl 7, .inl 9], [1,2,3], false⟩]
+
+public def frozenIndexedArithmeticControls : List StoreControl := [
+  ⟨"indexed-floor-zero-before-frozen-write", loadedSetup "items" ++
+    runStore "note(1,alias)[note(2,0)] //= note(3,0)", .zeroDivisor .floorDiv, listContents, [1,2,3], false⟩,
+  ⟨"indexed-modulo-zero-before-frozen-write", loadedSetup "table" ++
+    runStore "note(1,alias)['b'] %= note(3,0)", .zeroDivisor .mod, dictContents, [1,3], false⟩,
+  ⟨"indexed-missing-key-before-operation", loadedSetup "table" ++
+    runStore "note(1,alias)['absent'] -= note(3,9)", .missingKey "absent", dictContents, [1], false⟩,
+  ⟨"indexed-subtraction-does-not-extend-frozen-value", loadedValueSetup ++
+    runStore "note(1,alias)[note(2,0)] -= note(3,9)", .listSubtraction, .listValue [.inl 7], [1,2,3], false⟩]
 
 private def int (n : Int) : Lists.Value := .scalar (.int n)
 
@@ -194,6 +231,9 @@ private def errorMatches (target : Lists.Value) (value : Option Lists.Value)
   | .bounds want size, .indexRange actual length => actual == want && length == size
   | .missingKey want, .missingKey (.string actual) => actual == want
   | .additionFailure want, .integerAddType (.scalar (.int old)) (.scalar (.bool true)) => old == want
+  | .zeroDivisor want, .augmentedArithmetic (.zeroDivisor actual) => actual == want.binaryOp
+  | .listSubtraction, .augmentedType .sub (.list address) (.scalar (.int 9)) => value == some (.list address)
+  | .immutableTuple, .assignmentTarget => true
   | .guarded true, .frozen address | .guarded false, .activeIteration address => target.address? == some address
   | .guardedValue true, .frozen address | .guardedValue false, .activeIteration address =>
     value.bind Lists.Value.address? == some address
@@ -241,6 +281,7 @@ private def runFrozen (control : StoreControl) : Bool := Id.run do
 
 #guard subscriptControls.all runPlain && frozenStoreControls.all runFrozen
 #guard addIndexControls.all runPlain && frozenAddIndexControls.all runFrozen
+#guard indexedArithmeticControls.all runPlain && frozenIndexedArithmeticControls.all runFrozen
 
 private def normalizedStore : Bool := Id.run do
   let .ok parsed := parseUtf8 "def f():\n  receive()[key()] = rhs()".toUTF8 | return false
@@ -256,7 +297,12 @@ private def normalizedStore : Bool := Id.run do
 /-- Boundary controls paired with pinned Go syntax acceptance. -/
 public def subscriptAssignmentSyntax : List (String × String × Bool) := [
   ("subscript-module-store-outside-profile", "xs=[1]\nxs[0]=2", true),
-  ("subscript-other-augmented-outside-profile", "def f(xs):\n  xs[0]-=2", true),
+  ("subscript-true-division-outside-profile", "def f(xs):\n  xs[0]/=2", true),
+  ("subscript-bitwise-and-outside-profile", "def f(xs):\n  xs[0]&=2", true),
+  ("subscript-bitwise-or-outside-profile", "def f(xs):\n  xs[0]|=2", true),
+  ("subscript-bitwise-xor-outside-profile", "def f(xs):\n  xs[0]^=2", true),
+  ("subscript-left-shift-outside-profile", "def f(xs):\n  xs[0]<<=2", true),
+  ("subscript-right-shift-outside-profile", "def f(xs):\n  xs[0]>>=2", true),
   ("subscript-module-augmented-outside-profile", "xs=[1]\nxs[0]+=2", true),
   ("subscript-mixed-pattern-outside-profile", "def f(xs):\n  a,xs[0]=(1,2)", true),
   ("subscript-field-outside-profile", "def f(xs):\n  xs.field=2", true),

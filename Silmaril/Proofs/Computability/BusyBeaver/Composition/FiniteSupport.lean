@@ -8,7 +8,7 @@ namespace Silmaril.Computability.BusyBeaver.Composition.Compiler.Proofs
 
 open Turing
 
-private theorem mem_pairs {X Y : Type} {xs : List X} {ys : List Y} {x : X} {y : Y} :
+theorem mem_pairs {X Y : Type} {xs : List X} {ys : List Y} {x : X} {y : Y} :
     (x, y) ∈ pairs xs ys ↔ x ∈ xs ∧ y ∈ ys := by
   simp [pairs, List.mem_flatMap]
 
@@ -36,7 +36,7 @@ theorem symbols_complete {a b : Nat} (s : Alphabet (Fin a) (Fin b)) :
   rcases k with ⟨i, j⟩
   cases i <;> cases j <;> rfl
 
-private theorem mem_stackLabels {K Γ Λ σ : Type} (s : TM2.Stmt (fun _ : K => Γ) Λ σ)
+theorem mem_stackLabels {K Γ Λ σ : Type} (s : TM2.Stmt (fun _ : K => Γ) Λ σ)
     (l : TM2to1.Λ' K (fun _ => Γ) Λ σ) : l ∈ stackLabels s ↔ l ∈ TM2to1.trStmts₁ s := by
   classical
   induction s using TM2to1.stmtStRec with
@@ -52,7 +52,7 @@ private theorem mem_stackLabels {K Γ Λ σ : Type} (s : TM2.Stmt (fun _ : K => 
   | goto f => simp [stackLabels, TM2to1.stmtStRec, TM2to1.trStmts₁]
   | halt => simp [stackLabels, TM2to1.stmtStRec, TM2to1.trStmts₁]
 
-private theorem mem_subterms {Γ Λ σ : Type} (s t : TM1.Stmt Γ Λ σ) :
+theorem mem_subterms {Γ Λ σ : Type} (s t : TM1.Stmt Γ Λ σ) :
     t ∈ subterms s ↔ t ∈ TM1.stmts₁ s := by
   classical
   induction s <;> simp_all [subterms, TM1.stmts₁]

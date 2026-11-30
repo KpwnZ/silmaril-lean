@@ -3,6 +3,7 @@ module
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.MinimalRepair.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.ReplyDispatch.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.DelimitedTree.Thms
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.Regrouping.Thms
 
 namespace Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll.Tests
 
@@ -199,5 +200,25 @@ private def newView : DBody :=
 example : markedOld.canonical = newView.canonical := rfl
 
 end DelimitedTree
+
+namespace Regrouping
+
+open TwoExitPoll.Regrouping (one two oneRow twoRow afterRepeat)
+
+example : two ≠ one := by
+  intro h
+  have rows : twoRow = oneRow := congrFun (eq_of_heq (Region.cfg.inj h).2.2) 0
+  cases rows
+
+example : Paper.WithCaseReturns.BinaryFold.Eqv false [Bit] two one Exits :=
+  TwoExitPoll.Regrouping.replay_binaryFold
+
+example (right : Bool) :
+    (.ok ((if right then 1 else 0), encodeBit (bit false)), afterRepeat right) ∈
+      (observe two false).outcomes := by
+  rw [TwoExitPoll.Regrouping.same_complete_traces]
+  exact TwoExitPoll.Regrouping.afterRepeat_mem right
+
+end Regrouping
 
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll.Tests

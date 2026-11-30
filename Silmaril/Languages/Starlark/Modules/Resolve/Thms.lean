@@ -92,15 +92,18 @@ theorem compileBody_setIndex (block : BlockContext) (receiver subscript rhs : Lo
 
 open Functions Lowering.Resolve in
 /-- Augmentation resolves the target operands before the RHS. -/
-theorem compileBody_addIndex (block : BlockContext) (receiver subscript rhs : Lowering.Resolve.SourceExpr)
+theorem compileBody_augmentIndex (block : BlockContext) (op : AugmentedOp)
+    (receiver subscript rhs : Lowering.Resolve.SourceExpr)
     (program : Program) (target key value : Lowering.Expr) (targetReads keyReads valueReads : List Binding)
     (targetRead : resolveTracked block.reads receiver = .ok (target, targetReads))
     (keyRead : resolveTracked block.reads subscript = .ok (key, keyReads))
     (rhsRead : resolveTracked block.reads rhs = .ok (value, valueReads)) :
-    compileBody block (.addIndex receiver subscript rhs) program =
-      .ok (⟨.addIndexExpr target key value, targetReads ++ keyReads ++ valueReads⟩, program) := by
-  simp [compileBody, resolveAddIndex, resolveSubscript, readExpr, rhsRead, targetRead, keyRead,
+    compileBody block (.augmentIndex op receiver subscript rhs) program =
+      .ok (⟨.augmentIndexExpr op target key value, targetReads ++ keyReads ++ valueReads⟩, program) := by
+  simp [compileBody, resolveAugmentIndex, resolveSubscript, readExpr, rhsRead, targetRead, keyRead,
     Except.mapError, bind, StateT.bind, Except.bind, lift_ok, pure, StateT.pure, Except.pure]
+
+abbrev compileBody_addIndex (block : BlockContext) := compileBody_augmentIndex block .add
 
 open Functions Lowering.Resolve Lists.Iteration in
 /-- Module pattern assignment uses global slots and the existing RHS
