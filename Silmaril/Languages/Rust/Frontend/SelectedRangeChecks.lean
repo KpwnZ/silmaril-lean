@@ -118,11 +118,21 @@ private theorem derivation :
     change ¬ RangeBoundary (.leaf ⟨6, 7⟩ (.decimal "2") :: afterRange)
     intro h
     cases h
-  exact .assign (noDots rfl) (.legacy (by simp [BeginsSelectedRangeGroup, BeginsSelectedRangeCall, input, beforeEquals, punct]) tightLhs)
+  have unmarkedInput : ¬ BeginsSelectedQualifiedRangeCall input := by intro h; cases h
+  have unmarkedStart : ¬ BeginsSelectedQualifiedRangeCall afterEquals := by intro h; cases h
+  have unmarkedStop : ¬ BeginsSelectedQualifiedRangeCall afterOperator := by intro h; cases h
+  exact .assign (noDots rfl) (.legacy
+    (by refine ⟨?_, ?_, unmarkedInput⟩ <;>
+      simp [BeginsSelectedRangeGroup, BeginsSelectedRangeCall, input, beforeEquals, punct]) tightLhs)
     (noDots rfl) (.written (by simp [AssignmentBoundary]))
-    (.range (.written (noDots rfl) (.legacy (by simp [BeginsSelectedRangeGroup, BeginsSelectedRangeCall, afterEquals]) tightStart))
+    (.range (.written (noDots rfl) (.legacy
+      (by refine ⟨?_, ?_, unmarkedStart⟩ <;>
+          simp [BeginsSelectedRangeGroup, BeginsSelectedRangeCall, afterEquals]) tightStart))
       dotsWritten
-      (.written noEnd (noDots rfl) (.legacy (by simp [BeginsSelectedRangeGroup, BeginsSelectedRangeCall, afterOperator, afterRange, punct]) tightStop) .comma))
+      (.written noEnd (noDots rfl) (.legacy
+        (by refine ⟨?_, ?_, unmarkedStop⟩ <;>
+          simp [BeginsSelectedRangeGroup, BeginsSelectedRangeCall, afterOperator, afterRange, punct])
+        tightStop) .comma))
 
 example : Parser.expressionPrefix .ranges 4 8 input =
     .ok (.assign ⟨0, 7⟩ (path 0 "a") (.range rangeResult), afterRange) :=

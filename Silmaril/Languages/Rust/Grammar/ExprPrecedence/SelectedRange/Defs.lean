@@ -32,6 +32,39 @@ def BeginsSelectedRangeCall (trees : List TokenTree) : Prop :=
     trees = .leaf nameSpan (.word spelling) :: .group .paren opening closing children :: rest ∧
       ParenRangeDot children
 
+/-- The fixed marked argument envelope of `<T as Trait>::f(...)`.
+Spelling validity belongs to the qualified callee grammar. -/
+inductive BeginsSelectedQualifiedRangeCall : List TokenTree → Prop where
+  | asTrait {lt ty asWord traitName gt colonL colonR member opening closing : Span}
+      {ls gs cs : Spacing} {selfSpelling traitSpelling memberSpelling : String}
+      {children rest : List TokenTree} (marked : ParenRangeDot children) :
+      BeginsSelectedQualifiedRangeCall
+        (.leaf lt (.punct '<' ls) :: .leaf ty (.word selfSpelling) :: .leaf asWord (.word "as") ::
+          .leaf traitName (.word traitSpelling) :: .leaf gt (.punct '>' gs) :: .leaf colonL (.punct ':' .joint) ::
+          .leaf colonR (.punct ':' cs) :: .leaf member (.word memberSpelling) ::
+          .group .paren opening closing children :: rest)
+
+/-- One existing qualified path with bare self, trait and member names,
+followed by a marked argument group. A positive fuel index admits the
+bare self type. All three written names use the ordinary identifier rules. -/
+inductive SelectedQualifiedCallHead :
+    Nat → List TokenTree → QualifiedPath Ty → Span → Span → List TokenTree → List TokenTree → Prop where
+  | asTrait {fuel : Nat} {lt ty asWord traitName gt colonL colonR member opening closing : Span}
+      {ls gs cs : Spacing} {selfSpelling traitSpelling memberSpelling : String}
+      {selfIdent traitIdent memberIdent : Ident} {children rest : List TokenTree}
+      (selfName : FnTypeParamIdent ty selfSpelling selfIdent)
+      (traitHead : FnTypeParamIdent traitName traitSpelling traitIdent)
+      (memberHead : FnTypeParamIdent member memberSpelling memberIdent)
+      (marked : ParenRangeDot children) :
+      SelectedQualifiedCallHead (fuel + 1)
+        (.leaf lt (.punct '<' ls) :: .leaf ty (.word selfSpelling) :: .leaf asWord (.word "as") ::
+          .leaf traitName (.word traitSpelling) :: .leaf gt (.punct '>' gs) :: .leaf colonL (.punct ':' .joint) ::
+          .leaf colonR (.punct ':' cs) :: .leaf member (.word memberSpelling) ::
+          .group .paren opening closing children :: rest)
+        ⟨⟨lt.startByte, memberIdent.span.endByte⟩, lt, .path selfIdent.span selfIdent [],
+          some (asWord, ⟨traitIdent.span, none, ⟨.ident traitIdent, none⟩, []⟩), gt,
+          ⟨⟨colonL.startByte, colonR.endByte⟩, ⟨.ident memberIdent, none⟩⟩, []⟩ opening closing children rest
+
 mutual
 
 /-- A legacy tight operand or a complete selected child at the closing
@@ -39,7 +72,8 @@ delimiter's byte, with the original outer suffix. -/
 inductive SelectedTightPrefix :
     Nat → Nat → List TokenTree → SelectedRangeOperand → List TokenTree → Prop where
   | legacy {eofByte fuel : Nat} {trees rest : List TokenTree} {expr : Expr}
-      (unmarked : ¬ BeginsSelectedRangeGroup trees ∧ ¬ BeginsSelectedRangeCall trees)
+      (unmarked : ¬ BeginsSelectedRangeGroup trees ∧ ¬ BeginsSelectedRangeCall trees ∧
+        ¬ BeginsSelectedQualifiedRangeCall trees)
       (tight : ProductionTightExprPrefix eofByte fuel trees expr rest) :
       SelectedTightPrefix eofByte fuel trees (.inl expr) rest
   | paren {eofByte fuel : Nat} {opening closing : Span} {children rest : List TokenTree}
@@ -55,6 +89,13 @@ inductive SelectedTightPrefix :
       SelectedTightPrefix eofByte fuel
         (.leaf nameSpan (.word spelling) :: .group .paren opening closing children :: rest)
         (.inr (.call callee opening closing (args.map Prod.fst) (args.filterMap Prod.snd))) rest
+
+  | qualifiedCall {eofByte fuel : Nat} {trees children rest : List TokenTree}
+      {opening closing : Span} {callee : QualifiedPath Ty} {args : List (RangeEnabledExpr × Option Span)}
+      (head : SelectedQualifiedCallHead fuel trees callee opening closing children rest)
+      (arguments : SelectedCallArguments closing.startByte fuel fuel children args) :
+      SelectedTightPrefix eofByte fuel trees
+        (.inr (.qualifiedCall callee opening closing (args.map Prod.fst) (args.filterMap Prod.snd))) rest
 
 /-- A complete ordered argument list at the child EOF. Expression fuel is
 shared across arguments. List fuel decreases after each written comma. -/
@@ -96,7 +137,7 @@ inductive SelectedRangeEnd :
       SelectedRangeEnd eofByte fuel operator trees (some stop) rest
 
 /-- Assignment above a single range slot at each selected sibling level.
-A marked tight parenthesis or bare-name call can restart selected expression parsing. -/
+A marked tight parenthesis or scoped call can restart selected expression parsing. -/
 inductive SelectedExprPrefix :
     Nat → Nat → List TokenTree → RangeEnabledExpr → List TokenTree → Prop where
   | operand {eofByte fuel : Nat} {trees rest : List TokenTree} {expr : Expr}
