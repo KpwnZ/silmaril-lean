@@ -1,0 +1,109 @@
+module
+
+meta import Lean.Elab.Tactic.Cbv
+import all Silmaril.Languages.Rust.Grammar.Attribute
+import all Silmaril.Languages.Rust.Grammar.ExternBlock
+import all Silmaril.Languages.Rust.Grammar.ItemSequence
+import all Silmaril.Languages.Rust.Grammar.Parser
+import all Silmaril.Languages.Rust.Grammar.SimplePath
+import all Silmaril.Languages.Rust.Token.Group
+import all Silmaril.Languages.Rust.Token.Lex
+meta import Silmaril.Languages.Rust.Grammar.ExternBlock
+
+/-! # Standalone Rust extern-block parser regressions -/
+
+namespace Silmaril.Languages.Rust.Grammar
+
+private def blockPrefix (source : String) : Except Diagnostic (ExternBlock × List TokenTree) := do
+  let stream ← (lex source).bind group
+  parseExternBlockPrefix stream.eofByte stream.trees
+
+example : blockPrefix ("/*é*/ unsafe extern \"C\" { safe fn r#safe(x: u8) -> u8; " ++
+    "unsafe static mut COUNTER: *mut u8; static safe: [u8; 1]; fn f(); } next!{}") =
+  .ok (⟨⟨7, 123⟩, ⟨7, 13⟩, ⟨14, 20⟩, some ⟨⟨21, 24⟩, "\"C\""⟩, ⟨25, 26⟩, ⟨122, 123⟩,
+    [⟨⟨27, 55⟩, [], some (.safe ⟨27, 31⟩),
+        .function ⟨⟨32, 34⟩, ⟨⟨35, 41⟩, "safe", true⟩, ⟨41, 42⟩, ⟨47, 48⟩,
+          [⟨⟨42, 47⟩, ⟨⟨42, 43⟩, ⟨⟨42, 43⟩, "x", false⟩, .immutable⟩,
+            .path ⟨45, 47⟩ ⟨⟨45, 47⟩, "u8", false⟩ []⟩],
+          some (⟨49, 51⟩, .path ⟨52, 54⟩ ⟨⟨52, 54⟩, "u8", false⟩ [])⟩, ⟨54, 55⟩⟩,
+     ⟨⟨56, 91⟩, [], some (.«unsafe» ⟨56, 62⟩),
+        .static ⟨63, 69⟩ (some ⟨70, 73⟩) ⟨⟨74, 81⟩, "COUNTER", false⟩ ⟨81, 82⟩
+          (.rawPtr ⟨83, 90⟩ ⟨83, 84⟩ ⟨84, 87⟩ .mutable (.path ⟨88, 90⟩ ⟨⟨88, 90⟩, "u8", false⟩ [])),
+        ⟨90, 91⟩⟩,
+     ⟨⟨92, 113⟩, [], none,
+        .static ⟨92, 98⟩ none ⟨⟨99, 103⟩, "safe", false⟩ ⟨103, 104⟩
+          (.array ⟨105, 112⟩ ⟨105, 106⟩ (.path ⟨106, 108⟩ ⟨⟨106, 108⟩, "u8", false⟩ [])
+            ⟨108, 109⟩ ⟨110, 111⟩ "1" ⟨111, 112⟩), ⟨112, 113⟩⟩,
+     ⟨⟨114, 121⟩, [], none,
+        .function ⟨⟨114, 116⟩, ⟨⟨117, 118⟩, "f", false⟩, ⟨118, 119⟩, ⟨119, 120⟩, [], none⟩,
+        ⟨120, 121⟩⟩]⟩,
+    [.leaf ⟨124, 128⟩ (.word "next"), .leaf ⟨128, 129⟩ (.punct '!' .alone),
+      .group .brace ⟨129, 130⟩ ⟨130, 131⟩ []]) := by cbv
+
+example : blockPrefix "unsafe extern {}" =
+  .ok (⟨⟨0, 16⟩, ⟨0, 6⟩, ⟨7, 13⟩, none, ⟨14, 15⟩, ⟨15, 16⟩, []⟩, []) := by cbv
+
+#guard ["\"system\"", "\"x-未知\"", "\"\\x43\"", "r\"C\"", "r##\"C\"#\"##"].all fun spelling =>
+  match blockPrefix ("unsafe extern " ++ spelling ++ " {}") with
+  | .ok (⟨_, _, _, some abi, _, _, []⟩, []) =>
+    abi.spelling == spelling && abi.span == ⟨14, 14 + spelling.utf8ByteSize⟩
+  | _ => false
+
+#guard match blockPrefix "unsafe extern { #[a] /// doc\n safe static X: u8; }" with
+  | .ok (⟨_, _, _, none, _, _, [⟨span, [attr, doc], some (.safe qualifier), .static .., semi⟩]⟩, []) =>
+    attr.path.head.spelling == "a" && attr.span == ⟨16, 20⟩ &&
+    doc.path.head.spelling == "doc" && doc.span == ⟨21, 28⟩ &&
+    span == ⟨30, 48⟩ && qualifier == ⟨30, 34⟩ && semi == ⟨47, 48⟩
+  | _ => false
+
+#guard match blockPrefix "unsafe extern { unsafe fn safe(); safe static mut r#unsafe: Unknown; }" with
+  | .ok (⟨_, _, _, none, _, _,
+      [⟨_, [], some (.«unsafe» _), .function header, _⟩,
+       ⟨_, [], some (.safe _), .static _ (some _) name _ (.path _ ty []), _⟩]⟩, []) =>
+    header.name.text == "safe" && !header.name.raw &&
+    name.text == "unsafe" && name.raw && ty.text == "Unknown"
+  | _ => false
+
+private def failsAt (source : String) (code : ErrorCode) (span : Span) : Bool :=
+  match blockPrefix source with
+  | .error d => d.phase == .parse && d.code == code && d.span == span
+  | .ok _ => false
+
+-- Child EOF comes from each closing delimiter, including the function's parameter group.
+#guard failsAt "unsafe extern { fn f() } next" .expected ⟨23, 23⟩
+#guard failsAt "unsafe extern { static X: } next" .expected ⟨26, 26⟩
+#guard failsAt "unsafe extern { static X: u8 } next" .expected ⟨29, 29⟩
+#guard failsAt "unsafe extern { fn f(x:) ; } next" .expected ⟨23, 23⟩
+#guard failsAt "unsafe extern { safe } next" .expected ⟨21, 21⟩
+#guard failsAt "unsafe extern \"C\"" .expected ⟨17, 17⟩
+
+#guard failsAt "unsafe extern \"C\"suffix {}" .unsupported ⟨14, 23⟩
+#guard failsAt "unsafe extern r##\"C\"##suffix {}" .unsupported ⟨14, 28⟩
+#guard failsAt "unsafe extern { fn f() {} } next" .unsupported ⟨23, 25⟩
+#guard failsAt "unsafe extern { static X: u8 = 0; }" .expected ⟨29, 30⟩
+#guard failsAt "unsafe extern { static X::u8; }" .expected ⟨24, 25⟩
+
+private def isParseError (source : String) : Bool :=
+  match blockPrefix source with
+  | .error d => d.phase == .parse
+  | .ok _ => false
+
+#guard [
+  "extern {}", "r#unsafe extern {}", "unsafe r#extern {}", "unsafe extern ()", "unsafe extern [fn f();]",
+  "unsafe extern b\"C\" {}", "unsafe extern c\"C\" {}", "unsafe extern 123 {}",
+  "unsafe extern crate core;", "unsafe extern \"C\" fn f() {}", "unsafe { extern {} }",
+  "unsafe extern { ; }", "unsafe extern { fn f(); ; }", "unsafe extern { fn f() { return; } }",
+  "unsafe extern { static X u8; }", "unsafe extern { static r#mut X: u8; }",
+  "unsafe extern { r#safe fn f(); }", "unsafe extern { r#unsafe static X: u8; }",
+  "unsafe extern { safe unsafe fn f(); }", "unsafe extern { unsafe safe static X: u8; }",
+  "unsafe extern { r#fn f(); }", "unsafe extern { r#static X: u8; }",
+  "unsafe extern { const fn f(); }", "unsafe extern { async fn f(); }",
+  "unsafe extern { extern \"C\" fn f(); }", "unsafe extern { fn f(_: u8); }",
+  "unsafe extern { fn f(mut x: u8); }", "unsafe extern { fn f(&self); }",
+  "unsafe extern { fn f<T>(x: T); }", "unsafe extern { fn f() where T: Copy; }",
+  "unsafe extern \"C\" { fn f(x: i32, ...); }", "unsafe extern { type Opaque; }",
+  "unsafe extern { declare!(); }", "unsafe extern { pub(crate) fn f(); }",
+  "unsafe extern { #![a] fn f(); }", "unsafe extern { fn f(); #![a] }",
+  "unsafe extern { #[a] }", "#[a] unsafe extern {}"].all isParseError
+
+end Silmaril.Languages.Rust.Grammar
