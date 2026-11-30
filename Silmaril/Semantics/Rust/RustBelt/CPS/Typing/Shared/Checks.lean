@@ -140,4 +140,81 @@ private theorem shared_int_reads (κ parent : Lft) (base : Location)
   isimp only [bindSecond]
   exact typed_body_jump [] [ret] ret #v[second, first] List.mem_cons_self
 
+private noncomputable def sharedIntRefLayout (κ : Lft) : FracturedCopyLayout GF :=
+  ⟨1, shrIntOwnership κ, shr_int_ownership_has_size κ, shrIntOwnership_persistent κ⟩
+
+-- Sharing a cell containing a shared reference uses its actual owned cells.
+private theorem share_integer_ref_cells (outer inner : Lft) (tid : NaInvPoolName) (l : Location)
+    (q : Qp) (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ lftCtx -∗ bor G.atomicName G.intersectionName outer (ownedCells l (shrIntOwnership inner) tid) -∗
+      lft_tok G.atomicName q outer ={E}=∗
+        shrCopyOwnership outer (shrIntOwnership inner) tid [.lit (.loc l)] ∗
+          lft_tok G.atomicName q outer :=
+  copy_layout_share (sharedIntRefLayout inner) outer tid l q E hE
+
+private def readInner (k : Value) (inner : Expr) : Expr :=
+  .letIn (.named "value") (.read .na1 inner) (.app k.toExpr [inner, .var "value"])
+
+-- The first read returns a shared reference as a value. The second read
+-- needs that value's real sharing predicate. The continuation retains both
+-- references, the loaded integer, the frame, and the lifetime context.
+private theorem shared_ref_then_int_read (outer inner : Lft) (base : Location)
+    (frame : TypeCtxEntry GF) (k : Value) :
+    let L : LocalCtx := [(outer, [inner]), (inner, [])]
+    let p := offsetPath base
+    let ref := TypeCtxEntry.hasty p (shrCopyOwnership outer (shrIntOwnership inner))
+    let ret : ContCtxEntry GF := ⟨k, L, 2, fun args =>
+      [.hasty args[0].toExpr (shrIntOwnership inner), .hasty args[1].toExpr integerOwnership, ref, frame]⟩
+    (⊢ typedBody [] L [ret] [frame, ref]
+      (.letIn (.named "inner") (.read .na1 p) (readInner k (.var "inner")))) := by
+  let L : LocalCtx := [(outer, [inner]), (inner, [])]
+  let layout := sharedIntRefLayout (GF := GF) inner
+  let p := offsetPath base
+  let own := shrCopyOwnership outer layout.own
+  let ref := TypeCtxEntry.hasty p own
+  let ret : ContCtxEntry GF := ⟨k, L, 2, fun args =>
+    [.hasty args[0].toExpr (shrIntOwnership inner), .hasty args[1].toExpr integerOwnership, ref, frame]⟩
+  change ⊢ typedBody [] L [ret] [frame, ref]
+    (.letIn (.named "inner") (.read .na1 p) (readInner k (.var "inner")))
+  have innerAlive : LocalLifetimeAlive (GF := GF) [] L inner :=
+    lctx_lft_alive_local [] L inner [] (by simp [L]) (by simp)
+  have outerAlive : LocalLifetimeAlive (GF := GF) [] L outer := by
+    apply lctx_lft_alive_local [] L outer [inner] (by simp [L])
+    intro par mem
+    have eq : par = inner := by simpa using mem
+    exact eq ▸ innerAlive
+  have closedInner : (readInner k (.var "inner")).Closed ["inner"] := by
+    have kClosed := closed_weaken _ k.closed (larger := ["value", "inner"]) (by simp)
+    simpa [readInner, Expr.letIn, Expr.Closed, Expr.isClosed, Expr.areClosed,
+      Binder.names, Binder.name?, List.filterMap] using kClosed
+  have extract : TypeCtxExtractHasty [] L p own [frame, ref] [frame] :=
+    tctx_extract_hasty_further [] L p own frame (tctx_extract_hasty_here_eq [] L p p own [] rfl)
+  iapply type_deref_shr_copy_extract [] L [ret] [frame, ref] [frame] outer layout rfl outerAlive p
+    (.named "inner") (readInner k (.var "inner")) closedInner extract
+  iintro %r
+  have fixed (v : Value) (name : String) (arg : Value) : v.toExpr.subst name arg.toExpr = v.toExpr :=
+    subst_eq_self_of_closed _ name arg.toExpr v.closed (by simp)
+  let tail := Expr.app k.toExpr [r.toExpr, .var "value"]
+  have bindInner : Expr.substBinder (.named "inner") r.toExpr (readInner k (.var "inner")) =
+      .letIn (.named "value") (.read .na1 r.toExpr) tail := by
+    simp [readInner, tail, Expr.letIn, Expr.substBinder, Expr.subst,
+      Expr.substEach, Binder.names, Binder.name?, fixed]
+  isimp only [bindInner]
+  have closedTail : tail.Closed ["value"] := by
+    have kClosed := closed_weaken _ k.closed (larger := ["value"]) (by simp)
+    have refClosed := closed_weaken _ r.closed (larger := ["value"]) (by simp)
+    simp [tail, Expr.Closed, Expr.isClosed, Expr.areClosed, kClosed, refClosed]
+  let innerRef := TypeCtxEntry.hasty r.toExpr layout.own
+  have extractInner : TypeCtxExtractHasty [] L r.toExpr (shrIntOwnership inner)
+      [ref, innerRef, frame] [ref, frame] :=
+    tctx_extract_hasty_further [] L r.toExpr (shrIntOwnership inner) ref
+      (tctx_extract_hasty_here_eq [] L r.toExpr r.toExpr (shrIntOwnership inner) [frame] rfl)
+  iapply type_deref_shr_int_extract [] L [ret] [ref, innerRef, frame] [ref, frame] inner innerAlive
+    r.toExpr (.named "value") tail closedTail extractInner
+  iintro %v
+  have bindValue : Expr.substBinder (.named "value") v.toExpr tail = .app k.toExpr [r.toExpr, v.toExpr] := by
+    simp [tail, Expr.substBinder, Expr.subst, Expr.substEach, fixed]
+  isimp only [bindValue]
+  exact typed_body_jump [] [ret] ret #v[r, v] List.mem_cons_self
+
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing

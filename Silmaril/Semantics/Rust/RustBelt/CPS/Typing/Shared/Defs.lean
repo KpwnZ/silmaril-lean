@@ -3,7 +3,7 @@ module
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Defs
 
 /-!
-The primitive integer interpretation of frozen RustBelt POPL 2018 at
+Fractured sharing and Copy layouts for frozen RustBelt POPL 2018 at
 `eec05e0aa61e2e8346ab380d0930bbaca4cc1a31`. The lifetime namespace
 branch of the atomic borrow supplies the fractured-borrow storage.
 -/
@@ -40,6 +40,33 @@ The outer inclusion fixes the lifetime for the complementary token. -/
 noncomputable def fracturedBorrow (κ : Lft) (φ : Qp → IProp GF) : IProp GF :=
   iprop(∃ (g : GName) (backing : Lft), lft_incl G.atomicName κ backing ∗
     lftAtomicBorrow backing (fracturedPayload g backing φ))
+
+/-- A fixed cell layout with persistent value ownership. The size and
+persistence fields are the ownership laws from frozen
+[`type.v:22–29,392–402`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L392-402).
+Sharing for this family uses one fractured borrow of the vector at that
+layout. Access, sharing introduction, and reads are derived in the theorems. -/
+structure FracturedCopyLayout (GF : BundledGFunctors) where
+  size : Nat
+  own : Ownership GF
+  own_size : OwnershipHasSize own size
+  own_copy : OwnershipCopy own
+
+/-- The storage of frozen `ty_of_st.ty_shr`, extended to fixed-size vectors.
+The same vector indexes both the fractured heap fraction and the delayed ownership. -/
+noncomputable def fracturedShared (own : Ownership GF) (κ : Lft) (tid : NaInvPoolName)
+    (l : Location) : IProp GF :=
+  iprop(∃ vs, fracturedBorrow κ (fun q => mapstoVec l q vs) ∗ ▷ own tid vs)
+
+/-- The fraction of the laid-out cells and ownership of the same vector. -/
+def copyCellsAt (own : Ownership GF) (l : Location) (q : Qp) (tid : NaInvPoolName) : IProp GF :=
+  iprop(∃ vs, mapstoVec l q vs ∗ own tid vs)
+
+/-- The ownership projection of a shared reference into the fractured
+sharing family, following frozen `shr_bor.v:10–17`. -/
+noncomputable def shrCopyOwnership (κ : Lft) (own : Ownership GF) : Ownership GF
+  | tid, [.lit (.loc l)] => fracturedShared own κ tid l
+  | _, _ => iprop(False)
 
 /-- The singleton integer ownership of frozen
 [`int.v:9–16`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/int.v#L9-16). -/
