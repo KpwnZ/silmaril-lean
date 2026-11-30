@@ -76,7 +76,8 @@ theorem lower_eval (c : Nat.Partrec.Code) (n : Nat) :
     (lower c).eval [n] = (c.eval n).map (fun x => [x]) := by
   induction c generalizing n with
   | zero =>
-    simp only [lower, Code.zero_eval, Nat.Partrec.Code.eval]
+    simp only [lower, eval_comp, Code.tail_eval, Code.zero'_eval, List.tail_cons,
+      Part.pure_eq_some, Part.bind_some, Nat.Partrec.Code.eval]
     change Part.some [0] = Part.map (fun x => [x]) (Part.some 0)
     rfl
   | succ => rfl

@@ -178,13 +178,13 @@ full transition grid and does no state or alphabet minimization. A table
 fits the legacy exchange format only if it satisfies that format's dimension
 and transition constraints.
 
-The example compiles `succ` on input `0`, checks the first undefined attempt
-with the bounded evaluator, and writes the full `TableCode` as JSON. Run it
-explicitly to materialize the dense table.
+The example compiles `zero` on input `0` and writes the full `TableCode` as
+JSON. The output has 343 states and 1,251 symbols. The bounded evaluator
+finds its first undefined instruction on attempt 31.
 
 ```sh
 lake build --wfail +Silmaril.Computability.BusyBeaver.Partrec.Examples
-lake env lean --run examples/busy-beaver/CompileSucc.lean succ-zero.json
+lake env lean --run examples/busy-beaver/CompileZero.lean zero.json
 ```
 
 ## Exact time maximum

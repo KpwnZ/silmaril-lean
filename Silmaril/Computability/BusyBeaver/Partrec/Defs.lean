@@ -75,7 +75,7 @@ open Source in
 /-- Translate each numerical Partrec operation to the pinned list-code language.
 On singleton inputs the result is a singleton when the source computation is defined. -/
 def lower : Nat.Partrec.Code → Code
-  | .zero => Code.zero
+  | .zero => .comp .zero' .tail
   | .succ => .succ
   | .left => (get 0).comp unpair
   | .right => (get 1).comp unpair
