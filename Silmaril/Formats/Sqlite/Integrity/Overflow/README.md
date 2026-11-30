@@ -203,7 +203,7 @@ The outputs, and what consumes them:
    minus the lock-byte page. That is the global "2nd reference" and "never
    used" rule.
    - Stock pre-marks `PENDING_BYTE_PAGE` as referenced when it is at most
-     the page count (`sqlite3.c` 83989–83990). So nothing may own it: a
+     the page count (`sqlite3.c` 83990–83991). So nothing may own it: a
      chain through it is a "2nd reference". It is also never reported as
      unused (84045–84060).
    - The rule therefore removes `PENDING_BYTE_PAGE` (page

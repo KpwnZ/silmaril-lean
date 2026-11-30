@@ -320,7 +320,9 @@ def readCell? (file : File.View) (g : Geometry) (page : File.View) (form : CellF
   readPayload? file g page form.kind payloadAt length
 
 /-- Judge the cell at `offset`: `none` when its payload site cannot be read
-(`payloadSite?`), otherwise `classify` on that site, with the support gate. -/
+(`payloadSite?`), otherwise `classify` on that site, with the support gate.
+Callers pass the page's usable prefix (or the whole page), as for
+`payloadSite?`. A shorter view can make a stock-valid cell `invalid`. -/
 def classifyCell (file : File.View) (g : Geometry) (page : File.View) (form : CellForm)
     (offset : Nat) : Option Verdict :=
   (payloadSite? page form offset).map fun site =>
