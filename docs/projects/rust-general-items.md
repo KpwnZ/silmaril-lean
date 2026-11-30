@@ -60,6 +60,32 @@ retain their existing contracts.
   only the written syntax. The parser reads no module files and interprets no
   `path` attributes. The `unsafe mod` forms are outside this fragment.
   [Rust Reference, modules](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/modules.md)
+- Implementations support `impl TypePath { … }` and
+  `impl TraitPath for TypePath { … }`. Both paths use the existing signature
+  type parser, restricted here to identifier segments without angle arguments.
+  The AST retains the keyword spans, the path syntax and, in trait impls, the
+  span of `for`. Ordinary `trait Name { … }` declarations retain their keyword
+  and name. Impl and trait bodies retain both braces, any leading inner
+  attributes and an ordered, possibly empty list of decorated functions.
+  [Rust Reference, implementations](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/implementations.md)
+  [Rust Reference, traits](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/traits.md)
+- Associated functions share the legacy productions for named typed parameters,
+  return types and block contents. Their AST also records `fn`, both parameter
+  parentheses, the return arrow when written, and either both body braces or
+  the declaration semicolon. Trait declarations admit both forms. Impl
+  functions require blocks in this fragment, although rustc 1.85 parses a
+  semicolon there before rejecting the missing body during validation. The
+  fragment excludes receivers, associated constants, associated types,
+  associated macro invocations, qualifiers such as `const fn` and `unsafe fn`,
+  generic parameters, bounds, `where` clauses, and unsafe and negative impls.
+  [Rust Reference, associated items](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/associated-items.md)
+  [Rust Reference, functions](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/functions.md)
+- Impl items and associated functions retain visibility through the shared
+  decoration grammar. Rust 1.85 parses visibility on impl blocks and on
+  functions in trait declarations and trait impls, then rejects those placements
+  during validation (E0449). Visibility on a trait declaration or an inherent
+  associated function is ordinary written visibility.
+  [Rust Reference, items](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items.md)
 - Simple `use` declarations produce `Item.useItem` with the path, optional
   `as` alias and required semicolon. A top-level brace group or glob produces
   `Item.useTreeItem`. Groups preserve both braces, the ordered recursive
@@ -99,8 +125,9 @@ checks on new items, variants and fields, and attribute interpretation are
 outside this fragment. In particular, `cfg` and `cfg_attr` are retained as
 attributes and every decorated item, variant, and field must still parse.
 Macro definitions, non-item macro placements, expansion, hygiene, and lowering
-are outside this fragment. Other excluded forms include items in function
-blocks and item families such as `impl`, `trait`, `type`, `const`, and `static`.
+are outside this fragment, as are trait conformance, trait solving, method
+lookup and type checking. Other excluded forms include items in function
+blocks and item families such as `type`, `const`, and `static`.
 Invocations inherit the existing lexer profile, including Unicode identifiers,
 raw strings, and unsuffixed base-prefixed integers. Path segments keep their
 original spelling and byte ranges. [Unicode identifier profile](rust-unicode-identifiers.md)
@@ -127,6 +154,14 @@ as the standalone `Silmaril.Languages.Rust.Frontend.Macro` APIs. In that facade,
 suffix, and `Frontend.parseMacroInvocation` requires the source to end after
 the bare invocation and any trivia.
 
+The dispatcher recognizes the exact words `impl` and `trait` before its macro
+fallback. Raw spellings such as `r#impl!{}` remain macro paths. A `!` following
+an impl header path is outside the admitted type-path grammar. The closing
+brace of a trait or impl ends its prefix, leaving all later siblings for the
+caller. The associated body uses the shared attribute-sequence driver and
+passes its closing brace's start byte to the function parser. Free and
+associated functions both use one header parser and the same block parser.
+
 `Silmaril.Languages.Rust.Grammar.Visibility.Thms` exposes soundness and
 completeness for the optional grouped-token visibility production called by
 the item and field parsers. The independent `VisibilityPrefix` relation
@@ -143,9 +178,15 @@ group's contents at the closing brace's byte offset. The theorem assumes
 correspondence for that contents parser. The nested source regressions
 exercise its executable wiring into the recursive item grammar.
 
+The associated-item fixtures check the exact AST and grouped-token suffix for
+representative declarations, plus nested items, attribute placement and
+rejection boundaries. They exercise the parser by reduction on concrete
+inputs.
+
 ```sh
 lake build --wfail \
   +Silmaril.Languages.Rust.Frontend.ItemChecks \
+  +Silmaril.Languages.Rust.Frontend.AssociatedItemChecks \
   +Silmaril.Languages.Rust.Frontend.MacroChecks \
   +Silmaril.Languages.Rust.Frontend.AttributeChecks \
   +Silmaril.Languages.Rust.Grammar.Visibility.Thms \
