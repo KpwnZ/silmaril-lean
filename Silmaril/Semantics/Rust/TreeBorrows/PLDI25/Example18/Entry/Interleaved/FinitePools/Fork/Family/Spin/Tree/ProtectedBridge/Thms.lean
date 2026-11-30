@@ -2,17 +2,19 @@ module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.Defs
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.Bridge
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.Replay
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.Handoff
 
 public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge
 
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler (Model Slot runtimePool)
-open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer (Keeps Unprotected)
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer (Keeps Unprotected StablePermit)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Adapter (physicalRank Observes)
-open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall (seq)
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall (seq overwrite)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Concurrent (PoolSafe)
-open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected (Reborrow LiveFrame Local)
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected (Reborrow LiveFrame Local PeerSites)
 
 /-- The main slot and both shared states survive a selected peer birth.
 The relation can carry the live protector, the read frame, and the
@@ -112,5 +114,117 @@ theorem caller_returns {m : Model} {phase : Slot → Slot → Prop}
     (caller : AtCaller phase t s) (found : t.threads[0]? = some (.inr v)) :
     s.threads[0]? = some (.inr (.val [])) ∧ Observes m 0 t v s (.val []) :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.caller_returns machine caller found
+
+/-- Every actual physical source step at admitted caller code has an empty
+spawn list and preserves the code at the selected index. -/
+theorem source_step_code {m : Model} {borrow : Reborrow} {reads : Sparse.Place → Prop}
+    {s s' : Pool} {i : Nat} {e : Source.Expr} {spawned : List Source.Expr}
+    (programs : Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Programs m borrow reads) (found : s.threads[i]? = some (.inl e))
+    (code : CallerCode m true e) (step : Fork.Step m.sourceProgram s i spawned s') :
+    spawned = [] ∧ ∀ {out}, s'.threads[i]? = some (.inl out) → CallerCode m true out :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.source_step_code programs found code step
+
+/-- Close the source code invariant under every ordinary singleton replay. -/
+theorem replay_no_fork {m : Model} {borrow : Reborrow} {reads : Sparse.Place → Prop} {s : Slot}
+    (programs : Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Programs m borrow reads) (code : ∀ {e}, s.1 = .inl e → CallerCode m true e) :
+    ReplayNoFork m.sourceProgram s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.replay_no_fork programs code
+
+/-- The literal source entry belongs to the protected caller grammar. -/
+theorem literal_source_code (m : Model) (old : Sparse.NumericTag) :
+    CallerCode m true (Example18.Entry.Allocation.entryExpr (.pointer m.loc old) m.argFS m.argGS false) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.literal_source_code m old
+
+/-- Derive replay closure for every certified protected caller phase,
+including activation, the certified g body, and cleanup. -/
+theorem phase_replay_no_fork {m : Model} {borrow : Reborrow} {reads : Sparse.Place → Prop} {t s : Slot}
+    (programs : Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Programs m borrow reads) (phase : Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Phase m borrow reads t s) :
+    ReplayNoFork m.sourceProgram s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.phase_replay_no_fork programs phase
+
+/-- The zero-length entry debt exposes the actual protected phase. -/
+theorem position_of_prefix {m : Model} {borrow : Reborrow} {reads : Sparse.Place → Prop}
+    {t s : Slot} {n : Nat} (pre : PrefixPairFor m (Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Phase m borrow reads) n t s) :
+    Position m borrow reads t s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.position_of_prefix pre
+
+/-- Replay the checked literal entry on both original pools at slot zero. -/
+theorem finish_entry {m : Model} {borrow : Reborrow} {reads : Sparse.Place → Prop}
+    {t s : Pool} {mt ms : Thread} {n : Nat}
+    (atT : t.threads[0]? = some mt) (atS : s.threads[0]? = some ms)
+    (pre : PrefixPairFor m (Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Phase m borrow reads) n (mt, t.state) (ms, s.state)) :
+    ∃ t' s', Finite.Steps m.targetProgram t (List.replicate n 0) t' ∧
+      Finite.Steps m.sourceProgram s (List.replicate n 0) s' ∧
+      AtCaller (Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Phase m borrow reads) t' s' ∧
+      ∀ i, i ≠ 0 → t'.threads[i]? = t.threads[i]? ∧ s'.threads[i]? = s.threads[i]? :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.finish_entry atT atS pre
+
+/-- A live caller can step on the actual growing pool under physical
+source safety. -/
+theorem positioned_progress {m : Model} {borrow : Reborrow} {reads : Sparse.Place → Prop}
+    {t s : Pool} {e : Source.Expr} (programs : Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Programs m borrow reads)
+    (position : AtCaller (Position m borrow reads) t s) (safe : Finite.Safe m.sourceProgram s)
+    (running : t.threads[0]? = some (.inl e)) :
+    ∃ t', Fork.Step m.targetProgram t 0 [] t' :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.positioned_progress programs position safe running
+
+/-- Invert any actual slot-zero selection. Before handoff it matches one
+source edge. Afterwards any omitted edge lowers the physical rank. -/
+theorem positioned_step {m : Model} {borrow : Reborrow} {reads : Sparse.Place → Prop}
+    {t s t' : Pool} {spawned : List Source.Expr} (programs : Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Programs m borrow reads)
+    (position : AtCaller (Position m borrow reads) t s) (safe : Finite.Safe m.sourceProgram s)
+    (actual : Fork.Step m.targetProgram t 0 spawned t') :
+    spawned = [] ∧ ∃ n s', Finite.Steps m.sourceProgram s (List.replicate n 0) s' ∧
+      AtCaller (Position m borrow reads) t' s' ∧ (n = 0 → physicalRank t' 0 < physicalRank t 0) ∧
+      (∀ i, i ≠ 0 → t'.threads[i]? = t.threads[i]? ∧ s'.threads[i]? = s.threads[i]?) ∧
+      ∀ p, p.location.1 ≠ borrow.location.1 → PhaseScheduler.Peer.Policy m p →
+        StablePermit p t.state → StablePermit p s.state → Keeps p t.state t'.state ∧ Keeps p s.state s'.state :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.positioned_step programs position safe actual
+
+/-- Transport a certified disjoint peer effect through both the literal
+entry certificate and the protected caller phase. -/
+theorem positioned_effect {m : Model} {borrow : Reborrow} {reads : Sparse.Place → Prop}
+    {ts ss : Thread} {t s t' s' : Sparse.State} {footprint : Footprint}
+    (programs : Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Programs m borrow reads)
+    (policy : ∀ p ∈ footprint, PhaseScheduler.Peer.Policy m p ∧ p.location.1 ≠ borrow.location.1)
+    (pt : Permits footprint t) (ps : Permits footprint s)
+    (position : Position m borrow reads (ts, t) (ss, s))
+    (effect : PeerEffect m.scalarRel footprint t s t' s') :
+    Position m borrow reads (ts, t') (ss, s') :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.positioned_effect programs policy pt ps position effect
+
+/-- The caller observation reads the actual published byte and ended
+parent call at returned physical slot zero. -/
+theorem positioned_returns {m : Model} {borrow : Reborrow} {reads : Sparse.Place → Prop}
+    {t s : Pool} {v : Source.Result} (programs : Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Programs m borrow reads)
+    (position : AtCaller (Position m borrow reads) t s) (returned : t.threads[0]? = some (.inr v)) :
+    s.threads[0]? = some (.inr (.val [])) ∧ Observes m 0 t v s (.val []) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.positioned_returns programs position returned
+
+/-- Match an actual certified ordinary peer edge and preserve the
+protected caller position, current footprint frames and other slots. -/
+theorem positioned_peer_step {m : Model} {borrow : Reborrow} {reads : Sparse.Place → Prop}
+    {fs : List Footprint} {t s t' : Pool} {j : Nat} {footprint : Footprint} {spawned : List Source.Expr}
+    (programs : Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Programs m borrow reads) (policy : Policy m fs) (sites : PeerSites borrow fs)
+    (position : AtCaller (Position m borrow reads) t s) (frames : Frames m.scalarRel fs t s)
+    (selected : fs[j]? = some footprint) (actual : Fork.Step m.targetProgram t (j + 1) spawned t') :
+    spawned = [] ∧ ∃ s', Fork.Step m.sourceProgram s (j + 1) [] s' ∧
+      AtCaller (Position m borrow reads) t' s' ∧ Frames m.scalarRel fs t' s' ∧
+      KeepsOthers fs (j + 1) t s t' s' :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.positioned_peer_step programs policy sites position frames selected actual
+
+/-- A certified protected program remains certified in the physical tree
+after the disjoint loop is installed. -/
+theorem installed_programs {m : Model} {borrow : Reborrow} {reads : Sparse.Place → Prop}
+    (programs : Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Programs m borrow reads) (site : Family.Spin.Site) :
+    Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Programs (Family.Spin.Entry.installed m site) borrow reads :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.installed_programs programs site
+
+/-- The finite tree view preserves the actual slot zero and shared states. -/
+theorem view_position {phase : Slot → Slot → Prop} (site : Family.Spin.Site)
+    (plans : Family.Spin.Tree.Plans) (t s : Pool) :
+    AtCaller phase (Family.Spin.Tree.view site plans t) (Family.Spin.Tree.view site plans s) ↔
+      AtCaller phase t s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.view_position site plans t s
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge
