@@ -1,6 +1,7 @@
 module
 
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Suffix.Thms
 meta import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.ProtectorEnd.Defs
 
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18
@@ -59,5 +60,11 @@ example (run : accessAll initial.blocks initial.calls 7 plan = some final.blocks
     some [none, none, none, none]
 
 example : Step final afterExit (.inr (.val [])) final := after_exit_step final
+
+-- The same concrete relation executes the protector update and consumes poison.
+example (run : accessAll initial.blocks initial.calls 7 plan = some final.blocks) :
+    Concurrent.LocalSteps SuffixStep 2 (.inl (exit 7)) initial (.inr (.val [])) final :=
+  .cons (suffix_step_exit_iff.mpr (step_exit_iff.mpr ⟨rfl, plan, final.blocks, by decide, covers, run, rfl⟩))
+    (.cons (step_to_suffix (after_exit_step final)) .refl)
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18
