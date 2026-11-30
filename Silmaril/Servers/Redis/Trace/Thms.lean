@@ -7,6 +7,18 @@ public section
 
 namespace Silmaril.Servers.Redis.Trace
 
+/-- An accepted program-order trace uses every completed call once, in client order. -/
+theorem scSchedule_sound {Req : Type} {history order : History Req} {choices : List Nat}
+    (accepted : scSchedule? history choices = some order) :
+    SCOrder history order ∧ choices.length = history.length :=
+  Proofs.Servers.Redis.Trace.scSchedule_sound accepted
+
+/-- Every program-order permutation has a trace of remaining-list indices. -/
+theorem scSchedule_complete {Req : Type} {history order : History Req}
+    (ordered : SCOrder history order) :
+    ∃ choices, scSchedule? history choices = some order :=
+  Proofs.Servers.Redis.Trace.scSchedule_complete ordered
+
 /-- Every accepted trace yields a concurrent observation of the core, including the
 occurrence-indexed replies and the entire ending store. -/
 theorem run_sound {store : Store} {history : History} {choices : List Nat} {outcome : Observation}
