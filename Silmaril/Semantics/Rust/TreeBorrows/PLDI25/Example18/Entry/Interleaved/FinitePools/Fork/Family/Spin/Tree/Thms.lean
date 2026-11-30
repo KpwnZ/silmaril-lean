@@ -4,6 +4,7 @@ public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interle
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Fair.Defs
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Plans
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Birth
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Discard
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Init
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Simulation
 
@@ -16,7 +17,17 @@ open Example18.Entry (RootWithAliases OwnersBelow)
 open Example18.Entry.Scheduled (initial model)
 open Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Entry (installed Programs)
 
-/-- Exactly one outstanding birth is spent, including when the child inherits a subtree. -/
+/-- A fork counts itself plus the complete parent and child subplans. -/
+theorem births_split (plan : Plan) :
+    plan.births = (plan.parentNext.map Plan.births).getD 0 + (plan.next.map Plan.births).getD 0 + 1 :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.births_split plan
+
+/-- A selected parent retains its continuation plan at the same cell. -/
+theorem consume_parent {plans : Plans} {j : Nat} (plan : Plan) (bound : j < plans.length) :
+    (consume plans j plan)[j]? = some plan.parentNext :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.consume_parent plan bound
+
+/-- Spend exactly one outstanding birth while retaining both subplan budgets. -/
 theorem consume_births {plans : Plans} {j : Nat} {plan : Plan} (found : plans[j]? = some (some plan)) :
     remaining (consume plans j plan) + 1 = remaining plans :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.consume_births
@@ -28,6 +39,15 @@ theorem consume_child (plans : Plans) (j : Nat) (plan : Plan) :
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.consume_child
     plans j plan
 
+/-- Check the retained parent certificate under its actual poison discard. -/
+theorem parent_certificate {r : OpenCall.ScalarRel} {fs : List Footprint} {j : Nat} {plan parent : Plan}
+    {t s : Pool} (cert : plan.Certified r) (next : plan.parentNext = some parent)
+    (footprint : fs[j]? = some plan.shallow.parent)
+    (target : t.threads[j + 1]? = some (.inl (Plan.discard plan.shallow.parentT)))
+    (source : s.threads[j + 1]? = some (.inl (Plan.discard plan.shallow.parentS))) :
+    Pending r fs j parent t s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.parent_certificate cert next footprint target source
+
 /-- Transfer the descendant certificate to the fresh physical child at the actual birth. -/
 theorem child_certificate {r : OpenCall.ScalarRel} {program : OpenCall.Program} {fs : List Footprint}
     {j : Nat} {plan child : Plan} {t s t' s' : Pool}
@@ -38,17 +58,38 @@ theorem child_certificate {r : OpenCall.ScalarRel} {program : OpenCall.Program} 
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.child_certificate
     cert next length birth
 
-/-- Invert and match a physical birth, preserving all old slots and installing the child certificate. -/
+/-- Invert and match a physical birth, retaining both certified continuations. -/
 theorem match_birth {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s t' : Pool}
     {j : Nat} {plan : Plan} {spawned : List Source.Expr}
     (policy : Policy m fs) (rel : Related m site fs plans t s) (atPlan : plans[j]? = some (some plan))
-    (actual : Step (installed m site).targetProgram t (j + 1) spawned t') :
+    (actual : Step (installed m site).targetProgram t (j + 1) spawned t')
+    (nonempty : spawned ≠ []) :
     spawned = [plan.shallow.childT] ∧ Policy m (splitFootprints fs j plan.shallow.parent plan.shallow.child) ∧
       ∃ s', Family.Birth (installed m site).sourceProgram (j + 1) plan.shallow t s t' s' ∧
         Related m site (splitFootprints fs j plan.shallow.parent plan.shallow.child) (consume plans j plan) t' s' ∧
         remaining (consume plans j plan) + 1 = remaining plans :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.match_birth
-    policy rel atPlan actual
+    policy rel atPlan actual nonempty
+
+/-- The real poison discard enables the continuation at the original slot. -/
+theorem discard_selected {program : OpenCall.Program} {p : Pool} {i : Nat} {e : Source.Expr}
+    (found : p.threads[i]? = some (.inl (Plan.discard e))) :
+    Step program p i [] (p.replace i (asThread e) p.state) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.discard_selected found
+
+/-- Match the pending parent's poison discard with one physical source step.
+The slot, footprint, and plan list stay fixed, and the next fork is ready. -/
+theorem match_discard {m : PhaseScheduler.Model} {site : Site} {fs : List Footprint} {plans : Plans}
+    {t s t' : Pool} {j : Nat} {plan : Plan} {spawned : List Source.Expr}
+    (rel : Related m site fs plans t s) (atPlan : plans[j]? = some (some plan))
+    (target : t.threads[j + 1]? = some (.inl (Plan.discard plan.target)))
+    (source : s.threads[j + 1]? = some (.inl (Plan.discard plan.source)))
+    (actual : Step (installed m site).targetProgram t (j + 1) spawned t') :
+    spawned = [] ∧ t'.threads.length = t.threads.length ∧
+      ∃ s', Step (installed m site).sourceProgram s (j + 1) [] s' ∧ Related m site fs plans t' s' ∧
+        (t'.threads[j + 1]? = some (.inl plan.target) ∧ s'.threads[j + 1]? = some (.inl plan.source)) ∧
+        (t'.state = t.state ∧ s'.state = s.state) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.match_discard rel atPlan target source actual
 
 /-- Initialize the finite forest and actual loop at literal aliased InitCall. -/
 theorem literal_related {programT programS : OpenCall.Program} {allowed : Sparse.Place → Prop}

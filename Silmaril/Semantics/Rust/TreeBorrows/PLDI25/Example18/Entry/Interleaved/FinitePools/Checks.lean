@@ -2751,7 +2751,8 @@ private theorem nested_entry : ∃ block, Policy (entrySpinModel block) spinFoot
     · intro j plan found
       rcases j with _ | (_ | (_ | j))
       · cases Option.some.inj (Option.some.inj found)
-        refine ⟨⟨.done, by simp, .done, by simp, .write ?_ rfl .done⟩, rfl, rfl, rfl⟩
+        refine ⟨⟨.done, by simp [Fork.Family.Spin.Tree.Plan.Separate], .done,
+          by simp [Fork.Family.Spin.Tree.Plan.Separate], .write ?_ rfl .done⟩, rfl, .inl ⟨rfl, rfl⟩⟩
         simp
       · cases Option.some.inj found
       · cases Option.some.inj found
@@ -2832,12 +2833,12 @@ private theorem nested_birth_pair :
   have first : Fork.Step (installed m spinSite).targetProgram (nestedStart true) 1 [nestedChild] firstT :=
     Fork.fork_selected (i := 1) rfl
   obtain ⟨_, policy', firstS, paired, after, spent⟩ :=
-    Fork.Family.Spin.Tree.match_birth (j := 0) (plan := rootPlan) policy related rfl first
+    Fork.Family.Spin.Tree.match_birth (j := 0) (plan := rootPlan) policy related rfl first (List.cons_ne_nil _ _)
   let lastT := bornPeer firstT 4 (.val []) forkChild
   have second : Fork.Step (installed m spinSite).targetProgram firstT 4 [forkChild] lastT :=
     Fork.fork_selected (i := 4) rfl
   obtain ⟨_, _, lastS, paired', _, spent'⟩ :=
-    Fork.Family.Spin.Tree.match_birth (j := 3) (plan := childPlan) policy' after rfl second
+    Fork.Family.Spin.Tree.match_birth (j := 3) (plan := childPlan) policy' after rfl second (List.cons_ne_nil _ _)
   have zero : Fork.Family.Spin.Tree.remaining (Fork.Family.Spin.Tree.consume
       (Fork.Family.Spin.Tree.consume nestedPlans 0 rootPlan) 3 childPlan) = 0 := by
     change Fork.Family.Spin.Tree.remaining (Fork.Family.Spin.Tree.consume
@@ -2923,6 +2924,260 @@ private theorem nested_literal_fair (safe : Fork.Finite.Safe spinProgram (nested
   exact ⟨run, fair, firstEnd ▸ rfl, firstEnd ▸ ⟨_, rfl⟩, secondEnd ▸ length,
     secondEnd ▸ childDone, secondEnd ▸ mainReturned, eqS ▸ ⟨source, sourceFair⟩⟩
 
+section ParentChildForks
+
+open Fork.Family.Spin
+
+private def parentPlan : Tree.Plan :=
+  .last [] [q] (.val []) (.val []) otherChild otherChild
+
+private def branchPlan : Tree.Plan := .branch parentPlan childPlan
+private def branchPlans : Tree.Plans := [some branchPlan, none, none]
+private def branchFootprints : List Footprint := [[q, additional], [], [p]]
+
+private def branchStart (side : Bool) : Example18.Pool :=
+  pool (Scheduled.initial aliased (1, 0) 1 (.val []) (.val []) side)
+    [.inl branchPlan.target, .inr (.val []), .inl Readers.Loop.call]
+
+private theorem branch_place {j : Nat} {f : Footprint} {place : Sparse.Place}
+    (found : branchFootprints[j]? = some f) (member : place ∈ f) :
+    (j = 0 ∧ (place = q ∨ place = additional)) ∨ (j = 2 ∧ place = p) := by
+  rcases j with _ | (_ | (_ | j))
+  · cases Option.some.inj found
+    exact .inl ⟨rfl, by simpa using member⟩
+  · cases Option.some.inj found
+    cases member
+  · cases Option.some.inj found
+    exact .inr ⟨rfl, List.mem_singleton.mp member⟩
+  · simp [branchFootprints] at found
+
+private theorem branch_entry :
+    ∃ block, Policy (entrySpinModel block) branchFootprints ∧
+      Entry.Programs (entrySpinModel block) spinSite ∧
+      Tree.Related (entrySpinModel block) spinSite branchFootprints branchPlans
+        (branchStart true) (branchStart false) := by
+  have peers : Tree.InitialPeers Eq spinSite branchFootprints branchPlans (branchStart true) (branchStart false) := by
+    refine ⟨rfl, ⟨rfl, rfl, ?_⟩, rfl, rfl, .call, ?_⟩
+    · intro j f found
+      have ready : Permits f aliased := by
+        intro place member
+        rcases branch_place found member with ⟨_, rfl | rfl⟩ | ⟨_, rfl⟩ <;>
+          exact family_permit (by decide) (by decide)
+      rcases j with _ | (_ | (_ | j))
+      · exact ⟨_, _, rfl, rfl, .done, ready, ready⟩
+      · exact ⟨_, _, rfl, rfl, .done, ready, ready⟩
+      · exact ⟨_, _, rfl, rfl, .done, ready, ready⟩
+      · simp [branchFootprints] at found
+    · intro j plan found
+      rcases j with _ | (_ | (_ | j))
+      · cases Option.some.inj (Option.some.inj found)
+        refine ⟨⟨⟨.done, by simp [Tree.Plan.Separate], .write (by simp) rfl .done⟩, ?_,
+          ⟨.done, by simp [Tree.Plan.Separate], .write (by simp) rfl .done⟩⟩, rfl, .inl ⟨rfl, rfl⟩⟩
+        intro left right l r
+        obtain rfl := List.mem_singleton.mp l
+        obtain rfl := List.mem_singleton.mp r
+        decide
+      · cases Option.some.inj found
+      · cases Option.some.inj found
+      · simp [branchPlans] at found
+  refine Tree.literal_related aliased_related aliased_wf aliased_wf incoming incoming
+    (byte (1, 0)) (fun _ _ _ _ impossible => nomatch impossible) entryBase_tables rfl rfl rfl
+    rfl rfl (fun _ impossible => impossible.elim) (fun _ impossible => impossible.elim) rfl peers ?_ ?_
+  · intro j f found place member
+    rcases branch_place found member with ⟨_, rfl | rfl⟩ | ⟨_, rfl⟩ <;>
+      exact ⟨by decide, by simp [HeapletView.privateAt, view], fun _ impossible => impossible.elim⟩
+  · intro j k f g atJ atK apart left right l r
+    rcases branch_place atJ l with ⟨rfl, rfl | rfl⟩ | ⟨rfl, rfl⟩ <;>
+      rcases branch_place atK r with ⟨rfl, rfl | rfl⟩ | ⟨rfl, rfl⟩ <;>
+      first | exact (apart rfl).elim | decide
+
+private def branchMid (main : PhaseScheduler.Slot) : Example18.Pool :=
+  pool main [.inl (Tree.Plan.discard parentPlan.target), .inr (.val []),
+    .inl Readers.Loop.discard, .inl childPlan.target]
+
+private theorem branch_first_round :
+    ∃ main : PhaseScheduler.Slot,
+      Fork.Finite.Steps spinProgram (branchStart true) nestedFirstSchedule (branchMid main) ∧
+      Fork.Fair.Covers (branchStart true) nestedFirstSchedule ∧
+      (∃ e, main.1 = .inl e ∧ FiniteCode e) ∧ StablePermit additional main.2 ∧ StablePermit q main.2 := by
+  obtain ⟨block, _, _, fresh, entry, _, _, _⟩ :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Init.literal_alias_prefixes
+      (programT := spinProgram) (programS := spinProgram) (allowed := fun _ => False) (resultRel := Eq)
+      (argFT := .val []) (argFS := .val []) (argGT := .val []) (argGS := .val [])
+      aliased_related aliased_wf aliased_wf incoming incoming (byte (1, 0))
+      (fun _ _ _ _ impossible => nomatch impossible) (fun _ no => no.elim) (fun _ no => no.elim)
+  have moved := (transport (p := p) (v := .integer 20) (by decide)
+    (Nat.ne_of_lt (fresh.above p.location (by decide))) (by rfl) entry).1
+  have keepsA := (transport (p := additional) (v := .integer 40) (by decide)
+    (Nat.ne_of_lt (fresh.above additional.location (by decide))) (by rfl) moved).2
+  have keepsQ := (transport (p := q) (v := .integer 30) (by decide)
+    (Nat.ne_of_lt (fresh.above q.location (by decide))) (by rfl) moved).2
+  have readyA := Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve keepsA
+    (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
+      (before := aliased) ⟨rfl, rfl⟩ (family_permit (b := 4) (by decide) (by decide)))
+  have readyQ := Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve keepsQ
+    (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
+      (before := aliased) ⟨rfl, rfl⟩ (family_permit (b := 3) (by decide) (by decide)))
+  refine ⟨_, ?_, ?_, ⟨_, rfl, ?_⟩, readyA, readyQ⟩
+  · refine .cons (spin_dispatch rfl) (.cons (Fork.fork_selected (i := 1) rfl) ?_)
+    exact .cons (spin_write rfl (family_permit (b := 2) (by decide) (by decide)))
+      (Fork.Finite.of_scheduled (prefix_pool moved _))
+  · intro i ⟨e, found⟩
+    have bound : i < 4 := (List.getElem?_eq_some_iff.mp found).1
+    have indexes : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
+    rcases indexes with rfl | rfl | rfl | rfl <;> first | decide | cases found
+  · exact ⟨⟨.inl rfl, rfl⟩, Scheduled.Read.after_f_code _ _ _ true⟩
+
+private def branchReady (p : Example18.Pool) : Example18.Pool :=
+  p.replace 1 (.inl parentPlan.target) p.state
+
+private def branchBothBorn (main : PhaseScheduler.Slot) : Example18.Pool :=
+  let resumed := spinDiscard (branchReady (branchMid main))
+  let fromChild := bornPeer resumed 4 (.val []) forkChild
+  bornPeer fromChild 1 (.val []) otherChild
+
+private def branchPeersDone (main : PhaseScheduler.Slot) : Example18.Pool :=
+  let parents := returnChild (returnChild (branchBothBorn main) 1) 4
+  let first := returnChild (writeChild parents 5 additional 40) 5
+  returnChild (writeChild first 6 q 30) 6
+
+private def branchPeerSchedule : List Nat := [1, 3, 4, 1, 1, 4, 5, 5, 6, 6]
+
+private theorem branch_finish_peers (main : PhaseScheduler.Slot)
+    (readyA : StablePermit additional main.2) (readyQ : StablePermit q main.2) :
+    Fork.Finite.Steps spinProgram (branchMid main) branchPeerSchedule (branchPeersDone main) := by
+  refine .cons (Tree.discard_selected (i := 1) rfl) (.cons (spin_discard rfl) ?_)
+  refine .cons (Fork.fork_selected (i := 4) rfl) (.cons (Fork.fork_selected (i := 1) rfl) ?_)
+  refine .cons (live_child_return (i := 1) rfl) (.cons (live_child_return (i := 4) rfl) ?_)
+  refine .cons (live_child_store (i := 5) rfl readyA) (.cons (live_child_return (i := 5) rfl) ?_)
+  have readyQ' := Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.overwrite_permit
+    readyQ additional.location (.integer 40)
+  exact .cons (live_child_store (i := 6) rfl readyQ') (.cons (live_child_return (i := 6) rfl) .refl)
+
+/-- Three births and the intervening poison discard match directly on
+the literal pools without using a source-safety hypothesis. -/
+private theorem branch_paired_births :
+    ∃ block lastT lastS,
+      let m := entrySpinModel block
+      Fork.Finite.Steps (installed m spinSite).targetProgram (branchStart true) [1, 1, 4, 1] lastT ∧
+      Fork.Finite.Steps (installed m spinSite).sourceProgram (branchStart false) [1, 1, 4, 1] lastS ∧
+      lastT.threads[5]? = some (.inl forkChild) ∧ lastS.threads[5]? = some (.inl forkChild) ∧
+      lastT.threads[6]? = some (.inl otherChild) ∧ lastS.threads[6]? = some (.inl otherChild) ∧
+      Tree.remaining (Tree.consume (Tree.consume (Tree.consume branchPlans 0 branchPlan) 3 childPlan) 0 parentPlan) = 0 := by
+  obtain ⟨block, policy, _, related⟩ := branch_entry
+  let m := entrySpinModel block
+  let firstT := bornPeer (branchStart true) 1 parentPlan.target childPlan.target
+  have first : Fork.Step (installed m spinSite).targetProgram (branchStart true) 1 [childPlan.target] firstT :=
+    Fork.fork_selected (i := 1) rfl
+  obtain ⟨_, policy₁, firstS, pair₁, after₁, spent₁⟩ :=
+    Tree.match_birth (j := 0) (plan := branchPlan) policy related rfl first (List.cons_ne_nil _ _)
+  have sourceStart : (branchStart false).threads[1]? =
+      some (.inl (seq (.fork childPlan.source) parentPlan.source)) := rfl
+  have underPoison : firstS.threads[1]? = some (.inl (Tree.Plan.discard parentPlan.source)) := by
+    rw [(Fork.fork_selected_inv sourceStart pair₁.sourceStep).2]
+    rfl
+  let readyT := branchReady firstT
+  have discard : Fork.Step (installed m spinSite).targetProgram firstT 1 [] readyT :=
+    Tree.discard_selected (p := firstT) (i := 1) (e := parentPlan.target) rfl
+  obtain ⟨_, _, readyS, pairedDiscard, afterDiscard, _, _⟩ :=
+    Tree.match_discard (j := 0) (plan := parentPlan) after₁ rfl rfl underPoison discard
+  let secondT := bornPeer readyT 4 (.val []) forkChild
+  have second : Fork.Step (installed m spinSite).targetProgram readyT 4 [forkChild] secondT :=
+    Fork.fork_selected (i := 4) rfl
+  obtain ⟨_, policy₂, secondS, pair₂, after₂, spent₂⟩ :=
+    Tree.match_birth (j := 3) (plan := childPlan) policy₁ afterDiscard rfl second (List.cons_ne_nil _ _)
+  let lastT := bornPeer secondT 1 (.val []) otherChild
+  have third : Fork.Step (installed m spinSite).targetProgram secondT 1 [otherChild] lastT :=
+    Fork.fork_selected (i := 1) rfl
+  obtain ⟨_, _, lastS, pair₃, _, spent₃⟩ :=
+    Tree.match_birth (j := 0) (plan := parentPlan) policy₂ after₂ rfl third (List.cons_ne_nil _ _)
+  have atFive := pair₂.childSlots.2
+  change secondS.threads[5]? = some (.inl forkChild) at atFive
+  have keptFive := (pair₃.oldLookups 5 (by decide) (by decide)).2.trans atFive
+  refine ⟨block, lastT, lastS, .cons first (.cons discard (.cons second (.cons third .refl))),
+    .cons pair₁.sourceStep (.cons pairedDiscard (.cons pair₂.sourceStep (.cons pair₃.sourceStep .refl))),
+    rfl, keptFive, rfl, pair₃.childSlots.2, ?_⟩
+  change Tree.remaining (Tree.consume branchPlans 0 branchPlan) + 1 = 3 at spent₁
+  omega
+
+/-- The original peer forks twice at physical slot one. The first child
+forks at slot four. Both leaves return and the loop continues fairly. -/
+private theorem branch_literal_fair (safe : Fork.Finite.Safe spinProgram (branchStart false)) :
+    ∃ target : Fork.Fair.Run spinProgram (branchStart true),
+      target.Fair ∧ (target.pool 1).threads.length = 5 ∧
+      Fork.activeAt (target.pool 1) 1 ∧ Fork.activeAt (target.pool 1) 4 ∧
+      (target.pool 2).threads.length = 7 ∧
+      (target.pool 2).threads[5]? = some (.inr (.val [])) ∧
+      (target.pool 2).threads[6]? = some (.inr (.val [])) ∧
+      (target.pool 2).threads[0]? = some (.inr (.val [])) ∧
+      (∃ source : Fork.Fair.Run spinProgram (branchStart false), source.Fair) := by
+  obtain ⟨block, policy, programs, related⟩ := branch_entry
+  let m := entrySpinModel block
+  have eqT : (installed m spinSite).targetProgram = spinProgram := entrySpin_program block
+  have eqS : (installed m spinSite).sourceProgram = spinProgram := eqT
+  have realSafe : Fork.Finite.Safe (installed m spinSite).sourceProgram (branchStart false) := eqS.symm ▸ safe
+  have adequacy := Tree.adequacy programs policy related realSafe
+  have targetSafe : Fork.Finite.Safe spinProgram (branchStart true) := eqT ▸ adequacy.targetSafe
+  have noFork {xs a b spawned} (run : Fork.Finite.Steps spinProgram (branchStart true) xs a)
+      (edge : Fork.Step spinProgram a 0 spawned b) : spawned = [] := by
+    obtain ⟨_, _, _, _, _, sourceRun, policy', after, _⟩ :=
+      Tree.match_steps programs policy related realSafe (eqT.symm ▸ run)
+    exact (Tree.match_caller programs policy' after
+      (Fork.Finite.reachable_safe realSafe sourceRun) (eqT.symm ▸ edge)).1
+  obtain ⟨main, first, firstFair, ⟨e, mainAt, code⟩, readyA, readyQ⟩ := branch_first_round
+  let middle := branchMid main
+  let peersDone := branchPeersDone main
+  have peersRun := branch_finish_peers main readyA readyQ
+  have reached := Fork.Finite.append first peersRun
+  have callerAt : peersDone.threads[0]? = some (.inl e) := congrArg some mainAt
+  obtain ⟨n, last, v, tail, mainReturned, length, other⟩ :=
+    finish_spin_caller targetSafe (fun run step => noFork run step) reached callerAt
+      (fun e' h => (Sum.inl.inj h) ▸ code)
+  have round := Fork.Finite.append peersRun tail
+  have overall := Fork.Finite.append first round
+  obtain ⟨_, _, _, _, _, _, empty, _⟩ := adequacy.returns (eqT.symm ▸ overall) mainReturned
+  rw [empty] at mainReturned
+  obtain ⟨_, _, _, _, _, _, _, final, _⟩ := Tree.match_steps programs policy related realSafe (eqT.symm ▸ overall)
+  obtain ⟨_, _, _, _, frames, _⟩ := final.framed
+  obtain ⟨_, _, _, _, _, permitT, _⟩ := frames.atPeer final.loopPlace
+  have looping : last.threads[3]? = some (.inl Readers.Loop.call) := other 3 (by decide)
+  have childDone : last.threads[5]? = some (.inr (.val [])) := other 5 (by decide)
+  have parentDone : last.threads[6]? = some (.inr (.val [])) := other 6 (by decide)
+  have onlyLoop (i : Nat) (live : Fork.activeAt last i) : i = 3 := by
+    obtain ⟨expr, found⟩ := live
+    have bound := (List.getElem?_eq_some_iff.mp found).1
+    rw [length] at bound
+    change i < 7 at bound
+    have indexes : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 := by omega
+    rcases indexes with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · rw [mainReturned] at found; cases found
+    · rw [other 1 (by decide)] at found; cases found
+    · rw [other 2 (by decide)] at found; cases found
+    · rfl
+    · rw [other 4 (by decide)] at found; cases found
+    · rw [childDone] at found; cases found
+    · rw [parentDone] at found; cases found
+  have secondFair : Fork.Fair.Covers middle (branchPeerSchedule ++ List.replicate n 0) := by
+    intro i ⟨expr, found⟩
+    have bound : i < 5 := (List.getElem?_eq_some_iff.mp found).1
+    have indexes : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 := by omega
+    rcases indexes with rfl | rfl | rfl | rfl | rfl
+    · have positive : n ≠ 0 := by
+        intro eq
+        subst n
+        cases tail
+        rw [callerAt] at mainReturned
+        cases mainReturned
+      exact List.mem_append_right _ (List.mem_replicate.mpr ⟨positive, rfl⟩)
+    all_goals first | exact List.mem_append_left _ (of_decide_eq_true rfl) | cases found
+  obtain ⟨run, fair, firstEnd, secondEnd⟩ := repeated_spin_rounds first firstFair (by decide) round
+    secondFair (by simp [branchPeerSchedule]) onlyLoop looping (permitT p (by simp [spinSite]))
+  obtain ⟨source, sourceFair, _⟩ := Tree.match_rounds programs policy related realSafe
+    (eqT.symm ▸ run) (change_fair_program eqT.symm run fair)
+  exact ⟨run, fair, firstEnd ▸ rfl, firstEnd ▸ ⟨_, rfl⟩, firstEnd ▸ ⟨_, rfl⟩, secondEnd ▸ length,
+    secondEnd ▸ childDone, secondEnd ▸ parentDone, secondEnd ▸ mainReturned, eqS ▸ ⟨source, sourceFair⟩⟩
+
+end ParentChildForks
 end GrowingSpin
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools
