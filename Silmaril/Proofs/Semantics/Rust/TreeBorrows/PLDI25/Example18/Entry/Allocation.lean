@@ -357,7 +357,7 @@ private theorem steps_new_place {program : OpenCall.Program} {s : Sparse.State} 
   · exact ⟨[.letRhs none last], _, _, rfl, rfl, initialized_write value⟩
   · exact ⟨[], _, _, rfl, rfl, .entry (.copyBind (.bind rfl))⟩
 
-private theorem allocate_local_pointer_core {programT programS : OpenCall.Program}
+theorem allocate_local_pointer_core {programT programS : OpenCall.Program}
     {scalarRel : OpenCall.ScalarRel} {view : HeapletView} {owners : CallMap} {t s : Sparse.State}
     {referent : Location} {old : Sparse.NumericTag} {call : CallId}
     (related : StateRel scalarRel view owners t s) (wfT : Source.StateWF t) (wfS : Source.StateWF s)
@@ -587,7 +587,7 @@ theorem init_allocate_retag {programT programS : OpenCall.Program}
     framed, wfFinalT, cleanup, boundFinal, publicFinal, site, freshS,
     outside_allocation frameT, outside_allocation frameS⟩
 
-private theorem keep_root_aliases {s : Sparse.State} {loc : Location} {old : Sparse.NumericTag}
+theorem keep_root_aliases {s : Sparse.State} {loc : Location} {old : Sparse.NumericTag}
     {b : Block} {v : Sparse.Scalar} (root : Entry.RootWithAliases s loc old) (different : loc.1 ≠ b) :
     Entry.RootWithAliases (withCell s b v) loc old := by
   obtain ⟨item, aliases, tree, tag, ancestry, stable⟩ := root.tree

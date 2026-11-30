@@ -1,7 +1,6 @@
 module
 
-public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Defs
-public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Adapter.Thms
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Adapter.Thms
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Frames
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Main
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Pool
@@ -78,58 +77,26 @@ theorem match_step {m : Model} {footprints : List Footprint} {t s t' : Example18
     ∃ n s', PoolSteps (Scheduled.Step m.sourceProgram) s (List.replicate n i) s' ∧
       Related m footprints t' s' ∧ KeepsOthers footprints i t s t' s' ∧
       (n = 0 → physicalRank t' i < physicalRank t i) :=
-  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.match_step programs policy related safe step
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.match_step programs (Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.ordinary programs) policy related safe step
 
 /-- A returned target slot has a matching source return in the same physical slot. -/
 theorem returns {m : Model} {footprints : List Footprint} {t s : Example18.Pool}
     {i : Nat} {v : Source.Result} (related : Related m footprints t s)
     (found : t.threads[i]? = some (.inr v)) :
     ∃ w, s.threads[i]? = some (.inr w) ∧ Observes m i t v s w :=
-  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.returns related found
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.returnsOrdinary related found
 
-/-- The fixed-pool scheduler accepts any number of listed peers. The
-per-slot rank is that of the original physical target expression. -/
+/-- The singleton-root caller's instance of the finite-pool adapter. -/
 @[expose] def simulation (m : Model) (footprints : List Footprint)
     (programs : RelatedPrograms m) (policy : Policy m footprints) :
-    PoolSimulation (Scheduled.Step m.targetProgram) (Scheduled.Step m.sourceProgram) (Observes m) where
-  related := Related m footprints
-  rank t _ i := physicalRank t i
-  length := by
-    intro _ _ h
-    exact Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.length h
-  progress := by
-    intro _ _ _ _ h safe found
-    exact Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.progress programs h safe found
-  matchStep := by
-    intro _ _ _ i related safe edge
-    obtain ⟨n, last, run, after, keep, rank⟩ := match_step programs policy related safe edge
-    refine ⟨n, last, run, after, ?_⟩
-    intro j omitted
-    by_cases selected : j = i
-    · subst j
-      have strict := rank (by simpa using omitted)
-      exact ⟨Nat.le_of_lt strict, fun _ => strict⟩
-    · have unchanged := (keep.1 j selected).1
-      exact ⟨Nat.le_of_eq (by simp [physicalRank, unchanged]), fun eq => (selected eq).elim⟩
-  observeResult := by
-    intro _ _ _ _ _ related _ foundT foundS
-    obtain ⟨_, same, observed⟩ := returns related foundT
-    rw [foundS] at same
-    cases same
-    exact observed
-  finish := by
-    intro _ _ _ _ _ related _ foundT foundS
-    obtain ⟨_, done, _⟩ := returns related foundT
-    rw [foundS] at done
-    cases done
+    PoolSimulation (Scheduled.Step m.targetProgram) (Scheduled.Step m.sourceProgram) (Observes m) :=
+  simulationFor m (PhaseScheduler.Phase m) footprints programs
+    (by exact Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.ordinary programs) policy
 
 theorem synchronous_returns {m : Model} {footprints : List Footprint}
     (programs : RelatedPrograms m) (policy : Policy m footprints) :
-    (simulation m footprints programs policy).SynchronousReturns := by
-  intro _ _ _ _ _ related foundT foundS
-  obtain ⟨_, done, _⟩ := returns related foundT
-  rw [foundS] at done
-  cases done
+    (simulation m footprints programs policy).SynchronousReturns :=
+  synchronous_returnsFor programs (Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.ordinary programs) policy
 
 /-- The same fair-round theorem applies from either phase of the
 combined runtime, without shortening or renumbering the pools. -/

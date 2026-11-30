@@ -53,19 +53,24 @@ structure Frames (scalarRel : OpenCall.ScalarRel) (footprints : List Footprint) 
       PeerRelated scalarRel footprint t s ∧
       Permits footprint target.state ∧ Permits footprint source.state
 
-inductive PrefixPair (m : Model) : Nat → Slot → Slot → Prop where
+inductive PrefixPairFor (m : Model) (phase : Slot → Slot → Prop) : Nat → Slot → Slot → Prop where
   | pair {n t s atFT atFS} :
       Prefix m.targetProgram m.loc.1 m.cell.location.1 n t (entryT m atFT) →
       Prefix m.sourceProgram m.loc.1 m.cell.location.1 n s (entryS m atFS) →
-      Phase m (entryT m atFT) (entryS m atFS) →
-      PrefixPair m n t s
+      phase (entryT m atFT) (entryS m atFS) →
+      PrefixPairFor m phase n t s
+
+abbrev PrefixPair (m : Model) := PrefixPairFor m (Phase m)
 
 /-- The caller and each peer are read from the original physical pools. -/
-@[expose] def Related (m : Model) (footprints : List Footprint) (target source : Pool) : Prop :=
+@[expose] def RelatedFor (m : Model) (phase : Slot → Slot → Prop)
+    (footprints : List Footprint) (target source : Pool) : Prop :=
   ∃ t s, target.threads[0]? = some t ∧ source.threads[0]? = some s ∧
     Frames m.scalarRel footprints target source ∧
-    ((∃ n, PrefixPair m (n + 1) (t, target.state) (s, source.state)) ∨
-      Phase m (t, target.state) (s, source.state) ∧ SourceGrammar m source)
+    ((∃ n, PrefixPairFor m phase (n + 1) (t, target.state) (s, source.state)) ∨
+      phase (t, target.state) (s, source.state) ∧ SourceGrammar m source)
+
+@[expose] def Related (m : Model) := RelatedFor m (Phase m)
 
 /-- The two state effects of an actual selected peer reduction. -/
 inductive PeerEffect (scalarRel : OpenCall.ScalarRel) (footprint : Footprint) :

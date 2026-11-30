@@ -1,9 +1,15 @@
 module
 
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Init.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Aliases.Init.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Thms
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Steps
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Init
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Client
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Pool
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Adequacy
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.Access
 
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools
@@ -233,23 +239,24 @@ private theorem apart {i j : Nat} {left right : Footprint}
     cases Option.some.inj atRight
     exact (blocks_apart hb ha).symm
 
+private theorem tables : Callee.ProgramRel program program (fun _ => False) Eq Eq := by
+  intro _ fn found
+  have same : (⟨"arg", .val []⟩ : OpenCall.Function) = fn := Option.some.inj found
+  subst fn
+  refine ⟨_, found, ?_⟩
+  intro _ _ _
+  simpa [OpenCall.Function.apply, Expr.subst, WellFounded.fix_eq, Result.toExpr] using
+    (Callee.Body.ret (allowed := fun _ => False) (scalarRel := Eq)
+      (resultRel := Eq) (rt := .val []) rfl)
+
 private theorem concrete_related :
     ∃ block,
       let m := Scheduled.model program program (fun _ => False) Eq Eq view owners
         initial (1, 0) 1 block (.val []) (.val []) (.val []) (.val [])
       Policy m footprints ∧ PhaseScheduler.RelatedPrograms m ∧ Related m footprints (initialPool true) (initialPool false) := by
   have root : RootReferent initial (1, 0) 1 := ⟨rfl, ⟨_, rfl, rfl⟩⟩
-  have table : Callee.ProgramRel program program (fun _ => False) Eq Eq := by
-    intro _ fn found
-    have same : (⟨"arg", .val []⟩ : OpenCall.Function) = fn := Option.some.inj found
-    subst fn
-    refine ⟨_, found, ?_⟩
-    intro _ _ _
-    simpa [OpenCall.Function.apply, Expr.subst, WellFounded.fix_eq, Result.toExpr] using
-      (Callee.Body.ret (allowed := fun _ => False) (scalarRel := Eq)
-        (resultRel := Eq) (rt := .val []) rfl)
   refine literal_related (programT := program) (programS := program) initial_related wf wf root root
-    (byte _) (fun _ _ _ _ impossible => nomatch impossible) table rfl rfl
+    (byte _) (fun _ _ _ _ impossible => nomatch impossible) tables rfl rfl
     (fun _ impossible => impossible.elim) (fun _ impossible => impossible.elim) rfl frames ?_ apart
   intro j footprint found place member
   refine ⟨?_, ?_, fun _ impossible => impossible.elim⟩
@@ -337,5 +344,326 @@ example (safe : PoolSafe (Scheduled.Step program) (initialPool false)) :
   obtain ⟨_, foundP, _, rfl, _⟩ := returns after (i := 1) (v := .val []) rfl
   obtain ⟨_, foundQ, _, rfl, _⟩ := returns after (i := 2) (v := .val []) rfl
   exact ⟨is, last, aligned, run, foundP, foundQ⟩
+
+private def oldAlias : Sparse.Item :=
+  ⟨⟨5, [1], none, .disabled⟩, fun off => if off = 0 then some ⟨.lazy, .disabled⟩ else none⟩
+
+private def aliased : Sparse.State :=
+  { initial with blocks := replaceBlock initial.blocks 1 [Allocation.root 1, oldAlias], nextTag := 6 }
+
+private theorem incoming : RootWithAliases aliased (1, 0) 1 :=
+  ⟨rfl, Allocation.root 1, [oldAlias], rfl, rfl, rfl, by
+    intro item mem
+    obtain rfl := List.mem_singleton.mp mem
+    exact .inl rfl⟩
+
+private theorem alias_effective (off : Int) : oldAlias.effective off = ⟨.lazy, .disabled⟩ := by
+  by_cases zero : off = 0 <;> simp [oldAlias, Sparse.Item.effective, zero]
+
+private theorem alias_valid : oldAlias.Valid := by
+  refine ⟨⟨[0], ?_⟩, by simp [oldAlias], ?_, ?_, ?_⟩
+  · intro off present
+    simpa [oldAlias] using present
+  · intro _ impossible
+    cases impossible
+  · intro off perm found
+    by_cases zero : off = 0
+    · simp [oldAlias, zero] at found
+      cases found
+      intro impossible
+      cases impossible
+    · simp [oldAlias, zero] at found
+  · intro _ _ _ impossible
+    exact (impossible rfl).elim
+
+private theorem alias_blocks_other {b : Block} (ne : b ≠ 1) :
+    aliased.blocks b = initial.blocks b := by
+  simp [aliased, replaceBlock, ne]
+
+private theorem alias_layout_other {b : Block} (ne : b ≠ 1) :
+    aliased.blocks.layout b = initial.blocks.layout b := by
+  simp [Sparse.Blocks.layout, alias_blocks_other ne]
+
+private theorem alias_tag {b : Block} {infos : List Sparse.ItemInfo} {item : Sparse.ItemInfo}
+    (found : aliased.blocks.layout b = some infos) (mem : item ∈ infos) :
+    (item.tag = b ∧ b ≤ 4) ∨ (b = 1 ∧ item.tag = 5) := by
+  by_cases atRoot : b = 1
+  · subst b
+    change some [(Allocation.root 1).info, oldAlias.info] = some infos at found
+    cases found
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with rfl | rfl
+    · exact .inl ⟨rfl, by decide⟩
+    · exact .inr ⟨rfl, rfl⟩
+  · obtain ⟨inside, rfl⟩ := layout_at ((alias_layout_other atRoot).symm.trans found)
+    obtain rfl := List.mem_singleton.mp mem
+    exact .inl ⟨rfl, inside.2⟩
+
+private theorem aliased_metadata :
+    Sparse.MetadataValid aliased.blocks.layout aliased.heap aliased.calls aliased.nextTag aliased.nextCall := by
+  refine ⟨?_, metadata.heapFinite, metadata.callsUnique, metadata.callsFresh, ?_, ?_, ?_⟩
+  · obtain ⟨keys, finite⟩ := metadata.blocksFinite
+    refine ⟨1 :: keys, fun b present => ?_⟩
+    by_cases same : b = 1
+    · simp [same]
+    · exact List.mem_cons_of_mem _ (finite b (by rwa [alias_layout_other same] at present))
+  · intro b infos found
+    by_cases same : b = 1
+    · subst b
+      change some [(Allocation.root 1).info, oldAlias.info] = some infos at found
+      cases found
+      refine ⟨by decide, by decide, ⟨(Allocation.root 1).info, by simp, rfl, rfl, rfl, ?_⟩, ?_⟩
+      · intro item mem
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+        rcases mem with rfl | rfl
+        · exact .inl rfl
+        · exact .inr (by decide)
+      · intro item mem
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+        rcases mem with rfl | rfl
+        · refine ⟨by decide, ?_, ?_⟩
+          · intro _ impossible
+            cases impossible
+          · intro parents parent rest h
+            cases parents <;> cases h
+        · refine ⟨by decide, ?_, ?_⟩
+          · intro _ impossible
+            cases impossible
+          · intro parents parent rest h
+            change [1] = parents ++ parent :: rest at h
+            cases parents with
+            | nil =>
+              obtain ⟨rfl, rfl⟩ := List.cons.inj h
+              exact ⟨(Allocation.root 1).info, by simp, rfl, rfl⟩
+            | cons x xs =>
+              have tail := (List.cons.inj h).2
+              have size := congrArg List.length tail
+              simp at size
+    · obtain ⟨pos, unique, root, facts⟩ := metadata.treeValid b infos ((alias_layout_other same).symm.trans found)
+      refine ⟨pos, unique, root, ?_⟩
+      intro item mem
+      obtain ⟨tag, protect, ancestors⟩ := facts item mem
+      exact ⟨Nat.lt_trans tag (by decide : initial.nextTag < aliased.nextTag), protect, ancestors⟩
+  · intro b c xs ys i j foundB foundC hi hj same
+    rcases alias_tag foundB hi with ⟨tagB, boundB⟩ | ⟨rfl, tagB⟩
+    · rcases alias_tag foundC hj with ⟨tagC, _⟩ | ⟨rfl, tagC⟩
+      · exact tagB.symm.trans (same.trans tagC)
+      · have eq := tagB.symm.trans (same.trans tagC)
+        exact (by decide : ¬ (5 : Nat) ≤ 4) (eq ▸ boundB) |>.elim
+    · rcases alias_tag foundC hj with ⟨tagC, boundC⟩ | ⟨rfl, _⟩
+      · have eq := tagB.symm.trans (same.trans tagC)
+        exact (by decide : ¬ (5 : Nat) ≤ 4) (eq.symm ▸ boundC) |>.elim
+      · rfl
+  · intro b
+    by_cases same : b = 1
+    · subst b
+      exact ⟨fun _ => ⟨0, by decide⟩, fun _ => rfl⟩
+    · rw [alias_layout_other same]
+      exact metadata.sameBlocks b
+
+private theorem not_alias_parent : ¬ Source.childOrSelf oldAlias (Allocation.root 1) := by
+  rintro (same | ancestor)
+  · exact (by decide : (5 : Nat) ≠ 1) (congrArg (·.info.tag) same)
+  · cases ancestor
+
+private theorem aliased_wf : Source.StateWF aliased := by
+  refine ⟨⟨aliased_metadata, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩
+  · intro b tree found item mem
+    by_cases same : b = 1
+    · subst b
+      change some [Allocation.root 1, oldAlias] = some tree at found
+      cases found
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+      rcases mem with rfl | rfl
+      · exact root_valid 1
+      · exact alias_valid
+    · exact wf.items b tree ((alias_blocks_other same).symm.trans found) item mem
+  · intro b tree found item mem ancestors
+    by_cases same : b = 1
+    · subst b
+      change some [Allocation.root 1, oldAlias] = some tree at found
+      cases found
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+      rcases mem with rfl | rfl
+      · exact wf.roots 1 [Allocation.root 1] rfl _ (by simp) rfl
+      · cases ancestors
+    · exact wf.roots b tree ((alias_blocks_other same).symm.trans found) item mem ancestors
+  · intro b tree found parent hm child hc related off initialized
+    by_cases same : b = 1
+    · subst b
+      change some [Allocation.root 1, oldAlias] = some tree at found
+      cases found
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hm hc
+      rcases hc with rfl | rfl
+      · rcases hm with rfl | rfl
+        · exact initialized
+        · exact (not_alias_parent related).elim
+      · simp [alias_effective] at initialized
+    · exact wf.moreInit b tree ((alias_blocks_other same).symm.trans found) parent hm child hc related off initialized
+  · intro b tree found parent hm child hc related off active
+    by_cases same : b = 1
+    · subst b
+      change some [Allocation.root 1, oldAlias] = some tree at found
+      cases found
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hm hc
+      rcases hc with rfl | rfl
+      · rcases hm with rfl | rfl
+        · exact active
+        · exact (not_alias_parent related).elim
+      · simp [alias_effective] at active
+    · exact wf.moreActive b tree ((alias_blocks_other same).symm.trans found) parent hm child hc related off active
+  · intro b tree found parent hp child hc related off initialized live
+    by_cases same : b = 1
+    · subst b
+      change some [Allocation.root 1, oldAlias] = some tree at found
+      cases found
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+      rcases hc with rfl | rfl <;> cases live
+    · exact wf.protectedParents b tree ((alias_blocks_other same).symm.trans found)
+        parent hp child hc related off initialized live
+  · intro b tree found first hf second hs cousin
+    by_cases same : b = 1
+    · subst b
+      change some [Allocation.root 1, oldAlias] = some tree at found
+      cases found
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hf hs
+      rcases hf with rfl | rfl <;> rcases hs with rfl | rfl <;> cases cousin
+    · exact wf.noActiveCousins b tree ((alias_blocks_other same).symm.trans found) first hf second hs cousin
+
+private theorem aliased_related : StateRel Eq view owners aliased aliased := by
+  refine { initial_related with blocks := ?_, nextTag := rfl }
+  intro b
+  by_cases same : b = 1
+  · subst b
+    intro off
+    refine ⟨rfl, ?_⟩
+    intro a ha c hc tag
+    change a ∈ [(Allocation.root 1).project off, oldAlias.project off] at ha
+    change c ∈ [(Allocation.root 1).project off, oldAlias.project off] at hc
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ha hc
+    rcases ha with rfl | rfl <;> rcases hc with rfl | rfl
+    · exact ⟨rfl, .refl _⟩
+    · cases tag
+    · cases tag
+    · exact ⟨rfl, .refl _⟩
+  · rw [alias_blocks_other same]
+    exact initial_related.blocks b
+
+private def aliasedPool (target : Bool) : Example18.Pool :=
+  pool (Scheduled.initial aliased (1, 0) 1 (.val []) (.val []) target) [firstPeer, secondPeer]
+
+private theorem public_peer {j : Nat} {footprint : Footprint} (found : footprints[j]? = some footprint)
+    {p : Sparse.Place} (member : p ∈ footprint) :
+    p.location.1 ≠ 1 ∧ ¬ view.privateAt owners p.location := by
+  refine ⟨?_, by simp [HeapletView.privateAt, view]⟩
+  rcases j with _ | j
+  · cases Option.some.inj found
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl <;> decide
+  · rcases j with _ | j
+    · cases Option.some.inj found
+      obtain rfl := List.mem_singleton.mp member
+      decide
+    · simp [footprints] at found
+
+private theorem aliased_frames : Frames Eq footprints (aliasedPool true) (aliasedPool false) := by
+  refine ⟨rfl, rfl, ?_⟩
+  intro j footprint found
+  obtain ⟨t, s, atT, atS, body, pt, ps⟩ := frames.atPeer found
+  refine ⟨t, s, atT, atS, body, ?_, ?_⟩
+  · intro p member
+    exact Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
+      (before := initial) ⟨rfl, alias_blocks_other (public_peer found member).1⟩ (pt p member)
+  · intro p member
+    exact Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
+      (before := initial) ⟨rfl, alias_blocks_other (public_peer found member).1⟩ (ps p member)
+
+private theorem prefix_pool {program : OpenCall.Program} {ref cell : Block} {n : Nat}
+    {t u : PhaseScheduler.Slot} (entry : Prefix program ref cell n t u) (peers : List Thread) :
+    PoolSteps (Scheduled.Step program) (pool t peers) (List.replicate n 0) (pool u peers) := by
+  induction entry with
+  | done => exact .refl
+  | advance edge _ ih =>
+    exact .cons (.run rfl (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Pool.edge edge)) ih
+
+private theorem call_run (s : Sparse.State) (rest : Source.Expr) (peers : List Thread) :
+    PoolSteps (Scheduled.Step program)
+      (pool (.inl (seq (OpenCall.callExpr "f" (.val [])) rest), s) peers) [0, 0]
+      (pool (asThread rest, s) peers) := by
+  let fn : OpenCall.Function := ⟨"arg", .val []⟩
+  have apply : fn.apply (.val []) = .val [] := by
+    simp [fn, OpenCall.Function.apply, Expr.subst, WellFounded.fix_eq, Result.toExpr]
+  have dispatch : OpenCall.PureHead program (OpenCall.callExpr "f" (.val [])) (.val []) := by
+    exact apply ▸ OpenCall.PureHead.callPS (arg := .val []) (name := "f") (fn := fn) rfl
+  have first : Scheduled.Step program s (seq (OpenCall.callExpr "f" (.val [])) rest)
+      (.inl (seq (.val []) rest)) s :=
+    ⟨_, ⟨[.letRhs none rest], _, _, rfl, rfl, .inl (.entry (.openCall (.pure dispatch)))⟩, rfl⟩
+  have second : Scheduled.Step program s (seq (.val []) rest) (asThread rest) s :=
+    ⟨_, ⟨[], _, _, rfl, rfl, .inl (.entry (.openCall (.pure (.letPS rfl))))⟩, rfl⟩
+  exact .cons (.run rfl first) (.cons (.run rfl second) .refl)
+
+private def afterPeer (rest : Source.Expr) (s : Sparse.State) : Example18.Pool :=
+  pool (asThread rest, overwrite s p.location (.integer 20))
+    [.inl (seq (.val [.poison]) secondStore), secondPeer]
+
+private theorem after_f_store {start : PhaseScheduler.Slot} {s : Sparse.State}
+    {rest : Source.Expr} {block : Block}
+    (entry : Prefix program 1 block 12 start
+      (.inl (seq (OpenCall.callExpr "f" (.val [])) rest), s))
+    (permit : StablePermit p start.2) (away : p.location.1 ≠ block) :
+    PoolSteps (Scheduled.Step program) (pool start [firstPeer, secondPeer])
+      (List.replicate 12 0 ++ [0, 0, 1]) (afterPeer rest s) := by
+  obtain ⟨_, present⟩ := permit.allocated
+  have keeps := (transport (v := .integer 20) (by decide : p.location.1 ≠ 1) away present entry).2
+  have ready := Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve keeps permit
+  have write := PhaseScheduler.Peer.store_step (program := program) (.integer 20) secondStore ready.toPermit
+  refine Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Adequacy.append_steps
+    (prefix_pool entry _) ?_
+  exact Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Adequacy.append_steps (call_run s rest _)
+    (.cons (.run (i := 1) rfl ((Scheduled.activation_step_iff ⟨_, _, write⟩).mpr write)) .refl)
+
+example :
+    ∃ block atFT atFS,
+      let m := Scheduled.model program program (fun _ => False) Eq Eq view owners
+        aliased (1, 0) 1 block (.val []) (.val []) (.val []) (.val [])
+      aliased.blocks 1 = some [Allocation.root 1, oldAlias] ∧
+      PoolSteps (Scheduled.Step program) (aliasedPool true) (List.replicate 12 0 ++ [0, 0, 1])
+        (afterPeer m.restFT atFT) ∧
+      PoolSteps (Scheduled.Step program) (aliasedPool false) (List.replicate 12 0 ++ [0, 0, 1])
+        (afterPeer m.restFS atFS) ∧
+      (afterPeer m.restFT atFT).state.heap p.location = some (.integer 20) ∧
+      (afterPeer m.restFS atFS).state.heap p.location = some (.integer 20) ∧
+      (PoolSafe (Scheduled.Step program) (aliasedPool false) →
+        Aliases.Adequacy m (aliasedPool true) (aliasedPool false) ∧
+        ∃ matched last, MatchesSchedule (List.replicate 12 0 ++ [0, 0, 1]) matched ∧
+          PoolSteps (Scheduled.Step program) (aliasedPool false) matched last ∧
+          Aliases.Related m footprints (afterPeer m.restFT atFT) last) := by
+  obtain ⟨block, atFT, atFS, fresh, preT, preS, programs, held⟩ :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Init.literal_prefixes_with_aliases
+      aliased_related aliased_wf aliased_wf incoming incoming (byte (1, 0))
+      (fun _ _ _ _ impossible => nomatch impossible) tables rfl rfl
+      (fun _ impossible => impossible.elim) (fun _ impossible => impossible.elim) rfl
+  obtain ⟨_, _, _, _, _, permitT, permitS⟩ := aliased_frames.atPeer
+    (j := 0) (footprint := [p, additional]) rfl
+  have away : p.location.1 ≠ block := Nat.ne_of_lt (fresh.above p.location (by decide))
+  have targetRun := after_f_store preT (permitT p (by simp)) away
+  have sourceRun := after_f_store preS (permitS p (by simp)) away
+  refine ⟨block, atFT, atFS, rfl, targetRun, sourceRun,
+    by simp [afterPeer, pool, overwrite], by simp [afterPeer, pool, overwrite], ?_⟩
+  intro safe
+  let m := Scheduled.model program program (fun _ => False) Eq Eq view owners aliased (1, 0) 1 block
+    (.val []) (.val []) (.val []) (.val [])
+  have policy : Policy m footprints := by
+    refine ⟨?_, apart⟩
+    intro i footprint found q member
+    obtain ⟨_, _, _, _, _, _, permits⟩ := aliased_frames.atPeer found
+    obtain ⟨separate, visible⟩ := public_peer found member
+    exact Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Client.entry_policy
+      fresh (permits q member) separate visible (fun _ impossible => impossible.elim)
+  have initialPair : Aliases.Related m footprints (aliasedPool true) (aliasedPool false) :=
+    ⟨_, _, rfl, rfl, aliased_frames, .inl ⟨11, .pair preT preS (.reserved (.call rfl) held)⟩⟩
+  obtain ⟨matched, last, steps, related, aligned, _⟩ :=
+    (Aliases.simulation m footprints programs policy).matchSteps initialPair safe targetRun
+  exact ⟨Aliases.scheduler_adequacy programs policy initialPair safe, matched, last, aligned, steps, related⟩
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools
