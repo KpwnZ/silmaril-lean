@@ -15,6 +15,7 @@ The rules use the pinned λRust
 [sum initialization](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_sum.v#L184-264),
 [owned case](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_sum.v#L11-55),
 [owned product contexts](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/product_split.v#L86-138),
+[continuation-context inclusion](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/cont_context.v#L69-114),
 [nonrecursive continuation definition](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/cont.v#L45-59),
 and [jump](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/cont.v#L11-26).
 -/
@@ -114,6 +115,17 @@ structure LocalTarget where
   arity : Nat
   slots : Vector Slot arity
 
+/-- Local continuation contracts in lexical order, with the newest first. -/
+abbrev LocalTargets := List LocalTarget
+
+/-- A jump uses the named target with exactly the declared arity and slots. -/
+def LocalTargets.Lookup (K : LocalTargets) (name : String) {n : Nat} (slots : Vector Slot n) : Prop :=
+  ⟨name, n, slots⟩ ∈ K
+
+/-- Frozen continuation-context weakening and permutation for unchanged contracts. -/
+def LocalTargets.Incl (available required : LocalTargets) : Prop :=
+  required ⊆ available
+
 /-- Frozen structural product changes with a frame. Packing a leading unit
 is the instance of product unit equivalence used to initialize the client. -/
 inductive ProductContext : Context → Context → Prop where
@@ -146,10 +158,10 @@ def caseContext (p : Expr) (owner : Slot) (types : List Layout) (payload : Layou
   | .whole => (p, owner) :: rest
 
 /-- A syntax-directed body derivation with a single unary return
-continuation expecting a boxed unit and an optional active local continuation.
-The local continuation has an arbitrary arity. Binders are named and fresh in the enclosing scope. -/
+continuation expecting a boxed unit and a lexical list of local targets.
+Local targets have arbitrary arities. Binders are named and fresh in the enclosing scope. -/
 inductive Body (ret : String) :
-    List String → Context → Expr → (localCont : Option LocalTarget := none) → Prop where
+    List String → Context → Expr → (localCont : LocalTargets := []) → Prop where
   /-- Frozen allocation and let. The new box has uninitialized contents. -/
   | new {localCont scope T x n next} (fresh : x ∉ scope)
       (tail : Body ret (x :: scope) ((.var x, .whole (.uninit n)) :: T) next localCont) :
@@ -208,6 +220,9 @@ inductive Body (ret : String) :
   /-- The contextual instance of F-consequence for checked product changes. -/
   | productContext {localCont scope T U e} (changeCtx : ProductContext T U) (tail : Body ret scope U e localCont) :
       Body ret scope T e localCont
+  /-- The continuation-context component of frozen F-consequence. -/
+  | contContext {localCont required scope T e} (incl : LocalTargets.Incl localCont required)
+      (tail : Body ret scope T e required) : Body ret scope T e localCont
   /-- Frozen unary jump consuming the singleton boxed unit input. The
   zero-width uninitialized box is admissible by the frozen unit equivalence. -/
   | jump {localCont scope T p ty} (retBound : ret ∈ scope) (bound : p ∈ scope)
@@ -216,18 +231,20 @@ inductive Body (ret : String) :
 
   /-- Frozen nonrecursive continuation definition. The continuation can capture
   surrounding values. Its linear context consists solely of the declared
-  arguments, and its own target is scoped to the remainder. -/
-  | letCont {n scope T label cont next} (params : Vector String n) (slots : Vector Slot n)
+  arguments. The body sees the earlier targets, and the new target is
+  scoped to the remainder. -/
+  | letCont {localCont n scope T label cont next} (params : Vector String n) (slots : Vector Slot n)
       (labelFresh : label ∉ scope) (distinct : params.toList.Nodup)
       (paramFresh : ∀ p ∈ params.toList, p ∉ label :: scope)
-      (continuation : Body ret (params.toList ++ scope) (argumentContext params slots) cont none)
-      (tail : Body ret (label :: scope) T next (some ⟨label, n, slots⟩)) :
-      Body ret scope T (.letCont (.named label) (params.toList.map Binder.named) cont next) none
-  /-- Frozen jump to the active local target, with the full ordered input context. -/
-  | jumpLocal {n scope T label} {slots : Vector Slot n} (args : Vector String n)
+      (continuation : Body ret (params.toList ++ scope) (argumentContext params slots) cont localCont)
+      (tail : Body ret (label :: scope) T next (⟨label, n, slots⟩ :: localCont)) :
+      Body ret scope T (.letCont (.named label) (params.toList.map Binder.named) cont next) localCont
+  /-- Frozen jump to a lexical local target, with the full ordered input context. -/
+  | jumpLocal {localCont n scope T label} {slots : Vector Slot n} (args : Vector String n)
       (bound : ∀ p ∈ args.toList, p ∈ scope)
-      (targetBound : label ∈ scope) (take : ExtractInputs T (argumentContext args slots)) :
-      Body ret scope T (.app (.var label) (args.toList.map Expr.var)) (some ⟨label, n, slots⟩)
+      (targetBound : label ∈ scope) (target : LocalTargets.Lookup localCont label slots)
+      (take : ExtractInputs T (argumentContext args slots)) :
+      Body ret scope T (.app (.var label) (args.toList.map Expr.var)) localCont
 
 abbrev Environment := List (String × Value)
 
@@ -275,6 +292,16 @@ noncomputable def ownedEntry {n : Nat} (L : LocalCtx) (slots : Vector Slot n) (k
 /-- The semantic contract of the outer return continuation. -/
 noncomputable def returnEntry (L : LocalCtx) (k : Value) : ContCtxEntry GF :=
   ⟨k, L, 1, fun args => [.hasty (args[0]).toExpr (boxOwnership 0 unitOwnership)]⟩
+
+/-- Interpret each lexical local in order with its resolved value, followed by
+the outer return. Every entry carries the same local lifetime context. -/
+inductive ContinuationsInterp (L : LocalCtx) (ret : String) (env : Environment) :
+    LocalTargets → ContCtx GF → Prop where
+  | nil {k : Value} (resolved : env.close (.var ret) = k.toExpr) :
+      ContinuationsInterp L ret env [] [returnEntry L k]
+  | cons {target : LocalTarget} {K : LocalTargets} {k : Value} {C : ContCtx GF}
+      (resolved : env.close (.var target.name) = k.toExpr) (tail : ContinuationsInterp L ret env K C) :
+      ContinuationsInterp L ret env (target :: K) (ownedEntry L target.slots k :: C)
 
 end Interpretation
 

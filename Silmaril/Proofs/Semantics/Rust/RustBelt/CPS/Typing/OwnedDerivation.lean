@@ -85,15 +85,16 @@ theorem body_closed {ret scope T e localCont} (derivation : Body ret scope T e l
     exact ih i payload branch mode lookup arm
   | deleteParts bound _ _ _ ih => simpa [Expr.Closed, path_closed bound, value_closed] using ih
   | productContext _ _ ih => exact ih
+  | contContext _ _ ih => exact ih
   | jump retBound bound _ _ => simp [Expr.Closed, retBound, bound]
-  | @jumpLocal n scope T label slots args bound targetBound _ =>
+  | @jumpLocal localCont n scope T label slots args bound targetBound _ _ =>
     have closedArgs : Expr.areClosed scope (args.toList.map Expr.var) = true := by
       apply are_closed_of_members
       rintro e mem
       obtain ⟨x, hx, rfl⟩ := List.mem_map.mp mem
       exact path_closed (.var (bound x hx))
     simp [Expr.Closed, targetBound, closedArgs]
-  | @letCont n scope T label cont next params slots _ _ _ _ _ contIH tailIH =>
+  | @letCont localCont n scope T label cont next params slots _ _ _ _ _ contIH tailIH =>
     have contClosed : cont.Closed (label :: (params.toList ++ scope)) :=
       closed_weaken _ contIH (fun _ mem => List.mem_cons_of_mem _ mem)
     have binders : Binder.names (.named label :: params.toList.map Binder.named) =
@@ -722,28 +723,78 @@ private theorem case_context_paths {scope : List String} {p : Expr} {owner : Slo
     exact scoped_with_head (.offset bound)
       (scoped_with_head (.offset bound) (scoped_with_head (.offset bound) frame))
 
-/-- The syntactic continuation names resolve to entries in the semantic context. -/
-private def ContinuationsMatch (L : LocalCtx) (ret : String) (localCont : Option LocalTarget)
-    (env : Environment) (C : ContCtx GF) : Prop :=
-  (∃ v : Value, env.close (.var ret) = v.toExpr ∧ returnEntry L v ∈ C) ∧
-  ∀ target ∈ localCont.toList,
-    ∃ v : Value, env.close (.var target.name) = v.toExpr ∧ ownedEntry L target.slots v ∈ C
+private theorem continuation_return {L : LocalCtx} {ret : String} {env : Environment}
+    {K : LocalTargets} {C : ContCtx GF} (matching : ContinuationsInterp L ret env K C) :
+    ∃ k : Value, env.close (.var ret) = k.toExpr ∧ returnEntry L k ∈ C := by
+  induction matching with
+  | @nil k resolved => exact ⟨k, resolved, List.mem_cons_self⟩
+  | cons _ _ ih =>
+    obtain ⟨k, resolved, member⟩ := ih
+    exact ⟨k, resolved, List.mem_cons_of_mem _ member⟩
 
-private theorem continuations_extend {L : LocalCtx} {ret : String} {localCont : Option LocalTarget}
-    {env : Environment} {C : ContCtx GF} (matching : ContinuationsMatch L ret localCont env C)
-    (bindings : Environment) : ContinuationsMatch L ret localCont (env ++ bindings) C := by
-  obtain ⟨⟨k, value, present⟩, locals⟩ := matching
-  refine ⟨⟨k, by rw [close_append, value, close_value], present⟩, ?_⟩
-  intro target mem
-  obtain ⟨k, value, present⟩ := locals target mem
-  exact ⟨k, by rw [close_append, value, close_value], present⟩
+private theorem continuation_member {L : LocalCtx} {ret : String} {env : Environment}
+    {K : LocalTargets} {C : ContCtx GF} (matching : ContinuationsInterp L ret env K C)
+    {target : LocalTarget} (member : target ∈ K) :
+    ∃ k : Value, env.close (.var target.name) = k.toExpr ∧ ownedEntry L target.slots k ∈ C := by
+  induction matching with
+  | nil => cases member
+  | @cons head K k C resolved _ ih =>
+    rcases List.mem_cons.mp member with rfl | tail
+    · exact ⟨k, resolved, List.mem_cons_self⟩
+    · obtain ⟨v, value, found⟩ := ih tail
+      exact ⟨v, value, List.mem_cons_of_mem _ found⟩
+
+theorem continuation_lookup_interp {L : LocalCtx} {ret name : String} {env : Environment}
+    {K : LocalTargets} {C : ContCtx GF} {n : Nat} {slots : Vector Slot n}
+    (matching : ContinuationsInterp L ret env K C) (lookup : K.Lookup name slots) :
+    ∃ k : Value, env.close (.var name) = k.toExpr ∧ ownedEntry L slots k ∈ C :=
+  continuation_member matching (target := ⟨name, n, slots⟩) lookup
+
+private theorem continuations_extend {L : LocalCtx} {ret : String} {K : LocalTargets}
+    {env : Environment} {C : ContCtx GF} (matching : ContinuationsInterp L ret env K C)
+    (bindings : Environment) : ContinuationsInterp L ret (env ++ bindings) K C := by
+  induction matching with
+  | nil resolved => exact .nil (by rw [close_append, resolved, close_value])
+  | cons resolved _ ih => exact .cons (by rw [close_append, resolved, close_value]) ih
+
+theorem continuation_context_interp {L : LocalCtx} {ret : String} {env : Environment}
+    {available required : LocalTargets} {C : ContCtx GF}
+    (matching : ContinuationsInterp L ret env available C) (incl : available.Incl required) :
+    ∃ D : ContCtx GF, ContinuationsInterp L ret env required D ∧ D ⊆ C := by
+  induction required with
+  | nil =>
+    obtain ⟨k, resolved, member⟩ := continuation_return matching
+    refine ⟨[returnEntry L k], .nil resolved, ?_⟩
+    intro entry found
+    rcases List.mem_singleton.mp found with rfl
+    exact member
+  | cons target tail ih =>
+    have subset : target :: tail ⊆ available := incl
+    obtain ⟨head, tailSubset⟩ := List.cons_subset.mp subset
+    obtain ⟨k, resolved, member⟩ := continuation_member matching head
+    obtain ⟨D, interpreted, included⟩ := ih tailSubset
+    exact ⟨ownedEntry L target.slots k :: D, .cons resolved interpreted, List.cons_subset.mpr ⟨member, included⟩⟩
+
+theorem cont_ctx_subset (tid : NaInvPoolName) {C D : ContCtx GF} (included : D ⊆ C) :
+    contCtx tid C ⊢ contCtx tid D := by
+  iunfold contCtx
+  iintro HC %entry %member
+  iapply HC $$ %entry %(included member)
+
+private theorem typed_body_cont_subset (E : ExternalCtx) (L : LocalCtx) {C D : ContCtx GF}
+    (included : D ⊆ C) (T : TypeCtx GF) (e : Expr) :
+    typedBody E L D T e ⊢ typedBody E L C T e := by
+  iunfold typedBody
+  iintro Hbody %tid HLft HE Hpool HL HC HT
+  iapply Hbody $$ %tid HLft HE Hpool HL [HC] HT
+  iapply cont_ctx_subset tid included $$ HC
 
 private theorem typed_under_binder (E : ExternalCtx) (L : LocalCtx) (ret : String)
-    (localCont : Option LocalTarget) (C : ContCtx GF)
+    (localCont : LocalTargets) (C : ContCtx GF)
     (env : Environment) (scope : List String) (x : String) (T : OwnedDerivation.Context) (slot : Slot) (next : Expr)
-    (names : env.names.Perm scope) (matching : ContinuationsMatch L ret localCont env C)
+    (names : env.names.Perm scope) (matching : ContinuationsInterp L ret env localCont C)
     (pathsBound : ∀ a ∈ T, PathBound scope a.1) (fresh : x ∉ scope)
-    (ih : ∀ (env' : Environment), env'.names.Perm (x :: scope) → ContinuationsMatch L ret localCont env' C →
+    (ih : ∀ (env' : Environment), env'.names.Perm (x :: scope) → ContinuationsInterp L ret env' localCont C →
       (∀ a ∈ (.var x, slot) :: T, PathBound (x :: scope) a.1) →
       ⊢ typedBody E L C (Context.interp env' ((.var x, slot) :: T)) (env'.close next)) :
     ⊢ ∀ v : Value, typedBody E L C
@@ -757,9 +808,9 @@ private theorem typed_under_binder (E : ExternalCtx) (L : LocalCtx) (ret : Strin
   rw [interp_extend_cons env x v T slot scope names fresh pathsBound, close_extend] at typed
   exact typed
 
-private theorem body_typed_in {ret scope T e localCont} (derivation : Body ret scope T e localCont)
+theorem body_typed_with_locals {ret scope T e localCont} (derivation : Body ret scope T e localCont)
     (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF) (env : Environment) (names : env.names.Perm scope)
-    (matching : ContinuationsMatch L ret localCont env C) (pathsBound : ∀ a ∈ T, PathBound scope a.1) :
+    (matching : ContinuationsInterp L ret env localCont C) (pathsBound : ∀ a ∈ T, PathBound scope a.1) :
     ⊢ typedBody E L C (Context.interp env T) (env.close e) := by
   induction derivation generalizing env C with
   | @new localCont scope T x n next fresh tail ih =>
@@ -913,6 +964,10 @@ private theorem body_typed_in {ret scope T e localCont} (derivation : Body ret s
   | @productContext localCont scope T U e step _ ih =>
     iapply typed_body_tctx_incl E L C (product_context_interp E L env step)
     exact ih C env names matching (product_context_bound step pathsBound)
+  | @contContext localCont required scope T e incl _ ih =>
+    obtain ⟨D, interpreted, included⟩ := continuation_context_interp matching incl
+    iapply typed_body_cont_subset E L included
+    exact ih D env names interpreted pathsBound
   | @jump localCont scope T p ty _ bound unit take =>
     obtain ⟨arg, argValue⟩ := close_var_value env p (names.mem_iff.mpr bound)
     have unitBox : boxOwnership ty.width (ty.own (GF := GF)) = boxOwnership 0 unitOwnership := by
@@ -923,7 +978,7 @@ private theorem body_typed_in {ret scope T e localCont} (derivation : Body ret s
           have len : (vs.length = 0) = (vs = []) := propext List.length_eq_zero_iff
           simp only [uninitOwnership, unitOwnership, len]
         exact congrArg (boxOwnership 0) own
-    obtain ⟨k, retValue, present⟩ := matching.1
+    obtain ⟨k, retValue, present⟩ := continuation_return matching
     rw [close_jump, retValue, argValue]
     let target : ContCtxEntry GF := returnEntry (GF := GF) L k
     let args : Vector Value target.arity := #v[arg]
@@ -935,7 +990,7 @@ private theorem body_typed_in {ret scope T e localCont} (derivation : Body ret s
       exact interp
     iapply typed_body_tctx_incl E L C (tctx_incl_perm E L perm)
     exact typed_body_jump E C target args present
-  | @letCont n scope T label cont next params slots labelFresh distinct paramFresh contDeriv nextDeriv contIH nextIH =>
+  | @letCont localCont n scope T label cont next params slots labelFresh distinct paramFresh contDeriv nextDeriv contIH nextIH =>
     let binders := params.map Binder.named
     have binderNames : Binder.names (.named label :: binders.toList) = label :: params.toList := by
       change label :: Binder.names binders.toList = _
@@ -958,15 +1013,13 @@ private theorem body_typed_in {ret scope T e localCont} (derivation : Body ret s
     iapply type_cont_norec E L L C (Context.interp env T) (ownedInputs slots) (.named label) binders
       (env.close cont) (env.close next) closedCont closedNext $$ [] []
     · iintro %k
-      have provides : ContinuationsMatch L ret (some ⟨label, n, slots⟩) (env ++ [(label, k)])
-          (ownedEntry L slots k :: C) := by
-        obtain ⟨v, value, present⟩ := (continuations_extend matching [(label, k)]).1
-        refine ⟨⟨v, value, List.mem_cons_of_mem _ present⟩, ?_⟩
-        intro target mem
-        have eq : target = ⟨label, n, slots⟩ := by simpa using mem
-        subst target
-        have fresh : label ∉ env.names := fun member => labelFresh (names.mem_iff.mp member)
-        exact ⟨k, by rw [close_extend, close_var_fresh env label fresh]; simp [Expr.subst], List.mem_cons_self⟩
+      have fresh : label ∉ env.names := fun member => labelFresh (names.mem_iff.mp member)
+      have resolved : Environment.close (env ++ [(label, k)]) (.var label) = k.toExpr := by
+        rw [close_extend, close_var_fresh env label fresh]
+        simp [Expr.subst]
+      have provides : ContinuationsInterp L ret (env ++ [(label, k)]) (⟨label, n, slots⟩ :: localCont)
+          (ownedEntry L slots k :: C) :=
+        .cons resolved (continuations_extend matching [(label, k)])
       have typed := nextIH (ownedEntry L slots k :: C) (env ++ [(label, k)])
         (extended_names env label k names) provides
         (fun a mem => path_weaken (pathsBound a mem) (fun _ h => List.mem_cons_of_mem _ h))
@@ -986,8 +1039,8 @@ private theorem body_typed_in {ret scope T e localCont} (derivation : Body ret s
       rw [interp_arguments _ params slots args (close_parameter env params args distinct fresh)] at typed
       rw [← instantiate_continuation env label params cont k args closedParam] at typed
       exact typed
-  | @jumpLocal n scope T label slots vars bound _ take =>
-    obtain ⟨k, targetValue, present⟩ := matching.2 ⟨label, n, slots⟩ (by simp)
+  | @jumpLocal localCont n scope T label slots vars bound _ lookup take =>
+    obtain ⟨k, targetValue, present⟩ := continuation_lookup_interp matching lookup
     obtain ⟨args, values⟩ := close_named_args env vars (fun p mem => names.mem_iff.mpr (bound p mem))
     have code : (vars.toList.map Expr.var).map env.close = args.toList.map Value.toExpr := by
       simp only [← Vector.toList_map]
@@ -1004,9 +1057,8 @@ private theorem body_typed_in {ret scope T e localCont} (derivation : Body ret s
 theorem body_typed {ret scope T e} (derivation : Body ret scope T e) (E : ExternalCtx) (L : LocalCtx)
     (k : Value) (env : Environment) (names : env.names.Perm scope)
     (retValue : env.close (.var ret) = k.toExpr) (pathsBound : ∀ a ∈ T, PathBound scope a.1) :
-    ⊢ typedBody E L [returnEntry (GF := GF) L k] (Context.interp env T) (env.close e) := by
-  apply body_typed_in derivation E L _ env names _ pathsBound
-  exact ⟨⟨k, retValue, List.mem_cons_self⟩, by simp⟩
+    ⊢ typedBody E L [returnEntry (GF := GF) L k] (Context.interp env T) (env.close e) :=
+  body_typed_with_locals derivation E L _ env names (.nil retValue) pathsBound
 
 theorem main_typed {ret : String} {e : Expr} (derivation : Body ret [ret] [] e) :
     TypedVal (GF := GF) (.recursive .anon [.named ret] e (body_closed derivation)) mainType := by

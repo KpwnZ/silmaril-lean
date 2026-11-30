@@ -41,4 +41,19 @@ def zeroArgumentJumpBody : Expr :=
       .app (.var "return") [.var "result"])
     (.app (.var "finish") [])
 
+/-- The relay captures the earlier disposer. Two owned allocations pass
+through the relay to the disposer, which releases both before exiting. -/
+def lexicalJumpBody : Expr :=
+  .letCont (.named "dispose") [.named "smallArg", .named "wideArg"]
+    (.letIn .anon (deleteExpr 2 (.var "wideArg")) <|
+      .letIn .anon (deleteExpr 1 (.var "smallArg")) <|
+      .letIn (.named "result") (newExpr 0) <|
+      .app (.var "return") [.var "result"]) <|
+  .letCont (.named "relay") [.named "first", .named "second"]
+    (.app (.var "dispose") [.var "first", .var "second"]) <|
+  .letIn (.named "small") (newExpr 1) <|
+  .letIn .anon (sumUnitExpr 0 (.var "small")) <|
+  .letIn (.named "wide") (newExpr 2) <|
+  .app (.var "relay") [.var "small", .var "wide"]
+
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation

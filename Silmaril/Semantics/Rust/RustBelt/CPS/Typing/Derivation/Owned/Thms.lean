@@ -49,8 +49,36 @@ theorem product_context_interp (E : ExternalCtx) (L : LocalCtx) (env : Environme
     TypeCtxIncl E L (Context.interp (GF := GF) env T) (Context.interp env U) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.product_context_interp E L env step
 
+/-- The syntactic lookup supplies the exact closed value, lifetime context and input contract. -/
+theorem continuation_lookup_interp {L : LocalCtx} {ret name : String} {env : Environment}
+    {K : LocalTargets} {C : ContCtx GF} {n : Nat} {slots : Vector Slot n}
+    (matching : ContinuationsInterp L ret env K C) (lookup : K.Lookup name slots) :
+    ∃ k : Value, env.close (.var name) = k.toExpr ∧ ownedEntry L slots k ∈ C :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.continuation_lookup_interp matching lookup
+
+/-- Interpret the required contracts in their declared order using the available entries. -/
+theorem continuation_context_interp {L : LocalCtx} {ret : String} {env : Environment}
+    {available required : LocalTargets} {C : ContCtx GF}
+    (matching : ContinuationsInterp L ret env available C) (incl : available.Incl required) :
+    ∃ D : ContCtx GF, ContinuationsInterp L ret env required D ∧ D ⊆ C :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.continuation_context_interp matching incl
+
+/-- The semantic weakening in frozen
+[`incl_cctx_incl`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/cont_context.v#L80-84). -/
+theorem cont_ctx_subset (tid : NaInvPoolName) {C D : ContCtx GF} (included : D ⊆ C) :
+    contCtx tid C ⊢ contCtx tid D :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.cont_ctx_subset tid included
+
+/-- Interpret a body under its ordered lexical continuation context. -/
+theorem body_typed_with_locals {ret scope T e localCont} (derivation : Body ret scope T e localCont)
+    (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF) (env : Environment) (names : env.names.Perm scope)
+    (matching : ContinuationsInterp L ret env localCont C) (pathsBound : ∀ a ∈ T, PathBound scope a.1) :
+    ⊢ typedBody E L C (Context.interp env T) (env.close e) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.body_typed_with_locals derivation E L C env
+    names matching pathsBound
+
 /-- Theorem 7.1 for the owned derivation fragment. Interpret the exact variable
-scope and linear context in the existing CPS body judgment. -/
+scope and linear context with the outer return as the only initial target. -/
 theorem body_typed {ret scope T e} (derivation : Body ret scope T e) (E : ExternalCtx) (L : LocalCtx)
     (k : Value) (env : Environment) (names : env.names.Perm scope)
     (retValue : env.close (.var ret) = k.toExpr) (pathsBound : ∀ a ∈ T, PathBound scope a.1) :

@@ -38,4 +38,12 @@ theorem zero_argument_jump_adequate :
     adequate .NotStuck (entry (mainValue zero_argument_jump_derived)) Heap.empty (fun _ _ => True) :=
   main_adequate zero_argument_jump_derived
 
+/-- A nested continuation jumps to an earlier lexical target with both owners. -/
+theorem lexical_jump_derived : Body "return" ["return"] [] lexicalJumpBody :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.lexical_jump_derived
+
+theorem lexical_jump_adequate :
+    adequate .NotStuck (entry (mainValue lexical_jump_derived)) Heap.empty (fun _ _ => True) :=
+  main_adequate lexical_jump_derived
+
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation
