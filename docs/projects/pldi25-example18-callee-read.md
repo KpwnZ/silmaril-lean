@@ -77,13 +77,47 @@ and source safety at literal entry. Fair-divergence and contextual
 refinement are outside this interface.
 [Ranked adapter and observation theorem](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Scheduled/Aliases/Read/Adapter/Thms.lean)
 
+## Readers at both call sites
+
+The frozen caller uses the same dispatch rule for `f` and `g`. The
+activation sequence takes its continuation as a parameter, so the
+actual named reader can occupy the literal `g` call. At that point the
+referent is Active and private, and the temporary holding the protected
+pointer is still local. `active_reader_ranked` derives the two loaded
+scalars from a certified one-byte place on a separate public allocation.
+Each actual target step has a source match with a strictly smaller
+remaining reader rank. Dispatch, copy, named substitution and discard
+leave both sparse states equal to their respective inputs. This preserves
+the activated permission and protector, the private pointer cell, and
+the public heap.
+
+`init_call_two_readers` checks the 24 selections from aliased InitCall
+through both readers and the activation between them. Reachable source
+safety supplies the actual source activation write and the existing sparse
+write inversion determines the paired Active states. The reader
+certificates replay through entry and activation. The continuation after
+`g` has no dispatch, so its schedules and reducibility transfer to the
+existing cleanup scheduler with empty tables. This yields target safety
+and matches every target return with the related published state and
+ended calls. The checked client uses public values 37 and 53 in distinct
+allocations, and verifies the activated tag, live call, and private
+pointer and referent at `g`.
+
+This one-slot no-fork interface admits the two installed named
+one-byte bodies. Each read retains its fixed-write certificate, public
+view and block separation from the referent. Fair-divergence transfer,
+mixed readers with arbitrary admitted bodies, and contextual or peer
+refinement are outside this theorem. The earlier f-only theorem continues
+to admit the existing finite g grammar.
+[Active reader and two-call theorem](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Scheduled/Aliases/Read/Adapter/Thms.lean)
+
 ## Frozen anchors
 
 Paths are relative to `coq_artifact/simuliris/theories/`. The ZIP has
 SHA-256 `13f8d9320f228e29eb41cfb72166bf5a8ba542f2b92da330d76d324e794a7b9b`.
 [Frozen artifact](https://zenodo.org/records/15002703/files/coq_artifact.zip)
 
-- `tree_borrows/examples/protected/mutable_reorder_write_up_activated_paper.v:9–29,39–48,94–124`
+- `tree_borrows/examples/protected/mutable_reorder_write_up_activated_paper.v:9–48,94–136`
   places the public-input Reserved call before the unequal protected writes,
   and the Active call before the source's zero store and publication.
 - `tree_borrows/bor_semantics.v:330–376,395–402,448–466,890–905`

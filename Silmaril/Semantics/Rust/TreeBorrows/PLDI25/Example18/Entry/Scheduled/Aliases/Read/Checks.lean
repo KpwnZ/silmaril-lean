@@ -2,7 +2,7 @@ module
 
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Adapter.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Thms
-meta import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Defs
+meta import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Adapter.Defs
 meta import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation.Defs
 
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled
@@ -83,5 +83,57 @@ private def active := retagged.bind fun s =>
 
 #guard active.isSome
 #guard (active.bind fun s => s.copy ⟨referent, 3, 1⟩).isNone
+
+-- The two readers use different allocations. After activation g sees only its
+-- public byte while the source's protected referent still holds the private 10.
+private def gPlace : Sparse.Place := ⟨(3, 0), 2, 1⟩
+
+private def gInput : Sparse.State :=
+  { input with
+    heap := fun loc => if loc = gPlace.location then some (.integer 53) else input.heap loc
+    blocks := replaceBlock input.blocks gPlace.location.1 [Allocation.root 2] }
+
+private def gAllocated := Allocation.withCell (initCall gInput) 4 (.pointer referent 7)
+
+private def gReserved : Sparse.State :=
+  { gAllocated with
+    blocks := replaceBlock gAllocated.blocks 1
+      [Allocation.root 3, reservedChild [3] 7 7 0, oldCousin]
+    nextTag := 8 }
+
+private def gActive := Activation.activatedCousinState gReserved referent 3 7 10
+private def gRest := OpenCall.afterG (Allocation.cell gInput 4) 7 false
+private def twoReaders := Read.installReaders (fun _ => none) auxiliary gPlace
+
+#guard (gActive.copy auxiliary).map Prod.fst == some [.integer 37]
+#guard (gActive.copy gPlace).map Prod.fst == some [.integer 53]
+#guard gActive.heap referent == some (.integer 10)
+#guard gActive.heap (4, 0) == some (.pointer referent 7)
+#guard gActive.calls == [7]
+#guard (gActive.blocks 1).map (List.map fun i => (i.info.path, i.info.protector, i.effective 0)) ==
+  some [([3], none, ⟨.initialized, .active⟩),
+    ([3, 7], some ⟨7, .strong⟩, ⟨.initialized, .active⟩),
+    ([3, 4], none, ⟨.initialized, .disabled⟩)]
+
+example (n : Nat) (rank : n < 4) :
+    Prefix twoReaders 1 (.inl (Read.namedReaderExpr "g" gPlace (.val []) gRest (.integer 53) (n + 1)), gActive)
+      (.inl (Read.namedReaderExpr "g" gPlace (.val []) gRest (.integer 53) n), gActive) := by
+  refine Read.named_reader_step (by rfl) rank rfl rfl (by rfl) ?_
+  apply Callee.Read.blocks_read_of_fixed_write (tree := [Allocation.root 2]) rfl (by rfl)
+  let entries : Sparse.Entries := fun k =>
+    if k ∈ gPlace.offsets then ProtectedWrite.writeAt gActive.calls [2] (Allocation.root 2) k
+    else (Allocation.root 2).entries k
+  have entriesEq : entries = (Allocation.root 2).entries := by
+    funext off
+    by_cases h : off = 0
+    · subst off
+      rfl
+    · have outside : off ∉ gPlace.offsets := by
+        simpa [gPlace, Sparse.Place.offsets, List.range_succ] using h
+      simp [entries, outside]
+  have write : ProtectedWrite.write [Allocation.root 2] gActive.calls gPlace =
+      some [{ Allocation.root 2 with entries := entries }] := by
+    rfl
+  simpa only [entriesEq] using write
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled

@@ -10,25 +10,45 @@ open PhaseScheduler (Model Slot runtimePool Observe)
 open OpenCall (seq callExpr)
 open Concurrent (PoolSafe PoolSteps)
 
-/-- The only dispatch after the reader is the literal call to g. Substituted
-g bodies and the later pointer, cleanup and exit operations stay in this syntax. -/
-@[expose] def Tail (argG : Source.Result) : Source.Expr → Prop
+/-- The literal g dispatch is available when its argument is authorized.
+With no authorized dispatch, only the local continuation can run. -/
+@[expose] def Continuation (argG : Option Source.Result) : Source.Expr → Prop
   | .val _ | .place _ => True
-  | .call fn arg => fn = .val [.function "g"] ∧ arg = argG.toExpr
-  | .letE binder rhs body => binder = none ∧ Tail argG rhs ∧ Tail argG body
-  | .copy e | .deref e _ | .free e | .endCall e => Tail argG e
-  | .write p v => Tail argG p ∧ Tail argG v
+  | .call fn arg => fn = .val [.function "g"] ∧ argG.map Result.toExpr = some arg
+  | .letE binder rhs body => binder = none ∧ Continuation argG rhs ∧ Continuation argG body
+  | .copy e | .deref e _ | .free e | .endCall e => Continuation argG e
+  | .write p v => Continuation argG p ∧ Continuation argG v
   | _ => False
+
+/-- Post-f syntax with the literal g argument. -/
+abbrev Tail (argG : Source.Result) := Continuation (some argG)
 
 /-- Exact reader redexes and their remaining reductions. A positive
 index includes the caller's discard of the returned scalar. -/
-@[expose] def readerExpr (p : Sparse.Place) (arg : Source.Result) (rest : Source.Expr)
+@[expose] def namedReaderExpr (name : String) (p : Sparse.Place) (arg : Source.Result) (rest : Source.Expr)
     (value : Sparse.Scalar) : Nat → Source.Expr
-  | 4 => seq (callExpr "f" arg) rest
+  | 4 => seq (callExpr name arg) rest
   | 3 => seq (Callee.Read.body p) rest
   | 2 => seq (Callee.Read.loaded value) rest
   | 1 => seq (.val [value]) rest
   | _ => rest
+
+/-- The named reader at the literal f call. -/
+abbrev readerExpr := namedReaderExpr "f"
+
+/-- Replace only the g callee. The f adapter can be composed with this table. -/
+@[expose] def installReadG (program : OpenCall.Program) (p : Sparse.Place) : OpenCall.Program :=
+  fun name => if name = "g" then some (Callee.Read.fn p) else program name
+
+/-- Install the two reader bodies at the literal call sites. -/
+@[expose] def installReaders (program : OpenCall.Program) (pF pG : Sparse.Place) : OpenCall.Program :=
+  installReadF (installReadG program pG) pF
+
+/-- A certified caller-visible read in an allocation other than the referent. -/
+structure PublicRead (view : HeapletView) (owners : CallMap) (loc : Location)
+    (t s : Sparse.State) (p : Sparse.Place) : Prop where
+  store : Callee.PublicStore view owners loc t s p
+  separate : p.location.1 ≠ loc.1
 
 /-- The base tables model the admitted calls after f. The actual tables
 install the named reader and retain the checked g bodies. -/

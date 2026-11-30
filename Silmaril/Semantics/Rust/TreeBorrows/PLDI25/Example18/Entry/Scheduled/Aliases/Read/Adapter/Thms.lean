@@ -4,12 +4,25 @@ public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Schedul
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Adapter.Ranked
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Adapter.Tail
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Adapter.Adequacy
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Adapter.Active
 
 public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Read
 
-open PhaseScheduler (Model runtimePool)
+open PhaseScheduler (Active Model runtimePool)
 open Concurrent (PoolSafe PoolSteps)
+
+/-- Check one dispatch, copy, binding or discard in the combined runtime.
+At each positive rank the certificate inverts every actual step. -/
+theorem named_reader_step {program : OpenCall.Program} {s : Sparse.State}
+    {name : String} {p : Sparse.Place} {value : Sparse.Scalar} {arg : Source.Result} {rest : Source.Expr} {n : Nat}
+    (installed : program name = some (Callee.Read.fn p)) (rank : n < 4) (running : rest.toResult = none)
+    (size : p.size = 1) (heap : s.heap p.location = some value)
+    (access : s.blocks.read s.calls p = some s.blocks) :
+    Prefix program 1 (.inl (namedReaderExpr name p arg rest value (n + 1)), s)
+      (.inl (namedReaderExpr name p arg rest value n), s) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.named_reader_step
+    installed rank running size heap access
 
 /-- One checked reader reduction. The rank drops by one, and the Prefix certificate
 inverts every combined-runtime step at this redex. -/
@@ -87,5 +100,53 @@ theorem init_call_read_refines {programT programS : OpenCall.Program} {allowed :
       Observations m p target source :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.init_call_read_refines
     related wfT wfS rootT rootS publicByte bounds reader readerOutside tables installedG argsG writes otherBlocks zeroRel safe
+/-- At the literal g call after activation, derive both loaded scalars from a
+certified separate public byte. Every target step has the corresponding
+source step at the next lower rank. The exact successor states preserve the
+Active permission, caller protectors and private local cell. -/
+theorem active_reader_ranked {m : Model} {programT programS : OpenCall.Program} {p : Sparse.Place}
+    {t s : Sparse.State} (active : Active m t s)
+    (site : PublicRead m.activeView m.owners m.loc t s p)
+    (installedT : programT "g" = some (Callee.Read.fn p))
+    (installedS : programS "g" = some (Callee.Read.fn p)) :
+    ∃ vt vs, t.heap p.location = some vt ∧ s.heap p.location = some vs ∧ m.scalarRel vt vs ∧
+      ∀ n, n < 4 →
+        Prefix programT 1 (.inl (namedReaderExpr "g" p m.argGT m.restGT vt (n + 1)), t)
+          (.inl (namedReaderExpr "g" p m.argGT m.restGT vt n), t) ∧
+        Prefix programS 1 (.inl (namedReaderExpr "g" p m.argGS m.restGS vs (n + 1)), s)
+          (.inl (namedReaderExpr "g" p m.argGS m.restGS vs n), s) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.active_reader_ranked
+    active site installedT installedS
+
+/-- The literal aliased InitCall with one separately certified reader at each
+call reaches the post-g continuation after 24 selections. Source safety at
+entry gives target safety and a source match for every target return,
+including cleanup, publication and call exit. -/
+theorem init_call_two_readers {programT programS : OpenCall.Program}
+    {scalarRel : OpenCall.ScalarRel} {view : HeapletView} {owners : CallMap}
+    {t s : Sparse.State} {loc : Location} {old : Sparse.NumericTag} {pF pG : Sparse.Place}
+    {argFT argFS argGT argGS : Source.Result}
+    (related : StateRel scalarRel view owners t s) (wfT : Source.StateWF t) (wfS : Source.StateWF s)
+    (rootT : RootWithAliases t loc old) (rootS : RootWithAliases s loc old)
+    (publicByte : PublicAt scalarRel t.heap s.heap loc) (bounds : OwnersBelow owners s.nextTag)
+    (readerF : PublicRead view owners loc t s pF) (readerG : PublicRead view owners loc t s pG)
+    (zeroRel : scalarRel (.integer 0) (.integer 0))
+    (safe : PoolSafe (Step (installReaders programS pF pG))
+      (runtimePool (initial s loc old argFS argGS false))) :
+    ∃ block atFT atFS,
+      let m := model (installReadG programT pG) (installReadG programS pG) (fun _ => False)
+        scalarRel Eq view owners s loc old block argFT argFS argGT argGS
+      let activeT := Activation.activatedCousinState atFT loc old m.via 0
+      let activeS := Activation.activatedCousinState atFS loc old m.via 10
+      let target := initial t loc old argFT argGT true
+      let source := initial s loc old argFS argGS false
+      Prefix (installReaders programT pF pG) 24 target (.inl m.restGT, activeT) ∧
+      PoolSteps (Step (installReaders programS pF pG)) (runtimePool source) (List.replicate 24 0)
+        (runtimePool (.inl m.restGS, activeS)) ∧
+      RetagReplay t atFT loc old m.via m.call ∧ RetagReplay s atFS loc old m.via m.call ∧
+      Active m activeT activeS ∧ Observations m pF target source :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.init_call_two_readers
+    related wfT wfS rootT rootS publicByte bounds readerF readerG zeroRel safe
+
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Read
