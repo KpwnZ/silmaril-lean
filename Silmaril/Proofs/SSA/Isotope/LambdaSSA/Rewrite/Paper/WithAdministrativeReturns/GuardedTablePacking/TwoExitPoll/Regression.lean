@@ -1,6 +1,7 @@
 module
 
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.MinimalRepair.Thms
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.SplitReplay.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.ReplyDispatch.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.DelimitedTree.Thms
@@ -685,6 +686,10 @@ example : (RetainedBit.residualIndex (K := 0) (0,true)).val = 1 := rfl
 example : WithGuardedTablePacking.Eqv false [Bit] (cycle true).source
     ((cycle true).specialized 0) (Bits 2) :=
   (cycle true).specialize_replay 0
+
+example (keep : Bool) :
+    WithGuardedTablePacking.Eqv false [Bit] (cycle keep).source ((cycle keep).split 0) (Bits 2) :=
+  (cycle keep).split_replay 0
 
 example (q : Bool) :
     prefixObserve (cycle true).source q = prefixObserve ((cycle true).split 0) q :=

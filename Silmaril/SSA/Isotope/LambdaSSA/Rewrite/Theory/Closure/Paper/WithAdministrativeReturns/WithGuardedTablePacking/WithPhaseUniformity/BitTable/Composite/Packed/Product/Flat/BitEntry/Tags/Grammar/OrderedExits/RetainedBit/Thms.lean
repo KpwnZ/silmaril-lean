@@ -12,10 +12,8 @@ The native result uses one pure case per original header, dispatching to
 the two constant-query residual bodies. The physically split CFG has
 a separate Unit label for each pair of header and incoming Bit. Its
 comparison here is at the original prefix and ordered-return model.
-The homogeneous row-map replay theorem does not compare these two CFGs:
-their local parameter types differ. A native comparison by guarded
-readback would still need the packed dispatchers and entries to commute
-along the regrouping from each Bit summand to its two Unit tags.
+The native comparison at the physically split endpoints is in
+`RetainedBit.SplitReplay.Thms`.
 -/
 
 public section
