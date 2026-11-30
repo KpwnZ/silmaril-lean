@@ -168,6 +168,15 @@ theorem exec_denote (program : Program) (available : List DeclarationId) (body :
         cases read : readIndex target index last with
         | error error stopped => exact .augmentIndexExprReadError (selected ▸ receiverRun) (indexed ▸ subscriptRun) read
         | ok previous ready => exact .augmentIndexExpr (selected ▸ receiverRun) (indexed ▸ subscriptRun) read (exprRun rhs ready)
+  | augmentNameExpr op target rhs =>
+    rw [denoteBody]
+    change Exec program available state (.augmentNameExpr op target rhs)
+      (Outcome.resume (state.read (.bound target)) fun previous next =>
+        Outcome.resume (evalExpr rhs next) fun value next =>
+          Outcome.resume (applyAugmented op previous value next) fun result next => .ok .next (next.write target result))
+    cases read : state.read (.bound target) with
+    | error error stopped => exact .augmentNameExprReadError read
+    | ok previous ready => exact .augmentNameExpr read (exprRun rhs ready)
   | assignIntegerAdd target left right =>
     rw [denoteBody]
     exact .assignIntegerAdd

@@ -16,6 +16,7 @@ public inductive StoreResult where
   | bounds (index : Int) (length : Nat)
   | missingKey (key : String)
   | additionFailure (previous : Int)
+  | unboundLocal (name : String)
   | zeroDivisor (op : AugmentedOp)
   | listSubtraction
   | immutableTuple
@@ -182,6 +183,45 @@ public def frozenIndexedArithmeticControls : List StoreControl := [
   ⟨"indexed-subtraction-does-not-extend-frozen-value", loadedValueSetup ++
     runStore "note(1,alias)[note(2,0)] -= note(3,9)", .listSubtraction, .listValue [.inl 7], [1,2,3], false⟩]
 
+public def nameAugmentControls : List StoreControl := [
+  ⟨"name-augment-integer-operators", setup "[0,0,0,0,0]" ++
+    "def store(n):\n  n += note(1,3); target[0]=n\n  (n) -= note(2,14); target[1]=n\n" ++
+    "  n *= note(3,3); target[2]=n\n  n //= note(4,5); target[3]=n\n" ++
+    "  n %= note(5,2); target[4]=n\n  return n\nout=store(7)",
+    .published 1, .list [10,-4,-12,-3,1], [1,2,3,4,5], false⟩,
+  ⟨"name-augment-declares-unbound-local", setup listTarget ++ "n=27\n" ++
+    runStore "n += note(1,9)",
+    .unboundLocal "n", listContents, [], false⟩,
+  ⟨"name-augment-in-unreached-branch-shadows-global", setup listTarget ++ "n=27\n" ++
+    runStore "note(1,n)\n  if False:\n    n *= note(2,9)",
+    .unboundLocal "n", listContents, [], false⟩,
+  ⟨"name-augment-rhs-error-retains-effects", setup listTarget ++
+    "def fail():\n  alias[0]=100\n  return len(note(1,9))\n" ++
+    runStore "n=7; n *= fail(); alias[1]=99",
+    .operandFailure, .list [100,8], [1], false⟩,
+  ⟨"name-augment-zero-divisor-retains-rhs-effects", setup listTarget ++
+    "def divisor():\n  alias[0]=100\n  return note(1,0)\n" ++
+    runStore "n=7; n //= divisor(); alias[1]=99",
+    .zeroDivisor .floorDiv, .list [100,8], [1], false⟩,
+  ⟨"name-augment-self-extension", setup listTarget ++
+    "def store(xs):\n  if True:\n    xs += note(1,alias)\n  return len(xs)\nout=store(target)",
+    .published 4, .list [7,8,7,8], [1], false⟩,
+  ⟨"name-augment-saved-list-sees-rhs-mutation", setup listTarget ++
+    "def rhs():\n  alias[0]=100\n  return note(1,(9,))\n" ++
+    "def store():\n  xs=target; xs += rhs()\n  return len(xs)\nout=store()",
+    .published 3, .list [100,8,9], [1], false⟩,
+  ⟨"name-augment-active-list-blocks-in-place-write", boxedSetup "[value]" ++
+    runStore "xs=value\n  for item in value:\n    xs += note(1,[9])\n  alias[0]=[99]",
+    .guardedValue false, .listValue [.inl 7], [1], true⟩,
+  ⟨"name-augment-active-list-does-not-block-lexical-write", setup listTarget ++
+    "def store():\n  n=0\n  for item in target:\n    n += note(item,item)\n  return n\nout=store()",
+    .published 15, listContents, [7,8], false⟩]
+
+public def frozenNameAugmentControls : List StoreControl := [
+  ⟨"name-augment-frozen-list-blocks-in-place-write", loadedValueSetup ++
+    runStore "xs=value; xs += note(1,[9]); note(2,0)",
+    .guardedValue true, .listValue [.inl 7], [1], false⟩]
+
 private def int (n : Int) : Lists.Value := .scalar (.int n)
 
 -- Each event stores the previous event chain alongside the new marker.
@@ -231,6 +271,7 @@ private def errorMatches (target : Lists.Value) (value : Option Lists.Value)
   | .bounds want size, .indexRange actual length => actual == want && length == size
   | .missingKey want, .missingKey (.string actual) => actual == want
   | .additionFailure want, .integerAddType (.scalar (.int old)) (.scalar (.bool true)) => old == want
+  | .unboundLocal name, .uninitialized slot => slot == Modules.fileSlot name
   | .zeroDivisor want, .augmentedArithmetic (.zeroDivisor actual) => actual == want.binaryOp
   | .listSubtraction, .augmentedType .sub (.list address) (.scalar (.int 9)) => value == some (.list address)
   | .immutableTuple, .assignmentTarget => true
@@ -282,6 +323,7 @@ private def runFrozen (control : StoreControl) : Bool := Id.run do
 #guard subscriptControls.all runPlain && frozenStoreControls.all runFrozen
 #guard addIndexControls.all runPlain && frozenAddIndexControls.all runFrozen
 #guard indexedArithmeticControls.all runPlain && frozenIndexedArithmeticControls.all runFrozen
+#guard nameAugmentControls.all runPlain && frozenNameAugmentControls.all runFrozen
 
 private def normalizedStore : Bool := Id.run do
   let .ok parsed := parseUtf8 "def f():\n  receive()[key()] = rhs()".toUTF8 | return false
@@ -304,6 +346,8 @@ public def subscriptAssignmentSyntax : List (String × String × Bool) := [
   ("subscript-left-shift-outside-profile", "def f(xs):\n  xs[0]<<=2", true),
   ("subscript-right-shift-outside-profile", "def f(xs):\n  xs[0]>>=2", true),
   ("subscript-module-augmented-outside-profile", "xs=[1]\nxs[0]+=2", true),
+  ("name-module-augmented-outside-profile", "n=1\nn+=2", true),
+  ("name-true-division-outside-profile", "def f(n):\n  n/=2", true),
   ("subscript-mixed-pattern-outside-profile", "def f(xs):\n  a,xs[0]=(1,2)", true),
   ("subscript-field-outside-profile", "def f(xs):\n  xs.field=2", true),
   ("subscript-slice-target-outside-profile", "def f(xs):\n  xs[:1]=2", true),

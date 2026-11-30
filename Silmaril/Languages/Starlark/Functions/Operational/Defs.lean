@@ -95,6 +95,17 @@ inductive Exec (program : Program) : List DeclarationId → State → Body → O
       {receiver subscript rhs : Lowering.Expr} {error : Error} :
       ExecExpr program available s receiver (.error error t) →
       Exec program available s (.augmentIndexExpr op receiver subscript rhs) (.error error t)
+  | augmentNameExpr {available : List DeclarationId} {s t : State} {op : AugmentedOp}
+      {target : Binding} {rhs : Lowering.Expr} {previous : Lists.Value} {out : Outcome Lists.Value} :
+      s.read (.bound target) = .ok previous t →
+      ExecExpr program available t rhs out →
+      Exec program available s (.augmentNameExpr op target rhs)
+        (Outcome.resume out fun value next =>
+          Outcome.resume (applyAugmented op previous value next) fun result next => .ok .next (next.write target result))
+  | augmentNameExprReadError {available : List DeclarationId} {s t : State} {op : AugmentedOp}
+      {target : Binding} {rhs : Lowering.Expr} {error : Error} :
+      s.read (.bound target) = .error error t →
+      Exec program available s (.augmentNameExpr op target rhs) (.error error t)
   | assignIntegerAdd {available : List DeclarationId} {s : State} {target left right : Binding} :
       Exec program available s (.assignIntegerAdd target left right) (assignIntegerAdd target left right s)
   | evalExpr {available : List DeclarationId} {s : State} {value : Lowering.Expr}

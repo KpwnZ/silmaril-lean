@@ -893,11 +893,23 @@ Pinned Go performs this list mutation in `INPLACE_ADD`, then executes
 snapshot. Addition admits integer pairs and these list extensions.
 Unsupported addition pairs retain `integerAddType`. Go's wider binary fallback,
 including string and tuple concatenation, remains outside this profile.
-The staged comprehension and lexical-name routes below still use
-integer addition.
 [Exact agreement and write-failure rule](../../Silmaril/Languages/Starlark/Functions/Lowering/Denotation/Thms.lean) · [Pinned Go operation][go-inplace-add]
 
-#### Comprehension operands in integer augmentation
+### Lexical-name augmentation
+
+`Statement.augmentName` contributes an ordinary function-local binder.
+The compiler emits `Body.augmentNameExpr` with the owned local or parameter
+slot and tracks its old-value read before the RHS reads.
+`exec_augmentNameExpr_iff_denoteExpr` gives the exact frame, heap and
+iterator state for every outcome. The rule reads the old value, evaluates
+the RHS once, applies `applyAugmented` to the saved value and RHS result,
+and stores the result through the ordinary slot write. A read, RHS or
+operation error stops at its reached state. For list-valued `+=`, the
+guard applies to the saved list cell and a successful operation yields
+that same reference, including when the RHS aliases it.
+[Exact agreement](../../Silmaril/Languages/Starlark/Functions/Lowering/Denotation/Thms.lean) · [UTF-8 coverage](starlark-frontend.md#lexical-name-augmentation-in-function-suites) · [Go compilation][go-augmented]
+
+### Comprehension operands in integer augmentation
 
 `addIndexCompExpr receiver subscript rhs` admits `CompExpr` in all three
 positions in functions and modules. It saves the receiver and raw

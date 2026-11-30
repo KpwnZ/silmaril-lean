@@ -105,6 +105,18 @@ theorem compileBody_augmentIndex (block : BlockContext) (op : AugmentedOp)
 
 abbrev compileBody_addIndex (block : BlockContext) := compileBody_augmentIndex block .add
 
+open Functions Lowering.Resolve in
+/-- Name augmentation reads and writes the same local slot, with the RHS
+resolved in the collected lexical block. -/
+theorem compileBody_augmentName (block : BlockContext) (op : AugmentedOp)
+    (name : String) (rhs : Lowering.Resolve.SourceExpr) (program : Program)
+    (value : Lowering.Expr) (reads : List Binding)
+    (rhsRead : resolveTracked block.reads rhs = .ok (value, reads)) :
+    compileBody block (.augmentName op name rhs) program =
+      .ok (⟨.augmentNameExpr op (fileSlot name) value, fileSlot name :: reads⟩, program) := by
+  simp [compileBody, readExpr, rhsRead, Except.mapError, bind, StateT.bind, Except.bind,
+    lift_ok, pure, StateT.pure, Except.pure]
+
 open Functions Lowering.Resolve Lists.Iteration in
 /-- Module pattern assignment uses global slots and the existing RHS
 resolver in the collected module block. -/

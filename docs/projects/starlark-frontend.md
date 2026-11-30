@@ -585,11 +585,33 @@ arithmetic model and this text profile. Pinned Go also supports wider
 binary carriers, including sequence repetition and string and tuple
 concatenation, and its `|=` branch can update a dictionary in place.
 The checked profile retains the existing difference between exact Lean
-list indices and Go's `AsInt32` conversion. Lexical-name augmentation
-in text, module-level augmented text stores, and additional target
-forms remain separate. The staged comprehension path still uses its
-integer addition rule.
+list indices and Go's `AsInt32` conversion. Module-level augmented text
+stores and additional target forms remain separate. The staged
+comprehension path still uses its integer addition rule.
 [UTF-8 agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Core operation and write-back](starlark-functions.md#integer-augmented-subscript-assignment) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Pinned Go binary dispatch](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L770-L1123)
+
+### Lexical-name augmentation in function suites
+
+A plain or parenthesized identifier accepts the same five operators.
+It declares a slot in the whole function suite, including when the
+statement is in an unreached branch. A parameter of the same name already
+provides that slot. The old slot is read before the RHS, so an uninitialized
+local shadows any enclosing name and preempts RHS effects.
+
+`augmentName_agrees` relates successful RHS lowering and resolution to
+exact operational and denotational outcomes. Write-back updates the same
+local slot after the shared operation succeeds. List-valued `+=` extends
+the original list and writes the same reference. A frozen or actively
+iterated old list blocks extension after RHS evaluation. An active
+iterator on an unrelated container permits the lexical slot update.
+The shared-source controls check every operator, retained RHS effects,
+self-extension, mutation through an alias during the RHS, and release
+of a loop guard on failure.
+
+The operand family and pinned-Go carrier differences are the same as for
+indexed augmentation. Module-level name augmentation and staged
+comprehension operands have separate policies.
+[UTF-8 agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Core lexical rule](starlark-functions.md#lexical-name-augmentation) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean)
 
 ### Call expression statements
 
