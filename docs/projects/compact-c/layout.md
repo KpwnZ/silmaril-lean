@@ -80,21 +80,26 @@ field set to 37 at byte offset 4. This is a closed result for that seed.
 
 ### Proposed joint adapter
 
-The initial revision of PR #5524 exposed the pure evaluator as
-`Scalars.Expr.eval`. The merged revision exposes the same reader interface
-as `Scalar.ErasedExpr.eval` and also provides `Scalar.semantics`. The joint
-adapter can use the pure evaluator once both workstreams are available.
-[Initial scalar API](https://github.com/hiloopai/silmaril-lean/blob/0ecd379496f5196f28658ba0dce5f4b6dc08a38e/Silmaril/Compiler/C/Compact/Scalars/Defs.lean) ·
+At `37922ab66305dd4e0c73a221cd82ae2aa2ad89bf`, PR #5524 exposed
+`Scalars.Expr.eval` and `Expr.asSignedInt : Expr → Option (TypedExpr .int)`.
+That projection checks the expression's result type. The merged revision
+provides `Scalar.ErasedExpr.asSignedInt`, which also checks lexical scope
+and expression limits and returns `Except Stop (Expr scope .int)`.
+The merged `Scalar.semantics` handles scalar-only Flow evaluation. The
+field-read boundary belongs to the proposed joint adapter.
+[Pinned scalar API](https://github.com/hiloopai/silmaril-lean/blob/37922ab66305dd4e0c73a221cd82ae2aa2ad89bf/Silmaril/Compiler/C/Compact/Scalars/Defs.lean) ·
 [Merged scalar API](https://github.com/hiloopai/silmaril-lean/blob/043b047c3c2287cf1163977697bbda94aa763bc0/Silmaril/Compiler/C/Compact/Scalar/Defs.lean)
 
-Use `.cast .int (.cast .uchar (.slot .int 0))` at scope `[.int]`. The
-continuation takes a successful layout value `.signed .sint n` and calls
-`ErasedExpr.eval` with a read function that returns `some n` at slot 0
-and `none` elsewhere. That slot binds the signed 32-bit field observation
-for this evaluation alone. The continuation returns the signed-int
-result with its input state. Give layout stops and scalar `C0.Stop`
-values separate constructors in a sum, and use the layout type-mismatch
-stop for an unexpected input value tag.
+Admit `.cast .int (.cast .uchar (.slot .int 0))` with
+`ErasedExpr.asSignedInt [.int]`. The continuation takes a successful
+layout value `.signed .sint n` and evaluates the admitted expression with
+`Scalar.Env.ofRead` over a function that returns `some n` at slot 0 and
+`none` elsewhere. The slot binds the signed 32-bit field observation
+for this evaluation alone. `Expr.eval_erase` relates this evaluation to
+the pure `ErasedExpr.eval` reader interface. The continuation returns
+the signed-int result with its input state. Give layout stops and scalar
+`C0.Stop` values separate constructors in a sum, and use the layout
+type-mismatch stop for an unexpected input value tag.
 
 The proposed theorem is `Flow.Step.Agrees view.StateRel Eq Eq` between
 `Layout.semantics.eval (.member view.ref view.field)` and
@@ -104,12 +109,12 @@ Equal signed field values give identical slot readers, so the continuation
 preserves `view.StateRel` on success and propagates equal stops.
 `Flow.Step.Agrees.bind` gives agreement of the composed steps. For the
 fixture, check the signed-int member type and lexical scope, use
-`defined_cast` at both casts, and check that the composed result at seed
-37 is 37.
+`Scalar.Expr.defined_cast` at both casts, and check that the composed
+result at seed 37 is 37.
 [`Flow.Step.Agrees.bind`](../../../Silmaril/Compiler/C/Flow/Thms.lean) ·
 [`projection_agrees`](../../../Silmaril/Compiler/C/Compact/Layout/Thms.lean)
 
-For the scalar-to-C0 check, `eval_toAil` applies to the canonical slot
+For the scalar-to-C0 check, `Scalar.Expr.eval_toAil` applies to the canonical slot
 cast when slot 0's symbol reads as `n` in the C0 frame and environment,
 the scalar evaluation succeeds, and fuel is at least the cast tree's
 depth of 3. The full same-source C2 and seeded Core runs remain separate
@@ -120,12 +125,13 @@ signed-int observation at the direct `value` field path, offset 4 in both
 objects.
 [Merged scalar theorems](https://github.com/hiloopai/silmaril-lean/blob/043b047c3c2287cf1163977697bbda94aa763bc0/Silmaril/Compiler/C/Compact/Scalar/Thms.lean)
 
-The cast survey also observed a runtime-dependent result at seeds −1 and
-300. Seeded Core using the explorer's constructed
-`ParameterCallReturn.Example.runtime` returned 0 in both runs. C2 returned
-255 and 44, and the separately captured runtime matched those C2 results.
-The scalar workstream owns the conversion analysis. The layout laws apply
-independently of this runtime choice.
+The joint fixture must pin the Core runtime in its execution record.
+Use the corrected explorer runtime or explicitly identify the chosen
+runtime and limit the observation to that configuration. A run with a
+captured runtime is evidence for that runtime. The scalar workstream tracks
+the explorer conversion mismatch and correction in PR #5526. The layout
+laws apply independently of this runtime choice.
+[Explorer conversion work #5526](https://github.com/hiloopai/silmaril-lean/pull/5526) ·
 [`ElabAil` runtime configuration](../../../Silmaril/Project/Shapes/C/Defs.lean) ·
 [Scalar workstream](workstreams.md)
 
