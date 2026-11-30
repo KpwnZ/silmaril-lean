@@ -1,5 +1,7 @@
 module
 
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.WeakTree.Source.Institution.Thms
+
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.WeakTree.Source.Thms
 
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.WeakTree.Thms
@@ -1873,7 +1875,7 @@ private def sourceCycle : RetainedBit.FiniteTrees.Silent.Cycles.Table 1 3 where
 
 -- The stored nonzero start requests false. The first reply returns to that
 -- header with true, and the second returns its supplied Bit at exit 2.
-example : HasTrace (runAt sourceCycle sourceCycle.start false)
+private theorem sourceCycle_visibleTrace : HasTrace (runAt sourceCycle sourceCycle.start false)
     (.exchange (.ask (true,false)) (false,false)
       (.exchange (.ask (true,true)) (true,true) (.result (2,encodeBit (bit true))))) := by
   rw [runAt_eq_compiled, runRegion_eq_run]
@@ -1919,6 +1921,63 @@ example (reply : Bool × Bool) (p : FiniteTrace) :
 example : ∀ b, TraceLE (runAt (nestedProbe false) (nestedProbe false).start b)
     (runAt (outlinedProbe false) (outlinedProbe false).start b) :=
   (sourceIncluded_iff_traceLE _ _).1 (by decide)
+
+namespace HandledInstitution
+
+open Pending.WeakTree.Source.Handled
+open Pending.Check.Refinement.Ordered.Source.Institution (Sentence mapTable)
+open Silmaril.Logic.ITree
+
+private def forwardedCycle : RetainedBit.FiniteTrees.Silent.Cycles.Table 2 3 where
+  start := 2
+  program i :=
+    if i = 2 then .stop fun h => .jump 1 (h 0)
+    else if i = 1 then
+      .ask true (fun h => h 0)
+        (.stop fun h => .jump 1 (!(h 0))) (.stop fun h => .exit 2 (h 0))
+    else .stop fun h => .exit 0 (h 0)
+
+private def comparison : Sentence := ⟨3, 1, 2, sourceCycle, forwardedCycle⟩
+
+private def swap : Equiv.Perm Bool where
+  toFun := Bool.not
+  invFun := Bool.not
+  left_inv b := by cases b <;> rfl
+  right_inv b := by cases b <;> rfl
+
+example : (comparison.map swap).left.start = 1 ∧ (comparison.map swap).right.start = 2 :=
+  ⟨rfl, rfl⟩
+
+example (q : Bool) : translate (comparison.map swap) q =
+    (translate comparison q).translate (opcodeMap swap) :=
+  translate_map swap comparison q
+
+example (M : Model signature.toSignature) :
+    Satisfies M (comparison.map swap) ↔ Satisfies (M.reduct (opcodeMap swap).hom) comparison :=
+  satisfaction_reduct swap M comparison
+
+example (M : Model signature.toSignature) (reply : Bool × Bool) (x y : M.State) :
+    (M.reduct (opcodeMap swap).hom).step ⟨Bool × Bool, .ask (true,false)⟩ x reply y ↔
+      M.step ⟨Bool × Bool, .ask (false,false)⟩ x reply y :=
+  reduct_step swap M true false x y reply
+
+example (M : Model.{0,0} signature.toSignature) (q : Bool) :
+    TraceInstitution.Sat M (translate (comparison.map swap) q) :=
+  (satisfaction M _).1 ((check_iff_valid (comparison.map swap)).1 (by decide) M) q
+
+example : HasTrace (translate (comparison.map swap) false).program
+    (.exchange (.ask (false,false)) (false,false)
+      (.exchange (.ask (false,true)) (true,true) (.result (2,encodeBit (bit true))))) := by
+  change HasTrace (runAt (mapTable swap sourceCycle) sourceCycle.start false) _
+  rw [← runAt_map swap sourceCycle]
+  exact ((eventMap swap).hasTrace_lift_iff _ _).2
+    ⟨_, sourceCycle_visibleTrace, .exchange _ _ (.exchange _ _ (.result _))⟩
+
+open CategoryTheory in
+example : ¬ ∃ g : signature ⟶ signature, g.hom = eventMap (fun _ => false) :=
+  no_trace_arrow _ (fun hinj => Bool.noConfusion (hinj (a₁ := false) (a₂ := true) rfl))
+
+end HandledInstitution
 
 end SourceWeakTree
 
