@@ -111,6 +111,7 @@ inductive Statement where
   | setIndex (receiver subscript rhs : Lowering.Resolve.SourceExpr)
   | setIndexCompExpr (receiver subscript rhs : CompExpr)
   | augmentIndex (op : AugmentedOp) (receiver subscript rhs : Lowering.Resolve.SourceExpr)
+  | augmentName (op : AugmentedOp) (name : String) (rhs : Lowering.Resolve.SourceExpr)
   | addIndexCompExpr (receiver subscript rhs : CompExpr)
   | addNameCompExpr (name : String) (rhs : CompExpr)
   | eval (value : Lowering.Resolve.SourceExpr)
@@ -199,7 +200,7 @@ Command elaboration rejects invalid targets. -/
 
 @[expose] def Statement.localNames : Statement → Except Error (List String)
   | .assign name _ | .assignListComp name _ | .assignDictComp name _
-  | .assignCompExpr name _ | .addNameCompExpr name _ | .define name .. => pure [name]
+  | .assignCompExpr name _ | .addNameCompExpr name _ | .augmentName _ name _ | .define name .. => pure [name]
   | .assignTarget target _ =>
     return (← resolveTarget fileSlot .unsupportedAssignmentTarget target).2
   | .assignTargetCompExpr target _ => return (← parseAssignmentPattern fileSlot target).2
@@ -618,6 +619,10 @@ def compileBody (block : BlockContext) (statement : Statement) : StateT Program 
   | .augmentIndex op receiver subscript rhs => do
     let (code, reads) ← resolveAugmentIndex context receiver subscript rhs (Body.augmentIndexExpr op)
     return ⟨code, reads⟩
+  | .augmentName op name rhs => do
+    let (value, reads) ← readExpr context rhs
+    let target := fileSlot name
+    return ⟨.augmentNameExpr op target value, target :: reads⟩
   | .addIndexCompExpr receiver subscript rhs => do
     let (code, reads) ← resolveAddIndexCompExpr context receiver subscript rhs fun receiver subscript rhs =>
       Comprehensions.addIndexCode receiver subscript rhs Comprehensions.directStages

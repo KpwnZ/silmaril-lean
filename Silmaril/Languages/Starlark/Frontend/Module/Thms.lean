@@ -195,6 +195,30 @@ theorem augmentIndex_agrees (span : Span) (op : AugmentedOp) (receiver subscript
 
 abbrev addIndex_agrees (span : Span) := augmentIndex_agrees span .add
 
+/-- The name is a local declaration. Its old slot is read before the RHS,
+and the write uses the exact state reached by the operation. -/
+theorem augmentName_agrees (span : Span) (op : AugmentedOp) (name : String) (value : CallOperand)
+    (rhs : LoweredOperand) (lowered : lowerOperand value = .ok rhs)
+    (block : Modules.Resolve.BlockContext) (program : Functions.Program)
+    (resolved : Functions.Lowering.Expr) (reads : List Binding)
+    (rhsRead : Resolve.resolveTracked block.reads rhs.expression = .ok (resolved, reads))
+    (available : List Functions.DeclarationId) (state : Lists.State)
+    (out : Lists.Outcome Lists.Iteration.Flow) :
+    let statement := Modules.Resolve.Statement.augmentName op name rhs.expression
+    let slot := Modules.fileSlot name
+    let code := Functions.Body.augmentNameExpr op slot resolved
+    lowerBodyStmt span (.augmentName op name value) = .ok ⟨statement, rhs.applications⟩ ∧
+      statement.localNames = .ok [name] ∧
+      Modules.Resolve.compileBody block statement program = .ok (⟨code, slot :: reads⟩, program) ∧
+      (Functions.Exec program available state code out ↔
+        (Lists.Outcome.resume (state.read (.bound slot)) fun previous next =>
+          Lists.Outcome.resume (denoteExpr program available resolved next) fun value next =>
+            Lists.Outcome.resume (Functions.applyAugmented op previous value next) fun result next =>
+              .ok .next (next.write slot result)) = out) := by
+  refine ⟨?_, rfl, Modules.Resolve.compileBody_augmentName _ _ _ _ _ _ _ rhsRead,
+    exec_augmentNameExpr_iff_denoteExpr _ _ _ _ _ _ _⟩
+  simp [lowerBodyStmt_augmentName, lowered, bind, Except.bind, pure, Except.pure]
+
 /-- The collected loop binders are the target leaves followed by the suite's
 binders. The iterable contributes reads only. -/
 theorem forIn_localNames (target : TargetPattern) (iterable : Resolve.SourceExpr)

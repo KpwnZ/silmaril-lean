@@ -280,6 +280,9 @@ def lowerBodyStmt (span : Span) (source : FunctionStmt) : Except Diagnostic Lowe
     let rhs ← lowerOperand value
     return ⟨.augmentIndex op receiver.expression subscript.expression rhs.expression,
       receiver.applications ++ subscript.applications ++ rhs.applications⟩
+  | .augmentName op name value =>
+    let rhs ← lowerOperand value
+    return ⟨.augmentName op name rhs.expression, rhs.applications⟩
 termination_by sizeOf source
 decreasing_by all_goals (simp_all <;> omega)
 
@@ -294,6 +297,12 @@ theorem lowerBodyStmt_augmentIndex (span : Span) (op : AugmentedOp) (receiver su
   rw [lowerBodyStmt.eq_11]
 
 abbrev lowerBodyStmt_addIndex (span : Span) := lowerBodyStmt_augmentIndex span .add
+
+theorem lowerBodyStmt_augmentName (span : Span) (op : AugmentedOp) (name : String) (value : CallOperand) :
+    lowerBodyStmt span (.augmentName op name value) = (do
+      let rhs ← lowerOperand value
+      return ⟨.augmentName op name rhs.expression, rhs.applications⟩) := by
+  rw [lowerBodyStmt.eq_12]
 
 /-- Preserve source-order locations and normalize the three store operands. -/
 theorem lowerBodyStmt_setIndex (span : Span) (receiver subscript value : CallOperand) :

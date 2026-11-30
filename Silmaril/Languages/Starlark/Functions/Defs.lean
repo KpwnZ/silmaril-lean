@@ -29,6 +29,7 @@ inductive Body where
   | assignTargetScoped (target : LoopTarget) (rhs : Body)
   | setIndexExpr (receiver subscript rhs : Lowering.Expr)
   | augmentIndexExpr (op : AugmentedOp) (receiver subscript rhs : Lowering.Expr)
+  | augmentNameExpr (op : AugmentedOp) (target : Binding) (rhs : Lowering.Expr)
   /-- Add two saved values using the integer augmented-assignment profile. -/
   | assignIntegerAdd (target left right : Binding)
   | evalExpr (value : Lowering.Expr)
@@ -159,7 +160,8 @@ def Body.validateIn (inLoop : Bool) : Body → Except CallStaticError Unit
   | .breakLoop => if inLoop then pure () else throw .breakOutsideLoop
   | .continueLoop => if inLoop then pure () else throw .continueOutsideLoop
   | .call _ _ arguments => arguments.validate
-  | .returnExpr value | .assignExpr _ value | .assignTargetExpr _ value | .evalExpr value => value.validateCalls
+  | .returnExpr value | .assignExpr _ value | .assignTargetExpr _ value | .evalExpr value
+  | .augmentNameExpr _ _ value => value.validateCalls
   | .setIndexExpr receiver subscript rhs => do
     rhs.validateCalls
     receiver.validateCalls
@@ -220,14 +222,17 @@ def applyIndexedAdd : Lists.Value → Lists.Value → Meaning Lists.Value
       | _ => .error (.wrongCellKind address)) state) fun () => pure (.list address)
   | left, right => fromExcept (applyIntegerAdd left right)
 
-/-- Non-additive indexed operations use the scalar integer denotation.
+/-- The shared operation for direct name and indexed augmentation.
+Non-additive operations use the scalar integer denotation.
 Addition retains its in-place list case and existing type error. -/
-def applyIndexedAugment : AugmentedOp → Lists.Value → Lists.Value → Meaning Lists.Value
+def applyAugmented : AugmentedOp → Lists.Value → Lists.Value → Meaning Lists.Value
   | .add, left, right => applyIndexedAdd left right
   | op, .scalar (.int left), .scalar (.int right) =>
     let result := (Starlark.applyBinary op.binaryOp (.int left) (.int right)).map Lists.Value.scalar
     fromExcept (result.mapError Error.augmentedArithmetic)
   | op, left, right => throw (.augmentedType op left right)
+
+abbrev applyIndexedAugment := applyAugmented
 
 def assignIntegerAdd (target left right : Binding) : Meaning Flow := do
   let left ← fun state : State => state.read (.bound left)
