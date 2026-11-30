@@ -31,7 +31,7 @@ inductive Parses : List Bytes → Request → Prop where
 
 abbrev decodeLog := WireHistory.decodeLogWith decode
 abbrev Decodes := WireHistory.DecodesWith Parses
-abbrev complete := WireHistory.completeWith decode
+abbrev complete := WireHistory.completeWith (Resp := Response) decode
 
 /-- Interpret successful router dispatches on the shared store. The original
 router still checks set choices and observes concrete hash enumeration orders. -/

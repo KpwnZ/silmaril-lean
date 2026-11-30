@@ -54,14 +54,14 @@ theorem prefix_slotsWith {Req Err : Type}
     calls.map (fun call => (⟨call.id, call.invoked, call.returned⟩ : Slot)) = slots :=
   Proofs.Servers.Redis.WireExec.prefix_slotsWith exactLog h
 
-theorem completeWith_iff {Req Err : Type}
+theorem completeWith_iff {Req Err HandlerError : Type}
     {decodeArgv : List Bytes → Except Err Req}
     {frames : Nat → Bytes → List Slot → History Req → Prop}
     (exactLog : ∀ client bytes slots calls,
       WireHistory.decodeLogWith decodeArgv client bytes slots = some calls ↔
         frames client bytes slots calls)
-    (clients : List ClientLog) (reply : Nat → FrameReply)
-    (history : Completed (Action Req) ActionReply) :
+    (clients : List ClientLog) (reply : Nat → FrameReply HandlerError)
+    (history : Completed (Action Req) (ActionReply (Except HandlerError Data.Reply))) :
     completeWith decodeArgv clients reply = some history ↔
       Clean clients reply ∧ ∃ calls,
         List.Forall₂ (fun log actions => ∃ decoded,
@@ -117,12 +117,12 @@ theorem wireReplay_iff (limits : Limits) (initial : Data.Store) (clients : List 
       Data.AdmissibleHistory.replay (Data.TypedExec.atomic limits) initial (history, choices) outcome := by
   simp [wireReplay, wireReplayWith, clean, Data.TypedExec.atomic, WireHistory.observedStep_eq]
 
-theorem wireOutcomesWith_iff {Req Err : Type}
+theorem wireOutcomesWith_iff {Req Err HandlerError : Type}
     {decodeArgv : List Bytes → Except Err Req}
-    (step typed : State.Atomic Data.Store Req Response) (agrees : step = typed)
-    (initial : Data.Store) (clients : List ClientLog) (reply : Nat → FrameReply)
-    (outcome : Outcome (Action Req) ActionReply)
-    {history : Completed (Action Req) ActionReply}
+    (step typed : State.Atomic Data.Store Req (Except HandlerError Data.Reply)) (agrees : step = typed)
+    (initial : Data.Store) (clients : List ClientLog) (reply : Nat → FrameReply HandlerError)
+    (outcome : Outcome (Action Req) (ActionReply (Except HandlerError Data.Reply)))
+    {history : Completed (Action Req) (ActionReply (Except HandlerError Data.Reply))}
     (clean : completeWith decodeArgv clients reply = some history) :
     (∃ choices, wireReplayWith decodeArgv step initial clients reply choices outcome) ↔
       Data.AdmissibleHistory.admissible (Data.TypedExec.atomicWith typed) initial history outcome :=
@@ -136,21 +136,22 @@ theorem wireOutcomes_iff (limits : Limits) (initial : Data.Store) (clients : Lis
   wireOutcomesWith_iff _ _ (WireHistory.observedStep_eq limits) initial clients reply outcome clean
 
 /-- Each inner operation is paired with its queued frame ID at the same position. -/
-theorem occurrences_exact {Req : Type} (batch : Batch Req) (replies : List Response)
+theorem occurrences_exact {Req Resp : Type} (batch : Batch Req) (replies : List Resp)
     (lengths : batch.fifo.length = replies.length) :
     (batch.occurrences replies).map Prod.fst = batch.queued.map Invocation.id ∧
       (batch.occurrences replies).map Prod.snd = Data.TypedExec.batchLog batch.fifo replies :=
   Proofs.Servers.Redis.WireExec.occurrences_exact batch replies lengths
 
-theorem replay_execWith {Req Err : Type} {decodeArgv : List Bytes → Except Err Req}
+theorem replay_execWith {Req Err HandlerError : Type} {decodeArgv : List Bytes → Except Err Req}
     {frames : Nat → Bytes → List Slot → History Req → Prop}
     (exactLog : ∀ client bytes slots calls,
       WireHistory.decodeLogWith decodeArgv client bytes slots = some calls ↔
         frames client bytes slots calls)
-    {step typed : State.Atomic Data.Store Req Response} (sameStep : step = typed)
+    {step typed : State.Atomic Data.Store Req (Except HandlerError Data.Reply)} (sameStep : step = typed)
     {initial final : Data.Store} {clients : List ClientLog}
-    {reply : Nat → FrameReply} {choices : List Nat} {front back : List (State.Op (Action Req) ActionReply)}
-    {batch : Batch Req} {replies : List Response} {log : ClientLog}
+    {reply : Nat → FrameReply HandlerError} {choices : List Nat}
+    {front back : List (State.Op (Action Req) (ActionReply (Except HandlerError Data.Reply)))}
+    {batch : Batch Req} {replies : List (Except HandlerError Data.Reply)} {log : ClientLog}
     {beforeSlots queuedSlots afterSlots : List Slot} {unbatchedBefore unbatchedAfter : History Req}
     (member : log ∈ clients)
     (layout : log.layout = .transaction beforeSlots batch.multi queuedSlots batch.exec afterSlots)

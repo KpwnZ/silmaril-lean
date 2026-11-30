@@ -23,7 +23,7 @@ inductive Parses : List Bytes → Request → Prop where
 abbrev decodeFrame := WireHistory.decodeFrameWith decode
 abbrev decodeLog := WireHistory.decodeLogWith decode
 abbrev Decodes := WireHistory.DecodesWith Parses
-abbrev complete := WireHistory.completeWith decode
+abbrev complete := WireHistory.completeWith (Resp := Response) decode
 
 def observedStep (limits : Limits) : State.Atomic Data.Store Request Response :=
   Data.Sequential.sumAtomic (SortedSets.observedStep limits) Data.Stream.atomic

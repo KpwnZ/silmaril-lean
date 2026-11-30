@@ -135,12 +135,20 @@ theorem decodeLog_iff (client : Nat) (bytes : Bytes) (slots : List Slot) (calls 
     decodeLog client bytes slots = some calls ↔ Decodes client bytes slots calls :=
   Proofs.Servers.Redis.WireHistory.decodeLog_iff client bytes slots calls
 
+/-- Each replayed operation retains its original frame ID, with the order chosen by replay. -/
+theorem replayWith_occurrences {Req Err Resp : Type} {decodeArgv : List Bytes → Except Err Req}
+    {step : State.Atomic Data.Store Req Resp} {initial final : Data.Store} {clients : List ClientLog}
+    {reply : Nat → Resp} {choices : List Nat} {log : List (State.Op Req Resp)}
+    (ran : wireReplayWith decodeArgv step initial clients reply choices (log, final)) :
+    (log.map State.Op.id).Perm (clients.flatMap (fun client => client.slots.map Slot.id)) :=
+  Proofs.Servers.Redis.WireHistory.replayWith_occurrences ran
+
 /-- A composed unbatched router and its typed handler admit the same identified
 logs, concrete replies and entire final stores. -/
-theorem wireOutcomesWith_iff {Req Err : Type} {decodeArgv : List Bytes → Except Err Req}
-    (step typed : State.Atomic Data.Store Req Response) (agrees : step = typed)
-    (initial : Data.Store) (clients : List ClientLog) (reply : Nat → Response)
-    (outcome : Outcome Req Response) :
+theorem wireOutcomesWith_iff {Req Err Resp : Type} {decodeArgv : List Bytes → Except Err Req}
+    (step typed : State.Atomic Data.Store Req Resp) (agrees : step = typed)
+    (initial : Data.Store) (clients : List ClientLog) (reply : Nat → Resp)
+    (outcome : Outcome Req Resp) :
     (∃ choices, wireReplayWith decodeArgv step initial clients reply choices outcome) ↔
       ∃ history, completeWith decodeArgv clients reply = some history ∧
         Data.AdmissibleHistory.admissible typed initial history outcome :=

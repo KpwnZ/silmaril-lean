@@ -16,7 +16,7 @@ abbrev Decoded := WireExec.Decoded Request
 
 abbrev Decodes := WireExec.DecodesWith WireHistory.Foundation.Decodes
 abbrev decodeClient := WireExec.decodeClientWith WireHistory.Foundation.decode
-abbrev complete := WireExec.completeWith WireHistory.Foundation.decode
+abbrev complete := WireExec.completeWith (HandlerError := Data.Error) WireHistory.Foundation.decode
 
 def atomic (limits : Limits) : State.Atomic Data.Store Action ActionReply :=
   Data.TypedExec.atomicWith (WireHistory.Foundation.atomic limits)
