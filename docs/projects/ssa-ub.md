@@ -1786,6 +1786,24 @@ ordered exit in both programs. The third field separates the ordinary
 returns, and selecting that exit as UB hides the difference.
 [Original named tree handling][ssa-ub-named-dispatch-handled]
 
+`Admission.observe_versionedRaw` compares the actual lexical
+`runSSA` tree after packet-local versioning with the original mutable
+tree at the version-zero store. It uses the same primitive trees,
+including their continuations at every typed reply, and keeps the full
+exit packet produced by the attached live-out reads.
+
+For admitted ordered Bit dispatchers, `Checked.observeVersioned_eq_handled`
+applies the same typed handler, constructor decoder and exit selection
+to those trees. Ordinary returns retain the original exit number,
+ordered tuple and final handler state. Fault and divergence observations
+also agree, and a selected return becomes UB at the shared observation
+boundary. With the caller Bit bound at version zero, the resulting
+observation agrees with the installed coded entry. Acceptance and the
+cutoff countermodel for the same sentence therefore transport to the
+two actual generated SSA runners. The state-changing poll regression
+checks the third-field distinction and selected-exit UB at those runners.
+[Versioned named observations][ssa-ub-named-dispatch-versioned]
+
 ## Coverage and gaps
 
 | Language | Refinement and institutions in the repository | UB construction and remaining hypotheses |
@@ -1963,6 +1981,7 @@ lake build --wfail +Silmaril.SSA.Isotope.Institution.UndefinedBehaviour.LambdaSS
 [ssa-ub-named-ordered-liveout-silent]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Thms.lean
 [ssa-ub-named-ordered-identity]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Identity/Thms.lean
 [ssa-ub-open-guarded-silent]: ../../Silmaril/SSA/Isotope/Institution/UndefinedBehaviour/LambdaSSA/Overlay/Shape/Separation/DependentRequestTree/Native/OpenOperands/Step/Silent/Thms.lean
+[ssa-ub-named-dispatch-versioned]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Handled/Versioned/Thms.lean
 [ssa-ub-named-dispatch-handled]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Handled/Thms.lean
 [ssa-ub-named-dispatch-opcode-composition]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Opcode/Composition/Thms.lean
 [ssa-ub-named-dispatch-opcode-compilation]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Opcode/Compilation/Thms.lean

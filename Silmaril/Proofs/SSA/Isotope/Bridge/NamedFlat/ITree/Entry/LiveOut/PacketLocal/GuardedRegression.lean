@@ -9,6 +9,7 @@ import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Gua
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Handled.Thms
+import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Handled.Versioned.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.State.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Verdict.Thms
@@ -1724,7 +1725,7 @@ example :
   have hit := WithTop.coe_le_coe.mp order (Set.mem_singleton _)
   simp [projectedList, Recognize.bitValue] at hit
 
-example :
+private theorem handled_selected :
     LiveOutList.observeHandled (callerSource true) keys three (stores leftBit) literalValues
       unitHandler 0 selectLast = ⊤ := by
   refine (LiveOutList.observeHandled_eq_observeNamed (callerSource true) keys three (stores leftBit)
@@ -1756,6 +1757,35 @@ example :
           prim s noSelection :=
   LiveOutList.compareCallers_handled_countermodel (checkedCaller false) (checkedCaller true)
     configurations replies stores stores noSelection noSelection wholeRejects
+
+-- The installed SSA performs the same poll and returns the attached tuple.
+example (fixedLast : Bool) :
+    (checkedCaller fixedLast).observeVersioned (input leftBit) unitHandler 0 noSelection =
+      WithTop.some {Outcome.ret (1 : Tag) (projectedList [true, false, !fixedLast]) 1} :=
+  ((checkedCaller fixedLast).observeVersioned_eq_handled (input leftBit) unitHandler 0 noSelection).trans
+    (handled_left fixedLast)
+
+-- Selection tests the original exit number in the generated SSA packet.
+example :
+    (checkedCaller true).observeVersioned (input leftBit) unitHandler 0 selectLast = ⊤ :=
+  ((checkedCaller true).observeVersioned_eq_handled (input leftBit) unitHandler 0 selectLast).trans handled_selected
+
+example (c : Syntax.Payload Bit) (s : Nat) :
+    (checkedCaller false).observeVersioned (input c) unitHandler s noSelection ≤
+      (checkedCaller true).observeVersioned (input c) unitHandler s selectLast :=
+  LiveOutList.compareCallers_versioned_sound (checkedCaller false) (checkedCaller true)
+    configurations input input noSelection selectLast replies (by decide +kernel) ⟨Nat, c, unitHandler⟩ s
+
+example :
+    let cutoff := LiveOutList.callersCutoff (checkedCaller false) (checkedCaller true)
+      configurations replies noSelection noSelection
+    ∃ (c : Syntax.Payload Bit) (prim : Syntax.Primitives signature.Instr cutoff) (s : Fin cutoff),
+      ¬ (CodedModel.mk (Fin cutoff) c prim).Sat
+        (LiveOutList.refinementSentence (checkedCaller false) (checkedCaller true) noSelection noSelection) ∧
+      ¬ (checkedCaller false).observeVersioned (input c) prim s noSelection ≤
+        (checkedCaller true).observeVersioned (input c) prim s noSelection :=
+  LiveOutList.compareCallers_versioned_countermodel (checkedCaller false) (checkedCaller true)
+    configurations input input noSelection noSelection replies wholeRejects
 
 private abbrev swapStates : Equiv.Perm Nat := Equiv.swap 0 1
 
