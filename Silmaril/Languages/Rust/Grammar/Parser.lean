@@ -330,6 +330,12 @@ of trees is bounded by the original byte length. -/
 private def budget (eofByte : Nat) : Nat :=
   8 * eofByte + 16
 
+/-- Parse one function from the front of a tree list with the source-sized budget. -/
+public def functionPrefix (eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (FnItem × List TokenTree) := do
+  let (item, rest) ← parseFunction (budget eofByte) ⟨trees, eofByte⟩
+  return (item, rest.trees)
+
 /-- Implementation of the complete-file entry point. -/
 public def file (eofByte : Nat) (trees : List TokenTree) : Except Diagnostic File := do
   let items ← parseItems (budget eofByte) ⟨trees, eofByte⟩
