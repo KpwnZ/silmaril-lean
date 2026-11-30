@@ -10,7 +10,7 @@ namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow
 open Iris Iris.BI Iris.Std Lifetime
 open Operational (Location)
 
-variable {GF : BundledGFunctors} [TypeG GF]
+variable {GF : BundledGFunctors} [G : TypeG GF]
 local bi (IProp GF)
 
 /-- The ownership assertion `freeable_sz n size l` from
@@ -29,5 +29,10 @@ The pointee and the freeability assertion each have their own later. -/
 noncomputable def ownPtrOwnership (n size : Nat) (own : Ownership GF) : Ownership GF
   | tid, [.lit (.loc l)] => iprop(▷ ownedCells l own tid ∗ ▷ freeableSize n size l)
   | _, _ => iprop(False)
+
+/-- Lifetime inclusion derivable from the local and external contexts
+(`lft_contexts.v:89–90`). -/
+def LocalLifetimeIncl (E : ExternalCtx) (L : LocalCtx) (κ κ' : Lft) : Prop :=
+  ∀ q : Qp, localCtxAt (GF := GF) q L ⊢ □ (externalCtx E -∗ lft_incl G.atomicName κ κ')
 
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow

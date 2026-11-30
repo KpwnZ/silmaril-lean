@@ -221,9 +221,12 @@ with the other half, and recombines them into the full token at `κ`.
   check a typed write from a one-cell box and restoration after ending a
   fresh singleton lifetime. [Lean declarations][borrow-thms] ·
   [Clients][borrow-checks] · [Frozen rule][source-tctx-borrow]
-- `tctx_reborrow_uniq` needs `rebor` to restore the blocked longer reference
-  on death.
-  `type_deref_uniq_uniq_instr` uses `bor_acc` for the pointer cell and
+- `tctx_reborrow_uniq` derives the shorter-to-longer inclusion from the
+  lifetime contexts and calls `rebor`. It creates a hasty shorter reference
+  and blocks the original longer reference at the same path. The blocked
+  entry recovers the longer reference upon shorter-lifetime death.
+  [Lean declaration][borrow-thms] · [Unique reborrow][unique-reborrow]
+- `type_deref_uniq_uniq_instr` uses `bor_acc` for the pointer cell and
   `bor_shorten` for the unnested borrow. It also needs `bor_exists`,
   `bor_sep`, `bor_persistent_tok`, `bor_unnest`, and `lft_incl_glb`.
   [Borrow and dereference typing][reference-typing] · [Unique reborrow][unique-reborrow]
@@ -273,17 +276,56 @@ restore the caller's mask `E` containing `↑lftN`.
 | [`model/borrow.v`][raw-bor-create] | `d4135b7c9a639900bc4961abe2ccb630eb22c0fb732000e2a3db939299779442` |
 | [`model/primitive.v`][inh-frame] | `0d3ec2d22a8b7d9ecb5e68ee937bbfa813cbc04ef3cee46952e799b0785caabe` |
 
+## Reborrow and restoration
+
+`rebor` takes the persistent inclusion of the shorter lifetime into the
+original lifetime. It creates an index borrow backed by the shorter
+lifetime and uses its inheritance receipt to recover the original index.
+For a nonstatic shorter lifetime, the successor key is the multiset union
+of the original backing key and the shorter lifetime. The union retains
+repeated atoms. The inclusion rule combines independent fractional loans
+into a common fraction and recovers both original fractions. At `static`,
+the static token opens the index borrow directly.
+[Frozen `rebor`][source-rebor] · [Indexed unnest cases][source-idx-unnest] ·
+[Intersection loans][source-glb]
+
+`raw_idx_bor_unnest` opens the registry and verifies both registered keys.
+For a live successor, it removes the index slice and transfers the original
+delayed payload from its predecessor into a new successor slice. The
+predecessor is marked reborrowed and holds a unit count ticket. The
+successor's death shift fills the predecessor slot, then passes the
+recovered original index to the inheritance continuation. For a dead
+successor, unnesting allocates an empty borrow slice. Both branches close
+management at the caller's mask. [Registry update][source-raw-unnest] ·
+[Resource transition and restoration][source-raw-transfer]
+
+`raw_bor_shorten` reuses the raw borrow at an equal multiset key and uses
+the transfer for proper submultiset inclusion. Ordinary `bor_shorten`
+changes the inclusion to the existing backing key. `rebor` returns a
+separate death-triggered recovery wand. [Raw shortening][source-raw-shorten] ·
+[Ordinary shortening][shorten] · [Frozen `rebor`][source-rebor]
+
+The lifetime client uses a shorter borrow, ends its extra constituent,
+and reopens the recovered original. It also checks static access and
+recovery from borrowing at an already-dead key. The CPS client reborrows
+a unique reference made from a box, ends the extra lifetime, and recovers
+the longer reference with its full token and the blocked box.
+[Lifetime client][rebor-checks] · [CPS client][borrow-checks]
+
+| Frozen reborrow source | SHA-256 |
+| --- | --- |
+| [`lifetime/lifetime.v`][source-rebor] | `7f814e0f4580ddd7ba164d9a54eaebba71a6d2537bf898d30fee88db71f2e0d7` |
+| [`lifetime/model/reborrow.v`][source-raw-transfer] | `b852f30ef651c4a9cf0df8933f1043ee1b4330f7102ab4fc5dc491852bcb6997` |
+
 ## Remaining lifetime rules and adequacy
 
-- The remaining inclusion algebra includes intersection projections, greatest
-  lower bound and monotonicity. The token accessor for intersections with
-  unequal fractions still needs a proof.
+- The remaining inclusion algebra includes the right intersection projection
+  and monotonicity.
   [Inclusion and intersection signatures][inclusion]
-- The full `raw_bor_unnest` transition under the management invariant,
+- The general `idx_bor_unnest` and nested ordinary `bor_unnest`,
   standalone `bor_fake`, and the atomic and shared accessor rules remain.
-  The recursive predecessor construction operates on the indexed resources
-  furnished by the low-level rules.
-  [Source reborrow creation][reborrow-creation] · [Lifetime signatures][borrow-sig]
+  [Indexed unnest][source-idx-unnest] · [Nested unnest][source-bor-unnest] ·
+  [Lifetime signatures][borrow-sig]
 - The CPS model has a WP adequacy bridge and closed soundness from semantic
   typing of `main`. Semantic typing proofs for the remaining language rules,
   including lifetime creation and ending, are needed to cover the source
@@ -294,6 +336,7 @@ restore the caller's mask `E` containing `↑lftN`.
 
 ```sh
 lake build --wfail +Silmaril.Semantics.Rust.RustBelt.Lifetime.Checks \
+  +Silmaril.Semantics.Rust.RustBelt.Lifetime.ReborChecks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Checks
 scripts/check-layout.sh
@@ -347,6 +390,14 @@ scripts/check-layout.sh
 [derived-accessors]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L55-74
 [reference-typing]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/borrow.v#L15-195
 [source-tctx-borrow]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/borrow.v#L15-24
+[source-rebor]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L156-167
+[source-bor-unnest]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L169-180
+[source-raw-transfer]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/reborrow.v#L16-99
+[source-raw-unnest]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/reborrow.v#L101-146
+[source-raw-shorten]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/reborrow.v#L148-159
+[source-idx-unnest]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/reborrow.v#L161-182
+[source-glb]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/primitive.v#L354-374
+[rebor-checks]: ../../Silmaril/Semantics/Rust/RustBelt/Lifetime/ReborChecks.lean
 [borrow-thms]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Borrow/Thms.lean
 [borrow-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Borrow/Checks.lean
 [unique-type]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/uniq_bor.v#L11-22
