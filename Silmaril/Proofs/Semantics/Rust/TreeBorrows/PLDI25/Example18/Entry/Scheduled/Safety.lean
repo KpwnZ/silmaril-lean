@@ -52,6 +52,11 @@ private theorem fill_grammar {m : Model} {a b : Source.Expr} (k : List Source.Fr
     obtain ⟨aOk, restoreFrame⟩ := frame_grammar (b := b) nonresult h
     exact ⟨aOk, fun h => restoreRest (restoreFrame h)⟩
 
+theorem continuation_focus {m : Model} {a : Source.Expr} (k : List Source.Frame)
+    (running : a.toResult = none) (input : SourceContinuation m (Source.fill k a)) :
+    SourceContinuation m a :=
+  (fill_grammar (b := a) k running input).1
+
 private theorem body_grammar {m : Model} {eT eS : Source.Expr}
     (body : Callee.Body m.allowed m.scalarRel m.resultRel eT eS) :
     SourceContinuation m eS := by

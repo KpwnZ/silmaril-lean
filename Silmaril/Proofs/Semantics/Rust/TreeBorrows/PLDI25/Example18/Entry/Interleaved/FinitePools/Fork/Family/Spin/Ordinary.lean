@@ -21,7 +21,7 @@ open PhaseScheduler (Model)
 open Concurrent (Reducible)
 open Example18.Entry
 
-private theorem cycle_progress {m : Model} {site : Site} {s : Sparse.State}
+theorem cycle_progress {m : Model} {site : Site} {s : Sparse.State}
     {e : Source.Expr} {source : Thread} (tables : Tables m site)
     (permit : PhaseScheduler.Peer.StablePermit site.place s)
     (phase : Cycling site (some (.inl e)) (some source)) :
@@ -31,7 +31,7 @@ private theorem cycle_progress {m : Model} {site : Site} {s : Sparse.State}
   | write => exact ⟨_, _, Readers.Loop.store permit.toPermit⟩
   | discard => exact ⟨_, _, Readers.Loop.bind s⟩
 
-private theorem cycle_step {m : Model} {site : Site} {t s t' : Sparse.State}
+theorem cycle_step {m : Model} {site : Site} {t s t' : Sparse.State}
     {e : Source.Expr} {source next : Thread} (tables : Tables m site)
     (pt : PhaseScheduler.Peer.StablePermit site.place t) (ps : PhaseScheduler.Peer.StablePermit site.place s)
     (phase : Cycling site (some (.inl e)) (some source))
@@ -49,7 +49,7 @@ private theorem cycle_step {m : Model} {site : Site} {t s t' : Sparse.State}
     obtain ⟨rfl, rfl⟩ := Readers.Loop.bind_inv actual
     exact ⟨_, _, _, rfl, Readers.Loop.bind s, .call, .idle⟩
 
-private theorem cycle_at {site : Site} {t s : Pool}
+theorem cycle_at {site : Site} {t s : Pool}
     (cycle : Cycling site t.threads[site.peer + 1]? s.threads[site.peer + 1]?) :
     ∃ e f, t.threads[site.peer + 1]? = some (.inl e) ∧
       s.threads[site.peer + 1]? = some (.inl f) ∧ Cycling site (some (.inl e)) (some (.inl f)) := by
@@ -73,7 +73,7 @@ private theorem selected_bound {m : Model} {site : Site} {fs : List Footprint} {
     rw [(pool_lengths rel).1] at bound
     exact ⟨j, _, rfl, List.getElem?_eq_some_iff.mpr ⟨by omega, rfl⟩⟩
 
-private theorem shadow_replace (site : Site) {plans : Plans} (p : Pool) {i : Nat}
+theorem shadow_replace (site : Site) {plans : Plans} (p : Pool) {i : Nat}
     (visible : pendingAt plans i = none) (next : Thread) (state : Sparse.State) :
     mask plans (park site (p.replace i next state)) =
       (mask plans (park site p)).replace i (if i = site.peer + 1 then .inr (.val []) else next) state := by

@@ -1856,9 +1856,11 @@ private def spinFootprints : List Footprint := [[additional], [q], [p]]
 private def spinA : Fork.Family.Plan := ⟨[], [additional], .val [], .val [], forkChild, forkChild⟩
 private def spinPlans : Fork.Family.Plans := [some spinA, some planB, none]
 
-private def spinStart : Example18.Pool :=
-  pool (.inr (.val []), aliased) [.inl (seq (.fork forkChild) (.val [])),
+private def spinStartWith (main : Thread) : Example18.Pool :=
+  pool (main, aliased) [.inl (seq (.fork forkChild) (.val [])),
     .inl (seq (.fork otherChild) (.val [])), .inl Readers.Loop.call]
+
+private def spinStart : Example18.Pool := spinStartWith (.inr (.val []))
 
 private theorem spin_tables : Fork.Family.Spin.Tables spinModel spinSite := ⟨rfl, rfl, rfl⟩
 
@@ -1944,32 +1946,45 @@ private theorem spin_discard {pool : Example18.Pool} (found : pool.threads[3]? =
     Fork.Step spinProgram pool 3 [] (spinDiscard pool) :=
   Fork.empty_step_iff.mpr (.run found (Readers.Loop.bind pool.state))
 
-private def spinAfterBirths : Example18.Pool :=
-  let a := bornPeer (spinDispatch spinStart) 1 (.val []) forkChild
+private def spinAfterBirths (main : Thread) : Example18.Pool :=
+  let a := bornPeer (spinDispatch (spinStartWith main)) 1 (.val []) forkChild
   bornPeer (writeChild a 4 additional 40) 2 (.val []) otherChild
 
-private def spinMid : Example18.Pool := spinWrite spinAfterBirths
+private def spinMidWith (main : Thread) : Example18.Pool := spinWrite (spinAfterBirths main)
+private def spinMid : Example18.Pool := spinMidWith (.inr (.val []))
 
-private theorem spin_permit_after_births : StablePermit p spinAfterBirths.state :=
+private theorem spin_permit_after_births (main : Thread) : StablePermit p (spinAfterBirths main).state :=
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
     (before := aliased) ⟨rfl, rfl⟩ (family_permit (b := 2) (by decide) (by decide))
 
-private def spinEnd : Example18.Pool :=
-  let resumed := spinDiscard (returnChild (returnChild spinMid 1) 2)
+private def spinFinishPeers (mid : Example18.Pool) : Example18.Pool :=
+  let resumed := spinDiscard (returnChild (returnChild mid 1) 2)
   let wrote := writeChild (returnChild resumed 4) 5 q 30
   returnChild wrote 5
 
-private theorem spin_to_mid : Fork.Finite.Steps spinProgram spinStart [3, 1, 4, 2, 3] spinMid := by
+private def spinEnd : Example18.Pool := spinFinishPeers spinMid
+
+private theorem spin_to_mid_with (main : Thread) :
+    Fork.Finite.Steps spinProgram (spinStartWith main) [3, 1, 4, 2, 3] (spinMidWith main) := by
   refine .cons (spin_dispatch rfl) (.cons (Fork.fork_selected (i := 1) rfl) ?_)
   refine .cons (live_child_store (i := 4) rfl (family_permit (b := 4) (by decide) (by decide))) ?_
-  exact .cons (Fork.fork_selected (i := 2) rfl) (.cons (spin_write rfl spin_permit_after_births) .refl)
+  exact .cons (Fork.fork_selected (i := 2) rfl) (.cons (spin_write rfl (spin_permit_after_births main)) .refl)
 
-private theorem spin_to_end : Fork.Finite.Steps spinProgram spinMid [1, 2, 3, 4, 5, 5] spinEnd := by
+private theorem spin_to_mid : Fork.Finite.Steps spinProgram spinStart [3, 1, 4, 2, 3] spinMid :=
+  spin_to_mid_with _
+
+private def spinMidAt (main : PhaseScheduler.Slot) : Example18.Pool :=
+  pool main (spinMid.threads.drop 1)
+
+private theorem spin_to_end_at (main : PhaseScheduler.Slot) (ready : StablePermit q main.2) :
+    Fork.Finite.Steps spinProgram (spinMidAt main) [1, 2, 3, 4, 5, 5] (spinFinishPeers (spinMidAt main)) := by
   refine .cons (live_child_return (i := 1) rfl) (.cons (live_child_return (i := 2) rfl) ?_)
   refine .cons (spin_discard rfl) (.cons (live_child_return (i := 4) rfl) ?_)
-  refine .cons (live_child_store (i := 5) rfl ?_) (.cons (live_child_return (i := 5) rfl) .refl)
-  exact Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
-    (before := aliased) ⟨rfl, rfl⟩ (family_permit (b := 3) (by decide) (by decide))
+  exact .cons (live_child_store (i := 5) rfl ready) (.cons (live_child_return (i := 5) rfl) .refl)
+
+private theorem spin_to_end : Fork.Finite.Steps spinProgram spinMid [1, 2, 3, 4, 5, 5] spinEnd :=
+  spin_to_end_at (.inr (.val []), spinMid.state) (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
+    (before := aliased) ⟨rfl, rfl⟩ (family_permit (b := 3) (by decide) (by decide)))
 
 private theorem spin_cycle : Fork.Finite.Steps spinProgram spinEnd [3, 3, 3] spinEnd := by
   have closes : spinDiscard (spinWrite (spinDispatch spinEnd)) = spinEnd := by
@@ -1989,7 +2004,7 @@ private theorem spin_cycle : Fork.Finite.Steps spinProgram spinEnd [3, 3, 3] spi
     rfl
   have mid : StablePermit p spinMid.state :=
     Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.overwrite_permit
-      spin_permit_after_births p.location (.integer 20)
+      (spin_permit_after_births _) p.location (.integer 20)
   have ready : StablePermit p (spinDispatch spinEnd).state :=
     Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.overwrite_permit
       mid q.location (.integer 30)
@@ -2040,5 +2055,283 @@ private theorem spin_two_birth_fair :
   have safe : Fork.Finite.Safe spinProgram spinStart := Fork.Family.Spin.target_safe spin_tables spin_policy spin_related
   obtain ⟨source, fair, _⟩ := Fork.Family.Spin.match_rounds spin_tables spin_policy spin_related safe spinRun spin_fair
   exact ⟨spin_fair, rfl, rfl, rfl, source, fair⟩
+
+section GrowingSpin
+
+open Fork.Family.Spin.Entry (InitialPeers installed)
+open Scheduled.Read (FiniteCode codeRank threadRank)
+
+private def entryBase : OpenCall.Program := fun name => if name = "spin" then none else program name
+
+private theorem unit_apply (arg : Source.Result) :
+    (⟨"arg", .val []⟩ : OpenCall.Function).apply arg = .val [] := by
+  simp [OpenCall.Function.apply, Expr.subst, WellFounded.fix_eq]
+
+private theorem entryBase_tables : Callee.ProgramRel entryBase entryBase (fun _ => False) Eq Eq := by
+  intro name fn lookup
+  refine ⟨fn, lookup, ?_⟩
+  intro _ _ eq
+  subst_vars
+  by_cases spin : name = "spin"
+  · simp [entryBase, spin] at lookup
+  · have same := Option.some.inj (by simpa only [entryBase, program, ite_eq_right (fun eq => False.elim (spin eq))] using lookup)
+    subst fn
+    rw [unit_apply]
+    exact .ret (rt := .val []) rfl
+
+private def entrySpinModel (block : Block) : PhaseScheduler.Model :=
+  Scheduled.model entryBase entryBase (fun _ => False) Eq Eq view owners aliased (1, 0) 1 block
+    (.val []) (.val []) (.val []) (.val [])
+
+private theorem entrySpin_program (block : Block) :
+    (installed (entrySpinModel block) spinSite).targetProgram = spinProgram := by
+  funext name
+  by_cases spin : name = "spin" <;> simp [installed, entrySpinModel, Scheduled.model, spinProgram,
+    Readers.Loop.install, entryBase, spin, spinSite]
+
+private def entrySpinPool (side : Bool) : Example18.Pool :=
+  spinStartWith (Scheduled.initial aliased (1, 0) 1 (.val []) (.val []) side).1
+
+private theorem entry_spin_related : ∃ block, Policy (entrySpinModel block) spinFootprints ∧
+    Fork.Family.Spin.Entry.Programs (entrySpinModel block) spinSite ∧
+    Fork.Family.Spin.Entry.Related (entrySpinModel block) spinSite spinFootprints spinPlans
+      (entrySpinPool true) (entrySpinPool false) := by
+  have peers : InitialPeers Eq spinSite spinFootprints spinPlans (entrySpinPool true) (entrySpinPool false) := by
+    refine ⟨rfl, ⟨rfl, rfl, ?_⟩, rfl, rfl, .call, ?_⟩
+    · intro j f found
+      have ready := spin_permit_at found
+      rcases spin_footprint found with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+        exact ⟨_, _, rfl, rfl, .done, ready, ready⟩
+    · intro j plan found
+      rcases j with _ | (_ | (_ | j))
+      · cases Option.some.inj (Option.some.inj found)
+        exact ⟨⟨rfl, by simp [spinA]⟩, rfl, rfl, .done, .write (by simp [spinA]) rfl .done⟩
+      · cases Option.some.inj (Option.some.inj found)
+        exact ⟨⟨rfl, by simp [planB]⟩, rfl, rfl, .done, .write (by simp [planB]) rfl .done⟩
+      · cases Option.some.inj found
+      · simp [spinPlans] at found
+  exact Fork.Family.Spin.Entry.literal_related aliased_related aliased_wf aliased_wf incoming incoming
+    (byte (1, 0)) (fun _ _ _ _ impossible => nomatch impossible) entryBase_tables rfl rfl rfl
+    rfl rfl (fun _ impossible => impossible.elim) (fun _ impossible => impossible.elim) rfl peers
+    (fun {_ _} atPlace {_} member =>
+      let separate := spin_policy.permit atPlace member
+      ⟨separate.protectedBlock, separate.publicByte, fun _ impossible => impossible.elim⟩)
+    spin_policy.disjoint
+
+private def birthSchedule : List Nat := [3, 1, 4, 2, 3] ++ List.replicate 12 0
+
+private theorem entry_spin_birth_round :
+    ∃ main : PhaseScheduler.Slot, Fork.Finite.Steps spinProgram (entrySpinPool true) birthSchedule (spinMidAt main) ∧
+      Fork.Fair.Covers (entrySpinPool true) birthSchedule ∧
+      (∃ e, main.1 = .inl e ∧ FiniteCode e) ∧ StablePermit q main.2 := by
+  obtain ⟨block, atFT, _, fresh, preT, _, _, _⟩ :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Init.literal_alias_prefixes
+      (programT := spinProgram) (programS := spinProgram) (allowed := fun _ => False) (resultRel := Eq)
+      (argFT := .val []) (argFS := .val []) (argGT := .val []) (argGS := .val [])
+      aliased_related aliased_wf aliased_wf incoming incoming (byte (1, 0))
+      (fun _ _ _ _ impossible => nomatch impossible) (fun _ no => no.elim) (fun _ no => no.elim)
+  have movedA := (transport (p := additional) (v := .integer 40) (by decide)
+    (Nat.ne_of_lt (fresh.above additional.location (by decide))) (by rfl) preT).1
+  have movedP := (transport (p := p) (v := .integer 20) (by decide)
+    (Nat.ne_of_lt (fresh.above p.location (by decide))) (by rfl) movedA).1
+  have keepsQ := (transport (p := q) (v := .integer 30) (by decide)
+    (Nat.ne_of_lt (fresh.above q.location (by decide))) (by rfl) movedP).2
+  have ready := Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
+    keepsQ (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
+      (before := aliased) ⟨rfl, rfl⟩ (family_permit (b := 3) (by decide) (by decide)))
+  refine ⟨_, Fork.Finite.append (spin_to_mid_with _) (Fork.Finite.of_scheduled (prefix_pool movedP _)),
+    covers_indices ?_, ⟨_, rfl, ?_⟩, ready⟩
+  · intro i bound
+    change i < 4 at bound
+    have indexes : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
+    rcases indexes with rfl | rfl | rfl | rfl <;> decide
+  · exact ⟨⟨.inl rfl, rfl⟩, Scheduled.Read.after_f_code _ _ _ true⟩
+
+private theorem spin_body_rank (name : String) (fn : OpenCall.Function) (arg : Source.Result)
+    (lookup : spinProgram name = some fn) (code : FiniteCode (OpenCall.callExpr name arg)) :
+    FiniteCode (fn.apply arg) ∧ codeRank (fn.apply arg) < codeRank (OpenCall.callExpr name arg) := by
+  have admitted : name = "f" ∨ name = "g" := by
+    simpa only [OpenCall.callExpr, FiniteCode, Expr.val.injEq, List.cons.injEq, Sparse.Scalar.function.injEq,
+      and_true] using code.1
+  rcases admitted with rfl | rfl <;> cases Option.some.inj lookup <;>
+    rw [unit_apply] <;> exact ⟨trivial, by change (0 : Nat) < 3; decide⟩
+
+private theorem finish_spin_caller {initial target : Example18.Pool} {prefixSchedule : List Nat}
+    (safe : Fork.Finite.Safe spinProgram initial)
+    (noFork : ∀ {xs a b spawned}, Fork.Finite.Steps spinProgram initial xs a →
+      Fork.Step spinProgram a 0 spawned b → spawned = [])
+    (reached : Fork.Finite.Steps spinProgram initial prefixSchedule target) {thread : Thread}
+    (found : target.threads[0]? = some thread) (code : ∀ e, thread = .inl e → FiniteCode e) :
+    ∃ n last v, Fork.Finite.Steps spinProgram target (List.replicate n 0) last ∧
+      last.threads[0]? = some (.inr v) ∧ last.threads.length = target.threads.length ∧
+      ∀ i, i ≠ 0 → last.threads[i]? = target.threads[i]? := by
+  cases thread with
+  | inr v => exact ⟨0, target, v, .refl, found, rfl, fun _ _ => rfl⟩
+  | inl e =>
+    obtain ⟨spawned, after, edge⟩ := safe reached found
+    have empty := noFork reached edge
+    subst spawned
+    have head := Fork.empty_step_iff.mp edge
+    cases head with
+    | @run e' next nextState selected ordinary =>
+      cases Option.some.inj (found.symm.trans selected)
+      have ranked := Scheduled.Read.finite_step_of_dispatch spin_body_rank (code e rfl) ordinary
+      have atNext := List.getElem?_set_self (a := next) (List.getElem?_eq_some_iff.mp found).1
+      obtain ⟨n, last, v, run, ret, length, other⟩ := finish_spin_caller safe noFork
+        (Fork.Finite.append reached (.cons edge .refl)) atNext ranked.1
+      exact ⟨n + 1, last, v, .cons edge run, ret, length.trans List.length_set,
+        fun i apart => (other i apart).trans (List.getElem?_set_ne apart.symm)⟩
+termination_by (target.threads[0]?.map threadRank).getD 0
+decreasing_by
+  simp only [Concurrent.Pool.replace, atNext, found, Option.map_some, Option.getD_some]
+  exact ranked.2
+
+private theorem spin_cycle_at {base : Example18.Pool} (found : base.threads[3]? = some (.inl Readers.Loop.call))
+    (ready : StablePermit p base.state) :
+    Fork.Finite.Steps spinProgram base [3, 3, 3] ⟨base.threads, overwrite base.state p.location (.integer 20)⟩ := by
+  have bound := (List.getElem?_eq_some_iff.mp found).1
+  have liveBody : (spinDispatch base).threads[3]? = some (.inl (Readers.Loop.body p (.integer 20))) :=
+    List.getElem?_set_self bound
+  have liveDiscard : (spinWrite (spinDispatch base)).threads[3]? = some (.inl Readers.Loop.discard) :=
+    List.getElem?_set_self (by simpa only [spinDispatch, Concurrent.Pool.replace, List.length_set] using bound)
+  have shape : (spinDiscard (spinWrite (spinDispatch base))).threads = base.threads := by
+    change (((base.threads.set 3 _).set 3 _).set 3 _) = base.threads
+    rw [List.set_set, List.set_set, ← (List.getElem?_eq_some_iff.mp found).2, List.set_getElem_self]
+  have cycle : Fork.Finite.Steps spinProgram base [3, 3, 3] (spinDiscard (spinWrite (spinDispatch base))) :=
+    .cons (spin_dispatch found) (.cons (spin_write liveBody ready) (.cons (spin_discard liveDiscard) .refl))
+  have eq : spinDiscard (spinWrite (spinDispatch base)) =
+      ⟨base.threads, overwrite base.state p.location (.integer 20)⟩ := by
+    change (⟨(spinDiscard (spinWrite (spinDispatch base))).threads, overwrite base.state p.location (.integer 20)⟩ :
+      Example18.Pool) = _
+    rw [shape]
+  exact eq ▸ cycle
+
+private theorem repeated_spin_rounds {initial middle closed : Example18.Pool}
+    {first rest : List Nat} (initialRound : Fork.Finite.Steps spinProgram initial first middle)
+    (initialFair : Fork.Fair.Covers initial first) (firstNonempty : first ≠ [])
+    (nextRound : Fork.Finite.Steps spinProgram middle rest closed)
+    (nextFair : Fork.Fair.Covers middle rest) (restNonempty : rest ≠ [])
+    (onlyLoop : ∀ i, Fork.activeAt closed i → i = 3)
+    (running : closed.threads[3]? = some (.inl Readers.Loop.call)) (ready : StablePermit p closed.state) :
+    ∃ run : Fork.Fair.Run spinProgram initial, run.Fair ∧ run.pool 1 = middle ∧ run.pool 2 = closed := by
+  let settled : Example18.Pool := ⟨closed.threads, overwrite closed.state p.location (.integer 20)⟩
+  have again : overwrite settled.state p.location (.integer 20) = settled.state := by
+    unfold settled overwrite
+    congr 1
+    funext loc
+    by_cases same : loc = p.location <;> simp [same]
+  have ready' := Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.overwrite_permit
+    ready p.location (.integer 20)
+  have repeats : Fork.Finite.Steps spinProgram settled [3, 3, 3] settled := by
+    have once := spin_cycle_at (base := settled) running ready'
+    rw [again] at once
+    exact once
+  let run : Fork.Fair.Run spinProgram initial := {
+    pool := fun | 0 => initial | 1 => middle | 2 => closed | _ + 3 => settled
+    schedule := fun | 0 => first | 1 => rest | _ + 2 => [3, 3, 3]
+    start := rfl
+    steps := fun | 0 => initialRound | 1 => nextRound | 2 => spin_cycle_at running ready | _ + 3 => repeats
+    nonempty := fun | 0 => firstNonempty | 1 => restNonempty | _ + 2 => List.cons_ne_nil _ _ }
+  refine ⟨run, ?_, rfl, rfl⟩
+  intro n
+  rcases n with _ | (_ | (_ | n))
+  · exact initialFair
+  · exact nextFair
+  · intro i live
+    have := onlyLoop i live
+    subst i
+    exact List.mem_cons_self
+  · intro i live
+    have := onlyLoop i live
+    subst i
+    exact List.mem_cons_self
+
+private theorem change_fair_program {a b : OpenCall.Program} {p : Example18.Pool} (eq : a = b)
+    (run : Fork.Fair.Run a p) (fair : run.Fair) : (eq ▸ run : Fork.Fair.Run b p).Fair := by
+  subst b
+  exact fair
+
+/-- Both real births and the first child's write run before the caller
+passes Reserved. The second round finishes the peers and the caller.
+Under actual reachable source safety the concrete target has an infinite
+fair run and the original source pool has its fair match. -/
+private theorem spin_literal_birth_fair (safe : Fork.Finite.Safe spinProgram (entrySpinPool false)) :
+    ∃ target : Fork.Fair.Run spinProgram (entrySpinPool true),
+      target.Fair ∧ (target.pool 1).threads.length = 6 ∧ Fork.activeAt (target.pool 1) 0 ∧
+      (target.pool 2).threads[0]? = some (.inr (.val [])) ∧
+      (∃ source : Fork.Fair.Run spinProgram (entrySpinPool false), source.Fair) := by
+  obtain ⟨block, policy, programs, related⟩ := entry_spin_related
+  let m := entrySpinModel block
+  have eqT : (installed m spinSite).targetProgram = spinProgram := entrySpin_program block
+  have eqS : (installed m spinSite).sourceProgram = spinProgram := eqT
+  have realSafe : Fork.Finite.Safe (installed m spinSite).sourceProgram (entrySpinPool false) := eqS.symm ▸ safe
+  have adequacy := Fork.Family.Spin.Entry.adequacy programs policy related realSafe
+  have targetSafe : Fork.Finite.Safe spinProgram (entrySpinPool true) := eqT ▸ adequacy.targetSafe
+  have noFork {xs a b spawned} (run : Fork.Finite.Steps spinProgram (entrySpinPool true) xs a)
+      (edge : Fork.Step spinProgram a 0 spawned b) : spawned = [] := by
+    obtain ⟨_, _, _, _, _, sourceRun, policy', after⟩ := Fork.Family.Spin.Entry.match_steps programs policy
+      related realSafe (eqT.symm ▸ run)
+    exact (Fork.Family.Spin.Entry.match_caller programs policy' after
+      (Fork.Finite.reachable_safe realSafe sourceRun) (eqT.symm ▸ edge)).1
+  obtain ⟨main, born, firstFair, ⟨e, mainAt, code⟩, qReady⟩ := entry_spin_birth_round
+  let middle := spinMidAt main
+  let peersDone := spinFinishPeers middle
+  have finitePeers := spin_to_end_at main qReady
+  have reached := Fork.Finite.append born finitePeers
+  have callerAt : peersDone.threads[0]? = some (.inl e) := congrArg some mainAt
+  obtain ⟨n, last, v, tail, mainReturned, length, other⟩ :=
+    finish_spin_caller targetSafe (fun run step => noFork run step) reached callerAt
+      (fun e' h => (Sum.inl.inj h) ▸ code)
+  have round := Fork.Finite.append finitePeers tail
+  have overall := Fork.Finite.append born round
+  obtain ⟨_, _, _, _, _, _, empty, _⟩ := adequacy.returns (eqT.symm ▸ overall) mainReturned
+  rw [empty] at mainReturned
+  obtain ⟨_, fs, plans, s', _, _, _, final⟩ := Fork.Family.Spin.Entry.match_steps programs policy
+    related realSafe (eqT.symm ▸ overall)
+  obtain ⟨_, _, _, _, frames, _⟩ := final.family.framed
+  obtain ⟨_, _, _, _, _, permitT, _⟩ := frames.atPeer final.loopPlace
+  have looping : last.threads[3]? = some (.inl Readers.Loop.call) := other 3 (by decide)
+  have onlyLoop (i : Nat) (live : Fork.activeAt last i) : i = 3 := by
+    obtain ⟨expr, found⟩ := live
+    have bound := (List.getElem?_eq_some_iff.mp found).1
+    rw [length] at bound
+    change i < 6 at bound
+    have indexes : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 := by omega
+    rcases indexes with rfl | rfl | rfl | rfl | rfl | rfl
+    · rw [mainReturned] at found
+      cases found
+    · rw [other 1 (by decide)] at found
+      cases found
+    · rw [other 2 (by decide)] at found
+      cases found
+    · rfl
+    · rw [other 4 (by decide)] at found
+      cases found
+    · rw [other 5 (by decide)] at found
+      cases found
+  have nextFair : Fork.Fair.Covers middle ([1, 2, 3, 4, 5, 5] ++ List.replicate n 0) := by
+    intro i active
+    obtain ⟨expr, found⟩ := active
+    have bound := (List.getElem?_eq_some_iff.mp found).1
+    change i < 6 at bound
+    have indexes : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 := by omega
+    rcases indexes with rfl | rfl | rfl | rfl | rfl | rfl
+    · have positive : n ≠ 0 := by
+        intro eq
+        subst n
+        cases tail
+        rw [callerAt] at mainReturned
+        cases mainReturned
+      exact List.mem_append_right _ (List.mem_replicate.mpr ⟨positive, rfl⟩)
+    all_goals exact List.mem_append_left _ (of_decide_eq_true rfl)
+  obtain ⟨run, fair, firstEnd, secondEnd⟩ := repeated_spin_rounds born firstFair (by decide) round
+    nextFair (by simp) onlyLoop looping (permitT p (by simp [spinSite]))
+  obtain ⟨source, sourceFair, _⟩ := Fork.Family.Spin.Entry.match_rounds programs policy related realSafe
+    (eqT.symm ▸ run) (change_fair_program eqT.symm run fair)
+  refine ⟨run, fair, firstEnd ▸ rfl, ?_, secondEnd ▸ mainReturned, eqS ▸ ⟨source, sourceFair⟩⟩
+  rw [firstEnd]
+  exact ⟨e, congrArg some mainAt⟩
+
+end GrowingSpin
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools

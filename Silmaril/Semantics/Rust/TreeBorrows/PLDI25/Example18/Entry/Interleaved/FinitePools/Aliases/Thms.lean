@@ -3,6 +3,7 @@ module
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Aliases.Defs
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Adapter.Thms
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Aliases.Phase
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Aliases.Effect
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Pool
 
 public section
@@ -42,6 +43,16 @@ theorem step_effect {m : Model} (programs : RelatedPrograms m) {t s : Slot} {e :
       Phase m (next, t') (peer, s') ∧ (n = 0 → Callee.rank next < Callee.rank t.1) ∧
       ∀ p, PhaseScheduler.Peer.Policy m p → Unprotected p t.2 → Unprotected p s.2 → Keeps p t.2 t' ∧ Keeps p s.2 s' :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Aliases.step_effect programs phase running safe actual
+
+/-- Frame a certified paired peer effect through the literal caller prefix or a later phase. -/
+theorem frame_effect {m : Model} {fs : List Footprint} {t s : Example18.Pool} {j : Nat} {f : Footprint}
+    {nextT nextS : Thread} {stateT stateS : Sparse.State}
+    (programs : RelatedPrograms m) (policy : Policy m fs) (related : Aliases.Related m fs t s)
+    (atPlace : fs[j]? = some f) (next : PeerRelated m.scalarRel f nextT nextS)
+    (effect : PeerEffect m.scalarRel f t.state s.state stateT stateS) :
+    Aliases.Related m fs (t.replace (j + 1) nextT stateT) (s.replace (j + 1) nextS stateS) ∧
+      KeepsOthers fs (j + 1) t s (t.replace (j + 1) nextT stateT) (s.replace (j + 1) nextS stateS) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Aliases.frame_effect programs policy related atPlace next effect
 
 /-- Match a physical step from either aliased entry or a later phase,
 preserving all unselected peer frames. -/

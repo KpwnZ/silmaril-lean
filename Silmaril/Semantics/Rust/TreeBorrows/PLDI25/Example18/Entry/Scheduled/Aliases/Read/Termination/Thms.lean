@@ -24,6 +24,15 @@ theorem finite_step {program : OpenCall.Program} {pF pG : Sparse.Place}
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Termination.finite_step
     tables code actual
 
+/-- A finite caller step decreases the rank when each admitted dispatch does. -/
+theorem finite_step_of_dispatch {program : OpenCall.Program}
+    (dispatch : ∀ name fn arg, program name = some fn → FiniteCode (OpenCall.callExpr name arg) →
+      FiniteCode (fn.apply arg) ∧ codeRank (fn.apply arg) < codeRank (OpenCall.callExpr name arg))
+    {e : Source.Expr} {s s' : Sparse.State} {next : Thread}
+    (code : FiniteCode e) (actual : Step program s e next s') :
+    (∀ out, next = .inl out → FiniteCode out) ∧ threadRank next < codeRank e :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Termination.finite_step_of_dispatch dispatch code actual
+
 /-- Closure of the caller grammar only needs the installed bodies to
 belong to that grammar. Their lengths need not match the single-read budget. -/
 theorem finite_closes {program : OpenCall.Program}

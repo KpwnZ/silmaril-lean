@@ -20,6 +20,11 @@ theorem mask_visible {plans : Plans} (p : Pool) {i : Nat} (visible : pendingAt p
     (mask plans p).threads[i]? = p.threads[i]? :=
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.mask_visible p visible
 
+theorem visible_of_running {plans : Plans} {p : Pool} {i : Nat} {e : Source.Expr}
+    (running : (mask plans p).threads[i]? = some (.inl e)) : pendingAt plans i = none :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.visible_of_running
+    running
+
 theorem mask_replace {plans : Plans} (p : Pool) {i : Nat} (visible : pendingAt plans i = none)
     (next : Thread) (state : Sparse.State) :
     (mask plans p).replace i next state = mask plans (p.replace i next state) :=
