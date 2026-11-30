@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Defs
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry
 
 public section
@@ -20,6 +21,12 @@ theorem start_entry_call {programT programS : OpenCall.Program}
     FreshEntryCall (ownCall owners s.nextCall []) (initCall s) s.nextCall ∧
     OwnersBelow (ownCall owners s.nextCall []) (initCall s).nextTag :=
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.start_entry_call related wfT wfS bound
+
+/-- Opening the fresh call does not change access checks on old allocations. -/
+theorem write_after_init {s : Sparse.State} {p : Sparse.Place} {tree : Sparse.Tree}
+    (wf : Source.StateWF s) (lookup : s.blocks p.location.1 = some tree) :
+    ProtectedWrite.write tree (initCall s).calls p = ProtectedWrite.write tree s.calls p :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.write_after_init wf lookup
 
 /-- A successful literal mutable one-scalar retag under an operationally
 fresh call creates a strong Reserved tag whose exact initialized footprint
@@ -56,7 +63,9 @@ theorem retag_setup_reserved {programT programS : OpenCall.Program} {scalarRel :
         call tag cell.location loc (.reserved false) t' s' ∧
       Source.StateWF t' ∧ LocalCleanup t' s' loc cell.location cell.tag ∧
       OwnersBelow (ownCall owners call [(tag, loc)]) s'.nextTag ∧
-      PublicAt scalarRel t'.heap s'.heap loc :=
+      PublicAt scalarRel t'.heap s'.heap loc ∧
+      Activation.Site cell loc old s.nextTag call t' s' ∧
+      Outside loc.1 cell.location.1 t t' ∧ Outside loc.1 cell.location.1 s s' :=
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.retag_setup_reserved
     related wfT wfS rootT rootS opened bound pointer publicValue argFT argFS argGT argGS
 

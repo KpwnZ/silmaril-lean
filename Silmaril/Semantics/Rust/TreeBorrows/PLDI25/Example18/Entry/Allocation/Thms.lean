@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Thms
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation
 
 public section
@@ -55,13 +56,18 @@ theorem init_allocate_retag {programT programS : OpenCall.Program}
       let tag := [old, s.nextTag + 1]
       let owner := Entry.ownCall (Entry.ownCall owners c []) c [(tag, referent)]
       let privateView := localView view p.location
+      let tCall := Entry.initCall t
+      let sCall := Entry.initCall s
       Source.Steps (Head programT) 12 (entryExpr value argFT argGT true)
         t (Entry.beforeF p c argFT argGT true) t' ∧
       Source.Steps (Head programS) 12 (entryExpr value argFS argGS false)
         s (Entry.beforeF p c argFS argGS false) s' ∧
       OpenCall.FramedState scalarRel privateView owner c tag p.location referent (.reserved false) t' s' ∧
       Source.StateWF t' ∧ LocalCleanup t' s' referent p.location p.tag ∧
-      OwnersBelow owner s'.nextTag ∧ PublicAt scalarRel t'.heap s'.heap referent :=
+      OwnersBelow owner s'.nextTag ∧ PublicAt scalarRel t'.heap s'.heap referent ∧
+      Activation.Site p referent old (s.nextTag + 1) c t' s' ∧
+      FreshBlock s.heap block ∧
+      Entry.Outside referent.1 block tCall t' ∧ Entry.Outside referent.1 block sCall s' :=
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation.init_allocate_retag
     related wfT wfS rootT rootS publicByte bounds argFT argFS argGT argGS
 

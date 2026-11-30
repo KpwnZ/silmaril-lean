@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Defs
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Source.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Sparse.Thms
@@ -65,7 +66,7 @@ private def reservedChild (parent : Tag) (fresh : Sparse.NumericTag) (call : Cal
 private def retagged (s : Sparse.State) (loc : Location) (root : Sparse.Item) (call : CallId) :
     Sparse.State :=
   { s with
-    blocks := replaceBlock s.blocks loc.1 [reservedChild root.info.path s.nextTag call loc.2, root]
+    blocks := replaceBlock s.blocks loc.1 [root, reservedChild root.info.path s.nextTag call loc.2]
     nextTag := s.nextTag + 1 }
 
 private theorem root_read (root : Sparse.Item) (calls : List CallId) {via : Tag}
@@ -106,15 +107,16 @@ private theorem retag_root {s : Sparse.State} {loc : Location} {old : Sparse.Num
     simp [accessRelation, ne, pref, Relation.isLocal]
   have readRoot := root_read root s.calls info.2.1 active rootLocal
   have childTag : child.info.tag = s.nextTag := rfl
-  have readBlocks : (replaceBlock s.blocks loc.1 [child, root]).read s.calls ⟨loc, s.nextTag, 1⟩ =
+  have rootNe : root.info.tag ≠ s.nextTag := Nat.ne_of_lt (older wf lookup (by simp))
+  have readBlocks : (replaceBlock s.blocks loc.1 [root, child]).read s.calls ⟨loc, s.nextTag, 1⟩ =
       some (retagged s loc root call).blocks := by
     simp [Sparse.Blocks.read, Sparse.tagPath, replaceBlock, childTag, Sparse.Place.offsets,
-      List.range_succ, List.mapM_cons, readChild, readRoot, retagged]
+      List.range_succ, List.mapM_cons, readChild, readRoot, retagged, rootNe]
     funext b
     by_cases h : b = loc.1 <;> simp [replaceBlock, h]
-  have run : (replaceBlock s.blocks loc.1 (newChild root.info.path s.nextTag call :: [root])).read
+  have run : (replaceBlock s.blocks loc.1 [root, newChild root.info.path s.nextTag call]).read
       s.calls ⟨loc, s.nextTag, 1⟩ = some (retagged s loc root call).blocks := readBlocks
-  simp [retag, lookup, live, tag, fresh, run, retagged]
+  simp [retag, lookup, live, tag, fresh, run, insertChild, retagged]
 
 private theorem child_valid (parent : Tag) (tag : Sparse.NumericTag) (call : CallId) (off : Int) :
     (reservedChild parent tag call off).Valid := by
@@ -156,7 +158,7 @@ private theorem retagged_wf {s : Sparse.State} {loc : Location} {root : Sparse.I
   have childPath : child.info.path = [root.info.tag, s.nextTag] := by
     simp [Sparse.ItemInfo.path, newAnc, childTag]
   have rootActive := root_entry wf lookup allocated
-  have block_at : next.blocks loc.1 = some [child, root] := by simp [next, retagged, replaceBlock, child]
+  have block_at : next.blocks loc.1 = some [root, child] := by simp [next, retagged, replaceBlock, child]
   have block_other {b : Block} (h : b ≠ loc.1) : next.blocks b = s.blocks b := by
     simp [next, retagged, replaceBlock, h]
   have atLayout := layout_at block_at
@@ -172,17 +174,21 @@ private theorem retagged_wf {s : Sparse.State} {loc : Location} {root : Sparse.I
       subst infos
       simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at mem
       rcases mem with rfl | rfl
-      · exact Or.inl ⟨rfl, rfl⟩
       · exact Or.inr ⟨_, layout_at lookup, by simp⟩
+      · exact Or.inl ⟨rfl, rfl⟩
     · exact Or.inr ⟨infos, (oldLayout atLoc).symm.trans h, mem⟩
-  have newTreeValid : ∀ item ∈ [child.info, root.info],
+  have newTreeValid : ∀ item ∈ [root.info, child.info],
       item.tag < next.nextTag ∧
       (∀ p, item.protector = some p → p.call < next.nextCall) ∧
       (∀ parents parent rest, item.ancestors = parents ++ parent :: rest →
-        ∃ ancestor ∈ [child.info, root.info], ancestor.tag = parent ∧ ancestor.ancestors = parents) := by
+        ∃ ancestor ∈ [root.info, child.info], ancestor.tag = parent ∧ ancestor.ancestors = parents) := by
     intro item mem
     simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
     rcases mem with rfl | rfl
+    · refine ⟨Nat.lt_succ_of_lt fresh, ?_, ?_⟩
+      · simp [rootProt]
+      · intro parents parent rest ancestry
+        simp [rootAnc] at ancestry
     · refine ⟨Nat.lt_succ_self _, ?_, ?_⟩
       · intro p hp
         have eq : p = ⟨call, .strong⟩ := (Option.some.inj hp).symm
@@ -197,10 +203,6 @@ private theorem retagged_wf {s : Sparse.State} {loc : Location} {root : Sparse.I
         | cons hd tl =>
           have len := congrArg List.length ancestry
           simp at len
-    · refine ⟨Nat.lt_succ_of_lt fresh, ?_, ?_⟩
-      · simp [rootProt]
-      · intro parents parent rest ancestry
-        simp [rootAnc] at ancestry
   have layoutDomain (b : Block) : (next.blocks.layout b).isSome = (s.blocks.layout b).isSome := by
     by_cases h : b = loc.1
     · subst b
@@ -219,14 +221,14 @@ private theorem retagged_wf {s : Sparse.State} {loc : Location} {root : Sparse.I
         have eq := Option.some.inj hb
         subst infos
         refine ⟨(wf.metadata.treeValid _ _ (layout_at lookup)).1, ?_, ?_, newTreeValid⟩
-        · simp [childTag, Nat.ne_of_gt fresh]
+        · simp [childTag, Nat.ne_of_lt fresh]
         · refine ⟨root.info, by simp, rootAnc, rootProt, rootDefault, ?_⟩
           intro item mem
-          change item ∈ [child.info, root.info] at mem
+          change item ∈ [root.info, child.info] at mem
           simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
           rcases mem with rfl | rfl
-          · exact Or.inr (by simp [newAnc])
           · exact Or.inl rfl
+          · exact Or.inr (by simp [newAnc])
       · obtain ⟨positive, nd, rootSpec, oldItems⟩ :=
           wf.metadata.treeValid _ _ ((oldLayout atLoc).symm.trans hb)
         refine ⟨positive, nd, rootSpec, ?_⟩
@@ -245,20 +247,20 @@ private theorem retagged_wf {s : Sparse.State} {loc : Location} {root : Sparse.I
     · intro b
       rw [layoutDomain]
       exact wf.metadata.sameBlocks b
-  have parentPair {a c : Sparse.Item} (ma : a ∈ [child, root]) (mc : c ∈ [child, root])
+  have parentPair {a c : Sparse.Item} (ma : a ∈ [root, child]) (mc : c ∈ [root, child])
       (h : Source.childOrSelf a c) : a = c ∨ a = root ∧ c = child := by
     have ne : child ≠ root := fun eq => Nat.ne_of_lt fresh
       (congrArg (fun item : Sparse.Item => item.info.tag) eq).symm
     simp only [List.mem_cons, List.not_mem_nil, or_false] at ma mc
     rcases ma with rfl | rfl <;> rcases mc with rfl | rfl
     · exact Or.inl rfl
+    · exact Or.inr ⟨rfl, rfl⟩
     · rcases h with eq | mem
       · exact (ne eq).elim
       · simp [rootAnc] at mem
-    · exact Or.inr ⟨rfl, rfl⟩
     · exact Or.inl rfl
   have lookup_cases {b : Block} {tree : Sparse.Tree} (hb : next.blocks b = some tree) :
-      (b = loc.1 ∧ tree = [child, root]) ∨ (b ≠ loc.1 ∧ s.blocks b = some tree) := by
+      (b = loc.1 ∧ tree = [root, child]) ∨ (b ≠ loc.1 ∧ s.blocks b = some tree) := by
     by_cases eq : b = loc.1
     · subst b
       exact Or.inl ⟨rfl, Option.some.inj (hb.symm.trans block_at)⟩
@@ -278,15 +280,15 @@ private theorem retagged_wf {s : Sparse.State} {loc : Location} {root : Sparse.I
     rcases lookup_cases hb with ⟨rfl, rfl⟩ | ⟨_, old⟩
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
       rcases mem with rfl | rfl
-      · exact child_valid _ _ _ _
       · exact wf.items _ _ lookup _ (by simp)
+      · exact child_valid _ _ _ _
     · exact wf.items _ _ old item mem
   · intro b tree hb item mem rootPath
     rcases lookup_cases hb with ⟨rfl, rfl⟩ | ⟨_, old⟩
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
       rcases mem with rfl | rfl
-      · simp [newAnc] at rootPath
       · exact wf.roots _ _ lookup _ (by simp) rootAnc
+      · simp [newAnc] at rootPath
     · exact wf.roots _ _ old item mem rootPath
   · intro b tree hb a ma c mc parent off init
     rcases lookup_cases hb with ⟨rfl, rfl⟩ | ⟨_, old⟩
@@ -306,8 +308,8 @@ private theorem retagged_wf {s : Sparse.State} {loc : Location} {root : Sparse.I
     · rcases parentPair ma mc parent with rfl | ⟨rfl, rfl⟩
       · simp only [List.mem_cons, List.not_mem_nil, or_false] at mc
         rcases mc with rfl | rfl
-        · simp [reserved]
         · simp [rootProt, protectorActive] at prot
+        · simp [reserved]
       · have atLoc := child_init init
         simp [atLoc, Sparse.Item.effective, rootActive]
     · exact wf.protectedParents _ _ old a ma c mc parent off init prot
@@ -356,7 +358,7 @@ private theorem paired_roots {scalarRel : Sparse.Scalar → Sparse.Scalar → Pr
     simp only [List.map_cons, List.map_nil, rootPath, ← related.nextTag, rooted]
     let new := (reservedChild rs.info.path s.nextTag call loc.2).project off
     let prev := rs.project off
-    change ProtectedWrite.TreeEqual s.calls .forwards [new, prev] [new, prev]
+    change ProtectedWrite.TreeEqual s.calls .forwards [prev, new] [prev, new]
     have ne : new.tag ≠ prev.tag := by
       intro eq
       have length := congrArg List.length eq
@@ -366,8 +368,8 @@ private theorem paired_roots {scalarRel : Sparse.Scalar → Sparse.Scalar → Pr
     simp only [List.mem_cons, List.not_mem_nil, or_false] at ha hc
     rcases ha with rfl | rfl <;> rcases hc with rfl | rfl
     · exact ⟨rfl, .refl _⟩
-    · exact (ne same).elim
     · exact (ne same.symm).elim
+    · exact (ne same).elim
     · exact ⟨rfl, .refl _⟩
   · simpa [retagged, replaceBlock, h] using related.blocks b
 
@@ -431,79 +433,136 @@ theorem retag_reserved_runtime {s next : Sparse.State} {loc : Location} {call : 
     (found : tree.find? (fun item => item.info.tag == old) = some parent)
     (fresh : NoProtector s call) (run : retag s loc old call = some next) :
     ReservedRetag next call (parent.info.path ++ [s.nextTag]) loc := by
+  obtain ⟨matched, front, suffix, splitTree, before⟩ := List.find?_eq_some_iff_append.mp found
   let child := newChild parent.info.path s.nextTag call
   let initialized := reservedChild parent.info.path s.nextTag call loc.2
-  let inserted := replaceBlock s.blocks loc.1 (child :: tree)
+  have matchedTag : parent.info.tag = old := beq_iff_eq.mp matched
+  have split : tree.takeWhile (fun item => item.info.tag != parent.info.tag) = front ∧
+      tree.dropWhile (fun item => item.info.tag != parent.info.tag) = parent :: suffix := by
+    rw [splitTree, matchedTag]
+    clear splitTree found lookup run fresh
+    induction front with
+    | nil => simp [matchedTag]
+    | cons head tail ih =>
+      have noMatch : head.info.tag ≠ old := by simpa using before head (by simp)
+      have rest : ∀ a ∈ tail, !(a.info.tag == old) :=
+        fun a ha => before a (List.mem_cons_of_mem _ ha)
+      obtain ⟨take, drop⟩ := ih rest
+      simp [noMatch, take, drop]
+  let pre := front ++ parent :: suffix.takeWhile (beforeChildren parent)
+  let post := suffix.dropWhile (beforeChildren parent)
+  have oldTree : tree = pre ++ post := by
+    simp [pre, post, List.append_assoc, splitTree, List.takeWhile_append_dropWhile]
+  have insertion : insertChild parent child tree = pre ++ child :: post := by
+    simp [insertChild, split.1, split.2, pre, post, List.append_assoc]
+  let inserted := replaceBlock s.blocks loc.1 (pre ++ child :: post)
+  have live : call ∈ s.calls := by
+    by_cases h : call ∈ s.calls
+    · exact h
+    · simp [retag, h] at run
+  have opened : retag s loc old call =
+      if tree.any (fun item => item.info.tag == s.nextTag) then none else
+        (inserted.read s.calls ⟨loc, s.nextTag, 1⟩).bind
+          (fun blocks => some {s with blocks, nextTag := s.nextTag + 1}) := by
+    have insertedEq : insertChild parent (newChild parent.info.path s.nextTag call) tree =
+        pre ++ child :: post := insertion
+    simp [retag, live, lookup, found, insertedEq, inserted]
+  rw [opened] at run
+  have absent : tree.any (fun item => item.info.tag == s.nextTag) = false := by
+    split at run
+    · cases run
+    · exact Bool.eq_false_iff.mpr (by assumption)
+  rw [absent] at run
+  obtain ⟨out, readRun, equal⟩ := Option.bind_eq_some_iff.mp run
+  have eq := Option.some.inj equal
+  subst next
+  have preFind : ((pre.map Sparse.Item.info).find? (fun info => info.tag == s.nextTag)) = none := by
+    apply List.find?_eq_none.mpr
+    intro info member
+    obtain ⟨item, mem, rfl⟩ := List.mem_map.mp member
+    exact List.any_eq_false.mp absent item (by simp [oldTree, mem])
+  have tagPath : Sparse.tagPath ((pre ++ child :: post).map Sparse.Item.info)
+      s.nextTag = child.info.path := by
+    simp [Sparse.tagPath, List.find?_append, preFind, child, newChild]
+  have present : ((pre ++ child :: post).map Sparse.Item.info).any
+      (fun info => info.tag == s.nextTag) = true :=
+    List.any_eq_true.mpr ⟨child.info, by simp, by simp [child, newChild]⟩
   let access := fun item : Sparse.Item => item.read s.calls child.info.path [loc.2]
-  have firstRead : access child = some initialized := by
+  have childRead : access child = some initialized := by
     apply materialized
     simp [child, newChild, Sparse.Item.readAt, accessRelation, Sparse.Item.effective,
       applyAccessPerm, applyAccessPermInner, afterAccessInit, Relation.isLocal]
-  have childTag : child.info.tag = s.nextTag := rfl
-  dsimp only [access] at firstRead
-  have unfoldRead :
-      inserted.read s.calls ⟨loc, s.nextTag, 1⟩ =
-        (tree.mapM access).map (fun oldTree => replaceBlock s.blocks loc.1 (initialized :: oldTree)) := by
-    cases runTail : tree.mapM access with
-    | none =>
-      dsimp only [access] at runTail
-      simp [inserted, Sparse.Blocks.read, replaceBlock, Sparse.tagPath, childTag,
-        Sparse.Place.offsets, List.range_succ, List.mapM_cons, firstRead, runTail]
-    | some tail =>
-      dsimp only [access] at runTail
-      simp [inserted, Sparse.Blocks.read, replaceBlock, Sparse.tagPath, childTag,
-        Sparse.Place.offsets, List.range_succ, List.mapM_cons, firstRead, runTail]
+  have readEq : inserted.read s.calls ⟨loc, s.nextTag, 1⟩ =
+      ((pre ++ child :: post).mapM access).map (replaceBlock s.blocks loc.1) := by
+    change (inserted loc.1).bind (fun items =>
+      if (items.map Sparse.Item.info).any (fun info => info.tag == s.nextTag) then
+        (items.mapM fun (item : Sparse.Item) => item.read s.calls (Sparse.tagPath (items.map Sparse.Item.info) s.nextTag)
+          (Sparse.Place.offsets ⟨loc, s.nextTag, 1⟩)).bind
+          (fun next => some (fun b => if b = loc.1 then some next else inserted b))
+      else none) = _
+    have here : inserted loc.1 = some (pre ++ child :: post) := by simp [inserted, replaceBlock]
+    have offsets : Sparse.Place.offsets ⟨loc, s.nextTag, 1⟩ = [loc.2] := by
+      simp [Sparse.Place.offsets, List.range_succ]
+    rw [here, Option.bind_some, ite_eq_left present, tagPath, offsets]
+    change ((pre ++ child :: post).mapM access).bind _ = _
+    cases (pre ++ child :: post).mapM access with
+    | none => rfl
+    | some tree =>
+      apply congrArg some
       funext b
-      by_cases h : b = loc.1 <;> simp [replaceBlock, h]
-  have unfoldRetag : retag s loc old call =
-      if call ∈ s.calls then
-        if tree.any (fun item => item.info.tag == s.nextTag) then none else
-          (inserted.read s.calls ⟨loc, s.nextTag, 1⟩).bind
-            (fun blocks => some {s with blocks, nextTag := s.nextTag + 1})
-      else none := by
-    by_cases live : call ∈ s.calls
-    · simp [retag, live, lookup, found, inserted, child]
-    · simp [retag, live]
-  have readRun : inserted.read s.calls ⟨loc, s.nextTag, 1⟩ = some next.blocks := by
-    rw [unfoldRetag] at run
-    split at run
-    · split at run
-      · cases run
-      · obtain ⟨out, hout, equal⟩ := Option.bind_eq_some_iff.mp run
-        have eq := Option.some.inj equal
-        subst next
-        exact hout
-    · cases run
-  rw [unfoldRead] at readRun
-  obtain ⟨tail, tailRun, layoutEq⟩ := Option.map_eq_some_iff.mp readRun
-  have nextAt : next.blocks loc.1 = some (initialized :: tail) := by
-    simp [← layoutEq, replaceBlock]
-  have tailLayout : tail.map Sparse.Item.info = tree.map Sparse.Item.info := by
-    have actual : inserted.read s.calls ⟨loc, s.nextTag, 1⟩ = some next.blocks := by
-      rw [unfoldRead, tailRun]
-      exact congrArg some layoutEq
-    have same := Sparse.Blocks.read_preserves_layout inserted next.blocks s.calls
-      ⟨loc, s.nextTag, 1⟩ actual
-    have atLoc := congrFun same loc.1
-    simp [Sparse.Blocks.layout, nextAt, inserted, replaceBlock, initialized, reservedChild, child] at atLoc
-    exact atLoc
-  refine ⟨⟨initialized :: tail, initialized, nextAt, by simp, rfl, rfl, ?_⟩, ?_⟩
+      by_cases h : b = loc.1 <;> simp [h, inserted, replaceBlock]
+  obtain ⟨items, reads, outEq⟩ := Option.map_eq_some_iff.mp (readEq ▸ readRun)
+  have outReads : ∃ left right, pre.mapM access = some left ∧ post.mapM access = some right ∧
+      items = left ++ initialized :: right := by
+    rw [List.mapM_append, List.mapM_cons, childRead] at reads
+    cases leftEq : pre.mapM access with
+    | none => simp [leftEq] at reads
+    | some left =>
+      cases rightEq : post.mapM access with
+      | none => simp [leftEq, rightEq] at reads
+      | some right =>
+        simp [leftEq, rightEq] at reads
+        exact ⟨left, right, rfl, rfl, reads.symm⟩
+  obtain ⟨left, right, lRun, rRun, rfl⟩ := outReads
+  have nextAt : out loc.1 = some (left ++ initialized :: right) := by
+    simp [← outEq, replaceBlock]
+  have keepsInfo (xs ys : Sparse.Tree) (run : xs.mapM access = some ys) :
+      ys.map Sparse.Item.info = xs.map Sparse.Item.info := by
+    induction xs generalizing ys with
+    | nil => simpa using run.symm
+    | cons head rest ih =>
+      rw [List.mapM_cons] at run
+      obtain ⟨result, headRun, run⟩ := Option.bind_eq_some_iff.mp run
+      obtain ⟨others, restRun, same⟩ := Option.bind_eq_some_iff.mp run
+      have equal := Option.some.inj same
+      have info : result.info = head.info := by
+        unfold access Sparse.Item.read at headRun
+        split at headRun <;> cases headRun
+        rfl
+      rw [← equal]
+      simp [info, ih _ restRun]
+  refine ⟨⟨_, initialized, nextAt, by simp, rfl, rfl, ?_⟩, ?_⟩
   · simp [initialized, reservedChild, Sparse.Item.effective]
-  · intro b out hb item mem off prot init
+  · intro b items hb item mem off prot init
+    change out b = some items at hb
     by_cases h : b = loc.1
     · subst b
       rw [nextAt] at hb
-      have eq := Option.some.inj hb
-      subst out
-      rcases List.mem_cons.mp mem with rfl | rest
-      · exact ⟨rfl, child_init init, rfl⟩
-      · have was : item.info ∈ tree.map Sparse.Item.info :=
-          tailLayout ▸ List.mem_map_of_mem rest
-        obtain ⟨pre, member, same⟩ := List.mem_map.mp was
+      cases hb
+      have oldItem {xs ys : Sparse.Tree} (run : xs.mapM access = some ys)
+          (part : ∀ i ∈ xs, i ∈ tree) (member : item ∈ ys) : False := by
+        have oldInfo := List.mem_map_of_mem (f := Sparse.Item.info) member
+        rw [keepsInfo _ _ run] at oldInfo
+        obtain ⟨prev, hm, same⟩ := List.mem_map.mp oldInfo
         rw [← same] at prot
-        exact (fresh loc.1 tree lookup pre member prot).elim
-    · have before : s.blocks b = some out := by simpa [← layoutEq, replaceBlock, h] using hb
-      exact (fresh b out before item mem prot).elim
+        exact fresh loc.1 tree lookup prev (part prev hm) prot
+      rcases List.mem_append.mp mem with hl | hr
+      · exact (oldItem lRun (fun i hm => by simp [oldTree, hm]) hl).elim
+      · rcases List.mem_cons.mp hr with rfl | hr
+        · exact ⟨rfl, child_init init, rfl⟩
+        · exact (oldItem rRun (fun i hm => by simp [oldTree, hm]) hr).elim
+    · have before : s.blocks b = some items := by simpa [← outEq, replaceBlock, h] using hb
+      exact (fresh b items before item mem prot).elim
 
 -- Paired call opening and preservation of the old protector witnesses.
 
@@ -544,6 +603,33 @@ private theorem calls_after_init {s : Sparse.State} (wf : Source.StateWF s)
     protectorActive (initCall s).calls item.info.protector =
       protectorActive s.calls item.info.protector :=
   protector_after_init (initial_fresh wf b tree lookup item mem)
+
+theorem write_after_init {s : Sparse.State} {p : Sparse.Place} {tree : Sparse.Tree}
+    (wf : Source.StateWF s) (lookup : s.blocks p.location.1 = some tree) :
+    ProtectedWrite.write tree (initCall s).calls p = ProtectedWrite.write tree s.calls p := by
+  have pointwise (via : Tag) (item : Sparse.Item) (member : item ∈ tree) :
+      ProtectedWrite.writeItem (initCall s).calls via p.offsets item =
+        ProtectedWrite.writeItem s.calls via p.offsets item := by
+    unfold ProtectedWrite.writeItem
+    have atOffset (off : Int) : ProtectedWrite.writeAt (initCall s).calls via item off =
+        ProtectedWrite.writeAt s.calls via item off := by
+      unfold ProtectedWrite.writeAt
+      rw [calls_after_init wf lookup member]
+    simp only [atOffset]
+  have scan (via : Tag) (items : Sparse.Tree) (part : ∀ i ∈ items, i ∈ tree) :
+      items.mapM (ProtectedWrite.writeItem (initCall s).calls via p.offsets) =
+        items.mapM (ProtectedWrite.writeItem s.calls via p.offsets) := by
+    induction items with
+    | nil => rfl
+    | cons item rest ih =>
+      rw [List.mapM_cons, List.mapM_cons, pointwise via item (part item (by simp)),
+        ih (fun i mem => part i (List.mem_cons_of_mem _ mem))]
+  unfold ProtectedWrite.write
+  split
+  · rfl
+  · cases tree.find? (fun item => item.info.tag == p.tag) with
+    | none => rfl
+    | some accessed => exact scan accessed.info.path tree (fun _ mem => mem)
 
 private theorem init_wf {s : Sparse.State} (wf : Source.StateWF s) :
     Source.StateWF (initCall s) := by
@@ -826,6 +912,41 @@ private theorem overwrite_local_frame {s : Sparse.State} {cell : Sparse.Place} {
     simp [OpenCall.overwrite, offEq]
   · simpa [OpenCall.overwrite, eq] using localCell.cell off
 
+private theorem activation_allocation {s : Sparse.State} {loc atCell : Location}
+    {root : Sparse.Item} {old via : Sparse.NumericTag} {call : CallId} {value : Sparse.Scalar}
+    (wf : Source.StateWF s) (lookup : s.blocks loc.1 = some [root])
+    (tag : root.info.tag = old) (fresh : s.nextTag = via) :
+    Activation.RetagAllocation (OpenCall.overwrite (retagged s loc root call) atCell value)
+      loc old via call := by
+  obtain ⟨anc, prot, defaultPerm⟩ := root_info wf lookup
+  have info : root.info = Activation.rootInfo old := by
+    cases h : root.info
+    simp_all [Activation.rootInfo]
+  have path : root.info.path = [old] := by simp [info, Activation.rootInfo, Sparse.ItemInfo.path]
+  refine ⟨root.entries, (reservedChild root.info.path s.nextTag call loc.2).entries, ?_⟩
+  have rootEq : root = ⟨Activation.rootInfo old, root.entries⟩ := by
+    cases root
+    simp_all
+  have childEq : (reservedChild root.info.path s.nextTag call loc.2).info =
+      Activation.retagInfo old via call := by
+    simp [reservedChild, newChild, path, fresh, Activation.retagInfo, retagProtector]
+  simp only [OpenCall.overwrite, retagged, replaceBlock, ↓reduceIte]
+  have newEq : (reservedChild root.info.path s.nextTag call loc.2) =
+      ⟨Activation.retagInfo old via call, (reservedChild root.info.path s.nextTag call loc.2).entries⟩ := by
+    exact congrArg (fun info => Sparse.Item.mk info _) childEq
+  simp only [Option.some.injEq, List.cons.injEq, and_true]
+  exact ⟨rootEq, newEq⟩
+
+private theorem setup_outside {s : Sparse.State} {loc cell : Location}
+    {root : Sparse.Item} {call : CallId} {val : Sparse.Scalar} :
+    Outside loc.1 cell.1 s (OpenCall.overwrite (retagged s loc root call) cell val) := by
+  refine ⟨rfl, ?_, ?_⟩
+  · intro b outside _
+    simp [OpenCall.overwrite, retagged, replaceBlock, outside]
+  · intro l _ outside
+    have different : l ≠ cell := fun eq => outside (congrArg Prod.fst eq)
+    simp [OpenCall.overwrite, retagged, different]
+
 theorem retag_setup_reserved {programT programS : OpenCall.Program} {scalarRel : OpenCall.ScalarRel}
     {view : HeapletView} {owners : CallMap} {t s : Sparse.State} {loc : Location}
     {old : Sparse.NumericTag} {cell : Sparse.Place} {call : CallId}
@@ -845,7 +966,9 @@ theorem retag_setup_reserved {programT programS : OpenCall.Program} {scalarRel :
         call tag cell.location loc (.reserved false) t' s' ∧
       Source.StateWF t' ∧ LocalCleanup t' s' loc cell.location cell.tag ∧
       OwnersBelow (ownCall owners call [(tag, loc)]) s'.nextTag ∧
-      PublicAt scalarRel t'.heap s'.heap loc := by
+      PublicAt scalarRel t'.heap s'.heap loc ∧
+      Activation.Site cell loc old s.nextTag call t' s' ∧
+      Outside loc.1 cell.location.1 t t' ∧ Outside loc.1 cell.location.1 s s' := by
   obtain ⟨rt, lookupT, oldT⟩ := rootT.root
   obtain ⟨rs, lookupS, oldS⟩ := rootS.root
   have liveT := related.live call [] opened.empty
@@ -894,8 +1017,10 @@ theorem retag_setup_reserved {programT programS : OpenCall.Program} {scalarRel :
   have distinct : loc ≠ cell.location := by
     intro same
     exact pointer.cleanup.separate (congrArg Prod.fst same.symm)
+  have cleanup : LocalCleanup t' s' loc cell.location cell.tag :=
+    ⟨pointer.cleanup.separate, overwrite_local_frame tCell, overwrite_local_frame sCell⟩
   refine ⟨tag, t', s', tagEq, targetRun, sourceRun, ?_, writeBack_wf taggedWF_T pointer.targetPointer,
-    ⟨pointer.cleanup.separate, overwrite_local_frame tCell, overwrite_local_frame sCell⟩, ?_, ?_⟩
+    cleanup, ?_, ?_, ?_, ?_, ?_⟩
   · exact ⟨writeBack_related newRel pointer.localAt pointer.targetPointer pointer.sourcePointer,
       writeBack_wf taggedWF_S pointer.sourcePointer, newFrame⟩
   · intro c payload path l owned mem
@@ -909,5 +1034,12 @@ theorem retag_setup_reserved {programT programS : OpenCall.Program} {scalarRel :
         (by simpa [ownCall, here] using owned) mem
       exact ⟨n, number, Nat.lt_succ_of_lt below⟩
   · simpa [PublicAt, t', s', taggedT, taggedS, OpenCall.overwrite, retagged, distinct] using publicValue
+
+  · refine ⟨pointer.size, cleanup, ?_, ?_, ?_⟩
+    · simpa [s', taggedS, OpenCall.overwrite, retagged, distinct] using rootS.allocated
+    · exact activation_allocation wfT lookupT oldT related.nextTag.symm
+    · exact activation_allocation wfS lookupS oldS rfl
+  · exact setup_outside
+  · exact setup_outside
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry
