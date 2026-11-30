@@ -294,6 +294,23 @@ theorem write_activation {s : Sparse.State} {loc : Location} {root via : Sparse.
   change write [r, w] s.calls ⟨loc, via, 1⟩ = some ([r, w].map (activateItem via loc.2))
   simp [write, found, one_offsets, List.mapM_cons, rStay, wChange, rSame]
 
+theorem write_then_let_of_access {program : Program} {s : Sparse.State} {loc : Location}
+    {via : Sparse.NumericTag} {items rewritten : Sparse.Tree}
+    {v : Int} {rest : Source.Expr} {cell : Sparse.Place}
+    (tree : s.blocks loc.1 = some items)
+    (access : write items s.calls ⟨loc, via, 1⟩ = some rewritten)
+    (allocated : (s.heap loc).isSome = true) :
+    Concurrent.LocalSteps (TraceStep program cell loc) 2
+      (.inl (seq (.write (.place ⟨loc, via, 1⟩) (.val [.integer v])) rest)) s
+      (asThread rest)
+      { OpenCall.overwrite s loc (.integer v) with blocks := replaceBlock s.blocks loc.1 rewritten } := by
+  obtain ⟨old, heap⟩ := Option.isSome_iff_exists.mp allocated
+  have head := OpenCall.Head.write (program := program) (p := ⟨loc, via, 1⟩)
+    (value := .integer v) rfl heap tree access
+  let mid := seq (.val [.poison]) rest
+  refine .cons (next := .inl mid) ⟨mid, ⟨[.letRhs none rest], _, _, rfl, rfl, .write rfl head⟩, rfl⟩ ?_
+  exact .cons ⟨rest, ⟨[], mid, rest, rfl, rfl, .bind (result := .val [.poison]) rfl⟩, rfl⟩ .refl
+
 theorem checked_write_then_let {program : Program} {s : Sparse.State} {loc : Location}
     {via : Sparse.NumericTag} {items : Sparse.Tree}
     {v : Int} {rest : Source.Expr} {cell : Sparse.Place}
@@ -308,17 +325,10 @@ theorem checked_write_then_let {program : Program} {s : Sparse.State} {loc : Loc
   have eq : replaceBlock s.blocks loc.1 rewritten = next.blocks := by
     funext b
     by_cases h : b = loc.1 <;> simp [next, activatedState, replaceBlock, h, tree, rewritten]
-  obtain ⟨old, heap⟩ := Option.isSome_iff_exists.mp allocated
-  have head : OpenCall.Head program (.write (.place ⟨loc, via, 1⟩) (.val [.integer v])) s (.val [.poison]) next [] := by
-    have h := OpenCall.Head.write (program := program) (p := ⟨loc, via, 1⟩)
-      (value := .integer v) rfl heap tree access
-    change OpenCall.Head program _ s _ { OpenCall.overwrite s loc (.integer v) with
-      blocks := next.blocks } []
-    rw [← eq]
-    exact h
-  let mid := seq (.val [.poison]) rest
-  refine .cons (next := .inl mid) ⟨mid, ⟨[.letRhs none rest], _, _, rfl, rfl, .write rfl head⟩, rfl⟩ ?_
-  exact .cons ⟨rest, ⟨[], mid, rest, rfl, rfl, .bind (result := .val [.poison]) rfl⟩, rfl⟩ .refl
+  have run := write_then_let_of_access (program := program) (rest := rest) (cell := cell)
+    (v := v) tree access allocated
+  rw [eq] at run
+  exact run
 
 private theorem write_then_let {program : Program} {s : Sparse.State} {loc : Location}
     {root via : Sparse.NumericTag} {call : CallId} {re we : Sparse.Entries}
@@ -366,10 +376,15 @@ theorem other_block (s : Sparse.State) (loc : Location) (via : Sparse.NumericTag
     (activatedState s loc via v).blocks b = s.blocks b := by
   simp [activatedState, different]
 
+theorem overwrite_domain (s : Sparse.State) (loc : Location) (v : Int)
+    (allocated : (s.heap loc).isSome = true) (l : Location) :
+    ((OpenCall.overwrite s loc (.integer v)).heap l).isSome = (s.heap l).isSome := by
+  by_cases h : l = loc <;> simp [OpenCall.overwrite, h, allocated]
+
 theorem domain (s : Sparse.State) (loc : Location) (via : Sparse.NumericTag) (v : Int)
     (allocated : (s.heap loc).isSome = true) (l : Location) :
-    ((activatedState s loc via v).heap l).isSome = (s.heap l).isSome := by
-  by_cases h : l = loc <;> simp [activatedState, OpenCall.overwrite, h, allocated]
+    ((activatedState s loc via v).heap l).isSome = (s.heap l).isSome :=
+  overwrite_domain s loc v allocated l
 
 theorem activate_layout (s : Sparse.State) (loc : Location) (via : Sparse.NumericTag) (v : Int) :
     (activatedState s loc via v).blocks.layout = s.blocks.layout := by
@@ -629,26 +644,36 @@ private theorem active_private {view : HeapletView} {owners : CallMap} {tag : Ta
   · exact Or.inl localAt
   · exact Or.inr ⟨c, t, payload, Or.inr unique, lookup, member⟩
 
+theorem activation_related_with_blocks {scalarRel : ScalarRel} {view : HeapletView} {owners : CallMap}
+    {t s : Sparse.State} {loc : Location} {bs bt : Sparse.Blocks} {tag : Tag} {call : CallId}
+    (related : StateRel scalarRel view owners t s)
+    (allocated : (s.heap loc).isSome = true)
+    (token : owners call = some [(tag, loc)])
+    (blocks : BlocksEqual s.calls bs bt) :
+    StateRel scalarRel (activeView view tag loc) owners { OpenCall.overwrite t loc (.integer 0) with blocks := bt }
+      { OpenCall.overwrite s loc (.integer 10) with blocks := bs } := by
+  have targetAllocated : (t.heap loc).isSome = true := (related.heapDomain loc).symm.trans allocated
+  refine ⟨?_, blocks, related.nextTag, related.nextCall, related.calls, ?_, related.live, related.uniqueOwner⟩
+  · intro l
+    exact (overwrite_domain s loc 10 allocated l).trans
+      ((related.heapDomain l).trans (overwrite_domain t loc 0 targetAllocated l).symm)
+  · intro l hit
+    by_cases atSite : l = loc
+    · subst l
+      exact Or.inr (Or.inr ⟨call, tag, [(tag, loc)], Or.inl ⟨rfl, rfl⟩, token, by simp⟩)
+    · have present := (overwrite_domain t loc 0 targetAllocated l).symm.trans hit
+      rcases related.heap l present with publicByte | privateByte
+      · exact Or.inl (by simpa [PublicAt, OpenCall.overwrite, atSite] using publicByte)
+      · exact Or.inr (active_private privateByte)
+
 theorem activation_related {scalarRel : ScalarRel} {view : HeapletView} {owners : CallMap}
     {t s : Sparse.State} {loc : Location} {via : Sparse.NumericTag} {tag : Tag} {call : CallId}
     (related : StateRel scalarRel view owners t s)
     (allocated : (s.heap loc).isSome = true)
     (token : owners call = some [(tag, loc)])
     (blocks : BlocksEqual s.calls (activatedState s loc via 10).blocks (activatedState t loc via 0).blocks) :
-    StateRel scalarRel (activeView view tag loc) owners (activatedState t loc via 0) (activatedState s loc via 10) := by
-  have targetAllocated : (t.heap loc).isSome = true := (related.heapDomain loc).symm.trans allocated
-  refine ⟨?_, blocks, related.nextTag, related.nextCall, related.calls, ?_, related.live, related.uniqueOwner⟩
-  · intro l
-    exact (domain s loc via 10 allocated l).trans
-      ((related.heapDomain l).trans (domain t loc via 0 targetAllocated l).symm)
-  · intro l hit
-    by_cases atSite : l = loc
-    · subst l
-      exact Or.inr (Or.inr ⟨call, tag, [(tag, loc)], Or.inl ⟨rfl, rfl⟩, token, by simp⟩)
-    · have present := (domain t loc via 0 targetAllocated l).symm.trans hit
-      rcases related.heap l present with publicByte | privateByte
-      · exact Or.inl (by simpa [PublicAt, activatedState, OpenCall.overwrite, atSite] using publicByte)
-      · exact Or.inr (active_private privateByte)
+    StateRel scalarRel (activeView view tag loc) owners (activatedState t loc via 0) (activatedState s loc via 10) :=
+  activation_related_with_blocks related allocated token blocks
 
 theorem cleanup_transport {t s t' s' : Sparse.State} {loc localLoc : Location}
     {localTag : Sparse.NumericTag} (cleanup : LocalCleanup t s loc localLoc localTag)

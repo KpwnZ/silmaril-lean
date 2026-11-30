@@ -69,9 +69,46 @@ that the actual source copy and dereference leave the state unchanged,
 then rules out every `Activation.Step` of the resulting literal store
 of 10 if a live initialized foreign item is still present there.
 
-The paired theorem covers cousins preserved literally. The raw table
-also permits disabling a previously Frozen cousin when it is lazy or
-its old protector is inactive. Extending the paired result to such
-changes would need to transport the other aliases' world facts. One-slot
-InitCall refinement still uses the singleton phase model, including its
-Reserved handoff and suffix premises.
+## Activation from reachable source safety
+
+`Activation.source_store_of_safe` starts with the selected source slot
+at the literal continuation after `f` in `Activation.Step`. It lifts
+the checked copy and dereference to two selections of that slot with
+the shared state unchanged. Ordinary `PoolSafe` at the post-`f` pool
+supplies the store step. `literal_store_step_iff` fixes its result, heap
+overwrite, and successful sparse write. `literal_store_reducible_iff` and
+`literal_store_deterministic` give progress and uniqueness at either literal integer store, including
+the target store of 0.
+The actual successful write excludes live initialized foreign items.
+
+`Activation.activate_after_f_of_safe` accepts source safety at an
+earlier pool together with a checked schedule reaching the post-`f`
+pool. Its allocation premises describe the ordered root, fresh retag
+and old cousins. Their permissions at the byte are arbitrary subject
+to the Reserved frame, well-formedness and the forward relation. Paths,
+protector identities, live calls and initialization carry the
+no-blocker fact to the target. The proof derives the target writer's
+initialized Reserved entry, runs the actual target write, and keeps the
+source successor supplied by safety. The two selected traces reach
+`g` with the Active frame, both well-formed states, protected scalar
+and local cleanup facts.
+
+At the covered byte, the sparse replay keeps the root entry, activates
+the writer, keeps interior-mutable Reserved cousins, and materializes
+Disabled for every other cousin. It preserves initialization, the
+ordered tree metadata and all other bytes. Related cousins may disagree
+on interior-mutable Reserved when the permission relation supplies a
+common Disabled-in-practice witness. The replay preserves that witness
+as a Disabled entry, so the proof keeps the forward relation in that
+case too. The executable check combines an initialized inactive Frozen
+cousin, an initialized interior-mutable Reserved cousin, and a lazy
+default.
+
+The proof mirrors `steps_unique.v:259–266,319–370`.
+`trees_equal/trees_equal_more_access.v:628–644` transports successful
+access using related well-formed trees, and
+`trees_equal/trees_equal_preserved_by_access.v:729–746` reestablishes
+the permission relation afterward. The Lean theorem handles the root,
+fresh writer and cousin shape. The frozen world also discusses children
+of the writer. The one-slot InitCall scheduler still requires the
+singleton Reserved handoff.
