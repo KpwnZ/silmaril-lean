@@ -124,21 +124,24 @@ theorem ref_map_callback_external_sat (input output env : PackedType GF)
   iapply external_entries F target obligations $$ HE
 
 
-theorem wp_ref_map_invoke (input output env : PackedType GF)
-    (iw : TyWf input) (ow : TyWf output) (ew : TyWf env) (α ν call : Lft)
+omit [ElemG GF (constOF RefCellGhost)] in
+/-- Invoke the lexical map callback with its boxed arguments and recover the
+original lifetime loans when the callback returns. -/
+theorem wp_map_invoke (E : ExternalCtx) (α ν call : Lft) (env input output : PackedType GF)
+    (fp : Lft → FunctionParams GF 2)
+    (inputs : (fp (lft_intersect α ν)).args = #v[env, input])
+    (result : (fp (lft_intersect α ν)).result = output)
+    (mem : (call, α) ∈ E)
+    (external : ∀ κ, ExternalCtxSat (GF := GF) (callExternal E [lft_intersect α ν, call] κ) [] ((fp (lft_intersect α ν)).external κ))
     (tid : NaInvPoolName) (f k guard e arg : Value) (p : Qp) :
-    let E := (refMapParams input output env iw ow ew α).external call;
-    let δ := lft_intersect α ν;
     ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx [(call, [])] -∗
-      lft_tok G.atomicName p ν -∗ functionOwnership (refMapCallbackParams input output env iw ow ew) tid [f] -∗
-      packedBox env tid [e] -∗ packedBox (sharedRef δ input) tid [arg] -∗
+      lft_tok G.atomicName p ν -∗ functionOwnership fp tid [f] -∗
+      packedBox env tid [e] -∗ packedBox input tid [arg] -∗
       (∀ r : Value, NonAtomicInvariant.own tid ⊤ -∗ localCtx [(call, [])] -∗ lft_tok G.atomicName p ν -∗
-        packedBox (sharedRef δ output) tid [r] -∗ WP (refMapAfter k.toExpr guard.toExpr r.toExpr) {{ _v, True }}) -∗
+        packedBox output tid [r] -∗ WP (refMapAfter k.toExpr guard.toExpr r.toExpr) {{ _v, True }}) -∗
       WP (refMapInvoke f.toExpr k.toExpr guard.toExpr e.toExpr arg.toExpr) {{ _v, True }} := by
-  let E := (refMapParams input output env iw ow ew α).external call
   let L : LocalCtx := [(call, [])]
   let δ := lft_intersect α ν
-  let fp := refMapCallbackParams input output env iw ow ew
   let args := #v[e, arg]
   let post : Value → IProp GF := fun _ => iprop(True)
   let body := refMapAfter k.toExpr guard.toExpr (.var "result")
@@ -146,7 +149,6 @@ theorem wp_ref_map_invoke (input output env : PackedType GF)
   let ret := Value.recursive (.named "_k") [.named "result"] body bodyClosed
   let invoke := letCallInvoke f.toExpr [e.toExpr, arg.toExpr]
   have invokeClosed : invoke.Closed ["_k"] := by simp [invoke]
-  have mem : (call, α) ∈ E := by simp [E, refMapParams, refWf, ty_outlives_E]
   have aliveA : LocalLifetimeAlive (GF := GF) E L α := cell_alive_of_external E α call mem
   have aliveCall : LocalLifetimeAlive (GF := GF) E L call :=
     lctx_lft_alive_local E L call [] (by simp [L]) (by simp)
@@ -173,19 +175,22 @@ theorem wp_ref_map_invoke (input output env : PackedType GF)
     simp only [List.foldr_cons, List.foldr_nil, lft_intersect, static, disjUnion_empty_right]
   imodintro
   iapply type_call_iris_borrowed_values E [] [δ, call] δ fp args q 1 tid f ret
-    (ref_map_callback_external_sat input output env iw ow ew α ν call) $$
+    external $$
     HLft HE Hpool [] [Hloan] Hfn [Henv Harg] [HrestoreA HrestoreCall HreturnA HreturnCall Hnext]
   · iunfold localCtxAt
     itrivial
   · isimp only [parents]
     iexact Hloan
   · have inputs : functionInputs (fp δ) args =
-        [.hasty e.toExpr (packedBox env)] ++ [.hasty arg.toExpr (packedBox (sharedRef δ input))] := rfl
+        [.hasty e.toExpr (packedBox env)] ++ [.hasty arg.toExpr (packedBox input)] := by
+      unfold functionInputs
+      rw [show (fp δ).args = #v[env, input] from inputs]
+      rfl
     isimp only [inputs]
     iapply (type_ctx_append tid _ _).mpr
     isplitl [Henv]
     · iapply (type_ctx_value tid e (packedBox env)).mpr $$ Henv
-    · iapply (type_ctx_value tid arg (packedBox (sharedRef δ input))).mpr $$ Harg
+    · iapply (type_ctx_value tid arg (packedBox input)).mpr $$ Harg
   iunfold borrowedCallResult
   iintro %r Hpool _ Hloan Hr
   isimp only [parents] at Hloan
@@ -206,9 +211,26 @@ theorem wp_ref_map_invoke (input output env : PackedType GF)
   iapply beta
   inext
   iapply Hnext $$ %r Hpool HL Hν [Hr]
-  isimp only [show (fp δ).result = sharedRef (lft_intersect α ν) output from rfl] at Hr
+  isimp only [show (fp δ).result = output from result] at Hr
   iexact Hr
 
+
+theorem wp_ref_map_invoke (input output env : PackedType GF)
+    (iw : TyWf input) (ow : TyWf output) (ew : TyWf env) (α ν call : Lft)
+    (tid : NaInvPoolName) (f k guard e arg : Value) (p : Qp) :
+    let E := (refMapParams input output env iw ow ew α).external call;
+    let δ := lft_intersect α ν;
+    ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx [(call, [])] -∗
+      lft_tok G.atomicName p ν -∗ functionOwnership (refMapCallbackParams input output env iw ow ew) tid [f] -∗
+      packedBox env tid [e] -∗ packedBox (sharedRef δ input) tid [arg] -∗
+      (∀ r : Value, NonAtomicInvariant.own tid ⊤ -∗ localCtx [(call, [])] -∗ lft_tok G.atomicName p ν -∗
+        packedBox (sharedRef δ output) tid [r] -∗ WP (refMapAfter k.toExpr guard.toExpr r.toExpr) {{ _v, True }}) -∗
+      WP (refMapInvoke f.toExpr k.toExpr guard.toExpr e.toExpr arg.toExpr) {{ _v, True }} :=
+  wp_map_invoke ((refMapParams input output env iw ow ew α).external call) α ν call env
+    (sharedRef (lft_intersect α ν) input) (sharedRef (lft_intersect α ν) output)
+    (refMapCallbackParams input output env iw ow ew) rfl rfl
+    (by simp [refMapParams, refWf, ty_outlives_E])
+    (ref_map_callback_external_sat input output env iw ow ew α ν call) tid f k guard e arg p
 
 private theorem wp_ref_map_after (E : ExternalCtx) (call α ν β : Lft) (output original : PackedType GF)
     (tid : NaInvPoolName) (guard old count : Location) (γ : GName) (p : Qp) (k result : Value) :
@@ -358,20 +380,16 @@ private theorem wp_ref_map_read (input output env : PackedType GF)
     icases Hguard with ⟨⟩
 
 
-private theorem wp_ref_map_body (input output env : PackedType GF)
-    (iw : TyWf input) (ow : TyWf output) (ew : TyWf env) (α call : Lft)
-    (tid : NaInvPoolName) (f k guard e : Value)
-    (callback : TypedVal f (functionOwnership (refMapCallbackParams input output env iw ow ew))) :
-    let E := (refMapParams input output env iw ow ew α).external call;
+omit [ElemG GF (constOF RefCellGhost)] in
+theorem wp_map_bind (E : ExternalCtx) (call : Lft) (fp : Lft → FunctionParams GF 2)
+    (tid : NaInvPoolName) (f k guard e : Value) (callback : TypedVal f (functionOwnership fp)) :
     ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx [(call, [])] -∗
-      packedBox (refType α input) tid [guard] -∗ packedBox env tid [e] -∗
-      (NonAtomicInvariant.own tid ⊤ -∗ localCtx [(call, [])] -∗ packedBox (refType α output) tid [guard] -∗
-        WP (Expr.app k.toExpr [guard.toExpr]) {{ _v, True }}) -∗
+      (NonAtomicInvariant.own tid ⊤ -∗ localCtx [(call, [])] -∗ functionOwnership fp tid [f] -∗
+        WP (refMapRead f.toExpr k.toExpr guard.toExpr e.toExpr) {{ _v, True }}) -∗
       WP (refMapBody f.toExpr k.toExpr guard.toExpr e.toExpr) {{ _v, True }} := by
-  let E := (refMapParams input output env iw ow ew α).external call
   let L : LocalCtx := [(call, [])]
   let tail := refMapRead (.var "call_once") k.toExpr guard.toExpr e.toExpr
-  iintro #HLft #HE Hpool HL Hguard Henv Hnext
+  iintro #HLft #HE Hpool HL Hnext
   iunfold refMapBody
   iapply wp_spawn_let (.named "call_once") _ tail (by simp [tail])
   ihave Htyped := callback E L
@@ -385,15 +403,32 @@ private theorem wp_ref_map_body (input output env : PackedType GF)
   imodintro
   iapply wp_value (show Language.IntoVal f.toExpr f from ⟨rfl⟩)
   inext
-  ihave Hfn := (type_ctx_value tid f (functionOwnership (refMapCallbackParams input output env iw ow ew))).mp $$ Hfn
+  ihave Hfn := (type_ctx_value tid f (functionOwnership fp)).mp $$ Hfn
   have inst : Expr.substBinder (.named "call_once") f.toExpr tail =
       refMapRead f.toExpr k.toExpr guard.toExpr e.toExpr := by simp [tail]
   isimp only [inst]
+  iapply Hnext $$ Hpool HL Hfn
+
+private theorem wp_ref_map_body (input output env : PackedType GF)
+    (iw : TyWf input) (ow : TyWf output) (ew : TyWf env) (α call : Lft)
+    (tid : NaInvPoolName) (f k guard e : Value)
+    (callback : TypedVal f (functionOwnership (refMapCallbackParams input output env iw ow ew))) :
+    let E := (refMapParams input output env iw ow ew α).external call;
+    ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx [(call, [])] -∗
+      packedBox (refType α input) tid [guard] -∗ packedBox env tid [e] -∗
+      (NonAtomicInvariant.own tid ⊤ -∗ localCtx [(call, [])] -∗ packedBox (refType α output) tid [guard] -∗
+        WP (Expr.app k.toExpr [guard.toExpr]) {{ _v, True }}) -∗
+      WP (refMapBody f.toExpr k.toExpr guard.toExpr e.toExpr) {{ _v, True }} := by
+  let E := (refMapParams input output env iw ow ew α).external call
+  iintro #HLft #HE Hpool HL Hguard Henv Hnext
+  iapply wp_map_bind E call (refMapCallbackParams input output env iw ow ew) tid f k guard e callback $$
+    HLft HE Hpool HL [Hguard Henv Hnext]
+  iintro Hpool HL Hfn
   iapply wp_ref_map_read input output env iw ow ew α call tid f k guard e $$
     HLft HE Hpool HL Hfn Hguard Henv Hnext
 
 omit [ElemG GF (constOF RefCellGhost)] in
-private theorem map_subst (f k g e : Value) :
+theorem map_subst (f k g e : Value) :
     (refMapBody f.toExpr (.var "return") (.var "ref") (.var "f")).substValues
       [.anon, .named "return", .named "ref", .named "f"] [refMap f, k, g, e] =
         some (refMapBody f.toExpr k.toExpr g.toExpr e.toExpr) := by
