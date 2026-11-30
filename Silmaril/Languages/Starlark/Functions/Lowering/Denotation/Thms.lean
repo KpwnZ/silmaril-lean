@@ -54,6 +54,16 @@ theorem execExpr_slice_iff_denoteExpr (program : Program) (available : List Decl
   simp only [denoteExpr, denoteExprWith]
   rw [List.mapM_subtype (g := denoteExpr program available) (fun _ _ => rfl), List.unattach_attach]
 
+/-- Comparison uses both reached values in the heap left by the right operand. -/
+theorem execExpr_compare_iff_denoteExpr (program : Program) (available : List DeclarationId)
+    (op : Lists.ComparisonOp) (left right : Expr) (state : State) (out : Outcome Lists.Value) :
+    ExecExpr program available state (.compare op left right) out ↔
+      (Outcome.resume (denoteExpr program available left state) fun lhs next =>
+        Outcome.resume (denoteExpr program available right next) (Lists.Comparison.apply op lhs)) = out := by
+  rw [Functions.execExpr_iff_denoteExpr]
+  change denoteExpr program available (.compare op left right) state = out ↔ _
+  simp only [denoteExpr, denoteExprWith]
+
 /-- Native return delivers the direct expression result or error with its exact residual state. -/
 theorem exec_returnExpr_iff_denoteExpr (program : Program) (available : List DeclarationId)
     (expression : Expr) (state : State) (out : Outcome Flow) :

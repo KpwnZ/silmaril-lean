@@ -70,6 +70,10 @@ structure Lowered where
     let (first, value) ← stage (emit receiver)
     let (second, index) ← stage (emit subscript)
     return .seq first (.seq second (assign target (.index value index)))
+  | .compare op left right => do
+    let (first, lhs) ← stage (emit left)
+    let (second, rhs) ← stage (emit right)
+    return .seq first (.seq second (assign target (.compare op lhs rhs)))
   | .slice receiver start stop stride => do
     let parts ← [receiver, start, stop, stride].attach.mapM fun operand => do
       have := sliceOperandSize operand.property

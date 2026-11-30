@@ -21,6 +21,8 @@ inductive SourceExpr where
       (keywords : List (String × SourceExpr)) (star starStar : Option SourceExpr)
   | conditional (test yes no : SourceExpr)
   | logical (op : LogicalOp) (left right : SourceExpr)
+  | compare (op : Lists.ComparisonOp) (left right : SourceExpr)
+  | negate (operand : SourceExpr)
 
 /-- Names from the caller's already collected lexical scope. A nearer
 captured binding can be supplied under the name and scope it has in this frame. -/
@@ -107,6 +109,10 @@ abbrev Tracked := StateT (List Binding) (Except Error)
     return .branch (← resolveExpr context test) (← resolveExpr context yes) (← resolveExpr context no)
   | .logical op left right =>
     return .logical op (← resolveExpr context left) (← resolveExpr context right)
+  | .compare op left right =>
+    return .compare op (← resolveExpr context left) (← resolveExpr context right)
+  | .negate operand =>
+    return .branch (← resolveExpr context operand) (.atom (.scalar (.bool false))) (.atom (.scalar (.bool true)))
 termination_by expression => sizeOf expression
 decreasing_by all_goals (simp_all <;> omega)
 
