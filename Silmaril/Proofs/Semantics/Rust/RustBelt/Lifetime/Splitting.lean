@@ -9,6 +9,7 @@ import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Rebor
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Reborrow
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.RecursiveEntries
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Registry
+import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Tokens
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Unnest
 
 public section
@@ -331,5 +332,67 @@ theorem bor_combine (γa γ : GName) (κ : Lft) (P Q : IProp GF) (E : CoPset) (h
     imodintro
     iexists backing
     iframe Hincl Hraw
+
+theorem bor_acc_atomic_strong (γa γ : GName) (κ : Lft) (P : IProp GF) (E : CoPset)
+    (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ bor γa γ κ P ={E,E \ ↑lftN}=∗
+      (∃ backing : Lft, lft_incl γa κ backing ∗ ▷ P ∗
+        (∀ Q : IProp GF, ▷ (▷ Q -∗ lft_dead γa backing ={∅}=∗ ▷ P) -∗
+          ▷ Q ={E \ ↑lftN,E}=∗ bor γa γ backing Q)) ∨
+      (lft_dead γa κ ∗ |={E \ ↑lftN,E}=> True) := by
+  iintro #Hctx Hbor
+  iunfold bor, raw_bor at Hbor
+  icases Hbor with ⟨%backing, #Hincl, %i, Hi, %Pstored, #Heq, #Hs⟩
+  iunfold indexed_borrow_own at Hi
+  icases Hi with ⟨%n, #Hn, Hi⟩
+  have hBor := mask_under_management hE "bor" (by decide)
+  have hMask : E \ (↑lftN : CoPset) ⊆ E \ ↑mgmtN :=
+    LawfulSet.diff_subset_diff_right (nclose_subseteq' "mgmt" LawfulSet.subset_refl)
+  imod registered_entry_acc γa γ backing n E (nclose_subseteq' "mgmt" hE) $$ Hctx Hn with
+    ⟨%A, HA, Hentry, Hclose⟩
+  isimp only [recursive_lifetime_entry, recursive_entry_alive_unfold, recursive_entry_alive_body] at Hentry
+  icases Hentry with (⟨⟨%B, %Pb, %Pi, %count, Hbor, Hcount, Hshift, Hinh⟩, >%live⟩ |
+    ⟨Hdead, >%deadPhase⟩)
+  · imod remove_stored_slice γa γ backing n B i Pstored Pb _ hBor $$ Hbor Hi Hs with
+      ⟨%rest, HP, #HboxEq, Hbor⟩
+    ihave HP := translate_payload P Pstored $$ Heq HP
+    imod fupd_mask_subseteq hMask with Hmask
+    imodintro
+    ileft
+    iexists backing
+    iframe Hincl HP
+    iintro %Q Hreplace HQ
+    ihave Hreplace := translate_replacement γa backing P Pstored Q $$ Heq Hreplace
+    imod Hmask with _
+    imod insert_stored_slice γa γ backing n (delete B i) Q rest _ hBor $$ Hn Hbor HQ with
+      ⟨%B', Hbor, Hraw⟩
+    imod Hclose $$ HA [Hbor Hcount Hinh Hshift Hreplace] with _
+    · rw [recursive_lifetime_entry, recursive_entry_alive_unfold]
+      inext
+      ileft
+      iframe %live
+      unfold recursive_entry_alive_body
+      iexists B', iprop(Q ∗ rest), Pi, count
+      iframe Hbor Hcount Hinh
+      iapply replace_death_payload γa γ backing n Pstored Q Pb rest Pi count $$ HboxEq Hshift Hreplace
+    imodintro
+    unfold bor
+    iexists backing
+    iframe Hraw
+    iapply lft_incl_refl (GF := GF) γa backing
+  · imod lft_dead_in_tok γa A backing deadPhase $$ HA with ⟨HA, Hd⟩
+    imod Hclose $$ HA [Hdead] with Hdone
+    · unfold recursive_lifetime_entry
+      inext
+      iright
+      iframe Hdead %deadPhase
+    imod lft_incl_dead γa κ backing E hE $$ Hincl Hd with Hd
+    imod fupd_mask_subseteq (LawfulSet.diff_subset_left (s₁ := E) (s₂ := ↑lftN)) with Hmask
+    imodintro
+    iright
+    iframe Hd
+    imod Hmask with _
+    imodintro
+    iexact Hdone
 
 end Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime
