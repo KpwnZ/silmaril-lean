@@ -62,4 +62,37 @@ theorem type_cont {n : Nat} (E : ExternalCtx) (entryL bodyL : LocalCtx) (C : Con
   · iunfold contCtx at HC
     iapply HC $$ %x %mem
 
+theorem type_cont_norec {n : Nat} (E : ExternalCtx) (entryL bodyL : LocalCtx) (C : ContCtx GF)
+    (T : TypeCtx GF) (inputs : Vector Value n → TypeCtx GF) (name : Binder)
+    (params : Vector Binder n) (cont body : Expr)
+    (closedCont : cont.Closed (Binder.names (name :: params.toList)))
+    (closedBody : body.Closed (Binder.names [name])) :
+    (∀ k : Value, typedBody E bodyL (⟨k, entryL, n, inputs⟩ :: C) T
+      (Expr.substBinder name k.toExpr body)) ⊢
+    (∀ (k : Value) (args : Vector Value n), typedBody E entryL C
+      (inputs args) (continuationBody name params cont k args)) -∗
+    typedBody E bodyL C T (Expr.letCont name params.toList cont body) := by
+  let k := Value.recursive name params.toList cont closedCont
+  have letStep : Expr.letCont name params.toList cont body =
+      Expr.app (Value.recursive .anon [name] body closedBody).toExpr [k.toExpr] := rfl
+  have result : unaryBody .anon name body k = Expr.substBinder name k.toExpr body := rfl
+  iunfold typedBody
+  iintro Hbody Hcont %tid #HLft #HE Hpool HL HC HT
+  isimp only [letStep]
+  iapply wp_rec_one .anon name body closedBody k
+  inext
+  isimp only [result]
+  iapply Hbody $$ %k %tid HLft HE Hpool HL [HC Hcont] HT
+  iunfold contCtx
+  iintro %entry %mem
+  rcases List.mem_cons.mp mem with rfl | mem
+  · iunfold contCtxEntry
+    iintro %args Hpool HL HT
+    have subst := continuation_substitution name params cont k args
+    iapply wp_rec_values name params.toList cont closedCont args.toList subst
+    inext
+    iapply Hcont $$ %k %args %tid HLft HE Hpool HL HC HT
+  · iunfold contCtx at HC
+    iapply HC $$ %entry %mem
+
 end Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing

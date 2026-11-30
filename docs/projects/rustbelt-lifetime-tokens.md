@@ -898,14 +898,32 @@ client evaluates an offset argument and ends both original local
 lifetimes after the call using their recovered full context.
 [Lean client][borrowed-call-checks]
 
+## Binding a call result
+
+`type_letcall` composes the frozen nonrecursive continuation rule
+`type_cont_norec` with `type_call`. The outer CPS beta step binds
+`_k` in the call expression. The function and argument paths are
+closed, so that substitution affects only the return wrapper.
+The actual return-side `Endlft` closes the borrowed call lifetime and
+restores the caller's local context before entering `_k`.
+[Frozen `type_letcall`][source-type-letcall] ·
+[Frozen `type_cont_norec`][source-cont-norec] · [Lean rule][letcall-thms]
+
+The rule takes the substituted body under the original continuation
+context for every returned value. That premise proves the new
+continuation contract, which receives the boxed result before the
+residual type context. The checked client evaluates an offset argument
+while lending two lifetimes, deletes the returned box, ends both caller
+lifetimes with the recovered context, and jumps with the original frame
+and pool.
+[Lean client][letcall-checks]
+
 ## Remaining lifetime rules and adequacy
 
 - The source's recursive `Copy` instance remains open. Its limit step
   must preserve both persistent ownership and shared access with the
   layout-dependent masks, pool, and lifetime token.
   [Frozen Copy record][source-recursive-copy-judgment] · [Frozen Copy induction][source-fixpoint-traits]
-- The source's derived `type_letcall` extraction rule remains open.
-  [Frozen `type_letcall`][source-type-letcall]
 - The CPS model has a WP adequacy bridge and closed soundness from semantic
   typing of `main`. Semantic typing proofs for the remaining language rules,
   including lifetime creation and ending, are needed to cover the source
@@ -935,6 +953,7 @@ lake build --wfail +Silmaril.Semantics.Rust.RustBelt.Lifetime.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Spawn.TypedJoin.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Spawn.TypedSpawn.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Function.Borrowed.Checks \
+  +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Function.LetCall.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Checks
 scripts/check-layout.sh
@@ -1030,7 +1049,10 @@ scripts/check-layout.sh
 [source-spawn-function-own]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L11-48
 [source-spawn-call-iris]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L245-322
 [source-type-call]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L324-362
-[source-type-letcall]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L364-388
+[source-type-letcall]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L364-397
+[source-cont-norec]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/cont.v#L45-59
+[letcall-thms]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Function/LetCall/Thms.lean
+[letcall-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Function/LetCall/Checks.lean
 [source-call-list-loan]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lft_contexts.v#L181-219
 [source-frac-lft-incl]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/frac_borrow.v#L137-148
 [borrowed-call-thms]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Function/Borrowed/Thms.lean
