@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Operational.Iris.Memcpy.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.Thms
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Defs
 
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Shared.Memcpy
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Shared.MemcpyTyped
@@ -43,6 +44,73 @@ theorem write_box (E : ExternalCtx) (L : LocalCtx) (size : Nat)
     (afterSized : OwnershipHasSize after size) :
     ⊢ typedWrite E L (boxOwnership size before) size after (boxOwnership size after) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.write_box E L size before after sized afterSized
+
+/-- Frozen [`read_own_move`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/own.v#L238-246).
+Transfer the delayed pointee ownership to the reader. Returning the full
+vector rebuilds the source as `uninit` at the same size and freeability. -/
+theorem read_own_move (E : ExternalCtx) (L : LocalCtx) (n size : Nat)
+    (own : Ownership GF) (sized : OwnershipHasSize own size) :
+    ⊢ typedRead E L (Borrow.ownPtrOwnership n size own) own
+      (Borrow.ownPtrOwnership n size (uninitOwnership size)) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.read_own_move E L n size own sized
+
+/-- The whole-block `box` specialization of `read_own_move`. -/
+theorem read_box_move (E : ExternalCtx) (L : LocalCtx) (size : Nat)
+    (own : Ownership GF) (sized : OwnershipHasSize own size) :
+    ⊢ typedRead E L (boxOwnership size own) own (boxOwnership size (uninitOwnership size)) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.read_box_move E L size own sized
+
+/-- The ownership interpretation of frozen
+[`type_memcpy_iris`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L244-267).
+The logical accessors supply the two points-to vectors and close wands.
+The CPS copy preserves their separation, transfers the read ownership to
+the write close, and returns the original local fraction and pool at the
+caller mask. The pointee size law also applies to spatial ownership. -/
+theorem type_memcpy_iris (E : ExternalCtx) (L : LocalCtx) (size : Nat)
+    (own dstIn dstOut srcIn srcOut : Ownership GF) (sized : OwnershipHasSize own size)
+    (tid : NaInvPoolName) (qL : Qp) (F : CoPset) (mask : ↑lftN ∪ ↑lrustN ⊆ F)
+    (n : Int) (sizeEq : (size : Int) = n) (pDst pSrc : Expr) :
+    ⊢ typedWrite E L dstIn size own dstOut -∗ typedRead E L srcIn own srcOut -∗
+      lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid F -∗ localCtxAt qL L -∗
+      typeCtxEntry tid (.hasty pDst dstIn) -∗
+      typeCtxEntry tid (.hasty pSrc srcIn) -∗
+        WP (memcpyExpr pDst (.lit (.int n)) pSrc) @ F {{ w,
+          ⌜w = .lit .poison⌝ ∗ NonAtomicInvariant.own tid F ∗ localCtxAt qL L ∗
+            typeCtxEntry tid (.hasty pDst dstOut) ∗
+            typeCtxEntry tid (.hasty pSrc srcOut) }} :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.type_memcpy_iris E L size own dstIn dstOut srcIn srcOut sized
+    tid qL F mask n sizeEq pDst pSrc
+
+/-- Frozen [`type_memcpy_instr`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L269-281)
+using checked proofs of the two ownership accessors. -/
+theorem type_memcpy_instr (E : ExternalCtx) (L : LocalCtx) (size : Nat)
+    (own dstIn dstOut srcIn srcOut : Ownership GF) (sized : OwnershipHasSize own size)
+    (write : ⊢ typedWrite E L dstIn size own dstOut)
+    (read : ⊢ typedRead E L srcIn own srcOut)
+    (n : Int) (sizeEq : (size : Int) = n) (pDst pSrc : Expr) :
+    ⊢ typedInstruction E L
+      [.hasty pDst dstIn, .hasty pSrc srcIn]
+      (memcpyExpr pDst (.lit (.int n)) pSrc)
+      (fun _ => [.hasty pDst dstOut,
+        .hasty pSrc srcOut]) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.type_memcpy_instr E L size own dstIn dstOut srcIn srcOut sized write read n sizeEq pDst pSrc
+
+/-- Frozen [`type_memcpy`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L283-291)
+using the two-entry context extraction and the output type of each accessor. -/
+theorem type_memcpy_extract (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
+    (T rest : TypeCtx GF) (size : Nat)
+    (own dstIn dstOut srcIn srcOut : Ownership GF) (sized : OwnershipHasSize own size)
+    (write : ⊢ typedWrite E L dstIn size own dstOut)
+    (read : ⊢ typedRead E L srcIn own srcOut)
+    (n : Int) (sizeEq : (size : Int) = n) (pDst pSrc e : Expr) (closed : e.Closed [])
+    (extract : TypeCtxExtractCtx E L
+      [.hasty pDst dstIn, .hasty pSrc srcIn]
+      T rest) :
+    typedBody E L C (.hasty pDst dstOut ::
+        .hasty pSrc srcOut :: rest) e ⊢
+      typedBody E L C T (.letIn .anon (memcpyExpr pDst (.lit (.int n)) pSrc) e) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.type_memcpy_extract E L C T rest size own dstIn dstOut srcIn srcOut sized
+    write read n sizeEq pDst pSrc e closed extract
 
 /-- Frozen [`type_memcpy_iris`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L244-267)
 with the checked box-write and fractured shared-read accessors. The
