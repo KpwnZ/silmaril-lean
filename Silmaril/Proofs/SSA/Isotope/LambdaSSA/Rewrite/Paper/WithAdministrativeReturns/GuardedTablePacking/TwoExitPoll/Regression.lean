@@ -13,6 +13,7 @@ import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministr
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.BinaryFibers.Example.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.ThreeCycle.Example.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.FiniteFibers.Example.Thms
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedReflection.Thms
 
 namespace Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll.Tests
 
@@ -357,7 +358,7 @@ end ThreeCycle
 
 namespace FiniteFibers
 
-open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.NTable.FiniteFibers.Example (original padded after prefix_unreachable cycleWord same_ordered_traces cycle_mem)
+open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.NTable.FiniteFibers.Example (original compact padded after prefix_unreachable cycleWord same_ordered_traces cycle_mem all_reachable)
 open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable (frontIdx)
 
 example : original.branch 0 false = .goto 1 ∧ original.branch 2 false = .goto 2 := ⟨rfl, rfl⟩
@@ -371,6 +372,38 @@ example (out : Bool) :
     (.ok ((if out then 1 else 0), .unit), cycleWord out) ∈ (observe after false).outcomes := by
   rw [← same_ordered_traces]
   exact cycle_mem out
+
+
+open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.NTable.OrderedReflection
+  (ExitAccess CommonReachable common_of_trace_eq trace_eq_iff_replay trace_eq_iff_valid)
+open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.NTable.ClosedTail.Example
+  (UnitExits exitRoute exitRoute_typed)
+
+private theorem original_access (i : Fin 4) : ExitAccess original i := by
+  have last : ExitAccess original 3 := .exit (tag := true) rfl
+  fin_cases i
+  · exact .jump (tag := true) rfl last
+  · exact .jump (tag := true) rfl last
+  · exact .jump (tag := true) rfl last
+  · exact last
+
+private theorem compact_reachable (i : Fin 2) : compact.Reachable i := by
+  fin_cases i
+  · exact .entry
+  · exact .jump (tag := true) .entry rfl
+
+private theorem reflected : Nonempty (CommonReachable original compact) :=
+  common_of_trace_eq (congrFun same_ordered_traces) (fun i _ => original_access i)
+
+example : WithPhaseUniformity.Eqv false [Bit] (original.withExit exitRoute) (compact.withExit exitRoute) UnitExits :=
+  reflected.elim (fun witness => witness.replay_of_all_reachable all_reachable compact_reachable)
+
+example : WithPhaseUniformity.Eqv false [Bit] (original.withExit exitRoute) (compact.withExit exitRoute) UnitExits :=
+  (trace_eq_iff_replay (fun i _ => original_access i)).1 (congrFun same_ordered_traces)
+
+example : WithGuardedTablePacking.Valid (original.withExit_typed exitRoute_typed).hasType
+    (compact.withExit_typed exitRoute_typed).hasType :=
+  (trace_eq_iff_valid (fun i _ => original_access i)).1 (congrFun same_ordered_traces)
 
 end FiniteFibers
 
