@@ -1,5 +1,6 @@
 module
 
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Refinement.Ordered.Source.Institution.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Refinement.Ordered.Source.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Refinement.Ordered.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Refinement.Thms
@@ -1703,6 +1704,50 @@ open RetainedBit.FiniteTrees.Silent.Cycles in
 example : ¬ Pending.Check.Refinement.Ordered.Source.ValidInBottomModels (distinctExit 0) (distinctExit 1) :=
   Pending.Check.Refinement.Ordered.Source.sourceCounterexample_invalid
     (w := ⟨true, 1, .returned 0 true, true⟩) rfl
+
+namespace RefinementInstitution
+
+open CategoryTheory
+open RetainedBit.FiniteTrees.Silent.Cycles
+open RetainedBit.FiniteTrees.Silent.Cycles.Pending.Check.Refinement.Ordered.Source.Institution
+
+-- The nested request can return to the visible header with a changed
+-- Bit or enter the silent cycle. The other root arm returns at exit 2.
+private def opcodeCycle (op : Bool) : RetainedBit.FiniteTrees.Silent.Cycles.Table 1 3 where
+  start := 1
+  program i :=
+    if i = 1 then
+      .ask true (fun h => h 0)
+        (.ask op (fun h => h 0)
+          (.stop fun h => .jump 1 (!(h 0))) (.stop fun h => .jump 0 (h 0)))
+        (.stop fun h => .exit 2 (h 0))
+    else .stop fun h => .jump 0 (!(h 0))
+
+private def sentence : Sentence := ⟨3, 1, 1, opcodeCycle false, opcodeCycle true⟩
+private def signature : institution.Sign := SingleObj.star (Function.End Bool)
+private def swap : signature ⟶ signature := Bool.not
+
+example : (sentence.map Bool.not).left.start = 1 := rfl
+
+example : (sentence.map Bool.not).left.source =
+    sentence.left.source.mapInstr (opcodeMap Bool.not) :=
+  source_map _ _
+
+example : Satisfies taggedModel (sentence.map Bool.not) ↔
+    Satisfies (taggedModel.reduct Bool.not) sentence :=
+  Silmaril.Logic.Institution.satisfaction_condition institution.I swap (Discrete.mk taggedModel) sentence
+
+example : ¬ Satisfies taggedModel (sentence.map Bool.not) :=
+  check_counterexample
+    (w := ⟨false, FreeMonoid.of (event false false (false,false)), .pending true false, true⟩) rfl
+
+example : check sentence = false := by decide
+example : check (sentence.map (fun _ => false)) = true := by decide
+
+example : check ((⟨3, 1, 1, spinningArm, nestedProbe false⟩ : Sentence).map Bool.not) = true :=
+  check_map (by decide) Bool.not
+
+end RefinementInstitution
 
 end MixedSilentCycles
 
