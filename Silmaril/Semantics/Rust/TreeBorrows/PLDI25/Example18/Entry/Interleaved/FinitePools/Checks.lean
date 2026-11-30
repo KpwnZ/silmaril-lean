@@ -20,6 +20,8 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Fi
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Resumed.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Thms
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Nested.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.Nested.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Concurrent.Thms
@@ -2483,6 +2485,135 @@ example (safe : PoolSafe (Scheduled.Step twoProtectorProgram) (loopPool false)) 
   exact ⟨a.call, b.call, (Callee.Read.Scoped.Protected.Nested.distinct live).symm, outerActive, innerActive⟩
 
 end NestedProtectorChecks
+
+section CPSProtectorChecks
+
+open Loop.Scoped.Protected
+
+private def cpsHeap : Sparse.State :=
+  Allocation.withCell aliased 5 (.integer 5)
+
+private theorem cps_fresh : Allocation.FreshBlock aliased.heap 5 := by
+  refine ⟨?_, .inr ⟨(4, 0), rfl, rfl⟩⟩
+  intro loc present
+  have existsByte : initial.heap loc ≠ none := by
+    intro none
+    change (initial.heap loc).isSome = true at present
+    rw [none] at present
+    cases present
+  exact Nat.lt_succ_of_le (heap_support existsByte).1.2
+
+private theorem cps_wf : Source.StateWF cpsHeap :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation.state_with_cell_wf aliased_wf cps_fresh (.integer 5)
+
+private theorem cps_related : StateRel Eq view owners cpsHeap cpsHeap := by
+  refine ⟨fun _ => rfl, ?_, rfl, rfl, rfl, fun _ _ => .inl (fun v found => ⟨v, found, rfl⟩), ?_, ?_⟩
+  · intro b
+    by_cases here : b = 5
+    · subst b
+      change ProtectorEnd.BlockEqual [] (some [Allocation.root 6]) (some [Allocation.root 6])
+      intro off
+      refine ⟨rfl, ?_⟩
+      intro a ha b hb _
+      simp only [List.map_singleton, List.mem_singleton] at ha hb
+      subst a
+      subst b
+      exact ⟨rfl, .refl _⟩
+    · have same : cpsHeap.blocks b = aliased.blocks b := by
+        simp [cpsHeap, Allocation.withCell, replaceBlock, here]
+      rw [same]
+      exact aliased_related.blocks b
+  · intro _ _ impossible
+    cases impossible
+  · intro _ _ _ _ _ _ _ impossible
+    cases impossible
+
+private theorem cps_root : RootWithAliases cpsHeap (1, 0) 1 :=
+  ⟨rfl, Allocation.root 1, [oldAlias], rfl, rfl, rfl, by
+    intro item mem
+    obtain rfl := List.mem_singleton.mp mem
+    exact .inl rfl⟩
+
+private theorem cps_peer : StablePermit p cpsHeap :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
+    (before := aliased) ⟨rfl, rfl⟩ loop_permit
+
+private def firstCPS : CPS.ScopeSite := ⟨"h3", ⟨(3, 0), 3, Allocation.root 3⟩⟩
+private def secondCPS : CPS.ScopeSite := ⟨"h4", ⟨(4, 0), 4, Allocation.root 4⟩⟩
+private def thirdCPS : CPS.ScopeSite := ⟨"h5", ⟨(5, 0), 6, Allocation.root 6⟩⟩
+private def cpsPlan := [firstCPS, secondCPS, thirdCPS]
+
+private def cpsF : OpenCall.Function := ⟨"unused", CPS.body cpsPlan⟩
+
+private def cpsHelper (node : CPS.ScopeSite) : OpenCall.Function :=
+  ⟨"id", ChildMode.pointer.body node.borrow (.var "id")⟩
+
+private def cpsProgram : OpenCall.Program := fun name =>
+  if name = "f" then some cpsF else
+  if name = "h3" then some (cpsHelper firstCPS) else
+  if name = "h4" then some (cpsHelper secondCPS) else
+  if name = "h5" then some (cpsHelper thirdCPS) else
+  Loop.install program p (.integer 20) name
+
+private theorem cps_f : CPS.EntryBodies cpsProgram cpsProgram (.val []) (.val []) cpsPlan := by
+  have applies : cpsF.apply (.val []) = CPS.body cpsPlan := by
+    have distinct : "scopeId" ≠ "unused" := by decide
+    simp only [cpsF, OpenCall.Function.apply, cpsPlan, CPS.body, CPS.withId, CPS.continuation, CPS.closeWith,
+      seq, Expr.subst.eq_13, Expr.subst.eq_19, Expr.subst.eq_2, Expr.subst.eq_17, Expr.subst.eq_1,
+      Expr.subst.eq_3, Option.some.injEq, distinct, reduceCtorEq, ite_false]
+  exact ⟨cpsF, cpsF, rfl, rfl, applies, applies⟩
+
+private theorem cps_helpers (node : CPS.ScopeSite) (member : node ∈ cpsPlan) :
+    Nested.HelperBodies cpsProgram cpsProgram node.helper node.borrow := by
+  have lookup : cpsProgram node.helper = some (cpsHelper node) := by
+    simp only [cpsPlan, List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl | rfl <;> rfl
+  have applies (call : CallId) : (cpsHelper node).apply (.val [.callId call]) =
+      Callee.Read.Scoped.Protected.redex node.borrow.location node.borrow.old call := by
+    simp only [cpsHelper, ChildMode.body, OpenCall.Function.apply, Callee.Read.Scoped.Protected.redex,
+      Expr.subst.eq_12, Expr.subst.eq_17, Expr.subst.eq_1, ite_true, Result.toExpr]
+  exact ⟨_, _, lookup, lookup, fun call => ⟨applies call, applies call⟩⟩
+
+private theorem cps_incoming (node : CPS.ScopeSite) (member : node ∈ cpsPlan) :
+    IncomingSite node.borrow view owners (1, 0) (fun _ => False) cpsHeap cpsHeap := by
+  simp only [cpsPlan, List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with rfl | rfl | rfl <;>
+    exact ⟨by decide, by simp [HeapletView.privateAt, view], rfl, rfl, rfl, rfl, fun _ no => no.elim⟩
+
+private theorem cps_apart : CPS.Away cpsPlan p := by
+  intro node member
+  simp only [cpsPlan, List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with rfl | rfl | rfl <;> decide
+
+private theorem cps_distinct : cpsPlan.Pairwise (fun a b => b.block ≠ a.block) := by
+  refine .cons ?_ (.cons ?_ (.cons (by simp) .nil))
+  · intro node member
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl <;> decide
+  · intro node member
+    cases List.mem_singleton.mp member
+    decide
+
+private def cpsPool (side : Bool) : Pool :=
+  pool (Scheduled.initial cpsHeap (1, 0) 1 (.val []) (.val []) side) [.inl Loop.call]
+
+-- Blocks 3, 4 and 5 are protected. The actual looping store to block 2
+-- occurs before the three physical closes. Source selections are synthesized.
+example (safe : PoolSafe (Scheduled.Step cpsProgram) (cpsPool false)) :
+    ∃ block,
+      let m := Scheduled.model cpsProgram cpsProgram (fun _ => False) Eq Eq view owners cpsHeap
+        (1, 0) 1 block (.val []) (.val []) (.val []) (.val [])
+      CPS.ThreeScopeTrace m cpsPlan (fun _ => False) p (.integer 20) (.integer 20) (cpsPool true) (cpsPool false) := by
+  have g : Loop.Scoped.GCertificate cpsProgram cpsProgram (.val []) (.val []) (fun _ => False) (fun _ => False) Eq :=
+    .inr ⟨⟨"arg", .val []⟩, ⟨"arg", .val []⟩, rfl, rfl,
+      Expr.subst.eq_17 "arg" (.val []) [], Expr.subst.eq_17 "arg" (.val []) []⟩
+  exact CPS.three_scope_entry cps_related cps_wf cps_wf cps_root cps_root (fun v some => ⟨v, some, rfl⟩)
+    (fun _ _ _ _ no => nomatch no) cps_incoming cps_distinct rfl cps_f cps_helpers g
+    (fun _ no => no.elim) (fun _ no => no.elim) (fun _ no => no.elim) (fun _ no => no.elim) rfl
+    cps_peer cps_peer ⟨by decide, by simp [HeapletView.privateAt, view]⟩
+    (fun _ no => no.elim) cps_apart rfl rfl rfl safe
+
+end CPSProtectorChecks
 
 end LoopChecks
 
