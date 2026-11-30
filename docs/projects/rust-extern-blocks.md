@@ -27,6 +27,50 @@ the same type grammar as functions. Members accept outer attributes and
 outer doc comments through `ItemSequence.parseOuterAttrs`. Inner attributes,
 member visibility, foreign macros, and foreign types are deferred.
 
+## Grouped-token correspondence
+
+[Grammar/ExternBlock/Defs.lean](../../Silmaril/Languages/Rust/Grammar/ExternBlock/Defs.lean)
+defines `Grammar.ExternBlockPrefix` on grouped siblings.
+[Grammar/ExternBlock/Thms.lean](../../Silmaril/Languages/Rust/Grammar/ExternBlock/Thms.lean)
+states both directions for `Grammar.productionForeignMemberGrammar`.
+
+- `Grammar.parseExternBlockPrefix_sound` takes a successful production parse
+  and derives its exact block and untouched sibling suffix.
+- `Grammar.parseExternBlockPrefix_complete` takes a derivation and gives that
+  exact production result for any enclosing EOF.
+
+The rules require the exact unraw `unsafe extern` words, the optional ABI
+token and one brace group. They preserve literal spelling, keyword and brace
+spans, and the full block span. They use the start byte of the closing brace
+as the child EOF. The ABI rule uses the lexer’s string-token guarantee when
+interpreting the final quote or hash as absence of a suffix.
+
+Within the group, the rules account for member order, whole child-list
+consumption, optional unraw `safe` or `unsafe`, the declaration keyword
+and member span. They require bodyless functions with immutable binders
+and statics with optional unraw `mut`, a colon distinct from joint `::`,
+a type and a semicolon. The four shared contracts describe outer attributes
+(`ItemSequence.parseOuterAttrs`), the associated function including its
+terminator (`Parser.associatedFunctionPrefix` with declarations enabled),
+identifiers (`Parser.identPrefix`) and types (`Parser.typePrefix`). The
+production instantiation takes the successful result and remainder of each
+shared call at the child EOF. The proof treats those results, including the
+shared parsers’ internal fuel and consumption, as opaque. The member sequence
+has at most one step per initial child sibling and must end on an empty child
+list. The proof needs no strict-decrease premise for the shared calls.
+
+The theorems concern successful grouped-token parsing. Lexing, grouping,
+item dispatch, decoration of the enclosing block, and diagnostic equality
+are outside their scope. The parser's unsupported Rust syntax and the
+ABI, FFI, linking and lowering exclusions below still apply.
+
+`Grammar.ExternBlockChecks` instantiates soundness on a lexed and grouped
+nonempty block and derives an empty block with an arbitrary suffix via
+completeness. It guards both theorems' axiom lists at `propext`,
+`Classical.choice` and `Quot.sound`. The standalone and
+`Frontend.ExternBlockChecks` fixtures exercise successful parses and
+rejections through the production parser and the actual item frontend.
+
 ## Pinned grammar and diagnostics
 
 The external-block production shows `unsafe` as syntactically optional and

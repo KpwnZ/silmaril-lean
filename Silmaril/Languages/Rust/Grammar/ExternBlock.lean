@@ -46,11 +46,13 @@ private def parseForeignFunction (eofByte : Nat) (trees : List TokenTree) :
     throw (unsupported ⟨openBrace.startByte, closeBrace.endByte⟩
       "a foreign function declaration must end with a semicolon")
 
+private def splitForeignStaticMut : List TokenTree → Option Span × List TokenTree
+  | .leaf span (.word "mut") :: rest => (some span, rest)
+  | trees => (none, trees)
+
 private def parseForeignStatic (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTree) :
     Except Diagnostic (ForeignDeclaration × Span × List TokenTree) := do
-  let (mutSpan, rest) := match trees with
-    | .leaf span (.word "mut") :: rest => (some span, rest)
-    | _ => (none, trees)
+  let (mutSpan, rest) := splitForeignStaticMut trees
   let (name, rest) ← Parser.identPrefix eofByte rest
   if (splitSimplePathSeparator rest).isSome then
     throw (expected eofByte rest ":")
@@ -61,18 +63,24 @@ private def parseForeignStatic (eofByte : Nat) (keywordSpan : Span) (trees : Lis
     | throw (expected eofByte rest ";")
   return (.static keywordSpan mutSpan name colonSpan ty, semiSpan, suffix)
 
+private def splitForeignSafety : List TokenTree → Option ForeignSafety × List TokenTree
+  | .leaf span (.word "safe") :: rest => (some (.safe span), rest)
+  | .leaf span (.word "unsafe") :: rest => (some (.«unsafe» span), rest)
+  | trees => (none, trees)
+
+private def parseForeignDeclaration (eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (ForeignDeclaration × Span × List TokenTree) :=
+  match trees with
+  | .leaf _ (.word "fn") :: _ => parseForeignFunction eofByte trees
+  | .leaf span (.word "static") :: afterStatic => parseForeignStatic eofByte span afterStatic
+  | _ => throw (expected eofByte trees "a foreign fn or static declaration")
+
 private def parseForeignItem (eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (ForeignItem × List TokenTree) := do
   let (outerAttrs, rest) ← ItemSequence.parseOuterAttrs eofByte trees
   let start := rest.head?.elim eofByte (·.span.startByte)
-  let (safety, rest) := match rest with
-    | .leaf span (.word "safe") :: rest => (some (ForeignSafety.safe span), rest)
-    | .leaf span (.word "unsafe") :: rest => (some (ForeignSafety.«unsafe» span), rest)
-    | _ => (none, rest)
-  let (declaration, semiSpan, suffix) ← match rest with
-    | .leaf _ (.word "fn") :: _ => parseForeignFunction eofByte rest
-    | .leaf span (.word "static") :: afterStatic => parseForeignStatic eofByte span afterStatic
-    | _ => throw (expected eofByte rest "a foreign fn or static declaration")
+  let (safety, rest) := splitForeignSafety rest
+  let (declaration, semiSpan, suffix) ← parseForeignDeclaration eofByte rest
   return (⟨⟨start, semiSpan.endByte⟩, outerAttrs, safety, declaration, semiSpan⟩, suffix)
 
 private def parseForeignItems (eofByte : Nat) :

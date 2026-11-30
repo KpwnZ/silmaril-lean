@@ -3,6 +3,7 @@ module
 meta import Lean.Elab.Tactic.Cbv
 import all Silmaril.Languages.Rust.Grammar.Attribute
 import all Silmaril.Languages.Rust.Grammar.ExternBlock
+import Silmaril.Languages.Rust.Grammar.ExternBlock.Thms
 import all Silmaril.Languages.Rust.Grammar.ItemSequence
 import all Silmaril.Languages.Rust.Grammar.Parser
 import all Silmaril.Languages.Rust.Grammar.SimplePath
@@ -14,8 +15,11 @@ meta import Silmaril.Languages.Rust.Grammar.ExternBlock
 
 namespace Silmaril.Languages.Rust.Grammar
 
+private def grouped (source : String) : Except Diagnostic TokenStream :=
+  (lex source).bind group
+
 private def blockPrefix (source : String) : Except Diagnostic (ExternBlock × List TokenTree) := do
-  let stream ← (lex source).bind group
+  let stream ← grouped source
   parseExternBlockPrefix stream.eofByte stream.trees
 
 example : blockPrefix ("/*é*/ unsafe extern \"C\" { safe fn r#safe(x: u8) -> u8; " ++
@@ -105,5 +109,49 @@ private def isParseError (source : String) : Bool :=
   "unsafe extern { declare!(); }", "unsafe extern { pub(crate) fn f(); }",
   "unsafe extern { #![a] fn f(); }", "unsafe extern { fn f(); #![a] }",
   "unsafe extern { #[a] }", "#[a] unsafe extern {}"].all isParseError
+
+private def correspondenceSource := "unsafe extern r#\"C\"# { safe fn f(); } z"
+
+private def correspondenceBlock : ExternBlock :=
+  ⟨⟨0, 37⟩, ⟨0, 6⟩, ⟨7, 13⟩, some ⟨⟨14, 20⟩, "r#\"C\"#"⟩, ⟨21, 22⟩, ⟨36, 37⟩,
+    [⟨⟨23, 35⟩, [], some (.safe ⟨23, 27⟩),
+      .function ⟨⟨28, 30⟩, ⟨⟨31, 32⟩, "f", false⟩, ⟨32, 33⟩, ⟨33, 34⟩, [], none⟩, ⟨34, 35⟩⟩]⟩
+
+private def correspondenceRest : List TokenTree := [.leaf ⟨38, 39⟩ (.word "z")]
+
+private theorem correspondenceParse :
+    blockPrefix correspondenceSource = .ok (correspondenceBlock, correspondenceRest) := by cbv
+
+example : match grouped correspondenceSource with
+    | .error _ => False
+    | .ok stream => ExternBlockPrefix productionForeignMemberGrammar stream.trees
+        correspondenceBlock correspondenceRest := by
+  have parsed := correspondenceParse
+  unfold blockPrefix at parsed
+  cases sourceResult : grouped correspondenceSource with
+  | error => simp [sourceResult, bind, Except.bind] at parsed
+  | ok stream =>
+    apply parseExternBlockPrefix_sound (eofByte := stream.eofByte)
+    simpa [sourceResult, bind, Except.bind] using parsed
+
+-- Completeness on an empty body needs only the ABI rule and the empty member rule.
+example (eofByte : Nat) (rest : List TokenTree) :
+    parseExternBlockPrefix eofByte
+      (.leaf ⟨0, 6⟩ (.word "unsafe") :: .leaf ⟨7, 13⟩ (.word "extern") ::
+        .leaf ⟨14, 17⟩ (.literal .string "\"C\"") :: .group .brace ⟨18, 19⟩ ⟨19, 20⟩ [] :: rest) =
+      .ok (⟨⟨0, 20⟩, ⟨0, 6⟩, ⟨7, 13⟩, some ⟨⟨14, 17⟩, "\"C\""⟩,
+        ⟨18, 19⟩, ⟨19, 20⟩, []⟩, rest) := by
+  apply parseExternBlockPrefix_complete
+  exact .block (.ordinary (by cbv)) .nil
+
+/-- info: 'Silmaril.Languages.Rust.Grammar.parseExternBlockPrefix_sound' depends on axioms:
+    [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms parseExternBlockPrefix_sound
+
+/-- info: 'Silmaril.Languages.Rust.Grammar.parseExternBlockPrefix_complete' depends on axioms:
+    [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms parseExternBlockPrefix_complete
 
 end Silmaril.Languages.Rust.Grammar
