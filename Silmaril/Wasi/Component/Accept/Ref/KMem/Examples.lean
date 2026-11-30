@@ -8,8 +8,9 @@ public import Silmaril.Wasi.Component.Accept.Ref.Transfer.Thms
 
 `Ref.Examples.acceptHiBytes` is a component whose core module has a 64 KiB linear memory with a
 data segment `"hi!"`; its exported `run` calls the imported `accept: func(list<u8>)` on those
-bytes. Over the `ByteArray` engine `core3 neverFail` the run is only checked natively
-(`#guard runHi`), as the kernel cannot evaluate it with a 64 KiB `ByteArray` memory.
+bytes. The `ByteArray` engine `core3 neverFail` also runs this fixture in the kernel.
+`Memory.writeSlice` preserves the unwritten suffix and `hi_mem_direct` proves acceptance
+from that direct evaluation. The native `#guard runHi` remains a separate regression.
 
 Over `core3K neverFail` (`Engine.Core3K`: the same Core 3.0 engine with memories as `KMem` trees)
 the whole pipeline runs in the kernel: decoding and validation (`decodeValid`), REF root
@@ -20,16 +21,17 @@ instantiation with the host `accept`, core instantiation with the data segment, 
 * `acceptedK_hi`: so the decoded component is `Accepted` on REF over `core3K neverFail`, by the
   executable soundness theorem `acceptRun_sound` (which holds for every core engine).
 
-`acceptedK_hi` is a statement about REF over `core3K`. `refBytesSystem` is stated over
+`acceptedK_hi` is a statement about REF over `core3K`. `bytesSystemUntyped` is stated over
 `core3 neverFail`. The REF machine simulation (`Machine.Transfer`) carries the run over:
 
-* `hi_mem_of_progRel`: `"hi!"` is in `refBytesSystem` over `core3 neverFail`, if the acceptor's
+* `hi_mem_of_progRel`: `"hi!"` is in `bytesSystemUntyped` over `core3 neverFail`, if the acceptor's
   dispatcher and its linked instantiation programs over `core3K neverFail` and `core3 neverFail`
   are related (`DispatchRel`, `ProgRel` for `core3Sim neverFail KMem`).
 * `hi_mem`: both hypotheses hold (`Ref.Transfer.accepted_of_storeSim`), so **`"hi!"` is in
-  `refBytesSystem` over `core3 neverFail`** with no hypothesis. The only computation is the
-  kernel run `runHiK_true` over `KMem` memories. This supersedes `Ref.Examples.hi_mem_of_runHi`,
-  whose hypothesis is the native `#guard runHi` over `ByteArray` memories.
+  `bytesSystemUntyped` over `core3 neverFail`** with no hypothesis. The only computation is the
+  kernel run `runHiK_true` over `KMem` memories. Both `hi_mem` and `hi_mem_direct` witness
+  acceptance by the fixed logging host at `first.prof` in the untyped policy. The transfer
+  theorem carries `Accepted` for that policy. The default `bytesSystem` uses `AcceptedTyped`.
 -/
 
 @[expose] public section

@@ -237,11 +237,13 @@ use `core3 neverFail`. This step proves a REF-level simulation and discharges it
 * **Acceptance** (`Wasi/Component/Accept/Ref/Transfer/Thms.lean`). `accepted_of_withStore` (given
   related dispatchers and instantiation programs), `dispatchRel_dispatch` and
   `progRel_acceptLinkedProg` (both by `prog_rel_refl`, for every `E` and `I`), and
-  `accepted_of_storeSim`: `Accepted` over `E.withStore I` gives `Accepted` over `E`.
+  `accepted_of_storeSim`: `Accepted` over `E.withStore I` gives `Accepted` over `E` under the
+  untyped acceptance policy. The default `bytesSystem` uses `AcceptedTyped`.
 * **`"hi!"`** (`Ref/KMem/Examples.lean`). `hi_mem : bytesSystemUntyped first.prof acceptHiBytes hi`
   over `core3 neverFail`, from `acceptedK_hi` (the kernel run `runHiK_true`) and
   `accepted_of_storeSim (core3Sim neverFail KMem)`. `hi_mem_of_progRel` is kept.
-  `Ref.Examples.hi_mem_of_runHi` (hypothesis: the native `#guard runHi`) is kept and superseded.
+  `Ref.Examples.hi_mem_direct` proves the same membership by evaluating the `ByteArray` run
+  in the kernel with `Memory.writeSlice`.
 * `Reference/Canon/Transfer/Thms.lean`: the former pilot (`rel_ptrType`, `rel_memLen`,
   `rel_readMem`, `rel_writeMem`), now by `prog_rel_refl`.
 
@@ -361,7 +363,7 @@ listed keeps its shape.
 ### Trust boundary
 
 * No new `axiom`, no `sorry`, no `native_decide`, and no `@[csimp]`, `@[implemented_by]` or
-  `@[extern]` in the stack. `#print axioms` on `hi_mem`, `runHiK_true`, `acceptedK_hi`,
+  `@[extern]` in the stack. `#print axioms` on `hi_mem_direct`, `hi_mem`, `runHiK_true`, `acceptedK_hi`,
   `accepted_of_storeSim`, `Machine.Transfer.steps_sim`, `stepI_toBytes`, `runI_toBytes`,
   `core3On_steps` and `KMem.lawful` gives `[propext, Classical.choice, Quot.sound]` (some a subset).
 * `runHiK_true` and the `MemRep` examples use `decide +kernel`: the kernel evaluates the
@@ -371,10 +373,10 @@ listed keeps its shape.
   `ProgRel S p' p`; the kernel checks that `p'` and `p` agree up to unfolding. `kernel_rfl`
   (`Verify.Kernel`, already on `main`) adds `Eq.refl` as an auxiliary lemma checked by the
   kernel. Neither adds an axiom or a trusted evaluation.
-* `hi_mem` is about the `ByteArray` engine `core3 neverFail`; its only computation is the kernel
-  run over `KMem`, carried over by proved simulations. The native `#guard runHi` is still in
-  `Ref/Examples.lean` as a regression test, but no theorem depends on it any more except
-  `hi_mem_of_runHi` (kept, superseded).
+* `hi_mem` transfers the kernel run over `KMem` to the `ByteArray` engine `core3 neverFail`.
+  `hi_mem_direct` checks that engine directly with `Memory.writeSlice`. Both prove
+  `bytesSystemUntyped` membership at `first.prof` for one accepting run of the fixed logging
+  host. The native `#guard runHi` in `Ref/Examples.lean` is a separate regression.
 
 ### Benchmark (end to end)
 
