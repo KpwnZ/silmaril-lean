@@ -146,7 +146,9 @@ private def pathArgument (parse : Cursor → Except Diagnostic (Parsed Ty))
     throw (diagnostic .unsupported c.span "lifetime path arguments are outside this profile")
   if (group .brace c).isSome || (punct '-' c).isSome ||
       (word "true" c).isSome || (word "false" c).isSome ||
-      (match c.trees with | .leaf _ (.decimal _) :: _ => true | _ => false) then
+      (match c.trees with
+       | .leaf _ (.decimal _) :: _ | .leaf _ (.literal ..) :: _ => true
+       | _ => false) then
     throw (diagnostic .unsupported c.span "const path arguments are outside this profile")
   let (ty, rest) ← parse c
   -- The comma-list parser consumes the separator after this lookahead records its span.

@@ -97,6 +97,7 @@ example : issue (parseExpr "a::super") = some (.parse, .unsupported, ⟨3, 8⟩)
 example : issue (parseExpr "a::b::<'a>") = some (.parse, .unsupported, ⟨7, 8⟩) := by cbv
 example : issue (parseExpr "a::b::<{1}>") = some (.parse, .unsupported, ⟨7, 10⟩) := by cbv
 example : issue (parseExpr "a::b::<1>") = some (.parse, .unsupported, ⟨7, 8⟩) := by cbv
+example : issue (parseExpr "a::b::<\"s\">") = some (.parse, .unsupported, ⟨7, 10⟩) := by cbv
 example : issue (parseExpr "a::b::<T=U>") = some (.parse, .expected, ⟨8, 9⟩) := by cbv
 example : issue (parseExpr "a::b!()") = some (.parse, .trailingInput, ⟨4, 5⟩) := by cbv
 example : issue (parseFile "fn f(x: a::B(T)) {}") = some (.parse, .unsupported, ⟨12, 15⟩) := by cbv
