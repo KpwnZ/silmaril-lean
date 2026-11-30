@@ -281,6 +281,86 @@ named/expanded binding collision, and the single allocation from evaluating
 `list(xs)` as a spread operand. A general parser or
 source-to-normalized adequacy theorem remains open. [Theorems](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean)
 
+The checked text-loader route covers a three-module example whose published
+wrapper forwards its own `*rest` and `**kw` through a captured import. Lean
+checks the exact normalized commands for the literal UTF-8 files against
+the independent producer, wrapper and consumer plans. The prepared
+manifest and linked declaration table then use the existing checked graph
+theorem for cold loads and histories of actual preload requests. This
+gives the same source trace, operational result and loader denotation for
+the shared-reference success and explicit-key overlap cases.
+
+Additional text-loader controls distinguish operand evaluation from
+expansion. An uninitialized `*` read wins over a later uninitialized
+`**` read. When only the mapping read fails, that error wins over an
+already evaluated noniterable positional value. When both reads succeed
+with invalid values, mapping validation wins. The warning-clean Lean
+checks inspect the reached allocations, binding cells and restored
+caller. Pinned Go uses the same literal files to check the observed
+errors, load requests and frozen result identity. The checked graph
+claim uses its existing operand grammar. The additional error controls
+run through the general normalized loader.
+[Live spread loader checks](../../Silmaril/Languages/Starlark/Frontend/Module/Loader/LiveSpreadChecks.lean) · [Prepared loader correspondence](../../Silmaril/Languages/Starlark/Frontend/Module/Loader/Thms.lean)
+
+### Function-body `for` suites
+
+The UTF-8 module grammar accepts `for target in expr:` with an indented
+suite. A target can be a name, a grouped name or pattern, a bare comma
+tuple, or a parenthesized tuple or bracketed list of targets. Tuple and
+list targets may be empty or nested. A comma distinguishes `(x,)` from
+`(x)`. Trailing commas are accepted within delimiters and rejected on
+bare tuple targets, matching pinned Go. Each target node retains its
+span. The iterable uses the existing module operand grammar, including
+names, calls, lists and tuples. A dictionary display at the iterable
+root uses simple quoted keys and scalar values. Lowering emits
+`forInTarget` and keeps applications from the iterable before
+applications from the suite. Nested loops and branches use the same
+layout rules.
+
+The resolver collects the pattern's name leaves in source order
+across the whole function. Repeated names and parameters reuse their
+slots. A binder can shadow a global in the iterable itself, so that
+read can reach an uninitialized local. A zero-iteration loop leaves
+the targets' prior values in place. The existing validation rejects
+`break` and `continue` outside a loop, including in an unreached branch.
+
+`forIn_agrees` composes successful operand and suite lowering with
+the normalized compiler. `resolveTarget_lowerTarget` derives the resolved
+pattern and ordered binder occurrences for every admitted target, and
+`forIn_localNames` connects them to the enclosing block layout. The
+agreement equates native execution with denotation on the exact outcome
+and state. The iterable evaluates once. The cursor delivers list and
+tuple elements, dictionary keys in insertion order, or lazy range
+values. For each item, each sequence node checks its arity before writing
+its children left to right. A failed outer node leaves all target slots
+alone for that iteration. A failed nested node keeps writes by its
+earlier siblings, skips the rest of the target and the loop suite, and
+stops iteration. Successful unpacking passes through existing value
+references, and the last write to a repeated name wins.
+
+`continue` advances the loop, `break` exits it, and return and error
+propagate. The loop restores the iterator stack left by the iterable on
+every exit, including unpacking failures, and retains reached heap effects.
+The theorem uses the supplied collected block and successful iterable
+and suite evidence. General byte-parser adequacy remains open.
+
+Shared Lean and pinned-Go controls cover carrier order, empty loops,
+target shadowing, nested control, early return, repeated names and
+reached errors. Lean also checks bindings, retained allocations and an
+existing iterator stack directly in the resolved frame. Go-only controls
+use an escaped reader to check residual local writes and host list edits
+to check that both the loop and unpacking release their guards. Go's
+`UNPACK` closes its temporary iterator before child writes. The Lean
+binder checks length and collects from the existing core cursors, which
+have no callbacks during unpacking. Dictionaries are admitted as unpack
+items in the Go-compatible profile.
+
+Text coverage is limited to name leaves and indented suites inside
+module functions. The standalone scalar parser, inline suites, standalone
+text destructuring assignments, and attribute and subscript targets
+remain separate.
+[Loop agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Normalized binder](starlark-functions.md#loop-target-patterns) · [Lean controls](../../Silmaril/Languages/Starlark/Frontend/Module/ForChecks.lean) · [Go guard and write controls](../../scripts/starlark/frontend/loops.go) · [Pinned prose](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#for-statements) · [Pinned Go target grammar](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/syntax/parse.go#L282-L301) · [Pinned Go unpack instruction](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L508-L533)
+
 ### Postfix applications
 
 A postfix chain can appear directly or within logical and conditional
@@ -659,6 +739,7 @@ lake build --wfail +Silmaril.Languages.Starlark.Frontend.Checks \
   +Silmaril.Languages.Starlark.Frontend.Module.Loader.Checks \
   +Silmaril.Languages.Starlark.Frontend.Module.Loader.KeywordOnlyChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.Loader.PositionalCollectorChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.Loader.LiveSpreadChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.Loader.DefaultCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.SpreadChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ComputedCallChecks \
@@ -668,6 +749,7 @@ lake build --wfail +Silmaril.Languages.Starlark.Frontend.Checks \
   +Silmaril.Languages.Starlark.Frontend.Module.LogicalCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ConditionalCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.BranchCallChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.ForChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.TupleDisplayChecks +Silmaril.Languages.Starlark.Checks
 scripts/starlark/frontend/run.sh
@@ -708,7 +790,8 @@ reports those errors at its source boundary.
 
 ## Next parser boundary
 
-- Add inline suites and use the layout tokens for `for` and nested definitions.
+- Add inline suites and nested definitions. Reuse the name pattern path
+  for standalone text destructuring assignments.
   Extend the normalized module adapter with additional call positions.
   Broader load spellings and
   positions can extend the leading-load profile.

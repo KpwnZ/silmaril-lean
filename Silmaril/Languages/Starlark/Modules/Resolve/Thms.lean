@@ -40,4 +40,30 @@ theorem compileBody_plainBranch (block : BlockContext) (test : Lowering.Resolve.
   simp [compileBody, readExpr, operand, compiledYes, compiledNo, Except.mapError,
     bind, StateT.bind, Except.bind, lift_ok, pure, StateT.pure, Except.pure]
 
+open Functions Lowering.Resolve in
+/-- A name-target loop resolves its iterable in the collected block, then
+compiles the suite. The target already has a slot in the function frame. -/
+theorem compileBody_plainFor (block : BlockContext) (target : String) (iterable : Lowering.Resolve.SourceExpr)
+    (body : Statement) (program final : Program) (value : Lowering.Expr) (reads : List Binding)
+    (suite : ResolvedBody) (operand : resolveTracked block.reads iterable = .ok (value, reads))
+    (compiled : compileBody block body program = .ok (suite, final)) :
+    compileBody block (.forIn target iterable body) program =
+      .ok (⟨.forInExpr (fileSlot target) value suite.code, reads ++ suite.reads⟩, final) := by
+  simp [compileBody, readExpr, operand, compiled, Except.mapError,
+    bind, StateT.bind, Except.bind, lift_ok, pure, StateT.pure, Except.pure]
+
+open Functions Lowering.Resolve Lists.Iteration in
+/-- Pattern resolution introduces owned binder occurrences, while the iterable
+and suite supply all the reads. -/
+theorem compileBody_patternFor (block : BlockContext) (target iterable : Lowering.Resolve.SourceExpr)
+    (body : Statement) (program final : Program) (layout : LoopTarget × List String)
+    (value : Lowering.Expr) (reads : List Binding) (suite : ResolvedBody)
+    (checked : resolveTarget fileSlot .unsupportedLoopTarget target = .ok layout)
+    (operand : resolveTracked block.reads iterable = .ok (value, reads))
+    (compiled : compileBody block body program = .ok (suite, final)) :
+    compileBody block (.forInTarget target iterable body) program =
+      .ok (⟨.forInExpr layout.1 value suite.code, reads ++ suite.reads⟩, final) := by
+  simp [compileBody, checked, readExpr, operand, compiled, Except.mapError,
+    bind, StateT.bind, Except.bind, lift_ok, pure, StateT.pure, Except.pure]
+
 end Silmaril.Languages.Starlark.Modules.Resolve

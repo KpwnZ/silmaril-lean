@@ -12,6 +12,7 @@ lake build --wfail +Silmaril.Languages.Starlark.Frontend.Checks \
   +Silmaril.Languages.Starlark.Frontend.Module.Loader.KeywordOnlyChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.Loader.PositionalCollectorChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.Loader.KeywordCollectorChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.Loader.LiveSpreadChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.Loader.DefaultCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.SpreadChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ComputedCallChecks \
@@ -20,6 +21,7 @@ lake build --wfail +Silmaril.Languages.Starlark.Frontend.Checks \
   +Silmaril.Languages.Starlark.Frontend.Module.CallStatementChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.LogicalCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ConditionalCallChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.ForChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.BranchCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.TupleDisplayChecks
@@ -30,4 +32,4 @@ git -C "$oracle" init -q
 git -C "$oracle" fetch -q --depth 1 https://github.com/google/starlark-go.git "$revision"
 git -C "$oracle" checkout -q --detach "$revision"
 cd "$oracle"
-go run "$script_dir/check.go" "$script_dir/spreads.go" < fixtures.json
+go run "$script_dir/check.go" "$script_dir/spreads.go" "$script_dir/loops.go" < fixtures.json
