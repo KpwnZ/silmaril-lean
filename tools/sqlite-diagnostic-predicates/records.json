@@ -83,9 +83,7 @@
           "theorem": "DiagnosticPredicateResults.allowedGcc",
           "syntax": "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.allowedGcc_syntax",
           "validation": "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.allowedGcc_validates"
-        }
-      },
-      "deferred": {
+        },
         "operatorMask": {
           "extent": {
             "sha256": "3466c1e95e824cda0ac51cd4a350936aae50bcd9d7362e200eb66e4ac35e1f2d",
@@ -115,8 +113,14 @@
             "mov edx,0x100",
             "cmove eax,edx",
             "ret"
-          ]
-        },
+          ],
+          "maxRetirements": 10,
+          "theorem": "DiagnosticPredicateResults.maskGcc",
+          "syntax": "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.maskGcc_syntax",
+          "validation": "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.maskGcc_validates"
+        }
+      },
+      "deferred": {
         "countLeadingZeros": {
           "extent": {
             "sha256": "3466c1e95e824cda0ac51cd4a350936aae50bcd9d7362e200eb66e4ac35e1f2d",
@@ -221,9 +225,7 @@
           "theorem": "DiagnosticPredicateResults.allowedClang",
           "syntax": "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.allowedClang_syntax",
           "validation": "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.allowedClang_validates"
-        }
-      },
-      "deferred": {
+        },
         "operatorMask": {
           "extent": {
             "sha256": "c4e727fbbcf703cf10bbcf9a0a1f4c65c749d4e234c8b6ec03f7edef69a96d5f",
@@ -255,8 +257,14 @@
             "mov eax,0x1",
             "cmovne eax,ecx",
             "ret"
-          ]
-        },
+          ],
+          "maxRetirements": 11,
+          "theorem": "DiagnosticPredicateResults.maskClang",
+          "syntax": "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.maskClang_syntax",
+          "validation": "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.maskClang_validates"
+        }
+      },
+      "deferred": {
         "countLeadingZeros": {
           "extent": {
             "sha256": "c4e727fbbcf703cf10bbcf9a0a1f4c65c749d4e234c8b6ec03f7edef69a96d5f",
@@ -288,6 +296,10 @@
     "allowedOp": {
       "source": "Silmaril.Compiler.C.PureSpec.Sqlite.DiagnosticPredicates.allowedOpContract",
       "sharedResultTheorem": "DiagnosticPredicateResults.allowedEval_sound"
+    },
+    "operatorMask": {
+      "source": "Silmaril.Compiler.C.PureSpec.Sqlite.DiagnosticPredicates.operatorMaskContract",
+      "sharedResultTheorem": "DiagnosticPredicateResults.maskEval_sound"
     }
   }
 }

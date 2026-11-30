@@ -22,10 +22,11 @@ Elf, scan = (BATCH_B[k] for k in ("Elf", "scan"))
 TOPIC = "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates"
 SOURCE = "Silmaril.Compiler.C.PureSpec.Sqlite.DiagnosticPredicates"
 SLICES = ROOT / TOPIC.replace(".", "/") / "Slices.lean"
-DEFERRED = ("operatorMask", "countLeadingZeros")
+DEFERRED = ("countLeadingZeros",)
 ROWS = {
     "isFatalError": ("fatal", (8, 9)),
     "allowedOp": ("allowed", (14, 15)),
+    "operatorMask": ("mask", (10, 11)),
 }
 SYMBOLS = tuple(ROWS)
 
@@ -75,9 +76,10 @@ def extract(build, llvm):
                     syntax=f"{TOPIC}.{theorem}_syntax", validation=f"{TOPIC}.{theorem}_validates",
                 )
 
-        changed = bytearray(data)
-        changed[rows[SYMBOLS[0]]["extent"]["fileOffset"]] ^= 1
-        BATCH_B["reject_digest"](changed, artifact)
+        for name in SYMBOLS:
+            changed = bytearray(data)
+            changed[rows[name]["extent"]["fileOffset"]] ^= 1
+            BATCH_B["reject_digest"](changed, artifact)
         BATCH_B["reject_digest"](data, {**artifact, "sha256": pins[PROFILES[1 - index]]["sha256"]})
         profiles[profile] = {"profile": pin, "rows": {name: rows[name] for name in SYMBOLS},
                              "deferred": {name: rows[name] for name in DEFERRED}}
@@ -128,18 +130,24 @@ def check_records(expected, actual):
 def prove(out):
     make = BATCH_B["run"]
     lake = os.getenv("LAKE", "lake")
-    make(lake, "build", "--wfail", f"+{TOPIC}.Thms", f"+{SOURCE}.Thms")
+    make(lake, "build", "--wfail", f"+{TOPIC}.Thms", f"+{SOURCE}.Thms",
+         "+Silmaril.Compiler.C.PureSpec.Thms", "+Silmaril.Elf.Corpus.SqliteDiagnosticB.Thms")
     lean = (lake, "env", "lean", "-DautoImplicit=false", "-DwarningAsError=true")
     module = out / "DiagnosticPredicateResults.olean"
-    compiled = make(*lean, "--root", HERE, "-o", module, HERE / "DiagnosticPredicateResults.lean",
-                    stdout=subprocess.PIPE)
+    try:
+        compiled = make(*lean, "--root", HERE, "-o", module, HERE / "DiagnosticPredicateResults.lean",
+                        stdout=subprocess.PIPE)
+    except subprocess.CalledProcessError as error:
+        print(error.stdout, end="", flush=True)
+        raise
     print(compiled.stdout, end="", flush=True)
-    names = [f"{TOPIC}.{prefix}{cc}{suffix}" for prefix in ("fatal", "allowed") for cc in ("Gcc", "Clang")
+    prefixes = ("fatal", "allowed", "mask")
+    names = [f"{TOPIC}.{prefix}{cc}{suffix}" for prefix in prefixes for cc in ("Gcc", "Clang")
              for suffix in ("_syntax", "_validates")]
-    names += [f"{SOURCE}.{prefix}_checked" for prefix in ("fatal", "allowed")]
-    names += [f"DiagnosticPredicateResults.{name}" for name in (
-        "fatalSource", "allowedSource", "fatalEval_sound", "allowedEval_sound",
-        "fatalGcc", "fatalClang", "allowedGcc", "allowedClang")]
+    names += [f"{SOURCE}.{prefix}_checked" for prefix in prefixes]
+    names += [f"DiagnosticPredicateResults.{prefix}{suffix}" for prefix in prefixes
+              for suffix in ("Source", "Eval_sound", "Gcc", "Clang")]
+    names += ["DiagnosticPredicateResults.maskDomain_iff"]
     for name in names:
         match = re.search(rf"'{re.escape(name)}' (does not depend on any axioms|"
                           r"depends on axioms: \[([^\]]*)\])", compiled.stdout)
@@ -150,6 +158,8 @@ def prove(out):
         "Silmaril.X86.PureLeaf.Listing.Defs", "Silmaril.Proofs.X86.PureLeaf.Listing.Steps",
         "Silmaril.X86.PureLeaf.Listing.Thms", f"{TOPIC}.Slices", f"{TOPIC}.Defs",
         f"Silmaril.Proofs.Elf.Corpus.SqliteDiagnosticPredicates.Execution", f"{TOPIC}.Thms",
+        "Silmaril.Compiler.C.PureSpec.Defs", "Silmaril.Proofs.Compiler.C.PureSpec.Basic",
+        "Silmaril.Compiler.C.PureSpec.Thms",
         f"{SOURCE}.Generated", "Silmaril.Proofs.Compiler.C.PureSpec.DiagnosticPredicates",
         f"{SOURCE}.Thms", "DiagnosticPredicateResults",
     ):
@@ -186,11 +196,11 @@ def main():
         raise ValueError("altered diagnostic profile was accepted")
     if slices(actual) != SLICES.read_text():
         raise ValueError("Lean byte slices differ from the final ELF receipts")
-    print("Four exact predicate extents and both diagnostic profile identities verified", flush=True)
+    print("Six exact extents and both diagnostic profile identities verified", flush=True)
     BATCH_B["run"]("python3", "-B", HERE / "source.py", build)
     out.mkdir(parents=True, exist_ok=True)
     prove(out)
-    print("Two C-generated predicates, four checked machine bodies")
+    print("Three C-generated contracts, six checked machine bodies")
 
 
 if __name__ == "__main__":

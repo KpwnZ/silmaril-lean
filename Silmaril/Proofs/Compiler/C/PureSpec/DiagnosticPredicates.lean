@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Compiler.C.PureSpec.Sqlite.DiagnosticPredicates.Generated
+import Init.Omega
 
 public section
 
@@ -52,5 +53,34 @@ theorem allowed_checked : allowedOpContract.Checked allowedOpBody where
         · split <;> decide
     | [], impossible => False.elim impossible
     | _ :: _ :: _, impossible => False.elim impossible.2
+
+
+theorem mask_tokens (op : Int) : allowedOp op = 1 ↔
+    op = 45 ∨ op = 50 ∨ op = 51 ∨ op = 54 ∨ op = 55 ∨ op = 56 ∨ op = 57 ∨ op = 58 := by
+  constructor
+  · intro allowed
+    unfold allowedOp at allowed
+    split at allowed
+    · contradiction
+    · split at allowed
+      · omega
+      · split at allowed <;> omega
+  · rintro (rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl) <;> decide
+
+private theorem mask_defined (op : Int) (allowed : allowedOp op = 1) :
+    operatorMaskBody.run [op] = .ok (operatorMask op) ∧
+      Scalar.u16.inRange (operatorMask op) = true := by
+  rcases (mask_tokens op).mp allowed with (rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl) <;>
+    exact ⟨rfl, rfl⟩
+
+theorem mask_checked : operatorMaskContract.Checked operatorMaskBody where
+  evaluates
+    | [op], h => (mask_defined op h.2).1
+    | [], impossible => False.elim impossible.1
+    | _ :: _ :: _, impossible => False.elim impossible.1.2
+  outputInRange
+    | [op], h => (mask_defined op h.2).2
+    | [], impossible => False.elim impossible.1
+    | _ :: _ :: _, impossible => False.elim impossible.1.2
 
 end Silmaril.Proofs.Compiler.C.PureSpec.DiagnosticPredicates

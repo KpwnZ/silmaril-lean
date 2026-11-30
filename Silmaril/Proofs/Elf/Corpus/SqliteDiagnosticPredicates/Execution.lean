@@ -43,9 +43,10 @@ private def binary32 (s : State) (op : AluOp) (dst : Reg) (value : BitVec 32) (n
 
 private def byte (v : Bool) : BitVec 8 := if v then 1 else 0
 
-private theorem exec_lea (s : State) (mem : Memory) (d : BitVec 32) :
-    Ext9.exec (leaEax d) s mem 3 = .ok (mov32 s .rax (low32 s .rdi + d) 3) mem := by
-  simp [leaEax, baseI, Ext9.exec, Ext.exec, Ext.retire, Ext.Mem.addr, mov32, tick, low32,
+private theorem exec_lea32 (s : State) (mem : Memory) (dst : Reg) (d : BitVec 32) :
+    Ext9.exec (baseI (.lea .d dst ⟨.reg .rdi, none, d, by decide⟩)) s mem 3 =
+      .ok (mov32 s dst (low32 s .rdi + d) 3) mem := by
+  simp [baseI, Ext9.exec, Ext.exec, Ext.retire, Ext.Mem.addr, mov32, tick, low32,
     Ext.Sz.write, State.write, BitVec.setWidth_add]
   have trim : (d.signExtend 64).setWidth 32 = d := by
     calc
@@ -55,12 +56,56 @@ private theorem exec_lea (s : State) (mem : Memory) (d : BitVec 32) :
       _ = d := by rw [BitVec.toInt_signExtend_of_le (by decide), BitVec.ofInt_toInt]
   rw [trim]
 
+private theorem exec_lea (s : State) (mem : Memory) (d : BitVec 32) :
+    Ext9.exec (leaEax d) s mem 3 = .ok (mov32 s .rax (low32 s .rdi + d) 3) mem :=
+  exec_lea32 s mem .rax d
+
+private theorem exec_movImm (s : State) (mem : Memory) (r : Reg) (v : BitVec 32) :
+    Ext9.exec (baseI (.movI32 r v)) s mem 5 = .ok (mov32 s r v 5) mem := rfl
+
+private def shift32 (s : State) (dst : Reg) (count : Ext.Count) (n : Nat) : State :=
+  let value := low32 s dst
+  let bits := (count.raw s).toNat % 32
+  { mov32 s dst (Ext.ShiftOp.result .shl value bits) n with
+    flags := Ext.ShiftOp.flags .shl value bits s.flags }
+
+private theorem exec_shift (s : State) (mem : Memory) (dst : Reg) (c : Ext.Count) (n : Nat) :
+    Ext9.exec (baseI (.shift .d .shl (.reg dst) c)) s mem n = .ok (shift32 s dst c n) mem :=
+  rfl
+
+private def shiftMaskState (s : State) (result : BitVec 16) : State :=
+  { mov32 s .rax (result.setWidth 32) 2 with
+    flags := Ext.ShiftOp.flags .shl (low32 s .rax) ((Ext.Count.cl.raw s).toNat % 32) s.flags }
+
+private def addDilState (s : State) : State :=
+  let old := (s.read .rdi).setWidth 8
+  { Ext.writeByte (tick s 4) .rdi (old + 0xca#8) with
+    flags := Ext.addFlagsN old 0xca#8 }
+
+private theorem exec_addDil (s : State) (mem : Memory) :
+    Ext9.exec addDil s mem 4 = .ok (addDilState s) mem := rfl
+
+private theorem exec_cmov (s : State) (mem : Memory) (c : Ext.Cond) (src : Reg) (b : Bool)
+    (h : c.eval s.flags = some b) :
+    Ext9.exec (baseI (.cmov .d c .rax (.reg src))) s mem 3 =
+      .ok (mov32 s .rax (if b then low32 s src else low32 s .rax) 3) mem := by
+  simp [baseI, Ext9.exec, Ext.exec, Ext.readRM, Ext.retire, h, mov32, tick, low32, Ext.Sz.read]
+  rfl
+
 private theorem exec_cmp (s : State) (mem : Memory) (r : Reg) (v : BitVec 8) :
     Ext9.exec (compareImm r v) s mem 3 =
       .ok (flags32 s (Ext.subFlagsN (low32 s r) (v.signExtend 32)) 3) mem := rfl
 
 private theorem exec_xor (s : State) (mem : Memory) :
     Ext9.exec xorEax s mem 2 = .ok (binary32 s .xor .rax (low32 s .rax) 2) mem := rfl
+
+private theorem exec_xorEcx (s : State) (mem : Memory) :
+    Ext9.exec (baseI (.alu .d .xor (.reg .rcx) .rcx)) s mem 2 =
+      .ok (binary32 s .xor .rcx (low32 s .rcx) 2) mem := rfl
+
+private theorem exec_subEcx (s : State) (mem : Memory) :
+    Ext9.exec (baseI (.aluI8 .d .sub (.reg .rcx) 0x80#8)) s mem 3 =
+      .ok (binary32 s .sub .rcx 0xffffff80#32 3) mem := rfl
 
 private theorem exec_and (s : State) (mem : Memory) (dst src : Reg) :
     Ext9.exec (baseI (.alu .d .and (.reg dst) src)) s mem 2 =
@@ -124,11 +169,20 @@ private theorem binary32_rip (s : State) (op : AluOp) (r : Reg) (v : BitVec 32) 
 private theorem byte_rip (s : State) (r : Reg) (v : BitVec 8) :
     (Ext.writeByte s r v).rip = s.rip := rfl
 
+private theorem addDil_rip (s : State) : (addDilState s).rip = s.rip + 4#64 := rfl
+
+private theorem shift_rip (s : State) (r : Reg) (c : Ext.Count) (n : Nat) :
+    (shift32 s r c n).rip = s.rip + BitVec.ofNat 64 n := rfl
+
+private theorem shiftMask_rip (s : State) (v : BitVec 16) :
+    (shiftMaskState s v).rip = s.rip + 2#64 := rfl
+
 local macro "instruction_pc" pc:ident index:num : tactic =>
   if index.getNat = 0 then
     `(tactic| exact ($pc:term).trans (BitVec.add_zero _).symm)
   else
-    `(tactic| (simp only [tick_rip, mov32_rip, flags32_rip, binary32_rip, byte_rip,
+    `(tactic| (simp only [tick_rip, mov32_rip, flags32_rip, binary32_rip, byte_rip, addDil_rip,
+      shift_rip, shiftMask_rip,
       ($pc:term), BitVec.add_zero, BitVec.add_assoc] <;> rfl))
 
 local macro "advance_with" syntaxProof:ident code:ident index:num remaining:num image:ident pc:ident
@@ -151,11 +205,14 @@ local elab "return_at" syntaxProof:ident code:ident index:num initial:ident imag
     throwError "expected the caller frame"
   let witness := final.getArg! 2
   unless witness.isMVar do throwError "expected an unassigned pre-return state"
-  witness.mvarId!.assign (← whnf (Expr.proj ``MState 0 (target.getArg! 3)))
+  let current ← whnf (target.getArg! 3)
+  unless current.isAppOfArity ``MState.mk 2 do throwError "expected a machine state constructor"
+  witness.mvarId!.assign (current.getArg! 0)
   evalTactic (← `(tactic| refine Silmaril.X86.PureLeaf.Listing.ret (initial := $initial) (e := $code[$index]'(by decide))
     $syntaxProof (List.getElem_mem (l := $code) (n := $index) (by decide)) rfl $image (by instruction_pc $pc $index) $call
     (by simp [State.read, State.write, Silmaril.Machine.RegisterFile.write,
-      mov32, flags32, binary32, tick, Ext.Sz.write, Ext8.BReg.write, Ext.writeByte])))
+      mov32, flags32, binary32, addDilState, shift32, shiftMaskState, tick, Ext.Sz.write, Ext8.BReg.write,
+      Ext.writeByte])))
 
 local macro "prove_frame" : tactic =>
   `(tactic| (refine ⟨rfl, ?_⟩ <;> (intro reg hax hcx hdx) <;>
@@ -474,5 +531,189 @@ theorem allowedClang_validates : Correct allowedClangObject (fun _ => True) allo
         rw [tokenPairClang, Bool.or_comm (x == 45#32)]
         change _ = allowedEval x
         simp [allowedEval, signedFloor, hi, lo]
+
+private theorem mask_split (x : BitVec 32) : x.slt 54#32 = x.sle 53#32 := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [BitVec.slt_eq_decide, BitVec.sle_eq_decide, decide_eq_true_eq]
+  change x.toInt < 54 ↔ x.toInt ≤ 53
+  omega
+
+private theorem shiftMask_read (s : State) (v : BitVec 16) :
+    ((shiftMaskState s v).read .rax).setWidth 16 = v := by
+  calc
+    _ = ((v.setWidth 32).setWidth 64).setWidth 16 :=
+      congrArg (BitVec.setWidth 16) (Ext.write_d_read (tick s 2) .rax (v.setWidth 32))
+    _ = v := by simp
+
+private theorem mask_shift_result (x : BitVec 32) (admit : maskDomain x)
+    (hi : x.slt 54#32 = false) :
+    Ext.ShiftOp.result .shl (2#32) ((x.setWidth 8 + 0xca#8).toNat % 32) =
+      (maskEval x).setWidth 32 := by
+  simp only [maskDomain, List.mem_cons, List.not_mem_nil, or_false] at admit
+  rcases admit with (rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl) <;>
+    first | (change true = false at hi; contradiction) | rfl
+
+private theorem exec_shift_mask (s : State) (mem : Memory) (x : BitVec 32)
+    (admit : maskDomain x) (hi : x.slt 54#32 = false)
+    (value : low32 s .rax = 2#32) (count : (s.read .rcx).setWidth 8 = x.setWidth 8 + 0xca#8) :
+    Ext9.exec shiftEax s mem 2 = .ok (shiftMaskState s (maskEval x)) mem := by
+  have shifted : Ext.ShiftOp.result .shl (low32 s .rax) ((Ext.Count.cl.raw s).toNat % 32) =
+      (maskEval x).setWidth 32 := by
+    change Ext.ShiftOp.result .shl (low32 s .rax) (((s.read .rcx).setWidth 8).toNat % 32) = _
+    rw [value, count]
+    exact mask_shift_result x admit hi
+  simp only [shiftEax, exec_shift, shift32, shiftMaskState, shifted]
+
+private theorem gccCount (s : State) :
+    ((mov32 (mov32 s .rcx (low32 s .rdi + 0xffffffca#32) 3) .rax 2#32 5).read .rcx).setWidth 8 =
+      (low32 s .rdi).setWidth 8 + 0xca#8 := by
+  let v := low32 s .rdi + 0xffffffca#32
+  let t := mov32 s .rcx v 3
+  calc
+    _ = (t.read .rcx).setWidth 8 :=
+      congrArg (BitVec.setWidth 8) (Ext.Sz.read_write_other .d (tick t 5) .rax .rcx 2#32 (by decide))
+    _ = (v.setWidth 64).setWidth 8 :=
+      congrArg (BitVec.setWidth 8) (Ext.write_d_read (tick s 3) .rcx v)
+    _ = v.setWidth 8 := BitVec.setWidth_setWidth_of_le _ (by decide)
+    _ = _ := BitVec.setWidth_add (low32 s .rdi) 0xffffffca#32 (by decide)
+
+private theorem clangCount (s : State) :
+    ((mov32 (mov32 (addDilState s) .rax 2#32 5) .rcx
+        (low32 (addDilState s) .rdi) 2).read .rcx).setWidth 8 =
+      (low32 s .rdi).setWidth 8 + 0xca#8 := by
+  let rdi := (addDilState s).read .rdi
+  change (((rdi.setWidth 32).setWidth 64).setWidth 8) = _
+  rw [BitVec.setWidth_setWidth_of_le _ (by decide : 8 ≤ 64),
+    BitVec.setWidth_setWidth_of_le _ (by decide : 8 ≤ 32)]
+  change ((Ext.writeByte (tick s 4) .rdi ((s.read .rdi).setWidth 8 + 0xca#8)).read .rdi).setWidth 8 =
+    _
+  rw [Ext.writeByte_read_low]
+  simp [low32]
+
+local macro "mask_frame" : tactic =>
+  `(tactic| (refine ⟨rfl, ?_⟩ <;> (intro reg saved) <;>
+    (simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at saved) <;>
+    simp only [State.read, State.write, Silmaril.Machine.RegisterFile.write, mov32, flags32,
+      binary32, addDilState, shift32, shiftMaskState, tick, Ext.Sz.write, Ext.writeByte,
+      ite_eq_right saved.1, ite_eq_right saved.2.1, ite_eq_right saved.2.2]))
+
+theorem maskGcc_validates : MaskCorrect maskGccObject [.rax, .rcx, .rdx] maskEval 10 := by
+  intro bias m exit mapped call domain
+  have pc := mapped.rip
+  have image := loaded mapped
+  let x := low32 m.core .rdi
+  cases lo : x.sle 53#32
+  · refine ⟨5, ?_, by decide, ?_, ?_, ?trace⟩
+    case trace =>
+      advance maskGcc_syntax maskGccCode 0 4 image pc using exec_cmp _ _ _ _
+      advance_with maskGcc_syntax maskGccCode 1 3 image pc by
+        refine exec_branch _ _ _ _ false ?_
+        change Ext.Cond.le.eval (Ext.subFlagsN x 53#32) = some false
+        simp [Ext.eval_subFlagsN, Ext.Cond.afterCmp, lo]
+      advance maskGcc_syntax maskGccCode 2 2 image pc using exec_lea32 _ _ _ _
+      advance maskGcc_syntax maskGccCode 3 1 image pc using exec_movImm _ _ _ _
+      advance_with maskGcc_syntax maskGccCode 4 0 image pc by
+        refine exec_shift_mask _ _ x domain ((mask_split x).trans lo) rfl ?_
+        exact gccCount _
+      return_at maskGcc_syntax maskGccCode 5 m image pc call
+    · mask_frame
+    · exact shiftMask_read _ _
+  · cases inOp : x == 50#32
+    · refine ⟨9, ?_, by decide, ?_, ?_, ?trace⟩
+      case trace =>
+        advance maskGcc_syntax maskGccCode 0 8 image pc using exec_cmp _ _ _ _
+        advance_with maskGcc_syntax maskGccCode 1 7 image pc by
+          refine exec_branch _ _ _ _ true ?_
+          change Ext.Cond.le.eval (Ext.subFlagsN x 53#32) = some true
+          simp [Ext.eval_subFlagsN, Ext.Cond.afterCmp, lo]
+        advance maskGcc_syntax maskGccCode 6 6 image pc using exec_one _ _
+        advance maskGcc_syntax maskGccCode 7 5 image pc using exec_cmp _ _ _ _
+        advance_with maskGcc_syntax maskGccCode 8 4 image pc by
+          refine exec_branch _ _ _ _ false ?_
+          change Ext.Cond.e.eval (Ext.subFlagsN x 50#32) = some false
+          rw [Ext.eval_subFlagsN]
+          exact congrArg some inOp
+        advance maskGcc_syntax maskGccCode 9 3 image pc using exec_cmp _ _ _ _
+        advance maskGcc_syntax maskGccCode 10 2 image pc using exec_movImm _ _ _ _
+        advance maskGcc_syntax maskGccCode 11 1 image pc using exec_movImm _ _ _ _
+        advance_with maskGcc_syntax maskGccCode 12 0 image pc by
+          refine exec_cmov _ _ _ _ (x == 51#32) ?_
+          change Ext.Cond.e.eval (Ext.subFlagsN x 51#32) = some (x == 51#32)
+          exact Ext.eval_subFlagsN _ _ .e
+        return_at maskGcc_syntax maskGccCode 13 m image pc call
+      · mask_frame
+      · change ((if x == 51#32 then 256#32 else 128#32).setWidth 64).setWidth 16 = maskEval x
+        cases nullOp : x == 51#32 <;> simp [maskEval, mask_split, lo, inOp, nullOp]
+    · refine ⟨5, ?_, by decide, ?_, ?_, ?trace⟩
+      case trace =>
+        advance maskGcc_syntax maskGccCode 0 4 image pc using exec_cmp _ _ _ _
+        advance_with maskGcc_syntax maskGccCode 1 3 image pc by
+          refine exec_branch _ _ _ _ true ?_
+          change Ext.Cond.le.eval (Ext.subFlagsN x 53#32) = some true
+          simp [Ext.eval_subFlagsN, Ext.Cond.afterCmp, lo]
+        advance maskGcc_syntax maskGccCode 6 2 image pc using exec_one _ _
+        advance maskGcc_syntax maskGccCode 7 1 image pc using exec_cmp _ _ _ _
+        advance_with maskGcc_syntax maskGccCode 8 0 image pc by
+          refine exec_branch _ _ _ _ true ?_
+          change Ext.Cond.e.eval (Ext.subFlagsN x 50#32) = some true
+          rw [Ext.eval_subFlagsN]
+          exact congrArg some inOp
+        return_at maskGcc_syntax maskGccCode 13 m image pc call
+      · mask_frame
+      · change 1#16 = maskEval x
+        simp [maskEval, mask_split, lo, inOp]
+
+theorem maskClang_validates : MaskCorrect maskClangObject [.rax, .rcx, .rdi] maskEval 11 := by
+  intro bias m exit mapped call domain
+  have pc := mapped.rip
+  have image := loaded mapped
+  let x := low32 m.core .rdi
+  cases lo : x.slt 54#32
+  · refine ⟨6, ?_, by decide, ?_, ?_, ?trace⟩
+    case trace =>
+      advance maskClang_syntax maskClangCode 0 5 image pc using exec_cmp _ _ _ _
+      advance_with maskClang_syntax maskClangCode 1 4 image pc by
+        refine exec_branch _ _ _ _ false ?_
+        change Ext.Cond.l.eval (Ext.subFlagsN x 54#32) = some false
+        simp [Ext.eval_subFlagsN, Ext.Cond.afterCmp, lo]
+      advance maskClang_syntax maskClangCode 2 3 image pc using exec_addDil _ _
+      advance maskClang_syntax maskClangCode 3 2 image pc using exec_movImm _ _ _ _
+      advance maskClang_syntax maskClangCode 4 1 image pc using exec_mov _ _ _ _
+      advance_with maskClang_syntax maskClangCode 5 0 image pc by
+        refine exec_shift_mask _ _ x domain lo rfl ?_
+        exact clangCount _
+      return_at maskClang_syntax maskClangCode 6 m image pc call
+    · mask_frame
+    · exact shiftMask_read _ _
+  · refine ⟨10, ?_, by decide, ?_, ?_, ?trace⟩
+    case trace =>
+      advance maskClang_syntax maskClangCode 0 9 image pc using exec_cmp _ _ _ _
+      advance_with maskClang_syntax maskClangCode 1 8 image pc by
+        refine exec_branch _ _ _ _ true ?_
+        change Ext.Cond.l.eval (Ext.subFlagsN x 54#32) = some true
+        simp [Ext.eval_subFlagsN, Ext.Cond.afterCmp, lo]
+      advance maskClang_syntax maskClangCode 7 7 image pc using exec_xorEcx _ _
+      advance maskClang_syntax maskClangCode 8 6 image pc using exec_cmp _ _ _ _
+      advance_with maskClang_syntax maskClangCode 9 5 image pc by
+        refine exec_set _ _ _ _ (x == 51#32) ?_
+        change Ext.Cond.e.eval (Ext.subFlagsN x 51#32) = some (x == 51#32)
+        exact Ext.eval_subFlagsN _ _ .e
+      advance maskClang_syntax maskClangCode 10 4 image pc using exec_shift _ _ _ _ _
+      advance maskClang_syntax maskClangCode 11 3 image pc using exec_subEcx _ _
+      advance maskClang_syntax maskClangCode 12 2 image pc using exec_cmp _ _ _ _
+      advance maskClang_syntax maskClangCode 13 1 image pc using exec_one _ _
+      advance_with maskClang_syntax maskClangCode 14 0 image pc by
+        refine exec_cmov _ _ _ _ (x != 50#32) ?_
+        change Ext.Cond.ne.eval (Ext.subFlagsN x 50#32) = some (x != 50#32)
+        exact Ext.eval_subFlagsN _ _ .ne
+      return_at maskClang_syntax maskClangCode 15 m image pc call
+    · mask_frame
+    · by_cases inOp : x = 50#32 <;> by_cases nullOp : x = 51#32 <;>
+        have inOp' := inOp <;> have nullOp' := nullOp <;>
+        simp only [x, low32, State.read] at lo inOp' nullOp' <;>
+        simp [maskEval, lo, inOp, nullOp, inOp', nullOp', State.read, State.write,
+          Silmaril.Machine.RegisterFile.write, mov32, flags32, binary32, shift32, tick,
+          Ext.Sz.write, Ext.writeByte, low32, Ext.ShiftOp.result, Ext.Count.raw, Ext.AluOp.resultN,
+          byte]
 
 end Silmaril.Proofs.Elf.Corpus.SqliteDiagnosticPredicates

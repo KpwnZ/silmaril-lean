@@ -77,7 +77,8 @@ def extract(nodes):
             "expected the SQLite timeout prototype")
     require(len(stmts) == 4 and stmts[0]["kind"] == "IfStmt", "expected one early return and two discards")
     test_return, db, flags, last_return = stmts
-    tree = body([test_return, last_return], {params[1]["id"]: (0, names[1], "i32")})
+    scalar_formal = {params[1]["id"]: (0, names[1], "i32", "ParmVarDecl")}
+    tree = body([test_return, last_return], scalar_formal, "i32", lambda stmts: stmts)
     db_slot, db_type = discard(db, params)
     flags_slot, flags_type = discard(flags, params)
     require((db_slot, flags_slot) == (0, 2), "expected discards in prototype order")

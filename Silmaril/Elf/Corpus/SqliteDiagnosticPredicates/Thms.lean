@@ -21,4 +21,10 @@ theorem allowedGcc_validates : Correct allowedGccObject (fun _ => True) allowedE
 theorem allowedClang_validates : Correct allowedClangObject (fun _ => True) allowedEval 15 :=
   Proofs.Elf.Corpus.SqliteDiagnosticPredicates.allowedClang_validates
 
+theorem maskGcc_validates : MaskCorrect maskGccObject [.rax, .rcx, .rdx] maskEval 10 :=
+  Proofs.Elf.Corpus.SqliteDiagnosticPredicates.maskGcc_validates
+
+theorem maskClang_validates : MaskCorrect maskClangObject [.rax, .rcx, .rdi] maskEval 11 :=
+  Proofs.Elf.Corpus.SqliteDiagnosticPredicates.maskClang_validates
+
 end Silmaril.Elf.Corpus.SqliteDiagnosticPredicates
