@@ -3,6 +3,8 @@ module
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.Defs
 
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Shared.AtomicAccess
+import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Shared.CopyLayout
+import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Shared.CopyRead
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Shared.FracAccess
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Shared.Fractured
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Shared.Integer
@@ -180,5 +182,84 @@ theorem type_deref_shr_int_extract (E : ExternalCtx) (L : LocalCtx) (C : ContCtx
       typedBody E L C T (Expr.letIn x (.read .na1 p) e) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.type_deref_shr_int_extract E L C T rest κ alive
     p x e closed extract
+
+/-- The fractured heap vector and delayed ownership form a persistent sharing predicate. -/
+theorem fracturedShared_persistent (layout : FracturedCopyLayout GF) (κ : Lft)
+    (tid : NaInvPoolName) (l : Location) :
+    Persistent (fracturedShared layout.own κ tid l) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.fracturedShared_persistent layout κ tid l
+
+/-- Shorten the lifetime of the fractured sharing while keeping the same owned vector. -/
+theorem copy_layout_shr_mono (layout : FracturedCopyLayout GF) (κ κ' : Lft)
+    (tid : NaInvPoolName) (l : Location) :
+    ⊢ lft_incl G.atomicName κ' κ -∗ fracturedShared layout.own κ tid l -∗
+      fracturedShared layout.own κ' tid l :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.copy_layout_shr_mono layout κ κ' tid l
+
+/-- The live-token sharing law for a fractured Copy layout. The original
+points-to vector supplies the storage, and the owner payload can be recovered
+through the original borrow's death recovery. -/
+theorem copy_layout_share (layout : FracturedCopyLayout GF) (κ : Lft) (tid : NaInvPoolName)
+    (l : Location) (q : Qp) (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ lftCtx -∗ bor G.atomicName G.intersectionName κ (ownedCells l layout.own tid) -∗
+      lft_tok G.atomicName q κ ={E}=∗ fracturedShared layout.own κ tid l ∗ lft_tok G.atomicName q κ :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.copy_layout_share layout κ tid l q E hE
+
+/-- A shared reference into a fractured Copy layout has persistent ownership. -/
+theorem shrCopyOwnership_persistent (layout : FracturedCopyLayout GF) (κ : Lft)
+    (tid : NaInvPoolName) (vs : List Value) : Persistent (shrCopyOwnership κ layout.own tid vs) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.shrCopyOwnership_persistent layout κ tid vs
+
+/-- The shared reference itself occupies one cell for any pointee layout. -/
+theorem shr_copy_ownership_has_size (own : Ownership GF) (κ : Lft) :
+    OwnershipHasSize (shrCopyOwnership κ own) 1 :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.shr_copy_ownership_has_size own κ
+
+/-- Derive frozen [`copy_shr_acc`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L392-402)
+for fractured layouts. Reserve the layout footprint from the pool and retain
+a matching heap fraction to verify the returned vector. Closing rejoins the
+pool and returns the exact lifetime token at the original mask. -/
+theorem copy_layout_shr_acc (layout : FracturedCopyLayout GF) (κ : Lft) (tid : NaInvPoolName)
+    (l : Location) (q : Qp) (E F : CoPset) (hE : ↑lftN ∪ ↑shrN ⊆ E)
+    (hF : shrLocsE l (layout.size + 1) ⊆ F) :
+    ⊢ lftCtx -∗ fracturedShared layout.own κ tid l -∗ NonAtomicInvariant.own tid F -∗
+      lft_tok G.atomicName q κ ={E}=∗
+        ∃ r : Qp, NonAtomicInvariant.own tid (F \ shrLocsE l layout.size) ∗
+          (▷ copyCellsAt layout.own l r tid) ∗
+          (NonAtomicInvariant.own tid (F \ shrLocsE l layout.size) -∗
+            (▷ copyCellsAt layout.own l r tid) ={E}=∗ NonAtomicInvariant.own tid F ∗
+              lft_tok G.atomicName q κ) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.copy_layout_shr_acc layout κ tid l q E F hE hF
+
+/-- Frozen [`read_shr`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/shr_bor.v#L85-97)
+for fractured Copy layouts of any fixed size. The same reference, pool
+mask, and local lifetime fraction return when the heap loan closes. -/
+theorem read_shr_copy (E : ExternalCtx) (L : LocalCtx) (κ : Lft) (layout : FracturedCopyLayout GF)
+    (alive : LocalLifetimeAlive (GF := GF) E L κ) :
+    ⊢ typedRead E L (shrCopyOwnership κ layout.own) layout.own (shrCopyOwnership κ layout.own) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.read_shr_copy E L κ layout alive
+
+/-- Frozen [`type_deref_instr`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L218-233)
+for one-cell fractured Copy layouts. The CPS read takes a step before
+the result uses the delayed pointee ownership. -/
+theorem type_deref_shr_copy_path_instr (E : ExternalCtx) (L : LocalCtx) (κ : Lft)
+    (layout : FracturedCopyLayout GF) (single : layout.size = 1)
+    (alive : LocalLifetimeAlive (GF := GF) E L κ) (p : Expr) :
+    ⊢ typedInstruction E L [.hasty p (shrCopyOwnership κ layout.own)]
+      (.read .na1 p) (fun v => [.hasty p (shrCopyOwnership κ layout.own), .hasty v.toExpr layout.own]) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.type_deref_shr_copy_path_instr E L κ layout single alive p
+
+/-- Frozen [`type_deref`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L235-242)
+for one-cell fractured Copy layouts. Keep the reference at its original
+path and pass the result and residual entries to the substituted body. -/
+theorem type_deref_shr_copy_extract (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
+    (T rest : TypeCtx GF) (κ : Lft) (layout : FracturedCopyLayout GF)
+    (single : layout.size = 1) (alive : LocalLifetimeAlive (GF := GF) E L κ)
+    (p : Expr) (x : Binder) (e : Expr) (closed : e.Closed (Binder.names [x]))
+    (extract : TypeCtxExtractHasty E L p (shrCopyOwnership κ layout.own) T rest) :
+    (∀ v : Value, typedBody E L C (.hasty p (shrCopyOwnership κ layout.own) ::
+        .hasty v.toExpr layout.own :: rest) (Expr.substBinder x v.toExpr e)) ⊢
+      typedBody E L C T (Expr.letIn x (.read .na1 p) e) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.type_deref_shr_copy_extract E L C T rest κ layout single alive p x e closed extract
 
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing
