@@ -73,18 +73,25 @@ private theorem mutual_silentReturn {A : Type} (p : Lowered A)
       (fun b => Machine.SilentReturn.returning b) p.entry
   exact mutual_trans ⟨eta.2, eta.1⟩ (mutual_bind_silentPrefix p Lowered.returning h)
 
-theorem equivalent_letBeta {a : Tm ν Instr n} {b : Tm ν Instr (n + 1)}
-    (hp : Pure (⊥ : Bool) a) (ha : HasType Instr Γ β a A)
-    (hb : HasType Instr Γ (.snoc β A) b B) (γ : CtxDen Γ) (ρ : BoundDen β) :
-    (lowerNative (.let₁ ha hb) γ ρ).MutuallySimulates (lowerNative (hb.instantiate ha) γ ρ) := by
-  obtain ⟨len, result, returned⟩ := pure_lowerNative_silentReturn γ ρ ha hp
+theorem lowerNative_instantiate {a : Tm ν Instr n} {b : Tm ν Instr (n + 1)}
+    (ha : HasType Instr Γ β a A) (hb : HasType Instr Γ (.snoc β A) b B)
+    (γ : CtxDen Γ) (ρ : BoundDen β) {len : Nat} {result : value A}
+    (returned : (lowerNative ha γ ρ).machine.SilentReturn (lowerNative ha γ ρ).entry len result) :
+    (lowerNative (hb.instantiate ha) γ ρ).MutuallySimulates (lowerNative hb γ (ρ, result)) := by
   let replacement : Fin (n + 1) → Tm ν Instr n := Fin.cases a fun i => .bv i
   let subst : TypedSubst (Γ := Γ) (.snoc β A) β replacement :=
     Fin.cases ha fun _ => .bv
   have values (i : Fin (n + 1)) : (lowerNative (subst i) γ ρ).MutuallySimulates
       (.returning (BoundDen.get (β := .snoc β A) (ρ, result) i)) :=
     Fin.cases (mutual_silentReturn _ returned) (fun _ => mutual_refl _) i
-  have opened := lowerNative_bsubst hb subst γ (ρ, result) ρ values
+  exact lowerNative_bsubst hb subst γ (ρ, result) ρ values
+
+theorem equivalent_letBeta {a : Tm ν Instr n} {b : Tm ν Instr (n + 1)}
+    (hp : Pure (⊥ : Bool) a) (ha : HasType Instr Γ β a A)
+    (hb : HasType Instr Γ (.snoc β A) b B) (γ : CtxDen Γ) (ρ : BoundDen β) :
+    (lowerNative (.let₁ ha hb) γ ρ).MutuallySimulates (lowerNative (hb.instantiate ha) γ ρ) := by
+  obtain ⟨_, _, returned⟩ := pure_lowerNative_silentReturn γ ρ ha hp
+  have opened := lowerNative_instantiate ha hb γ ρ returned
   have bound := mutual_bind_silentPrefix (lowerNative ha γ ρ) (fun a => lowerNative hb γ (ρ, a)) returned
   exact mutual_trans bound ⟨opened.2, opened.1⟩
 

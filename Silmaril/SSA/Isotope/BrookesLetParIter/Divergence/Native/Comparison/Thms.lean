@@ -172,6 +172,15 @@ theorem lowerNative_bsubst {t : Tm ν Instr n} (d : HasType Instr Γ β t A)
     (lowerNative (d.bsubst s) γ ρ').MutuallySimulates (lowerNative d γ ρ) :=
   Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.lowerNative_bsubst d s γ ρ ρ' h
 
+/-- Opening the newest binder with a computation that silently returns
+`result` compares to supplying that value in the bound environment. -/
+theorem lowerNative_instantiate {B : SCType} {a : Tm ν Instr n} {b : Tm ν Instr (n + 1)}
+    (ha : HasType Instr Γ β a A) (hb : HasType Instr Γ (.snoc β A) b B)
+    (γ : CtxDen Γ) (ρ : BoundDen β) {len : Nat} {result : value A}
+    (returned : (lowerNative ha γ ρ).machine.SilentReturn (lowerNative ha γ ρ).entry len result) :
+    (lowerNative (hb.instantiate ha) γ ρ).MutuallySimulates (lowerNative hb γ (ρ, result)) :=
+  Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.lowerNative_instantiate ha hb γ ρ returned
+
 theorem equivalent_letBeta {B : SCType} {a : Tm ν Instr n} {b : Tm ν Instr (n + 1)}
     (hp : Pure (⊥ : Bool) a) (ha : HasType Instr Γ β a A)
     (hb : HasType Instr Γ (.snoc β A) b B) (γ : CtxDen Γ) (ρ : BoundDen β) :
