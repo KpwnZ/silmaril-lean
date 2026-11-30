@@ -124,6 +124,16 @@ structure LocatedImport where
   exported : LocatedString
   localName : LocatedString
 
+/-- Loop assignment patterns whose leaves are lexical names. -/
+inductive TargetPattern where
+  | name (span : Span) (text : String)
+  | grouped (span : Span) (target : TargetPattern)
+  | tuple (span : Span) (children : List TargetPattern)
+  | list (span : Span) (children : List TargetPattern)
+
+def TargetPattern.span : TargetPattern → Span
+  | .name span _ | .grouped span _ | .tuple span _ | .list span _ => span
+
 /-- Module function suites retain expressions with applications in tests and iterables. -/
 inductive FunctionStmt where
   | scalar (stmt : SourceStmt)
@@ -131,7 +141,7 @@ inductive FunctionStmt where
   | assignCall (target : String) (value : CallOperand)
   | evalCall (value : CallOperand)
   | branch (test : CallOperand) (yes no : List (LocatedStmt FunctionStmt))
-  | forIn (target : String) (targetSpan : Span) (iterable : CallOperand) (body : List (LocatedStmt FunctionStmt))
+  | forIn (target : TargetPattern) (iterable : CallOperand) (body : List (LocatedStmt FunctionStmt))
   | breakLoop
   | continueLoop
 
@@ -383,12 +393,53 @@ private def finishSmallStmt (s : Stream) : Except Diagnostic (Bool × Stream) :=
   | .symbol ";" => .ok (false, s.pop)
   | _ => expect "a semicolon or end of line" s
 
+private def parseTargetAtom : Nat → Stream → Except Diagnostic (TargetPattern × Stream)
+  | 0, s => failAt .exhausted s
+  | fuel + 1, s => do
+    let spanTo (rest : Stream) : Span := ⟨s.peek.span.start, rest.lastEnd⟩
+    let next := s.pop
+    let (pattern, rest) : TargetPattern × Stream ← match s.peek.kind with
+      | .name name => pure (.name s.peek.span name, next)
+      | .symbol "[" => do
+        let (children, rest) ← parseDisplayItems (parseTargetAtom fuel) "]" fuel next []
+        return (.list (spanTo rest) children, rest)
+      | .symbol "(" => do
+        if next.peek.kind = .symbol ")" then
+          return (.tuple (spanTo next.pop) [], next.pop)
+        let (first, rest) ← parseTargetAtom fuel next
+        if rest.peek.kind = .symbol "," then
+          let (children, rest) ← parseDisplayItems (parseTargetAtom fuel) ")" fuel rest.pop [first]
+          return (.tuple (spanTo rest) children, rest)
+        let rest ← consumeSymbol ")" rest
+        return (.grouped (spanTo rest) first, rest)
+      | _ => expect "a loop target pattern" s
+    match rest.peek.kind with
+    | .symbol "." => failAt (.unsupported .attribute) rest
+    | .symbol "[" => failAt (.unsupported .subscript) rest
+    | _ => return (pattern, rest)
+
+private def parseTargetTail (exprFuel : Nat) :
+    Nat → Stream → List TargetPattern → Except Diagnostic (List TargetPattern × Stream)
+  | 0, s, _ => failAt .exhausted s
+  | fuel + 1, s, accumulated => do
+    let (target, rest) ← parseTargetAtom exprFuel s
+    let accumulated := target :: accumulated
+    if rest.peek.kind = .symbol "," then parseTargetTail exprFuel fuel rest.pop accumulated
+    else return (accumulated.reverse, rest)
+
+private def parseLoopTarget (fuel : Nat) (s : Stream) : Except Diagnostic (TargetPattern × Stream) := do
+  let (first, rest) ← parseTargetAtom fuel s
+  if rest.peek.kind = .symbol "," then
+    let (children, rest) ← parseTargetTail fuel fuel rest.pop [first]
+    return (.tuple ⟨s.peek.span.start, rest.lastEnd⟩ children, rest)
+  return (first, rest)
+
 private structure SuiteGrammar (Stmt Test : Type) where
   small : Nat → Bool → Stream → Except Diagnostic (Stmt × Stream)
   test : Nat → Stream → Except Diagnostic (Test × Stream)
   branch : Test → List (LocatedStmt Stmt) → List (LocatedStmt Stmt) → Stmt
   iterable : Nat → Stream → Except Diagnostic (Test × Stream) := test
-  forIn : Option (String → Span → Test → List (LocatedStmt Stmt) → Stmt) := none
+  forIn : Option (TargetPattern → Test → List (LocatedStmt Stmt) → Stmt) := none
   breakLoop : Option Stmt := none
   continueLoop : Option Stmt := none
 
@@ -414,13 +465,11 @@ private def parseBlock {Stmt Test : Type} (grammar : SuiteGrammar Stmt Test) (ex
       unless lineStart do return ← expect "a simple statement" s
       let some loop := grammar.forIn | failAt (.unsupported .compoundStatement) s
       unless inFunction do return ← failAt (.unsupported .compoundStatement) s
-      let target := s.pop
-      let .name name := target.peek.kind | expect "a loop target name" target
-      let marker := target.pop
+      let (target, marker) ← parseLoopTarget exprFuel s.pop
       unless marker.peek.kind = .keyword "in" do return ← expect "'in'" marker
       let (iterable, afterIterable) ← grammar.iterable exprFuel marker.pop
       let (body, rest) ← parseSuite grammar exprFuel fuel (← consumeSymbol ":" afterIterable)
-      let located := ⟨⟨s.peek.span.start, rest.lastEnd⟩, loop name target.peek.span iterable body⟩
+      let located := ⟨⟨s.peek.span.start, rest.lastEnd⟩, loop target iterable body⟩
       parseBlock grammar exprFuel inFunction fuel true rest (located :: statements)
     | .keyword "if" =>
       unless lineStart do return ← expect "a simple statement" s

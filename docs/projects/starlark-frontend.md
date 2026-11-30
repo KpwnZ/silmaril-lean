@@ -304,43 +304,62 @@ run through the general normalized loader.
 
 ### Function-body `for` suites
 
-The UTF-8 module grammar accepts `for name in expr:` with an indented
-suite. The iterable uses the existing module operand grammar, including
+The UTF-8 module grammar accepts `for target in expr:` with an indented
+suite. A target can be a name, a grouped name or pattern, a bare comma
+tuple, or a parenthesized tuple or bracketed list of targets. Tuple and
+list targets may be empty or nested. A comma distinguishes `(x,)` from
+`(x)`. Trailing commas are accepted within delimiters and rejected on
+bare tuple targets, matching pinned Go. Each target node retains its
+span. The iterable uses the existing module operand grammar, including
 names, calls, lists and tuples. A dictionary display at the iterable
-root uses simple quoted keys and scalar values. The parsed node keeps
-the target and iterable spans. Lowering emits the ordinary normalized
-`forIn` and keeps applications from the iterable before applications
-from the suite. Nested loops and branches use the same layout rules.
+root uses simple quoted keys and scalar values. Lowering emits
+`forInTarget` and keeps applications from the iterable before
+applications from the suite. Nested loops and branches use the same
+layout rules.
 
-The resolver collects the target as a local across the whole function.
-A target can reuse a parameter slot, and a read that reaches an
-uninitialized target fails even in the iterable. A zero-iteration loop
-leaves the target's prior value in place. The existing validation
-rejects `break` and `continue` outside a loop, including in an
-unreached branch.
+The resolver collects the pattern's name leaves in source order
+across the whole function. Repeated names and parameters reuse their
+slots. A binder can shadow a global in the iterable itself, so that
+read can reach an uninitialized local. A zero-iteration loop leaves
+the targets' prior values in place. The existing validation rejects
+`break` and `continue` outside a loop, including in an unreached branch.
 
 `forIn_agrees` composes successful operand and suite lowering with
-the normalized compiler. It identifies the resolved target and ordered
-reads, and equates native execution with the denotation on the exact
-outcome and state. The iterable evaluates once. The cursor delivers list
-and tuple elements, dictionary keys in insertion order, or lazy range
-values, binding each item before its suite runs. `continue` advances
-that loop, `break` exits it, and return and error propagate. The loop
-restores the iterator stack left by the iterable on every exit, retaining
-reached heap effects. The theorem uses the supplied collected block and
-successful operand and suite evidence. General byte-parser adequacy
-remains open.
+the normalized compiler. `resolveTarget_lowerTarget` derives the resolved
+pattern and ordered binder occurrences for every admitted target, and
+`forIn_localNames` connects them to the enclosing block layout. The
+agreement equates native execution with denotation on the exact outcome
+and state. The iterable evaluates once. The cursor delivers list and
+tuple elements, dictionary keys in insertion order, or lazy range
+values. For each item, each sequence node checks its arity before writing
+its children left to right. A failed outer node leaves all target slots
+alone for that iteration. A failed nested node keeps writes by its
+earlier siblings, skips the rest of the target and the loop suite, and
+stops iteration. Successful unpacking passes through existing value
+references, and the last write to a repeated name wins.
+
+`continue` advances the loop, `break` exits it, and return and error
+propagate. The loop restores the iterator stack left by the iterable on
+every exit, including unpacking failures, and retains reached heap effects.
+The theorem uses the supplied collected block and successful iterable
+and suite evidence. General byte-parser adequacy remains open.
 
 Shared Lean and pinned-Go controls cover carrier order, empty loops,
-target shadowing, nested control, early return and reached errors. Lean
-also checks the exact retained allocations and an existing iterator
-stack directly in the resolved function frame. Go-only mutation controls
-check that list and dictionary aliases share the active iteration guard
-and allow edits after failed calls unwind. Text coverage is limited to
-simple targets and indented suites inside module functions. The standalone
-scalar parser, target patterns, inline suites, and attribute and subscript
-mutation remain separate.
-[Loop agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Lean controls](../../Silmaril/Languages/Starlark/Frontend/Module/ForChecks.lean) · [Go mutation controls](../../scripts/starlark/frontend/loops.go) · [Pinned prose](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#for-statements) · [Pinned Go iterator instructions](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L397-L418)
+target shadowing, nested control, early return, repeated names and
+reached errors. Lean also checks bindings, retained allocations and an
+existing iterator stack directly in the resolved frame. Go-only controls
+use an escaped reader to check residual local writes and host list edits
+to check that both the loop and unpacking release their guards. Go's
+`UNPACK` closes its temporary iterator before child writes. The Lean
+binder checks length and collects from the existing core cursors, which
+have no callbacks during unpacking. Dictionaries are admitted as unpack
+items in the Go-compatible profile.
+
+Text coverage is limited to name leaves and indented suites inside
+module functions. The standalone scalar parser, inline suites, standalone
+text destructuring assignments, and attribute and subscript targets
+remain separate.
+[Loop agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Normalized binder](starlark-functions.md#loop-target-patterns) · [Lean controls](../../Silmaril/Languages/Starlark/Frontend/Module/ForChecks.lean) · [Go guard and write controls](../../scripts/starlark/frontend/loops.go) · [Pinned prose](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#for-statements) · [Pinned Go target grammar](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/syntax/parse.go#L282-L301) · [Pinned Go unpack instruction](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L508-L533)
 
 ### Postfix applications
 
@@ -771,7 +790,8 @@ reports those errors at its source boundary.
 
 ## Next parser boundary
 
-- Add inline suites, loop target patterns, and nested definitions.
+- Add inline suites and nested definitions. Reuse the name pattern path
+  for standalone text destructuring assignments.
   Extend the normalized module adapter with additional call positions.
   Broader load spellings and
   positions can extend the leading-load profile.
