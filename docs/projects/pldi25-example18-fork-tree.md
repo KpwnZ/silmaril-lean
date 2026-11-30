@@ -2,12 +2,10 @@
 
 `Fork.Family.Spin.Tree.literal_related` starts from literal aliased
 `InitCall` with the existing straight-line caller, one certified store
-loop, and a finite list of pending fork trees. Each fork parent continues
-with a finite no-fork script. The child either starts such a script or
-inherits a pending fork with its own certified descendants. The tree
-syntax allows any finite descendant depth and at most one fork per slot.
-Each split checks block disjointness between the parent and the child's
-entire footprint, including the blocks reserved for its descendants.
+loop, and a finite list of pending fork trees. Both the parent continuation
+and the child can start a finite no-fork script or inherit a pending fork.
+Each split checks block disjointness between the entire parent and child
+footprints, including blocks reserved for either subplan.
 [Theorem statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/FinitePools/Fork/Family/Spin/Tree/Thms.lean)
 
 ## Birth, framing and rank
@@ -16,15 +14,18 @@ entire footprint, including the blocks reserved for its descendants.
 parent and takes a physical source fork at the same index. Both pools
 append the child at the old pool length, with unchanged shared state
 and unchanged lookups at every unselected old slot.
-`child_certificate` checks the descendant's code and footprint at
-that fresh slot from the original tree certificate and the actual
-birth. The selected parent's certificate is consumed, and the other
-pending certificates retain their positions and splits.
+`child_certificate` checks the child's code and footprint at the
+fresh slot. `parent_certificate` checks the same-index continuation
+under the let that discards the fork's poison result. The selected fork
+is consumed, and the other pending certificates retain their positions
+and splits. `match_discard` inverts and matches the actual let step
+on both pools, exposing the next paired fork at the same index without
+changing state, footprints or birth count.
 
-Only the finite matching view hides pending redexes. At the newborn
-index it exposes an ordinary child script or hides a pending child
-whose actual code remains live. The split inherits both write permits
-from the selected union footprint. The caller stays in its current
+Only the finite matching view hides pending forks and their pending
+poison discards. It exposes ordinary scripts at the parent and child
+indices. The split inherits both write permits from the selected
+union footprint. The caller stays in its current
 aliased phase and the loop stays at its original physical index.
 Ordinary selections reuse the caller replay, loop steps and peer
 framing from #6512. A caller selection preserves each peer byte and
@@ -33,8 +34,9 @@ certificates.
 [Literal-entry adapter](pldi25-example18-fork-spin-entry.md)
 
 `consume_births` counts every outstanding birth in each remaining
-tree, including descendants without physical slots. Each actual birth
-decreases that count by one. `ranked_match_step` and `match_steps`
+tree, including both subplans and descendants without physical slots.
+Each actual birth decreases that count by exactly one.
+`ranked_match_step` and `match_steps`
 conserve pool length plus this count. Each birth and peer selection
 takes one actual source selection. Only an unmatched caller selection
 uses the existing strict physical rank decrease.
@@ -52,22 +54,24 @@ is owed a selection if it is still live at the start of a later round.
 observations on all physical slots.
 [Existing fair-round argument](pldi25-example18-family-fair-rounds.md)
 
-The client starts with an old alias and a depth-two fork tree. The first
-round `[3, 1, 3] ++ replicate 12 0` grows the pool from four slots
-to five and takes the caller to Reserved. The pending child at slot
-four is live at the next boundary. The second round selects four for
-its fork, then selects the grandchild at slot five for its store and
-return. The caller and other finite slots return, and succeeding
-rounds repeatedly select the same loop slot on the six-slot pool.
-Lean checks the two paired births and certificate exhaustion directly.
-The infinite client and its fair transfer use the explicit
-actual-source-safety premise.
+The three-birth client starts with an old alias. The actual selections
+`[1, 1, 4, 1]` fork at slot one, discard poison there, fork at slot
+four, and fork again at slot one. Lean checks both physical traces and
+certificate exhaustion directly. In the fair client the first round
+`[3, 1, 3] ++ replicate 12 0` grows the pool from four slots to five
+and takes the caller to Reserved. Both the original parent and its
+child are live at the next boundary. The second round selects both
+pending branches and runs the stores and returns at the two fresh
+slots. The caller returns and the infinite suffix selects the
+same loop slot on the seven-slot pool. Fair transfer uses the explicit
+reachable physical source-safety premise.
 [Checked client](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/FinitePools/Checks.lean)
 
-The claim is confined to the certified one-fork-per-slot grammar with
-finite trees. Forks in a parent's continuation, unbounded spawning,
-read-enabled or nested `f/g` bodies, arbitrary contexts, and contextual
-refinement are outside this result.
+The certified grammar exposes a parent's next fork immediately after
+the poison discard. Ordinary scripts are leaves. The result is bounded
+by the finite initial plans. Arbitrary intervening code before another
+fork, unbounded spawning, read-enabled or nested `f/g` bodies, arbitrary
+contexts, and contextual refinement are outside this result.
 
 ## Frozen anchors
 

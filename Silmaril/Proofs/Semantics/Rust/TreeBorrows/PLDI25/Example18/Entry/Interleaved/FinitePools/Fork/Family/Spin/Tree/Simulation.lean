@@ -12,6 +12,7 @@ import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interle
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.EntryReplay
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.EntryTables
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Birth
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Discard
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Plans
 
 public section
@@ -28,6 +29,10 @@ open Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleav
 open PhaseScheduler (Model)
 open PhaseScheduler.Peer.Adapter (MatchesSchedule Observes physicalRank roundSchedule)
 
+private theorem pending_active {plan : Plan} {t s : Pool} {i : Nat}
+    (code : PendingCode plan t.threads[i]? s.threads[i]?) : activeAt t i ∧ activeAt s i := by
+  rcases code with ⟨target, source⟩ | ⟨target, source⟩ <;> exact ⟨⟨_, target⟩, ⟨_, source⟩⟩
+
 private theorem after_ordinary {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s t' s' : Pool}
     {i n : Nat} (rel : Related m site fs plans t s)
     (visible : Family.pendingAt (maskPlans plans) i = none)
@@ -43,11 +48,14 @@ private theorem after_ordinary {m : Model} {site : Site} {fs : List Footprint} {
     rw [← eq, pending_view, atPlan] at visible
     cases visible
   have cert := rel.atPending atPlan
-  have keepT := Fair.steps_other (.cons actual .refl) (List.getElem?_eq_some_iff.mp cert.target).1
+  obtain ⟨⟨_, activeT⟩, ⟨_, activeS⟩⟩ := pending_active cert.code
+  have keepT := Fair.steps_other (.cons actual .refl) (List.getElem?_eq_some_iff.mp activeT).1
     (by simpa using apart)
-  have keepS := Fair.steps_other source (List.getElem?_eq_some_iff.mp cert.source).1
+  have keepS := Fair.steps_other source (List.getElem?_eq_some_iff.mp activeS).1
     (fun member => apart (List.eq_of_mem_replicate member))
-  exact {cert with target := keepT.trans cert.target, source := keepS.trans cert.source}
+  refine ⟨cert.certified, cert.footprint, ?_⟩
+  rw [keepT, keepS]
+  exact cert.code
 
 private theorem lookup_pending {plans : Plans} {j : Nat} {plan : Plan}
     (found : plans[j]?.join = some plan) : plans[j]? = some (some plan) := by
@@ -92,10 +100,14 @@ theorem ranked_match_step {m : Model} {site : Site} {fs : List Footprint} {plans
       exact ⟨1, fs, plans, s', run, policy, after_ordinary rel visible framed cycle actual run,
         congrArg (· + remaining plans) length, nofun⟩
     | some plan =>
-      obtain ⟨_, policy', s', birth, next, spent⟩ := match_birth policy rel (lookup_pending atPlan) actual
-      refine ⟨1, _, _, s', .cons birth.sourceStep .refl, policy', next, ?_, nofun⟩
-      rw [birth.lengths.1]
-      omega
+      have found := lookup_pending atPlan
+      rcases (rel.atPending found).code with ⟨readyT, readyS⟩ | ⟨discardT, discardS⟩
+      · obtain ⟨_, policy', s', birth, next, spent⟩ := match_ready_birth policy rel found readyT readyS actual
+        refine ⟨1, _, _, s', .cons birth.sourceStep .refl, policy', next, ?_, nofun⟩
+        rw [birth.lengths.1]
+        omega
+      · obtain ⟨_, length, s', edge, next, _, _⟩ := match_discard rel found discardT discardS actual
+        exact ⟨1, fs, plans, s', .cons edge .refl, policy, next, congrArg (· + remaining plans) length, nofun⟩
 
 theorem match_steps {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s t' : Pool}
     {schedule : List Nat} (programs : Programs m site) (policy : Policy m fs) (rel : Related m site fs plans t s)
@@ -126,7 +138,10 @@ theorem progress {m : Model} {site : Site} {fs : List Footprint} {plans : Plans}
       have visible : Family.pendingAt (maskPlans plans) (j + 1) = none := by rw [pending_view, atPlan]; rfl
       obtain ⟨_, _, edge⟩ := peer_ready_framed programs rel.framed rel.loopPlace rel.loop visible found
       exact ⟨[], _, empty_step_iff.mpr (.run found edge)⟩
-    | some plan => exact ⟨_, _, fork_selected (rel.atPending (lookup_pending atPlan)).target⟩
+    | some plan =>
+      rcases (rel.atPending (lookup_pending atPlan)).code with ⟨ready, _⟩ | ⟨discard, _⟩
+      · exact ⟨_, _, fork_selected ready⟩
+      · exact ⟨_, _, discard_selected discard⟩
 
 theorem returns {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s : Pool}
     {i : Nat} {v : Source.Result} (programs : Programs m site) (rel : Related m site fs plans t s)
@@ -148,7 +163,7 @@ theorem returns {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} 
         cases c with
         | none => rfl
         | some plan =>
-          have live := (rel.atPending h).target
+          obtain ⟨⟨_, live⟩, _⟩ := pending_active (rel.atPending h).code
           rw [found] at live
           cases live
   have atTarget := (ordinary_lookup (site := site) visible apart).trans found
