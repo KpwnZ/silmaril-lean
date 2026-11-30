@@ -1,0 +1,30 @@
+schema = 1
+status = "experimental"
+reference = "../reference.json"
+documentation = "wire-string-histories.md"
+upstream_refinement = "unproved"
+
+[profile]
+framing = "Silmaril.Servers.Redis.Wire.readFrame"
+original_router = "wire-admissible-histories.toml"
+added_argv = "string-argv-coverage.toml"
+added_forms = 19
+typed_strings = "../data-bindings-strings.toml"
+completion = "One clean bounded unbatched log per client, one admitted frame per slot, program order in byte order"
+observations = ["Original occurrence IDs and decoded requests", "Concrete ordered replies", "Entire final typed store"]
+exclusions = ["EXEC", "Expiry", "Dirty queues", "Network timing"]
+
+[evidence]
+defs = "Silmaril/Servers/Redis/WireHistory/Strings/Defs.lean"
+theorems = "Silmaril/Servers/Redis/WireHistory/Strings/Thms.lean"
+checks = "Silmaril/Servers/Redis/WireHistory/Strings/Checks.lean"
+axiom_audit = "tests/servers/redis-data/WireStringHistoryAxioms.lean"
+grammar = ["names_disjoint", "decode_string", "decode_legacy", "decode_iff", "decodeLog_iff"]
+replay = ["observedStep_eq", "wireReplay_iff", "wireOutcomes_iff"]
+
+[empirical]
+runtime_pin = "../reference.json#runtime.image"
+fixture = "tests/servers/redis-data/WireStringHistoryDifferential.lean"
+runner = "tests/servers/redis-data/check_wire_string_history.py"
+command = "python3 -B tests/servers/redis-data/check_wire_string_history.py"
+observations = ["NUL and binary RESP2 pipeline", "Cross-type error and overwrite", "Hash order and set sample with correlated final store", "Final fixture keys and total key count", "Malformed INCR followed by an admitted frame"]

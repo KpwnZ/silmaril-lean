@@ -80,8 +80,12 @@ theorem driveFrame_observed_iff (limits : Limits) (store next : Data.Store)
     exact ⟨choice, spec, (driveFrameWith_executed_iff ..).mpr
       ⟨wire, argv, framed, joined, parsed, stepped⟩, allowed⟩
 
-theorem decodeLog_iff (client : Nat) (bytes : Bytes) (slots : List Slot) (calls : History Request) :
-    decodeLog client bytes slots = some calls ↔ Decodes client bytes slots calls := by
+theorem decodeLogWith_iff {Req Err : Type} {decodeArgv : List Bytes → Except Err Req}
+    {parses : List Bytes → Req → Prop}
+    (agrees : ∀ argv request, decodeArgv argv = .ok request ↔ parses argv request)
+    (client : Nat) (bytes : Bytes) (slots : List Slot) (calls : History Req) :
+    decodeLogWith decodeArgv client bytes slots = some calls ↔
+      DecodesWith parses client bytes slots calls := by
   constructor
   · induction slots generalizing bytes calls with
     | nil =>
@@ -89,29 +93,42 @@ theorem decodeLog_iff (client : Nat) (bytes : Bytes) (slots : List Slot) (calls 
       | nil =>
         rintro ⟨rfl⟩
         exact .nil
-      | cons byte bytes => simp [decodeLog, List.isEmpty]
+      | cons byte bytes => simp [decodeLogWith, List.isEmpty]
     | cons slot slots ih =>
-      unfold decodeLog decodeFrame
+      unfold decodeLogWith
       cases frame : Wire.readFrame bytes with
       | error reason => simp
       | ok result =>
         obtain ⟨argv, rest⟩ := result
-        cases argvResult : decode argv with
-        | error reason => simp [argvResult]
+        cases argvResult : decodeArgv argv with
+        | error reason => simp [argvResult, Except.toOption]
         | ok request =>
-          cases tail : decodeLog client rest slots with
-          | none => simp [argvResult, bind, Option.bind, tail]
+          cases tail : decodeLogWith decodeArgv client rest slots with
+          | none => simp [argvResult, Except.toOption, bind, Option.bind, tail]
           | some decoded =>
-            simp only [argvResult, bind, Option.bind, tail, pure]
+            simp only [argvResult, Except.toOption, bind, Option.bind, tail, pure]
             rintro ⟨rfl⟩
             obtain ⟨wire, framed, rfl⟩ := (Wire.readFrame_iff ..).mp frame
-            exact .cons framed ((decode_iff ..).mp argvResult) (ih _ _ tail)
+            exact .cons framed ((agrees ..).mp argvResult) (ih _ _ tail)
   · intro clean
     induction clean with
     | nil => rfl
     | @cons wire argv _ rest _ _ _ framed parsed _ ih =>
       have frame := (Wire.readFrame_iff (wire ++ rest) argv rest).mpr ⟨wire, framed, rfl⟩
-      simp [decodeLog, decodeFrame, frame, (decode_iff ..).mpr parsed, ih, bind, Option.bind, pure]
+      simp [decodeLogWith, frame, (agrees ..).mpr parsed, Except.toOption, ih, bind, Option.bind, pure]
+
+theorem decodeLog_iff (client : Nat) (bytes : Bytes) (slots : List Slot) (calls : History Request) :
+    decodeLog client bytes slots = some calls ↔ Decodes client bytes slots calls := by
+  rw [decodeLog, decodeLogWith_iff decode_iff]
+  constructor
+  · intro framed
+    induction framed with
+    | nil => exact .nil
+    | cons framed parsed _ ih => exact .cons framed parsed ih
+  · intro framed
+    induction framed with
+    | nil => exact .nil
+    | cons framed parsed _ ih => exact .cons framed parsed ih
 
 theorem wireReplay_iff (limits : Limits) (initial : Data.Store) (clients : List ClientLog)
     (reply : Nat → Response) (choices : List Nat) (outcome : Outcome Request Response)
