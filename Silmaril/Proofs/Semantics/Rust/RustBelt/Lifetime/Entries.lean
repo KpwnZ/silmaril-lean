@@ -155,10 +155,13 @@ theorem lifetime_entry_init (γa γ : GName) (κ : Lft) (E : CoPset) :
   iexists (⟨γb, γc, γi⟩ : IntersectionNames)
   unfold entry_alive
   iexists iprop(emp), iprop(emp), 0
-  simp only [to_borrow_map, map_empty, bigSepM_empty.to_eq]
-  iframe HB HC
-  isplitr [HCfrag HI]
-  · exact box_alloc borN
+  iframe HC
+  isplitl [HB]
+  · unfold entry_borrow_alive
+    simp only [to_borrow_map, map_empty, bigSepM_empty.to_eq]
+    iframe HB
+    rw [sep_emp.to_eq]
+    iapply box_alloc (GF := GF) (M := SliceMap) borN
   isplitl [HCfrag]
   · iintro Hdead HP _
     imodintro
@@ -183,14 +186,20 @@ theorem lifetime_entry_register (γa γ : GName) (E : CoPset) (κ : Lft)
   iexists (∅ : BorrowMap)
   iexact Hentry
 
-theorem lifetime_entry_kill (γa γ : GName) (κ : Lft) (n : IntersectionNames) (B : BorrowMap)
-    (I K : IntersectionMap) (E : CoPset) (hbor : ↑borN ⊆ E) (hinh : ↑inhN ⊆ E)
+theorem lifetime_entry_kill_with (γa γ : GName) (κ : Lft) (n : IntersectionNames)
+    (B : BorrowMap) (I K : IntersectionMap) (E : CoPset) (hbor : ↑borN ⊆ E) (hinh : ↑inhN ⊆ E)
+    (F Pb Pi : IProp GF) (count : Nat)
     (covered : ∀ κ' m, lft_strict κ κ' → get? I κ' = some m → get? K κ' = some m) :
     ⊢ own_intersections γ I -∗ intersection_entries (fun _ m => own_count m (● 0)) K -∗
-      entry_alive (GF := GF) γa γ κ n B -∗ lft_dead γa κ ={E}=∗
-      own_intersections γ I ∗ intersection_entries (fun _ m => own_count m (● 0)) K ∗ entry_dead n := by
-  unfold entry_alive
-  iintro HI Hzeros ⟨%Pb, %Pi, %count, HB, Hbox, Haccount, Hcount, Hshift, Hinh⟩ #Hdead
+      F -∗ entry_borrow_alive γa γ κ n B Pb -∗ own_count n (● count) -∗
+      entry_inheritance n false Pi -∗
+      (own_intersections γ I -∗ F -∗ entry_borrow_dead n -∗ ▷ Pb -∗ lft_dead γa κ ={↑borN}=∗
+        own_intersections γ I ∗ F ∗ entry_borrow_dead n ∗ ▷ Pi ∗ own_count n (◯ count)) -∗
+      lft_dead γa κ ={E}=∗
+      own_intersections γ I ∗ intersection_entries (fun _ m => own_count m (● 0)) K ∗ F ∗ entry_dead n := by
+  iintro HI Hzeros HF Hborrow Hcount Hinh Hshift #Hdead
+  iunfold entry_borrow_alive at Hborrow
+  icases Hborrow with ⟨HB, Hbox, Haccount⟩
   ihave ⟨%stored, HI, Hzeros⟩ :
       (⌜∀ i s, get? B i = some s → s = .stored⌝ ∗ own_intersections γ I ∗
         intersection_entries (fun _ m => own_count m (● 0)) K) $$ [HI Hzeros Haccount]
@@ -238,13 +247,32 @@ theorem lifetime_entry_kill (γa γ : GName) (κ : Lft) (n : IntersectionNames) 
       simp only [get?_map, Option.map_map, Function.comp_def]
     rw [← flags]
     iframe HB Hbox %stored
-  imod fupd_mask_mono hbor $$ (Hshift $$ HBdead HPb Hdead) with ⟨HBdead, HPi, Htickets⟩
+  imod fupd_mask_mono hbor $$ (Hshift $$ HI HF HBdead HPb Hdead) with
+    ⟨HI, HF, HBdead, HPi, Htickets⟩
   imod reset_count n count $$ Hcount Htickets with Hzero
   imod entry_inheritance_fill n Pi E hinh $$ Hinh HPi with Hinh
   imodintro
-  iframe HI Hzeros
+  iframe HI Hzeros HF
   unfold entry_dead
   iexists Pi
   iframe HBdead Hzero Hinh
+
+theorem lifetime_entry_kill (γa γ : GName) (κ : Lft) (n : IntersectionNames) (B : BorrowMap)
+    (I K : IntersectionMap) (E : CoPset) (hbor : ↑borN ⊆ E) (hinh : ↑inhN ⊆ E)
+    (covered : ∀ κ' m, lft_strict κ κ' → get? I κ' = some m → get? K κ' = some m) :
+    ⊢ own_intersections γ I -∗ intersection_entries (fun _ m => own_count m (● 0)) K -∗
+      entry_alive (GF := GF) γa γ κ n B -∗ lft_dead γa κ ={E}=∗
+      own_intersections γ I ∗ intersection_entries (fun _ m => own_count m (● 0)) K ∗ entry_dead n := by
+  unfold entry_alive
+  iintro HI Hzeros ⟨%Pb, %Pi, %count, Hborrow, Hcount, Hshift, Hinh⟩ Hdead
+  imod lifetime_entry_kill_with γa γ κ n B I K E hbor hinh iprop(emp) Pb Pi count covered $$
+    HI Hzeros [] Hborrow Hcount Hinh [Hshift] Hdead with ⟨HI, Hzeros, _, Hentry⟩
+  · iempintro
+  · iintro HI _ HB HPb Hdead
+    imod Hshift $$ HB HPb Hdead with ⟨HB, HPi, Hcount⟩
+    imodintro
+    iframe HI HB HPi Hcount
+  imodintro
+  iframe HI Hzeros Hentry
 
 end Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime
