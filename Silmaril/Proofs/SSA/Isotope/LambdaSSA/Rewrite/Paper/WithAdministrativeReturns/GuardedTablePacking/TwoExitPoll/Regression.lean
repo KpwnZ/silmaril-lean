@@ -14,6 +14,7 @@ import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministr
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.ThreeCycle.Example.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.FiniteFibers.Example.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedReflection.Thms
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedReflection.Prefix.Example.Thms
 
 namespace Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll.Tests
 
@@ -406,5 +407,27 @@ example : WithGuardedTablePacking.Valid (original.withExit_typed exitRoute_typed
   (trace_eq_iff_valid (fun i _ => original_access i)).1 (congrFun same_ordered_traces)
 
 end FiniteFibers
+
+namespace PrefixReflection
+
+open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.NTable.OrderedReflection
+  (CommonReachable ExitAccess prefixObserve)
+open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.NTable.OrderedReflection.PrefixExample
+  (table written loopWord complete_eq loop_prefix loop_prefix_absent no_common no_replay no_loop_access loop_reachable)
+
+example : (∀ q, observe (written false) q = observe (written true) q) ∧
+    ¬ WithPhaseUniformity.Eqv false [Bit] (written false) (written true) [Ty.unit, Ty.unit] :=
+  ⟨complete_eq, no_replay⟩
+
+example : (table false).Reachable 1 ∧ ¬ ExitAccess (table false) 1 :=
+  ⟨loop_reachable false, no_loop_access false⟩
+
+example (q : Bool) : (.error false, loopWord q) ∈ (prefixObserve (written false) q).outcomes ∧
+    (.error false, loopWord q) ∉ (prefixObserve (written true) q).outcomes :=
+  ⟨loop_prefix q, loop_prefix_absent q⟩
+
+example : ¬ Nonempty (CommonReachable (table false) (table true)) := no_common
+
+end PrefixReflection
 
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll.Tests

@@ -1,8 +1,8 @@
 module
 
 import Lean.Data.Json.FromToJson
-import Silmaril.Servers.Redis.Data.Defs
-meta import Silmaril.Servers.Redis.Data.Defs
+import Silmaril.Servers.Redis.Data.Arrays.Defs
+meta import Silmaril.Servers.Redis.Data.Arrays.Defs
 
 open Lean (Json toJson)
 open Silmaril.Servers.Redis.Data
@@ -52,7 +52,12 @@ private def jsonValue : Option Value → Json
   | some (.list head tail) => Json.mkObj [("list", toJson ((head :: tail).map jsonBytes))]
   | some (.hash hash) => Json.mkObj [("hash", toJson (hash.entries.map fun (field, value) =>
       [jsonBytes field, jsonBytes value]))]
-  | some value => Json.mkObj [("unexpectedValue", .str (reprStr value))]
+  | some (.array array) => Json.mkObj [("array", toJson (array.entries.map fun (index, slot) =>
+      [toJson index, jsonBytes slot]))]
+  | some (.memberSet set) => Json.mkObj [("set", toJson (set.members.map jsonBytes))]
+  | some (.sortedSet zset) => Json.mkObj [("sortedSet", toJson (zset.entries.map fun entry =>
+      [Json.mkObj [("bulk", jsonBytes entry.member)],
+       Json.mkObj [("binary64", toJson entry.score.bits.toNat)]]))]
 
 private def k : Key := [0, 255]
 private def l : Key := []
@@ -82,14 +87,35 @@ private def commands : List Command :=
    .mget l [other, l, k], .del l [k, other, l], .lpush l [1] [], .set l [2], .del l [],
    .lpush l [1] [], .del l [l]]
 
+private def cases : List (List Bytes × Sum Command Arrays.Command) :=
+  commands.map dataCase ++
+  [([bytes "ARMSET", k, number 2, [], number 8, payload], .inr (.armset k 2 [] [(8, payload)])),
+   dataCase (.get k), dataCase (.append k payload), dataCase (.lpush k payload []),
+   dataCase (.set other payload), dataCase (.mget k [other, k]),
+   dataCase (.mset k [] [(other, [])]), dataCase (.get k), dataCase (.del k [other])]
+where
+  dataCase (command : Command) : List Bytes × Sum Command Arrays.Command :=
+    (argv command, .inl command)
+
+private def run (store : Store) : Sum Command Arrays.Command → Json × Store
+  | .inl command =>
+    let (reply, next) := step limits store command
+    (jsonResponse reply, next)
+  | .inr command =>
+    let (reply, next) := Arrays.step store command
+    let result := match reply with
+      | .ok value => jsonReply value
+      | .error reason => Json.mkObj [("error", .str s!"unexpected array setup error: {repr reason}")]
+    (result, next)
+
 public def main : IO Unit := do
   let mut store := Store.empty
-  for command in commands do
-    let (reply, next) := step limits store command
+  for (args, request) in cases do
+    let (reply, next) := run store request
     store := next
     IO.println <| (Json.mkObj [
-      ("argv", toJson ((argv command).map jsonBytes)),
-      ("reply", jsonResponse reply),
+      ("argv", toJson (args.map jsonBytes)),
+      ("reply", reply),
       ("store", toJson ([k, l, other].map fun key =>
         Json.mkObj [("key", jsonBytes key), ("value", jsonValue (store key))]))
     ]).compress

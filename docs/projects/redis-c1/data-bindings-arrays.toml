@@ -1,0 +1,169 @@
+schema = 1
+reference = "reference.json"
+inventory = "inventory.json"
+coverage_ledger = "coverage.toml"
+queue = "experimental/sequential-queue.toml"
+queue_batch = "arrays-local"
+area = "collections"
+family = "array"
+status = "experimental"
+upstream_refinement = "unproved"
+
+[profile]
+release = "8.12.0"
+inventory_profile = "standalone-core"
+mode = "standalone-primary"
+platform = "linux/amd64 (LP64)"
+observations = ["logical replies and handler errors", "key presence and occupied index/byte pairs"]
+assumptions = [
+  "One finite database without expiry, eviction, allocation failure or external mutation.",
+  "Requests satisfy dispatch, arity, resource and transport admission.",
+  "Initial array values satisfy Data.Arrays.Valid. Missing indices are holes. Empty bytes occupy a slot.",
+  "Int operands represent canonical decimal arguments, including out-of-range operands. The conversion includes the unsigned fallback for negative signed underflow.",
+  "Logical integer replies include the entire unsigned 64-bit interval. Protocol-specific serialization is outside the model.",
+]
+excluded_observations = [
+  "Wire or session behavior, noncanonical decimal and malformed byte parsing, dispatch or arity rejection",
+  "Insertion cursor, element encodings, dense/sparse slices, directory layout and resource accounting",
+  "Key expiry, notifications, persistence, replication, cluster and plugins",
+]
+
+[source]
+handlers = "src/t_array.c"
+storage = ["src/sparsearray.c", "src/sparsearray.h"]
+index_conversion = "src/util.c"
+unsigned_reply = "src/networking.c"
+upstream_tests = "tests/unit/type/array.tcl"
+command_registry_pattern = "src/commands/{inventory_entry}.json"
+command_docs_pattern = "content/commands/{inventory_entry}.md"
+
+[model]
+defs = "Silmaril/Servers/Redis/Data/Arrays/Defs.lean"
+theorems = "Silmaril/Servers/Redis/Data/Arrays/Thms.lean"
+kernel_examples = "Silmaril/Servers/Redis/Data/Arrays/Checks.lean"
+atomic = "Silmaril.Servers.Redis.Data.Arrays.atomic"
+error_store = "Silmaril.Servers.Redis.Data.Arrays.error_preserves_store"
+
+[empirical]
+kind = "sample differential check"
+runtime_pin = "reference.json#runtime.image"
+fixture = "tests/servers/redis-data/ArraysDifferential.lean"
+runner = "tests/servers/redis-data/check_arrays.py"
+command = "python3 -B tests/servers/redis-data/check_arrays.py"
+initial_database = "empty"
+observations = ["RESP2 replies with logical unsigned length normalization", "key types, array length, occupancy and bytes after each step", "total key count"]
+
+[[forms]]
+inventory_entry = "arset"
+form = "ARSET key index value [value ...]"
+constructor = "arset"
+coverage = "partial"
+excluded_forms = ["Noncanonical index byte syntax"]
+cases = ["contiguous write and overwrite", "sparse creation", "empty and binary bytes", "index versus extent overflow", "validation before type lookup"]
+
+[[forms]]
+inventory_entry = "armset"
+form = "ARMSET key index value [index value ...]"
+constructor = "armset"
+coverage = "partial"
+excluded_forms = ["Noncanonical index byte syntax", "Missing value in an incomplete pair"]
+cases = ["argument order and last duplicate wins", "only newly occupied indices count", "all indices validated before any write"]
+
+[[forms]]
+inventory_entry = "arget"
+form = "ARGET key index"
+constructor = "arget"
+coverage = "partial"
+excluded_forms = ["Noncanonical index byte syntax"]
+cases = ["null on missing key or hole", "empty bytes distinct from null", "type lookup before validation", "full unsigned index bounds and signed underflow"]
+
+[[forms]]
+inventory_entry = "armget"
+form = "ARMGET key index [index ...]"
+constructor = "armget"
+coverage = "partial"
+excluded_forms = ["Noncanonical index byte syntax"]
+cases = ["argument order and duplicates", "nulls on missing key or holes", "validation before reply"]
+
+[[forms]]
+inventory_entry = "argetrange"
+form = "ARGETRANGE key start end"
+constructor = "argetrange"
+coverage = "partial"
+excluded_forms = ["Noncanonical endpoint byte syntax"]
+cases = ["inclusive forward and reverse order", "holes and missing keys yield null positions", "fixed one-million-position limit", "index, type, then span validation"]
+
+[[forms]]
+inventory_entry = "ardel"
+form = "ARDEL key index [index ...]"
+constructor = "ardel"
+coverage = "partial"
+excluded_forms = ["Noncanonical index byte syntax"]
+cases = ["duplicate and missing indices", "top-index deletion shortens length", "final deletion removes key", "validation before mutation"]
+
+[[forms]]
+inventory_entry = "ardelrange"
+form = "ARDELRANGE key start end [start end ...]"
+constructor = "ardelrange"
+coverage = "partial"
+excluded_forms = ["Noncanonical endpoint byte syntax", "Missing endpoint in an incomplete pair"]
+cases = ["inclusive reversed and overlapping ranges", "huge sparse span", "final deletion removes key", "all endpoints validated before mutation"]
+
+[[forms]]
+inventory_entry = "arlen"
+form = "ARLEN key"
+constructor = "arlen"
+coverage = "full"
+cases = ["highest occupied index plus one", "zero for missing key", "wrong type", "length above signed reply boundary"]
+
+[[forms]]
+inventory_entry = "arcount"
+form = "ARCOUNT key"
+constructor = "arcount"
+coverage = "full"
+cases = ["occupied slot count including empty bytes", "zero for missing key", "wrong type"]
+
+[[deferred]]
+inventory_entry = "arscan"
+form = "ARSCAN key start end [LIMIT count]"
+obligation = "Occupied-only ordered traversal, reverse bounds, LIMIT parsing and truncation, and index/value reply pairs."
+
+[[deferred]]
+inventory_entry = "argrep"
+form = "ARGREP key start end <EXACT string | MATCH string | GLOB pattern | RE pattern> [...] [AND | OR | LIMIT count | WITHVALUES | NOCASE ...]"
+obligation = "Special -/+ endpoints, ordered traversal, textual predicates, combination and option precedence, and pinned TRE byte patterns and errors."
+
+[[deferred]]
+inventory_entry = "arinfo"
+form = "ARINFO key [FULL]"
+obligation = "Both forms expose representation and cursor metadata. FULL adds per-encoding layout statistics."
+
+[[deferred]]
+inventory_entry = "arop"
+form = "AROP key start end <SUM | MIN | MAX | AND | OR | XOR | MATCH value | USED>"
+obligation = "Range traversal, encoded numeric classification, conversion, aggregation, and per-operation missing and empty-range replies."
+
+[[deferred]]
+inventory_entry = "arinsert"
+form = "ARINSERT key value [value ...]"
+obligation = "Insertion cursor, contiguous placement from cursor, terminal overflow, and reply."
+
+[[deferred]]
+inventory_entry = "arnext"
+form = "ARNEXT key"
+obligation = "Insertion and ring cursor projection, with missing and terminal cursor behavior."
+
+[[deferred]]
+inventory_entry = "arseek"
+form = "ARSEEK key index"
+obligation = "Cursor update, including UINT64_MAX and explicit zero."
+
+[[deferred]]
+inventory_entry = "arring"
+form = "ARRING key size value [value ...]"
+obligation = "Ring capacity, cursor wrap, resize and rework of existing sparse contents."
+
+[[deferred]]
+inventory_entry = "arlastitems"
+form = "ARLASTITEMS key count [REV]"
+obligation = "Cursor or tail anchor, wrap, holes and REV ordering."

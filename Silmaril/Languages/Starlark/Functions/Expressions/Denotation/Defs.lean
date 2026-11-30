@@ -90,6 +90,11 @@ def denoteExprWith (program : Program) (available : List DeclarationId)
   | .compare op left right => fun state =>
     Outcome.resume (denoteExprWith program available bodyMeaning left state) fun lhs next =>
       Outcome.resume (denoteExprWith program available bodyMeaning right next) (Lists.Comparison.apply op lhs)
+  | .scalarOp op operands => fun state =>
+    let values := operands.attach.mapM fun operand => do
+      have := List.sizeOf_lt_of_mem operand.property
+      denoteExprWith program available bodyMeaning operand.val
+    Outcome.resume (values state) op.apply
 termination_by expression => sizeOf expression
 decreasing_by all_goals first | assumption | (simp_wf; omega)
 

@@ -71,6 +71,7 @@ inductive CallOperand where
   | slice (span : Span) (receiver : CallOperand) (start stop stride : Option CallOperand)
   | compare (span : Span) (op : Lists.ComparisonOp) (left right : CallOperand)
   | negate (span : Span) (value : CallOperand)
+  | scalarOp (span : Span) (op : Lists.ScalarOp) (operands : List CallOperand)
 
 abbrev LocatedCallArguments := CallArguments CallOperand
 
@@ -78,7 +79,7 @@ def CallOperand.span : CallOperand → Span
   | .scalar value => value.span
   | .display span _ | .call span .. | .logical span .. | .group span _ | .conditional span ..
   | .list span _ | .tuple span _ | .string span _ | .index span .. | .slice span .. => span
-  | .compare span .. | .negate span _ => span
+  | .compare span .. | .negate span _ | .scalarOp span .. => span
 
 structure LocatedParameter where
   span : Span
@@ -248,7 +249,8 @@ private def parseDisplayItems {α : Type} (item : Stream → Except Diagnostic (
 
 private structure ExprGrammar (Expr : Type) where
   scalar : LocatedArgument → Expr
-  asScalar : Expr → Option SourceExpr
+  unary : Span → UnaryOp → Expr → Expr
+  arithmetic : Span → BinaryOp → Expr → Expr → Expr
   grouped : Span → Expr → Expr
   logical : Span → LogicalOp → Expr → Expr → Expr
   conditional : Span → Expr → Expr → Expr → Expr
@@ -259,15 +261,10 @@ private structure ExprGrammar (Expr : Type) where
   suffix : Stream → Expr → Stream → Except Diagnostic (Expr × Stream) :=
     fun _ value rest => pure (value, rest)
 
-private def ExprGrammar.requireScalar {Expr : Type} (grammar : ExprGrammar Expr)
-    (expr : Expr) (operator : Stream) : Except Diagnostic SourceExpr :=
-  match grammar.asScalar expr with
-  | some value => pure value
-  | none => failAt (.unsupported .operator) operator
-
 private def scalarGrammar : ExprGrammar SourceExpr :=
   { scalar := LocatedArgument.expr
-    asScalar := some
+    unary := fun _ => .unary
+    arithmetic := fun _ => .binary
     grouped := fun _ expr => expr
     logical := fun _ => .logical
     conditional := fun _ => .conditional
@@ -316,7 +313,7 @@ private def parseExprWith {Expr : Type} (grammar : ExprGrammar Expr) :
         | .symbol "+" | .symbol "-" => do
           let op := if s.peek.kind = .symbol "+" then UnaryOp.positive else .negative
           let (arg, rest) ← parseExprWith grammar fuel 7 next
-          pure (scalar (.unary op (← grammar.requireScalar arg s)) rest)
+          pure (grammar.unary ⟨s.peek.span.start, rest.lastEnd⟩ op arg, rest)
         | .keyword "not" => do
           unless minimum ≤ 3 do return ← expect "an expression" s
           let (arg, rest) ← parseExprWith grammar fuel 3 next
@@ -335,7 +332,6 @@ private def parseInfixWith {Expr : Type} (grammar : ExprGrammar Expr) :
     Nat → Nat → Bool → Position → Expr → Stream → Except Diagnostic (Expr × Stream)
   | 0, _, _, _, _, s => failAt .exhausted s
   | fuel + 1, minimum, compared, start, left, s => do
-    let scalar (value : SourceExpr) (rest : Stream) := grammar.scalar ⟨⟨start, rest.lastEnd⟩, value⟩
     if let some op := infixOperator s then
       if op.priority < minimum then return (left, s)
       let next := s.pop
@@ -351,7 +347,7 @@ private def parseInfixWith {Expr : Type} (grammar : ExprGrammar Expr) :
         parseInfixWith grammar fuel minimum true start value rest
       | .arithmetic p op =>
         let (right, rest) ← parseExprWith grammar fuel (p + 1) next
-        let value := scalar (.binary op (← grammar.requireScalar left s) (← grammar.requireScalar right s)) rest
+        let value := grammar.arithmetic ⟨start, rest.lastEnd⟩ op left right
         parseInfixWith grammar fuel minimum compared start value rest
       | .logical op =>
         let p := (Infix.logical op).priority
@@ -685,9 +681,11 @@ private def parseMappingEntry {Operand : Type} (parse : Stream → Except Diagno
 
 private def moduleExpressionGrammar : ExprGrammar CallOperand where
   scalar := .scalar
-  asScalar
-    | .scalar value => some value.expr
-    | _ => none
+  unary span op arg :=
+    match arg with
+    | .scalar ⟨_, .int value⟩ => .scalar ⟨span, .unary op (.int value)⟩
+    | value => .scalarOp span (.unary op) [value]
+  arithmetic span op left right := .scalarOp span (.binary op) [left, right]
   grouped span
     | .scalar value => .scalar ⟨span, value.expr⟩
     | value => .group span value

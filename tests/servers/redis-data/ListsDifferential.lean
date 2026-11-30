@@ -1,6 +1,8 @@
 module
 
 import Lean.Data.Json.FromToJson
+import Silmaril.Servers.Redis.Data.Arrays.Defs
+meta import Silmaril.Servers.Redis.Data.Arrays.Defs
 import Silmaril.Servers.Redis.Data.Lists.Defs
 meta import Silmaril.Servers.Redis.Data.Lists.Defs
 
@@ -93,7 +95,12 @@ private def jsonValue : Option Value → Json
   | some (.list head tail) => Json.mkObj [("list", toJson ((head :: tail).map jsonBytes))]
   | some (.hash hash) => Json.mkObj [("hash", toJson (hash.entries.map fun (field, value) =>
       [jsonBytes field, jsonBytes value]))]
-  | some value => Json.mkObj [("unexpectedValue", .str (reprStr value))]
+  | some (.array array) => Json.mkObj [("array", toJson (array.entries.map fun (index, slot) =>
+      [toJson index, jsonBytes slot]))]
+  | some (.memberSet set) => Json.mkObj [("set", toJson (set.members.map jsonBytes))]
+  | some (.sortedSet zset) => Json.mkObj [("sortedSet", toJson (zset.entries.map fun entry =>
+      [Json.mkObj [("bulk", jsonBytes entry.member)],
+       Json.mkObj [("binary64", toJson entry.score.bits.toNat)]]))]
 
 private def a : Key := [0, 255]
 private def b : Key := []
@@ -163,20 +170,39 @@ private def listCases : List Lists.Command :=
    .lmovem a c .right .left (some (.upTo maxInt .bulk)), .llen a,
    .lmovem c a .left .right none, .rpop a none, .llen a]
 
-private def cases : List (List Bytes × Request) :=
-  [([bytes "SET", b, binary], .inl (.set b binary)),
-   ([bytes "LPUSH", c, binary], .inl (.lpush c binary [])),
-   ([bytes "LPOP", c], .inl (.lpop c))] ++
-    listCases.map (fun command => (listArgv command, .inr command))
+private def cases : List (List Bytes × Sum Request Arrays.Command) :=
+  [([bytes "SET", b, binary], .inl (.inl (.set b binary))),
+   ([bytes "LPUSH", c, binary], .inl (.inl (.lpush c binary []))),
+   ([bytes "LPOP", c], .inl (.inl (.lpop c)))] ++
+  listCases.map listCase ++
+  [([bytes "ARMSET", missing, number 2, [], number 8, binary],
+     .inr (.armset missing 2 [] [(8, binary)])),
+   listCase (.llen missing), listCase (.rpush missing [] []),
+   listCase (.rpush a first [binary]), listCase (.lmove a missing .left .right),
+   listCase (.lmpop missing [a] .left none)]
+where
+  listCase (command : Lists.Command) : List Bytes × Sum Request Arrays.Command :=
+    (listArgv command, .inl (.inr command))
+
+private def run (store : Store) : Sum Request Arrays.Command → Json × Store
+  | .inl request =>
+    let (reply, next) := Lists.step Limits.default store request
+    (jsonResponse reply, next)
+  | .inr command =>
+    let (reply, next) := Arrays.step store command
+    let result := match reply with
+      | .ok value => jsonReply value
+      | .error reason => Json.mkObj [("error", .str s!"unexpected array setup error: {repr reason}")]
+    (result, next)
 
 public def main : IO Unit := do
   let mut store := Store.empty
   for (argv, request) in cases do
-    let (reply, next) := Lists.step Limits.default store request
+    let (reply, next) := run store request
     store := next
     IO.println <| (Json.mkObj [
       ("argv", toJson (argv.map jsonBytes)),
-      ("reply", jsonResponse reply),
+      ("reply", reply),
       ("store", toJson ([a, b, c, missing].map fun key =>
         Json.mkObj [("key", jsonBytes key), ("value", jsonValue (store key))]))
     ]).compress

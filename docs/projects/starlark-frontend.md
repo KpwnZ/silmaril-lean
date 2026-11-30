@@ -846,12 +846,48 @@ lengths, incomparable fields, and mutations visible through a nested list
 alias. The normalized binary64 controls cover NaNs through both carriers.
 [Sequence ordering rules and limits](starlark-lists.md#list-and-tuple-ordering)
 
-Unary `+` and `-` on integer literals lower as signed constants.
-General arithmetic, other unary operations, shifts and bitwise operators
-remain outside the module operand profile. The standalone scalar parser
-retains its call-free operator subset. The existing parameter-default
-grammar remains separate.
 [Agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Value profiles](starlark-lists.md#list-and-tuple-equality-and-membership) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Pinned Go precedence](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/syntax/parse.go#L644-L692)
+
+### Integer arithmetic expressions
+
+Ordinary module and function expressions admit the following levels, from
+strongest to weakest. Parentheses can group subexpressions at any level.
+
+| Level | Operators | Checked operands |
+| --- | --- | --- |
+| Unary signs | `+x`, `-x` | An integer |
+| Multiplicative | `*`, `//`, `%` | Two integers |
+| Additive | `+`, `-` | Two integers |
+
+Postfix calls, subscripts and slices bind more tightly than a unary sign.
+Signs can nest. Both binary levels associate left, and arithmetic binds
+more tightly than comparisons, membership, `not`, `and`, `or` and conditional
+expressions. Kernel-checked frontend controls inspect the normalized trees
+for these groupings. Literal signs retain their existing constant lowering.
+The standalone scalar parser and the module parameter-default grammar
+retain their existing profiles.
+[Frontend controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Go precedence](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/syntax/parse.go#L628-L698)
+
+`scalarOp_agrees` connects ordered operand lowering and lexical resolution
+to the native operational and denotational results. The shared scalar
+primitive runs after its operands succeed once, left to right. An operand
+error skips the remaining operands and the primitive. A type or zero-divisor
+error preserves the heap and caller state reached by the operands. Integer
+results are exact, including beyond machine width. Floor division rounds
+toward negative infinity and a nonzero remainder has the divisor's sign.
+The same sources check signed operands, large integers and competing errors
+against pinned Go.
+[Elaboration and agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Scalar arithmetic](../../Silmaril/Languages/Starlark/Defs.lean) · [Go integer division and remainder](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/int.go#L305-L347)
+
+Float literals and `/`, unary `~`, shifts and bitwise operators remain outside
+the text profile. Go also provides binary64 arithmetic, converts mixed
+integer operands to binary64 and can reject an integer too large for that
+conversion. Checked ordinary arithmetic excludes float operands, string and
+collection concatenation and repetition, string `%` formatting and set
+subtraction. Arithmetic over strings or collections can parse with the
+admitted tokens and reaches a type error after operand evaluation. Indexed
+and name augmentation retain their own rules, including in-place list `+=`.
+[Core spec](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#arithmetic-operations) · [Pinned Go operators](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L748-L1025) · [Binary64 profile](starlark-builtins.md#resolved-binary64-values)
 
 ### Calls in list displays
 

@@ -446,6 +446,21 @@ private theorem collect_lookup {κ α : Type} [DecidableEq κ] [BEq κ] [LawfulB
           simp [hk]
         · simpa [List.lookup_cons, beq_eq_false_iff_ne.mpr same, same] using ih rest
 
+private theorem collect_defined {κ α : Type} {keys : List κ} {f : κ → Option α}
+    {patches : List (κ × α)} (run : keys.mapM (fun k => (f k).map (k, ·)) = some patches)
+    {key : κ} (listed : key ∈ keys) : ∃ x, f key = some x := by
+  induction keys generalizing patches with
+  | nil => simp at listed
+  | cons head rest ih =>
+    cases h : f head with
+    | none => simp [List.mapM_cons, h] at run
+    | some headValue =>
+      rcases List.mem_cons.mp listed with rfl | tail
+      · exact ⟨headValue, h⟩
+      · cases hr : rest.mapM (fun k => (f k).map (k, ·)) with
+        | none => simp [List.mapM_cons, h, hr] at run
+        | some values => exact ih hr tail
+
 private theorem endByte_activated {tree : Tree} {calls : List CallId} {call : CallId}
     {writer : Option Tag} (active : call ∈ calls) (shape : ActivatedExit tree calls call writer) :
     endByte tree calls call =
@@ -615,8 +630,8 @@ theorem endCall_match {source target : Sparse.State} {call : CallId} {plan : End
     intro b outside
     simp [leftAt b, rightAt b, outside]
   refine ⟨_, _, ?_, ?_, ?_, stays⟩
-  · simp [endCall, active, runLeft]
-  · simp [endCall, ← calls, active, runRight]
+  · simp [endCall, accessAll, active, runLeft]
+  · simp [endCall, accessAll, ← calls, active, runRight]
   intro b
   dsimp only
   by_cases included : b ∈ plan.blocks
@@ -639,5 +654,118 @@ theorem endCall_match {source target : Sparse.State} {call : CallId} {plan : End
     have step := relation_after (old off) leftShape (target_shape (old off) leftShape)
     have updateNone : update source.calls none = id := rfl
     simpa [writerNone, updateNone] using step
+
+theorem target_covers {source target : Sparse.Blocks} {calls : List CallId}
+    {call : CallId} {plan : EndPlan} {writer : Block → Int → Option Tag}
+    (related : BlocksEqual calls source target) (cover : plan.Covers source call)
+    (shape : ∀ b tree, source b = some tree →
+      ∀ off, ActivatedExit (tree.map (Sparse.Item.project off)) calls call (writer b off)) :
+    plan.Covers target call := by
+  intro b right hr off scheduled
+  have rel := related b
+  cases hl : source b with
+  | none => simp [BlockEqual, hl, hr] at rel
+  | some left =>
+    simp only [BlockEqual, hl, hr] at rel
+    have leftShape := shape b left hl off
+    have rightShape := target_shape (rel off) leftShape
+    apply cover b left hl off
+    rwa [leftShape.snapshot, ← rightShape.snapshot]
+
+private theorem endTree_eq_of_cover {tree left right : Sparse.Tree} {calls : List CallId}
+    {call : CallId} {xs ys : List Int}
+    (hx : endTree tree calls call xs = some left) (hy : endTree tree calls call ys = some right)
+    (cover : ∀ off, Tree.protectorEndAccesses (tree.map (Sparse.Item.project off)) call ≠ [] →
+      (off ∈ xs ↔ off ∈ ys)) :
+    left = right := by
+  unfold endTree at hx hy
+  cases gx : xs.mapM (fun off =>
+    (endByte (tree.map (Sparse.Item.project off)) calls call).map (off, ·)) with
+  | none => simp [gx] at hx
+  | some px =>
+    cases gy : ys.mapM (fun off =>
+      (endByte (tree.map (Sparse.Item.project off)) calls call).map (off, ·)) with
+    | none => simp [gy] at hy
+    | some py =>
+      simp [gx] at hx
+      simp [gy] at hy
+      subst left right
+      have patches : ∀ off, (px.lookup off).join = (py.lookup off).join := by
+        intro off
+        rw [collect_lookup gx, collect_lookup gy]
+        by_cases empty : Tree.protectorEndAccesses (tree.map (Sparse.Item.project off)) call = []
+        · by_cases mx : off ∈ xs <;> by_cases my : off ∈ ys <;> simp [mx, my, endByte, empty]
+        · by_cases mx : off ∈ xs
+          · simp [mx, (cover off empty).mp mx]
+          · have my : off ∉ ys := fun mem => mx ((cover off empty).mpr mem)
+            simp [mx, my]
+      simp only [patches]
+
+private theorem endTree_nil (tree : Sparse.Tree) (calls : List CallId) (call : CallId) :
+    endTree tree calls call [] = some tree := by
+  change some (tree.mapIdx (fun _ item => item)) = some tree
+  congr 1
+  apply List.ext_getElem?
+  intro i
+  cases h : tree[i]? <;> simp [List.getElem?_mapIdx, h]
+
+theorem accessAll_eq_of_covers {blocks left right : Sparse.Blocks} {calls : List CallId}
+    {call : CallId} {p q : EndPlan} (hp : p.Covers blocks call) (hq : q.Covers blocks call)
+    (hl : accessAll blocks calls call p = some left)
+    (hr : accessAll blocks calls call q = some right) :
+    left = right := by
+  unfold accessAll at hl hr
+  cases gp : p.blocks.mapM (fun b => (endBlock (blocks b) calls call (p.offsets b)).map (b, ·)) with
+  | none => simp [gp] at hl
+  | some lp =>
+    cases gq : q.blocks.mapM (fun b => (endBlock (blocks b) calls call (q.offsets b)).map (b, ·)) with
+    | none => simp [gq] at hr
+    | some rp =>
+      simp [gp] at hl
+      simp [gq] at hr
+      subst left right
+      funext b
+      change (lp.lookup b).getD (blocks b) = (rp.lookup b).getD (blocks b)
+      have atBlock : ∀ (plan : EndPlan) (patches : List (Block × Option Sparse.Tree)),
+          (plan.blocks.mapM (fun b =>
+            (endBlock (blocks b) calls call (plan.offsets b)).map (b, ·)) = some patches) →
+          (b ∈ plan.blocks → ∃ v, endBlock (blocks b) calls call (plan.offsets b) = some v) ∧
+          patches.lookup b = if b ∈ plan.blocks then endBlock (blocks b) calls call (plan.offsets b)
+            else none := by
+        intro plan patches gather
+        have lookup := collect_lookup gather b
+        refine ⟨?_, lookup⟩
+        intro listed
+        exact collect_defined gather listed
+      obtain ⟨dp, lpAt⟩ := atBlock p lp gp
+      obtain ⟨dq, rpAt⟩ := atBlock q rp gq
+      rw [lpAt, rpAt]
+      cases hb : blocks b with
+      | none => by_cases mp : b ∈ p.blocks <;> by_cases mq : b ∈ q.blocks <;> simp [mp, mq, endBlock]
+      | some tree =>
+        have result : ∀ plan : EndPlan, plan.Covers blocks call →
+            (b ∈ plan.blocks → ∃ v, endBlock (some tree) calls call (plan.offsets b) = some v) →
+            ∃ next, (if b ∈ plan.blocks then endBlock (some tree) calls call (plan.offsets b)
+                else none).getD (some tree) = some next ∧
+              endTree tree calls call (if b ∈ plan.blocks then plan.offsets b else []) = some next ∧
+              ∀ off, Tree.protectorEndAccesses (tree.map (Sparse.Item.project off)) call ≠ [] →
+                off ∈ (if b ∈ plan.blocks then plan.offsets b else []) := by
+          intro plan cover defined
+          have covered : ∀ off,
+              Tree.protectorEndAccesses (tree.map (Sparse.Item.project off)) call ≠ [] →
+              off ∈ (if b ∈ plan.blocks then plan.offsets b else []) := by
+            intro off scheduled
+            obtain ⟨listed, offset⟩ := cover b tree hb off scheduled
+            simpa [listed] using offset
+          by_cases listed : b ∈ plan.blocks
+          · obtain ⟨res, run⟩ := defined listed
+            cases ht : endTree tree calls call (plan.offsets b) with
+            | none => simp [endBlock, ht] at run
+            | some next => exact ⟨next, by simp [listed, endBlock, ht], by simp [listed, ht], covered⟩
+          · exact ⟨tree, by simp [listed], by simp [listed, endTree_nil], covered⟩
+        obtain ⟨tl, lpAt, runl, cp⟩ := result p hp (by simpa only [hb] using dp)
+        obtain ⟨tr, rpAt, runr, cq⟩ := result q hq (by simpa only [hb] using dq)
+        simpa only [lpAt, rpAt, Option.some.injEq] using
+          endTree_eq_of_cover runl runr (fun off h => iff_of_true (cp off h) (cq off h))
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.ProtectorEnd

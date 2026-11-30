@@ -25,7 +25,7 @@ private theorem word_cons {label label' query tag tag' pl pl' : Bool} {v v' : Wo
   exact ⟨head.1, head.2.1, head.2.2, by simpa using congrArg FreeMonoid.ofList lists.2⟩
 
 private theorem nonempty_of_access {i : Fin (K+1)} (h : ExitAccess d i) (q : Bool) :
-    (observations d i q).Nonempty := by
+    (observations false d i q).Nonempty := by
   induction h generalizing q with
   | @exit i tag h =>
     refine ⟨(.ok (result false), _), (unfold_observations d i q _ _).2 ⟨tag, false, 1, ?_, rfl⟩⟩
@@ -37,50 +37,86 @@ private theorem nonempty_of_access {i : Fin (K+1)} (h : ExitAccess d i) (q : Boo
     rw [h]
     exact hv
 
-private theorem no_empty {i : Fin (K+1)} {q : Bool} {r : Except Bool Result}
-    (h : (r, 1) ∈ observations d i q) : False := by
-  obtain ⟨_, _, _, _, eq⟩ := (unfold_observations d i q r 1).1 h
+private theorem one_ne_cons {l q tag pl : Bool} {v : Word}
+    (eq : (1 : Word) = FreeMonoid.of (event l q (tag,pl)) * v) : False := by
   have lists := congrArg FreeMonoid.toList eq
   cases lists
 
+private theorem no_empty_return {prefixes : Bool} {i : Fin (K+1)} {q : Bool} {r : Result}
+    (h : (.ok r, 1) ∈ observations prefixes d i q) : False := by
+  rcases (unfold_observationsWith prefixes d i q (.ok r) 1).1 h with
+    ⟨_, bad, _⟩ | ⟨_, _, _, _, eq⟩
+  · cases bad
+  · exact one_ne_cons eq.symm
+
 private theorem label_eq {i : Fin (K+1)} {j : Fin (L+1)} {q : Bool}
-    (access : ExitAccess d i) (h : observations d i q = observations e j q) : d.label i = e.label j := by
+    (access : ExitAccess d i) (h : observations false d i q = observations false e j q) : d.label i = e.label j := by
   obtain ⟨⟨r,w⟩, hw⟩ := nonempty_of_access access q
   obtain ⟨_, _, _, _, hl⟩ := (unfold_observations d i q r w).1 hw
   obtain ⟨_, _, _, _, hr⟩ := (unfold_observations e j q r w).1 (h ▸ hw)
   exact (word_cons (hl.trans hr.symm)).1
 
-private theorem tail_subset {i : Fin (K+1)} {j : Fin (L+1)} {q : Bool}
-    (h : observations d i q ⊆ observations e j q)
-    (tag pl : Bool) : afterReply d (d.branch i tag) pl ⊆ afterReply e (e.branch j tag) pl := by
-  rintro ⟨r,v⟩ hv
-  have hw := h ((unfold_observations d i q r _).2 ⟨tag, pl, v, hv, rfl⟩)
-  obtain ⟨tag', pl', v', ht, eq⟩ := (unfold_observations e j q r _).1 hw
-  obtain ⟨_, rfl, rfl, rfl⟩ := word_cons eq
-  exact ht
+/-- A completed exchange can be cancelled at a fixed row. -/
+theorem prefix_exchange_iff {i : Fin (K+1)} (q tag pl : Bool) (r : Except Bool Result) (v : Word) :
+    (r, FreeMonoid.of (event (d.label i) q (tag,pl)) * v) ∈ observations true d i q ↔
+      (r,v) ∈ afterReply true d (d.branch i tag) pl := by
+  rw [unfold_observationsWith]
+  constructor
+  · rintro (⟨_, _, eq⟩ | ⟨tag', pl', v', ht, eq⟩)
+    · exact (one_ne_cons eq.symm).elim
+    · obtain ⟨_, rfl, rfl, rfl⟩ := word_cons eq
+      exact ht
+  · intro h
+    exact Or.inr ⟨tag, pl, v, h, rfl⟩
 
-private theorem afterReply_eq {i : Fin (K+1)} {j : Fin (L+1)} {q : Bool}
-    (h : observations d i q = observations e j q)
-    (tag pl : Bool) : afterReply d (d.branch i tag) pl = afterReply e (e.branch j tag) pl :=
+/-- An empty prefix reports exactly the pending first request. -/
+theorem prefix_at_pending {i : Fin (K+1)} (q label : Bool) :
+    (.error label, 1) ∈ observations true d i q ↔ label = d.label i := by
+  rw [unfold_observationsWith]
+  constructor
+  · rintro (⟨_, eq, _⟩ | ⟨_, _, _, _, eq⟩)
+    · exact Except.error.inj eq
+    · exact (one_ne_cons eq.symm).elim
+  · rintro rfl
+    exact Or.inl ⟨rfl, rfl, rfl⟩
+
+private theorem pending_label_eq {i : Fin (K+1)} {j : Fin (L+1)} {q : Bool}
+    (h : observations true d i q = observations true e j q) : d.label i = e.label j :=
+  (prefix_at_pending (d := e) q _).1 (h ▸ (prefix_at_pending (d := d) q _).2 rfl)
+
+private theorem tail_subset {prefixes : Bool} {i : Fin (K+1)} {j : Fin (L+1)} {q : Bool}
+    (h : observations prefixes d i q ⊆ observations prefixes e j q)
+    (tag pl : Bool) : afterReply prefixes d (d.branch i tag) pl ⊆ afterReply prefixes e (e.branch j tag) pl := by
+  rintro ⟨r,v⟩ hv
+  have hw := h ((unfold_observationsWith prefixes d i q r _).2 (Or.inr ⟨tag, pl, v, hv, rfl⟩))
+  rcases (unfold_observationsWith prefixes e j q r _).1 hw with
+    ⟨_, _, eq⟩ | ⟨tag', pl', v', ht, eq⟩
+  · exact (one_ne_cons eq.symm).elim
+  · obtain ⟨_, rfl, rfl, rfl⟩ := word_cons eq
+    exact ht
+
+private theorem afterReply_eq {prefixes : Bool} {i : Fin (K+1)} {j : Fin (L+1)} {q : Bool}
+    (h : observations prefixes d i q = observations prefixes e j q)
+    (tag pl : Bool) : afterReply prefixes d (d.branch i tag) pl = afterReply prefixes e (e.branch j tag) pl :=
   Set.Subset.antisymm (tail_subset h.subset tag pl) (tail_subset h.symm.subset tag pl)
 
 private inductive Matches (R : Fin (K+1) → Fin (L+1) → Prop) : NLeaf K → NLeaf L → Prop
   | exit : Matches R .exit .exit
   | jump {i j} : R i j → Matches R (.goto i) (.goto j)
 
-private theorem matches_of_equal {i : Fin (K+1)} {j : Fin (L+1)} {q : Bool}
-    (h : observations d i q = observations e j q)
+private theorem matches_of_equal {prefixes : Bool} {i : Fin (K+1)} {j : Fin (L+1)} {q : Bool}
+    (h : observations prefixes d i q = observations prefixes e j q)
     (tag : Bool) :
-    Matches (fun i j => observations d i false = observations e j false) (d.branch i tag) (e.branch j tag) := by
+    Matches (fun i j => observations prefixes d i false = observations prefixes e j false) (d.branch i tag) (e.branch j tag) := by
   have tail := afterReply_eq h tag false
   cases hl : d.branch i tag <;> cases hr : e.branch j tag
   · exact .exit
   · rw [hl, hr] at tail
-    have hm : (Except.ok (result false), 1) ∈ afterReply e _ false := tail.subset (Set.mem_singleton _)
-    exact (no_empty hm).elim
+    have hm : (Except.ok (result false), 1) ∈ afterReply prefixes e _ false := tail.subset (Set.mem_singleton _)
+    exact (no_empty_return hm).elim
   · rw [hl, hr] at tail
-    have hm : (Except.ok (result false), 1) ∈ afterReply d _ false := tail.symm.subset (Set.mem_singleton _)
-    exact (no_empty hm).elim
+    have hm : (Except.ok (result false), 1) ∈ afterReply prefixes d _ false := tail.symm.subset (Set.mem_singleton _)
+    exact (no_empty_return hm).elim
   · rw [hl, hr] at tail
     exact .jump tail
 
@@ -94,10 +130,10 @@ private theorem pair_reachable {i j} (h : Paired d e i j) : d.Reachable i ∧ e.
   | start => exact ⟨.entry, .entry⟩
   | jump _ hl hr ih => exact ⟨.jump ih.1 hl, .jump ih.2 hr⟩
 
-private theorem pair_equal
-    (entry : observations d d.start false = observations e e.start false)
+private theorem pair_equal {prefixes : Bool}
+    (entry : observations prefixes d d.start false = observations prefixes e e.start false)
     {i j} (h : Paired d e i j) :
-    observations d i false = observations e j false := by
+    observations prefixes d i false = observations prefixes e j false := by
   induction h with
   | start => exact entry
   | @jump i j i' j' tag _ hl hr ih =>
@@ -143,14 +179,13 @@ private theorem next_exists (p : Pair d e)
   | goto j => exact ⟨j, rfl⟩
 
 open Classical in
-theorem common_of_trace_eq_proof
-    (entry : ∀ q, observe (d.withExit exitRoute) q = observe (e.withExit exitRoute) q)
-    (access : ∀ i, d.Reachable i → ExitAccess d i) :
+private theorem common_of_observations {prefixes : Bool}
+    (obsEntry : observations prefixes d d.start false = observations prefixes e e.start false)
+    (readLabel : ∀ i j, d.Reachable i →
+      observations prefixes d i false = observations prefixes e j false → d.label i = e.label j) :
     Nonempty (CommonReachable d e) := by
-  have obsEntry : observations d d.start false = observations e e.start false := by
-    rw [← entry_observations, ← entry_observations, entry false]
   have labels (p : Pair d e) : d.label p.val.1 = e.label p.val.2 :=
-    label_eq (access _ (pair_reachable p.property).1) (pair_equal obsEntry p.property)
+    readLabel _ _ (pair_reachable p.property).1 (pair_equal obsEntry p.property)
   have aligned (i j) (p : Paired d e i j) (tag : Bool) :
       Matches (Paired d e) (d.branch i tag) (e.branch j tag) := by
     have m := matches_of_equal (pair_equal obsEntry p) tag
@@ -217,5 +252,22 @@ theorem common_of_trace_eq_proof
         exact Prod.ext rfl (NLeaf.goto.inj ((choose_spec (next_exists ⟨(i,j), previous⟩ aligned tag i' hl)).symm.trans hr))
   have all (p) : t.Reachable p := by simpa using reached (idx.symm p)
   exact ⟨⟨n, t, lf, rf, left, right, all, sim_image left all, sim_image right all⟩⟩
+
+theorem common_of_trace_eq_proof
+    (entry : ∀ q, observe (d.withExit exitRoute) q = observe (e.withExit exitRoute) q)
+    (access : ∀ i, d.Reachable i → ExitAccess d i) :
+    Nonempty (CommonReachable d e) := by
+  apply common_of_observations (prefixes := false)
+  · rw [← entry_observations, ← entry_observations, entry false]
+  · intro i j hi same
+    exact label_eq (access i hi) same
+
+theorem common_of_prefix_eq_proof
+    (entry : prefixObserve (d.withExit exitRoute) false = prefixObserve (e.withExit exitRoute) false) :
+    Nonempty (CommonReachable d e) := by
+  apply common_of_observations (prefixes := true)
+  · rw [← entry_observationsWith, ← entry_observationsWith]
+    exact congrArg _ entry
+  · exact fun _ _ _ => pending_label_eq
 
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.NTable.OrderedReflection

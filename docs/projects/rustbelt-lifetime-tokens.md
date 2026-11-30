@@ -98,10 +98,45 @@ inheritance payloads retain their source laters. [Recursive definitions][continu
 | `recursive_intersection_kill_ordered` | Kill an upward-closed registered submap with a death witness per key. A maximal pending key gets its zero counts from processed supersets. Its live phase implies the live phase of every strict subintersection, and the order keeps those keys available. The pass threads their returned resources through the remaining entries, including keys outside the kill set. [Source pass][pass] |
 | `recursive_lifetime_end_singleton`, `recursive_lifetime_create` | End a singleton through one later under the empty inner mask, run the pass under the borrow and inheritance namespaces while management is open, and close management at the new atomic phase. Fresh singleton creation returns a boxed wand for that ending rule. [Source creation and ending][creation] |
 
+## Strong borrow access
+
+The public `bor_acc_strong` follows the non-atomic accessor used for the
+lifetime logic of RustBelt §5 and the unique/shared reference typing in
+Theorem 7.1. `bor` existentially selects an included lifetime and owns a
+`raw_bor` there. A raw borrow owns a full stored slice fragment and a
+persistent slice with the source's delayed boxed equivalence to its exposed
+payload. [Paper][paper] · [Coq predicates][borrow-definitions] ·
+[Coq signature][strong-sig] · [Lean statement][thms]
+
+At the frozen revision, `model/accessors.v` has SHA-256
+`0045e7e6825b252309f8b41f4367b2b693c8692e52c2bee5d19ad63e0056ef15` and
+`model/definitions.v` has SHA-256
+`4277efbcfed820087a4baed14f3b70e3f45be20bc2909676adaa8ee7b408d4e6`.
+[Accessor proof][accessors-close] · [Model definitions][borrow-definitions]
+
+For any caller mask `E` containing `↑lftN`, opening consumes the borrow and
+the caller's `lft_tok γa q κ`. The inclusion accessor lends a fraction
+`q'` at the registered lifetime `κ'`. The open transition checks the
+registry and the borrow authority, empties the slice, and parks that token in
+the `.opened q'` slot. It restores `E` and exposes the inclusion, `▷ P`,
+and a close wand. [Inclusion accessor][inclusion-acc] · [Coq open][accessors-open]
+
+For any replacement `Q`, the close wand consumes `▷ Q` and
+`▷ (▷ Q -∗ lft_dead γa κ' ={∅}=∗ ▷ P)`. It reopens management, replaces
+the empty slot with a filled slice for `Q`, and composes the empty-mask
+obligation with the existing recursive death shift under `↑borN`. The box
+aggregate and death shift change together, preserving the other slices and
+the count and inheritance storage. Closing restores `E` and returns
+`bor γa γ κ' Q` and the original `lft_tok γa q κ`. Management is open
+only under `E ∖ ↑mgmtN`; the borrow namespace remains available there.
+[Coq close][accessors-close] · [Pinned Iris Boxes][boxes]
+
 ## Remaining lifetime rules and adequacy
 
-- Port the persistent inclusion rules and the token accessor for
-  intersections with unequal fractions. [Inclusion and intersection signatures][inclusion]
+- The strong accessor uses persistent inclusion, its token accessor and
+  reflexivity. The remaining inclusion algebra and the token accessor for
+  intersections with unequal fractions still need proofs.
+  [Inclusion and intersection signatures][inclusion]
 - Source registration (`ilft_create`) still needs atomic-authority phase
   selection for arbitrary intersections, including inserting a dead atomic
   constituent when one is absent, and allocating and registering the empty
@@ -110,17 +145,18 @@ inheritance payloads retain their source laters. [Recursive definitions][continu
   The recursive predecessor construction operates on the indexed resources
   furnished by the low-level rules. [Registration and faking][phase] ·
   [Source reborrow creation][reborrow-creation]
-- The strong accessor needs lifetime inclusion, fraction-accounted indexed
-  open and close, and a close wand. That wand consumes the caller's delayed
-  replacement proposition and delayed empty-mask obligation from the
-  replacement to the original payload under a death witness, then returns a
-  borrow of the replacement and the original fraction. The checked
-  restoration uses the same slice and payload and recovers a count ticket.
-  [Strong accessor and close proof][accessors] · [Pinned Iris Boxes][boxes]
-- RB-1's operational theorem takes Iris adequacy as a premise. The
-  λRust heap interpretation and WP adequacy bridge, semantic typing rules
-  including lifetime creation and ending, and closed type soundness still
-  need proofs. [RB-1][rb1] · [Coq adequacy][adequacy] · [Coq closed soundness][soundness]
+- Section 5 also needs general borrow creation and the atomic and shared
+  accessor rules. The source derives `bor_acc_cons` and `bor_acc` from
+  `bor_acc_strong` using borrow shortening. Their Lean proofs and the rules
+  that use them for unique/shared reads and writes still need to connect the
+  lifetime resources to semantic types and WP.
+  [Lifetime signatures][borrow-sig] · [Derived accessors][derived-accessors] ·
+  [Reference typing][reference-typing]
+- The CPS model has a WP adequacy bridge and closed soundness from semantic
+  typing of `main`. Semantic typing proofs for the remaining language rules,
+  including lifetime creation and ending, are needed to cover the source
+  type system. [Lean adequacy][lean-adequacy] · [Lean soundness][lean-soundness] ·
+  [Coq closed soundness][soundness]
 
 ## Targeted build
 
@@ -158,10 +194,17 @@ scripts/check-layout.sh
 [inclusion]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime_sig.v#L136-150
 [borrow]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/borrow.v#L70
 [borrow-insert]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/borrow.v#L25-47
-[accessors]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/accessors.v#L149-213
+[borrow-definitions]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/definitions.v#L187-201
+[inclusion-acc]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/primitive.v#L308-316
+[borrow-sig]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime_sig.v#L95-133
+[strong-sig]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime_sig.v#L125-128
+[accessors-open]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/accessors.v#L13-34
+[accessors-close]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/accessors.v#L149-213
 [boxes]: https://github.com/hiloopai/iris-lean/blob/8b7e85ded4d5a9c560c042362cefdc2f1fb6d18d/Iris/Iris/Instances/Lib/Boxes.lean
-[rb1]: https://github.com/hiloopai/silmaril-lean/pull/5755
-[adequacy]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lang/adequacy.v#L20-32
+[derived-accessors]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L55-73
+[reference-typing]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/borrow.v#L68-191
+[lean-adequacy]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Operational/Iris/Adequacy/Thms.lean
+[lean-soundness]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Thms.lean
 [soundness]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/soundness.v#L63-70
 
 [unfolding]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/definitions.v#L230-301

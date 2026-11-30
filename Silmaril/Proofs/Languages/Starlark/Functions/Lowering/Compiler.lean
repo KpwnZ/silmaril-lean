@@ -59,7 +59,7 @@ private theorem advances_emit (expr : Expr) (target : Binding) :
   | atom atom =>
     rw [emit]
     exact advances_pure _
-  | list elements =>
+  | list elements | scalarOp _ elements =>
     rw [emit]
     apply advances_bind
     · apply advances_many
@@ -247,6 +247,15 @@ theorem emit_slice (receiver start stop stride : Expr) (target : Binding) (base 
   rw [← List.mapM_map]
   change ((operands.attach.unattach.mapM stageOne >>= _) base).1 = _
   rw [List.unattach_attach]
+  rfl
+
+theorem emit_scalarOp (op : Languages.Starlark.Lists.ScalarOp) (operands : List Expr)
+    (target : Binding) (base : Nat) :
+    ((emit (.scalarOp op operands) target).run base).1 =
+    let parts := ((stages operands).run base).1
+    (parts.map Prod.fst).foldr Body.seq (assign target (.scalarOp op (operandList (parts.map Prod.snd)))) := by
+  rw [emit]
+  rw [List.mapM_subtype (g := fun expr : Expr => stage (emit expr)) (fun _ _ => rfl), List.unattach_attach]
   rfl
 
 theorem emit_call (callee : Expr) (positional : List Expr) (keywords : List (String × Expr))

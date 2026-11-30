@@ -180,6 +180,7 @@ inductive Error where
   | integerAddType (left right : Value)
   | augmentedType (op : AugmentedOp) (left right : Value)
   | augmentedArithmetic (error : Starlark.RuntimeError)
+  | scalarOperation (error : Starlark.RuntimeError)
   | appendTarget
   | frozen (address : Address)
   | activeIteration (address : Address)
@@ -355,6 +356,21 @@ def fromExcept {α : Type} : Except Error α → Meaning α
   | .ok value => pure value
   | .error error => throw error
 
+/-- The shared scalar operations lifted to the value and error types of the heap language. -/
+inductive ScalarOp where
+  | unary (op : UnaryOp)
+  | binary (op : BinaryOp)
+  deriving DecidableEq, Repr
+
+def ScalarOp.eval : ScalarOp → List Value → Starlark.Result Starlark.Value
+  | .unary op, [.scalar operand] => Starlark.applyUnary op operand
+  | .unary op, _ => .error (.unaryType op)
+  | .binary op, [.scalar left, .scalar right] => Starlark.applyBinary op left right
+  | .binary op, _ => .error (.binaryType op)
+
+def ScalarOp.apply (op : ScalarOp) (operands : List Value) : Meaning Value :=
+  fromExcept (((op.eval operands).map Value.scalar).mapError Error.scalarOperation)
+
 /-- The string profile only admits well-formed UTF-8. -/
 def decodeString (bytes : ByteArray) (invalid : Error) : Except Error Value :=
   match String.fromUTF8? bytes with
@@ -524,6 +540,7 @@ inductive Code : Type → Type where
   | index (receiver index : Code Value) : Code Value
   | slice (operands : Code (List Value)) : Code Value
   | compare (op : ComparisonOp) (left right : Code Value) : Code Value
+  | scalarOp (op : ScalarOp) (operands : Code (List Value)) : Code Value
   | append (receiver argument : Code Value) : Code Value
   | pass : Code Unit
   | eval (expr : Code Value) : Code Unit

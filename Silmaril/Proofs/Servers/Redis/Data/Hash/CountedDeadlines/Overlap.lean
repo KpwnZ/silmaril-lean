@@ -66,7 +66,7 @@ theorem hgetex_persist_overlap (now : Nat) (slot : Slot) (plain : NoDeadlines sl
   | other value nonHash =>
     cases value with
     | hash hash => exact (nonHash hash rfl).elim
-    | string _ | list _ _ | memberSet _ | sortedSet _ =>
+    | string _ | list _ _ | memberSet _ | sortedSet _ | array _ =>
       simp [stepAt, step, Hash.Counted.step, Hash.Counted.execute, Hash.Counted.lookup,
         Slot.install, Slot.project, Store.write, bind, Except.bind]
   | hash fields =>
@@ -134,7 +134,7 @@ theorem hsetex_keepTTL_overlap (now : Nat) (slot : Slot) (plain : NoDeadlines sl
   | other value nonHash =>
     cases value with
     | hash hash => exact (nonHash hash rfl).elim
-    | string _ | list _ _ | memberSet _ | sortedSet _ =>
+    | string _ | list _ _ | memberSet _ | sortedSet _ | array _ =>
       simp [stepAt, step, Hash.Counted.step, Hash.Counted.execute, Hash.Counted.lookup,
         Slot.install, Slot.project, Store.write, bind, Except.bind]
   | hash fields =>

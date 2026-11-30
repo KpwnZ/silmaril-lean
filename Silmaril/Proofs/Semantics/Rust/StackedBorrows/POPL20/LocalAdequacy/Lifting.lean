@@ -1,0 +1,195 @@
+module
+
+public import Silmaril.Semantics.Rust.StackedBorrows.POPL20.LocalAdequacy.Defs
+public import Silmaril.Semantics.Rust.StackedBorrows.POPL20.Simulation.Defs
+import Silmaril.Semantics.Rust.StackedBorrows.POPL20.ContextDecomposition.Thms
+import Silmaril.Semantics.Rust.StackedBorrows.POPL20.ExpressionHead.Thms
+import Silmaril.Semantics.Rust.StackedBorrows.POPL20.LocalSimulation.Return.Thms
+import Silmaril.Semantics.Rust.StackedBorrows.POPL20.Resource.Thms
+import Silmaril.Proofs.Semantics.Rust.StackedBorrows.POPL20.LocalAdequacy.Steps
+
+public section
+
+namespace Silmaril.Proofs.Semantics.Rust.StackedBorrows.POPL20.LocalAdequacy
+
+open Silmaril.Semantics.Rust.StackedBorrows.POPL20
+open Iris Iris.ORA Iris.Algebra
+open scoped Silmaril.Semantics.Rust.StackedBorrows.POPL20.Res
+
+private theorem safe_after {fs : FunctionEnv} {src next : ThreadConfig}
+    (safe : NeverStuck fs src) (path : ThreadStep.RTC fs src next) :
+    NeverStuck fs next :=
+  fun stop rest => safe stop (path.trans rest)
+
+private theorem terminal_or_step {fs : FunctionEnv} {src : ThreadConfig}
+    (safe : NeverStuck fs src) (nonresult : src.1.toResult = none) : Reducible fs src := by
+  rcases safe src .refl with ⟨r, ret⟩ | red
+  · change src.1.toResult = some r at ret
+    rw [nonresult] at ret
+    contradiction
+  · exact red
+
+private def ConfigMatch (fs ft : FunctionEnv) (idx : Nat) (src nextT : ThreadConfig) : Prop :=
+  ∃ idx' nextS, (ThreadStep.TC fs src nextS ∨ (idx' < idx ∧ src = nextS)) ∧
+    SimLocalConf fs ft idx' nextS nextT
+
+private theorem match_step {fs ft : FunctionEnv} {ambient calls ks kt stack r idx' idx}
+    {src nextS nextT : ThreadConfig}
+    (frames : SimLocalFrames fs ft ambient calls ks kt stack)
+    (progress : ThreadStep.TC fs src nextS ∨ (idx' < idx ∧ nextS = src))
+    (world : Res.Wsat (ambient • r) nextS.2 nextT.2)
+    (body : LocalBody fs ft (FunctionPost calls) r idx' nextS nextT) :
+    ConfigMatch fs ft idx (ks.plug src.1, src.2) (kt.plug nextT.1, nextT.2) :=
+  ⟨idx', _, progress.imp (·.fill ks) (fun ⟨lt, eq⟩ => ⟨lt, by rw [eq]⟩),
+    .intro frames body world⟩
+
+private theorem match_call {fs ft : FunctionEnv} {ambient calls ks kt stack idx}
+    {src : ThreadConfig} {s t : State} {innerS innerT : Context} {name : String}
+    {argsS argsT : List Result} {callerRes argsRes : Res} {nextT : ThreadConfig}
+    (funs : SimLocalFuns fs ft)
+    (frames : SimLocalFrames fs ft ambient calls ks kt stack)
+    (safe : NeverStuck fs src)
+    (path : ThreadStep.RTC fs src
+      (innerS.plug (.call (.value [.fnPtr name]) (argsS.map Result.toExpr)), s))
+    (world : Res.Wsat (ambient • (callerRes • argsRes)) s t)
+    (related : List.Forall₂ (Res.ResultRel argsRes) argsS argsT)
+    (resume : ∀ r' vs vt src' tgt', Res.ValueRel r' vs vt →
+      Res.Wsat (ambient • (callerRes • r')) src' tgt' → t.calls = tgt'.calls →
+      ∃ idx', LocalBody fs ft (FunctionPost calls) (callerRes • r') idx'
+        (innerS.plug (.value vs), src') (innerT.plug (.value vt), tgt'))
+    (step : ThreadStep ft (innerT.plug (.call (.value [.fnPtr name]) (argsT.map Result.toExpr)), t)
+      nextT) :
+    ConfigMatch fs ft idx (ks.plug src.1, src.2) (kt.plug nextT.1, nextT.2) := by
+  rcases nextT with ⟨dst, after⟩
+  obtain ⟨et, rfl, stepT⟩ := ThreadStep.fill_tstep_inv (ctx := innerT) rfl step
+  obtain ⟨fnT, valuesT, bodyT, lookupT, argsEqT, substT, eqT⟩ := call_inv stepT
+  cases eqT
+  have callSafe := neverStuck_fill_inv (ctx := innerS)
+    (src := (.call (.value [.fnPtr name]) (argsS.map Result.toExpr), s)) (safe_after safe path)
+  obtain ⟨next, stepS⟩ := terminal_or_step callSafe rfl
+  obtain ⟨fnS, valuesS, bodyS, lookupS, argsEqS, substS, eqS⟩ := call_inv stepS
+  subst next
+  obtain ⟨fnT', lookupT', _, sim⟩ := funs name fnS lookupS
+  have eq := Option.some.inj (lookupT'.symm.trans lookupT)
+  subst fnT'
+  obtain ⟨idx', body⟩ := sim argsRes bodyS bodyT valuesS valuesT s t
+    (call_values related argsEqS argsEqT) substS substT
+  have progress := ThreadStep.TC.fill ks (Relation.TransGen.tail' path (stepS.fill innerS))
+  let frame : LocalFrame := ⟨callerRes, t.calls, innerS, innerT⟩
+  have frames' : SimLocalFrames fs ft (ambient • callerRes) t.calls
+      (.endCall :: innerS ++ ks) (.endCall :: innerT ++ kt) (frame :: stack) :=
+    .cons frame frames (fun r vs vt src' tgt' ret w restored =>
+      resume r vs vt src' tgt' ret w restored.symm)
+  rw [assoc'] at world
+  have conf := SimLocalConf.intro frames' body world
+  change SimLocalConf fs ft idx'
+    ((innerS ++ ks).plug (.endCall (.initCall bodyS)), s)
+    ((innerT ++ kt).plug (.endCall (.initCall bodyT)), t) at conf
+  rw [Context.plug_append, Context.plug_append] at conf
+  exact ⟨idx', _, .inl progress, conf⟩
+
+private theorem match_return {fs ft : FunctionEnv} {ambient calls ks kt stack idx}
+    {src nextT : ThreadConfig} {t srcRet : State} {r : Res} {rs rt : Result}
+    (frames : SimLocalFrames fs ft ambient calls ks kt stack)
+    (path : ThreadStep.RTC fs src (rs.toExpr, srcRet))
+    (world : Res.Wsat (ambient • r) srcRet t)
+    (post : FunctionPost calls r idx rs srcRet rt t)
+    (step : ThreadStep ft (kt.plug rt.toExpr, t) nextT) :
+    ConfigMatch fs ft idx (ks.plug src.1, src.2) nextT := by
+  cases frames with
+  | nil _ =>
+    have noResult := step.toResult_eq_none
+    change rt.toExpr.toResult = none at noResult
+    cases rt <;> contradiction
+  | @cons outer callerCalls outerS outerT stack frame frames resume =>
+    rcases nextT with ⟨dst, after⟩
+    change ThreadStep ft ((frame.tgtContext ++ outerT).plug (.endCall rt.toExpr), t) (dst, after)
+      at step
+    obtain ⟨et, rfl, focus⟩ := ThreadStep.fill_tstep_inv rfl step
+    obtain ⟨_, vs, vt, _, idx', _, source, rfl, _, _, nextWorld, body⟩ :=
+      resumeEndCall post world focus
+        (fun r vs vt src' tgt' w ret calls => resume r vs vt src' tgt' ret w calls)
+    have progress := Relation.TransGen.tail' (path.fill (.endCall :: frame.srcContext ++ outerS))
+      (source.fill (frame.srcContext ++ outerS))
+    have conf := SimLocalConf.intro frames body nextWorld
+    rw [← Context.plug_append frame.srcContext outerS, ← Context.plug_append frame.tgtContext outerT]
+      at conf
+    exact ⟨idx', _, .inl progress, conf⟩
+
+private theorem filled_available {fs ft : FunctionEnv} {ambient calls ks kt stack idx}
+    {src tgt : ThreadConfig}
+    (frames : SimLocalFrames fs ft ambient calls ks kt stack)
+    (safe : NeverStuck fs (ks.plug src.1, src.2))
+    (available : Terminal tgt ∨ Reducible ft tgt)
+    (returns : ∀ rt, Returns tgt rt → ∃ rs srcRet r',
+      ThreadStep.RTC fs src (rs.toExpr, srcRet) ∧ Res.Wsat (ambient • r') srcRet tgt.2 ∧
+      FunctionPost calls r' idx rs srcRet rt tgt.2) :
+    Terminal (kt.plug tgt.1, tgt.2) ∨ Reducible ft (kt.plug tgt.1, tgt.2) := by
+  rcases available with ⟨rt, ret⟩ | ⟨next, step⟩
+  · cases frames with
+    | nil _ => exact .inl ⟨rt, ret⟩
+    | @cons outer callerCalls outerS outerT stack frame frames resume =>
+      obtain ⟨rs, srcRet, _, path, world, _, related⟩ := returns rt ret
+      have safe' := safe_after safe (path.fill (.endCall :: frame.srcContext ++ outerS))
+      have safeExit := neverStuck_fill_inv (ctx := frame.srcContext ++ outerS)
+        (src := (.endCall rs.toExpr, srcRet)) safe'
+      obtain ⟨⟨_, _⟩, source⟩ := terminal_or_step safeExit rfl
+      obtain ⟨_, _, _, _, _, step⟩ := endCall_tstep_src_tgt (ft := ft) related world source
+      refine .inr ?_
+      change Reducible ft ((frame.tgtContext ++ outerT).plug (.endCall tgt.1), tgt.2)
+      rw [Expr.toResult_eq_some_iff.mp ret]
+      exact ⟨_, step.fill _⟩
+  · exact .inr ⟨_, step.fill kt⟩
+
+private theorem filled_terminal {fs ft : FunctionEnv} {ambient calls ks kt stack idx}
+    {src tgt : ThreadConfig}
+    (frames : SimLocalFrames fs ft ambient calls ks kt stack)
+    (returns : ∀ rt, Returns tgt rt → ∃ rs srcRet r',
+      ThreadStep.RTC fs src (rs.toExpr, srcRet) ∧ Res.Wsat (ambient • r') srcRet tgt.2 ∧
+      FunctionPost calls r' idx rs srcRet rt tgt.2)
+    (term : Terminal (kt.plug tgt.1, tgt.2)) :
+    ∃ src', ThreadStep.RTC fs (ks.plug src.1, src.2) src' ∧ Terminal src' ∧
+      ∀ result, Returns (kt.plug tgt.1, tgt.2) result → Returns src' result := by
+  obtain ⟨rt, ret⟩ := term
+  obtain ⟨empty, rtLocal⟩ := (Context.plug_toResult_eq_some_iff kt tgt.1).mp ret
+  cases frames with
+  | nil _ =>
+    obtain ⟨rs, srcRet, _, path, _, _, related⟩ := returns rt rtLocal
+    have same := Res.resultRel_eq related
+    subst rs
+    have result : Returns (rt.toExpr, srcRet) rt := Expr.toResult_eq_some_iff.mpr rfl
+    refine ⟨_, path, ⟨rt, result⟩, ?_⟩
+    intro rt' other
+    have eq : rt = rt' := Option.some.inj (ret.symm.trans other)
+    exact eq ▸ result
+  | cons _ _ _ => contradiction
+
+theorem sim_local_conf_sim {fs ft : FunctionEnv} {idx : Nat} {src tgt : ThreadConfig}
+    (funs : SimLocalFuns fs ft)
+    (sim : SimLocalConf fs ft idx src tgt) : GlobalSim fs ft idx src tgt := by
+  refine GlobalSim.coinduct fs ft (SimLocalConf fs ft) ?_ idx src tgt sim
+  intro idx src tgt sim
+  cases sim with
+  | @intro ambient calls ks kt stack r idx src tgt frames body world =>
+    cases body with
+    | intro clauses =>
+      intro safe _ _
+      have safeLocal := neverStuck_fill_inv (ctx := ks) safe
+      obtain ⟨available, returns, branch⟩ := clauses safeLocal ambient world
+      refine ⟨filled_available frames safe available returns, filled_terminal frames returns, ?_⟩
+      rintro ⟨dst, after⟩ step
+      rcases ThreadStep.fill_step_inv_2 step with ⟨hole, rfl, focus⟩ | ⟨rt, ret⟩
+      · rcases branch with stepBody | callBody
+        · obtain ⟨nextS, _, _, progress, w, body⟩ := stepBody _ focus
+          exact match_step frames progress w body
+        · obtain ⟨innerS, innerT, name, argsS, argsT, s, callerRes, argsRes,
+            eq, path, w, related, resume⟩ := callBody
+          change ThreadStep ft (tgt.1, tgt.2) (hole, after) at focus
+          rw [eq] at focus
+          exact match_call funs frames safeLocal path w related resume focus
+      · obtain ⟨rs, srcRet, _, path, w, post⟩ := returns rt ret
+        have eq := Expr.toResult_eq_some_iff.mp ret
+        rw [eq] at step
+        exact match_return frames path w post step
+
+end Silmaril.Proofs.Semantics.Rust.StackedBorrows.POPL20.LocalAdequacy

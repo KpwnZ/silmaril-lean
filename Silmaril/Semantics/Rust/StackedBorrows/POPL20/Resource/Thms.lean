@@ -46,4 +46,34 @@ theorem wsat_initCall {r : Res} {src tgt : State} (world : Wsat r src tgt) :
     Wsat (r • callToken tgt.nextCall ∅) src.initCall.2 tgt.initCall.2 :=
   Proofs.Semantics.Rust.StackedBorrows.POPL20.Res.wsat_initCall world
 
+/-- A frame compatible with the exiting call's exclusive entry has no entry at that ID. -/
+theorem endCall_frame_lookup {frame r : Res} {call : CallId}
+    (valid : ✓ (frame • r)) (token : EndCallSat r call) : get? frame.2 call = none :=
+  Proofs.Semantics.Rust.StackedBorrows.POPL20.Res.endCall_frame_lookup valid token
+
+/-- Deleting from the callee alone deletes exactly the same entry in the composed resource. -/
+theorem eraseCall_op {frame r : Res} {call : CallId} (absent : get? frame.2 call = none) :
+    eraseCall (frame • r) call = frame • eraseCall r call :=
+  Proofs.Semantics.Rust.StackedBorrows.POPL20.Res.eraseCall_op absent
+
+/-- The exclusive deletion in frozen [`sim_body_end_call`](https://gitlab.mpi-sws.org/FP/stacked-borrows/blob/1e98a4b8b70684247390b3cfee5c68b1a889ab30/theories/sim/refl_mem_step.v#L2115-2135). -/
+theorem endCall_localUpdate {frame r : Res} {call : CallId}
+    (valid : ✓ (frame • r)) (token : EndCallSat r call) :
+    (frame • r, r) ~l~> (frame • eraseCall r call, eraseCall r call) :=
+  Proofs.Semantics.Rust.StackedBorrows.POPL20.Res.endCall_localUpdate valid token
+
+theorem valueRel_eraseCall {r : Res} {call : CallId} {vs vt : Value} (rel : ValueRel r vs vt) :
+    ValueRel (eraseCall r call) vs vt :=
+  Proofs.Semantics.Rust.StackedBorrows.POPL20.Res.valueRel_eraseCall rel
+
+/-- World preservation after paired lifecycle pops, as in frozen
+[`sim_body_end_call`](https://gitlab.mpi-sws.org/FP/stacked-borrows/blob/1e98a4b8b70684247390b3cfee5c68b1a889ab30/theories/sim/refl_mem_step.v#L2124-2156).
+The empty token cannot witness privacy for any live heap location. -/
+theorem wsat_endCall {frame r : Res} {src tgt src' tgt' : State} {call : CallId} {vs vt : Value}
+    (world : Wsat (frame • r) src tgt) (token : EndCallSat r call)
+    (source : LifecycleStep src (.endCall call vs) src')
+    (target : LifecycleStep tgt (.endCall call vt) tgt') :
+    Wsat (frame • eraseCall r call) src' tgt' :=
+  Proofs.Semantics.Rust.StackedBorrows.POPL20.Res.wsat_endCall world token source target
+
 end Silmaril.Semantics.Rust.StackedBorrows.POPL20.Res

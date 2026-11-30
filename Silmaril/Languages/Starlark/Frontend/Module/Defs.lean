@@ -34,6 +34,7 @@ def LocatedCommand.application (command : LocatedCommand) : Option ApplicationSp
   | .assign _ (.dict _) | .eval (.dict _) | .assign _ (.index ..) | .eval (.index ..) => none
   | .assign _ (.slice ..) | .eval (.slice ..) => none
   | .assign _ (.compare ..) | .eval (.compare ..) | .assign _ (.negate _) | .eval (.negate _) => none
+  | .assign _ (.scalarOp ..) | .eval (.scalarOp ..) => none
   | .assignTarget _ (.call ..) => command.applications.head?
   | .assign .. | .eval .. => command.applications.head?
   | _ => none
@@ -174,6 +175,11 @@ def lowerOperand : CallOperand → Except Diagnostic LoweredOperand
   | .negate _ operand => do
     let value ← lowerOperand operand
     return ⟨.negate value.expression, value.applications⟩
+  | .scalarOp _ op operands => do
+    let lowered ← operands.attach.mapM fun operand => do
+      have := List.sizeOf_lt_of_mem operand.property
+      lowerOperand operand.val
+    return ⟨.scalarOp op (lowered.map LoweredOperand.expression), lowered.flatMap LoweredOperand.applications⟩
 termination_by operand => sizeOf operand
 decreasing_by all_goals (simp_all <;> omega)
 
@@ -270,6 +276,14 @@ theorem lowerOperand_negate (span : Span) (operand : CallOperand) :
       let value ← lowerOperand operand
       return ⟨.negate value.expression, value.applications⟩) :=
   lowerOperand.eq_14 span operand
+
+/-- Arithmetic lowering retains operand order and the locations of nested calls. -/
+theorem lowerOperand_scalarOp (span : Span) (op : Lists.ScalarOp) (operands : List CallOperand) :
+    lowerOperand (.scalarOp span op operands) = (do
+      let lowered ← operands.mapM lowerOperand
+      return ⟨.scalarOp op (lowered.map LoweredOperand.expression), lowered.flatMap LoweredOperand.applications⟩) := by
+  rw [lowerOperand.eq_15]
+  rw [List.mapM_subtype (g := lowerOperand) (fun _ _ => rfl), List.unattach_attach]
 
 /-- Normalize name-only targets without lowering any of their leaves as reads. -/
 @[expose] def lowerTarget : TargetPattern → Functions.Lowering.Resolve.SourceExpr

@@ -28,15 +28,19 @@ and the steps use the surrounding type or expression context. Calls retain the
 unresolved callee. Other expressions
 include decimal leaves, unit and parentheses,
 postfix calls and method calls (with optional `::<...>` type arguments),
-blocks, shared and mutable borrows, dereferences, and plain
-right-associative assignment. A block admits empty statements, initialized
-named `let` bindings, semicolon-terminated expressions, and a final expression.
+blocks, ordinary borrows, raw borrows with a written `const` or `mut`,
+dereferences, and plain right-associative assignment. A block admits empty
+statements, initialized named `let` bindings, semicolon-terminated expressions,
+and a final expression.
 An explicit unit tail remains distinct from the absence of a tail.
+Raw borrows accept a prefix operand from the expression fragment. They preserve
+the operator spans and leave classification of the operand as a place to later
+stages.
 
 The profile leaves out semicolon-free block statements before another statement
 or tail, generalized patterns, qualifiers, attributes, bounds, where clauses,
-lifetime/const parameters and arguments, raw borrows, field
-access, and other type/expression forms. Path parsing reports `unsupported` for
+lifetime/const parameters and arguments, field access, and other
+type/expression forms. Path parsing reports `unsupported` for
 `$crate`, parenthesized type path arguments, and
 recognizable lifetime and const argument spellings.
 An identifier used as a generic argument remains type-shaped syntax. Resolving

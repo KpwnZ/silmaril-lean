@@ -79,6 +79,11 @@ structure Lowered where
       have := sliceOperandSize operand.property
       stage (emit operand.val)
     return (parts.map Prod.fst).foldr Body.seq (assign target (.slice (operandList (parts.map Prod.snd))))
+  | .scalarOp op operands => do
+    let parts ← operands.attach.mapM fun operand => do
+      have := List.sizeOf_lt_of_mem operand.property
+      stage (emit operand.val)
+    return (parts.map Prod.fst).foldr Body.seq (assign target (.scalarOp op (operandList (parts.map Prod.snd))))
   | .call callee positional keywords star starStar => do
     let (before, callable) ← stage (emit callee)
     let parts ← (argumentExprs positional keywords star starStar).attach.mapM fun part => do
