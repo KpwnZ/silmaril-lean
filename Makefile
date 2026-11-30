@@ -121,6 +121,7 @@ CHECK_TARGETS += parquet-physical-writer-regression
 CHECK_TARGETS += +Silmaril.Formats.Parquet.FlatScan.Thms parquet-flat-scan-regression
 CHECK_TARGETS += +Silmaril.SSA.MLIR.Arith.ModuleTranslation.Checks
 CHECK_TARGETS += +Silmaril.SSA.LambdaRTL.ModuleTranslation.Checks
+CHECK_TARGETS += +Silmaril.Proofs.Semantics.ModuleTranslation.Link.Checks +Silmaril.Proofs.Elf.Link.Translation.Checks
 CHECK_TARGETS += +Silmaril.Semantics.TranslationCeiling.Thms +Silmaril.Logic.Inst.TranslationCeiling.Thms
 CHECK_TARGETS += +Silmaril.Elf.Corpus.SqliteLeaves.TranslationCeiling.Checks
 CHECK_TARGETS += +Silmaril.Proofs.Semantics.PureCallEvidence.Examples
