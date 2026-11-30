@@ -21,6 +21,10 @@ open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Reply.Payload 
 
 variable {K L m : Nat}
 
+theorem compile_observe (t : Table K m) (q : Bool) :
+    observe t.source q = observe (Outline.compile t t.start).enter q :=
+  compile_observe_proof t q
+
 theorem compare_eq_true_iff_observe (t : Table K m) (u : Table L m) :
     compare t u = true ↔ ∀ q, observe t.source q = observe u.source q :=
   compare_observe_proof t u
