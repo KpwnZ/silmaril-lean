@@ -120,7 +120,7 @@ inductive AfterRetag (m : Model) (borrow : Reborrow) (child : CallId) (via : Spa
         (inside child (.copy (.place (bytePlace borrow.location via))))
   | bindResult {v w} : ChildResult m borrow v w →
       AfterRetag m borrow child via (inside child (.val [v])) (inside child (.val [w]))
-  | close {v w} : ChildResult m borrow v w →
+  | closing {v w} : ChildResult m borrow v w →
       AfterRetag m borrow child via (Callee.Read.Scoped.exit child v) (Callee.Read.Scoped.exit child w)
 
 inductive Local (m : Model) (borrow : Reborrow) (reads : Sparse.Place → Prop) : Slot → Slot → Prop where
@@ -130,12 +130,25 @@ inductive Local (m : Model) (borrow : Reborrow) (reads : Sparse.Place → Prop) 
       Local m borrow reads (.inl (seq e m.restFT), t) (.inl (seq e m.restFS), s)
   | live {child via t s eT eS} : AfterRetag m borrow child via eT eS → LiveFrame m borrow reads child via t s →
       Local m borrow reads (.inl (seq eT m.restFT), t) (.inl (seq eS m.restFS), s)
-  | resume {t s v w} : ChildResult m borrow v w → Ready m reads t s →
+  | resuming {t s v w} : ChildResult m borrow v w → Ready m reads t s →
       Local m borrow reads (.inl (seq (seq (.val [.poison]) (.val [v])) m.restFT), t)
         (.inl (seq (seq (.val [.poison]) (.val [w])) m.restFS), s)
   | result {t s v w} : ChildResult m borrow v w → Ready m reads t s →
       Local m borrow reads (.inl (seq (.val [v]) m.restFT), t)
         (.inl (seq (.val [w]) m.restFS), s)
+
+/-- The pointer-returning child reaches the original close phase. -/
+theorem AfterRetag.close {m : Model} {borrow : Reborrow} {child : CallId} {via : Sparse.NumericTag} :
+    AfterRetag m borrow child via (Callee.Read.Scoped.exit child (.pointer borrow.location via))
+      (Callee.Read.Scoped.exit child (.pointer borrow.location via)) :=
+  .closing (.pointer via)
+
+/-- The pointer-returning child resumes the original parent continuation. -/
+theorem Local.resume {m : Model} {borrow : Reborrow} {reads : Sparse.Place → Prop}
+    {t s : Sparse.State} {via : Sparse.NumericTag} (held : Ready m reads t s) :
+    Local m borrow reads (.inl (seq (seq (.val [.poison]) (.val [.pointer borrow.location via])) m.restFT), t)
+      (.inl (seq (seq (.val [.poison]) (.val [.pointer borrow.location via])) m.restFS), s) :=
+  .resuming (.pointer via) held
 
 abbrev Phase (m : Model) (borrow : Reborrow) (reads : Sparse.Place → Prop) (t s : Slot) :=
   Local m borrow reads t s ∨ Tail m reads reads t s

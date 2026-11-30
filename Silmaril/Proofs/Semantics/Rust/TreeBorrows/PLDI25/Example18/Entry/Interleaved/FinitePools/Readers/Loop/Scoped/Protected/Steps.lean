@@ -148,11 +148,11 @@ private theorem live_advance {m : Model} {borrow : Reborrow} {reads : Sparse.Pla
     exact ⟨_, _, _, _, target, unique, source, .inl (.live (.bindResult (.read rel)) held),
       fun _ _ => ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩⟩
   | @bindResult v w results =>
-    exact planned (bind_value t child v) (bind_value s child w) (.inl (.live (.close results) held))
-  | @close v w results =>
+    exact planned (bind_value t child v) (bind_value s child w) (.inl (.live (.closing results) held))
+  | @closing v w results =>
     obtain ⟨target, unique, source, _, _, _, _⟩ := Callee.Read.Scoped.Protected.close held.world
       [.letRhs none (.val [v]), .letRhs none m.restFT] [.letRhs none (.val [w]), .letRhs none m.restFS]
-    exact ⟨_, _, _, _, target, unique, source, .inl (.resume results (closed_frame programs held)),
+    exact ⟨_, _, _, _, target, unique, source, .inl (.resuming results (closed_frame programs held)),
       fun _ _ => ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩⟩
 
 theorem advance {m : Model} {borrow : Reborrow} {reads : Sparse.Place → Prop}
@@ -185,7 +185,7 @@ theorem advance {m : Model} {borrow : Reborrow} {reads : Sparse.Place → Prop}
     cases runT
     cases runS
     exact live_advance programs stage held
-  | @resume t s v w values held =>
+  | @resuming t s v w values held =>
     cases runT
     cases runS
     exact planned (resume t v) (resume s w) (.inl (.result values held))
