@@ -27,7 +27,8 @@ private def rangeEndpoint (trees : List TokenTree) : Option Expr × List TokenTr
   | .leaf span (.decimal digits) :: rest => (some (.natLit span digits), rest)
   | _ => (none, trees)
 
-private def rangeBoundary : List TokenTree → Bool
+/-- Stop at the end of the grouped input or before a written list/statement separator. -/
+public def rangeBoundary : List TokenTree → Bool
   | [] | .leaf _ (.punct ',' _) :: _ | .leaf _ (.punct ';' _) :: _ => true
   | _ => false
 
