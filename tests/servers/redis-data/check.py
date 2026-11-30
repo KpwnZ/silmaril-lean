@@ -92,6 +92,17 @@ class Client:
                 entries = self.request(b"ARSCAN", key, b"0", b"18446744073709551614")
                 return {"array": sorted([index if isinstance(index, int) else int(bytes(index["bulk"])),
                                          value["bulk"]] for index, value in entries)}
+            case "stream":
+                info = self.request(b"XINFO", b"STREAM", key)
+                fields = {bytes(name["bulk"]): value for name, value in zip(info[::2], info[1::2], strict=True)}
+                entries = self.request(b"XRANGE", key, b"-", b"+")
+                return {
+                    "stream": [[bytes(entry_id["bulk"]).decode("ascii"),
+                                [[field["bulk"], value["bulk"]]
+                                 for field, value in zip(items[::2], items[1::2], strict=True)]]
+                               for entry_id, items in entries],
+                    "lastGenerated": bytes(fields[b"last-generated-id"]["bulk"]).decode("ascii"),
+                }
             case _:
                 raise ValueError(f"unexpected value type for {key!r}: {kind!r}")
 

@@ -66,6 +66,10 @@ private def jsonValue : Option Value → Json
   | some (.sortedSet zset) => Json.mkObj [("sortedSet", toJson (zset.entries.map fun entry =>
       [Json.mkObj [("bulk", jsonBytes entry.member)],
        Json.mkObj [("binary64", toJson entry.score.bits.toNat)]]))]
+  | some (.stream stream) => Json.mkObj [
+      ("stream", toJson (stream.entries.map fun entry =>
+        (entry.id.token, entry.fields.map fun (field, value) => (jsonBytes field, jsonBytes value)))),
+      ("lastGenerated", .str stream.lastGenerated.token)]
 
 private structure FixtureStep where
   args : List Bytes

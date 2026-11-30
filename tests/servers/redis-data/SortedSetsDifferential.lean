@@ -80,6 +80,10 @@ private def jsonValue (store : Store) (key : Key) : Json :=
     Json.mkObj [("sortedSet", jsonResponse (step store (.zrange key (.rank 0 (-1)) false true)).1)]
   | some (.array array) => Json.mkObj [("array", toJson (array.entries.map fun (index, slot) =>
       [toJson index, bytes slot]))]
+  | some (.stream stream) => Json.mkObj [
+      ("stream", toJson (stream.entries.map fun entry =>
+        (entry.id.token, entry.fields.map fun (field, value) => (bytes field, bytes value)))),
+      ("lastGenerated", .str stream.lastGenerated.token)]
 
 private def k : Key := [0, 255]
 private def w : Key := []

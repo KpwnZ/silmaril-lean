@@ -3,6 +3,7 @@ module
 public import Silmaril.Servers.Redis.Defs
 public import Silmaril.Servers.Redis.Data.Hash.Value
 public import Silmaril.Servers.Redis.Data.SortedSets.Value.Defs
+public import Silmaril.Servers.Redis.Data.Stream.Value
 
 @[expose] public section
 
@@ -22,7 +23,7 @@ structure SparseArray where
   entries : List (Nat × Bytes)
   deriving DecidableEq, Repr
 
-/-- Logical values in a single database. Stored collections are nonempty. -/
+/-- Logical values in a single database. A stored stream can have no live entries. -/
 inductive Value where
   | string (bytes : Bytes)
   | list (head : Bytes) (tail : List Bytes)
@@ -30,6 +31,7 @@ inductive Value where
   | memberSet (value : SetMembers)
   | sortedSet (value : SortedSets.SortedSet)
   | array (value : SparseArray)
+  | stream (value : Stream.Value)
   deriving DecidableEq, Repr
 
 abbrev Store := Key → Option Value
@@ -84,6 +86,11 @@ inductive Error where
   | zaddNXAndXX
   | zaddNXGTOrLT
   | zaddIncrArity
+  | streamZeroID
+  | streamIDExhausted
+  | streamIDNotIncreasing
+  | streamInvalidStart
+  | streamInvalidEnd
   deriving DecidableEq, Repr
 
 /-- Logical reply, distinguishing a null scalar, a null array, and empty values. -/

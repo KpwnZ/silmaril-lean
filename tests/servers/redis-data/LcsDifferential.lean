@@ -55,6 +55,10 @@ private def jsonValue : Option Value → Json
        Json.mkObj [("binary64", toJson entry.score.bits.toNat)]]))]
   | some (.array array) => Json.mkObj [("array", toJson (array.entries.map fun (index, slot) =>
       [toJson index, jsonBytes slot]))]
+  | some (.stream stream) => Json.mkObj [
+      ("stream", toJson (stream.entries.map fun entry =>
+        (entry.id.token, entry.fields.map fun (field, value) => (jsonBytes field, jsonBytes value)))),
+      ("lastGenerated", .str stream.lastGenerated.token)]
 
 private def left : Key := [0, 255]
 private def right : Key := [255, 0]
