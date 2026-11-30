@@ -1625,7 +1625,7 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [source-expressions]: starlark-functions.md#resolving-a-normalized-expression
 [subscript-assignment]: starlark-functions.md#simple-subscript-assignment
 [pattern-assignment]: starlark-functions.md#standalone-pattern-assignment
-[augmented-subscript]: starlark-functions.md#integer-augmented-subscript-assignment
+[augmented-subscript]: starlark-functions.md#indexed-augmented-subscript-assignment
 [names]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#name-binding-and-variables
 [loops]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#for-statements
 [go]: https://github.com/google/starlark-go/tree/4f4267fb140d1e8b91c9bce55cee2f809e8840dd

@@ -33,6 +33,18 @@ theorem denote_total (program : Program) (available : List DeclarationId) (suite
     (state : State) : denoteBody program available (.total suite) state = denoteSuite suite state := by
   rw [denoteBody]
 
+/-- An augmentation of two scalars is the ordinary binary result in the
+reached state, with the established assignment error tags. -/
+theorem applyAugmented_scalar (op : AugmentedOp) (left right : Starlark.Value) (state : State) :
+    applyAugmented op (.scalar left) (.scalar right) state =
+      match Starlark.applyBinary op.binaryOp left right with
+      | .ok value => .ok (.scalar value) state
+      | .error (.binaryType _) =>
+        .error (if op = .add then .integerAddType (.scalar left) (.scalar right)
+          else .augmentedType op (.scalar left) (.scalar right)) state
+      | .error error => .error (.augmentedArithmetic error) state := by
+  cases op <;> rfl
+
 /-- Exact adequacy for the strict core, including native expression positions,
 iterator cleanup, errors and the post-call store. -/
 theorem exec_iff_denoteBody (program : Program) (available : List DeclarationId) (body : Body)

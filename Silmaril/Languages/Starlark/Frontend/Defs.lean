@@ -892,11 +892,20 @@ private def parsePatternAssignment (fuel : Nat) (s : Stream) :
   return none
 
 private def augmentedOp : TokenKind → Option AugmentedOp
-  | .symbol "+=" => some .add
-  | .symbol "-=" => some .sub
-  | .symbol "*=" => some .mul
-  | .symbol "//=" => some .floorDiv
-  | .symbol "%=" => some .mod
+  | .symbol token =>
+    match token with
+    | "+=" => some .add
+    | "-=" => some .sub
+    | "*=" => some .mul
+    | "/=" => some .div
+    | "//=" => some .floorDiv
+    | "%=" => some .mod
+    | "<<=" => some .shiftLeft
+    | ">>=" => some .shiftRight
+    | "&=" => some .bitAnd
+    | "^=" => some .bitXor
+    | "|=" => some .bitOr
+    | _ => none
   | _ => none
 
 private def assignmentTarget {α : Type}

@@ -845,15 +845,14 @@ guards. The existing exact-integer index and fresh comprehension-local
 profiles still apply. Field leaves and comprehension quotation remain separate.
 [Theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [Lean fixtures](../../Silmaril/Languages/Starlark/Modules/Resolve/CompExpressionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/subscript-assignment/check.go)
 
-### Integer augmented subscript assignment
+### Indexed augmented subscript assignment
 
 `Body.augmentIndexExpr` evaluates the receiver and subscript once, in that
 order, and reads the old value before evaluating the RHS. It applies the
 selected binary operation and writes the result. The
 first failure stops execution with its residual state. A failed read
-skips the RHS. An operation error precedes any write guard. For integer
-operations, a frozen or active iterator error comes from the final
-write after the RHS effects.
+skips the RHS. An operation error precedes any write guard. For scalar operations,
+a frozen or active iterator error comes from the final write after the RHS effects.
 
 Write-back uses the saved receiver identity and raw subscript in the heap
 left by the RHS. For a negative list index, the read and write each
@@ -867,12 +866,15 @@ rules with the direct denotation on the exact outcome, frame, heap and
 iterator stack under the existing finite declaration descent. Normalized
 function and module statements expose `augmentIndex op receiver subscript rhs`
 without introducing a lexical binding. `addIndex` specializes the operation
-to addition. The integer branch delegates to the scalar binary denotation
-for `+`, `-`, `*`, `//` and `%`, including signed floor division and
-remainder. A zero divisor propagates the scalar error inside
-`augmentedArithmetic`. Unsupported pairs in the new operators report
-`augmentedType` with their operands and operator.
-[Augmented assignments in the pinned spec][augmented] · [Go compilation][go-augmented] · [Go operator dispatch][go-inplace-add] · [Go write dispatch][go-write] · [Lean fixtures](../../Silmaril/Languages/Starlark/Functions/NativeSubscriptChecks.lean) · [Pinned Go fixtures](../../examples/starlark/subscript-assignment/check.go)
+to addition. `applyAugmented_scalar` states that the scalar branch returns
+the ordinary binary result in the exact reached state. The
+[UTF-8 scalar matrix](starlark-frontend.md#indexed-augmentation-in-function-suites)
+covers exact integers, binary64 and mixed arithmetic, real division, bitwise
+operators and checked shifts. Conversion, zero-divisor and shift errors
+propagate in `augmentedArithmetic`. Unsupported pairs report `augmentedType`
+or the existing `integerAddType` tag for addition.
+
+[Scalar agreement](../../Silmaril/Languages/Starlark/Functions/Thms.lean) · [Augmented assignments in the pinned spec][augmented] · [Go compilation][go-augmented] · [Go operator dispatch][go-inplace-add] · [Go write dispatch][go-write] · [Lean fixtures](../../Silmaril/Languages/Starlark/Functions/NativeSubscriptChecks.lean) · [Pinned Go fixtures](../../examples/starlark/subscript-assignment/check.go)
 
 #### In-place list values in indexed augmentation
 
@@ -891,7 +893,7 @@ exposes this case directly.
 
 Pinned Go performs this list mutation in `INPLACE_ADD`, then executes
 `SETINDEX`. The checked operation uses the existing core cursor
-snapshot. Addition admits integer pairs and these list extensions.
+snapshot. Addition admits numeric pairs and these list extensions.
 Unsupported addition pairs retain `integerAddType`. Go's wider binary fallback,
 including string and tuple concatenation, remains outside this profile.
 [Exact agreement and write-failure rule](../../Silmaril/Languages/Starlark/Functions/Lowering/Denotation/Thms.lean) · [Pinned Go operation][go-inplace-add]

@@ -394,7 +394,7 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
   [Lexical calls](starlark-functions.md) · [Functions][functions]
 - **Collection operations.** General equality and ordering, `hash`,
   concatenation, slicing of bytes, other methods, augmented forms beyond
-  [integer subscript `+=`](starlark-functions.md#integer-augmented-subscript-assignment),
+  [indexed augmentation](starlark-functions.md#indexed-augmented-subscript-assignment),
   destructuring with subscript or field leaves,
   general comprehension expression positions,
   and other iterable types remain open. The supported

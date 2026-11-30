@@ -209,7 +209,15 @@ def applyIntegerAdd (left right : Lists.Value) : Except Error Lists.Value :=
       .integerAddType left right
   | _, _ => .error (.integerAddType left right)
 
-/-- Indexed `+=` also extends an old list in place. Core iterable cursors
+/-- Give ordinary scalar errors their assignment tags in the reached state. -/
+def applyScalarAugmented (op : AugmentedOp) (left right : Lists.Value) : Meaning Lists.Value :=
+  fun state => match Lists.ScalarOp.eval (.binary op.binaryOp) [left, right] with
+    | .ok value => .ok (.scalar value) state
+    | .error (.binaryType _) =>
+      .error (if op = .add then .integerAddType left right else .augmentedType op left right) state
+    | .error error => .error (.augmentedArithmetic error) state
+
+/-- Direct `+=` also extends an old list in place. Core iterable cursors
 can be collected before the write, including when both values alias it. -/
 def applyIndexedAdd : Lists.Value → Lists.Value → Meaning Lists.Value
   | .list address, right@(.list _) | .list address, right@(.tuple _)
@@ -220,17 +228,13 @@ def applyIndexedAdd : Lists.Value → Lists.Value → Meaning Lists.Value
         | .ok (_, cursor) _ => .ok (.list (elements ++ cursor.collect))
         | .error error _ => .error error
       | _ => .error (.wrongCellKind address)) state) fun () => pure (.list address)
-  | left, right => fromExcept (applyIntegerAdd left right)
+  | left, right => applyScalarAugmented .add left right
 
-/-- The shared operation for direct name and indexed augmentation.
-Non-additive operations use the scalar integer denotation.
-Addition retains its in-place list case and existing type error. -/
+/-- The shared operation for direct name and indexed augmentation. Numeric
+operations reuse the scalar expressions, and list addition can edit the heap. -/
 def applyAugmented : AugmentedOp → Lists.Value → Lists.Value → Meaning Lists.Value
   | .add, left, right => applyIndexedAdd left right
-  | op, .scalar (.int left), .scalar (.int right) =>
-    let result := (Starlark.applyBinary op.binaryOp (.int left) (.int right)).map Lists.Value.scalar
-    fromExcept (result.mapError Error.augmentedArithmetic)
-  | op, left, right => throw (.augmentedType op left right)
+  | op, left, right => applyScalarAugmented op left right
 
 abbrev applyIndexedAugment := applyAugmented
 

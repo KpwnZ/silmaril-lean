@@ -633,32 +633,36 @@ the RHS. The operation uses the saved value and write-back uses the saved
 target in the reached heap. A negative list index is normalized at both
 accesses, so RHS growth can change the element that receives the result.
 
-| Slot container | Old value and RHS | `+=` | `-=`, `*=`, `//=`, `%=` |
-| --- | --- | --- | --- |
-| List or dictionary | Integer and integer | Exact sum | Exact difference, product, floor quotient or remainder |
-| List or dictionary | List and a list, tuple, dictionary or range | In-place extension in cursor order | Type error |
-| List or dictionary | Other pairs | Type error | Type error |
+| Old value and RHS | Operator family | Result |
+| --- | --- | --- |
+| Integer and integer | `+=`, `-=`, `*=`, `//=`, `%=` | Exact integer operation |
+| Integer or float on each side | `/=` | Binary64 quotient |
+| Numeric pair including a float | `+=`, `-=`, `*=`, `//=`, `%=` | Binary64 operation |
+| Integer and integer | `&=`, `\|=`, `^=`, `<<=`, `>>=` | Signed bitwise operation or checked shift |
+| List and a list, tuple, dictionary or range | `+=` | In-place extension in cursor order |
 
-A failed read preempts the RHS. A failure during RHS evaluation or the
-operation preempts the write. A guard on a distinct outer container or
-an immutable receiver can reject write-back after an inner list changes.
-Shared Lean and pinned Go sources check each admitted token, signed
-division and remainder, zero-divisor precedence over freezing, lookup
-errors, saved identities and iterator guards.
+Other pairs reach the established assignment type error, subject to
+integer-left division's conversion order. Float coercion, signed zero,
+overflow, zero divisors and shift counts follow the
+[scalar expression rules](#integer-and-binary64-arithmetic-expressions).
+The scalar operation leaves the reached heap alone. Operator errors skip
+write-back, while a guard on a distinct outer container or an immutable
+receiver can reject write-back after an inner list changes.
 
-True division, bitwise augmentation and shift augmentation remain outside
-this augmented-assignment profile. Pinned Go also supports wider
-binary carriers, including sequence repetition and string and tuple
-concatenation, and its `|=` branch can update a dictionary in place.
-The checked profile retains the existing difference between exact Lean
-list indices and Go's `AsInt32` conversion. The staged comprehension path
-still uses its integer addition rule. Additional target forms remain separate.
-[UTF-8 agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Core operation and write-back](starlark-functions.md#integer-augmented-subscript-assignment) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Pinned Go binary dispatch](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L770-L1123)
+The same sources check every token and capture saved values, alias
+mutation, shadowing, failed lookup, first errors, and iterator release.
+Go receipts normalize float outputs and reached numeric list or dictionary
+entries to raw binary64 bits, with NaNs compared by classification.
+Pinned Go also supports wider carriers, including sequence repetition,
+concatenation, and dictionary in-place `|=`. Lean uses exact list indices. Pinned Go converts list indices through
+`AsInt32`.
+The staged comprehension path keeps its integer addition rule.
+[UTF-8 agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Core operation and write-back](starlark-functions.md#indexed-augmented-subscript-assignment) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Pinned Go compilation](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/internal/compile/compile.go#L1095-L1167)
 
 ### Module-level indexed stores
 
 Module initialization accepts the same indexed target grammar, including
-`=` and the five checked augmented operators. The frontend lowers to
+`=` and all eleven augmented operators in the checked scalar matrix. The frontend lowers to
 `Command.setIndex` or `Command.augmentIndex`. These commands add no
 global declarations or file-local load aliases. Simple stores evaluate
 the RHS, receiver and index once in that order. Augmentation evaluates
@@ -686,7 +690,7 @@ default Go and then fails on the uninitialized global read.
 
 ### Lexical-name augmentation in function suites
 
-A plain or parenthesized identifier accepts the same five operators.
+A plain or parenthesized identifier accepts the same eleven operators.
 It declares a slot in the whole function suite, including when the
 statement is in an unreached branch. A parameter of the same name already
 provides that slot. The old slot is read before the RHS, so an uninitialized
@@ -930,8 +934,8 @@ subnormals. They compare NaNs by classification because the checked model
 uses a canonical encoding for binary arithmetic and Go's NaN sign and payload
 can differ. String and collection concatenation and repetition, string
 `%` formatting, and set and dictionary carriers of bitwise tokens are
-outside this scalar matrix. Indexed and name augmentation keep their
-integer and in-place list rules.
+outside this scalar matrix. Indexed and name augmentation share the scalar arithmetic rules and retain
+in-place list extension for `+=`.
 [Core spec](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#arithmetic-operations) · [Pinned Go operators](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L748-L1025) · [Pinned Go remainder](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L534-L552) · [Numeric proofs](../../Silmaril/Languages/Starlark/Binary64/Arithmetic/Thms.lean) · [Binary64 value profile](starlark-builtins.md#resolved-binary64-values)
 
 ### Calls in list displays

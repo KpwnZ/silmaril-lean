@@ -57,7 +57,8 @@ open Silmaril.Languages.Starlark.Frontend.Module
     StoreControl StoreResult subscriptControls frozenStoreControls addIndexControls frozenAddIndexControls
     indexedArithmeticControls frozenIndexedArithmeticControls
     nameAugmentControls frozenNameAugmentControls
-    moduleIndexedControls loadedModuleIndexedControls
+    moduleIndexedControls loadedModuleIndexedControls numericAugmentControls loadedNumericAugmentControls
+    numericAugmentProfileControls
     subscriptReadControls subscriptReadProfileControls
     sliceReadControls sliceReadProfileControls sliceTargetControls
     comparisonControls comparisonProfileControls comparisonSyntaxControls
@@ -249,42 +250,52 @@ private def storeExpected : StoreResult → String × String
   | .unboundLocal name => ("runtime", s!"local variable {name} referenced before assignment")
   | .zeroDivisor .mod => ("runtime", "integer modulo by zero")
   | .zeroDivisor _ => ("runtime", "floored division by zero")
-  | .expressionArithmetic _ diagnostic => ("runtime", diagnostic)
+  | .expressionArithmetic _ diagnostic | .augmentedArithmetic _ diagnostic => ("runtime", diagnostic)
   | .listSubtraction => ("runtime", "unknown binary op: list - int")
   | .immutableTuple => ("runtime", "tuple value does not support item assignment")
   | .guarded frozen => ("runtime", if frozen then "frozen" else "during iteration")
   | .guardedValue true => ("runtime", "cannot apply += to frozen list")
   | .guardedValue false => ("runtime", "cannot apply += to list during iteration")
 
+private def floatEncoding (bits : UInt64) : String :=
+  match Silmaril.Languages.Starlark.Binary64.decode bits with
+  | .nan => "nan"
+  | _ => toString bits.toNat
+
 private def storeObservation (control : StoreControl) : Json :=
   let trace := control.events.foldl (fun prior marker => s!"({prior}, {marker})") "0"
   let list (values : List String) := "[" ++ String.intercalate ", " values ++ "]"
+  let dict {α : Type} (render : α → String) (entries : List (String × α)) :=
+    "{" ++ String.intercalate ", " (entries.map fun (key, value) => s!"{reprStr key}: {render value}") ++ "}"
   let item := Sum.elim (toString : Int → String) (reprStr : String → String)
-  let (contents, valueAlias) := match control.target with
-    | .list values => (list (values.map toString), false)
-    | .dict entries =>
-      ("{" ++ String.intercalate ", " (entries.map fun (entry : String × Int) =>
-        s!"{reprStr entry.1}: {entry.2}") ++ "}", false)
-    | .listValue values => ("[" ++ list (values.map item) ++ "]", true)
-    | .dictValue key values => ("{" ++ reprStr key ++ ": " ++ list (values.map item) ++ "}", true)
+  let number := Sum.elim (toString : Int → String) (fun bits => s!"float({floatEncoding bits})")
+  let (contents, valueAlias, numeric) := match control.target with
+    | .list values => (list (values.map toString), false, false)
+    | .dict entries => (dict toString entries, false, false)
+    | .numericList values => (list (values.map number), false, true)
+    | .numericDict entries => (dict number entries, false, true)
+    | .listValue values => ("[" ++ list (values.map item) ++ "]", true, false)
+    | .dictValue key values => ("{" ++ reprStr key ++ ": " ++ list (values.map item) ++ "}", true, false)
   Json.mkObj [("trace", toJson ("[" ++ trace ++ "]")), ("contents", toJson contents),
-    ("released", toJson control.released), ("valueAlias", toJson valueAlias)]
+    ("released", toJson control.released), ("valueAlias", toJson valueAlias), ("numeric", toJson numeric)]
+
+private def storeResultFields (expected : StoreResult) : List (String × Json) :=
+  match expected with
+  | .publishedFloat bits => [("floatBits", toJson (floatEncoding bits))]
+  | _ => []
 
 private def simpleStoreFixture (control : StoreControl) : Json :=
   let (phase, want) := storeExpected control.expected
-  let extra := match control.expected with
-    | .publishedFloat bits =>
-      [("floatBits", toJson (if bits == 0x7ff8000000000000 then "nan" else toString bits.toNat))]
-    | _ => []
   Json.mkObj [("name", toJson control.name), ("source", toJson control.source), ("accepts", toJson true),
-    ("module", Json.mkObj ([("phase", toJson phase), ("want", toJson want), ("store", storeObservation control)] ++ extra))]
+    ("module", Json.mkObj ([("phase", toJson phase), ("want", toJson want), ("store", storeObservation control)] ++
+      storeResultFields control.expected))]
 
 private def frozenStoreFixture (control : StoreControl) (preload : Bool := false) : Json :=
   let (phase, want) := storeExpected control.expected
   let requests := if preload then [frozenStoreLabel, frozenStoreLabel] else [frozenStoreLabel]
   let loader := loaderObservation phase want "" "" [(frozenStoreLabel, frozenStoreSource)] requests
-    [("published", toJson [frozenStoreLabel]), ("store", storeObservation control),
-      ("preload", toJson (if preload then frozenStoreLabel else ""))]
+    ([("published", toJson [frozenStoreLabel]), ("store", storeObservation control),
+      ("preload", toJson (if preload then frozenStoreLabel else ""))] ++ storeResultFields control.expected)
   let name := if preload then control.name ++ "-preloaded" else control.name
   Json.mkObj [("name", toJson name), ("source", toJson control.source), ("accepts", toJson true),
     ("loader", loader)]
@@ -312,9 +323,9 @@ public def main (args : List String) : IO Unit := do
   let stores := subscriptControls ++ addIndexControls ++ indexedArithmeticControls ++ nameAugmentControls ++
     moduleIndexedControls ++ subscriptReadControls ++ sliceReadControls ++ comparisonControls ++
     stringRangeMembershipControls ++ sequenceOrderingControls ++ arithmeticExpressionControls ++ bitwiseExpressionControls ++
-    floatExpressionControls
+    floatExpressionControls ++ numericAugmentControls
   let profiles := subscriptReadProfileControls ++ sliceReadProfileControls ++ comparisonProfileControls ++
-    arithmeticExpressionProfileControls ++ bitwiseExpressionProfileControls
+    arithmeticExpressionProfileControls ++ bitwiseExpressionProfileControls ++ numericAugmentProfileControls
   let profileFixtures := profiles.toArray.map fun (name, source, phase, want) =>
     Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson true),
       ("module", Json.mkObj [("phase", toJson phase), ("want", toJson want)])]
@@ -337,7 +348,7 @@ public def main (args : List String) : IO Unit := do
     liveSpreadControls.toArray.flatMap (fun control => #[liveSpreadLoaderFixture control false, liveSpreadLoaderFixture control true]) ++
     patternLoadControls.toArray.flatMap (fun control => #[patternLoadFixture control false, patternLoadFixture control true]) ++
     frozenStores.toArray.map (fun control => frozenStoreFixture control) ++
-    loadedModuleIndexedControls.toArray.flatMap
+    (loadedModuleIndexedControls ++ loadedNumericAugmentControls).toArray.flatMap
       (fun control => #[frozenStoreFixture control, frozenStoreFixture control true])
   let moduleSyntax := (branchSyntaxControls ++ listSyntaxControls ++ tupleSyntaxControls ++ forSyntaxControls)
     |>.map fun (name, source, _, accepts) => (name, source, accepts)
