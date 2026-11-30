@@ -46,16 +46,16 @@ private def decoratedBlock : Decorated Item :=
       [⟨⟨52, 80⟩, [docAttr ⟨41, 46⟩ "\" f\"", bareAttr 47 "c"], some (.safe ⟨52, 56⟩),
         .function ⟨⟨57, 59⟩, ⟨⟨60, 66⟩, "safe", true⟩, ⟨66, 67⟩, ⟨72, 73⟩,
           [⟨⟨67, 72⟩, ⟨⟨67, 68⟩, ⟨⟨67, 68⟩, "x", false⟩, .immutable⟩, typeAt ⟨70, 72⟩ "u8"⟩],
-          some (⟨74, 76⟩, typeAt ⟨77, 79⟩ "u8")⟩, ⟨79, 80⟩⟩,
+          some (⟨74, 76⟩, typeAt ⟨77, 79⟩ "u8")⟩, ⟨79, 80⟩, none⟩,
        ⟨⟨81, 105⟩, [], some (.«unsafe» ⟨81, 87⟩),
         .static ⟨88, 94⟩ (some ⟨95, 98⟩) ⟨⟨99, 100⟩, "X", false⟩ ⟨100, 101⟩
-          (typeAt ⟨102, 104⟩ "u8"), ⟨104, 105⟩⟩,
+          (typeAt ⟨102, 104⟩ "u8"), ⟨104, 105⟩, none⟩,
        ⟨⟨106, 122⟩, [], none,
         .static ⟨106, 112⟩ none ⟨⟨113, 117⟩, "safe", false⟩ ⟨117, 118⟩
-          (typeAt ⟨119, 121⟩ "u8"), ⟨121, 122⟩⟩,
+          (typeAt ⟨119, 121⟩ "u8"), ⟨121, 122⟩, none⟩,
        ⟨⟨123, 130⟩, [], none,
         .function ⟨⟨123, 125⟩, ⟨⟨126, 127⟩, "f", false⟩, ⟨127, 128⟩, ⟨128, 129⟩, [], none⟩,
-        ⟨129, 130⟩⟩]⟩⟩
+        ⟨129, 130⟩, none⟩]⟩⟩
 
 set_option maxRecDepth 4096 in
 example : parseItemFile fileSource = .ok ⟨⟨0, 144⟩, [bareAttr 0 "a" true],
@@ -63,6 +63,35 @@ example : parseItemFile fileSource = .ok ⟨⟨0, 144⟩, [bareAttr 0 "a" true],
       .structItem ⟨⟨133, 142⟩, ⟨133, 139⟩, ⟨⟨140, 141⟩, "S", false⟩, .unit ⟨141, 142⟩⟩⟩]⟩ := by cbv
 
 example : decoratedBlock.value.span = ⟨18, 132⟩ := rfl
+
+example : parseItemFile "/*é*/ unsafe extern { #[a] pub safe fn safe(); pub(crate) static S: u8; } struct Tail;" =
+    .ok ⟨⟨0, 87⟩, [],
+      [⟨⟨[], none⟩, .externBlock ⟨⟨7, 74⟩, ⟨7, 13⟩, ⟨14, 20⟩, none, ⟨21, 22⟩, ⟨73, 74⟩,
+        [⟨⟨32, 47⟩, [bareAttr 23 "a"], some (.safe ⟨32, 36⟩),
+          .function ⟨⟨37, 39⟩, ⟨⟨40, 44⟩, "safe", false⟩, ⟨44, 45⟩, ⟨45, 46⟩, [], none⟩,
+          ⟨46, 47⟩, some (.pub ⟨28, 31⟩)⟩,
+         ⟨⟨59, 72⟩, [], none, .static ⟨59, 65⟩ none ⟨⟨66, 67⟩, "S", false⟩ ⟨67, 68⟩
+           (typeAt ⟨69, 71⟩ "u8"), ⟨71, 72⟩, some (.restricted ⟨48, 51⟩ ⟨51, 52⟩ .crate ⟨52, 57⟩ ⟨57, 58⟩)⟩]⟩⟩,
+       ⟨⟨[], none⟩, .structItem ⟨⟨75, 87⟩, ⟨75, 81⟩, ⟨⟨82, 86⟩, "Tail", false⟩, .unit ⟨86, 87⟩⟩⟩]⟩ := by cbv
+
+set_option maxRecDepth 4096 in
+example : parseItemFile ("mod m { unsafe extern { /// x\n #[a] pub(in crate::m) unsafe static mut r#safe: u8; " ++
+    "pub(self) fn f(); pub(super) safe static X: u8; } struct Tail; } struct End;") =
+  .ok ⟨⟨0, 159⟩, [],
+    [⟨⟨[], none⟩, .modItem ⟨⟨0, 147⟩, ⟨0, 3⟩, ⟨⟨4, 5⟩, "m", false⟩,
+      .inline ⟨6, 7⟩ ⟨146, 147⟩ []
+        [⟨⟨[], none⟩, .externBlock ⟨⟨8, 132⟩, ⟨8, 14⟩, ⟨15, 21⟩, none, ⟨22, 23⟩, ⟨131, 132⟩,
+          [⟨⟨53, 82⟩, [docAttr ⟨24, 29⟩ "\" x\"", bareAttr 31 "a"], some (.«unsafe» ⟨53, 59⟩),
+            .static ⟨60, 66⟩ (some ⟨67, 70⟩) ⟨⟨71, 77⟩, "safe", true⟩ ⟨77, 78⟩ (typeAt ⟨79, 81⟩ "u8"),
+            ⟨81, 82⟩, some (.restrictedIn ⟨36, 39⟩ ⟨39, 40⟩ ⟨40, 42⟩
+              ⟨⟨43, 51⟩, none, ⟨⟨43, 48⟩, "crate"⟩, [⟨⟨48, 50⟩, ⟨⟨50, 51⟩, "m"⟩⟩]⟩ ⟨51, 52⟩)⟩,
+           ⟨⟨93, 100⟩, [], none, .function ⟨⟨93, 95⟩, ⟨⟨96, 97⟩, "f", false⟩, ⟨97, 98⟩, ⟨98, 99⟩, [], none⟩,
+            ⟨99, 100⟩, some (.restricted ⟨83, 86⟩ ⟨86, 87⟩ .self ⟨87, 91⟩ ⟨91, 92⟩)⟩,
+           ⟨⟨112, 130⟩, [], some (.safe ⟨112, 116⟩),
+            .static ⟨117, 123⟩ none ⟨⟨124, 125⟩, "X", false⟩ ⟨125, 126⟩ (typeAt ⟨127, 129⟩ "u8"),
+            ⟨129, 130⟩, some (.restricted ⟨101, 104⟩ ⟨104, 105⟩ .super ⟨105, 110⟩ ⟨110, 111⟩)⟩]⟩⟩,
+         ⟨⟨[], none⟩, .structItem ⟨⟨133, 145⟩, ⟨133, 139⟩, ⟨⟨140, 144⟩, "Tail", false⟩, .unit ⟨144, 145⟩⟩⟩]⟩⟩,
+     ⟨⟨[], none⟩, .structItem ⟨⟨148, 159⟩, ⟨148, 154⟩, ⟨⟨155, 158⟩, "End", false⟩, .unit ⟨158, 159⟩⟩⟩]⟩ := by cbv
 
 example : parseItemFile "mod m { #![a] #[b] unsafe extern {} enum E<T> { V(T) } }\nunsafe extern \"system\" {}" =
     .ok ⟨⟨0, 82⟩, [],
@@ -95,8 +124,8 @@ example (suffix : List TokenTree) :
 
 #guard match parseItemFile "unsafe extern { unsafe fn safe(); safe static mut r#unsafe: Unknown; }" with
   | .ok ⟨_, [], [⟨_, .externBlock ⟨_, _, _, none, _, _,
-      [⟨_, [], some (.«unsafe» _), .function header, _⟩,
-       ⟨_, [], some (.safe _), .static _ (some _) name _ (.path _ ty []), _⟩]⟩⟩]⟩ =>
+      [⟨_, [], some (.«unsafe» _), .function header, _, none⟩,
+       ⟨_, [], some (.safe _), .static _ (some _) name _ (.path _ ty []), _, none⟩]⟩⟩]⟩ =>
     header.name.text == "safe" && !header.name.raw &&
     name.text == "unsafe" && name.raw && ty.text == "Unknown"
   | _ => false
@@ -131,8 +160,15 @@ example : issue "unsafe extern { static X: u8 = 0; }" =
     some (.parse, .expected, ⟨29, 30⟩, "expected ;") := by cbv
 example : issue "unsafe extern { fn f() {} }" =
     some (.parse, .unsupported, ⟨23, 25⟩, "a foreign function declaration must end with a semicolon") := by cbv
-example : issue "unsafe extern { pub(crate) fn f(); }" =
-    some (.parse, .expected, ⟨16, 19⟩, "expected a foreign fn or static declaration") := by cbv
+example : issue "unsafe extern { pub(crate) } struct Tail;" =
+    some (.parse, .expected, ⟨27, 27⟩, "expected a foreign fn or static declaration") := by cbv
+example : issue "unsafe extern { pub safe fn f() } struct Tail;" =
+    some (.parse, .expected, ⟨32, 32⟩, "expected brace group or ;") := by cbv
+example : issue "unsafe extern { pub(in crate::) static X: u8; } struct Tail;" =
+    some (.parse, .expected, ⟨30, 30⟩, "expected visibility path segment") := by cbv
+example : issue "unsafe extern { pub(foo) static X: u8; }" =
+    some (.parse, .expected, ⟨20, 23⟩,
+      "expected crate, self, super, or in as the visibility restriction") := by cbv
 example : issue "unsafe extern { safe pub fn f(); }" =
     some (.parse, .expected, ⟨21, 24⟩, "expected a foreign fn or static declaration") := by cbv
 example : issue "pub(foo) unsafe extern {}" =
@@ -155,6 +191,21 @@ example : issue "unsafe mod m {}" =
 #guard ["unsafe fn f() {}", "unsafe trait T {}", "unsafe impl T {}", "unsafe { extern {} }",
     "unsafe r#extern {}"].all fun source =>
   issue source == some (.parse, .expected, ⟨0, 6⟩, "expected simple path segment")
+
+-- A rooted restriction is written syntax even when the module is no ancestor.
+#guard match parseItemFile "mod other {} mod m { unsafe extern { pub(in crate::other) fn f(); } }" with
+  | .ok ⟨_, _, [⟨_, .modItem _⟩, ⟨_, .modItem ⟨_, _, _, .inline _ _ _ [⟨_, .externBlock block⟩]⟩⟩]⟩ =>
+    match block.items with
+    | [⟨_, _, _, .function _, _, some (.restrictedIn _ _ _ path _)⟩] =>
+      path.head.spelling == "crate" && path.tail.map (·.segment.spelling) == ["other"]
+    | _ => false
+  | _ => false
+
+#guard ["unsafe extern { pub pub fn f(); }", "unsafe extern { pub() static X: u8; }",
+    "unsafe extern { unsafe pub(crate) static mut X: u8; }",
+    "unsafe extern { pub #[a] static X: u8; }", "unsafe extern { pub r#safe fn f(); }",
+    "unsafe extern { r#pub fn f(); }", "mod m { unsafe extern { pub(in m) fn f(); } }"].all fun source =>
+  (issue source).any fun (phase, _, _, _) => phase == .parse
 
 #guard ["extern crate core;", "extern \"C\" fn f() {}", "r#unsafe extern {}", "safe extern {}",
     "unsafe extern crate core;", "unsafe extern ()",

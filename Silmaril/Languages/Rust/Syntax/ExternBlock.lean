@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Rust.Attribute.Defs
 public import Silmaril.Languages.Rust.Syntax.AssociatedFunction.Defs
+public import Silmaril.Languages.Rust.Syntax.Visibility.Defs
 
 /-! # Rust 2024 foreign declarations -/
 
@@ -24,13 +25,15 @@ inductive ForeignDeclaration where
   | function (header : AssociatedFnHeader)
   | static (keywordSpan : Span) (mutSpan : Option Span) (name : Ident) (colonSpan : Span) (ty : Ty)
 
-/-- A declaration from its first keyword through its semicolon, excluding decoration. -/
+/-- A declaration from its safety qualifier or declaration keyword through its
+semicolon. Outer attributes and written visibility carry their own spans. -/
 structure ForeignItem where
   span : Span
   outerAttrs : List Attribute
   safety : Option ForeignSafety
   declaration : ForeignDeclaration
   semiSpan : Span
+  visibility : Option Visibility := none
 
 /-- A block from `unsafe` through the closing brace, excluding outer decoration.
 `abi = none` records that the ABI was omitted in the source. -/

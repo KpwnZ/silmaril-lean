@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Rust.Grammar.ExternBlock
 public import Silmaril.Languages.Rust.Grammar.SimplePath.Defs
+public import Silmaril.Languages.Rust.Grammar.Visibility.Defs
 import Silmaril.Languages.Rust.Grammar.ItemSequence
 import Silmaril.Languages.Rust.Grammar.Parser
 
@@ -79,18 +80,21 @@ public inductive ForeignDeclarationPrefix (shared : ForeignMemberGrammar) (eofBy
       ForeignDeclarationPrefix shared eofByte (.leaf keywordSpan (.word "static") :: trees)
         (.static keywordSpan mutSpan name colon ty) semi rest
 
-/-- A decorated member with its exact AST and suffix. Its span starts after
-the attributes, at the first qualifier or declaration token. -/
+/-- A member with its exact AST and suffix. The shared visibility relation
+consumes the optional prefix between the outer attributes and safety qualifier.
+The member span starts at the safety qualifier or declaration keyword. -/
 public inductive ForeignItemPrefix (shared : ForeignMemberGrammar) (eofByte : Nat) :
     List TokenTree → ForeignItem → List TokenTree → Prop where
-  | item {trees qualifier declarationInput rest : List TokenTree} {attrs : List Attribute}
-      {safety : Option ForeignSafety} {declaration : ForeignDeclaration} {semi : Span}
-      (attributes : shared.outerAttrs eofByte trees attrs (qualifier ++ declarationInput))
+  | item {trees afterAttrs qualifier declarationInput rest : List TokenTree} {attrs : List Attribute}
+      {visibility : Option Visibility} {safety : Option ForeignSafety}
+      {declaration : ForeignDeclaration} {semi : Span}
+      (attributes : shared.outerAttrs eofByte trees attrs afterAttrs)
+      (visibilitySyntax : VisibilityPrefix afterAttrs visibility (qualifier ++ declarationInput))
       (qualifierSyntax : ForeignSafetyTokens qualifier safety)
       (written : ForeignDeclarationPrefix shared eofByte declarationInput declaration semi rest) :
       ForeignItemPrefix shared eofByte trees
         ⟨⟨(qualifier ++ declarationInput).head?.elim eofByte (·.span.startByte), semi.endByte⟩,
-          attrs, safety, declaration, semi⟩ rest
+          attrs, safety, declaration, semi, visibility⟩ rest
 
 /-- All brace children are consumed in member order. The bound counts member
 steps and is initially the number of child siblings. This includes the actual

@@ -6,6 +6,7 @@ import all Silmaril.Languages.Rust.Grammar.ExternBlock
 import Silmaril.Languages.Rust.Grammar.ItemSequence
 import Silmaril.Languages.Rust.Grammar.Parser
 import all Silmaril.Languages.Rust.Grammar.SimplePath
+import Silmaril.Languages.Rust.Grammar.Visibility.Thms
 
 public section
 
@@ -223,26 +224,33 @@ private theorem parseForeignItem_sound {eofByte : Nat} {trees rest : List TokenT
   | ok result =>
     obtain ⟨attrs, afterAttrs⟩ := result
     simp only [attrsResult, bind, Except.bind] at h
-    have writtenSafety := splitForeignSafety_sound (trees := afterAttrs)
-    cases selected : splitForeignSafety afterAttrs with
-    | mk safety afterSafety =>
-      simp only [selected] at h writtenSafety
-      cases parsed : parseForeignDeclaration eofByte afterSafety with
-      | error => simp [parsed] at h
-      | ok result =>
-        obtain ⟨declaration, semi, suffix⟩ := result
-        simp only [parsed] at h
-        cases h
-        obtain ⟨tokens, qualifier, rfl⟩ := writtenSafety
-        exact .item attrsResult qualifier (parseForeignDeclaration_sound parsed)
+    cases visResult : parseVisibilityPrefix afterAttrs with
+    | error => simp [visResult] at h
+    | ok result =>
+      obtain ⟨visibility, afterVisibility⟩ := result
+      simp only [visResult] at h
+      have writtenVisibility := parseVisibilityPrefix_sound visResult
+      have writtenSafety := splitForeignSafety_sound (trees := afterVisibility)
+      cases selected : splitForeignSafety afterVisibility with
+      | mk safety afterSafety =>
+        simp only [selected] at h writtenSafety
+        cases parsed : parseForeignDeclaration eofByte afterSafety with
+        | error => simp [parsed] at h
+        | ok result =>
+          obtain ⟨declaration, semi, suffix⟩ := result
+          simp only [parsed] at h
+          cases h
+          obtain ⟨tokens, qualifier, rfl⟩ := writtenSafety
+          exact .item attrsResult writtenVisibility qualifier (parseForeignDeclaration_sound parsed)
 
 private theorem parseForeignItem_complete {eofByte : Nat} {trees rest : List TokenTree}
     {item : ForeignItem} (h : ForeignItemPrefix productionForeignMemberGrammar eofByte trees item rest) :
     parseForeignItem eofByte trees = .ok (item, rest) := by
   cases h with
-  | item attributes qualifier written =>
+  | item attributes visibility qualifier written =>
     simp only [productionForeignMemberGrammar] at attributes
-    simp [parseForeignItem, attributes, splitForeignSafety_complete qualifier written,
+    simp [parseForeignItem, attributes, parseVisibilityPrefix_complete visibility,
+      splitForeignSafety_complete qualifier written,
       parseForeignDeclaration_complete written, bind, Except.bind, pure, Except.pure]
 
 private theorem parseForeignItems_sound {eofByte budget : Nat} {trees : List TokenTree}
