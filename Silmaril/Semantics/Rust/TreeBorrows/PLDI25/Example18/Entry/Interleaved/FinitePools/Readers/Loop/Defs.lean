@@ -7,7 +7,7 @@ namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved
 
 open OpenCall (Program Function callExpr seq)
 open PhaseScheduler (Model)
-open Scheduled.Read (FiniteCode)
+open Scheduled.Read (FiniteCodeAt)
 
 /-- The loop is a recursive closed call, followed by a public scalar store
 and the discard of its poison. There are no forks or loop-specific rules. -/
@@ -38,8 +38,10 @@ inductive Peers (rel : OpenCall.ScalarRel) (p : Sparse.Place) (v w : Sparse.Scal
   | write : p ∈ footprint → Peers rel p v w footprint (.inl (body p v)) (.inl (body p w))
   | discard : p ∈ footprint → Peers rel p v w footprint (.inl discard) (.inl discard)
 
-@[expose] def CallerCode (pool : Pool) : Prop :=
-  ∀ {e : Source.Expr}, pool.threads[0]? = some (.inl e) → FiniteCode e
+@[expose] def CallerCodeAt (depth : Bool) (pool : Pool) : Prop :=
+  ∀ {e : Source.Expr}, pool.threads[0]? = some (.inl e) → FiniteCodeAt depth e
+
+abbrev CallerCode := CallerCodeAt false
 
 abbrev Related (m : Model) (pF pG spin : Sparse.Place) (v w : Sparse.Scalar) :=
   RelatedUsing m (Peers m.scalarRel spin v w) (Phase m pF pG) CallerCode

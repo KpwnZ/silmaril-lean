@@ -16,6 +16,7 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Fi
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Thms
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Steps
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Basic
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Source
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Frames
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Adapter.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Termination.Thms
@@ -1260,6 +1261,193 @@ example (safe : PoolSafe (Scheduled.Step storesProgram) (loopPool false)) :
         (.val []) (.val []) (.val []) (.val [])
       Aliases.Adequacy m (loopPool true) (loopPool false) := by
   obtain ⟨block, policy, programs, spin, related⟩ := stores_ready
+  exact ⟨block, Loop.Bodies.scheduler_adequacy programs spin policy related safe⟩
+
+private def childFn : OpenCall.Function :=
+  ⟨"argument", seq (.write (.place q) (.var "argument")) (Callee.Read.body q)⟩
+
+private def parentFn (value : Sparse.Scalar) : OpenCall.Function :=
+  ⟨"unused", seq (Callee.store q (.integer 11))
+    (Callee.Read.nestedBind (OpenCall.callExpr "h" (.val [value])))⟩
+
+private def nestedProgram : OpenCall.Program := fun name =>
+  if name = "f" then some (parentFn (.integer 57))
+  else if name = "g" then some (parentFn (.integer 61))
+  else if name = "h" then some childFn
+  else Loop.install program p (.integer 20) name
+
+private theorem child_applies (arg : Source.Result) :
+    childFn.apply arg = seq (.write (.place q) arg.toExpr) (Callee.Read.body q) := by
+  have tail : (Callee.Read.body q).subst "argument" arg = Callee.Read.body q :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.applied [] q arg
+  change (seq (.write (.place q) (.var "argument")) (Callee.Read.body q)).subst "argument" arg =
+    seq (.write (.place q) arg.toExpr) (Callee.Read.body q)
+  simp only [seq, Expr.subst.eq_13, reduceCtorEq, ite_false, Expr.subst.eq_10, Expr.subst.eq_18,
+    Expr.subst.eq_1, ite_true, tail]
+
+private theorem parent_applies (value : Sparse.Scalar) (arg : Source.Result) :
+    (parentFn value).apply arg = seq (Callee.store q (.integer 11))
+      (Callee.Read.nestedBind (OpenCall.callExpr "h" (.val [value]))) := by
+  change (seq (Callee.store q (.integer 11))
+    (Callee.Read.nestedBind (OpenCall.callExpr "h" (.val [value])))).subst "unused" arg = _
+  have distinct : "nested" ≠ "unused" := by decide
+  simp only [seq, Callee.store, Callee.Read.nestedBind, OpenCall.callExpr, Result.toExpr, Expr.subst.eq_13,
+    Expr.subst.eq_10, Expr.subst.eq_17, Expr.subst.eq_18, Expr.subst.eq_2, Expr.subst.eq_1, reduceCtorEq,
+    Option.some.injEq, distinct, ite_false]
+
+private theorem certified_child : Callee.Read.ChildCertificate nestedProgram nestedProgram (· = q) (· = q) Eq where
+  installed := ⟨childFn, rfl⟩
+  related fn lookup := by
+    cases (Option.some.inj lookup : childFn = fn)
+    refine ⟨childFn, rfl, fun {v w} equal => ?_⟩
+    subst w
+    rw [child_applies]
+    exact .store rfl rfl (.last rfl)
+  sourceCode fn arg lookup := by
+    cases (Option.some.inj lookup : childFn = fn)
+    rw [child_applies]
+    have argCode : Scheduled.Read.FiniteCodeAt true arg.toExpr := by cases arg <;> trivial
+    exact ⟨⟨trivial, argCode⟩, ⟨trivial, rfl⟩⟩
+
+private theorem certified_parent {name : String} {value : Sparse.Scalar}
+    (lookup : nestedProgram name = some (parentFn value)) :
+    Callee.Read.CallCertificateAt nestedProgram nestedProgram name (· = q) (· = q) Eq true where
+  installed := ⟨_, lookup⟩
+  related fn atFn := by
+    rw [lookup] at atFn
+    cases atFn
+    refine ⟨_, lookup, fun a b => ?_⟩
+    rw [parent_applies, parent_applies]
+    exact .store rfl rfl (.invoke rfl)
+
+private theorem nested_ready :
+    ∃ block,
+      let m := Scheduled.model nestedProgram nestedProgram (· = q) Eq Eq view owners aliased (1, 0) 1 block
+        (.val []) (.val []) (.val []) (.val [])
+      Policy m [[p]] ∧ Loop.Bodies.ProgramsAt m (· = q) (· = q) true ∧
+        Loop.Tables m p (.integer 20) (.integer 20) ∧
+        Loop.Bodies.RelatedAt m (· = q) (· = q) true p (.integer 20) (.integer 20) [[p]] (loopPool true) (loopPool false) := by
+  obtain ⟨block, policy, programs, related⟩ := Loop.Bodies.literal_relatedAt
+    aliased_related aliased_wf aliased_wf incoming incoming (byte (1, 0))
+    (fun _ _ _ _ impossible => nomatch impossible)
+    (certified_parent (show nestedProgram "f" = some (parentFn (.integer 57)) from rfl))
+    (certified_parent (show nestedProgram "g" = some (parentFn (.integer 61)) from rfl))
+    (fun _ => certified_child) (fun _ => certified_child)
+    (fun _ eq => eq.symm ▸ store_entry_site) (fun _ eq => eq.symm ▸ store_entry_site)
+    (fun _ eq => eq.symm ▸ store_entry_site.store) (fun _ eq => eq.symm ▸ store_entry_site.separate)
+    rfl loop_frames loop_visible store_away loop_disjoint
+  exact ⟨block, policy, programs, ⟨rfl, rfl, rfl⟩, related⟩
+
+open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body in
+private theorem nested_schedule {side : Bool} {block : Block} {atF : Sparse.State} {rest : Source.Expr}
+    (entry : Prefix nestedProgram 1 block 12 (Scheduled.initial aliased (1, 0) 1 (.val []) (.val []) side)
+      (.inl (seq (OpenCall.callExpr "f" (.val [])) rest), atF))
+    (awayP : p.location.1 ≠ block) (awayQ : q.location.1 ≠ block) (code : Scheduled.Read.FiniteCodeAt true rest) :
+    PoolSteps (Scheduled.Step nestedProgram) (loopPool side)
+      (List.replicate 12 0 ++ [0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0])
+      (pool (.inl (seq (.val [.integer 57]) rest),
+        overwrite (overwrite (overwrite atF q.location (.integer 11)) q.location (.integer 57)) p.location (.integer 20))
+        [.inl Loop.call]) := by
+  have keep {place : Sparse.Place} (apart : place.location.1 ≠ 1) (fresh : place.location.1 ≠ block)
+      (start : StablePermit place aliased) : StablePermit place atF := by
+    obtain ⟨_, old⟩ := start.allocated
+    exact Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
+      (transport (v := .poison) apart fresh old entry).2 start
+  have permitQ := keep (by decide) awayQ store_permit
+  have permitP := keep (by decide) awayP loop_permit
+  obtain ⟨_, oldQ⟩ := permitQ.allocated
+  obtain ⟨tree, lookupQ, fixedQ⟩ := permitQ.fixedTree
+  let opened := Callee.Read.nestedBind (OpenCall.callExpr "h" (.val [.integer 57]))
+  let beforeChild := overwrite atF q.location (.integer 11)
+  let wroteChild := overwrite beforeChild q.location (.integer 57)
+  let afterPeer := overwrite wroteChild p.location (.integer 20)
+  have openedCode : Scheduled.Read.FiniteCodeAt true opened := ⟨⟨Or.inr rfl, rfl⟩, rfl⟩
+  have bodyCode : Scheduled.Read.FiniteCodeAt true (Callee.Read.body q) := ⟨trivial, rfl⟩
+  have callParent := (checkedAt (dispatch (program := nestedProgram) (s := atF) (name := "f")
+    (arg := .val []) (rest := rest) (fn := parentFn (.integer 57)) rfl)
+    ⟨Scheduled.Read.outer_call_code true (Or.inl rfl) (.val []), code⟩).1
+  rw [parent_applies] at callParent
+  have parentWrite := (checkedAt (store (program := nestedProgram) (body := opened) (rest := rest)
+    (.integer 11) permitQ.size (by simp [oldQ]) ⟨tree, lookupQ, fixedQ⟩) ⟨⟨⟨trivial, trivial⟩, openedCode⟩, code⟩).1
+  have parentDiscard := (checkedAt (bind (program := nestedProgram) (s := beforeChild) (v := .poison)
+    (binder := none) (body := opened) (rest := rest)) ⟨⟨trivial, openedCode⟩, code⟩).1
+  have outer {a b : Source.Expr} {s s' : Sparse.State}
+      (step : Source.PrimStep (Allocation.Head nestedProgram) a s b s' [])
+      (admitted : Scheduled.Read.FiniteCodeAt true a) :
+      Scheduled.Step nestedProgram s (seq a rest) (.inl (seq b rest)) s' :=
+    (checkedAt (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Source.prim_step_fill (.letRhs none rest) step) ⟨admitted, code⟩).1
+  have inside {a b : Source.Expr} {s s' : Sparse.State}
+      (step : Source.PrimStep (Allocation.Head nestedProgram) a s b s' [])
+      (admitted : Scheduled.Read.FiniteCodeAt true a) :
+      Scheduled.Step nestedProgram s (seq (Callee.Read.nestedBind a) rest)
+        (.inl (seq (Callee.Read.nestedBind b) rest)) s' :=
+    outer (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Source.prim_step_fill (.letRhs (some "nested") (.var "nested")) step) ⟨admitted, rfl⟩
+  have callChild := outer (child_dispatch (program := nestedProgram) (s := beforeChild)
+    (arg := .val [.integer 57]) (fn := childFn) rfl) openedCode
+  rw [child_applies] at callChild
+  have childWrite := inside (store_head (program := nestedProgram) (t := beforeChild)
+    (body := Callee.Read.body q) (.integer 57) permitQ.size (by simp [beforeChild, overwrite])
+    ⟨tree, lookupQ, fixedQ⟩) ⟨⟨trivial, trivial⟩, bodyCode⟩
+  have peerReady := Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.overwrite_permit
+    (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.overwrite_permit
+      permitP q.location (.integer 11)) q.location (.integer 57)
+  have childDiscard := inside (bind_head (program := nestedProgram) (s := afterPeer) (v := .poison)
+    (binder := none) (body := Callee.Read.body q)) ⟨trivial, bodyCode⟩
+  have heap : Source.readMem afterPeer.heap q.location.1 q.location.2 q.size = some [.integer 57] := by
+    simp [Source.readMem, permitQ.size, afterPeer, wroteChild, overwrite, show q.location ≠ p.location by decide]
+  have borrows : afterPeer.blocks.read afterPeer.calls q = some afterPeer.blocks :=
+    Callee.Read.blocks_read_of_fixed_write permitQ.size lookupQ fixedQ
+  have copied := inside (copy_head (program := nestedProgram) (binder := some "loaded") (body := .var "loaded")
+    permitQ.size heap borrows) bodyCode
+  have returned := inside (loaded_return (program := nestedProgram) (s := afterPeer) (.integer 57)) ⟨trivial, rfl⟩
+  have parentBound := outer (child_return (program := nestedProgram) (s := afterPeer) (.integer 57)) ⟨trivial, rfl⟩
+  apply Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Adequacy.append_steps (prefix_pool entry _)
+  apply PoolSteps.cons (.run rfl callParent)
+  apply PoolSteps.cons (.run rfl parentWrite)
+  apply PoolSteps.cons (.run rfl parentDiscard)
+  apply PoolSteps.cons (.run rfl callChild)
+  apply PoolSteps.cons (.run rfl childWrite)
+  exact Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Adequacy.append_steps
+    (Loop.cycle_at (by rfl) peerReady)
+    (.cons (.run rfl childDiscard) (.cons (.run rfl copied) (.cons (.run rfl returned) (.cons (.run rfl parentBound) .refl))))
+
+-- The parent first writes 11. Dispatch really substitutes 57 into h's store,
+-- then the parent binds the 57 that h reads and returns.
+example (safe : PoolSafe (Scheduled.Step nestedProgram) (loopPool false)) :
+    ∃ block atFT atFS matched after,
+      let schedule := List.replicate 12 0 ++ [0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0]
+      let finish (side : Bool) (s : Sparse.State) :=
+        let rest := OpenCall.afterF (Allocation.cell aliased block) aliased.nextCall (.val []) side
+        pool (.inl (seq (.val [.integer 57]) rest),
+          overwrite (overwrite (overwrite s q.location (.integer 11)) q.location (.integer 57)) p.location (.integer 20))
+          [.inl Loop.call]
+      PoolSteps (Scheduled.Step nestedProgram) (loopPool true) schedule (finish true atFT) ∧
+      PoolSteps (Scheduled.Step nestedProgram) (loopPool false) schedule (finish false atFS) ∧
+      MatchesSchedule schedule matched ∧ PoolSteps (Scheduled.Step nestedProgram) (loopPool false) matched after := by
+  obtain ⟨modelBlock, policy, programs, spin, related⟩ := nested_ready
+  let m := Scheduled.model nestedProgram nestedProgram (· = q) Eq Eq view owners aliased (1, 0) 1 modelBlock
+    (.val []) (.val []) (.val []) (.val [])
+  let sim := Loop.Bodies.simulationAt m (· = q) (· = q) true p (.integer 20) (.integer 20) [[p]] programs spin policy
+  obtain ⟨block, atFT, atFS, fresh, preT, preS, _, _⟩ :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Init.literal_alias_prefixes
+      (programT := nestedProgram) (programS := nestedProgram) (allowed := (· = q)) (resultRel := Eq)
+      (argFT := .val []) (argFS := .val []) (argGT := .val []) (argGS := .val [])
+      aliased_related aliased_wf aliased_wf incoming incoming (byte (1, 0))
+      (fun _ _ _ _ impossible => nomatch impossible) (fun _ eq => eq.symm ▸ store_entry_site.store)
+      (fun _ eq => eq.symm ▸ store_entry_site.separate)
+  have awayP := Nat.ne_of_lt (fresh.above p.location (by decide))
+  have awayQ := Nat.ne_of_lt (fresh.above q.location (by decide))
+  have target := nested_schedule preT awayP awayQ (Scheduled.Read.after_f_codeAt true _ _ _ true)
+  have source := nested_schedule preS awayP awayQ (Scheduled.Read.after_f_codeAt true _ _ _ false)
+  obtain ⟨matched, after, run, _, aligned, _⟩ := sim.matchSteps related safe target
+  exact ⟨block, atFT, atFS, matched, after, target, source, aligned, run⟩
+
+example (safe : PoolSafe (Scheduled.Step nestedProgram) (loopPool false)) :
+    ∃ block,
+      let m := Scheduled.model nestedProgram nestedProgram (· = q) Eq Eq view owners aliased (1, 0) 1 block
+        (.val []) (.val []) (.val []) (.val [])
+      Aliases.Adequacy m (loopPool true) (loopPool false) := by
+  obtain ⟨block, policy, programs, spin, related⟩ := nested_ready
   exact ⟨block, Loop.Bodies.scheduler_adequacy programs spin policy related safe⟩
 
 end LoopChecks

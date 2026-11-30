@@ -16,14 +16,14 @@ open Example18.Entry.Interleaved.FinitePools
 open Example18.Entry.Interleaved.FinitePools.Readers.Loop
 open PhaseScheduler (Model runtimePool)
 open Concurrent (PoolSteps PoolSafe)
-open Scheduled.Read (FiniteCode FinitePoolCode ReaderTables)
+open Scheduled.Read (FiniteCodeAt FinitePoolCodeAt ReaderTables)
 
-theorem caller_closesUsing {program : OpenCall.Program} {before after : Pool}
+theorem caller_closesUsing {program : OpenCall.Program} {depth : Bool} {before after : Pool}
     {schedule : List Nat}
-    (closes : ∀ {e : Source.Expr} {s s' : Sparse.State} {next : Thread}, FiniteCode e →
-      Scheduled.Step program s e next s' → ∀ out, next = .inl out → FiniteCode out)
-    (code : CallerCode before) (run : PoolSteps (Scheduled.Step program) before schedule after) :
-    CallerCode after := by
+    (closes : ∀ {e : Source.Expr} {s s' : Sparse.State} {next : Thread}, FiniteCodeAt depth e →
+      Scheduled.Step program s e next s' → ∀ out, next = .inl out → FiniteCodeAt depth out)
+    (code : CallerCodeAt depth before) (run : PoolSteps (Scheduled.Step program) before schedule after) :
+    CallerCodeAt depth after := by
   induction run with
   | refl => exact code
   | @cons start _ _ i _ chosen _ ih =>
@@ -39,14 +39,14 @@ theorem caller_closesUsing {program : OpenCall.Program} {before after : Pool}
       · rw [List.getElem?_set_ne selected] at found
         exact code found
 
-theorem caller_safeUsing {program : OpenCall.Program} {source : Pool} {thread : Thread}
-    (closes : ∀ {e : Source.Expr} {s s' : Sparse.State} {next : Thread}, FiniteCode e →
-      Scheduled.Step program s e next s' → ∀ out, next = .inl out → FiniteCode out) (code : CallerCode source)
+theorem caller_safeUsing {program : OpenCall.Program} {depth : Bool} {source : Pool} {thread : Thread}
+    (closes : ∀ {e : Source.Expr} {s s' : Sparse.State} {next : Thread}, FiniteCodeAt depth e →
+      Scheduled.Step program s e next s' → ∀ out, next = .inl out → FiniteCodeAt depth out) (code : CallerCodeAt depth source)
     (safe : PoolSafe (Scheduled.Step program) source) (lookup : source.threads[0]? = some thread) :
     PoolSafe (Activation.Step program) (runtimePool (thread, source.state)) := by
   have projected : PoolSafe (Scheduled.Step program) (runtimePool (thread, source.state)) :=
     project_safe lookup safe
-  have singleton : FinitePoolCode (runtimePool (thread, source.state)) := by
+  have singleton : FinitePoolCodeAt depth (runtimePool (thread, source.state)) := by
     intro i e found
     cases i with
     | zero =>

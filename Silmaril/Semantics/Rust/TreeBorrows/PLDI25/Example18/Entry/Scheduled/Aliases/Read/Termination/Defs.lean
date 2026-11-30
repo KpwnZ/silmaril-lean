@@ -6,18 +6,22 @@ public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Scheduler.Defs
 public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Read
 
-/-- Dispatch is restricted to the two literal callees with closed arguments.
-The only named lets return their binding. The remaining forms are the
-local caller operations and the fixed store scripts of the physical peers. -/
-@[expose] def FiniteCode : Source.Expr → Prop
+/-- The two outer call sites use closed arguments. The nested adapter also
+admits a single separately certified table name. -/
+@[expose] def FiniteCodeAt (nested : Bool) : Source.Expr → Prop
   | .val _ | .place _ => True
   | .call fn arg =>
-      (fn = .val [.function "f"] ∨ fn = .val [.function "g"]) ∧ arg.toResult.isSome = true
-  | .letE none rhs body => FiniteCode rhs ∧ FiniteCode body
-  | .letE (some name) rhs body => FiniteCode rhs ∧ body = .var name
-  | .copy e | .deref e _ | .free e | .endCall e => FiniteCode e
-  | .write p v => FiniteCode p ∧ FiniteCode v
+      (match nested with
+      | false => fn = .val [.function "f"] ∨ fn = .val [.function "g"]
+      | true => (fn = .val [.function "f"] ∨ fn = .val [.function "g"]) ∨ fn = .val [.function "h"]) ∧
+        arg.toResult.isSome = true
+  | .letE none rhs body => FiniteCodeAt nested rhs ∧ FiniteCodeAt nested body
+  | .letE (some name) rhs body => FiniteCodeAt nested rhs ∧ body = .var name
+  | .copy e | .deref e _ | .free e | .endCall e => FiniteCodeAt nested e
+  | .write p v => FiniteCodeAt nested p ∧ FiniteCodeAt nested v
   | _ => False
+
+abbrev FiniteCode := FiniteCodeAt false
 
 /-- The call budget pays for dispatch to the copy and binding. The caller's
 discard is counted separately by the surrounding let. -/
@@ -36,8 +40,10 @@ discard is counted separately by the surrounding let. -/
   (pool.threads.map threadRank).sum
 
 /-- All physically present running slots use the finite reader/caller syntax. -/
-@[expose] def FinitePoolCode (pool : Pool) : Prop :=
-  ∀ {i : Nat} {e : Source.Expr}, pool.threads[i]? = some (.inl e) → FiniteCode e
+@[expose] def FinitePoolCodeAt (nested : Bool) (pool : Pool) : Prop :=
+  ∀ {i : Nat} {e : Source.Expr}, pool.threads[i]? = some (.inl e) → FiniteCodeAt nested e
+
+abbrev FinitePoolCode := FinitePoolCodeAt false
 
 /-- The actual table entries used by the two permitted calls. -/
 structure ReaderTables (program : OpenCall.Program) (pF pG : Sparse.Place) : Prop where

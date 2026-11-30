@@ -51,6 +51,34 @@ theorem finite_covered {program : OpenCall.Program} {e : Source.Expr} {s s' : Sp
     Activation.Step program s e next s' :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Termination.finite_covered code step
 
+/-- The selected caller grammar is closed under certified table dispatch
+for either admitted set of call names. -/
+theorem finite_closesAt {program : OpenCall.Program} {nested : Bool}
+    (dispatch : ∀ name fn arg, program name = some fn → FiniteCodeAt nested (OpenCall.callExpr name arg) →
+      FiniteCodeAt nested (fn.apply arg))
+    {e : Source.Expr} {s s' : Sparse.State} {next : Thread}
+    (code : FiniteCodeAt nested e) (actual : Step program s e next s') :
+    ∀ out, next = .inl out → FiniteCodeAt nested out :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Termination.finite_closesAt
+    dispatch code actual
+
+theorem finite_coveredAt {program : OpenCall.Program} {nested : Bool} {e : Source.Expr} {s s' : Sparse.State}
+    {next : Thread} (code : FiniteCodeAt nested e) (step : Step program s e next s') :
+    Activation.Step program s e next s' :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Termination.finite_coveredAt code step
+
+theorem outer_call_code (depth : Bool) {name : String} (known : name = "f" ∨ name = "g")
+    (arg : Source.Result) : FiniteCodeAt depth (OpenCall.callExpr name arg) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Termination.outer_call_code depth known arg
+
+theorem after_g_codeAt (depth : Bool) (cell : Sparse.Place) (call : CallId) (side : Bool) :
+    FiniteCodeAt depth (OpenCall.afterG cell call side) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Termination.after_g_codeAt depth cell call side
+
+theorem after_f_codeAt (depth : Bool) (cell : Sparse.Place) (call : CallId) (argG : Source.Result) (side : Bool) :
+    FiniteCodeAt depth (OpenCall.afterF cell call argG side) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Termination.after_f_codeAt depth cell call argG side
+
 /-- All four ranked reader redexes and the resumed continuation are admitted. -/
 theorem reader_code {name : String} (known : name = "f" ∨ name = "g")
     {p : Sparse.Place} {arg : Source.Result} {rest : Source.Expr} {value : Sparse.Scalar}
