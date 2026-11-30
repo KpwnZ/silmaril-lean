@@ -1,6 +1,6 @@
 # SQLite 3.54.1 diagnostic predicates
 
-This receipt set covers three static C function names in the pinned diagnostic
+This receipt set covers four static C function names in the pinned diagnostic
 GCC and Clang `-O2 -fno-inline` shared libraries. Each row is a local
 `STT_FUNC` from the final unstripped `ET_DYN` file. Each compiler's instruction
 listing is admitted separately, and both listings for a function use the
@@ -12,6 +12,7 @@ same theorem to reach the generated C result. [Final ELF rows][rows] ·
 | `isFatalError` | `0x112a0` / 19 / 8 | `0x121a0` / 20 / 9 | 0 for `SQLITE_OK`, `SQLITE_BUSY` or `SQLITE_LOCKED`; 1 otherwise |
 | `allowedOp` | `0x14250` / 38 / 14 | `0x87770` / 40 / 15 | 1 for the signed `TK_EQ..TK_GE` interval or `TK_IN`, `TK_ISNULL`, `TK_IS`; 0 otherwise |
 | `operatorMask` | `0x14280` / 43 / 10 | `0x87830` / 45 / 11 | `WO_IN`, `WO_ISNULL`, `WO_IS`, or `WO_EQ << (op - TK_EQ)` on the eight tokens admitted by `allowedOp` |
+| `countLeadingZeros` | `0x19350` / 8 / 3 | `0x1ee70` / 8 / 3 | Number of leading zero bits for `1 ≤ m < 2^64` |
 
 The two predicate contracts cover all 32-bit EDI values and observe EAX.
 `MaskCorrect` observes AX, the value of the returned `u16`. The caller supplies
@@ -23,8 +24,11 @@ first near RET. Only RET reads data, at the original RSP. The returned
 state has the original memory and FS base, RIP from that slot and RSP plus
 eight. The GCC mask certificate and both predicate certificates preserve
 GPRs outside RAX, RCX, RDX and RSP. The Clang mask certificate preserves
-GPRs outside RAX, RCX, RDI and RSP. Entry flags and the high half of RDI are arbitrary.
-[Predicate machine contract][contract] · [Mask machine contract][syntax]
+GPRs outside RAX, RCX, RDI and RSP. These three contracts allow arbitrary
+entry flags and high halves of RDI. `ClzCorrect` takes the full nonzero RDI,
+observes EAX, and preserves all GPRs other than RAX and the RET update to RSP.
+It allows arbitrary entry flags and retires exactly three instructions.
+[Predicate machine contract][contract] · [Mask and CLZ machine contracts][syntax]
 
 ## Source and syntax
 
@@ -55,8 +59,18 @@ the entire eight-token domain, including all five shift counts 0 through
 4, and proves that every result fits `u16`. Probes cover missing assignment,
 self-initialization reads, unsupported promotion and non-inert discards,
 as well as an excluded token, excessive shift count, overflow and narrowing.
-Preprocessing, parsing, the typed projection and the profile joins are host
-evidence. Lean starts from the projected typed tree.
+
+For `countLeadingZeros`, both diagnostic preprocessors select the
+`__builtin_clzll` branch with `SQLITE_DISABLE_INTRINSIC` absent. The replay
+compares the expanded function and `u64` typedef chain and checks the
+eight-byte `unsigned long long` width. Clang projects the direct builtin
+call as a typed `u64 → i32` expression. The contract checks scalar
+representability and excludes zero. The source interpreter reports
+undefined behavior on zero, and the checked proof covers every input in
+the stated domain. Its readable result is `63 - floor(log₂ m)`.
+Preprocessing, parsing, typed projection and the ELF profile joins are host
+evidence. Lean starts from the projected typed tree and exact instruction
+bytes under the executable mapping and return-slot premises.
 [Source pins][source-pins] · [Generated definitions][generated]
 
 The ELF gate verifies full file hashes, executable segment and symbol-table
@@ -83,6 +97,16 @@ The syntax gate rejects altered shift and byte-register encodings and a
 cross-image listing. One agreement theorem connects both validated machine
 results to the generated C result on the same domain. [C result proofs][results]
 
+The two `countLeadingZeros` extents have the same eight bytes for
+`BSR RAX,RDI`, `XOR EAX,63` and `RET`. Each has independent host ELF and Open9
+syntax checks. Open9 stops at BSR for zero, leaving the destination
+undefined. For nonzero RDI, the BSR index is `floor(log₂ m)` and lies in
+`0..63`, so XOR with 63 yields the generated subtraction. This contributes
+one linked C name with two exact extents and zero different-stream pairs.
+The probes reject zero at the C domain and at BSR, altered instruction
+bytes in each ELF, and altered profile metadata.
+[Receipt manifest][rows] · [C result proofs][results]
+
 ## Replay
 
 Use the pinned [fixture toolchain][fixture] on Linux x86-64. The diagnostic
@@ -103,21 +127,6 @@ the warning-strict Lean build, transitive axiom audit and kernel replay.
 `replay.py --lean-only` runs the Lean steps on committed evidence and is
 part of scoped `make check`.
 
-## Remaining census candidate
-
-`countLeadingZeros` has byte-identical eight-byte GCC and Clang extents
-at `0x19350` and `0x1ee70`, with one normalized stream
-`BSR RAX,RDI; XOR EAX,63; RET`. A proof needs an unsigned 64-bit source
-formal and a typed projection of the pinned `__builtin_clzll` branch
-with a nonzero domain and a zero rejection probe. Open9 models BSR64 on
-nonzero input. The shared result proof would relate the decoded BSR
-index and XOR to the C leading-zero count.
-
-The JSON retains the candidate pair as census evidence. The six verified
-rows provide artifact and body digests,
-table and symbol indices, section, file offset, linked address, size, and
-certificate names for the separate [receipt ledger PR][ledger].
-
 [rows]: records.json
 [source-pins]: source.json
 [generated]: ../../Silmaril/Compiler/C/PureSpec/Sqlite/DiagnosticPredicates/Generated.lean
@@ -127,4 +136,3 @@ certificate names for the separate [receipt ledger PR][ledger].
 [replay]: replay.py
 [machine]: ../../Silmaril/Proofs/Elf/Corpus/SqliteDiagnosticPredicates/Execution.lean
 [fixture]: ../sqlite-pure-fixture/README.md
-[ledger]: https://github.com/hiloopai/silmaril-lean/pull/6359

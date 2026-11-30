@@ -101,4 +101,17 @@ def operatorMaskBody : Body [.i32] .u16 :=
                (.narrow16 (.literal .i32 128 (by decide))))))
          (.arg 0 (by decide)))
 
+def countLeadingZeros («m» : Int) : Int :=
+  (Int.ofNat (63 - Nat.log2 (Int.toNat («m»))))
+
+def countLeadingZerosContract : Contract where
+  symbol := "countLeadingZeros"
+  source := sourceSpan 1533671 1534208
+  signature := ⟨[.u64], .i32⟩
+  result := fun | [«m»] => countLeadingZeros «m» | _ => 0
+  precondition := some (fun | [m] => m ≠ 0 | _ => False)
+
+def countLeadingZerosBody : Body [.u64] .i32 :=
+  .ret (.clzll (.arg 0 (by decide)))
+
 end Silmaril.Compiler.C.PureSpec.Sqlite.DiagnosticPredicates

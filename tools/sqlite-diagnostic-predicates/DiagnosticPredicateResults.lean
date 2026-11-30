@@ -3,6 +3,7 @@ module
 public import Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.Thms
 public import Silmaril.Elf.Corpus.SqliteDiagnosticB.Thms
 public import Silmaril.Compiler.C.PureSpec.Sqlite.DiagnosticPredicates.Thms
+import Silmaril.X86.Ext9.Thms
 import Init.Omega
 
 @[expose] public section
@@ -27,6 +28,12 @@ example : check { maskGccSlice with bytes := maskGccSlice.bytes.set 13 0xd1 }.fu
     maskGccCode = false := by decide
 example : check { maskClangSlice with bytes := maskClangSlice.bytes.set 5 0x41 }.functionObject
     maskClangCode = false := by decide
+example : check { clzGccSlice with bytes := clzGccSlice.bytes.set 2 0xbc }.functionObject
+    clzCode = false := by decide
+example : check { clzClangSlice with bytes := clzClangSlice.bytes.set 6 0x3e }.functionObject
+    clzCode = false := by decide
+example : clzGccSlice.check clangArtifact = false := by decide
+example : clzClangSlice.check gccArtifact = false := by decide
 
 /-- Observe the two generated signed C results in EAX. -/
 def fatalResult (x : BitVec 32) : BitVec 32 :=
@@ -130,6 +137,70 @@ theorem maskGcc : MaskCorrect maskGccObject [.rax, .rcx, .rdx] maskResult 10 :=
 theorem maskClang : MaskCorrect maskClangObject [.rax, .rcx, .rdi] maskResult 11 :=
   mask_agrees maskClang_validates
 
+/-- Observe the generated signed `int` in EAX over the nonzero RDI domain. -/
+def clzResult (x : BitVec 64) (_ : x ≠ 0#64) : BitVec 32 :=
+  BitVec.ofInt 32 (countLeadingZerosContract.result [Int.ofNat x.toNat])
+
+theorem clzDomain_iff (x : BitVec 64) :
+    x ≠ 0#64 ↔ countLeadingZerosContract.domain [Int.ofNat x.toNat] := by
+  have fits : Silmaril.Compiler.C.PureSpec.Scalar.u64.inRange (x.toNat : Int) = true := by
+    change decide (0 ≤ (x.toNat : Int) ∧ (x.toNat : Int) < 18446744073709551616) = true
+    exact decide_eq_true ⟨Int.natCast_nonneg _, Int.ofNat_lt.mpr x.isLt⟩
+  change x ≠ 0#64 ↔ (Silmaril.Compiler.C.PureSpec.Scalar.u64.inRange (x.toNat : Int) = true ∧
+    True) ∧ (x.toNat : Int) ≠ 0
+  simp only [fits, true_and, Int.ofNat_ne_zero, ne_eq, ← BitVec.toNat_inj,
+    BitVec.toNat_ofNat, Nat.zero_mod]
+
+private theorem xor63 (index : Nat) (fits : index < 64) :
+    BitVec.ofNat 32 index ^^^ 63#32 = BitVec.ofNat 32 (63 - index) := by
+  let low := BitVec.ofNat 6 index
+  have widened : low.setWidth 32 = BitVec.ofNat 32 index :=
+    BitVec.setWidth_ofNat_of_le_of_lt (by decide) fits
+  rw [← widened]
+  change low.setWidth 32 ^^^ (BitVec.allOnes 6).setWidth 32 = BitVec.ofNat 32 (63 - index)
+  rw [← BitVec.setWidth_xor, BitVec.xor_allOnes]
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_setWidth_of_le (by decide), BitVec.toNat_not,
+    show low.toNat = index from Nat.mod_eq_of_lt fits, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (by omega)]
+
+theorem clzEval_sound (x : BitVec 64) (nonzero : x ≠ 0#64) :
+    clzEval x nonzero = clzResult x nonzero := by
+  have positive : x.toNat ≠ 0 := by simpa [← BitVec.toNat_inj] using nonzero
+  have fits : Nat.log2 x.toNat < 64 := (Nat.log2_lt positive).mpr x.isLt
+  change BitVec.ofNat 32 (Silmaril.X86.Ext9.bsrIndex x) ^^^ 63#32 =
+    BitVec.ofNat 32 (63 - Nat.log2 x.toNat)
+  rw [Silmaril.X86.Ext9.bsrIndex_eq_log2 x nonzero]
+  exact xor63 _ fits
+
+theorem clzSource (x : BitVec 64) (nonzero : x ≠ 0#64) :
+    (countLeadingZerosBody.run [Int.ofNat x.toNat]).map (BitVec.ofInt 32) = .ok (clzResult x nonzero) :=
+  congrArg (Except.map (BitVec.ofInt 32))
+    (clz_checked.evaluates [Int.ofNat x.toNat] ((clzDomain_iff x).mp nonzero))
+
+example : ¬ countLeadingZerosContract.domain [0] := by
+  intro admit
+  exact admit.2 rfl
+
+example : countLeadingZerosBody.run [0] = .error (.undefined "__builtin_clzll on zero") := rfl
+example : countLeadingZerosBody.run [1] = .ok 63 := rfl
+example : countLeadingZerosBody.run [2^63] = .ok 0 := rfl
+
+open Silmaril.X86 in
+example (s : State) (mem : Silmaril.Process.Memory) (zero : s.read .rdi = 0#64) :
+    Ext9.exec Instructions.bsrRdi s mem 4 = .undefinedCondition .e := by
+  simp [Ext9.exec, Ext9.execNew, Ext.readRM, Ext.Sz.read, zero]
+
+private theorem clz_agrees {f : FunctionObject} (proof : ClzCorrect f clzEval) :
+    ClzCorrect f clzResult := by
+  intro bias m exit mapped call nonzero
+  obtain ⟨s, frame, value, trace⟩ := proof mapped call nonzero
+  exact ⟨s, frame, value.trans (clzEval_sound _ nonzero), trace⟩
+
+theorem clzGcc : ClzCorrect clzGccObject clzResult := clz_agrees clzGcc_validates
+
+theorem clzClang : ClzCorrect clzClangObject clzResult := clz_agrees clzClang_validates
+
 end DiagnosticPredicateResults
 
 #print axioms Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.fatalGcc_syntax
@@ -160,3 +231,13 @@ end DiagnosticPredicateResults
 #print axioms DiagnosticPredicateResults.maskEval_sound
 #print axioms DiagnosticPredicateResults.maskGcc
 #print axioms DiagnosticPredicateResults.maskClang
+#print axioms Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.clzGcc_syntax
+#print axioms Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.clzClang_syntax
+#print axioms Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.clzGcc_validates
+#print axioms Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.clzClang_validates
+#print axioms Silmaril.Compiler.C.PureSpec.Sqlite.DiagnosticPredicates.clz_checked
+#print axioms DiagnosticPredicateResults.clzDomain_iff
+#print axioms DiagnosticPredicateResults.clzSource
+#print axioms DiagnosticPredicateResults.clzEval_sound
+#print axioms DiagnosticPredicateResults.clzGcc
+#print axioms DiagnosticPredicateResults.clzClang

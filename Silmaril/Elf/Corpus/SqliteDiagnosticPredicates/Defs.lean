@@ -29,6 +29,8 @@ abbrev maskLea := baseI (.lea .d .rcx ⟨.reg .rdi, none, 0xffffffca#32, by deci
 abbrev addDil := Ext9.Instr.ext8 (.new (.aluI .add (.reg (.low .rdi)) 0xca#8))
 abbrev shiftEax := baseI (.shift .d .shl (.reg .rax) .cl)
 abbrev shiftEcx := baseI (.shift .d .shl (.reg .rcx) (.imm 7#8))
+abbrev bsrRdi := Ext9.Instr.new (.bsr .q .rax (.reg .rdi))
+abbrev xorClz := baseI (.aluI8 .d .xor (.reg .rax) 63#8)
 
 end Instructions
 
@@ -85,6 +87,13 @@ theorem allowedClang_syntax :
 theorem maskGcc_syntax : PureLeaf.Listing.check maskGccObject maskGccCode = true := by decide
 theorem maskClang_syntax : PureLeaf.Listing.check maskClangObject maskClangCode = true := by decide
 
+/-- Both ELF bodies have these instruction bytes. Each object is checked separately. -/
+def clzCode : List Entry :=
+  [⟨0, 4, bsrRdi⟩, ⟨4, 3, xorClz⟩, ⟨7, 1, nearRet⟩]
+
+theorem clzGcc_syntax : PureLeaf.Listing.check clzGccObject clzCode = true := by decide
+theorem clzClang_syntax : PureLeaf.Listing.check clzClangObject clzCode = true := by decide
+
 /-- The two bodies reject exactly the three low-word status codes. -/
 def fatalEval (x : BitVec 32) : BitVec 32 :=
   if x == 0#32 || x == 5#32 || x == 6#32 then 0 else 1
@@ -113,5 +122,18 @@ def MaskCorrect (f : FunctionObject) (scratch : List Reg) (spec : BitVec 32 → 
       (s.fsBase = m.core.fsBase ∧ ∀ r, r ∉ scratch → s.read r = m.core.read r) ∧
       (s.read .rax).setWidth 16 = spec ((m.core.read .rdi).setWidth 32) ∧
       FirstReturn exit (m.core.read .rsp).toNat steps m (finishRegisters m exit s)
+
+/-- BSR computes a bit index only when its full 64-bit source is nonzero. -/
+def clzEval (x : Word) (_ : x ≠ 0#64) : BitVec 32 :=
+  BitVec.ofNat 32 (Ext9.bsrIndex x) ^^^ 63#32
+
+/-- Observe EAX after BSR64, XOR32 and the first near RET. Only RET reads data.
+The pre-return state preserves FS base and every GPR other than RAX. -/
+def ClzCorrect (f : FunctionObject) (spec : (x : Word) → x ≠ 0#64 → BitVec 32) : Prop :=
+  ∀ {bias m exit}, EntryMapped f bias m → CallReady m exit →
+    ∀ nonzero : m.core.read .rdi ≠ 0#64,
+    ∃ s, (s.fsBase = m.core.fsBase ∧ ∀ r, r ≠ .rax → s.read r = m.core.read r) ∧
+      (s.read .rax).setWidth 32 = spec (m.core.read .rdi) nonzero ∧
+      FirstReturn exit (m.core.read .rsp).toNat 2 m (finishRegisters m exit s)
 
 end Silmaril.Elf.Corpus.SqliteDiagnosticPredicates
