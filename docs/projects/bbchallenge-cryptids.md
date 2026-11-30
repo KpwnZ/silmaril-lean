@@ -204,6 +204,9 @@ numbers start at 1. The respective source packages give proofs or written
 arguments with different scopes. No theorem from those packages is imported.
 [License scope](https://github.com/Mira-Cult/math/blob/6fddf84c6226bd97000bea7c78d4a815349c88b9/turing-machines/ATTRIBUTION.md#license-choice)
 
+The [external beeper catalogue](external-beeper-catalogue.md) pins and verifies
+the two NP/coNP pairs and the P/NP pair independently of their wiki listing.
+
 ### Other models
 
 | Model | Wiki entry | Coverage and convention |
