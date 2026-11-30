@@ -64,6 +64,16 @@ theorem execExpr_compare_iff_denoteExpr (program : Program) (available : List De
   change denoteExpr program available (.compare op left right) state = out ↔ _
   simp only [denoteExpr, denoteExprWith]
 
+/-- A scalar operator only runs after its operands succeed in order. -/
+theorem execExpr_scalarOp_iff_denoteExpr (program : Program) (available : List DeclarationId)
+    (op : Lists.ScalarOp) (operands : List Expr) (state : State) (out : Outcome Lists.Value) :
+    ExecExpr program available state (.scalarOp op operands) out ↔
+      Outcome.resume ((operands.mapM (denoteExpr program available)) state) op.apply = out := by
+  rw [Functions.execExpr_iff_denoteExpr]
+  change denoteExpr program available (.scalarOp op operands) state = out ↔ _
+  simp only [denoteExpr, denoteExprWith]
+  rw [List.mapM_subtype (g := denoteExpr program available) (fun _ _ => rfl), List.unattach_attach]
+
 /-- Native return delivers the direct expression result or error with its exact residual state. -/
 theorem exec_returnExpr_iff_denoteExpr (program : Program) (available : List DeclarationId)
     (expression : Expr) (state : State) (out : Outcome Flow) :

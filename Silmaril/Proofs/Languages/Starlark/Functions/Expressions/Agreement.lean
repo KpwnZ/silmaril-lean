@@ -60,6 +60,13 @@ private theorem denote_slice (program : Program) (available : List DeclarationId
   change Outcome.resume (operands.attach.unattach.mapM meaning state) readSliceOperands = _
   rw [List.unattach_attach]
 
+private theorem denote_scalarOp (program : Program) (available : List DeclarationId)
+    (bodyMeaning : ClosureMeaning available) (state : State) (op : ScalarOp) (operands : List Lowering.Expr) :
+    denoteExprWith program available bodyMeaning (.scalarOp op operands) state =
+      Outcome.resume (operands.mapM (denoteExprWith program available bodyMeaning) state) op.apply := by
+  rw [denoteExprWith]
+  rw [List.mapM_subtype (g := denoteExprWith program available bodyMeaning) (fun _ _ => rfl), List.unattach_attach]
+
 private theorem denote_dict (program : Program) (available : List DeclarationId)
     (bodyMeaning : ClosureMeaning available) (state : State) (entries : List (Lowering.Expr × Lowering.Expr)) :
     let meaning := denoteExprWith program available bodyMeaning
@@ -151,6 +158,7 @@ theorem denote_eq_of_evaluates {program : Program} {available : List Declaration
     simp only [denoteExprWith, leftIH, Outcome.resume, rightIH]
   | compareLeftError _ ih => simp only [denoteExprWith, ih, Outcome.resume]
   | slice ran ih => rw [denote_slice, ih]
+  | scalarOp ran ih => rw [denote_scalarOp, ih]
   | call operands applied ih =>
     rw [denote_call, ih, Outcome.resume]
     exact application_eq closureEq applied
@@ -302,6 +310,9 @@ theorem evaluates_denote (program : Program) (available : List DeclarationId)
   | @slice receiver start stop stride _ ih =>
     rw [denote_slice]
     exact .slice (operands_denote program available calls bodyMeaning [receiver, start, stop, stride] ih state)
+  | @scalarOp op operands _ ih =>
+    rw [denote_scalarOp]
+    exact .scalarOp (operands_denote program available calls bodyMeaning operands ih state)
   | @compare op left right _ _ leftIH rightIH =>
     rw [denoteExprWith]
     have ran := leftIH state
@@ -409,6 +420,10 @@ theorem admits_all_atoms (expression : Lowering.Expr) : AdmittedWith (fun _ => T
   | slice receiver start stop stride =>
     refine .slice fun operand member => ?_
     have := sliceOperandSize member
+    exact admits_all_atoms operand
+  | scalarOp op operands =>
+    refine .scalarOp fun operand member => ?_
+    have := List.sizeOf_lt_of_mem member
     exact admits_all_atoms operand
   | logical op left right => exact .logical (admits_all_atoms left) (admits_all_atoms right)
   | compare op left right => exact .compare (admits_all_atoms left) (admits_all_atoms right)

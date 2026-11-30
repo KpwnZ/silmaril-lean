@@ -418,6 +418,21 @@ private theorem simSlice {program : Program} {available : List DeclarationId}
     intro saved
     simp only [denote, bind, EStateM.bind, saved_read saved free]
 
+private theorem simScalarOp {program : Program} {available : List DeclarationId}
+    {s : State} {op : ScalarOp} {operands : List SourceExpr} {out : Outcome (List Value)}
+    (ih : SimulatesMany program available s operands out) :
+    Simulates program available s (.scalarOp op operands) (Outcome.resume out op.apply) := by
+  cases out with
+  | error => exact simCollectionError ih (fun base target => ⟨_, emit_scalarOp op operands target base⟩)
+  | ok values state =>
+    change Simulates program available s (.scalarOp op operands) (op.apply values state)
+    refine simCollection ih (scalarOpAction op values) (fun _ reads => .scalarOp op (operandList reads))
+      (fun base target => emit_scalarOp op operands target base) ?_
+    intro base w free
+    dsimp only
+    intro saved
+    simp only [denote, bind, EStateM.bind, saved_read saved free]
+
 private def SimulatesEntries (program : Program) (available : List DeclarationId) (receiver : Value)
     (s : State) (entries : List (SourceExpr × SourceExpr)) (out : Outcome Unit) : Prop :=
   SameScope (finishState out) s ∧
@@ -793,6 +808,7 @@ private theorem simulates {program : Program} {available : List DeclarationId}
     exact simCollectionError (simManyHeadError ih)
       (fun start target => ⟨_, emit_compare op left right target start⟩)
   | slice _ ih => exact simSlice ih
+  | scalarOp _ ih => exact simScalarOp ih
   | call _ applied ih => exact simCall ih applied
   | callError _ ih => exact simCallError ih
   | branch _ checked _ test selected => exact simBranch test checked selected
