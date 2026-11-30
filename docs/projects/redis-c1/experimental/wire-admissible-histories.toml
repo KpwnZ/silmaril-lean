@@ -1,0 +1,27 @@
+schema = 1
+status = "experimental"
+reference = "../reference.json"
+documentation = "wire-admissible-histories.md"
+upstream_refinement = "unproved"
+
+[profile]
+framing = "Silmaril.Servers.Redis.Wire.readFrame"
+argv = ["list-argv-coverage.toml", "hash-argv-coverage.toml", "set-argv-coverage.toml"]
+typed_history = "admissible-histories.toml"
+premise = "One clean bounded byte log per client, with one admitted frame per slot and invocation positions increasing in byte order"
+observation = ["Identified serial operations", "Concrete ordered replies", "Entire final typed store"]
+exclusions = ["Transactions", "Timing and real-time constraints", "Cluster", "Network semantics"]
+
+[evidence]
+defs = "Silmaril/Servers/Redis/WireHistory/Defs.lean"
+theorems = "Silmaril/Servers/Redis/WireHistory/Thms.lean"
+checks = "Silmaril/Servers/Redis/WireHistory/Checks.lean"
+dispatch = ["names_disjoint", "dispatch_iff", "dispatch_none_iff", "decode_iff"]
+family_agreement = ["decode_list", "decode_hash", "decode_set", "stepWith_ofList", "stepWith_ofHash", "stepWith_ofSet"]
+frame_agreement = ["driveFrameWith_executed_iff", "driveFrameWith_rejected_iff", "driveFrameWith_blocked_iff", "driveFrame_observed_iff"]
+history_agreement = ["decodeLog_iff", "wireReplay_iff", "wireOutcomes_iff"]
+
+[empirical]
+runtime_pin = "../reference.json#runtime.image"
+command = "python3 -B tests/servers/redis-data/check_wire_history.py"
+observations = ["RESP2 replies from the checked serial interleaving", "Logical contents of the fixture keys", "Total key count"]

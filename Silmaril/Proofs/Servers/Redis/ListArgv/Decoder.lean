@@ -12,7 +12,7 @@ open Silmaril.Servers.Redis.ListArgv
 open Silmaril.Servers.Redis.ListArgv.Grammar
 open Silmaril.Servers.Redis.Data.Lists (Request)
 
-private theorem name_iff (word : Bytes) (name : Name) :
+theorem lookup_name_iff (word : Bytes) (name : Name) :
     name? word = some name ↔ word = name.token := by
   constructor
   · intro found
@@ -361,10 +361,10 @@ theorem decode_iff (argv : List Bytes) (request : Request) :
       split
       · simp
       · rename_i found
-        exact fun h => .command ((name_iff ..).mp found) (args_sound h)
+        exact fun h => .command ((lookup_name_iff ..).mp found) (args_sound h)
   · intro h
     cases h with
-    | command name args => simp [decode, (name_iff ..).mpr name, args_complete args]
+    | command name args => simp [decode, (lookup_name_iff ..).mpr name, args_complete args]
 
 theorem driveFrame_executed_iff (limits : Data.Limits) (store : Data.Store) (id : Nat)
     (bytes rest : Bytes) (request : Request) (reply : Data.Response) (next : Data.Store) :
