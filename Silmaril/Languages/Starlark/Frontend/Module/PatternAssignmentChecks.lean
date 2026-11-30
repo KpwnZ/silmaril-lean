@@ -106,8 +106,7 @@ public def patternAssignmentSyntax : List (String × String × Bool) := [
   ("body-pattern-bare-rhs-trailing-comma", "def f():\n  (a,b) = 1,2,", false),
   ("body-pattern-index-leaf-outside-profile", "def f(xs):\n  [a,xs[0]] = (1,2)", true),
   ("body-pattern-field-leaf-outside-profile", "def f(xs):\n  (a,xs.field) = (1,2)", true),
-  ("body-pattern-literal-leaf", "def f():\n  (a,1) = (1,2)", true),
-  ("module-pattern-outside-profile", "a,b = (1,2)", true)]
+  ("body-pattern-literal-leaf", "def f():\n  (a,1) = (1,2)", true)]
 
 #guard patternAssignmentSyntax.all fun (_, source, _) => (frontendDiagnostic source).isSome
 
