@@ -5,6 +5,30 @@ import Silmaril.Proofs.Semantics.Rust.BorrowRelation.OrdinarySharedRead.Trace
 
 public section
 
+/-!
+# Ordinary shared-read agreement across RustBelt, POPL20 Stacked Borrows, and Tree Borrows
+
+Kernel-checked theorems for the canonical post-setup, single-location ordinary shared-read
+fragment (proved in `Silmaril.Proofs.Semantics.Rust.BorrowRelation.OrdinarySharedRead.Trace`;
+see `docs/projects/rust-ordinary-shared-read.md` for detailed notes):
+
+- `wordOfByte_toNat` proves the unsigned `UInt8` → `BitVec 32` embedding is value-preserving.
+- `stack_access` proves `POPL20.AccessRel` succeeds at index `0` without mutating the stack
+  for any `TopShared` stack and any `ActiveCalls`.
+- `tree_shared_exists` proves the canonical `.shared` retag from `TreeBorrows.State.initial`
+  succeeds and issues `treeTag = [1]` for every byte.
+- `agreement` proves that every finite read history over aliasing RustBelt handles
+  (`HandlesAt`) succeeds in all three models, preserves each starting state, and produces
+  the same byte sequence (zero-extended as `BitVec 32` in RustBelt, observed via the
+  metadata-guarded `stackReads` adapter for POPL20, and returned as `.read byte` in
+  Tree Borrows).
+
+All theorem statements use only the public interfaces of the three slices (the private
+proof uses `import all` of `TreeBorrows.Defs` only to unfold `State.initial`/`State.step`).
+These results do not establish an equivalence of the full POPL 2018 RustBelt, POPL 2020
+Stacked Borrows, or PLDI 2025 Tree Borrows operational semantics, nor of Miri.
+-/
+
 namespace Silmaril.Semantics.Rust.BorrowRelation.OrdinarySharedRead
 
 open StackedBorrows

@@ -98,10 +98,11 @@ Why these three actions separate the two models:
 [Stacked Borrows §§6.2–6.3, Figs. 3–4][stacked-pdf] ·
 [Tree Borrows §2.2 (Example 7), Fig. 1, and §3.2][tree-pdf]
 
-The separate POPL20 Stacked Borrows module provides `access1` for explicit
-reads. A read disables `Unique` items above the grantor. Tree Borrows preserves
-a foreign `.reserved` tag and freezes a foreign `.unique` tag on reads. A
-relation for reads through older tags would need to account for these effects.
+The separate [POPL20 Stacked Borrows](../../Silmaril/Semantics/Rust/StackedBorrows/POPL20/Defs.lean)
+module provides metadata-only `access1` for explicit reads. A read disables
+`Unique` items above the grantor. Tree Borrows preserves a foreign `.reserved`
+tag and freezes a foreign `.unique` tag on reads. A relation for reads through
+older tags would need to account for these effects.
 [Stacked Borrows §6.2, Fig. 3][stacked-pdf] ·
 [Tree Borrows §2.2, Fig. 1][tree-pdf]
 
@@ -117,10 +118,12 @@ preserve all ordinary slots.
 [Preservation theorems](../../Silmaril/Semantics/Rust/RustBelt/Thms.lean)
 
 `BorrowRelation.OrdinarySharedRead.agreement` compares the return values of
-ordinary shared loads from one initialized byte across RustBelt, POPL20
-Stacked Borrows, and Tree Borrows. It uses RustBelt's ordinary `.read`, a
-matching top shared item for POPL20 `access1`, and the first shared child of
-the Tree Borrows root. [Three-model ordinary shared reads](rust-ordinary-shared-read.md)
+post-setup ordinary shared loads from one initialized byte across RustBelt,
+POPL20 Stacked Borrows, and Tree Borrows. It uses RustBelt's ordinary `.read`
+(with `UInt8` zero-extended to `BitVec 32`), a matching top shared item for
+metadata-only POPL20 `access1` paired with an externally supplied read-only
+byte (`stackReads`), and the first shared child `[1]` of the Tree Borrows root.
+[Three-model ordinary shared reads](rust-ordinary-shared-read.md)
 
 The three-model theorem concerns observable return values in the Lean
 read-only fragment. In the POPL 2018 paper, ordinary shared loads are justified
