@@ -17,7 +17,7 @@ namespace Silmaril.Languages.Python.Compile.Closure.Run
 
 open Core.Closure (CodeRef Heap Layout Value)
 open Core.Closure.Dispatch (Entry)
-open Core.Closure.Executor (Operand NameRead State Event)
+open Core.Closure.Executor (Operand NameRead PreparedArgument State Event)
 
 inductive NameReadTranslation {layout : Layout} : Body.Expr layout → NameRead layout → Prop where
   | slot (slot : Core.Closure.Slot layout) : NameReadTranslation (.read slot) (.slot slot)
@@ -77,35 +77,48 @@ def operand? {layout : Layout} : (source : Body.Expr layout) →
     return ⟨.binaryInt .mul lhs.val rhs.val, .mulInt lhs.property rhs.property⟩
   | _ => none
 
-inductive NameReadsTranslation {layout : Layout} :
-    List (Body.Expr layout) → List (NameRead layout) → Prop where
-  | nil : NameReadsTranslation [] []
-  | cons {source target sources targets}
-      (first : NameReadTranslation source target) (rest : NameReadsTranslation sources targets) :
-      NameReadsTranslation (source :: sources) (target :: targets)
+inductive PreparedArgumentTranslation {layout : Layout} :
+    Body.Expr layout → PreparedArgument layout → Prop where
+  | name {source target} (read : NameReadTranslation source target) :
+      PreparedArgumentTranslation source (.name target)
+  | text (value : Core.Text) : PreparedArgumentTranslation (.text value) (.text value)
 
-def nameReads? {layout : Layout} : (sources : List (Body.Expr layout)) →
-    Option {reads // NameReadsTranslation sources reads}
+def preparedArgument? {layout : Layout} : (source : Body.Expr layout) →
+    Option {target // PreparedArgumentTranslation source target}
+  | .text value => some ⟨.text value, .text value⟩
+  | source => (nameRead? source).map fun read => ⟨.name read.val, .name read.property⟩
+
+inductive PreparedArgumentsTranslation {layout : Layout} :
+    List (Body.Expr layout) → List (PreparedArgument layout) → Prop where
+  | nil : PreparedArgumentsTranslation [] []
+  | cons {source target sources targets}
+      (first : PreparedArgumentTranslation source target) (rest : PreparedArgumentsTranslation sources targets) :
+      PreparedArgumentsTranslation (source :: sources) (target :: targets)
+
+def preparedArguments? {layout : Layout} : (sources : List (Body.Expr layout)) →
+    Option {arguments // PreparedArgumentsTranslation sources arguments}
   | [] => some ⟨[], .nil⟩
   | source :: rest => do
-    let first ← nameRead? source
-    let tail ← nameReads? rest
+    let first ← preparedArgument? source
+    let tail ← preparedArguments? rest
     return ⟨first.val :: tail.val, .cons first.property tail.property⟩
 
 /-- Only prepared call operands use this rule. An outer call continues
 to use its full frame and result continuation. -/
 inductive ArgumentTranslation {layout : Layout} : Body.Expr layout → Operand layout → Prop where
   | operand {source target} (checked : OperandTranslation source target) : ArgumentTranslation source target
-  | preparedCall {source arguments receiver reads}
-      (callee : NameReadTranslation source receiver) (inputs : NameReadsTranslation arguments reads) :
-      ArgumentTranslation (.call source arguments) (.preparedCall receiver reads)
+  | text (value : Core.Text) : ArgumentTranslation (.text value) (.literal (.text value))
+  | preparedCall {source arguments receiver inputs}
+      (callee : NameReadTranslation source receiver) (checked : PreparedArgumentsTranslation arguments inputs) :
+      ArgumentTranslation (.call source arguments) (.preparedCall receiver inputs)
 
 def argument? {layout : Layout} : (source : Body.Expr layout) →
     Option {target // ArgumentTranslation source target}
+  | .text value => some ⟨.literal (.text value), .text value⟩
   | .call callee arguments => do
     let receiver ← nameRead? callee
-    let reads ← nameReads? arguments
-    return ⟨.preparedCall receiver.val reads.val, .preparedCall receiver.property reads.property⟩
+    let inputs ← preparedArguments? arguments
+    return ⟨.preparedCall receiver.val inputs.val, .preparedCall receiver.property inputs.property⟩
   | expression => (operand? expression).map fun checked => ⟨checked.val, .operand checked.property⟩
 
 inductive ArgumentsTranslation {layout : Layout} : List (Body.Expr layout) → List (Operand layout) → Prop where

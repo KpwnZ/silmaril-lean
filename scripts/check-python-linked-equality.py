@@ -45,10 +45,10 @@ private def linkedEquality (source : Source.Module) (supplyHelper : Bool)
 """
 
 
-def execute(source, helpers, preamble, *, supply_type=False):
-    arities = {"___assertEqual": ("self", "other"), "___assertTrue": ("self",)}
+def execute(source, helpers, preamble, *, supply_type=False, extra_builtins=None):
+    arities = {"___assertEqual": ("self", "other"), "___assertTrue": ("self",), "___assertFalse": ("self",)}
     traced = {helpers[name].__code__: arguments for name, arguments in arities.items() if name in helpers}
-    builtins = {"object": object}
+    builtins = {"object": object, **(extra_builtins or {})}
     if supply_type:
         builtins["type"] = type
     namespace = {"__builtins__": builtins}
