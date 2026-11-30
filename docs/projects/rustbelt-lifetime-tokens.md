@@ -599,8 +599,45 @@ literal through nonnegative integers to all integers, shortens a static
 shared reference, and reads it with the local token loan.
 [Frozen composition][source-type-incl-trans] · [Lean client][packed-checks]
 
+## Guarded recursive packed types
+
+`TyWf` carries a lifetime list and an external context alongside the packed
+type. `ty_outlives_E_elctx_sat` uses the list-subpermutation premise and
+local inclusion `α ⊑ β` to derive every `α ⊑ κ` requested by the metadata
+from `β ⊑ κ` in the caller's external context. The fixpoint computes
+metadata in the source's two passes, first projecting lifetimes and then
+projecting the external context with those lifetimes.
+[Frozen TyWf and outlives rule][source-type-wf] ·
+[Frozen context satisfiability][source-external-sat] ·
+[Frozen fixpoint][source-type-fixpoint]
+
+`TypeContractive` uses the source's asymmetric distance, with size equal,
+sharing at index `n` and ownership strictly below `n`. For `sharedRef κ`,
+ownership delegates to the input's sharing at `κ`. Sharing places that
+derived ownership under a later in an actual fractured borrow predicate.
+Two iterations give an ordinary Iris contraction. The construction uses
+`fixpointK 2` on the packed COFE with the frozen boolean seed, so the result
+has all four packed laws. `fixpoint_unfold_eqtype` gives inclusion in both
+directions at the same external and local contexts.
+[Frozen type distance][source-type-dist2] ·
+[Frozen shared constructor][source-shr-contractive] ·
+[Frozen boolean][source-type-bool] · [Lean recursion API][packed-recursive]
+
+The checked instance composes the frozen fixpoint and shared-reference
+constructors. For `R = type_fixpoint (sharedRef κ)`, ownership of a singleton
+location is `R.shared κ` there. The sharing equation contains `▷ R.own`
+for the values in the lent cells. The type has size one, lifetime metadata
+`[κ]` and external metadata `[(κ, κ)]`. A client unfolds the pointee
+under another shared reference and shortens the outer lifetime with the
+existing contextual covariance rule.
+[Frozen unfolding inclusion][source-fixpoint-eqtype] · [Lean client][packed-recursive-checks]
+
 ## Remaining lifetime rules and adequacy
 
+- The recursive milestone covers the shared-reference constructor and
+  bidirectional fold/unfold inclusion. The source's general
+  `fixpoint_mono` between distinct constructors and its recursive
+  `Copy`, `Send`, and `Sync` instances remain open.
 - The CPS model has a WP adequacy bridge and closed soundness from semantic
   typing of `main`. Semantic typing proofs for the remaining language rules,
   including lifetime creation and ending, are needed to cover the source
@@ -619,6 +656,7 @@ lake build --wfail +Silmaril.Semantics.Rust.RustBelt.Lifetime.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.Nested.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.Subtype.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.PackedType.Checks \
+  +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.PackedType.Recursive.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Checks
 scripts/check-layout.sh
@@ -687,6 +725,15 @@ scripts/check-layout.sh
 [source-type-incl-trans]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L542-573
 [packed-thms]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/PackedType/Thms.lean
 [packed-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/PackedType/Checks.lean
+[packed-recursive]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/PackedType/Recursive/Thms.lean
+[packed-recursive-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/PackedType/Recursive/Checks.lean
+[source-type-wf]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L56-74
+[source-external-sat]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lft_contexts.v#L273-288
+[source-type-dist2]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L269-373
+[source-type-fixpoint]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/fixpoint.v#L6-38
+[source-fixpoint-eqtype]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/fixpoint.v#L92-97
+[source-shr-contractive]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/shr_bor.v#L10-54
+[source-type-bool]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/bool.v#L10-19
 [source-lctx-incl]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lft_contexts.v#L86-90
 [source-subtype-tctx]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v#L217-223
 [shared-subtype-thms]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Shared/Subtype/Thms.lean
