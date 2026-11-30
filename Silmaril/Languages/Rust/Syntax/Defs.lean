@@ -204,6 +204,13 @@ inductive Expr where
       (body : Block)
   | breakExpr (span keywordSpan : Span) (target : Label) (value : Option Expr)
   | continueExpr (span keywordSpan : Span) (target : Label)
+  | whileExpr (span : Span) (label : Option LoopLabel) (keywordSpan : Span) (condition : Expr)
+      (openBrace closeBrace : Span) (body : Block)
+  /-- The pattern is one unmodified identifier, with its original spelling and span. -/
+  | forExpr (span : Span) (label : Option LoopLabel) (keywordSpan : Span) (pattern : Ident)
+      (inSpan : Span) (iterator : Expr) (openBrace closeBrace : Span) (body : Block)
+  | unlabeledBreak (span keywordSpan : Span) (value : Option Expr)
+  | unlabeledContinue (keywordSpan : Span)
 
 /-- A statement with a written semicolon. A `let` may omit its type annotation
 and has an initializer in this fragment. -/
@@ -236,7 +243,8 @@ def Expr.span : Expr → Span
   | .path span .. | .unit span | .natLit span .. | .paren span .. | .borrow span ..
   | .deref span .. | .assign span .. | .call span .. | .methodCall span .. | .multiPath span ..
   | .rawBorrow span .. | .numericLit span .. | .loopExpr span ..
-  | .breakExpr span .. | .continueExpr span .. => span
+  | .breakExpr span .. | .continueExpr span .. | .unlabeledBreak span .. | .unlabeledContinue span
+  | .whileExpr span .. | .forExpr span .. => span
   | .sourcePath source => source.span
   | .qualifiedPath qualified => qualified.span
   | .block body => body.span
