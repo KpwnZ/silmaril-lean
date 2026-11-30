@@ -29,6 +29,21 @@ def castEta : Deriv (⊥ : Bool) Γ (.let₁ castLoad HasType.newest) castLoad :
 theorem nested_cast_eta : Compares castEta :=
   fun γ ρ => equivalent_letEta castLoad γ ρ
 
+def readAgain : HasType Instr Γ (.snoc β Silmaril.unit) (.op (.load false) .unit) word :=
+  .op .unit
+
+def writeResult : HasType Instr Γ (.snoc β word) (.op (.store true) (.bv 0)) Silmaril.unit :=
+  .op (.sub .bv (.refl word))
+
+def castBind : Deriv (⊥ : Bool) Γ (.let₁ (.let₁ castLoad readAgain) writeResult)
+    (.let₁ castLoad (.let₁ readAgain writeResult.underBinder)) :=
+  .bindLet castLoad readAgain writeResult
+
+/-- Reassociation compares the actual typed witness for a nested cast,
+a second load, and a store of that load's result. -/
+theorem nested_cast_bind : Compares castBind :=
+  fun γ ρ => equivalent_bindLet castLoad readAgain writeResult γ ρ
+
 def exactUnit : LetIter.LocallyNameless.Derivation Instr Γ β .unit Silmaril.unit := .unit
 
 def pureDoubleCast : HasType Instr Γ β .unit Silmaril.unit :=
@@ -44,6 +59,25 @@ theorem imported_cast_middle :
     LetParIter.Equiv (⊥ : Bool) Γ (LetParIter.derivation exactUnit)
       (LetParIter.derivation exactUnit) :=
   .native exactUnit exactUnit ⟨.trans (.symm betaCast) betaCast⟩
+
+theorem nested_cast_beta : Compares betaCast :=
+  fun γ ρ => equivalent_letBeta .unit pureDoubleCast .unit γ ρ
+
+def castIdentity : HasType Instr Γ (.snoc β word) (.op .identity (.bv 0)) word :=
+  .sub (.op (.sub .bv (.refl word))) (.refl word)
+
+def feedbackBody : HasType Instr Γ (.snoc (.snoc β word) word)
+    (.iter .unit (.inl (.bv 1))) word :=
+  .iter .unit (.inl (.sub .bv (.refl word)))
+
+def feedbackBeta : Deriv (⊥ : Bool) Γ (.let₁ castIdentity feedbackBody)
+    (feedbackBody.instantiate castIdentity) :=
+  .letBeta (.op (f := Instr.identity) rfl .bv) castIdentity feedbackBody
+
+/-- Beta compares the derivation obtained by substituting a pure cast beneath
+the feedback binder and another cast. -/
+theorem cast_beta_under_feedback : Compares feedbackBeta :=
+  fun γ ρ => equivalent_letBeta (.op (f := Instr.identity) rfl .bv) castIdentity feedbackBody γ ρ
 
 def loop : HasType Instr Γ β (.iter .unit (.inr .unit)) Silmaril.empty :=
   .iter .unit (.inr .unit)

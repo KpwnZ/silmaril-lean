@@ -2,7 +2,7 @@ module
 
 public import Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Native.Comparison.Plan.Defs
 public import Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Native.Comparison.Thms
-public import Silmaril.Semantics.Brookes.Divergence.Simulation.Congruence.Thms
+public import Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.Congruence
 
 public section
 
@@ -16,45 +16,6 @@ open Silmaril.Isotope.LetIter.ProofRelevant.LocallyNameless (HasType)
 open Silmaril.Isotope.LetIter.ProofRelevant.LocallyNameless.TypedEquiv
 open Silmaril.Isotope.LetIter.ProofRelevant.Semantics
 open Silmaril.Semantics.Brookes.Divergence
-
-private def Simulates {A : Type} (p q : Lowered A) : Prop :=
-  ∃ sim : Machine.WeakSimulation.{0, 0, 0, 0, 0} p.machine q.machine,
-    ∃ rank, sim.relates rank p.entry q.entry
-
-private theorem simulates_bind {A B : Type} {p q : Lowered A} {k l : A → Lowered B}
-    (h : Simulates p q) (next : ∀ a, Simulates (k a) (l a)) :
-    Simulates (p.bind k) (q.bind l) := by
-  obtain ⟨seed, rank, related⟩ := h
-  let family a := Classical.choose (next a)
-  have entries (a : A) : ∃ r, (family a).relates r (k a).entry (l a).entry :=
-    Classical.choose_spec (next a)
-  let sim := seed.bind (Machine.WeakSimulation.indexed family)
-    (fun a => ⟨a, (k a).entry⟩) (fun a => ⟨a, (l a).entry⟩)
-    (fun a => (entries a).elim fun r hr => ⟨⟨a, r⟩, .member hr⟩)
-  exact ⟨sim, .inl rank, .first related⟩
-
-private theorem mutual_bind {A B : Type} {p q : Lowered A} {k l : A → Lowered B}
-    (h : p.MutuallySimulates q) (next : ∀ a, (k a).MutuallySimulates (l a)) :
-    (p.bind k).MutuallySimulates (q.bind l) :=
-  ⟨simulates_bind h.1 (fun a => (next a).1), simulates_bind h.2 (fun a => (next a).2)⟩
-
-private def iterate {A B : Type} (p : Lowered A) (body : A → Lowered (B ⊕ A)) : Lowered B :=
-  ⟨_, .inl p.entry, p.machine.iterateMachines (fun a => (body a).machine) (fun a => (body a).entry)⟩
-
-private theorem simulates_iterate {A B : Type} {p q : Lowered A} {k l : A → Lowered (B ⊕ A)}
-    (h : Simulates p q) (next : ∀ a, Simulates (k a) (l a)) :
-    Simulates (iterate p k) (iterate q l) := by
-  obtain ⟨seed, rank, related⟩ := h
-  let family a := Classical.choose (next a)
-  have entries (a : A) : ∃ r, (family a).relates r (k a).entry (l a).entry :=
-    Classical.choose_spec (next a)
-  let sim := seed.iterateMachines family (fun a => (k a).entry) (fun a => (l a).entry) entries
-  exact ⟨sim, .inl rank, .first related⟩
-
-private theorem mutual_iterate {A B : Type} {p q : Lowered A} {k l : A → Lowered (B ⊕ A)}
-    (h : p.MutuallySimulates q) (next : ∀ a, (k a).MutuallySimulates (l a)) :
-    (iterate p k).MutuallySimulates (iterate q l) :=
-  ⟨simulates_iterate h.1 (fun a => (next a).1), simulates_iterate h.2 (fun a => (next a).2)⟩
 
 variable {ν : Type} [DecidableEq ν] {Γ : Ctx ν SCType} {n : Nat}
   {β : BoundCtx SCType n} {a b : LetIter.LocallyNameless.Tm ν Instr n} {A : SCType}
@@ -82,20 +43,20 @@ theorem compares_of (rules : Discharge ν) (d : Deriv (⊥ : Bool) Γ da db) : C
       | .inr b => kh γ (ρ, b))
   | abort _ ih => exact fun γ ρ => mutual_bind (ih γ ρ) (fun e => nomatch e)
   | iter _ _ ih jh => exact fun γ ρ => mutual_iterate (ih γ ρ) (fun a => jh γ (ρ, a))
-  | letBeta hp d e => exact rules (.letBeta hp d e) trivial trivial
+  | letBeta hp d e => exact fun γ ρ => equivalent_letBeta hp d e γ ρ
   | letEta d => exact fun γ ρ => equivalent_letEta d γ ρ
   | unitEta d => exact fun γ ρ => equivalent_unitEta d γ ρ
-  | pairBeta d e f => exact rules (.pairBeta d e f) trivial trivial
+  | pairBeta d e f => exact fun γ ρ => equivalent_pairBeta d e f γ ρ
   | pairEta d => exact fun γ ρ => equivalent_pairEta d γ ρ
-  | caseBetaL d e f => exact rules (.caseBetaL d e f) trivial trivial
-  | caseBetaR d e f => exact rules (.caseBetaR d e f) trivial trivial
+  | caseBetaL d e f => exact fun γ ρ => equivalent_caseBetaL d e f γ ρ
+  | caseBetaR d e f => exact fun γ ρ => equivalent_caseBetaR d e f γ ρ
   | caseEta d => exact fun γ ρ => equivalent_caseEta d γ ρ
-  | bindOp d e => exact rules (.bindOp d e) trivial trivial
-  | bindLet d e f => exact rules (.bindLet d e f) trivial trivial
-  | bindLetPair d e f => exact rules (.bindLetPair d e f) trivial trivial
-  | bindLetCase d e f g => exact rules (.bindLetCase d e f g) trivial trivial
-  | bindPair d e => exact rules (.bindPair d e) trivial trivial
-  | bindCase d e f => exact rules (.bindCase d e f) trivial trivial
+  | bindOp d e => exact fun γ ρ => equivalent_bindOp d e γ ρ
+  | bindLet d e f => exact fun γ ρ => equivalent_bindLet d e f γ ρ
+  | bindLetPair d e f => exact fun γ ρ => equivalent_bindLetPair d e f γ ρ
+  | bindLetCase d e f g => exact fun γ ρ => equivalent_bindLetCase d e f g γ ρ
+  | bindPair d e => exact fun γ ρ => equivalent_bindPair d e γ ρ
+  | bindCase d e f => exact fun γ ρ => equivalent_bindCase d e f γ ρ
   | emptyInitial d e f => exact fun γ ρ => equivalent_emptyInitial d e f γ ρ
   | iterFixpoint d e => exact rules (.iterFixpoint d e) trivial trivial
   | iterNaturality d e f => exact rules (.iterNaturality d e f) trivial trivial
