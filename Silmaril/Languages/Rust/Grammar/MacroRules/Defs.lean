@@ -1,8 +1,9 @@
 module
 
 public import Silmaril.Languages.Rust.Syntax.MacroRules
+public import Silmaril.Languages.Rust.Grammar.Rules
 
-/-! # Declarative envelope of a checked macro definition -/
+/-! # Declarative grammar of a checked macro definition -/
 
 @[expose] public section
 
@@ -87,5 +88,63 @@ inductive MacroRepetitionTailPrefix :
       (operator : MacroRepetitionOperatorPrefix trees op opSpan rest)
       (notOptional : op ≠ .zeroOrOne) :
       MacroRepetitionTailPrefix (.leaf sepSpan leaf :: trees) (some ⟨sepSpan, leaf⟩) op opSpan rest
+
+/-- The canonical fragment spellings of the checked grammar. -/
+def macroFragmentSpecifiers : List String :=
+  ["block", "expr", "expr_2021", "ident", "item", "lifetime", "literal", "meta",
+   "pat", "pat_param", "path", "stmt", "tt", "ty", "vis"]
+
+/-- An inventory member can also be written with a raw identifier marker. -/
+def MacroFragmentSpecifier (spelling : String) : Prop :=
+  (rawIdentText spelling).getD spelling ∈ macroFragmentSpecifiers
+
+/-- The prefix after a dollar in a binding or reference. Word leaves carry
+their original spelling, including a raw identifier marker if present. -/
+inductive MacroMetavariablePrefix (dollarSpan : Span) :
+    MacroRuleSide → List TokenTree → MacroRuleTree → List TokenTree → Prop where
+  | binding {nameSpan colonSpan fragmentSpan : Span} {name fragment : String}
+      {spacing : Spacing} {rest : List TokenTree}
+      (ordinaryName : name ≠ "crate") (fragmentSpec : MacroFragmentSpecifier fragment) :
+      MacroMetavariablePrefix dollarSpan .matcher
+        (.leaf nameSpan (.word name) :: .leaf colonSpan (.punct ':' spacing) ::
+         .leaf fragmentSpan (.word fragment) :: rest)
+        (.binding dollarSpan nameSpan name colonSpan fragmentSpan fragment) rest
+  | reference {nameSpan : Span} {name : String} {rest : List TokenTree}
+      (ordinaryName : name ≠ "crate") :
+      MacroMetavariablePrefix dollarSpan .transcriber (.leaf nameSpan (.word name) :: rest)
+        (.reference dollarSpan nameSpan name) rest
+
+/-- The complete child forest for one side of an arm. Each recursive child
+forest uses its own closer as EOF. Each sibling continuation uses the enclosing
+EOF and consumes precisely the suffix left by its preceding node. -/
+inductive MacroRuleForest (side : MacroRuleSide) :
+    Nat → List TokenTree → List MacroRuleTree → Prop where
+  | nil {eof : Nat} : MacroRuleForest side eof [] []
+  | token {eof : Nat} {span : Span} {leaf : Leaf}
+      {rest : List TokenTree} {tail : List MacroRuleTree}
+      (notDollar : ∀ spacing, leaf ≠ .punct '$' spacing)
+      (siblings : MacroRuleForest side eof rest tail) :
+      MacroRuleForest side eof (.leaf span leaf :: rest) (.token ⟨span, leaf⟩ :: tail)
+  | group {eof : Nat} {delim : Delimiter} {openSpan closeSpan : Span}
+      {children rest : List TokenTree} {body tail : List MacroRuleTree}
+      (inside : MacroRuleForest side closeSpan.startByte children body)
+      (siblings : MacroRuleForest side eof rest tail) :
+      MacroRuleForest side eof (.group delim openSpan closeSpan children :: rest)
+        (.group delim openSpan closeSpan body :: tail)
+  | metavariable {eof : Nat} {dollarSpan : Span} {spacing : Spacing}
+      {trees rest : List TokenTree} {node : MacroRuleTree} {tail : List MacroRuleTree}
+      (occurrence : MacroMetavariablePrefix dollarSpan side trees node rest)
+      (siblings : MacroRuleForest side eof rest tail) :
+      MacroRuleForest side eof (.leaf dollarSpan (.punct '$' spacing) :: trees) (node :: tail)
+  | repetition {eof : Nat} {dollarSpan openSpan closeSpan opSpan : Span} {spacing : Spacing}
+      {children afterGroup rest : List TokenTree} {body tail : List MacroRuleTree}
+      {separator : Option MacroRuleToken} {op : MacroRepetitionOp}
+      (nonemptyMatcher : side = .matcher → children ≠ [])
+      (inside : MacroRuleForest side closeSpan.startByte children body)
+      (operator : MacroRepetitionTailPrefix afterGroup separator op opSpan rest)
+      (siblings : MacroRuleForest side eof rest tail) :
+      MacroRuleForest side eof
+        (.leaf dollarSpan (.punct '$' spacing) :: .group .paren openSpan closeSpan children :: afterGroup)
+        (.repetition dollarSpan openSpan closeSpan body separator op opSpan :: tail)
 
 end Silmaril.Languages.Rust.Grammar

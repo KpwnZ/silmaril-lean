@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Rust.Grammar.MacroRules
 import Silmaril.Proofs.Languages.Rust.Grammar.MacroRules
+import Silmaril.Proofs.Languages.Rust.Grammar.MacroRules.Contents
 
 public section
 
@@ -28,5 +29,19 @@ theorem parseMacroRepetitionTail_iff {eof : Nat} {trees rest : List TokenTree}
     parseMacroRepetitionTail eof trees = .ok (separator, op, span, rest) ↔
       MacroRepetitionTailPrefix trees separator op span rest :=
   Proofs.Languages.Rust.Grammar.parseMacroRepetitionTail_iff
+
+/-- The production child parser and the independent recursive grammar agree
+on the exact forest for either side. The parser's tree count supplies the
+entire fuel bound. -/
+theorem parseMacroRuleContents_iff {side : MacroRuleSide} {eof : Nat}
+    {trees : List TokenTree} {result : List MacroRuleTree} :
+    parseMacroRuleContents side eof trees = .ok result ↔ MacroRuleForest side eof trees result :=
+  Proofs.Languages.Rust.Grammar.parseMacroRuleContents_iff
+
+/-- The checked item parser agrees with the full rule grammar, including
+recursively specified matcher and transcriber contents. -/
+theorem parseMacroRulesDefinition_iff {item : MacroRulesItem} {result : MacroRulesDefinition} :
+    parseMacroRulesDefinition item = .ok result ↔ MacroRulesGrammar MacroRuleForest item result :=
+  Proofs.Languages.Rust.Grammar.parseMacroRulesDefinition_iff
 
 end Silmaril.Languages.Rust.Grammar

@@ -21,12 +21,15 @@ import all Silmaril.Languages.Rust.Token.UnicodeXid
 
 namespace Silmaril.Languages.Rust.Frontend.MacroRulesChecks
 
-open Grammar (MacroRulesGrammar ParsedMacroRuleContents parseMacroRulesDefinition
-  parseMacroRulesDefinition_sound parseMacroRulesDefinition_complete parseMacroRepetitionTail_iff)
+open Grammar (MacroRuleForest MacroRulesGrammar ParsedMacroRuleContents parseMacroRulesDefinition
+  parseMacroRulesDefinition_sound parseMacroRulesDefinition_complete parseMacroRepetitionTail_iff
+  parseMacroRuleContents_iff parseMacroRulesDefinition_iff)
 
 #print axioms parseMacroRulesDefinition_sound
 #print axioms parseMacroRulesDefinition_complete
 #print axioms parseMacroRepetitionTail_iff
+#print axioms parseMacroRuleContents_iff
+#print axioms parseMacroRulesDefinition_iff
 
 private def nestedSource : String :=
   "mod outer { #[a] macro_rules! r#m [([$($( $r#é:ident ),+);*] $($gen:expr_2021)?;$_:tt) => " ++
@@ -127,6 +130,70 @@ example :
 
 private def inBody (body : String) : String :=
   "macro_rules! m {" ++ body ++ "}"
+
+private def deepSource : String :=
+  inBody "([{ $($($gen:r#ident),+);* }]) => [({ $($([$gen]),+);* $()* })]"
+
+private def deepArm : MacroRule :=
+  ⟨⟨.paren, ⟨16, 17⟩, ⟨45, 46⟩,
+    [.group .bracket ⟨17, 18⟩ ⟨44, 45⟩
+      [.group .brace ⟨18, 19⟩ ⟨43, 44⟩
+        [.repetition ⟨20, 21⟩ ⟨21, 22⟩ ⟨39, 40⟩
+          [.repetition ⟨22, 23⟩ ⟨23, 24⟩ ⟨36, 37⟩
+            [.binding ⟨24, 25⟩ ⟨25, 28⟩ "gen" ⟨28, 29⟩ ⟨29, 36⟩ "r#ident"]
+            (some ⟨⟨37, 38⟩, .punct ',' .joint⟩) .oneOrMore ⟨38, 39⟩]
+          (some ⟨⟨40, 41⟩, .punct ';' .joint⟩) .zeroOrMore ⟨41, 42⟩]]]⟩,
+   ⟨47, 48⟩, ⟨48, 49⟩,
+   ⟨.bracket, ⟨50, 51⟩, ⟨78, 79⟩,
+    [.group .paren ⟨51, 52⟩ ⟨77, 78⟩
+      [.group .brace ⟨52, 53⟩ ⟨76, 77⟩
+        [.repetition ⟨54, 55⟩ ⟨55, 56⟩ ⟨67, 68⟩
+          [.repetition ⟨56, 57⟩ ⟨57, 58⟩ ⟨64, 65⟩
+            [.group .bracket ⟨58, 59⟩ ⟨63, 64⟩ [.reference ⟨59, 60⟩ ⟨60, 63⟩ "gen"]]
+            (some ⟨⟨65, 66⟩, .punct ',' .joint⟩) .oneOrMore ⟨66, 67⟩]
+          (some ⟨⟨68, 69⟩, .punct ';' .joint⟩) .zeroOrMore ⟨69, 70⟩,
+         .repetition ⟨71, 72⟩ ⟨72, 73⟩ ⟨73, 74⟩ [] none .zeroOrMore ⟨74, 75⟩]]]⟩⟩
+
+set_option maxRecDepth 4096 in
+example :
+    (match opaqueDefinition deepSource with
+    | some item => MacroRulesGrammar MacroRuleForest item ⟨item, deepArm, [], none⟩
+    | none => False) := by
+  cbv
+  apply parseMacroRulesDefinition_iff.mp
+  cbv
+
+-- A dangling transcriber dollar inside a group nested in a repetition has
+-- no derivation, even though the item envelope is accepted.
+example :
+    (match opaqueDefinition (inBody "() => [({ $([$])+ })]") with
+    | some item => ∀ result, ¬ MacroRulesGrammar MacroRuleForest item result
+    | none => False) := by
+  cbv
+  intro result derives
+  have parsed := parseMacroRulesDefinition_iff.mpr derives
+  cbv at parsed
+  cases parsed
+
+private def deepIssue (body : String) : Option (Phase × ErrorCode × Span × Option Span × String) :=
+  match checked (inBody body) with
+  | some (.error d) => some (d.phase, d.code, d.span, d.relatedSpan, d.message)
+  | _ => none
+
+-- The missing fragment is reported at the repetition closer, before its
+-- malformed separator. The dangling dollar uses the inner bracket closer.
+example : deepIssue "([{ $($x:),? }]) => {}" =
+    some (.parse, .expected, ⟨25, 25⟩, none, "expected matcher fragment specifier") := by cbv
+
+example : deepIssue "() => [({ $([$])+ })]" =
+    some (.parse, .expected, ⟨30, 30⟩, none,
+      "expected a metavariable name or parenthesized repetition after `$`") := by cbv
+
+example : deepIssue "([{ $()* }]) => {}" =
+    some (.parse, .expected, ⟨22, 22⟩, none, "expected a nonempty matcher repetition") := by cbv
+
+example : deepIssue "([{ $($x:tt) }]) => {}" =
+    some (.parse, .expected, ⟨29, 29⟩, none, "expected macro repetition operator `*`, `+`, or `?`") := by cbv
 
 private def rejectedEnvelope (body : String) : Prop :=
   match opaqueDefinition (inBody body) with
