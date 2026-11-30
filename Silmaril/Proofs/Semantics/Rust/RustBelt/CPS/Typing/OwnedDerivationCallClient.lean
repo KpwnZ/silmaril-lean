@@ -110,4 +110,60 @@ theorem borrowed_call_derived : MainDerivation "return" borrowedCallBody := by
       apply Body.new (n := 0) (by decide)
       exact Body.jump (ty := .uninit 0) (by decide) (by decide) (.inr rfl) (.refl _)
 
+theorem returned_borrow_derived : MainDerivation "return" returnedBorrowBody := by
+  intro parent
+  unfold returnedBorrowBody
+  apply Body.new (n := 1) (by decide)
+  apply Body.sumUnit (variants := [.unit]) (tag := 0) (by decide) rfl (.refl _)
+  apply Body.new (n := 2) (by decide)
+  apply Body.newLifetime []
+  intro child
+  let sig := returnedBorrowSignature child
+  apply Body.letFunction #v["input"] sig (by decide) (by decide) (by decide)
+  · intro call
+    simp [sig, returnedBorrowSignature, FunctionSignature.slots, FunctionArgument.contents, argumentContext]
+    unfold returnedBorrowFunctionBody
+    apply Body.unpackUnique (κ := child) (ty := .sum [.unit]) (by decide) (by decide) (.perm (.refl _))
+    apply Body.delete (ty := .uninit 1) (by decide) (.perm (.swap _ _ _))
+    apply Body.new (n := 1) (by decide)
+    apply Body.packUnique (κ := child) (ty := .sum [.unit]) (by decide) (by decide) (.refl _)
+    exact Body.returnBox (by decide) (by decide) (.perm (.refl _))
+  · apply Body.new (n := 1) (by decide)
+    apply Body.borrowBox (κ := child) (ty := .sum [.unit]) (.var (by decide))
+      (.perm (List.perm_middle (l₁ := [(.var "argument", .whole (.uninit 1)),
+        (.var "roundTrip", .function sig), (.var "frame", .whole (.uninit 2))]) (l₂ := [])))
+    apply Body.packUnique (κ := child) (ty := .sum [.unit]) (by decide) (by decide)
+      ((List.Perm.cons _ (.swap _ _ _)).trans (.swap _ _ _))
+    apply Body.letCall
+      (rest := [(.var "owner", .blockedBox child (.sum [.unit])), (.var "roundTrip", .function sig),
+        (.var "frame", .whole (.uninit 2))])
+      sig #v["argument"] (by decide) (by decide) (by decide) (by simp) (by simp) (by simp)
+    · intro κ member
+      have found : κ = child ∨ κ = parent := by simpa using member
+      rcases found with rfl | rfl
+      · exact .fromParents List.mem_cons_self (by simp)
+      · exact .fromParents (List.mem_cons_of_mem _ List.mem_cons_self) (by simp)
+    · simp [sig, returnedBorrowSignature, FunctionSignature.borrowLifetimes, FunctionArgument.lifetime]
+    · simpa [sig, returnedBorrowSignature, FunctionSignature.slots, FunctionArgument.contents, argumentContext] using
+        (ExtractInputs.cons (.perm (.refl _)) .nil :
+          ExtractInputs _ [(.var "argument", .whole (.unique child (.sum [.unit])))] _)
+    · apply Body.unpackUnique (κ := child) (ty := .sum [.unit]) (by decide) (by decide) (.perm (.refl _))
+      apply Body.delete (ty := .uninit 1) (by decide) (.perm (.swap _ _ _))
+      apply Body.caseUnique (κ := child) (variants := [.unit]) [returnedBorrowCleanup]
+        (.var (by decide)) (.fromParents List.mem_cons_self (by simp)) (.perm (.refl _)) rfl
+      intro i payload e lookup arm
+      cases i with
+      | zero =>
+        cases Option.some.inj arm
+        apply Body.releaseUnique (κ := child) (.perm (.refl _))
+        unfold returnedBorrowCleanup
+        apply Body.endLifetime
+        simp [unblockContext, Slot.unblock]
+        apply Body.forgetFunction (p := .var "roundTrip") (signature := sig) (.perm (.swap _ _ _))
+        apply Body.delete (ty := .initialized (.sum [.unit])) (by decide) (.perm (.refl _))
+        apply Body.delete (ty := .uninit 2) (by decide) (.perm (.refl _))
+        apply Body.new (n := 0) (by decide)
+        exact Body.jump (ty := .uninit 0) (by decide) (by decide) (.inr rfl) (.refl _)
+      | succ i => simp at lookup
+
 end Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation

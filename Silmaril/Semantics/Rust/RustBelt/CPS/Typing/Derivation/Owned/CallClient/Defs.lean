@@ -8,7 +8,7 @@ namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation
 
 /-- The callee receives and returns a one-cell tagged unit box. -/
 def moveBoxSignature : FunctionSignature 1 :=
-  ⟨#v[.owned (.sum [.unit])], .sum [.unit]⟩
+  ⟨#v[.owned (.sum [.unit])], .owned (.sum [.unit])⟩
 
 /-- Move the input to fresh storage and free the moved-from allocation. -/
 def moveBoxFunctionBody : Expr :=
@@ -34,7 +34,7 @@ def ordinaryCallBody : Expr :=
 
 /-- The lifetime of the boxed unique input is fixed to the caller's child. -/
 def borrowedBoxSignature (κ : Lifetime.Lft) : FunctionSignature 1 :=
-  ⟨#v[.unique κ (.sum [.unit])], .sum [.unit]⟩
+  ⟨#v[.unique κ (.sum [.unit])], .owned (.sum [.unit])⟩
 
 theorem borrowed_box_signature_external (κ call : Lifetime.Lft) :
     (borrowedBoxSignature κ).external call = [(call, κ)] := rfl
@@ -68,5 +68,43 @@ def borrowedCallBody : Expr :=
   .letIn .anon (deleteExpr 2 (.var "frame")) <|
   .letIn (.named "unit") (newExpr 0) <|
   .app (.var "return") [.var "unit"]
+
+/-- The input and result use the same caller-selected lifetime. -/
+def returnedBorrowSignature (κ : Lifetime.Lft) : FunctionSignature 1 :=
+  ⟨#v[.unique κ (.sum [.unit])], .unique κ (.sum [.unit])⟩
+
+theorem returned_borrow_signature_external (κ call : Lifetime.Lft) :
+    (returnedBorrowSignature κ).external call = [(call, κ), (call, κ)] := rfl
+
+/-- Transfer the unique view to a fresh result wrapper and free its input wrapper. -/
+def returnedBorrowFunctionBody : Expr :=
+  .letIn (.named "view") (.read .na1 (.var "input")) <|
+  .letIn .anon (deleteExpr 1 (.var "input")) <|
+  .letIn (.named "outgoing") (newExpr 1) <|
+  .letIn .anon (.write .na1 (.var "outgoing") (.var "view")) <|
+  .app (.var "calleeReturn") [.var "outgoing"]
+
+def returnedBorrowCleanup : Expr :=
+  .letIn .anon endLifetimeExpr <|
+  .letIn .anon (deleteExpr 1 (.var "owner")) <|
+  .letIn .anon (deleteExpr 2 (.var "frame")) <|
+  .letIn (.named "unit") (newExpr 0) <|
+  .app (.var "return") [.var "unit"]
+
+/-- The installed result continuation reads the returned view while its
+caller lifetime is live, then recovers and frees the original owner. -/
+def returnedBorrowBody : Expr :=
+  .letIn (.named "owner") (newExpr 1) <|
+  .letIn .anon (sumUnitExpr 0 (.var "owner")) <|
+  .letIn (.named "frame") (newExpr 2) <|
+  .letIn .anon newLifetimeExpr <|
+  .letIn (.named "roundTrip")
+    (.recursive .anon [.named "calleeReturn", .named "input"] returnedBorrowFunctionBody) <|
+  .letIn (.named "argument") (newExpr 1) <|
+  .letIn .anon (.write .na1 (.var "argument") (.var "owner")) <|
+  Typing.letCall (.var "roundTrip") [.var "argument"] (.named "result") <|
+  .letIn (.named "returned") (.read .na1 (.var "result")) <|
+  .letIn .anon (deleteExpr 1 (.var "result")) <|
+  .case (.read .na1 (.var "returned")) [returnedBorrowCleanup]
 
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation
