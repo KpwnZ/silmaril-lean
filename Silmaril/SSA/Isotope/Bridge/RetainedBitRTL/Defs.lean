@@ -12,7 +12,7 @@ namespace Silmaril.Isotope.Bridge.RetainedBitRTL
 open Silmaril.SSA.LambdaRTL (CFG)
 open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RetainedBit.FiniteTrees.Silent.Cycles.Pending.WeakTree
 open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RetainedBit.FiniteTrees.Silent.Cycles (Table)
-open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RetainedBit.FiniteTrees (Program Transfer)
+open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RetainedBit.FiniteTrees (Program Transfer History push)
 open Silmaril.Elgot.ITree (Tree diverge HasTrace)
 open Silmaril.Logic.ITree
 open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RetainedBit.FiniteTrees.Silent.Cycles.Pending.Check (Witness)
@@ -67,17 +67,68 @@ relay, matching the missing-label step of the mutable runner. -/
 def position : Label K m ≃ Fin (K+m+1) :=
   finSumFinEquiv.trans (finCongr (by omega))
 
-def Row.lower : Row K m → Program (K+m) m 0
-  | .jump j => .stop (fun h => .jump (position j) (h 0))
+/-- The same state-passing row serves literal exit relays and direct exits.
+Both reply arms pass the newest Bit, which is the payload assigned by RTL. -/
+def Row.program {N : Nat} (route : Label K m → Bool → Transfer N m) :
+    Row K m → Program N m 0
+  | .jump j => .stop (fun h => route j (h 0))
   | .ask op l r => .ask op (fun h => h 0)
-      (.stop fun h => .jump (position l) (h 0))
-      (.stop fun h => .jump (position r) (h 0))
+      (.stop fun h => route l (h 0))
+      (.stop fun h => route r (h 0))
+
+def Row.lower : Row K m → Program (K+m) m 0 :=
+  Row.program (fun j => .jump (position j))
+
+/-- A positional destination sends the current Bit as its argument. -/
+def forward : Label K m → Bool → Transfer K m
+  | .inl j => .jump j
+  | .inr e => .exit e
+
+/-- The source spelling with direct outward transfers, before introducing
+the exit relays needed to line up with mutable lookup misses. -/
+def TableRTL.direct (t : TableRTL K m) : Table K m :=
+  ⟨t.start, fun i => (t.row i).program forward⟩
 
 def TableRTL.lower (t : TableRTL K m) : Table (K+m) m where
   start := position (.inl t.start)
   program i := match position.symm i with
     | .inl j => (t.row j).lower
     | .inr e => .stop (fun h => .exit e (h 0))
+
+def transferLabel : Transfer K m → Label K m
+  | .jump j _ => .inl j
+  | .exit e _ => .inr e
+
+def histories : (n : Nat) → List (History n)
+  | 0 => [Fin.elim0]
+  | n+1 => (histories n).map (fun h => push h false) ++ (histories n).map (fun h => push h true)
+
+def readTarget? {n : Nat} (a : History (n+1) → Transfer K m) : Option (Label K m) :=
+  let j := transferLabel (a (fun _ => false))
+  if (histories (n+1)).all (fun h => decide (a h = forward j (h 0))) then some j else none
+
+/-- Read a direct row from its actual query and action functions. The test
+checks all incoming Bits, and all older/newest pairs in each reply arm. -/
+def Row.readProgram? : Program K m 0 → Option (Row K m)
+  | .stop a => (readTarget? a).map .jump
+  | .ask op q (.stop l) (.stop r) => do
+    if (histories 1).all (fun h => decide (q h = h 0)) then
+      let left ← readTarget? l
+      let right ← readTarget? r
+      pure (.ask op left right)
+    else none
+  | _ => none
+
+/-- Reverse the actual retained-Bit source table, preserving its start.
+A nested request, changed query, or use of anything other than the newest
+Bit at a transfer fails the corresponding row check. -/
+def raise? (t : Table K m) : Option (TableRTL K m) :=
+  let rows := fun i => Row.readProgram? (t.program i)
+  if valid : ∀ i, (rows i).isSome then some ⟨t.start, fun i => (rows i).get (valid i)⟩ else none
+
+/-- Produce an actual named LambdaRTL graph after checking its source rows. -/
+def raiseGraph? (t : Table K m) : Option (Graph K m) :=
+  (raise? t).map TableRTL.written
 
 /-- Both runners use the existing typed request interpretation. Pure shape
 checks share the SSA tagged values. -/

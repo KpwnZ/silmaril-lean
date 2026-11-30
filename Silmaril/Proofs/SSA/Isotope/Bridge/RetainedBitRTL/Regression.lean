@@ -8,6 +8,8 @@ namespace Silmaril.Isotope.Bridge.RetainedBitRTL.Regression
 
 open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RetainedBit.FiniteTrees.Silent.Cycles.Pending.WeakTree
 open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RetainedBit.FiniteTrees.Silent.Cycles.Pending
+open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RetainedBit.FiniteTrees.Silent.Cycles.Pending.Check.Refinement (sourceIncluded)
+open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RetainedBit.FiniteTrees.Silent.Cycles (Table)
 open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RetainedBit.FiniteTrees.Silent.Cycles.Pending.Check (Witness)
 open Silmaril.Elgot.ITree (HasTrace hasTrace_vis_request)
 open Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Reply.Payload (bit)
@@ -82,5 +84,81 @@ private theorem pending_after_write : HasTrace (run (cycle 1) false)
   have changed : (compiled.table.opcode next, compiled.table.query next) = (true, true) := by decide
   rw [changed]
   exact hasTrace_vis_request _ _
+
+-- Written on the SSA side with direct exits and a separate silent row.
+-- All three outward positions are reachable when finishing is enabled.
+private def source (finishAt : Option (Fin 3)) : Table 3 3 :=
+  ⟨1, fun i =>
+    if i = 0 then .ask true (fun history => history 0)
+      (.stop fun history => .jump 1 (history 0))
+      (.stop fun history => match finishAt with
+        | none => .jump 3 (history 0)
+        | some e => .exit e (history 0))
+    else if i = 1 then .ask false (fun history => history 0)
+      (.stop fun history => .jump 0 (history 0))
+      (.stop fun history => .jump 2 (history 0))
+    else if i = 2 then .ask false (fun history => history 0)
+      (.stop fun history => .exit 0 (history 0))
+      (.stop fun history => .exit 2 (history 0))
+    else .stop fun history => .jump 3 (history 0)⟩
+
+private def productive : TableRTL 3 3 :=
+  (raise? (source (some 1))).get (by decide)
+
+private def silent : TableRTL 3 3 :=
+  (raise? (source none)).get (by decide)
+
+private theorem raises_productive : raise? (source (some 1)) = some productive :=
+  (Option.some_get _).symm
+
+private theorem raises_silent : raise? (source none) = some silent :=
+  (Option.some_get _).symm
+
+example : (raiseGraph? (source (some 1))).map (fun g => Row.read g.entry) =
+    some (some (.jump (.inl 1))) := by decide
+
+example : productive.row 0 = .ask true (.inl 1) (.inr 1) ∧
+    productive.row 1 = .ask false (.inl 0) (.inl 2) ∧
+    productive.row 2 = .ask false (.inr 0) (.inr 2) := by decide
+
+example (b : Bool) : Source.runAt productive.lower productive.lower.start b =
+    Source.runAt (source (some 1)) (source (some 1)).start b :=
+  lower_raised_run raises_productive b
+
+-- Turning one diverging continuation into a return is a strict increase.
+example : sourceIncluded (source none) (source (some 1)) = true ∧
+    sourceIncluded (source (some 1)) (source none) = false := by decide
+
+example : compare? silent.written productive.written = some true ∧
+    compare? productive.written silent.written = some false := by
+  rw [compare_raised raises_silent raises_productive, compare_raised raises_productive raises_silent]
+  decide
+
+-- Reading the incoming Bit after an ask requires a different RTL grammar.
+private def usesOlder : Table 3 3 :=
+  { source (some 1) with
+    program := fun _ =>
+      .ask false (fun history => history 0)
+        (.stop fun history => .exit 0 (history 1))
+        (.stop fun history => .exit 1 (history 0)) }
+
+example : (raise? usesOlder).isNone := by decide
+
+private def reraised : TableRTL (1+3) 3 :=
+  (raise? (admitted 1).lower).get (by decide)
+
+private theorem reraises : raise? (admitted 1).lower = some reraised :=
+  (Option.some_get _).symm
+
+example : reraised.start.val = 1 := by decide
+
+example (b : Bool) : run (cycle 1) b = run reraised.written b :=
+  raise_lowered_run admitted_one reraises b
+
+-- Transport a pending query after the cycle edge assigns a new Bit.
+example : HasTrace (run reraised.written false)
+    (.exchange (.ask (false,false)) (false,true) (.request (.ask (true,true)))) := by
+  rw [← raise_lowered_run admitted_one reraises false]
+  exact pending_after_write
 
 end Silmaril.Isotope.Bridge.RetainedBitRTL.Regression
