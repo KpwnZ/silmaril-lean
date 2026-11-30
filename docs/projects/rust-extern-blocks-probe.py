@@ -88,28 +88,52 @@ def probe_variadics(output):
         ('"unknown"', "E0703"),
     ]:
         abi = " " + literal if literal else ""
-        probe(f"variadic ABI {literal or '(omitted)'}",
-              f"unsafe extern{abi} {{ fn f(x: i32, ...); }}", output,
-              metadata_error=metadata_error)
+        for params in ["x: i32, ...", "...", "x: i32, args: ...", "r#mut: ...,"]:
+            probe(f"variadic ABI {literal or '(omitted)'} with {params}",
+                  f"unsafe extern{abi} {{ fn f({params}); }}", output,
+                  metadata_error=metadata_error)
 
     probe("wildcard and inner module with trailing marker comma",
           'mod m { unsafe extern "C-unwind" { #[allow(dead_code)] '
           'pub(in crate::m) unsafe fn f(x: i32, _: i32, ..., ) -> i32; } }', output)
+    probe("inline module with wildcard marker",
+          'mod m { unsafe extern "C-unwind" { #[allow(dead_code)] '
+          'pub(in crate::m) unsafe fn f(_: i32, _: ...,); } }', output)
     for case, params in [
         ("fixed wildcard and marker", "_: i32, ..."),
         ("zero fixed", "..."),
+        ("zero fixed with trailing comma", "...,"),
         ("named marker", "x: i32, args: ..."),
+        ("named marker with trailing comma", "x: i32, args: ...,"),
         ("named marker with zero fixed", "args: ..."),
+        ("named marker with zero fixed and trailing comma", "args: ...,"),
         ("wildcard-named marker", "x: i32, _: ..."),
+        ("wildcard-named marker with zero fixed", "_: ...,"),
+        ("raw keyword marker", "r#type: ..."),
+        ("raw mut marker", "x: i32, r#mut: ...,"),
+        ("contextual safe marker", "safe: ..."),
+        ("Unicode marker", "é: ...,"),
+        ("marker repeating a fixed parameter name", "x: i32, r#x: ..."),
+        ("attributed marker", "#[allow(unused)] args: ..."),
         ("trailing marker comma", "x: i32, ...,"),
     ]:
         probe(case, f'unsafe extern "C" {{ safe fn f({params}); }}', output)
     for case, params in [
         ("nonterminal marker", "x: i32, ..., y: i32"),
         ("repeated marker", "x: i32, ..., ..."),
+        ("nonterminal named marker", "args: ..., x: i32"),
+        ("repeated named markers", "args: ..., more: ..."),
+        ("repeated unnamed and named markers", "x: i32, ..., more: ..."),
     ]:
         probe(case, f'unsafe extern "C" {{ fn f({params}); }}', output,
               later_error="must be the last argument")
+    for case, params in [
+        ("mutable named marker", "mut args: ..."),
+        ("mutable raw named marker", "x: i32, mut r#type: ...,"),
+        ("ref marker", "ref args: ..."),
+        ("destructured marker", "(args, _): ..."),
+    ]:
+        probe(case, f'unsafe extern "C" {{ fn f({params}); }}', output, later_error="E0130")
     for case, params, error in [
         ("split dots", "x: i32, . . .", "expected parameter name"),
         ("split after two dots", "x: i32, .. .", "unexpected token"),
@@ -117,6 +141,16 @@ def probe_variadics(output):
         ("comment between dots", "x: i32, ./**/..", "expected parameter name"),
         ("four dots", "x: i32, ....", "unexpected token"),
         ("missing fixed separator", "x: i32 ...", "found `...`"),
+        ("missing separator before named marker", "x: i32 args: ...", "found `args`"),
+        ("split named dots", "args: .. .", "expected type"),
+        ("comment inside named dots", "args: ./**/..", "expected type"),
+        ("four named dots", "args: ....", "found `.`"),
+        ("joint colon pair", "args::...", "expected identifier"),
+        ("raw wildcard marker", "r#_: ...", "cannot be a raw identifier"),
+        ("unraw mut as identifier", "mut: ...", "expected identifier"),
+        ("mutable wildcard marker", "mut _: ...", "must be followed by a named binding"),
+        ("reserved binder", "gen: ...", "found reserved keyword `gen`"),
+        ("receiver marker", "self: ...", "E0743"),
     ]:
         probe(case, f'unsafe extern "C" {{ fn f({params}); }}', output, parse_error=error)
 

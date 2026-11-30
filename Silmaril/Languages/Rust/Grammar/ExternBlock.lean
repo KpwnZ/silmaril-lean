@@ -80,30 +80,36 @@ private def addForeignParamName (seen : List String) :
       .error ⟨.parse, .expected, name.span, none, "duplicate parameter name"⟩
     else .ok (name.text :: seen)
 
-private def foreignVariadicSuffix : List TokenTree → Option ForeignVariadic
+private def foreignVariadicDots : List TokenTree → Option ForeignVariadic
   | .leaf first (.punct '.' .joint) :: .leaf second (.punct '.' .joint) ::
       .leaf third (.punct '.' _) :: rest =>
     match rest with
-    | [] => some ⟨first, second, third, none⟩
-    | [.leaf comma (.punct ',' _)] => some ⟨first, second, third, some comma⟩
+    | [] => some ⟨first, second, third, none, none⟩
+    | [.leaf comma (.punct ',' _)] => some ⟨first, second, third, some comma, none⟩
     | _ => none
   | _ => none
+
+private def foreignVariadicSuffix (eofByte : Nat) : List TokenTree → Option ForeignVariadic
+  | first :: .leaf colon (.punct ':' _) :: rest => do
+    let marker ← foreignVariadicDots rest
+    let .ok (pattern, []) := parseForeignParamPattern eofByte [first] | none
+    return {marker with binder := some ⟨pattern, colon⟩}
+  | trees => foreignVariadicDots trees
 
 private def parseForeignParams (eofByte : Nat) :
     Nat → List String → List TokenTree → Except Diagnostic (List ForeignParam × Option ForeignVariadic)
   | _, _, [] => .ok ([], none)
   | 0, _, tree :: _ => .error (unsupported tree.span "parser recursion budget exhausted")
   | fuel + 1, seen, tree :: trees => do
+    if let some marker := foreignVariadicSuffix eofByte (tree :: trees) then
+      return ([], some marker)
     let (param, rest) ← parseForeignParam eofByte (tree :: trees)
     let seen ← addForeignParamName seen param.pattern
     match rest with
     | [] => return ([param], none)
     | .leaf span (.punct ',' _) :: rest => do
-      let param := {param with commaSpan := some span}
-      if let some marker := foreignVariadicSuffix rest then
-        return ([param], some marker)
       let (params, marker) ← parseForeignParams eofByte fuel seen rest
-      return (param :: params, marker)
+      return ({param with commaSpan := some span} :: params, marker)
     | _ => throw (expected eofByte rest ",")
 
 private def parseForeignReturnType (eofByte : Nat) :

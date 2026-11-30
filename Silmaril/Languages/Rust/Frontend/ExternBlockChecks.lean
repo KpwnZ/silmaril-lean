@@ -70,7 +70,7 @@ example : parseItemFile "unsafe extern { #[a] pub safe fn f(_: i32, ...); } stru
       [⟨⟨25, 48⟩, [bareAttr 16 "a"], some (.safe ⟨25, 29⟩),
         .function ⟨⟨30, 32⟩, ⟨⟨33, 34⟩, "f", false⟩, ⟨34, 35⟩, ⟨46, 47⟩,
           [⟨⟨35, 41⟩, .wildcard ⟨35, 36⟩, ⟨36, 37⟩, typeAt ⟨38, 41⟩ "i32", some ⟨41, 42⟩⟩],
-          none, some ⟨⟨43, 44⟩, ⟨44, 45⟩, ⟨45, 46⟩, none⟩⟩,
+          none, some ⟨⟨43, 44⟩, ⟨44, 45⟩, ⟨45, 46⟩, none, none⟩⟩,
         ⟨47, 48⟩, some (.pub ⟨21, 24⟩)⟩]⟩⟩,
      ⟨⟨[], none⟩, .structItem ⟨⟨51, 63⟩, ⟨51, 57⟩, ⟨⟨58, 62⟩, "Tail", false⟩, .unit ⟨62, 63⟩⟩⟩]⟩ := by cbv
 
@@ -84,10 +84,47 @@ example : parseItemFile
           [⟨⟨59, 85⟩, [docAttr ⟨35, 40⟩ "\" v\""], some (.«unsafe» ⟨59, 65⟩),
             .function ⟨⟨66, 68⟩, ⟨⟨69, 70⟩, "f", false⟩, ⟨70, 71⟩, ⟨83, 84⟩,
               [⟨⟨71, 77⟩, .named ⟨⟨71, 72⟩, "x", false⟩, ⟨72, 73⟩, typeAt ⟨74, 77⟩ "i32", some ⟨77, 78⟩⟩],
-              none, some ⟨⟨79, 80⟩, ⟨80, 81⟩, ⟨81, 82⟩, some ⟨82, 83⟩⟩⟩,
+              none, some ⟨⟨79, 80⟩, ⟨80, 81⟩, ⟨81, 82⟩, some ⟨82, 83⟩, none⟩⟩,
             ⟨84, 85⟩, some (.restrictedIn ⟨42, 45⟩ ⟨45, 46⟩ ⟨46, 48⟩
               ⟨⟨49, 57⟩, none, ⟨⟨49, 54⟩, "crate"⟩, [⟨⟨54, 56⟩, ⟨⟨56, 57⟩, "m"⟩⟩]⟩ ⟨57, 58⟩)⟩]⟩⟩,
        ⟨⟨[], none⟩, .structItem ⟨⟨88, 100⟩, ⟨88, 94⟩, ⟨⟨95, 99⟩, "Tail", false⟩, .unit ⟨99, 100⟩⟩⟩]⟩⟩]⟩ := by cbv
+
+set_option maxRecDepth 4096 in
+example : parseItemFile "unsafe extern { #[a] pub safe fn f(é: ...); } struct Tail;" =
+  .ok ⟨⟨0, 59⟩, [],
+    [⟨⟨[], none⟩, .externBlock ⟨⟨0, 46⟩, ⟨0, 6⟩, ⟨7, 13⟩, none, ⟨14, 15⟩, ⟨45, 46⟩,
+      [⟨⟨25, 44⟩, [bareAttr 16 "a"], some (.safe ⟨25, 29⟩),
+        .function ⟨⟨30, 32⟩, ⟨⟨33, 34⟩, "f", false⟩, ⟨34, 35⟩, ⟨42, 43⟩,
+          [], none, some ⟨⟨39, 40⟩, ⟨40, 41⟩, ⟨41, 42⟩, none,
+            some ⟨.named ⟨⟨35, 37⟩, "é", false⟩, ⟨37, 38⟩⟩⟩⟩, ⟨43, 44⟩, some (.pub ⟨21, 24⟩)⟩]⟩⟩,
+     ⟨⟨[], none⟩, .structItem ⟨⟨47, 59⟩, ⟨47, 53⟩, ⟨⟨54, 58⟩, "Tail", false⟩, .unit ⟨58, 59⟩⟩⟩]⟩ := by cbv
+
+#guard match parseItemFile "unsafe extern { fn f(...); } mod m { unsafe extern { fn g(...,); } }" with
+  | .ok ⟨_, _, [⟨_, .externBlock outerBlock⟩,
+      ⟨_, .modItem ⟨_, _, _, .inline _ _ _ [⟨_, .externBlock innerBlock⟩]⟩⟩]⟩ =>
+    match outerBlock.items, innerBlock.items with
+    | [⟨_, _, _, .function f, _, _⟩], [⟨_, _, _, .function g, _, _⟩] =>
+      f.params.isEmpty && g.params.isEmpty &&
+        (f.variadic.any fun marker => marker.binder.isNone && marker.commaSpan.isNone) &&
+        (g.variadic.any fun marker => marker.binder.isNone && marker.commaSpan.isSome)
+    | _, _ => false
+  | _ => false
+
+set_option maxRecDepth 4096 in
+example : parseItemFile
+    "mod m { unsafe extern \"C-unwind\" { /// v\n pub(in crate::m) unsafe fn f(_: i32, _: ...,); } struct Tail; }" =
+  .ok ⟨⟨0, 105⟩, [],
+    [⟨⟨[], none⟩, .modItem ⟨⟨0, 105⟩, ⟨0, 3⟩, ⟨⟨4, 5⟩, "m", false⟩, .inline ⟨6, 7⟩ ⟨104, 105⟩ []
+      [⟨⟨[], none⟩, .externBlock
+        ⟨⟨8, 90⟩, ⟨8, 14⟩, ⟨15, 21⟩, some ⟨⟨22, 32⟩, "\"C-unwind\""⟩, ⟨33, 34⟩, ⟨89, 90⟩,
+          [⟨⟨59, 88⟩, [docAttr ⟨35, 40⟩ "\" v\""], some (.«unsafe» ⟨59, 65⟩),
+            .function ⟨⟨66, 68⟩, ⟨⟨69, 70⟩, "f", false⟩, ⟨70, 71⟩, ⟨86, 87⟩,
+              [⟨⟨71, 77⟩, .wildcard ⟨71, 72⟩, ⟨72, 73⟩, typeAt ⟨74, 77⟩ "i32", some ⟨77, 78⟩⟩],
+              none, some ⟨⟨82, 83⟩, ⟨83, 84⟩, ⟨84, 85⟩, some ⟨85, 86⟩,
+                some ⟨.wildcard ⟨79, 80⟩, ⟨80, 81⟩⟩⟩⟩,
+            ⟨87, 88⟩, some (.restrictedIn ⟨42, 45⟩ ⟨45, 46⟩ ⟨46, 48⟩
+              ⟨⟨49, 57⟩, none, ⟨⟨49, 54⟩, "crate"⟩, [⟨⟨54, 56⟩, ⟨⟨56, 57⟩, "m"⟩⟩]⟩ ⟨57, 58⟩)⟩]⟩⟩,
+       ⟨⟨[], none⟩, .structItem ⟨⟨91, 103⟩, ⟨91, 97⟩, ⟨⟨98, 102⟩, "Tail", false⟩, .unit ⟨102, 103⟩⟩⟩]⟩⟩]⟩ := by cbv
 
 example : parseItemFile "unsafe extern { #[a] pub safe fn f(_: u8); } struct Tail;" =
   .ok ⟨⟨0, 57⟩, [],
@@ -221,6 +258,14 @@ example : issue "unsafe extern { fn f(r#_: u8); }" =
 example : issue "unsafe extern \"Rust\" { fn f(x: i32, ...); } struct Tail;" =
     some (.parse, .unsupported, ⟨36, 39⟩,
       "variadic parameters require a supported C or C-unwind ABI") := by cbv
+example : issue "unsafe extern \"Rust\" { fn f(args: ...); } struct Tail;" =
+    some (.parse, .unsupported, ⟨28, 37⟩,
+      "variadic parameters require a supported C or C-unwind ABI") := by cbv
+example : issue "unsafe extern { fn f(mut args: ...); }" =
+    some (.parse, .unsupported, ⟨21, 29⟩,
+      "mutable bindings are not allowed in foreign function parameters") := by cbv
+example : issue "unsafe extern { fn f(r#_: ...); }" =
+    some (.lex, .invalidLexeme, ⟨21, 24⟩, "invalid raw identifier") := by cbv
 example : issue "unsafe extern { pub(in crate::) static X: u8; } struct Tail;" =
     some (.parse, .expected, ⟨30, 30⟩, "expected visibility path segment") := by cbv
 example : issue "unsafe extern { pub(foo) static X: u8; }" =
@@ -274,7 +319,7 @@ example : issue "unsafe mod m {}" =
     "unsafe extern { fn f((x, _): (u8, u8)); }", "unsafe extern { fn f(#[a] _: u8); }",
     "fn f(_: u8) {}", "trait T { fn f(_: u8); }",
     "unsafe extern { fn f<T>(x: T); }", "unsafe extern { fn f() where T: Copy; }",
-    "unsafe extern \"C\" { fn f(x: i32, args: ...); }", "unsafe extern { async fn f(); }",
+    "unsafe extern \"C\" { fn f(x: i32, args: ..., ...); }", "unsafe extern { async fn f(); }",
     "unsafe extern { type T; }", "unsafe extern { declare!(); }", "unsafe extern { #![a] fn f(); }",
     "trait T { unsafe extern {} }", "impl T { unsafe extern {} }", "fn f() { unsafe extern {} }"].all fun source =>
   (issue source).any fun (phase, _, _, _) => phase == .parse

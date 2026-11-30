@@ -87,49 +87,59 @@ public inductive ForeignParamNames : List String → ForeignParamPattern → Lis
   | named {seen : List String} {name : Ident} (fresh : name.text ∉ seen) :
       ForeignParamNames seen (.named name) (name.text :: seen)
 
-/-- The entire suffix after a fixed parameter's comma. The first two dots
-must be joint. The final dot can be joint to a trailing comma. -/
-public inductive ForeignVariadicSuffix : List TokenTree → ForeignVariadic → Prop where
+/-- Three written dots and an optional trailing comma. The first two dots
+must be joint. The final dot can be joint to the comma. -/
+public inductive ForeignVariadicDots : List TokenTree → ForeignVariadic → Prop where
   | marker {first second third : Span} {thirdSpacing : Spacing} :
-      ForeignVariadicSuffix
+      ForeignVariadicDots
         [.leaf first (.punct '.' .joint), .leaf second (.punct '.' .joint),
-          .leaf third (.punct '.' thirdSpacing)] ⟨first, second, third, none⟩
+          .leaf third (.punct '.' thirdSpacing)] ⟨first, second, third, none, none⟩
   | trailingComma {first second third comma : Span} {thirdSpacing commaSpacing : Spacing} :
-      ForeignVariadicSuffix
+      ForeignVariadicDots
         [.leaf first (.punct '.' .joint), .leaf second (.punct '.' .joint),
           .leaf third (.punct '.' thirdSpacing), .leaf comma (.punct ',' commaSpacing)]
-        ⟨first, second, third, some comma⟩
+        ⟨first, second, third, some comma, none⟩
+
+/-- The whole variadic suffix of a parameter group. A binder is a single
+identifier or wildcard token followed by its colon. -/
+public inductive ForeignVariadicSuffix (shared : ForeignMemberGrammar) (eofByte : Nat) :
+    List TokenTree → ForeignVariadic → Prop where
+  | unnamed {trees : List TokenTree} {marker : ForeignVariadic}
+      (dots : ForeignVariadicDots trees marker) :
+      ForeignVariadicSuffix shared eofByte trees marker
+  | named {first : TokenTree} {colon : Span} {spacing : Spacing} {trees : List TokenTree}
+      {pattern : ForeignParamPattern} {marker : ForeignVariadic}
+      (binder : ForeignParamPatternPrefix shared eofByte [first] pattern [])
+      (dots : ForeignVariadicDots trees marker) :
+      ForeignVariadicSuffix shared eofByte (first :: .leaf colon (.punct ':' spacing) :: trees)
+        {marker with binder := some ⟨pattern, colon⟩}
 
 /-- Consume all parameter-group children in order, including each written
-comma. Only a fixed parameter followed by a comma can introduce the terminal
-variadic suffix. A comma followed by the empty rule is nonvariadic. -/
+comma. A terminal variadic suffix appears first or after a fixed parameter's
+comma. A comma followed by the empty rule is nonvariadic. -/
 public inductive ForeignParams (shared : ForeignMemberGrammar) (eofByte : Nat) :
     Nat → List String → List TokenTree → List ForeignParam → Option ForeignVariadic → Prop where
   | nil {budget : Nat} {seen : List String} : ForeignParams shared eofByte budget seen [] [] none
   | last {budget : Nat} {seen next : List String} {first : TokenTree} {trees : List TokenTree}
       {param : ForeignParam}
+      (noMarker : ∀ marker, ¬ ForeignVariadicSuffix shared eofByte (first :: trees) marker)
       (head : ForeignParamPrefix shared eofByte (first :: trees) param [])
       (fresh : ForeignParamNames seen param.pattern next) :
       ForeignParams shared eofByte (budget + 1) seen (first :: trees) [param] none
   | comma {budget : Nat} {seen next : List String} {first : TokenTree}
       {trees rest : List TokenTree} {param : ForeignParam} {params : List ForeignParam}
       {commaSpan : Span} {spacing : Spacing} {variadic : Option ForeignVariadic}
+      (noMarker : ∀ marker, ¬ ForeignVariadicSuffix shared eofByte (first :: trees) marker)
       (head : ForeignParamPrefix shared eofByte (first :: trees) param
         (.leaf commaSpan (.punct ',' spacing) :: rest))
       (fresh : ForeignParamNames seen param.pattern next)
-      (noMarker : ∀ marker, ¬ ForeignVariadicSuffix rest marker)
       (tail : ForeignParams shared eofByte budget next rest params variadic) :
       ForeignParams shared eofByte (budget + 1) seen (first :: trees)
         ({param with commaSpan := some commaSpan} :: params) variadic
-  | variadic {budget : Nat} {seen next : List String} {first : TokenTree}
-      {trees rest : List TokenTree} {param : ForeignParam}
-      {commaSpan : Span} {spacing : Spacing} {marker : ForeignVariadic}
-      (head : ForeignParamPrefix shared eofByte (first :: trees) param
-        (.leaf commaSpan (.punct ',' spacing) :: rest))
-      (fresh : ForeignParamNames seen param.pattern next)
-      (suffix : ForeignVariadicSuffix rest marker) :
-      ForeignParams shared eofByte (budget + 1) seen (first :: trees)
-        [{param with commaSpan := some commaSpan}] (some marker)
+  | variadic {budget : Nat} {seen : List String} {first : TokenTree}
+      {trees : List TokenTree} {marker : ForeignVariadic}
+      (suffix : ForeignVariadicSuffix shared eofByte (first :: trees) marker) :
+      ForeignParams shared eofByte (budget + 1) seen (first :: trees) [] (some marker)
 
 /-- Optional return type, with the full span of a joint arrow. A leading
 hyphen commits to a written return type. -/
