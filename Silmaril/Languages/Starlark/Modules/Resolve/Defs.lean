@@ -110,7 +110,7 @@ inductive Statement where
   | assignCompExpr (name : String) (expr : CompExpr)
   | setIndex (receiver subscript rhs : Lowering.Resolve.SourceExpr)
   | setIndexCompExpr (receiver subscript rhs : CompExpr)
-  | addIndex (receiver subscript rhs : Lowering.Resolve.SourceExpr)
+  | augmentIndex (op : AugmentedOp) (receiver subscript rhs : Lowering.Resolve.SourceExpr)
   | addIndexCompExpr (receiver subscript rhs : CompExpr)
   | addNameCompExpr (name : String) (rhs : CompExpr)
   | eval (value : Lowering.Resolve.SourceExpr)
@@ -134,11 +134,14 @@ inductive Command where
   | assignCompExpr (name : String) (expr : CompExpr)
   | setIndex (receiver subscript rhs : Lowering.Resolve.SourceExpr)
   | setIndexCompExpr (receiver subscript rhs : CompExpr)
-  | addIndex (receiver subscript rhs : Lowering.Resolve.SourceExpr)
+  | augmentIndex (op : AugmentedOp) (receiver subscript rhs : Lowering.Resolve.SourceExpr)
   | addIndexCompExpr (receiver subscript rhs : CompExpr)
   | eval (value : Lowering.Resolve.SourceExpr)
   | define (name : String) (signature : SourceSignature) (body : Statement)
   | load (label : String) (imports : List Modules.Import)
+
+abbrev Statement.addIndex := Statement.augmentIndex .add
+abbrev Command.addIndex := Command.augmentIndex .add
 
 inductive Error where
   | expression (error : Functions.Lowering.Resolve.Error)
@@ -192,7 +195,7 @@ Command elaboration rejects invalid targets. -/
       ((resolveTarget globalSlot .unsupportedAssignmentTarget target).toOption.map Prod.snd).getD []
     | .assignTargetCompExpr target _ =>
       ((parseAssignmentPattern globalSlot target).toOption.map Prod.snd).getD []
-    | .setIndex .. | .setIndexCompExpr .. | .addIndex .. | .addIndexCompExpr .. | .eval _ | .load .. => []
+    | .setIndex .. | .setIndexCompExpr .. | .augmentIndex .. | .addIndexCompExpr .. | .eval _ | .load .. => []
 
 @[expose] def Statement.localNames : Statement → Except Error (List String)
   | .assign name _ | .assignListComp name _ | .assignDictComp name _
@@ -204,7 +207,7 @@ Command elaboration rejects invalid targets. -/
   | .forIn target _ body => return target :: (← body.localNames)
   | .forInTarget target _ body =>
     return (← resolveTarget fileSlot .unsupportedLoopTarget target).2 ++ (← body.localNames)
-  | .pass | .setIndex .. | .setIndexCompExpr .. | .addIndex .. | .addIndexCompExpr .. | .eval _ | .ret _ | .retCompExpr _
+  | .pass | .setIndex .. | .setIndexCompExpr .. | .augmentIndex .. | .addIndexCompExpr .. | .eval _ | .ret _ | .retCompExpr _
     | .breakLoop | .continueLoop => pure []
 
 /-- The lexical environment and write scope shared by the mixed assignment
@@ -511,7 +514,7 @@ private def resolveSetIndexCompExpr {α : Type} (context : Context)
   let (subscript, subscriptReads) ← compileCompExpr context subscript
   return (emit receiver subscript rhs, rhsReads ++ receiverReads ++ subscriptReads)
 
-private def resolveAddIndex {α : Type} (context : Context)
+private def resolveAugmentIndex {α : Type} (context : Context)
     (receiver subscript rhs : Lowering.Resolve.SourceExpr)
     (emit : Lowering.Expr → Lowering.Expr → Lowering.Expr → α) : Build (α × List Binding) := do
   let (receiver, subscript, reads) ← resolveSubscript context receiver subscript
@@ -612,8 +615,8 @@ def compileBody (block : BlockContext) (statement : Statement) : StateT Program 
     let (code, reads) ← resolveSetIndexCompExpr context receiver subscript rhs fun receiver subscript rhs =>
       Comprehensions.setIndexCode receiver subscript rhs Comprehensions.directStages
     return ⟨code, reads⟩
-  | .addIndex receiver subscript rhs => do
-    let (code, reads) ← resolveAddIndex context receiver subscript rhs Body.addIndexExpr
+  | .augmentIndex op receiver subscript rhs => do
+    let (code, reads) ← resolveAugmentIndex context receiver subscript rhs (Body.augmentIndexExpr op)
     return ⟨code, reads⟩
   | .addIndexCompExpr receiver subscript rhs => do
     let (code, reads) ← resolveAddIndexCompExpr context receiver subscript rhs fun receiver subscript rhs =>
@@ -774,8 +777,8 @@ def elaborateCommand (block : BlockContext) (command : Command) :
   | .setIndexCompExpr receiver subscript rhs => do
     let (code, _) ← resolveSetIndexCompExpr context receiver subscript rhs TopCode.setIndexCompExpr
     return .exec code
-  | .addIndex receiver subscript rhs => do
-    let (code, _) ← resolveAddIndex context receiver subscript rhs TopCode.addIndexExpr
+  | .augmentIndex op receiver subscript rhs => do
+    let (code, _) ← resolveAugmentIndex context receiver subscript rhs (TopCode.augmentIndexExpr op)
     return .exec code
   | .addIndexCompExpr receiver subscript rhs => do
     let (code, _) ← resolveAddIndexCompExpr context receiver subscript rhs TopCode.addIndexCompExpr

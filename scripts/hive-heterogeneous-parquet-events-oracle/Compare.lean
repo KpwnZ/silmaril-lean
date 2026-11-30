@@ -1,7 +1,9 @@
 module
 
-import Silmaril.Formats.Hive.Manifest.ParquetSnapshot.Heterogeneous.Discovery.Defs
-meta import Silmaril.Formats.Hive.Manifest.ParquetSnapshot.Heterogeneous.Discovery.Defs
+import Silmaril.Formats.Hive.Manifest.ParquetSnapshot.Heterogeneous.Discovery.Prepared.Defs
+meta import Silmaril.Formats.Hive.Manifest.ParquetSnapshot.Heterogeneous.Discovery.Prepared.Defs
+import Silmaril.Formats.Hive.Manifest.ParquetSnapshot.Heterogeneous.PositionalPrefix.Defs
+meta import Silmaril.Formats.Hive.Manifest.ParquetSnapshot.Heterogeneous.PositionalPrefix.Defs
 
 open Silmaril Silmaril.Formats Silmaril.Relational
 open Silmaril.Formats.Hive.Manifest.Heterogeneous
@@ -100,6 +102,81 @@ private def select (schema : Scan.Schema String Kind) (positions : Array Nat) :
     else throw (IO.userError s!"invalid projected position {position}")
   return Scan.Projection.ofArray indices
 
+private def checkPositional (directory : System.FilePath) (offset : Nat) : IO Unit := do
+  let schema : Schema := {declared with partitions :=
+    ⟨#[⟨"rank", .int32 false, .asNull⟩, ⟨"region", .utf8 true, .asNull⟩]⟩}
+  let paths := (← IO.FS.readFile (directory / "positional-manifest.txt")).splitOn "\n"
+  let [first, third, repeated, omitted, last] := paths | throw (IO.userError "unexpected positional fixture")
+  unless first == repeated && third == last do throw (IO.userError "missing repeated positional paths")
+  let good ← load (directory / "positional-native") paths
+  let bad ← load (directory / "positional-late") paths
+  let listing := ["_SUCCESS", first, third, "ignored/%GG/notes.txt", repeated, omitted, last]
+  let admission : Hive.Manifest.Inventory.Limits := ⟨7, 512⟩
+  let admitted ← require (PositionalPrefix.discover schema 128 .uri {} admission listing)
+  unless admitted == [(first, 1), (third, 2), (first, 4), (omitted, 5), (third, 6)] do
+    throw (IO.userError "positional admission changed literal keys or listing ordinals")
+  let projection ← select schema.output #[6, 1, 2, 0, 5, 6, 4]
+  for (mode, encoding) in [("positional_uri", Hive.PartitionPath.Positional.Encoding.uri),
+      ("positional_literal", .literal)] do
+    let trace ← require (PositionalPrefix.scan schema 128 encoding {} admission {} (listingBytes good)
+      listing projection)
+    requireEos trace
+    compare directory mode trace
+  let late ← require (PositionalPrefix.scan schema 128 .uri {} admission {} (listingBytes bad) listing projection)
+  expectLate late omitted offset 5
+  compare directory "positional_error" late
+  let zero ← select schema.output #[]
+  let zeroWidth ← require (PositionalPrefix.scan schema 128 .uri {} admission {} (listingBytes bad) listing zero)
+  expectLate zeroWidth omitted offset 5
+  compare directory "positional_zero" zeroWidth
+  let rejectRegion : Schema := {schema with partitions :=
+    ⟨schema.partitions.fields.set! 1 ⟨"region", .utf8 true, .reject⟩⟩}
+  match PositionalPrefix.discover rejectRegion 128 .uri {} admission ["_SUCCESS", omitted] with
+  | .error (.entry 1 path (.path (.binding key (.missingKey "region")))) =>
+    unless path == omitted && key == omitted do throw (IO.userError "positional missing key lost its literal path")
+  | _ => throw (IO.userError "the positional profile ignored the declared missing policy")
+
+private def checkPrepared (directory : System.FilePath) (good bad : List Entry) (offset : Nat) : IO Unit := do
+  let [first, second, third, fourth] := good.map (·.path) | throw (IO.userError "unexpected fixture count")
+  let listing := ["_SUCCESS", first, "ignored/%GG/notes.txt", second, "_common_metadata", third, fourth]
+  let projection ← select declared.output #[5, 3, 6, 0, 4, 2, 5]
+  let predicate : Scan.Predicate declared.partitions.toScan Cell :=
+    fun row => (row (1 : Fin 2)).map (fun rank => decide (rank.toInt < 9))
+  let prepare := Discovery.Prepared.prepare declared {} ⟨7, 512⟩ {}
+  let prepared ← require (prepare 16 (listingBytes good) listing)
+  let clean := prepared.run predicate predicate projection
+  requireEos clean
+  compare directory "prepared_clean" clean
+  compare directory "prepared_clean" (prepared.run predicate (fun _ => some false) projection)
+  let unknown := prepared.run predicate (fun _ => none) projection
+  requireEos unknown
+  compare directory "prepared_unknown" unknown
+  let caps ← require (prepare 0 (listingBytes good) listing)
+  compare directory "prepared_unknown" (caps.run predicate predicate projection)
+  let full ← require (Discovery.scan declared {} ⟨7, 512⟩ {} (listingBytes good) listing)
+  compare directory "prepared_unknown"
+    (full.scan projection (fun row => predicate (Hive.TypedPartitions.partitionCells row)))
+
+  let byRegion : Scan.Predicate declared.partitions.toScan Cell :=
+    fun row => (row (0 : Fin 2)).map (fun _ => true)
+  let nullable := prepared.run byRegion (fun _ => some false) projection
+  requireEos nullable
+  compare directory "prepared_null" nullable
+  let damaged ← require (prepare 16 (listingBytes bad) listing)
+  let late := damaged.run predicate predicate projection
+  expectLate late second offset 3
+  compare directory "prepared_late" late
+
+  let badOpen := fun path => if path = second then ⟨ByteArray.empty⟩ else listingBytes good path
+  let opened ← require (prepare 16 badOpen listing)
+  match (opened.run predicate predicate projection).termination with
+  | .readError (.file 3 path (.openParquet _)) =>
+    unless path == second do throw (IO.userError "prepared open error changed the literal path")
+  | _ => throw (IO.userError "prepared scan hid a file open error")
+  match prepare 16 (listingBytes good) ["_SUCCESS", "../bad.parquet"] with
+  | .error (.entry 1 "../bad.parquet" (.path (.relativePath "../bad.parquet" .invalidSegment))) => pure ()
+  | _ => throw (IO.userError "prepared scan changed the listing admission error")
+
 private def controls (entry : Entry) : IO Unit := do
   let file ← require (prepareFile declared.partitions {} entry.path)
   unless file.path.declared == entry.path && file.path.filename == "z%41.parquet" do
@@ -177,4 +254,6 @@ public def main (args : List String) : IO Unit := do
   unless entry.path == first do throw (IO.userError "manifest order lost")
   controls entry
   checkDiscovery directory good bad offset
-  IO.println "Verified ordered Hive typed Events, projections, listing discovery and original late Parquet prefix"
+  checkPrepared directory good bad offset
+  checkPositional directory offset
+  IO.println "Verified ordered Hive and DirectoryPartitioning typed Events, projections and terminal outcomes"

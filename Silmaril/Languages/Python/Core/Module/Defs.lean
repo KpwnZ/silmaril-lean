@@ -40,9 +40,13 @@ def Value.truth : Value → Bool
   | .none => false
 
 /-- Look up the newest equal entry in a checked dictionary display. -/
+def dictionaryLookup {Key Item : Type} (same : Key → Key → Bool)
+    (entries : List (Key × Item)) (key : Key) : Option Item :=
+  (entries.reverse.find? fun entry => same entry.1 key).map Prod.snd
+
 def dictionaryGet {Key Item : Type} (same : Key → Key → Bool)
     (entries : List (Key × Item)) (key : Key) (fallback : Item) : Item :=
-  ((entries.reverse.find? fun entry => same entry.1 key).map Prod.snd).getD fallback
+  (dictionaryLookup same entries key).getD fallback
 
 def scalarDictionaryGet (entries : List (Value × Value)) (key fallback : Value) : Value :=
   dictionaryGet Value.equal entries key fallback

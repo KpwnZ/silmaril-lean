@@ -44,7 +44,7 @@ theorem evalAt_branch_target {current : Option (Frame Label)} {next : Frame Labe
   | none => exact block_eval_branch_target cfg.entry input taken
   | some frame => exact block_eval_branch_target (cfg.block frame.label) (frame.args.append input) taken
 
-private theorem runPrefixFrom_result (cfg : Cfg Op Label Input Result) (evalOp : Eval Op)
+theorem runPrefixFrom_result (cfg : Cfg Op Label Input Result) (evalOp : Eval Op)
     (input : Env Input) (fuel : Nat) (current : Option (Frame Label)) :
     (runPrefixFrom cfg evalOp input fuel current).result =
       match current with

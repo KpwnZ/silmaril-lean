@@ -73,6 +73,86 @@ python -I scripts/hive-filename-path-oracle/Oracle.py data/parquet-int32-byte-ar
 lake build --wfail +Silmaril.Formats.Hive.PartitionPath.Filename.Checks
 ```
 
+## Omitted trailing filename positions
+
+`PartitionPath.Filename.Prefix.parse` is an opt-in profile for partial
+assignments. For a two-key schema, `west_file.parquet` assigns the first key
+to `west` and leaves the second key absent. A filename without an underscore
+assigns zero keys. The parser bounds the original leaf's UTF-8 bytes, then
+uses the last literal underscore to separate the required nonempty suffix.
+Tokens before that separator must be nonempty, and excess tokens produce an
+arity error. The suffix and parent are opaque to partition decoding.
+
+URI mode percent-decodes each token once after splitting and checks decoded
+UTF-8. An escaped underscore stays inside that token. Literal mode preserves
+percent text. An equals sign is ordinary token text. The parser produces
+only present assignments. Omitted trailing keys use the typed schema's
+`.asNull` or `.reject` policy, and required layouts always need a supplied
+value. INT32 accepts ASCII decimal digits with an optional leading minus,
+within signed range. BYTE_ARRAY partition constants use the decoded text's
+UTF-8 bytes. The Hive marker string is ordinary filename text when encoded as
+one token. Choose a distinct internal canonical `nullMarker` to store it as a
+present value.
+
+The profile matches the admitted values of PyArrow 26.0.1 FilenamePartitioning,
+including omitted trailing fields. It rejects empty suffixes, surplus and
+empty tokens, and malformed URI escapes. The manifest checks lexical paths
+and the inventory's complete path and occurrence bounds. The filename byte
+cap includes the suffix. The three literal control leaves bypass partition
+parsing. Data files use the original literal path for the supplied byte
+lookup, including the original parent and suffix spelling.
+
+`Manifest.FilenamePrefix.scan` uses the existing selected INT32/BYTE_ARRAY
+reader in caller listing order. Its laws identify the exact typed virtual
+assignments and preserve repeated occurrences, projected batches and the
+first typed failure. Partition filtering suppresses rows and still observes
+each reached file's decoder outcome.
+[Parser](../../Silmaril/Formats/Hive/PartitionPath/Filename/Prefix/Defs.lean) ·
+[Scan laws](../../Silmaril/Formats/Hive/Manifest/ParquetSnapshot/Int32ByteArray/FilenamePrefix/Thms.lean)
+
+The filename-prefix oracle uses CPython 3.13.5 and PyArrow 26.0.1. It places
+the pinned Parquet bytes under an explicit filename listing, including bare
+leaves, abbreviated prefixes and a repeated literal path. PyArrow independently
+checks ordered virtual values, 73 full-scan projected rows and the successful
+group prefix before a later payload failure.
+[Oracle](../../scripts/hive-filename-prefix-oracle/check.py) ·
+[Wheel pins](../../tests/formats/columnar-timestamp-wire/requirements.txt)
+
+```sh
+lake build --wfail +Silmaril.Formats.Hive.Manifest.ParquetSnapshot.Int32ByteArray.FilenamePrefix.Checks
+lake env leanchecker --fresh Silmaril.Formats.Hive.Manifest.ParquetSnapshot.Int32ByteArray.FilenamePrefix.Thms
+python -I scripts/hive-filename-prefix-oracle/check.py
+```
+
+### Prepared filename-prefix scans
+
+`FilenamePrefix.Prepared.prepare` uses the original filename-prefix admission
+and captures the selected paired reader for each literal path occurrence.
+It shares the bounded EOF check and warm scan with the directory-prefix
+profile. A warm `Checked.run` skips an occurrence only when the partition
+predicate returns `some false` and the captured reader verified EOF within
+`maxCheckGroups`. Unknown predicates, over-cap sources and failed opens
+use the ordinary scan over the captured occurrence. The full projected trace
+agrees with the original scan, including ordered batches and the first
+terminal outcome. Preparation followed by running also preserves the
+original filename admission errors.
+[Definitions](../../Silmaril/Formats/Hive/Manifest/ParquetSnapshot/Int32ByteArray/FilenamePrefix/Prepared/Defs.lean) ·
+[Theorems](../../Silmaril/Formats/Hive/Manifest/ParquetSnapshot/Int32ByteArray/FilenamePrefix/Prepared/Thms.lean)
+
+The oracle compares 105 additional projected rows across the warm scan in both
+encodings, the group cap and unknown fallbacks, and the first terminal failures.
+PyArrow reads every reached group before applying the partition filter and
+independently observes the missing file, malformed footer and late decoder
+error. The Lean comparator checks the original literal paths and typed error
+causes, including the rejected file that fails in group 2. The same oracle
+accepts a compiled Lean comparator through `--comparator`.
+
+```sh
+lake build --wfail +Silmaril.Formats.Hive.Manifest.ParquetSnapshot.Int32ByteArray.FilenamePrefix.Prepared.Checks
+lake env leanchecker --fresh Silmaril.Formats.Hive.Manifest.ParquetSnapshot.Int32ByteArray.FilenamePrefix.Prepared.Thms
+python -I scripts/hive-filename-prefix-oracle/check.py
+```
+
 ## Canonical filename serialization
 
 [`Filename.render`](../../Silmaril/Formats/Hive/PartitionPath/Filename/Render/Defs.lean)

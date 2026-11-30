@@ -87,7 +87,7 @@ function parser. Its expressions, defaults, and call operands use integer
 literals, names, `and`, `or`, and conditional expressions. Unary and binary
 operators produce an unsupported diagnostic spanning the containing statement,
 default, or argument. Module functions admit calls at the root of a return,
-name assignment RHS, or expression statement.
+assignment RHS, or expression statement.
 
 ### Scalar defaults
 
@@ -304,43 +304,62 @@ run through the general normalized loader.
 
 ### Function-body `for` suites
 
-The UTF-8 module grammar accepts `for name in expr:` with an indented
-suite. The iterable uses the existing module operand grammar, including
+The UTF-8 module grammar accepts `for target in expr:` with an indented
+suite. A target can be a name, a grouped name or pattern, a bare comma
+tuple, or a parenthesized tuple or bracketed list of targets. Tuple and
+list targets may be empty or nested. A comma distinguishes `(x,)` from
+`(x)`. Trailing commas are accepted within delimiters and rejected on
+bare tuple targets, matching pinned Go. Each target node retains its
+span. The iterable uses the existing module operand grammar, including
 names, calls, lists and tuples. A dictionary display at the iterable
-root uses simple quoted keys and scalar values. The parsed node keeps
-the target and iterable spans. Lowering emits the ordinary normalized
-`forIn` and keeps applications from the iterable before applications
-from the suite. Nested loops and branches use the same layout rules.
+root uses simple quoted keys and scalar values. Lowering emits
+`forInTarget` and keeps applications from the iterable before
+applications from the suite. Nested loops and branches use the same
+layout rules.
 
-The resolver collects the target as a local across the whole function.
-A target can reuse a parameter slot, and a read that reaches an
-uninitialized target fails even in the iterable. A zero-iteration loop
-leaves the target's prior value in place. The existing validation
-rejects `break` and `continue` outside a loop, including in an
-unreached branch.
+The resolver collects the pattern's name leaves in source order
+across the whole function. Repeated names and parameters reuse their
+slots. A binder can shadow a global in the iterable itself, so that
+read can reach an uninitialized local. A zero-iteration loop leaves
+the targets' prior values in place. The existing validation rejects
+`break` and `continue` outside a loop, including in an unreached branch.
 
 `forIn_agrees` composes successful operand and suite lowering with
-the normalized compiler. It identifies the resolved target and ordered
-reads, and equates native execution with the denotation on the exact
-outcome and state. The iterable evaluates once. The cursor delivers list
-and tuple elements, dictionary keys in insertion order, or lazy range
-values, binding each item before its suite runs. `continue` advances
-that loop, `break` exits it, and return and error propagate. The loop
-restores the iterator stack left by the iterable on every exit, retaining
-reached heap effects. The theorem uses the supplied collected block and
-successful operand and suite evidence. General byte-parser adequacy
-remains open.
+the normalized compiler. `resolveTarget_lowerTarget` derives the resolved
+pattern and ordered binder occurrences for every admitted target, and
+`forIn_localNames` connects them to the enclosing block layout. The
+agreement equates native execution with denotation on the exact outcome
+and state. The iterable evaluates once. The cursor delivers list and
+tuple elements, dictionary keys in insertion order, or lazy range
+values. For each item, each sequence node checks its arity before writing
+its children left to right. A failed outer node leaves all target slots
+alone for that iteration. A failed nested node keeps writes by its
+earlier siblings, skips the rest of the target and the loop suite, and
+stops iteration. Successful unpacking passes through existing value
+references, and the last write to a repeated name wins.
+
+`continue` advances the loop, `break` exits it, and return and error
+propagate. The loop restores the iterator stack left by the iterable on
+every exit, including unpacking failures, and retains reached heap effects.
+The theorem uses the supplied collected block and successful iterable
+and suite evidence. General byte-parser adequacy remains open.
 
 Shared Lean and pinned-Go controls cover carrier order, empty loops,
-target shadowing, nested control, early return and reached errors. Lean
-also checks the exact retained allocations and an existing iterator
-stack directly in the resolved function frame. Go-only mutation controls
-check that list and dictionary aliases share the active iteration guard
-and allow edits after failed calls unwind. Text coverage is limited to
-simple targets and indented suites inside module functions. The standalone
-scalar parser, target patterns, inline suites, and attribute and subscript
-mutation remain separate.
-[Loop agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Lean controls](../../Silmaril/Languages/Starlark/Frontend/Module/ForChecks.lean) · [Go mutation controls](../../scripts/starlark/frontend/loops.go) · [Pinned prose](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#for-statements) · [Pinned Go iterator instructions](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L397-L418)
+target shadowing, nested control, early return, repeated names and
+reached errors. Lean also checks bindings, retained allocations and an
+existing iterator stack directly in the resolved frame. Go-only controls
+use an escaped reader to check residual local writes and host list edits
+to check that both the loop and unpacking release their guards. Go's
+`UNPACK` closes its temporary iterator before child writes. The Lean
+binder checks length and collects from the existing core cursors, which
+have no callbacks during unpacking. Dictionaries are admitted as unpack
+items in the Go-compatible profile.
+
+Text coverage is limited to name leaves and indented suites inside
+module functions. The standalone scalar parser, inline suites, and
+attribute and subscript targets remain separate. Function suites also
+use these patterns in [standalone assignments](#standalone-pattern-assignments).
+[Loop agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Normalized binder](starlark-functions.md#loop-target-patterns) · [Lean controls](../../Silmaril/Languages/Starlark/Frontend/Module/ForChecks.lean) · [Go guard and write controls](../../scripts/starlark/frontend/loops.go) · [Pinned prose](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#for-statements) · [Pinned Go target grammar](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/syntax/parse.go#L282-L301) · [Pinned Go unpack instruction](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L508-L533)
 
 ### Postfix applications
 
@@ -431,6 +450,146 @@ A Go-only mutation control observes the effect of the first assignment's
 operand and confirms that the next RHS is skipped. The assignment targets
 in this profile are bare names.
 [Assignment call checks](../../Silmaril/Languages/Starlark/Frontend/Module/AssignmentCallChecks.lean) · [Go effect controls](../../scripts/starlark/frontend/spreads.go)
+
+### Standalone pattern assignments
+
+An indented module function suite can assign to the same grouped,
+bare tuple, parenthesized tuple, and list patterns as a `for` target.
+The syntax works inside branches and loops. Bare tuple right-hand
+sides are admitted here, so `a, b = b, a` evaluates both reads before
+writing either name. A trailing comma requires delimiters on either
+side of the assignment. The RHS uses the existing module operand
+grammar, with the restricted dictionary display also admitted at the
+root. The direct simple-name assignment path still handles `name = expr`.
+
+Lowering emits `Statement.assignTarget`. `assignTarget_localNames`
+collects name leaves across the entire function, including inactive
+branches. A leaf can shadow a global in the RHS itself, and repeated
+leaves reuse a single slot. `assignTarget_agrees` composes successful
+RHS lowering and resolution in the collected block with the native
+assignment rule and exact denotation. The RHS runs once before any
+target write. An RHS error keeps reached effects and skips the binder.
+Each sequence node first checks its arity and then assigns its children
+left to right. A nested failure keeps earlier sibling writes and skips
+later writes and statements.
+
+Shared Lean and pinned Go fixtures cover swap, repeated targets, nested
+suites, dictionary key order, shadowing and first errors. Lean also
+checks reached local values, allocation order and the existing iterator
+stack before frame restoration. The pinned Go function oracle uses
+mutation and an escaped reader to observe once-only effects and local
+state after failure. The standalone scalar parser and attribute or
+subscript target leaves remain outside this text route.
+[Agreement theorem](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Shared fixtures and Lean state checks](../../Silmaril/Languages/Starlark/Frontend/Module/PatternAssignmentChecks.lean) · [Pinned assignments](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#assignments) · [Go assignment target compilation](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/internal/compile/compile.go#L1247-L1293)
+
+### Module-level pattern assignments
+
+Module commands accept the same name patterns and RHS grammar as
+function-suite assignments. The frontend emits the ordinary normalized
+`Command.assignTarget`. `assignTarget_globalNames` places each leaf in
+the whole module's declaration list in source order. Consequently, a
+read can reach an uninitialized pattern global even before the command
+that binds it.
+
+The pinned core requires one explicit binding per global and disjoint
+file-local load aliases and globals. Validation rejects repeated leaves
+and collisions with other declarations or leading load aliases before
+execution. Pinned Go's default rejects duplicate globals and the
+leading-load collision. The reverse collision can compile in pinned Go.
+The UTF-8 frontend's leading-load policy rejects that spelling at
+intake, and the normalized validator enforces disjointness in both
+orders. Go's opt-in `GlobalReassign` permits rebinding and changes
+top-level lookup. This policy remains outside the checked core.
+[Pinned name binding](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#name-binding-and-variables) · [Pinned Go top-level binding](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/resolve/resolve.go#L315-L342)
+
+`assignModuleTarget_agrees` resolves the RHS in the collected module
+block and relates the reached command to exact denotation. The RHS
+evaluates once before binding. A nested unpack failure keeps earlier
+writes and stops the remaining commands. `initializes_iff_runUtf8`
+connects successful UTF-8 intake to exact validation and initialization
+outcomes. On success the module freezes all global values, including
+private ones, and publishes the public globals. On failure no module is
+published, and caller restoration keeps the reached heap. The binder
+also admits Go-style dictionary-key unpacking alongside the sequence
+inputs described by the prose.
+
+Shared Lean and pinned-Go loader fixtures use cold and genuine preloaded
+requests. They check shared frozen lists on success and reached partial
+writes on failure. Lean also checks cache entries, caller restoration,
+retained allocations and the absence of consumer publication on failure.
+The agreement assumes successful RHS lowering and resolution in the
+collected block. Attribute and subscript leaves remain outside this text
+route.
+[Agreement theorems](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Loader agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Loader/Thms.lean) · [Module pattern fixtures](../../Silmaril/Languages/Starlark/Frontend/Module/GlobalPatternChecks.lean)
+
+### Simple indexed stores in function suites
+
+Module function suites admit `receiver[index] = rhs` in both straight-line
+and nested suites. The three store operands use the existing module
+expression grammar with signed integer literals, plain string literals,
+restricted dictionary displays and indexed reads in those operands.
+This permits computed receivers and chains such as `boxes[i][j] = value`.
+The RHS also accepts bare tuples. Call arguments retain the established
+call grammar.
+
+The frontend lowers to `Statement.setIndex`, which declares no names.
+`setIndex_agrees` relates successful lowering and resolution to exact
+operational and denotational outcomes. The resolver collects reads in
+evaluation order. The runner evaluates the RHS, receiver and index once
+each in that order, then uses the shared `writeIndex` primitive in the
+reached heap. Each operand error retains its state and preempts later work.
+The command retains application locations in source order.
+
+List stores use negative offsets against the reached length and check
+index type and bounds before the freeze or iterator guard. Dictionary
+stores check the guards before hashing. Replacing a key keeps its
+position and inserting a new key appends it. Both stores update the
+existing cell seen by its aliases. Lean uses exact integer offsets. The
+pinned Go list operation passes through its `AsInt32` conversion.
+
+The same UTF-8 fixtures record a trace through aliasing stores, so both
+Lean and pinned Go check once-only effects, operand error order and
+reached contents. They also cover frozen imports, active list and
+dictionary iterators, and guard release after loop failure. The
+agreement assumes successful operand elaboration. Module-level stores,
+mixed patterns, attribute or slice targets, and
+indexed reads in other text positions remain separate.
+[Store agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Normalized semantics](starlark-functions.md#simple-subscript-assignment) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Pinned Go write order](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/internal/compile/compile.go#L1247-L1276) · [Pinned Go write checks](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L719-L744)
+
+### Indexed augmentation in function suites
+
+The same function-suite target grammar accepts indexed augmented
+assignments and emits `Statement.augmentIndex` with the operator.
+`augmentIndex_agrees` connects successful operand elaboration to exact
+operational and denotational outcomes for the whole admitted family.
+The receiver and raw index evaluate once. The old value is read before
+the RHS. The operation uses the saved value and write-back uses the saved
+target in the reached heap. A negative list index is normalized at both
+accesses, so RHS growth can change the element that receives the result.
+
+| Slot container | Old value and RHS | `+=` | `-=`, `*=`, `//=`, `%=` |
+| --- | --- | --- | --- |
+| List or dictionary | Integer and integer | Exact sum | Exact difference, product, floor quotient or remainder |
+| List or dictionary | List and a list, tuple, dictionary or range | In-place extension in cursor order | Type error |
+| List or dictionary | Other pairs | Type error | Type error |
+
+A failed read preempts the RHS. A failure during RHS evaluation or the
+operation preempts the write. A guard on a distinct outer container or
+an immutable receiver can reject write-back after an inner list changes.
+Shared Lean and pinned Go sources check each admitted token, signed
+division and remainder, zero-divisor precedence over freezing, lookup
+errors, saved identities and iterator guards.
+
+True division, bitwise and shift operators remain outside the scalar
+arithmetic model and this text profile. Pinned Go also supports wider
+binary carriers, including sequence repetition and string and tuple
+concatenation, and its `|=` branch can update a dictionary in place.
+The checked profile retains the existing difference between exact Lean
+list indices and Go's `AsInt32` conversion. Lexical-name augmentation
+in text, module-level augmented text stores, and additional target
+forms remain separate. The staged comprehension path still uses its
+integer addition rule.
+[UTF-8 agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Core operation and write-back](starlark-functions.md#integer-augmented-subscript-assignment) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Pinned Go binary dispatch](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L770-L1123)
 
 ### Call expression statements
 
@@ -726,6 +885,9 @@ lake build --wfail +Silmaril.Languages.Starlark.Frontend.Checks \
   +Silmaril.Languages.Starlark.Frontend.Module.ComputedCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ReturnCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.AssignmentCallChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.PatternAssignmentChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.GlobalPatternChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.SubscriptAssignmentChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.CallStatementChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.LogicalCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ConditionalCallChecks \
@@ -771,7 +933,7 @@ reports those errors at its source boundary.
 
 ## Next parser boundary
 
-- Add inline suites, loop target patterns, and nested definitions.
+- Add inline suites and nested definitions.
   Extend the normalized module adapter with additional call positions.
   Broader load spellings and
   positions can extend the leading-load profile.

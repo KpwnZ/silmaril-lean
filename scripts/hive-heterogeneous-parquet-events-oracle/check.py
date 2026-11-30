@@ -1,5 +1,6 @@
 """Compare Lean's supplied Hive manifest with genuine PyArrow directory files."""
 
+from argparse import ArgumentParser
 from hashlib import sha256
 from importlib.metadata import version
 import json
@@ -49,14 +50,19 @@ def fixture_inputs():
     return clean, bad, ordered, offset
 
 
-def stage(directory, files):
+def stage(directory, files, partitioning=PARTITIONING, order=None):
     for path, wire in files.items():
         target = directory / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(wire)
-    dataset = ds.dataset(directory, format="parquet", partitioning=PARTITIONING)
-    return {Path(fragment.path).relative_to(directory).as_posix(): ds.get_partition_keys(fragment.partition_expression)
-            for fragment in dataset.get_fragments()}
+    source = directory if order is None else [str(directory / path) for path in order]
+    dataset = ds.dataset(source, format="parquet", partitioning=partitioning, partition_base_dir=str(directory))
+    fragments = [(Path(fragment.path).relative_to(directory).as_posix(),
+                  ds.get_partition_keys(fragment.partition_expression))
+                 for fragment in dataset.get_fragments()]
+    if order is not None:
+        assert [path for path, _ in fragments] == order
+    return dict(fragments)
 
 
 def field_label(field):
@@ -76,8 +82,8 @@ def cell(value):
     return "text:" + value if isinstance(value, str) else str(value)
 
 
-def observe(root, order, partition_cells, positions, *, broken=None):
-    fields = [OUTPUT[i] for i in positions]
+def observe(root, order, partition_cells, positions, *, broken=None, rejected=(), output=OUTPUT):
+    fields = [output[i] for i in positions]
     lines = ["schema|" + "|".join(map(field_label, fields))]
     for path in order:
         parquet = P["open_parquet"]((root / path).read_bytes())
@@ -93,6 +99,8 @@ def observe(root, order, partition_cells, positions, *, broken=None):
                     values = (native.cast(pa.int64()) if pa.types.is_timestamp(field.type) else native).to_pylist()
                 assert len(values) == rows
                 columns.append(",".join(map(cell, values)))
+            if path in rejected:
+                rows, columns = 0, [""] * len(fields)
             lines.append("|".join([str(rows), *columns]))
         if path == broken:
             try:
@@ -105,7 +113,42 @@ def observe(root, order, partition_cells, positions, *, broken=None):
     return "\n".join(lines)
 
 
-def main():
+def positional_observations(out, clean, bad, hive_order):
+    first = "-17/caf%C3%A9%2f%E6%9D%B1%E4%BA%AC/z%41.parquet"
+    omitted = "9/middle.parquet"
+    third = "0/é東京/.a.parquet"
+    order = [first, third, first, omitted, third]
+    files = {target: clean[source]
+             for target, source in zip([first, omitted, third], hive_order[:3], strict=True)}
+    broken = {**files, omitted: bad[hive_order[1]]}
+    hashes = {path: sha256(wire).hexdigest() for path, wire in files.items()}
+    hashes["late:" + omitted] = sha256(broken[omitted]).hexdigest()
+    assert hashes == json.loads((HERE / "positional-fixtures.json").read_text()), hashes
+    virtual = PARTITION_FIELDS[::-1]
+    uri = ds.DirectoryPartitioning(pa.schema(virtual), segment_encoding="uri")
+    literal = ds.DirectoryPartitioning(pa.schema(virtual), segment_encoding="none")
+    good_root, bad_root = out / "positional-native", out / "positional-late"
+    good_cells = stage(good_root, files, uri, order)
+    bad_cells = stage(bad_root, broken, uri, order)
+    assert good_cells == bad_cells == {
+        first: {"rank": -17, "region": "café/東京"},
+        omitted: {"rank": 9},
+        third: {"rank": 0, "region": "é東京"},
+    }
+    literal_cells = stage(good_root, files, literal, order)
+    assert literal_cells == {**good_cells, first: {"rank": -17, "region": "caf%C3%A9%2f%E6%9D%B1%E4%BA%AC"}}
+    (out / "positional-manifest.txt").write_text("\n".join(order), encoding="utf-8")
+    output = OUTPUT[:len(PHYSICAL)] + virtual
+    projected = [6, 1, 2, 0, 5, 6, 4]
+    return {
+        "positional_uri": observe(good_root, order, good_cells, projected, output=output),
+        "positional_literal": observe(good_root, order, literal_cells, projected, output=output),
+        "positional_error": observe(bad_root, order, bad_cells, projected, broken=omitted, output=output),
+        "positional_zero": observe(bad_root, order, bad_cells, [], broken=omitted, output=output),
+    }
+
+
+def main(comparator=None):
     assert platform.python_implementation() == "CPython" and platform.python_version() == "3.13.5"
     assert pa.__version__ == "26.0.1" and version("thrift") == "0.25.0"
     clean, bad, ordered, offset = fixture_inputs()
@@ -123,6 +166,8 @@ def main():
         assert good_cells[ordered[2]] == {"rank": 0}
         (out / "manifest.txt").write_text("\n".join(ordered), encoding="utf-8")
         full = list(range(len(OUTPUT)))
+        projected = [5, 3, 6, 0, 4, 2, 5]
+        rejected = ordered[1]
         observations = {
             "wide": observe(good_root, ordered, good_cells, full),
             "reordered": observe(good_root, ordered, good_cells, [5, 3, 6, 0, 5]),
@@ -131,13 +176,24 @@ def main():
             "late": observe(bad_root, ordered, bad_cells, full, broken=ordered[1]),
             "late_projected": observe(bad_root, ordered, bad_cells, [5, 6, 2], broken=ordered[1]),
             "late_narrow": observe(bad_root, ordered, bad_cells, [0, 1, 2, 4, 5, 6]),
+            "prepared_clean": observe(good_root, [path for path in ordered if path != rejected],
+                                      good_cells, projected),
+            "prepared_unknown": observe(good_root, ordered, good_cells, projected, rejected=[rejected]),
+            "prepared_null": observe(good_root, ordered, good_cells, projected,
+                                     rejected=[path for path in ordered if good_cells[path].get("region") is None]),
+            "prepared_late": observe(bad_root, ordered, bad_cells, projected,
+                                     broken=rejected, rejected=[rejected]),
         }
+        observations.update(positional_observations(out, clean, bad, ordered))
         for name, value in observations.items():
             (out / f"{name}.txt").write_text(value, encoding="utf-8")
-        subprocess.run([os.environ.get("LAKE", "lake"), "env", "lean", "-DautoImplicit=false",
-                        "-DwarningAsError=true", "--run", str(HERE / "Compare.lean"), str(out), str(offset)],
-                       cwd=ROOT, check=True)
+        command = [str(comparator.resolve())] if comparator else [
+            os.environ.get("LAKE", "lake"), "env", "lean", "-DautoImplicit=false",
+            "-DwarningAsError=true", "--run", str(HERE / "Compare.lean")]
+        subprocess.run([*command, str(out), str(offset)], cwd=ROOT, check=True)
 
 
 if __name__ == "__main__":
-    main()
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("--comparator", type=Path, help="run a compiled Lean comparator")
+    main(parser.parse_args().comparator)

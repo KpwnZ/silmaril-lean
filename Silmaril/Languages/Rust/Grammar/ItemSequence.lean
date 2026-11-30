@@ -48,6 +48,12 @@ public def parseModule {α : Type} (eofByte : Nat) (trees : List TokenTree)
     Except Diagnostic (List Attribute × List α) :=
   contents "module" eofByte parseItem (trees.length + 1) trees [] [] []
 
+/-- Apply the same placement rules to the children of a trait or impl body. -/
+public def parseAssociated {α : Type} (eofByte : Nat) (trees : List TokenTree)
+    (parseItem : List Attribute → List TokenTree → Except Diagnostic (α × List TokenTree)) :
+    Except Diagnostic (List Attribute × List α) :=
+  contents "trait or impl body" eofByte parseItem (trees.length + 1) trees [] [] []
+
 private def outerAttrs (eofByte : Nat) :
     Nat → List TokenTree → List Attribute → Except Diagnostic (List Attribute × List TokenTree)
   | 0, trees, _ => .error (exhausted eofByte trees)

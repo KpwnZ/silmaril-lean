@@ -57,8 +57,8 @@ A safe path is a candidate exactly when its literal leaf ends in lowercase
 `.parquet`. This excludes the three ordinary control leaves and names such
 as `part.PARQUET` and `part%2Eparquet`. Dot and underscore prefixes have no
 special rule. Only candidates undergo the heterogeneous reader's Hive URI
-directory parsing, typed binding and required-null checks. Positional directory
-and filename partitioning belong to their existing separate admission profiles.
+directory parsing, typed binding and required-null checks. The directory-prefix
+profile below uses the same listing checks.
 The first rejection reports its original spelling and ordinal.
 
 `Discovery.entry` attaches bytes at the exact literal key.
@@ -74,6 +74,73 @@ Varying bytes only at dropped paths leaves the trace exactly equal.
 [Discovery API](../../Silmaril/Formats/Hive/Manifest/ParquetSnapshot/Heterogeneous/Discovery/Defs.lean) ·
 [Discovery laws](../../Silmaril/Formats/Hive/Manifest/ParquetSnapshot/Heterogeneous/Discovery/Thms.lean) ·
 [Inventory admission](hive-manifest-inventory.md)
+
+## Positional directory prefixes
+
+`Heterogeneous.PositionalPrefix.scan` combines the heterogeneous reader
+with the DirectoryPartitioning prefix parser. The caller supplies an
+ordered listing, an immutable byte supplier, and the physical and virtual
+schemas. Each admitted directory segment binds the next virtual INT32 or
+UTF8 field in declaration order. Trailing omissions use the field's
+`.asNull` or `.reject` policy, and required fields reject an absent value
+even under `.asNull`. URI mode decodes segments after splitting the
+directory. Literal mode preserves percent text. The filename is opaque and
+byte lookup uses the original path, including escapes and repetitions.
+
+The scan retains the heterogeneous listing's original ordinals and
+case-sensitive `.parquet` candidates. It checks the entire listing before
+reading the reached files. Logical projection keeps the selected reader's
+terminal outcome, even when projecting away the failing selected column
+or selecting zero columns. The exact trace law compares per-file projection
+with projecting the reference ordered file scans. A direct-read law relates
+each opened file to the selected Parquet Arrow events at its literal key.
+[Definitions](../../Silmaril/Formats/Hive/Manifest/ParquetSnapshot/Heterogeneous/PositionalPrefix/Defs.lean) ·
+[Theorems](../../Silmaril/Formats/Hive/Manifest/ParquetSnapshot/Heterogeneous/PositionalPrefix/Thms.lean)
+
+The pinned PyArrow oracle compares URI and literal `DirectoryPartitioning`
+over Unicode paths, an omitted nullable field, and repeated occurrences.
+It checks reordered and repeated projected fields, batch counts, and a
+late TIMESTAMP failure at the original listing ordinal. The fixture also
+exercises width-zero projection after the same failure.
+[Fixture hashes](../../scripts/hive-heterogeneous-parquet-events-oracle/positional-fixtures.json)
+
+```sh
+lake build --wfail +Silmaril.Formats.Hive.Manifest.ParquetSnapshot.Heterogeneous.PositionalPrefix.Checks
+lake env leanchecker --fresh Silmaril.Formats.Hive.Manifest.ParquetSnapshot.Heterogeneous.PositionalPrefix.Thms
+python -I scripts/hive-heterogeneous-parquet-events-oracle/check.py
+```
+
+## Prepared partition pruning
+
+`Discovery.Prepared.prepare` uses the same caller-ordered discovery and
+fixed heterogeneous physical selection. It captures every admitted literal
+occurrence, including repeats, and binds its immutable bytes once with the
+existing selected reader. The checked value fixes the listing, selected field
+order, partition schema, options and reader limits.
+
+Preparation checks full-reader EOF with the original ordinal decoder for the
+declared INT32, UTF8 and modern TIMESTAMP fields. It decodes one group at a
+time and discards its batch. The reader already bounds bytes, rows, selected
+fields and groups. The additional `maxCheckGroups` argument bounds EOF
+certification per occurrence. Files beyond that cap and files with open or
+decode failures stay on the ordinary query path. The application supplies
+the immutable bytes, so any I/O to capture them happens before warm queries.
+
+`Checked.run` reuses the captured bindings. It omits an occurrence only when
+the partition decision and the logical partition predicate are both
+explicitly false and EOF was checked for that reader and capture. Unknown
+decisions retain the occurrence. Retained files decode the original selected
+groups before logical filtering and projection. The observation law
+preserves projected schema, ordered rows and the first terminal outcome,
+including the original listing ordinal, path and typed cause. It also
+preserves discovery errors at the prepared entry point.
+
+The independent fixture compares the prepared query with the full selected
+scan and PyArrow. It exercises reordered and repeated fields, repeated literal
+paths, clean EOF, an unknown decision, the certification cap, and a late
+TIMESTAMP decode failure in an explicitly rejected file.
+[Prepared API](../../Silmaril/Formats/Hive/Manifest/ParquetSnapshot/Heterogeneous/Discovery/Prepared/Defs.lean) ·
+[Observation laws](../../Silmaril/Formats/Hive/Manifest/ParquetSnapshot/Heterogeneous/Discovery/Prepared/Thms.lean)
 
 ## Independent comparison
 
@@ -104,6 +171,8 @@ prefix and reports its original listing ordinal.
 ```sh
 lake build --wfail +Silmaril.Formats.Hive.Manifest.ParquetSnapshot.Heterogeneous.Thms
 lake build --wfail +Silmaril.Formats.Hive.Manifest.ParquetSnapshot.Heterogeneous.Discovery.Checks
+lake build --wfail +Silmaril.Formats.Hive.Manifest.ParquetSnapshot.Heterogeneous.Discovery.Prepared.Checks
+lake env leanchecker --fresh Silmaril.Formats.Hive.Manifest.ParquetSnapshot.Heterogeneous.Discovery.Prepared.Thms
 lake env lean -DautoImplicit=false -DwarningAsError=true scripts/hive-heterogeneous-parquet-events-oracle/Axioms.lean
 python3 -m venv /tmp/hive-heterogeneous-parquet-events
 /tmp/hive-heterogeneous-parquet-events/bin/pip install --no-deps --require-hashes -r tests/formats/columnar-timestamp-wire/requirements.txt

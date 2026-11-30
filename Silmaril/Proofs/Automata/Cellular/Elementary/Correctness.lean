@@ -7,6 +7,7 @@ public section
 namespace Silmaril.Proofs.Automata.Cellular.Elementary
 
 open Silmaril.Automata.Cellular.Elementary
+open Silmaril.Semantics.Cellular
 
 private theorem neighborhoodIndex_bits : ∀ i : Fin 8,
     neighborhoodIndex (i.val.testBit 2) (i.val.testBit 1) (i.val.testBit 0) = i := by
@@ -42,8 +43,8 @@ theorem localRule_ruleNumber (rule : LocalRule) : localRule (ruleNumber rule) = 
 theorem evolve_add (rule : LocalRule) (m n : Nat) (config : Config) :
     evolve rule (m + n) config = evolve rule n (evolve rule m config) := by
   induction m generalizing config with
-  | zero => simp [evolve]
-  | succ m ih => simpa only [Nat.succ_add, evolve] using ih (step rule config)
+  | zero => simp [RadiusOne.evolve]
+  | succ m ih => simpa only [Nat.succ_add, RadiusOne.evolve] using ih (step rule config)
 
 theorem evolve_eq_of_agree (rule : LocalRule) (time : Nat) (a b : Config) (site : Int)
     (agree : ∀ j, site - (time : Int) ≤ j → j ≤ site + (time : Int) → a j = b j) :
@@ -53,7 +54,7 @@ theorem evolve_eq_of_agree (rule : LocalRule) (time : Nat) (a b : Config) (site 
   | succ time ih =>
     apply ih
     intro j lo hi
-    simp only [step]
+    simp only [RadiusOne.step]
     rw [agree (j - 1) (by omega) (by omega), agree j (by omega) (by omega),
       agree (j + 1) (by omega) (by omega)]
 
@@ -89,17 +90,18 @@ theorem stepWindow_window (rule : LocalRule) (config : Config) (left : Int) (wid
         stepWindow rule (window config (left + 1) (width + 2)) =
       step rule config (left + 1) :: window (step rule config) (left + 1 + 1) width
     rw [ih]
-    simp only [step, show left + 1 - 1 = left by omega]
+    simp only [RadiusOne.step, show left + 1 - 1 = left by omega]
 
 theorem evolveWindow_window (rule : LocalRule) (time : Nat) (config : Config)
     (left : Int) (width : Nat) :
     evolveWindow rule time (window config left (width + 2 * time)) =
       window (evolve rule time config) (left + (time : Int)) width := by
   induction time generalizing config left with
-  | zero => simp [evolveWindow, evolve]
+  | zero => simp [evolveWindow, RadiusOne.evolve]
   | succ time ih =>
     rw [show width + 2 * (time + 1) = width + 2 * time + 2 by omega,
-      evolveWindow, stepWindow_window, ih, evolve]
+      evolveWindow, stepWindow_window, ih,
+      show evolve rule (time + 1) config = evolve rule time (step rule config) by rfl]
     congr 1
     omega
 

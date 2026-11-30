@@ -1684,13 +1684,138 @@ carrier. The regression swaps states 0 and 1 on both sides of the third-field
 mismatch and checks satisfaction with the target exit selected and
 non-satisfaction with both exits ordinary.
 
-The coded overlay model has no installed instruction-signature reduct.
-Extending the square to opcode or reply-code maps requires checked typed
-translations for both entries, compatible arguments and reply routing under
-the handler reduct, and an order-preserving and order-reflecting decoder
-for the decorated observations, including designated exits, faults and
-divergence.
 [State transport for named refinement sentences][ssa-ub-named-dispatch-state]
+
+`Profile.renameOpcode` translates the uniform constructor-Bit dispatcher
+along a bijection of opcode alphabets. The renamed table uses the existing
+`CFG.mapOp` and flat instruction relabelling. The inverse bijection transports
+the named compiler signature and its literal interpreter. The model reduct interprets
+each source request at its image, with the same Bit operand, typed reply,
+ordered routing and machine state. Primitive fault and divergence are
+preserved as well.
+
+`Checked.rebindOpcode?` takes a separate admission of the relabelled
+named table and checks its exact numbered readback against the translated
+profile. `refinementSentence_rebindOpcode_iff` proves preservation and
+reflection for these two checked endpoints through the original named and
+packed observations. The ordered result tuple and the selected UB exits
+retain their original decoding. Rejection at the original cutoff yields
+a refuting coded model on that cutoff by the inverse model rebind.
+The regression swaps the polling opcode with the other request opcode.
+Both named executions still return at the same ordered exit and final
+state and differ only at the third Bit. The renamed handler faults on
+the old opcode and replies on its image. Selecting the target exit as UB
+yields satisfaction in the same renamed model.
+
+[Opcode rebinding for named refinement sentences][ssa-ub-named-dispatch-opcode]
+
+`compareCallers_rebindOpcode_eq_iff` connects that satisfaction square
+to the executable verdict. For two exactly paired admitted endpoints,
+the `Option Bool` verdicts coincide precisely when the aggregate
+caller-seed checks agree. With valid seeds, acceptance characterizes
+validity in the coded deterministic models and any rejection supplies
+a model on its side's existing cutoff. The opcode reduct and inverse
+rebind identify the two validity statements. This compares verdict
+tags and permits distinct exhaustive inventories on the two sides.
+Witnesses and cutoff counts can depend on those inventories.
+
+Both failed seed checks give unknown. A failed seed check on just one
+side, or an absent admission while the other side is admitted and has
+valid seeds, gives different verdicts. The poll/flip fixture exercises
+acceptance, rejection, and both of these unmatched-input scenarios.
+Maps that change reply codes or identify opcodes lie outside this
+theorem.
+[Whole-input verdict under opcode rebinding][ssa-ub-named-dispatch-opcode-verdict]
+
+`Checked.compileRenameOpcode` derives the paired admission directly
+from the original for its literal `CFG.mapOp` image under the transported
+signature. Live-out attachment, the empty-record versioner and lexical
+elaboration commute with the opcode map. The certificate carries packet
+closure, the original argument types, and exact first-match numbering
+for the original internal labels and ordered exits. The selectors are
+the same ordered list. The existing rebind checker is also available
+for a separately supplied admission.
+
+`compareCallers_compileRenameOpcode` specializes the verdict equality
+to those compiler outputs. Literal opcode translation uses the same
+caller stores and seed register, so the aggregate checks agree even on
+failure. The poll/flip regression computes acceptance, rejection and
+unknown from the derived admissions.
+[Literal opcode compilation][ssa-ub-named-dispatch-opcode-compilation]
+
+`opcodeInstitution` uses the existing room functor on the groupoid of
+opcode alphabets and bijections. Fix the constructor-Bit request and
+reply types, packet layout, and ordered live-out arity. A sentence
+presents two of the existing dispatcher profiles with their literal
+interpreter and ordered exit selections. Its satisfaction is the
+existing coded refinement relation. The models are the deterministic
+coded handlers at a typed caller. The room functor translates sentences
+covariantly and takes handler reducts contravariantly.
+
+Literal named compilation presents the translated sentence in this
+room. The named graph uses `CFG.mapOp_id` and `CFG.mapOp_comp`.
+Sequential opcode renames also agree with their composite on the
+transported compiler signature, the actual versioned lexical source,
+and the installed coded refinement sentence. Identity renaming recovers
+each of these. The handler reduct satisfies the corresponding identity
+and composition laws. These equalities are on the exposed projections
+of the admission, whose proof-bearing records can have different
+indices. The regression composes `poll ↔ flip` with
+`flip ↔ literal false`, and checks selected-UB acceptance and the
+ordinary third-field rejection for both compilation paths.
+[Opcode groupoid institution][ssa-ub-named-dispatch-opcode-composition]
+
+The ordered Bit sentence also compares the original named execution
+trees after handling their requests. The handler follows each actual
+weak-tree continuation with the updated state and uses partial iteration
+to observe infinite reply sequences as ordinary divergence. The exit
+decoder reads the ordered tag and full projected tuple from the
+original mutable run. Primitive faults retain their handler state, and
+native decoration hides the payload and state of a selected return.
+
+`Checked.observeHandled_codedEntry` gives pointwise equality at the two
+representations for exact admission, the existing configuration
+inventory, an agreeing caller Bit seed, and a shared deterministic
+typed handler and initial state. Applying this equality to both
+endpoints identifies the handled-tree order with satisfaction of the
+existing packed sentence. Known whole-input rejection transports the
+same model, caller, and initial state from the existing cutoff.
+Admission and aggregate seed failures still produce an unknown verdict.
+The polling regression changes the handler state and reaches the same
+ordered exit in both programs. The third field separates the ordinary
+returns, and selecting that exit as UB hides the difference.
+[Original named tree handling][ssa-ub-named-dispatch-handled]
+
+`Admission.observe_versionedRaw` compares the actual lexical
+`runSSA` tree after packet-local versioning with the original mutable
+tree at the version-zero store. It uses the same primitive trees,
+including their continuations at every typed reply, and keeps the full
+exit packet produced by the attached live-out reads.
+
+For admitted ordered Bit dispatchers, `Checked.observeVersioned_eq_handled`
+applies the same typed handler, constructor decoder and exit selection
+to those trees. Ordinary returns retain the original exit number,
+ordered tuple and final handler state. Fault and divergence observations
+also agree, and a selected return becomes UB at the shared observation
+boundary. With the caller Bit bound at version zero, the resulting
+observation agrees with the installed coded entry. Acceptance and the
+cutoff countermodel for the same sentence therefore transport to the
+two actual generated SSA runners. The state-changing poll regression
+checks the third-field distinction and selected-exit UB at those runners.
+[Versioned named observations][ssa-ub-named-dispatch-versioned]
+
+The opcode corridor acts on these same versioned observations. At
+matching version-zero seeds, running the actual output of a literal RTL
+rename under the target typed handler agrees pointwise with running the
+original generated SSA under the reduct. This holds on both endpoints of
+the existing satisfaction square. Identity and composition of the
+observations follow from the literal laws for the generated tables and
+the transported literal interpretations. A known rejection retains its
+caller and initial state on the original cutoff and uses the inverse
+opcode rebind to separate the renamed SSA pair. The poll/flip regression
+checks the state change and ordered third-field distinction, and also
+compares two successive literal renames with their composite.
+[Versioned opcode corridor][ssa-ub-named-dispatch-versioned-opcodes]
 
 ## Coverage and gaps
 
@@ -1869,6 +1994,13 @@ lake build --wfail +Silmaril.SSA.Isotope.Institution.UndefinedBehaviour.LambdaSS
 [ssa-ub-named-ordered-liveout-silent]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Thms.lean
 [ssa-ub-named-ordered-identity]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Identity/Thms.lean
 [ssa-ub-open-guarded-silent]: ../../Silmaril/SSA/Isotope/Institution/UndefinedBehaviour/LambdaSSA/Overlay/Shape/Separation/DependentRequestTree/Native/OpenOperands/Step/Silent/Thms.lean
+[ssa-ub-named-dispatch-versioned-opcodes]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Opcode/Versioned/Thms.lean
+[ssa-ub-named-dispatch-versioned]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Handled/Versioned/Thms.lean
+[ssa-ub-named-dispatch-handled]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Handled/Thms.lean
+[ssa-ub-named-dispatch-opcode-composition]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Opcode/Composition/Thms.lean
+[ssa-ub-named-dispatch-opcode-compilation]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Opcode/Compilation/Thms.lean
+[ssa-ub-named-dispatch-opcode-verdict]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Opcode/Verdict/Thms.lean
+[ssa-ub-named-dispatch-opcode]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Opcode/Thms.lean
 [ssa-ub-named-dispatch-state]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/State/Thms.lean
 [ssa-ub-named-dispatch-sentence]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Thms.lean
 [ssa-ub-named-dispatch-callers]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Thms.lean

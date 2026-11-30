@@ -95,10 +95,7 @@ private def hasError {α : Type} (result : Except Diagnostic α) (phase : Phase)
   | .ok _ => false
   | .error d => decide (d.phase = phase ∧ d.code = code)
 
-#guard ["'x'", "'\\n'", "b'x'", "b\"b\"", "br#\"b\"#", "c\"c\"", "cr#\"c\"#",
-    "2u32", "1.0", "1.", "1e+2", "'r#lt",
-    "'a#", "word#tag", "word'life", "word\"s\"", "##", "#\"s\"#", "#!/usr/bin/env rustx",
-    String.singleton (Char.ofNat 0xfeff) ++ "fn x() {}"].all fun source =>
+#guard ["'a#", "word#tag", "word'life", "word\"s\"", "##", "#\"s\"#"].all fun source =>
   hasError (lex source) .lex .unsupported
 
 #guard ["r#", "r#_", "r#self", "r#Self", "r#super", "r#crate", "r#0", "'", "`"].all fun source =>
@@ -132,10 +129,130 @@ private def unicodeSource := " \tr#東京9 é /*🦀*/é 𑎀 \r\n"
     issue (lex ("é" ++ joiner ++ "x")) == some (.lex, .unsupported, ⟨2, 5⟩, none) &&
     issue (lex ("r#é" ++ joiner ++ "x")) == some (.lex, .unsupported, ⟨4, 7⟩, none)
 
-#guard issue (lex "'λ") = some (.lex, .unsupported, ⟨0, 3⟩, none)
-#guard issue (lex "'aλ") = some (.lex, .unsupported, ⟨0, 4⟩, none)
-#guard issue (lex "'á") = some (.lex, .unsupported, ⟨0, 4⟩, none)
-#guard issue (lex "'r#λ") = some (.lex, .unsupported, ⟨0, 3⟩, none)
+private def lifetimeSource := "/*é*/(&'λ,'é 'é\r\n'r#東京9#x 'r#static\"q\" '_)"
+
+#guard rawView lifetimeSource = some (.rust2024V1, 51,
+  [⟨⟨0, 6⟩, .blockComment, "/*é*/"⟩, ⟨⟨6, 7⟩, .openDelim .paren, "("⟩,
+   ⟨⟨7, 8⟩, .punct '&', "&"⟩, ⟨⟨8, 11⟩, .lifetime, "'λ"⟩, ⟨⟨11, 12⟩, .punct ',', ","⟩,
+   ⟨⟨12, 15⟩, .lifetime, "'é"⟩, ⟨⟨15, 16⟩, .whitespace, " "⟩, ⟨⟨16, 20⟩, .lifetime, "'é"⟩,
+   ⟨⟨20, 22⟩, .whitespace, "\r\n"⟩, ⟨⟨22, 32⟩, .lifetime, "'r#東京9"⟩,
+   ⟨⟨32, 33⟩, .punct '#', "#"⟩, ⟨⟨33, 34⟩, .word false, "x"⟩, ⟨⟨34, 35⟩, .whitespace, " "⟩,
+   ⟨⟨35, 44⟩, .lifetime, "'r#static"⟩, ⟨⟨44, 47⟩, .literal .string, "\"q\""⟩,
+   ⟨⟨47, 48⟩, .whitespace, " "⟩, ⟨⟨48, 50⟩, .lifetime, "'_"⟩, ⟨⟨50, 51⟩, .closeDelim .paren, ")"⟩])
+
+#guard (match (grouped lifetimeSource).toOption with
+  | some stream => match stream.trees with
+    | [.group .paren start stop leaves] =>
+      stream.eofByte == 51 && decide ((start, stop) = (⟨6, 7⟩, ⟨50, 51⟩)) &&
+      leafView leaves == some
+        [(⟨7, 8⟩, .punct '&' .alone), (⟨8, 9⟩, .punct '\'' .joint), (⟨9, 11⟩, .word "λ"),
+         (⟨11, 12⟩, .punct ',' .alone), (⟨12, 13⟩, .punct '\'' .joint), (⟨13, 15⟩, .word "é"),
+         (⟨16, 17⟩, .punct '\'' .joint), (⟨17, 20⟩, .word "é"),
+         (⟨22, 23⟩, .punct '\'' .joint), (⟨23, 32⟩, .word "r#東京9"),
+         (⟨32, 33⟩, .punct '#' .alone), (⟨33, 34⟩, .word "x"),
+         (⟨35, 36⟩, .punct '\'' .joint), (⟨36, 44⟩, .word "r#static"),
+         (⟨44, 47⟩, .literal .string "\"q\""), (⟨48, 49⟩, .punct '\'' .joint), (⟨49, 50⟩, .word "_")]
+    | _ => false
+  | none => false)
+
+#guard ["'aλ", "'á", "'_́", "'𑎀", "'gen", "'Self", "'r#λ", "'r#é", "'r#_́", "'r#Selfλ",
+    "'r#lt", "'r#gen", "'r#if", "'r#try", "'r#true", "'r#static"].all fun source =>
+  rawView source == some (.rust2024V1, source.utf8ByteSize,
+    [⟨⟨0, source.utf8ByteSize⟩, .lifetime, source⟩])
+
+#guard rawView "'λ''r#gen 'r'#x 'λ\"q\"" = some (.rust2024V1, 23,
+  [⟨⟨0, 4⟩, .literal .char, "'λ'"⟩, ⟨⟨4, 10⟩, .lifetime, "'r#gen"⟩,
+   ⟨⟨10, 11⟩, .whitespace, " "⟩, ⟨⟨11, 14⟩, .literal .char, "'r'"⟩,
+   ⟨⟨14, 15⟩, .punct '#', "#"⟩, ⟨⟨15, 16⟩, .word false, "x"⟩, ⟨⟨16, 17⟩, .whitespace, " "⟩,
+   ⟨⟨17, 20⟩, .lifetime, "'λ"⟩, ⟨⟨20, 23⟩, .literal .string, "\"q\""⟩])
+
+-- Rust 1.85.0 diagnoses an immediately closing quote before checking raw names.
+#guard [("'r#_!", 4), ("'r#crate?", 8), ("'r#self,", 7), ("'r#Self ", 7), ("'r#super\r\n", 8),
+    ("'r#λ'!", 6), ("'r#Self'!", 8), ("'r#_'!", 5), ("'aλ'!", 5), ("'é'λ", 5),
+    ("'0λ'!", 5), ("'0λ!", 4), ("'9#x", 2), ("'́x", 4), ("'٣x", 4)].all fun (source, stop) =>
+  issue (lex source) == some (.lex, .invalidLexeme, ⟨0, stop⟩, none)
+
+#guard [("'a#b", 3), ("'λ#b", 4), ("'_#b", 3), ("'static#b", 8), ("λ'a", 3),
+    ("'r#", 3), ("'r#1", 3), ("'r##", 3), ("'r#́x", 3), ("'r#٣", 3)].all fun (source, stop) =>
+  issue (lex source) == some (.lex, .unsupported, ⟨0, stop⟩, none)
+
+#guard issue (lex "/*é*/\r\n'r#λ'") = some (.lex, .invalidLexeme, ⟨8, 14⟩, none)
+
+-- Follow the Reference's joiner exclusions, including when a quote follows.
+#guard [0x200c, 0x200d].all fun n =>
+  let joiner := String.singleton (Char.ofNat n)
+  issue (lex ("'λ" ++ joiner ++ "'")) == some (.lex, .unsupported, ⟨3, 6⟩, none) &&
+    issue (lex ("'r#λ" ++ joiner ++ "x")) == some (.lex, .unsupported, ⟨5, 8⟩, none) &&
+    issue (lex ("'r#" ++ joiner ++ "x")) == some (.lex, .unsupported, ⟨0, 3⟩, none)
+
+private def charSource := "/*é*/('a''b,'_ '_','🦀',b'\\xff')\r\n"
+
+#guard rawView charSource = some (.rust2024V1, 37,
+  [⟨⟨0, 6⟩, .blockComment, "/*é*/"⟩, ⟨⟨6, 7⟩, .openDelim .paren, "("⟩,
+   ⟨⟨7, 10⟩, .literal .char, "'a'"⟩, ⟨⟨10, 12⟩, .lifetime, "'b"⟩,
+   ⟨⟨12, 13⟩, .punct ',', ","⟩, ⟨⟨13, 15⟩, .lifetime, "'_"⟩,
+   ⟨⟨15, 16⟩, .whitespace, " "⟩, ⟨⟨16, 19⟩, .literal .char, "'_'"⟩,
+   ⟨⟨19, 20⟩, .punct ',', ","⟩, ⟨⟨20, 26⟩, .literal .char, "'🦀'"⟩,
+   ⟨⟨26, 27⟩, .punct ',', ","⟩, ⟨⟨27, 34⟩, .literal .byteChar, "b'\\xff'"⟩,
+   ⟨⟨34, 35⟩, .closeDelim .paren, ")"⟩, ⟨⟨35, 37⟩, .whitespace, "\r\n"⟩])
+
+#guard (match (grouped charSource).toOption.map TokenStream.trees with
+  | some [.group .paren start stop leaves] =>
+    decide ((start, stop) = (⟨6, 7⟩, ⟨34, 35⟩)) && leafView leaves == some
+      [(⟨7, 10⟩, .literal .char "'a'"),
+       (⟨10, 11⟩, .punct '\'' .joint), (⟨11, 12⟩, .word "b"),
+       (⟨12, 13⟩, .punct ',' .alone),
+       (⟨13, 14⟩, .punct '\'' .joint), (⟨14, 15⟩, .word "_"),
+       (⟨16, 19⟩, .literal .char "'_'"), (⟨19, 20⟩, .punct ',' .alone),
+       (⟨20, 26⟩, .literal .char "'🦀'"), (⟨26, 27⟩, .punct ',' .alone),
+       (⟨27, 34⟩, .literal .byteChar "b'\\xff'")]
+  | _ => false)
+
+#guard (lex charSource).toOption.any fun raw =>
+  (String.join (raw.lexemes.map Lexeme.text)).toUTF8 == charSource.toUTF8
+
+-- These boundaries were checked against Rust 1.85.0, Edition 2024.
+#guard ["'a", "'_", "'static", "'name_0"].all fun source =>
+  rawView source == some (.rust2024V1, source.utf8ByteSize,
+    [⟨⟨0, source.utf8ByteSize⟩, .lifetime, source⟩])
+
+#guard ["'a'", "'_'", "'0'", "'/'", "'" ++ String.singleton (Char.ofNat 0x301) ++ "'",
+    "'é'", "'🦀'", "'\\u{0}'", "'\\u{1_0F_FFF__}'", "'\\x7f'"].all fun source =>
+  rawView source == some (.rust2024V1, source.utf8ByteSize,
+    [⟨⟨0, source.utf8ByteSize⟩, .literal .char, source⟩])
+
+#guard ["x00", "'", "\\", "\"", "n", "r", "t", "0"].all fun tail =>
+  let source := "'\\" ++ tail ++ "'"
+  rawView source == some (.rust2024V1, source.utf8ByteSize,
+    [⟨⟨0, source.utf8ByteSize⟩, .literal .char, source⟩]) &&
+  rawView ("b" ++ source) == some (.rust2024V1, source.utf8ByteSize + 1,
+    [⟨⟨0, source.utf8ByteSize + 1⟩, .literal .byteChar, "b" ++ source⟩])
+
+#guard ["b'a'", "b'/'", "b'\"'", "b'\\x80'", "b'\\xFF'"].all fun source =>
+  rawView source == some (.rust2024V1, source.utf8ByteSize,
+    [⟨⟨0, source.utf8ByteSize⟩, .literal .byteChar, source⟩])
+
+#guard rawView "'a''b'0" = some (.rust2024V1, 7,
+  [⟨⟨0, 3⟩, .literal .char, "'a'"⟩, ⟨⟨3, 6⟩, .literal .char, "'b'"⟩,
+   ⟨⟨6, 7⟩, .decimal, "0"⟩])
+
+#guard ["''", "'''", "'ab'", "'éλ'", "'é'", "'\\q'", "'\\x7'", "'\\xg0'", "'\\x80'",
+    "'\\xFF'", "'\\u{}'", "'\\u{_1}'", "'\\u{0000001}'", "'\\u{d800}'", "'\\u{110000}'",
+    "'\\u{1'", "'\n'", "'\r'", "'\r\n'", "'\t'", "'\\\n'", "'\\\r\n'", "b''", "b'ab'",
+    "b'é'", "b'🦀'", "b'\\x100'", "b'\\u{41}'", "b'\n'", "b'\r'", "b'\r\n'", "b'\t'"].all
+  fun source => issue (lex source) == some (.lex, .invalidLexeme, ⟨0, source.utf8ByteSize⟩, none)
+
+#guard [("'", 1), ("'\\", 2), ("'\\n", 3), ("'🦀", 5), ("b'", 2), ("b'a", 3),
+    ("b'a//rest", 3), ("b'a\nrest", 3)].all fun (source, stop) =>
+  issue (lex source) == some (.lex, .invalidLexeme, ⟨0, stop⟩, none)
+
+-- Rust macro token input accepts identifier suffixes except bare `_`.
+-- The source profile rejects all suffixes.
+#guard [("'a'custom", 9), ("'a'b'c'", 4), ("'é'λ_2", 8), ("'_'_", 4),
+    ("b'a'u8", 6), ("b'\\x80'λ9", 10)].all fun (source, stop) =>
+  issue (lex source) == some (.lex, .unsupported, ⟨0, stop⟩, none)
+
+#guard issue (lex "/*é*/b'🦀'") = some (.lex, .invalidLexeme, ⟨6, 13⟩, none)
 
 private def escapedString := "\"\\'\\\"\\\\\\n\\r\\t\\0\\x7f\\u{1_F980_}\""
 private def multilineString := "\"a\r\nb\\\r\n\tc\""
@@ -182,9 +299,6 @@ example : issue (lex "r##tag") = some (.lex, .invalidLexeme, ⟨0, 3⟩, none) :
 example : issue (lex "r\"é") = some (.lex, .invalidLexeme, ⟨0, 4⟩, none) := by cbv
 example : issue (lex " r##\"🦀\"#") = some (.lex, .invalidLexeme, ⟨1, 11⟩, none) := by cbv
 example : issue (lex "/*é*/r#\"é\rX\"#") = some (.lex, .invalidLexeme, ⟨6, 12⟩, none) := by cbv
-example : issue (lex " r#\"é\"#suffix_1") = some (.lex, .unsupported, ⟨1, 16⟩, none) := by cbv
-#guard issue (lex "r\"x\"λ") = some (.lex, .unsupported, ⟨0, 6⟩, none)
-#guard issue (lex "\"x\"é") = some (.lex, .unsupported, ⟨0, 6⟩, none)
 example : issue (lex "r#\"x\"###") = some (.lex, .unsupported, ⟨6, 8⟩, none) := by cbv
 
 private def unicodeSpace := String.singleton (Char.ofNat 0x2028)
@@ -211,10 +325,6 @@ example : issue (lex "0x__g") = some (.lex, .invalidLexeme, ⟨0, 4⟩, none) :=
 example : issue (lex "0b2") = some (.lex, .invalidLexeme, ⟨0, 3⟩, none) := by cbv
 example : issue (lex "/*é*/0b10_2") = some (.lex, .invalidLexeme, ⟨6, 12⟩, none) := by cbv
 example : issue (lex "0o78") = some (.lex, .invalidLexeme, ⟨0, 4⟩, none) := by cbv
-example : issue (lex "0b1u8") = some (.lex, .unsupported, ⟨0, 5⟩, none) := by cbv
-example : issue (lex "0o7custom") = some (.lex, .unsupported, ⟨0, 9⟩, none) := by cbv
-example : issue (lex "/*é*/0xFz_2") = some (.lex, .unsupported, ⟨6, 12⟩, none) := by cbv
-example : issue (lex "0Xff") = some (.lex, .unsupported, ⟨0, 4⟩, none) := by cbv
 example : issue (lex "0x10.2") = some (.lex, .unsupported, ⟨0, 5⟩, none) := by cbv
 example : issue (lex "0b1.") = some (.lex, .unsupported, ⟨0, 4⟩, none) := by cbv
 example : issue (lex "0o7e+2") = some (.lex, .unsupported, ⟨0, 4⟩, none) := by cbv
@@ -263,7 +373,6 @@ example : (grouped "///\n/*!*/").toOption.map TokenStream.trees =
 
 example : issue (lex "/*é*/\"é\\q\"") = some (.lex, .invalidLexeme, ⟨6, 11⟩, none) := by cbv
 example : issue (lex "\"🦀\\") = some (.lex, .invalidLexeme, ⟨0, 6⟩, none) := by cbv
-example : issue (lex "\"s\"suffix") = some (.lex, .unsupported, ⟨0, 9⟩, none) := by cbv
 example : issue (lex " /// é\rx") = some (.lex, .invalidLexeme, ⟨1, 9⟩, none) := by cbv
 example : issue (lex "/*!é\r */") = some (.lex, .invalidLexeme, ⟨0, 9⟩, none) := by cbv
 example : issue (lex "/** /*🦀*/") = some (.lex, .unterminatedComment, ⟨0, 12⟩, none) := by cbv

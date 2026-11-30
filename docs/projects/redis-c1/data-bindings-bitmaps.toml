@@ -16,7 +16,7 @@ bitmap_default_roaring = false
 proto_max_bulk_len = { default = 536870912, min = 1048576, max = 9223372036854775807 }
 observations = ["logical reply or handler error", "logical key/type/byte contents after each step"]
 assumptions = [
-  "One finite database of shared Data.Value strings, nonempty lists, and nonempty hashes, with no expiry, evictions, allocation failures, or external mutations.",
+  "One finite database of shared Data.Value strings and nonempty lists, hashes, and sets, with no expiry, evictions, allocation failures, or external mutations.",
   "Admitted decoded commands, with recognized operation and unit tokens. Numeric arguments are canonical mathematical integers, including signed 64-bit overflow cases.",
   "Existing string lengths can exceed the current bulk limit and are at most LONG_MAX / 8, the range normalizer's source precondition.",
 ]
@@ -44,6 +44,7 @@ runtime_pin = "reference.json#runtime.image"
 fixture = "tests/servers/redis-data/BitmapsDifferential.lean"
 runner = "tests/servers/redis-data/check_bitmaps.py"
 command = "python3 -B tests/servers/redis-data/check_bitmaps.py"
+matched_steps = 152
 proto_max_bulk_len = 1048576
 observations = ["integer replies and handler errors", "type and contents of fixture keys, including hash fields independent of order", "total key count"]
 
@@ -79,12 +80,12 @@ redis_source = ["src/commands/bitop.json", "src/bitops.c", "tests/unit/bitops.tc
 
 [[excluded]]
 inventory_entry = "bitfield"
-reason = "Packed signed/unsigned GET, SET and INCRBY sequences, # offsets and OVERFLOW WRAP/SAT/FAIL."
+reason = "Packed signed/unsigned GET, SET and INCRBY sequences, # offsets and OVERFLOW WRAP/SAT/FAIL are modeled separately in data-bindings-packed-bitfields.toml."
 redis_source = ["src/commands/bitfield.json", "src/bitops.c", "tests/unit/bitfield.tcl"]
 
 [[excluded]]
 inventory_entry = "bitfield_ro"
-reason = "Read-only packed signed/unsigned GET sequences and # offsets."
+reason = "Read-only packed signed/unsigned GET sequences and # offsets are modeled separately in data-bindings-packed-bitfields.toml."
 redis_source = ["src/commands/bitfield_ro.json", "src/bitops.c", "tests/unit/bitfield.tcl"]
 
 [[excluded]]

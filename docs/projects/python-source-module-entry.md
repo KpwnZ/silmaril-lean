@@ -795,13 +795,19 @@ The same checked equality rule covers exact integers and the exact stock
 assertion payload. The enclosing published call settles its own receipt.
 Fixed seed entries are unchanged.
 
-A linked positional argument can prepare one nested call through a name.
-The outer callee is read before its operands. The nested argument saves
-the inner callee, prepares its name and text literal operands left to
-right, and dispatches only a checked pure native operation. A supplemental `type` descriptor
-returns the stock `object` class for a live exact instance. The same
-descriptor works under an alias after rebinding. Operand calls needing an
-entered function frame or allocation remain outside this profile.
+A linked positional argument can prepare a call through a live name.
+The executor saves the outer callee before visiting its operands. Each
+prepared call saves its own callee, then evaluates named arguments, text
+literals, and nullary named calls from left to right. The exact stock
+`object()` call allocates a fresh instance on the shared heap. Each later
+operand and the enclosing dispatch receive that heap, including when a
+read, profile check, or call fails. Native calls used as operands do not
+publish separate receipts. The ordinary and Finite executions agree on
+each step, including the reached heap. A supplemental `type` descriptor
+returns the stock `object` class for a live exact instance and can be
+resolved through an alias. Operand calls that require entering a Python
+frame are outside this profile.
+
 Linked `left != right` for two names reads the operands left to right.
 After both reads succeed, the executor checks that the reached heap contains
 both exact stock-object witnesses and compares their references. The same
@@ -818,9 +824,9 @@ The linked pinned `___assertFalse` descriptor uses the same checked Boolean
 rule with the opposite expected value. A true operand raises with the
 Boolean payload `True`. A supplemental stock `hasattr` descriptor validates
 the exact object's reference in the reached heap. It recognizes
-`__class__` and missing text names that lack the double-underscore prefix.
-Other double-underscore names and nonstock receivers with text names are
-outside the profile. An exact integer attribute name raises a type error
+`__class__`, the absent `__dict__`, and missing text names that lack the
+double-underscore prefix. Other double-underscore names and nonstock
+receivers with text names are outside the profile. An exact integer attribute name raises a type error
 after argument preparation and before any receiver query.
 
 With stock `hasattr` and the pinned false helper also supplied, the prefix
@@ -846,21 +852,67 @@ their completions and reached environments.
 Attribute assignment first evaluates its RHS through the linked operand
 path, then reads the named receiver. A live exact stock object and a
 checked missing attribute produce the stock `AttributeError` text
-without changing the frame or heap. The payload carries the exception
-class and message. Exception attributes such as `name` and `obj`, nonstock
+with the heap reached by operand evaluation. The payload carries the
+exception class and message. Exception attributes such as `name` and `obj`, nonstock
 receivers, and descriptor writes are outside this profile. A message-bearing
 assertion evaluates the message only if its condition is false. Exact text
 becomes the single `AssertionError` argument. A reached message evaluation
 error propagates as the completion.
 
 Entered calls inside these suites, handler targets, nested try, cleanup,
-and exception chaining are outside the profile. The unchanged
-`test_object_class.py` prefix through line 16 completes with the
-supplemental stock classes and both pinned helper placements. It throws
-on the store and selects the tuple handler. The four fixed seeds still
-reach missing `object` on the prefix. The next rejected prefix adds
-`hasattr(object(), "__dict__")` at line 17. Preparing the allocated
-receiver and checking that double-underscore name need separate rules.
+and exception chaining are outside the profile.
+
+A linked class statement uses the builtin `__build_class__` slot.
+It resolves that slot before evaluating the optional base and tests a
+present callable after base evaluation. The base uses the enclosing
+function's reads and checked operand preparation. The ordinary stock
+builder admits no explicit base, the exact stock `object` class, or a
+validated linked class. The supported scalar non-type bases run the body
+before their metaclass call reports the exact type error. Allocations
+from the base expression survive subsequent errors.
+
+The class body starts with the implicit `__name__` read for `__module__`.
+It runs passes and assignments of exact scalar or text values in its own
+namespace. An analyzed class-name read checks the reached namespace before
+the module and builtin lookup. An analyzed free read checks the namespace
+before reading its owned or forwarded enclosing cell. A new class reaches
+the enclosing destination only after successful body and base settlement.
+The heap retains its identity, explicit attributes, module name and linked
+base. The profile excludes method bodies, decorators, custom metaclasses,
+metadata access and descriptor hooks.
+
+The checked class call validates the live class witness and accepts zero
+arguments. It allocates a fresh instance and a persistent dictionary
+handle. A named instance's `__dict__` operand verifies both heap witnesses
+and reads that handle. Direct exact dictionary displays in linked
+operands use the same allocation and equality rules as module calls.
+The ordinary and Finite runners preserve the reached heap and agree on
+all steps with the supplied class builder. Seeded invocation uses the
+same executor and records its existing published-call receipt.
+
+Ordinary linked instance attributes use the same backing dictionary as
+the live `__dict__` handle. A checked attribute store looks up the receiver
+after evaluating its right-hand side and inserts the field's text key into
+that cell. A read checks the instance dictionary before the class namespace
+and follows validated single-base links for inherited scalar fields. Missing
+attributes deliver the stock `AttributeError` message.
+
+Single-target item assignment evaluates the right-hand side, then the
+dictionary receiver, then the key. Item deletion evaluates only the receiver
+and key in that order. Both accept a live dictionary handle including an
+alias saved before the mutation. Exact scalar and text keys and values use
+the existing dictionary equality and insertion rules. A missing deletion
+reports `KeyError` with the original evaluated key. A failed preparation
+retains the reached heap and leaves the dictionary cell untouched. Ordinary
+and Finite execution agree on the write and the reached state. These
+mutations are in straight-line linked bodies. Initializers, replacement or
+deletion of `__dict__`, and descriptor dispatch remain outside this profile.
+
+The byte-exact `test_object_class.py` prefix completes through the mutation
+and equality checkpoint on line 28 with supplemental stock bindings and
+both pinned helper placements. The four fixed profiles stop at missing
+`object` on line 3 of the admitted prefix. The full pin parses and checked
+lowering first rejects the class on line 30, whose body defines `__init__`.
 
 The adjacent keyword discard profile checks a bare call immediately
 after its undecorated function definition. The definition has one required
