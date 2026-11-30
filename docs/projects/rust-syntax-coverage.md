@@ -44,8 +44,10 @@ backed by landed Lean modules, tests, or kernel-checked theorems on `main`.
 
 ## Landed baseline on `main`
 
-PR `#5715` (`61c2a39d66629e5b032520f56af29e9b6bfd85a2`, merged 2026-11-30; CI
-`lean / check on prove` and `CI` passed) landed the initial `rust2024V1`
+PR `#5715` (head commit `344fb756704c6ce4049aae3e93cc3338cd14199b`, merged to
+`main` at `61c2a39d66629e5b032520f56af29e9b6bfd85a2` on 2026-11-30; exact-head
+CI run [`46373270082`](https://github.com/hiloopai/silmaril-lean/actions/runs/46373270082)
+passed `lean / check on prove` and `CI`) landed the initial `rust2024V1`
 carrier fragment and fixtures:
 
 | Module | Contents on `main` | What is not yet present |
@@ -174,7 +176,7 @@ claiming Rust trait/API parity (`Parse`, `ToTokens`, `Spanned`, `Visit`,
 | `RS-AST-03` | Statement & Pattern AST (`Stmt`, `Local`, `Pat`) | [`src/stmt.rs`](https://github.com/dtolnay/syn/blob/2.0.98/src/stmt.rs), [`src/pat.rs`](https://github.com/dtolnay/syn/blob/2.0.98/src/pat.rs) | `Syntax.Stmt`, `Syntax.Binder` | **Carrier fragment** | Covers `letBind`, `exprSemi`, `empty`, and `Binder`; full `Pat` and `LocalInit` (`else` diverge) are planned. |
 | `RS-AST-04` | Type & Path AST (`Type`, `Path`, `PathSegment`, `GenericArgument`, `QSelf`) | [`src/ty.rs`](https://github.com/dtolnay/syn/blob/2.0.98/src/ty.rs) | `Syntax.Ty`, `Syntax.Ident`, `Syntax.Lifetime` | **Carrier fragment** | Covers `Ty.{path, unit, ref}`, `Ident`, `Lifetime`; full `Type` and multi-segment/qualified `Path` are planned. |
 | `RS-AST-05` | Generics, attributes, visibility, and unexpanded macro nodes | [`src/generics.rs`](https://github.com/dtolnay/syn/blob/2.0.98/src/generics.rs), [`src/attr.rs`](https://github.com/dtolnay/syn/blob/2.0.98/src/attr.rs) | `FnItem.typeParams` (fragment) | **Planned** | Dedicated `Generics`, `WhereClause`, `Attribute`, `Visibility`, and `Macro` (holding unexpanded `TokenStream`) types are planned. |
-| `RS-AST-06` | Explicit `Verbatim` fallback vs typed coverage | [`src/lib.rs`](https://github.com/dtolnay/syn/blob/2.0.98/src/lib.rs) (`Expr::Verbatim`, `Item::Verbatim`, `Type::Verbatim`, `Pat::Verbatim`) | Explicit `ErrorCode.unsupported` (no silent `Verbatim` catch-all in `rust2024V1`) | **Carrier fragment** | Unlike `syn 2.0.98`, which absorbs newer/unrecognized constructs into `Verbatim(TokenStream)`, `rust2024V1` diagnoses unsupported constructs explicitly via `Diagnostic`/`ErrorCode.unsupported`. |
+| `RS-AST-06` | `Verbatim` fallback vs diagnostic carrier contract | [`src/lib.rs`](https://github.com/dtolnay/syn/blob/2.0.98/src/lib.rs) (`Expr::Verbatim`, `Item::Verbatim`, `Type::Verbatim`, `Pat::Verbatim`) | `Source.ErrorCode.unsupported` (diagnostic carrier contract; no `Verbatim` variant in `rust2024V1`) | **Carrier fragment** | `syn 2.0.98` uses `Verbatim(TokenStream)` variants for some uninterpreted syntax. `rust2024V1` defines `ErrorCode.unsupported` as a diagnostic carrier contract rather than a `Verbatim` AST node; actual unsupported-syntax reporting awaits executable lexer/grouper/parser passes. |
 | `RS-AST-07` | `syn` Rust crate API & trait ecosystem | `syn::{parse, visit, fold, spanned, Token!}` | — | **Non-goal** | Lean does not replicate `syn`'s Rust traits, `proc_macro2` runtime bridge, or Rust 1.65 keyword table (e.g., `syn 2.0.98` accepting bare `gen`). |
 
 ### Fixtures, checks, and proof obligations
@@ -196,17 +198,18 @@ All commands below were verified directly against `rustc 1.85.0`
 
    ```sh
    # Fails on Rust 1.85.0 with: error: expected identifier, found reserved keyword `gen`
-   echo 'fn gen() {}' | rustc --edition=2024 --crate-type=lib - -o /tmp/gen2024.rlib
+   echo 'fn gen() {}' | rustup run 1.85.0 rustc --edition=2024 --crate-type=lib - -o /tmp/gen2024.rlib
 
    # Succeeds on Rust 1.85.0 (dead_code warning only)
-   echo 'fn r#gen() {}' | rustc --edition=2024 --crate-type=lib - -o /tmp/rgen2024.rlib
-   echo 'fn gen() {}'   | rustc --edition=2021 --crate-type=lib - -o /tmp/gen2021.rlib
+   echo 'fn r#gen() {}' | rustup run 1.85.0 rustc --edition=2024 --crate-type=lib - -o /tmp/rgen2024.rlib
+   echo 'fn gen() {}'   | rustup run 1.85.0 rustc --edition=2021 --crate-type=lib - -o /tmp/gen2021.rlib
    ```
 
 2. **Verify `proc_macro` `&'a` spacing (`Alone`) and `syn 2.0.98` accepting bare `gen`:**
-   In a temporary Cargo workspace pinned to `rustc 1.85.0` (`edition = "2024"`)
-   with a `proc-macro = true` helper dumping `TokenTree::Punct(p) => (p.as_char(), p.spacing())`
-   and `syn = { version = "=2.0.98", features = ["full"] }`:
+   In a temporary Cargo workspace run with `rustup run 1.85.0 cargo run`
+   (`edition = "2024"`) with a `proc-macro = true` helper dumping
+   `TokenTree::Punct(p) => (p.as_char(), p.spacing())` and
+   `syn = { version = "=2.0.98", features = ["full"] }`:
    - `inspect_tt!(&'a T)` prints `Punct('&', Alone), Punct('\'', Joint), Ident("a"), Ident("T")`.
    - `inspect_tt!(&&'a T)` prints `Punct('&', Joint), Punct('&', Alone), Punct('\'', Joint), Ident("a"), Ident("T")`.
    - `"&'a T".parse::<proc_macro2::TokenStream>()` (`proc-macro2 1.0.107`) prints `Punct('&', Joint), Punct('\'', Joint), Ident("a"), Ident("T")`.
@@ -218,5 +221,8 @@ All commands below were verified directly against `rustc 1.85.0`
    lake build --wfail +Silmaril.Languages.Rust.Syntax.Checks
    ```
 
-   *(Note: this command is documented in `Silmaril/Languages/Rust/Syntax/Fixtures.lean`
-   and passed in PR `#5715` CI `lean / check on prove` on commit `61c2a39d66629e5b032520f56af29e9b6bfd85a2`.)*
+   *(Note: this command is documented in [`Silmaril/Languages/Rust/Syntax/Fixtures.lean`](../../Silmaril/Languages/Rust/Syntax/Fixtures.lean).
+   On `main`, the landed carrier fragment was verified by PR `#5715` exact-head
+   CI run [`46373270082`](https://github.com/hiloopai/silmaril-lean/actions/runs/46373270082)
+   (`lean / check on prove`) on head commit `344fb756704c6ce4049aae3e93cc3338cd14199b`,
+   merged to `main` at `61c2a39d66629e5b032520f56af29e9b6bfd85a2`.)*
