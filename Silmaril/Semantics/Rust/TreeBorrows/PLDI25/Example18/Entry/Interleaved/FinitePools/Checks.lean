@@ -1,5 +1,7 @@
 module
 
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Thms
+
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Init.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Aliases.Init.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Thms
@@ -665,5 +667,77 @@ example :
   obtain ⟨matched, last, steps, related, aligned, _⟩ :=
     (Aliases.simulation m footprints programs policy).matchSteps initialPair safe targetRun
   exact ⟨Aliases.scheduler_adequacy programs policy initialPair safe, matched, last, aligned, steps, related⟩
+
+private def forkParent : Source.Expr := seq (Callee.store p (.integer 20)) (.val [])
+
+private def forkChild : Source.Expr := seq (Callee.store additional (.integer 40)) (.val [])
+
+private def beforeFork (side : Bool) : Example18.Pool :=
+  pool (Scheduled.initial aliased (1, 0) 1 (.val []) (.val []) side)
+    [.inl (seq (.fork forkChild) forkParent), secondPeer]
+
+private def afterFork (side : Bool) : Example18.Pool :=
+  Fork.replaceAndAppend (beforeFork side) 1 (.inl (seq (.val [.poison]) forkParent)) aliased [forkChild]
+
+private def afterChildStore (p : Example18.Pool) : Example18.Pool :=
+  p.replace 3 (.inl (seq (.val [.poison]) (.val []))) (overwrite p.state additional.location (.integer 40))
+
+private theorem child_store {p : Example18.Pool}
+    (live : p.threads[3]? = some (.inl forkChild)) (ready : StablePermit additional p.state) :
+    Fork.Step program p 3 [] (afterChildStore p) := by
+  have write := PhaseScheduler.Peer.store_step (program := program) (.integer 40) (.val []) ready.toPermit
+  exact Fork.empty_step_iff.mpr (.run live ((Scheduled.activation_step_iff ⟨_, _, write⟩).mpr write))
+
+/-- Exercise the actual fork before the first main step, then select the new
+slot before resuming the parent. The main has a literal incoming old alias. -/
+private theorem fork_then_child_store :
+    ∃ (sourceAfterFork : Example18.Pool),
+      Fork.Step program (beforeFork true) 1 [forkChild] (afterFork true) ∧
+      Fork.Step program (beforeFork false) 1 [forkChild] sourceAfterFork ∧
+      Fork.Step program (afterFork true) 3 [] (afterChildStore (afterFork true)) ∧
+      Fork.Step program sourceAfterFork 3 [] (afterChildStore sourceAfterFork) ∧
+      (afterChildStore (afterFork true)).state.heap additional.location = some (.integer 40) ∧
+      (afterChildStore sourceAfterFork).state.heap additional.location = some (.integer 40) ∧
+      (afterChildStore (afterFork true)).state.blocks 1 = some [Allocation.root 1, oldAlias] ∧
+      (afterChildStore sourceAfterFork).state.blocks 1 = some [Allocation.root 1, oldAlias] := by
+  obtain ⟨block, _, _, fresh, preT, preS, _, held⟩ :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Init.literal_prefixes_with_aliases
+      aliased_related aliased_wf aliased_wf incoming incoming (byte (1, 0))
+      (fun _ _ _ _ impossible => nomatch impossible) tables rfl rfl
+      (fun _ impossible => impossible.elim) (fun _ impossible => impossible.elim) rfl
+  let m := Scheduled.model program program (fun _ => False) Eq Eq view owners aliased (1, 0) 1 block
+    (.val []) (.val []) (.val []) (.val [])
+  have policy : Policy m footprints := by
+    refine ⟨?_, apart⟩
+    intro i footprint found q member
+    obtain ⟨_, _, _, _, _, _, permits⟩ := aliased_frames.atPeer found
+    obtain ⟨separate, visible⟩ := public_peer found member
+    exact Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Client.entry_policy
+      fresh (permits q member) separate visible (fun _ impossible => impossible.elim)
+  obtain ⟨_, _, _, _, _, pt, ps⟩ := aliased_frames.atPeer (j := 0) (footprint := [p, additional]) rfl
+  have pending : Fork.Pending m footprints 0 [p] [additional] forkParent forkParent forkChild forkChild
+      (beforeFork true) (beforeFork false) := by
+    refine ⟨rfl, rfl, rfl, rfl, .write (by simp) rfl .done, .write (by simp) rfl .done, pt, ps, ?_, ?_⟩
+    · intro k footprint other found
+      cases k with
+      | zero => exact (other rfl).elim
+      | succ k =>
+        obtain ⟨a, b, atT, atS, pair, permitT, permitS⟩ := aliased_frames.atPeer found
+        exact ⟨a, b, atT, atS, pair, permitT, permitS⟩
+    · exact ⟨_, _, rfl, rfl, .inl ⟨11, .pair preT preS (.reserved (.call rfl) held)⟩⟩
+  have target : Fork.Step program (beforeFork true) 1 [forkChild] (afterFork true) :=
+    Fork.fork_selected rfl
+  have split : Fork.Split footprints 0 [p] [additional] := by
+    refine ⟨rfl, ?_⟩
+    intro p' q' left right
+    obtain rfl := List.mem_singleton.mp left
+    obtain rfl := List.mem_singleton.mp right
+    decide
+  obtain ⟨_, _, sourceAfterFork, matched, _⟩ := Fork.match_peer_fork policy split pending target
+  have afterT : StablePermit additional (afterFork true).state := pt _ (by simp)
+  have afterS : StablePermit additional sourceAfterFork.state := matched.states.2 ▸ ps _ (by simp)
+  exact ⟨sourceAfterFork, target, matched.sourceStep, child_store rfl afterT,
+    child_store matched.childSlots.2 afterS, rfl, by simp [afterChildStore, Concurrent.Pool.replace, overwrite],
+    rfl, by rw [afterChildStore, Concurrent.Pool.replace, overwrite, matched.states.2]; rfl⟩
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools
