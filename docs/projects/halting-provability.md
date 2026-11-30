@@ -108,18 +108,35 @@ Quantifier rules use native weakening and capture-avoiding instantiation.
 
 `check_complete` recovers every native derivation object exactly from some certificate.
 `exists_checkRefutation_iff` says that an accepted closed certificate of bottom exists
-exactly when the scoped theory derives bottom. Given a decoder from naturals covering
-the closed certificate type, `proofCoding` supplies the existing scan with a decoder
-covering every closed native derivation. The next stage is a `Godel.Codec (Certificate 0) Nat`
-for finite trees, including scoped formulas, named predicates and assignments. Its
-decode-after-encode law supplies coverage, and `halts_iff_inconsistent` gives the resulting
-scan's external halting equivalence. The PCF codec is an example of bounding decoder
-recursion by the input code for indexed syntax.
-[Certificate theorems and scan adapter](../../Silmaril/Logic/Halting/ZFC/Certificates/Thms.lean) · [Generic Gödel codec](../../Silmaril/Prelude/Godel/Defs.lean) · [PCF codec](../../Silmaril/Calculi/PCF/Godel/Defs.lean)
+exactly when the scoped theory derives bottom.
+[Certificate theorems and scan adapter](../../Silmaril/Logic/Halting/ZFC/Certificates/Thms.lean)
 
-A blank-tape witness needs a compiler and a simulation theorem for the decoder,
-checker and unbounded scan. The theorem must carry an accepted code to a finite
-machine halt and recover an accepted code from every machine halt. Internal
-arithmetization additionally needs concrete open formulas with the local ZFC proofs,
+### Natural codes and the abstract refutation scan
+
+`certificateCodec n` round-trips certificates at every scope size. The scoped and named
+formulas, names, partial assignments, and schema and axiom payloads have their own
+decode-after-encode laws. Tagged syntax nodes use `32 * payload + tag`, with the tag
+starting at one in each syntactic category and multi-field payloads paired to the right.
+Variable indices must fit their scope and assignment list lengths must match the name count.
+In recursive syntax, paired child codes lie below their enclosing tagged code, which
+makes the outer input code a sufficient recursion bound.
+[Natural code format](../../Silmaril/Logic/Halting/ZFC/Certificates/Godel/Defs.lean) · [Round-trip theorems](../../Silmaril/Logic/Halting/ZFC/Certificates/Godel/Thms.lean)
+
+`Godel.coding` supplies the concrete decoder to the existing natural-number scan.
+Lean proves `(computation Godel.coding).Halts () ↔ Provable .bot` without premises.
+The decoder and per-candidate check run as Lean functions. Mathlib `Primrec` results
+cover tag and payload extraction, numerical indices with a varying scope, and
+list-form assignment decoding and length checking at a fixed scope.
+[Scan and halting theorem](../../Silmaril/Logic/Halting/ZFC/Certificates/Godel/Thms.lean) · [Primitive recursive operations](../../Silmaril/Logic/Halting/ZFC/Certificates/Godel/Effective/Thms.lean)
+
+The full coded decoder and checker still need a Mathlib effectiveness proof. A sufficient
+interface for the next machine step is `Computable (fun code : Nat => Godel.coding.check code)`.
+With that proof, unbounded minimization provides a `Nat.Partrec` program that halts
+exactly when the scan finds a code. A matching `Nat.Partrec.Code` can then use the
+uniform halting-preserving reduction from #6097 to obtain a blank-start typed table.
+Producing a concrete table requires an explicit search code.
+[Uniform Partrec reduction](../../Silmaril/Computability/BusyBeaver/Uniform/Thms.lean) · [PR #6097](https://github.com/hiloopai/silmaril-lean/pull/6097)
+
+Internal arithmetization still needs concrete open formulas with the local ZFC proofs,
 the standard-model interpretation, and the derivability conditions and diagonalization
-for the Löb argument. [Scoped interfaces](../../Silmaril/Logic/Halting/ZFC/Defs.lean) · [External scan theorem](../../Silmaril/Logic/Halting/ZFC/Thms.lean)
+for the Löb argument. [Scoped interfaces](../../Silmaril/Logic/Halting/ZFC/Defs.lean)
