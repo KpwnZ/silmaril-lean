@@ -8,6 +8,7 @@ import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.B
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.Close
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.Peer
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.Read
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.ChildRead
 
 public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped.Protected
@@ -128,5 +129,42 @@ theorem close_read {m : Model} {loc : Location} {old via : Sparse.NumericTag}
     (before : PublicRead m.view (ChildOwners m loc old via child) m.loc t s p) :
     PublicRead m.view m.owners m.loc (closed t child) (closed s child) p :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped.Protected.close_read held other before
+
+/-- The child's own initialized Reserved tag admits a fixed read while protected. -/
+theorem live_child_read {m : Model} {loc : Location} {old via : Sparse.NumericTag} {child : CallId}
+    {root : Sparse.Item} {t s : Sparse.State} (held : Live m loc old via child root t s) :
+    ByteRead m loc via t s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped.Protected.live_child_read held
+
+/-- At the exact successor of close, both retained paths admit a fixed read. -/
+theorem resumed_read {m : Model} {loc : Location} {old via tag : Sparse.NumericTag} {child : CallId}
+    {root : Sparse.Item} {t s : Sparse.State} (held : Live m loc old via child root t s)
+    (path : tag = old ∨ tag = via) :
+    ByteRead m loc tag (closed t child) (closed s child) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped.Protected.resumed_read held path
+
+/-- Exactly the two retained numeric tags certify a fixed read after this close. -/
+theorem resumed_read_iff {m : Model} {loc : Location} {old via tag : Sparse.NumericTag} {child : CallId}
+    {root : Sparse.Item} {t s : Sparse.State} (held : Live m loc old via child root t s) :
+    ByteRead m loc tag (closed t child) (closed s child) ↔ tag = old ∨ tag = via :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped.Protected.resumed_read_iff held
+
+/-- A live foreign read from the root marks the Reserved leaf conflicted. -/
+theorem live_root_conflicts (loc : Location) (old via : Sparse.NumericTag) {child : CallId}
+    {calls : List CallId} (live : child ∈ calls) :
+    (Entry.reservedChild [old] via child loc.2).readAt calls [old] loc.2 =
+      some ⟨.initialized, .reserved true⟩ :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped.Protected.live_root_conflicts loc old via live
+
+theorem copy_byte {m : Model} {loc : Location} {tag : Sparse.NumericTag} {t s : Sparse.State}
+    (read : ByteRead m loc tag t s) (framesT framesS : List Source.Frame) :
+    Copies m loc tag t s framesT framesS :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped.Protected.copy_byte read framesT framesS
+
+/-- The literal close, poison discard, and resumed copy through either retained tag. -/
+theorem close_then_copy {m : Model} {loc : Location} {old via tag : Sparse.NumericTag} {child : CallId}
+    {root : Sparse.Item} {t s : Sparse.State} (held : Live m loc old via child root t s)
+    (path : tag = old ∨ tag = via) : ClosesAndCopies m loc old via tag child t s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped.Protected.close_then_copy held path
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped.Protected

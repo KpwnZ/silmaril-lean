@@ -23,7 +23,8 @@ open PhaseScheduler.Peer.Adapter (PoolSimulation Observes MatchesSchedule roundS
 open Concurrent (PoolSafe ScheduledRun)
 
 /-- Every actual target step of the protected f phase matches one physical
-source step, including the retag and the implicit read on child close. -/
+source step, including retag, an optional copy through the fresh child
+tag, and the implicit read on child close. -/
 theorem advance {m : Model} {borrow : Reborrow} {reads : Sparse.Place → Prop}
     {t s : Slot} {eT eS : Source.Expr} (programs : Programs m borrow reads)
     (phase : Local m borrow reads t s) (runT : t.1 = .inl eT) (runS : s.1 = .inl eS) :
@@ -96,7 +97,8 @@ theorem scheduler_adequacy {m : Model} {reads : Sparse.Place → Prop} {borrow :
     programs loop policy permitted related safe
 
 /-- Adequacy from literal InitCall with one strong Reserved child at a
-common public root. The source safety premise is at the same literal entry. -/
+common public root. The child may return the pointer or read through it
+before close. The source safety premise is at the same literal entry. -/
 theorem init_call_adequacy {programT programS : OpenCall.Program}
     {rel : OpenCall.ScalarRel} {view : HeapletView} {owners : CallMap} {t s : Sparse.State}
     {loc : Location} {old : Sparse.NumericTag} {reads allowed : Sparse.Place → Prop} {borrow : Reborrow}

@@ -10,7 +10,7 @@ open PhaseScheduler (Model Slot)
 open PhaseScheduler.Peer (Separate)
 open OpenCall (Program callExpr seq)
 open Callee.Read.Scoped (inside closed)
-open Callee.Read.Scoped.Protected (redex Site Live ChildOwners)
+open Callee.Read.Scoped.Protected (redex Site Live ChildOwners bytePlace)
 
 /-- The child receives the actual call ID as its argument. -/
 @[expose] def callAndClose (id : Source.Expr) : Source.Expr :=
@@ -44,10 +44,23 @@ abbrev EntryBodies (programT programS : Program) (argsT argsS : Source.Result) :
   ∃ fnT fnS, programT "f" = some fnT ∧ programS "f" = some fnS ∧
     fnT.apply argsT = entry ∧ fnS.apply argsS = entry
 
+/-- The certified child either returns its reborrow or reads through it before closing. -/
+inductive ChildMode where
+  | pointer
+  | read
+
+@[expose] def readPointer (ptr : Source.Expr) : Source.Expr := .copy (.deref ptr 1)
+
+@[expose] def ChildMode.body (mode : ChildMode) (site : Reborrow) (id : Source.Expr) : Source.Expr :=
+  let retag := .retag (.val [.pointer site.location site.old]) id .mutable false 1 .fnEntry
+  match mode with
+  | .pointer => retag
+  | .read => .letE (some "protected") retag (readPointer (.var "protected"))
+
 abbrev ChildBodies (programT programS : Program) (site : Reborrow) :=
-  ∃ fnT fnS, programT "h" = some fnT ∧ programS "h" = some fnS ∧
-    ∀ child, fnT.apply (.val [.callId child]) = redex site.location site.old child ∧
-      fnS.apply (.val [.callId child]) = redex site.location site.old child
+  ∃ fnT fnS, ∃ mode : ChildMode, programT "h" = some fnT ∧ programS "h" = some fnS ∧
+    ∀ child, fnT.apply (.val [.callId child]) = mode.body site (.val [.callId child]) ∧
+      fnS.apply (.val [.callId child]) = mode.body site (.val [.callId child])
 
 structure Programs (m : Model) (borrow : Reborrow) (reads : Sparse.Place → Prop) : Prop where
   f : EntryBodies m.targetProgram m.sourceProgram m.argFT m.argFS
@@ -82,25 +95,47 @@ structure LiveFrame (m : Model) (borrow : Reborrow) (reads : Sparse.Place → Pr
 inductive BeforeRetag (borrow : Reborrow) (child : CallId) : Source.Expr → Prop where
   | bindId : BeforeRetag borrow child (.letE (some "childCall") (.val [.callId child]) (callAndClose (.var "childCall")))
   | dispatch : BeforeRetag borrow child (inside child (callExpr "h" (.val [.callId child])))
-  | retag : BeforeRetag borrow child (inside child (redex borrow.location borrow.old child))
+  | retag (mode : ChildMode) :
+      BeforeRetag borrow child (inside child (mode.body borrow (.val [.callId child])))
 
-inductive AfterRetag (borrow : Reborrow) (child : CallId) (via : Sparse.NumericTag) : Source.Expr → Prop where
-  | bindResult : AfterRetag borrow child via (inside child (.val [.pointer borrow.location via]))
-  | close : AfterRetag borrow child via (Callee.Read.Scoped.exit child (.pointer borrow.location via))
+/-- Pointer results are matched literally. Values loaded from the byte
+are matched by the model's scalar relation. -/
+inductive ChildResult (m : Model) (borrow : Reborrow) : Sparse.Scalar → Sparse.Scalar → Prop where
+  | pointer (via : Sparse.NumericTag) : ChildResult m borrow (.pointer borrow.location via) (.pointer borrow.location via)
+  | read {v w} : m.scalarRel v w → ChildResult m borrow v w
+
+inductive AfterRetag (m : Model) (borrow : Reborrow) (child : CallId) (via : Sparse.NumericTag) :
+    Source.Expr → Source.Expr → Prop where
+  | bindPointer :
+      AfterRetag m borrow child via
+        (inside child (.letE (some "protected") (.val [.pointer borrow.location via]) (readPointer (.var "protected"))))
+        (inside child (.letE (some "protected") (.val [.pointer borrow.location via]) (readPointer (.var "protected"))))
+  | deref :
+      AfterRetag m borrow child via
+        (inside child (readPointer (.val [.pointer borrow.location via])))
+        (inside child (readPointer (.val [.pointer borrow.location via])))
+  | copy :
+      AfterRetag m borrow child via
+        (inside child (.copy (.place (bytePlace borrow.location via))))
+        (inside child (.copy (.place (bytePlace borrow.location via))))
+  | bindResult {v w} : ChildResult m borrow v w →
+      AfterRetag m borrow child via (inside child (.val [v])) (inside child (.val [w]))
+  | close {v w} : ChildResult m borrow v w →
+      AfterRetag m borrow child via (Callee.Read.Scoped.exit child v) (Callee.Read.Scoped.exit child w)
 
 inductive Local (m : Model) (borrow : Reborrow) (reads : Sparse.Place → Prop) : Slot → Slot → Prop where
   | dispatch {t s} : Before m borrow reads t s → Local m borrow reads (PhaseScheduler.entryT m t) (PhaseScheduler.entryS m s)
   | opening {t s} : Before m borrow reads t s → Local m borrow reads (.inl (seq entry m.restFT), t) (.inl (seq entry m.restFS), s)
   | empty {child t s e} : BeforeRetag borrow child e → EmptyFrame m borrow reads child t s →
       Local m borrow reads (.inl (seq e m.restFT), t) (.inl (seq e m.restFS), s)
-  | live {child via t s e} : AfterRetag borrow child via e → LiveFrame m borrow reads child via t s →
-      Local m borrow reads (.inl (seq e m.restFT), t) (.inl (seq e m.restFS), s)
-  | resume {t s via} : Ready m reads t s →
-      Local m borrow reads (.inl (seq (seq (.val [.poison]) (.val [.pointer borrow.location via])) m.restFT), t)
-        (.inl (seq (seq (.val [.poison]) (.val [.pointer borrow.location via])) m.restFS), s)
-  | result {t s via} : Ready m reads t s →
-      Local m borrow reads (.inl (seq (.val [.pointer borrow.location via]) m.restFT), t)
-        (.inl (seq (.val [.pointer borrow.location via]) m.restFS), s)
+  | live {child via t s eT eS} : AfterRetag m borrow child via eT eS → LiveFrame m borrow reads child via t s →
+      Local m borrow reads (.inl (seq eT m.restFT), t) (.inl (seq eS m.restFS), s)
+  | resume {t s v w} : ChildResult m borrow v w → Ready m reads t s →
+      Local m borrow reads (.inl (seq (seq (.val [.poison]) (.val [v])) m.restFT), t)
+        (.inl (seq (seq (.val [.poison]) (.val [w])) m.restFS), s)
+  | result {t s v w} : ChildResult m borrow v w → Ready m reads t s →
+      Local m borrow reads (.inl (seq (.val [v]) m.restFT), t)
+        (.inl (seq (.val [w]) m.restFS), s)
 
 abbrev Phase (m : Model) (borrow : Reborrow) (reads : Sparse.Place → Prop) (t s : Slot) :=
   Local m borrow reads t s ∨ Tail m reads reads t s
