@@ -3,7 +3,8 @@
 This prototype implements the C2 layout workstream using the foundation's
 Flow interface. Its stack base `b7bc096f1ac55ab220dcc868234657e51a6b7101`
 contains the requested foundation revision `b6c2c72a26dda23c040ccef62664703f98a71711`
-and the merged compact baseline `9726c49f`.
+and the merged compact baseline `9726c49f`. The foundation's replay-test
+conflict resolution preserves the Flow API.
 [Foundation #5514](https://github.com/hiloopai/silmaril-lean/pull/5514) ·
 [Compact baseline #1238](https://github.com/hiloopai/silmaril-lean/pull/1238) ·
 [Flow architecture](architecture.md) · [Workstream contract](workstreams.md)
@@ -72,31 +73,50 @@ The related syntax can branch, introduce declarations and return or stop.
 The closed example initializes a slot from the field, branches on it and
 returns it.
 
-For the first joint exercise the intermediate result is `.signed .sint n`
-for the initialized `value` field, and the successful read leaves the source
-entry intact. Integration needs a relation from this typed value to the
-scalar dialect's typed input, a state relation that preserves the live
-object projection and establishes the scalar local binding, and a relation
-on stops. With those local laws, Flow sequencing composes a read with the
-scalar continuation. An end-to-end exercise still needs a same-source
-`p->value` followed by the selected cast and a supported Ail/Core route for
-that expression.
+The survey's candidate for the first joint exercise is
+`return (int)(unsigned char)p->value;`. For the same padded-struct source,
+the survey observed 37 in C2 and seeded Core with the initialized `value`
+field set to 37 at byte offset 4. This is a closed result for that seed.
+
+To compose the read with the scalar continuation using `Flow.Step.Agrees.bind`,
+relate `.signed .sint n` to the scalar dialect's signed 32-bit input with
+the same integer value. The intermediate state relation must preserve the
+live compact object ID and nominal tag, link that object to the live Core
+allocation referenced by the stored parameter pointer, and match the
+initialized signed-int observation at the direct `value` field path,
+offset 4 within the allocation. It also establishes the scalar local
+binding. Successful layout reads preserve the entry state. The bind law
+uses the same state and stop relations for both steps and requires the
+continuation law for each pair of related inputs it receives.
+[`Flow.Step.Agrees.bind`](../../../Silmaril/Compiler/C/Flow/Thms.lean)
+
+The cast survey also observed a runtime-dependent result at seeds −1 and
+300. Seeded Core using the explorer's constructed
+`ParameterCallReturn.Example.runtime` returned 0 in both runs. C2 returned
+255 and 44, and the separately captured runtime matched those C2 results.
+The scalar workstream owns the conversion analysis. The layout laws apply
+independently of this runtime choice.
+[`ElabAil` runtime configuration](../../../Silmaril/Project/Shapes/C/Defs.lean) ·
+[Scalar workstream](workstreams.md)
 
 ## Exact source and model checks
 
 | Input | Route | Result |
 | --- | --- | --- |
 | [`member.c`](../../../examples/compiles-to/compact-layout/member.c) | `FrontendAil` → fixture member projection → layout evaluation | `signed int 37` |
-| Same member source | `FrontendAil` → `C2.prepare` / `C2.callFn` at fuel 80 with a seeded flat-memory entry | `37` |
-| Same member source | `FrontendAil` → `ElabAil` → seeded Core procedure body with choice 0 and fuel 200 | `37`, 102 transitions |
-| [`sizeof.c`](../../../examples/compiles-to/compact-layout/sizeof.c) | `FrontendAil` → exact returned `sizeof` node → `typeLayout` | 12 bytes, matching compact |
-| [`offsetof.c`](../../../examples/compiles-to/compact-layout/offsetof.c) | `FrontendAil` → exact returned `offsetof` node → `memberOffsets` | 4 bytes, matching compact |
-| Same two query sources and [`offset.c`](../../../examples/compiles-to/compact-layout/offset.c) | `FrontendAil` → explorer `ElabAil` | Elaboration refuses each input before execution |
+| Same member source | C2 execution via `FrontendAil` → `C2.prepare` / `C2.callFn` at fuel 80 with a seeded flat-memory entry | `37` |
+| Same member source | Actual explorer elaboration via `FrontendAil` → `ElabAil` with its constructed runtime | Kernel-checked equality with the quoted Core bindings |
+| Quoted member Core | Seeded Core execution of the procedure body with choice 0 and fuel 200 | `37`, 102 transitions |
+| [`sizeof.c`](../../../examples/compiles-to/compact-layout/sizeof.c) | Structural check via `FrontendAil` → exact returned `sizeof` node → `typeLayout` | 12 bytes, matching compact |
+| [`offsetof.c`](../../../examples/compiles-to/compact-layout/offsetof.c) | Structural check via `FrontendAil` → exact returned `offsetof` node → `memberOffsets` | 4 bytes, matching compact |
+| Same two query sources and [`offset.c`](../../../examples/compiles-to/compact-layout/offset.c) | Actual explorer elaboration via `FrontendAil` → `ElabAil` | Typed Ail obtained for all three sources. Explorer elaboration refuses each input before execution |
 
 The direct `offsetof` spelling is the frontend's keyword form. The two
 query expressions reach the elaborator's unsupported expression-form case.
 The pointer addition reaches the direct scalar arithmetic operand guard.
-`elabRefusals` records the exact diagnostics for these inputs.
+`elabRefusals` records the exact diagnostics for these inputs. A refusal
+at parsing, typing or elaboration records an unsupported route. A claim of
+undefined behavior requires separate semantic evidence.
 
 The same exact member Ail supplies the function and struct tag for both the
 compact projection and the seeded C2 call. The seed values are `prefix = -3`,
