@@ -84,11 +84,53 @@ example : itemPrefix "/*λ*/ macro_rules!{} r#macro_rules!{}" = .ok
       [.leaf ⟨22, 35⟩ (.word "r#macro_rules"), .leaf ⟨35, 36⟩ (.punct '!' .alone),
        .group .brace ⟨36, 37⟩ ⟨37, 38⟩ []]) := by cbv
 
--- These rustc-accepted productions reach parser boundaries in this profile.
--- The item parser tries an invocation for the first two and stops at the
--- item name. It stops at the first keyword of the external block.
-example : issue (itemPrefix "/*λ*/ macro_rules! m { () => {} } next!{}") =
-    some (.parse, .expected, ⟨20, 21⟩, none) := by cbv
+private def namedMacro (text : String) (raw : Bool) : Bool :=
+  let spelling := if raw then "r#" ++ text else text
+  match itemPrefix ("macro_rules! " ++ spelling ++ " {}") with
+  | .ok (⟨_, .macroRulesItem item⟩, []) =>
+    decide (item.name = ⟨⟨13, 13 + spelling.utf8ByteSize⟩, text, raw⟩)
+  | _ => false
+
+example : (["ordinary"] ++ referenceWeakWords).all (fun word => namedMacro word false) = true := by cbv
+example : ["ordinary", "dyn", "gen", "macro_rules"].all (fun word => namedMacro word true) = true := by cbv
+
+private def itemError (source : String) : Option (Span × String) :=
+  match itemPrefix source with
+  | .ok _ => none
+  | .error d => some (d.span, d.message)
+
+-- A word commits to the definition even when the identifier parser rejects it.
+example : itemError "macro_rules! dyn {}" = some (⟨13, 16⟩, "expected identifier") := by cbv
+example : itemError "macro_rules! gen {}" = some (⟨13, 16⟩, "expected identifier") := by cbv
+example : itemError "macro_rules! _ {}" = some (⟨13, 14⟩, "expected identifier") := by cbv
+example : itemError "macro_rules! m /*λ*/" =
+    some (⟨21, 21⟩, "expected macro_rules definition delimiter group") := by cbv
+example : itemError "macro_rules! m! {}" =
+    some (⟨14, 15⟩, "expected macro_rules definition delimiter group") := by cbv
+
+-- With no word after the bang, or with a raw or path-qualified introducer,
+-- the item dispatcher uses the invocation parser.
+example : itemError "macro_rules! /*λ*/" =
+    some (⟨19, 19⟩, "expected macro invocation delimiter group") := by cbv
+example : itemError "macro_rules! 42 {}" =
+    some (⟨13, 15⟩, "expected macro invocation delimiter group") := by cbv
+example : itemError "macro_rules m {}" = some (⟨12, 13⟩, "expected macro invocation bang") := by cbv
+example : itemError "macro_rules!= m {}" = some (⟨11, 13⟩, "expected macro invocation bang") := by cbv
+example : itemError "r#macro_rules! m {}" =
+    some (⟨15, 16⟩, "expected macro invocation delimiter group") := by cbv
+example : itemError "::macro_rules! m {}" =
+    some (⟨15, 16⟩, "expected macro invocation delimiter group") := by cbv
+example : itemError "scope::macro_rules! m {}" =
+    some (⟨20, 21⟩, "expected macro invocation delimiter group") := by cbv
+
+example : ["r#macro_rules!{}", "::macro_rules!{}", "scope::macro_rules!{}"].all
+    (fun source => match itemPrefix source with
+      | .ok (⟨_, .macroItem _⟩, []) => true
+      | _ => false) = true := by cbv
+
+example : issue (parseFile "macro_rules! m {}") = some (.parse, .expected, ⟨0, 11⟩, none) := by cbv
+
+-- These rustc-accepted productions still reach parser boundaries in this profile.
 example : issue (itemPrefix "/*λ*/ union U { x: u8 } next!{}") =
     some (.parse, .expected, ⟨13, 14⟩, none) := by cbv
 example : issue (itemPrefix "/*λ*/ unsafe extern \"C\" { safe fn f(); safe static X: u8; } next!{}") =

@@ -113,6 +113,15 @@ retain their existing contracts.
   prefixes are rejected. The shared `SimplePath` accepts raw identifiers and
   the path keywords `crate`, `self`, and `super`, with an optional leading `::`.
   [Rust Reference, macro invocation](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/macros.md#macro-invocation)
+- Named `macro_rules!` item definitions use `Item.macroRulesItem : MacroRulesItem → Item`.
+  They preserve the `macro_rules` and bang spans, name with its raw-name flag,
+  and the original `MacroPayload` delimiter spans and token trees. Parentheses
+  and brackets require a sibling semicolon, which the item records and includes
+  in its span. Braces end the item at the closing delimiter. A semicolon after
+  braces remains in the prefix remainder and is rejected at file or inline
+  module scope. Outer attributes and projected doc comments attach to the
+  definition. Written visibility is rejected.
+  [Rust Reference, macros by example](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/macros-by-example.md#L5-L44)
 - Visibility supports `pub`, `pub(crate)`, `pub(self)`, `pub(super)`, and
   `pub(in SimplePath)`. The explicit form records the spans of `pub`, `(`,
   `in`, the path and its segments and separators, and `)` in
@@ -142,13 +151,40 @@ and visibility scopes remain unresolved. Import normalization, duplicate-name
 checks on new items, variants and fields, and attribute interpretation are
 outside this fragment. In particular, `cfg` and `cfg_attr` are retained as
 attributes and every decorated item, variant, and field must still parse.
-Macro definitions, non-item macro placements, expansion, hygiene, and lowering
-are outside this fragment, as are trait conformance, trait solving, method
-lookup and type checking. Other excluded forms include items in function
-blocks and item families such as `type`, `const`, and `static`.
-Invocations inherit the existing lexer profile, including Unicode identifiers,
-raw strings, and unsuffixed base-prefixed integers. Path segments keep their
-original spelling and byte ranges. [Unicode identifier profile](rust-unicode-identifiers.md)
+Non-item macro placements, expansion, hygiene, and lowering are outside this
+fragment, as are trait conformance, trait solving, method lookup and type
+checking. Other excluded forms include items in function blocks and item
+families such as `type`, `const`, and `static`.
+Macro invocations and definitions inherit the existing lexer profile, including
+Unicode identifiers, raw strings, and unsuffixed base-prefixed integers.
+Path segments keep their original spelling and byte ranges.
+[Unicode identifier profile](rust-unicode-identifiers.md)
+
+## Macro definition parser boundary
+
+At item position the dispatcher commits to a definition on the exact
+unqualified, non-raw word `macro_rules`, a `!`, and a following word token.
+It then parses that word as an identifier and requires a delimiter group.
+Weak names such as `union` and raw names such as `r#ordinary`, `r#dyn` or
+`r#macro_rules` are admitted. A strict or reserved name such as `dyn` or `gen`,
+or the single underscore, fails at the name. A group directly after the bang
+selects the invocation production, including for `macro_rules!{}`.
+Raw, rooted and qualified paths such as `r#macro_rules!{}`,
+`::macro_rules!{}` and `a::macro_rules!{}` also use the invocation production.
+The missing-bang form is rejected without rustc's diagnostic recovery.
+[Rust Reference identifiers](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/identifiers.md)
+and [rustc 1.85.0 item parser](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_parse/src/parser/item.rs#L2182-L2260)
+
+The definition production follows the header and delimiter behavior of
+`rustc 1.85.0` (commit `4d91de4e48198da2e33413efdcd9cd2cc0c46688`) in Edition
+2024. With `RUSTC_BOOTSTRAP=1 rustc +1.85.0 --edition=2024 --crate-type=lib -Z parse-crate-root-only`,
+both `macro_rules! m {}` and `macro_rules! m { hello [x] }` parse. The Reference's
+full `MacroRulesDefinition` grammar requires one or more rules, and rustc rejects
+those payloads in a later stage when compiling with `--emit=metadata`. This
+fragment accepts any balanced, lexable payload and retains its grouped tokens
+inertly. Parsing the full rule grammar and checking matcher and transcriber
+validity remain unsupported.
+[Rust Reference, rule grammar](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/macros-by-example.md#L5-L44)
 
 ## Compound types
 
@@ -227,8 +263,8 @@ this recursion. Each scope separately bounds iteration over its siblings by
 their count, since an attribute or item consumes at least one sibling.
 
 Both file and module scopes reach the same item-body dispatcher after
-decoration. The macro item production calls the same grouped-token parser
-as the standalone `Silmaril.Languages.Rust.Frontend.Macro` APIs. In that facade,
+decoration. The macro invocation item production calls the same grouped-token
+parser as the standalone `Silmaril.Languages.Rust.Frontend.Macro` APIs.
 `Frontend.parseMacroInvocationPrefix` leaves any following semicolon in the
 suffix, and `Frontend.parseMacroInvocation` requires the source to end after
 the bare invocation and any trivia.
@@ -270,6 +306,7 @@ lake build --wfail \
   +Silmaril.Languages.Rust.Frontend.ItemChecks \
   +Silmaril.Languages.Rust.Frontend.AssociatedItemChecks \
   +Silmaril.Languages.Rust.Frontend.MacroChecks \
+  +Silmaril.Languages.Rust.Frontend.ProfileChecks \
   +Silmaril.Languages.Rust.Frontend.AttributeChecks \
   +Silmaril.Languages.Rust.Grammar.Visibility.Thms \
   +Silmaril.Languages.Rust.Grammar.ModuleBody.Thms

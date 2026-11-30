@@ -1,6 +1,7 @@
 module
 
 meta import Lean.Elab.Tactic.Cbv
+import all Init.Data.Array.BinSearch
 import all Silmaril.Languages.Rust.Frontend.Items
 import all Silmaril.Languages.Rust.Grammar.Attribute
 import all Silmaril.Languages.Rust.Grammar.Defs
@@ -15,6 +16,7 @@ import all Silmaril.Languages.Rust.Grammar.Visibility.Defs
 import Silmaril.Languages.Rust.Grammar.Visibility.Thms
 import all Silmaril.Languages.Rust.Token.Group
 import all Silmaril.Languages.Rust.Token.Lex
+import all Silmaril.Languages.Rust.Token.UnicodeXid
 meta import Silmaril.Languages.Rust.Frontend.Items
 
 /-! # General item AST and diagnostic regressions from source -/
@@ -248,10 +250,72 @@ example : itemPrefix "r#mod!{} mod m;" = .ok
       [.leaf ⟨9, 12⟩ (.word "mod"), .leaf ⟨13, 14⟩ (.word "m"),
         .leaf ⟨14, 15⟩ (.punct ';' .alone)]) := by cbv
 
+-- The final word in this payload falls outside the macro rule grammar.
+private def bracketDefinition : MacroRulesItem :=
+  ⟨⟨7, 56⟩, ⟨7, 18⟩, ⟨19, 20⟩, name 21 29 "東京" true,
+    ⟨.bracket, ⟨30, 31⟩, ⟨53, 54⟩,
+      [.group .paren ⟨31, 32⟩ ⟨39, 40⟩
+         [.leaf ⟨32, 33⟩ (.punct '$' .alone), .leaf ⟨33, 34⟩ (.word "x"),
+          .leaf ⟨34, 35⟩ (.punct ':' .alone), .leaf ⟨35, 39⟩ (.word "expr")],
+       .leaf ⟨41, 42⟩ (.punct '=' .joint), .leaf ⟨42, 43⟩ (.punct '>' .alone),
+       .group .brace ⟨44, 45⟩ ⟨47, 48⟩
+         [.leaf ⟨45, 46⟩ (.punct '$' .alone), .leaf ⟨46, 47⟩ (.word "x")],
+       .leaf ⟨48, 49⟩ (.punct ';' .alone), .leaf ⟨50, 53⟩ (.word "odd")]⟩,
+    some ⟨55, 56⟩⟩
+
+set_option maxRecDepth 4096 in
+example : itemPrefix "/*λ*/ macro_rules ! r#東京 [($x:expr) => {$x}; odd] ; struct Next;" = .ok
+    (⟨⟨[], none⟩, .macroRulesItem bracketDefinition⟩,
+      [.leaf ⟨57, 63⟩ (.word "struct"), .leaf ⟨64, 68⟩ (.word "Next"),
+       .leaf ⟨68, 69⟩ (.punct ';' .alone)]) := by cbv
+
+example : (Item.macroRulesItem bracketDefinition).span = ⟨7, 56⟩ := rfl
+
+#guard match parseItemFile "#![x] #[y] macro_rules! m {} macro_rules!{}" with
+  | .ok ⟨_, [_], [⟨⟨[_], none⟩, .macroRulesItem _⟩, ⟨⟨[], none⟩, .macroItem _⟩]⟩ => true
+  | _ => false
+
+example : itemPrefix "macro_rules! m {}; tail![];" = .ok
+    (⟨⟨[], none⟩, .macroRulesItem
+      ⟨⟨0, 17⟩, ⟨0, 11⟩, ⟨11, 12⟩, name 13 14 "m", ⟨.brace, ⟨15, 16⟩, ⟨16, 17⟩, []⟩, none⟩⟩,
+      [.leaf ⟨17, 18⟩ (.punct ';' .alone), .leaf ⟨19, 23⟩ (.word "tail"),
+       .leaf ⟨23, 24⟩ (.punct '!' .alone), .group .bracket ⟨24, 25⟩ ⟨25, 26⟩ [],
+       .leaf ⟨26, 27⟩ (.punct ';' .alone)]) := by cbv
+
+example : parseItemFile ("mod a { #![x] mod b { /// doc\n#[y] " ++
+      "macro_rules! union(() => {}); macro_rules!{} } struct S; }") = .ok
+    ⟨⟨0, 93⟩, [], [⟨⟨[], none⟩, .modItem ⟨⟨0, 93⟩, ⟨0, 3⟩, name 4 5 "a",
+      .inline ⟨6, 7⟩ ⟨92, 93⟩ [bareAttr 8 "x" true]
+        [⟨⟨[], none⟩, .modItem ⟨⟨14, 81⟩, ⟨14, 17⟩, name 18 19 "b",
+          .inline ⟨20, 21⟩ ⟨80, 81⟩ []
+            [⟨⟨[docAttr ⟨22, 29⟩ .outer "\" doc\"", bareAttr 30 "y"], none⟩, .macroRulesItem
+              ⟨⟨35, 64⟩, ⟨35, 46⟩, ⟨46, 47⟩, name 48 53 "union",
+                ⟨.paren, ⟨53, 54⟩, ⟨62, 63⟩, [.group .paren ⟨54, 55⟩ ⟨55, 56⟩ [],
+                  .leaf ⟨57, 58⟩ (.punct '=' .joint), .leaf ⟨58, 59⟩ (.punct '>' .alone),
+                  .group .brace ⟨60, 61⟩ ⟨61, 62⟩ []]⟩, some ⟨63, 64⟩⟩⟩,
+             ⟨⟨[], none⟩, .macroItem ⟨⟨⟨65, 79⟩, ⟨⟨65, 76⟩, none, ⟨⟨65, 76⟩, "macro_rules"⟩, []⟩,
+               ⟨76, 77⟩, ⟨.brace, ⟨77, 78⟩, ⟨78, 79⟩, []⟩⟩, none⟩⟩]⟩⟩,
+         ⟨⟨[], none⟩, .structItem ⟨⟨82, 91⟩, ⟨82, 88⟩, name 89 90 "S", .unit ⟨90, 91⟩⟩⟩]⟩⟩]⟩ := by cbv
+
 private def issue {α : Type} (result : Except Diagnostic α) : Option (Phase × ErrorCode × Span) :=
   match result with
   | .ok _ => none
   | .error d => some (d.phase, d.code, d.span)
+
+example : issue (parseItemFile "macro_rules! m {};") = some (.parse, .expected, ⟨17, 18⟩) := by cbv
+example : issue (itemPrefix "macro_rules! m () /*λ*/") = some (.parse, .expected, ⟨24, 24⟩) := by cbv
+example : issue (itemPrefix "macro_rules! m [] struct S;") = some (.parse, .expected, ⟨18, 24⟩) := by cbv
+example : issue (itemPrefix "macro_rules! m {") = some (.group, .unclosedGroup, ⟨16, 16⟩) := by cbv
+example : issue (itemPrefix "macro_rules! m [}") = some (.group, .mismatchedClose, ⟨16, 17⟩) := by cbv
+example : issue (itemPrefix "macro_rules! r#self {}") = some (.lex, .invalidLexeme, ⟨13, 19⟩) := by cbv
+example : issue (parseItemFile "pub macro_rules! m {}") = some (.parse, .unsupported, ⟨0, 3⟩) := by cbv
+example : issue (parseItemFile "pub(crate) macro_rules! m {}") = some (.parse, .unsupported, ⟨0, 10⟩) := by cbv
+example : issue (parseItemFile "pub(in crate) macro_rules! m {}") = some (.parse, .unsupported, ⟨0, 13⟩) := by cbv
+example : issue (parseItemFile "mod a { macro_rules! m () } ;") = some (.parse, .expected, ⟨26, 26⟩) := by cbv
+example : issue (parseItemFile "mod a { macro_rules! m } struct Tail;") = some (.parse, .expected, ⟨23, 23⟩) := by cbv
+example : issue (parseItemFile "mod a { macro_rules! m {}; }") = some (.parse, .expected, ⟨25, 26⟩) := by cbv
+example : issue (parseItemFile "mod a { macro_rules! m {} #![a] }") =
+    some (.parse, .unsupported, ⟨26, 31⟩) := by cbv
 
 example : issue (parseItemFile "struct S; #![a]") = some (.parse, .unsupported, ⟨10, 15⟩) := by cbv
 example : issue (parseItemFile "#[a] #![b] struct S;") = some (.parse, .unsupported, ⟨5, 10⟩) := by cbv
@@ -312,7 +376,6 @@ example : issue (parseItemFile "crate: :m!();") = some (.parse, .expected, ⟨5,
 example : issue (parseItemFile "gen!();") = some (.parse, .expected, ⟨0, 3⟩) := by cbv
 example : issue (parseItemFile "Self::m!();") = some (.parse, .expected, ⟨0, 4⟩) := by cbv
 example : issue (parseItemFile "fn!();") = some (.parse, .expected, ⟨2, 3⟩) := by cbv
-example : issue (parseItemFile "macro_rules! m {}") = some (.parse, .expected, ⟨13, 14⟩) := by cbv
 example : issue (parseItemFile "macro m() {}") = some (.parse, .expected, ⟨0, 5⟩) := by cbv
 example : issue (parseItemFile "struct S { m!() }") = some (.parse, .expected, ⟨12, 13⟩) := by cbv
 example : issue (parseItemFile "fn f() { m!(); }") = some (.parse, .expected, ⟨10, 11⟩) := by cbv

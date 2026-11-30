@@ -187,6 +187,17 @@ structure MacroItem where
 def MacroItem.span (item : MacroItem) : Span :=
   ⟨item.invocation.span.startByte, item.semiSpan.elim item.invocation.span.endByte Span.endByte⟩
 
+/-- A named `macro_rules!` definition with its opaque grouped payload. The
+span starts at `macro_rules` and ends at the closing brace or required semicolon. -/
+structure MacroRulesItem where
+  span : Span
+  keywordSpan : Span
+  bangSpan : Span
+  name : Ident
+  payload : MacroPayload
+  semiSpan : Option Span
+  deriving Repr
+
 /-- The braced body shared by traits and implementations, with leading inner
 attributes and decorated associated functions in source order. -/
 structure AssociatedBody where
@@ -227,6 +238,7 @@ inductive Item where
   | useTreeItem (item : UseTreeItem)
   | implItem (item : ImplItem)
   | traitItem (item : TraitItem)
+  | macroRulesItem (item : MacroRulesItem)
 
 def Item.span : Item → Span
   | .fnItem item => item.span
@@ -238,6 +250,7 @@ def Item.span : Item → Span
   | .useTreeItem item => item.span
   | .implItem item => item.span
   | .traitItem item => item.span
+  | .macroRulesItem item => item.span
 
 /-- A complete source file. Its span includes trivia. Inner attributes precede
 every item and all lists retain source order. -/
