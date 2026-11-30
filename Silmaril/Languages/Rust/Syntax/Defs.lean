@@ -32,8 +32,8 @@ structure Lifetime where
   text : String
   deriving DecidableEq, Repr
 
-/-- A source `mut` marker. The immutable case denotes a shared reference
-when used in a borrow expression or reference type. -/
+/-- Source mutability. The immutable case denotes a shared reference in a
+borrow expression or reference type, and the written `const` in a raw pointer. -/
 inductive Mutability where
   | immutable
   | mutable
@@ -111,12 +111,22 @@ inductive Ty where
   | ref (span : Span) (lifetime : Option Lifetime) (mutability : Mutability) (pointee : Ty)
   | multiPath (span : Span) (path : MultiSegmentPath Ty)
   | sourcePath (path : SourcePath Ty)
+  | paren (span openParen : Span) (inner : Ty) (closeParen : Span)
+  /-- The elements and all written commas, including a trailing comma, are in source order.
+  A parsed tuple has at least one element. The empty form uses `unit`. -/
+  | tuple (span openParen : Span) (elements : List Ty) (commas : List Span) (closeParen : Span)
+  | slice (span openBracket : Span) (element : Ty) (closeBracket : Span)
+  /-- The length spelling is the verbatim unsuffixed decimal token, including any underscores. -/
+  | array (span openBracket : Span) (element : Ty) (semiSpan lengthSpan : Span) (length : String)
+      (closeBracket : Span)
+  | rawPtr (span starSpan qualifierSpan : Span) (mutability : Mutability) (pointee : Ty)
   deriving Repr
 
 /-- The source range of the type occurrence. -/
 def Ty.span : Ty → Span
   | .path span .. | .unit span | .ref span .. | .multiPath span .. => span
   | .sourcePath source => source.span
+  | .paren span .. | .tuple span .. | .slice span .. | .array span .. | .rawPtr span .. => span
 
 mutual
 

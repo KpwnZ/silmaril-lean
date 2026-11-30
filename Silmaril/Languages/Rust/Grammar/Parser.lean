@@ -134,6 +134,12 @@ private def commaList {α : Type} (closed : Cursor → Bool) (separator : String
     let (items, rest) ← commaList closed separator parse fuel rest
     return (item :: items, rest)
 
+-- The comma-list parser consumes the separator after this lookahead records its span.
+private def withFollowingComma {α : Type} (parse : Cursor → Except Diagnostic (Parsed α))
+    (c : Cursor) : Except Diagnostic (Parsed (α × Option Span)) := do
+  let (item, rest) ← parse c
+  return ((item, (punct ',' rest).map Prod.fst), rest)
+
 private def groupList {α : Type} (parse : Cursor → Except Diagnostic (Parsed α))
     (fuel : Nat) (c : Cursor) : Except Diagnostic (List α) :=
   (commaList (·.trees.isEmpty) "," parse fuel c).map Prod.fst
@@ -172,9 +178,7 @@ private def pathArgument (parse : Cursor → Except Diagnostic (Parsed Ty))
        | .leaf _ (.decimal _) :: _ | .leaf _ (.literal ..) :: _ => true
        | _ => false) then
     throw (diagnostic .unsupported c.span "const path arguments are outside this profile")
-  let (ty, rest) ← parse c
-  -- The comma-list parser consumes the separator after this lookahead records its span.
-  return ((ty, (punct ',' rest).map Prod.fst), rest)
+  withFollowingComma parse c
 
 private def pathSegment (parse : Cursor → Except Diagnostic (Parsed Ty))
     (fuel : Nat) (context : PathContext) (c : Cursor) :
@@ -253,9 +257,31 @@ private def parseTy : Nat → Cursor → Except Diagnostic (Parsed Ty)
       let (mutability, rest) := mutability rest
       let (pointee, rest) ← parseTy fuel rest
       return (.ref ⟨amp.startByte, pointee.span.endByte⟩ lt mutability pointee, rest)
-    if let some (span, inside, rest) := group .paren c then
-      finish inside
-      return (.unit span, rest)
+    if let some (openParen, closeParen, inside, rest) := groupTokens .paren c then
+      let span : Span := ⟨openParen.startByte, closeParen.endByte⟩
+      if inside.trees.isEmpty then return (.unit span, rest)
+      let items ← groupList (withFollowingComma (parseTy fuel)) fuel inside
+      if let [(inner, none)] := items then
+        return (.paren span openParen inner closeParen, rest)
+      return (.tuple span openParen (items.map Prod.fst) (items.filterMap Prod.snd) closeParen, rest)
+    if let some (openBracket, closeBracket, inside, rest) := groupTokens .bracket c then
+      let span : Span := ⟨openBracket.startByte, closeBracket.endByte⟩
+      let (element, inside) ← parseTy fuel inside
+      if inside.trees.isEmpty then return (.slice span openBracket element closeBracket, rest)
+      let (semi, lengthStart) ← requirePunct ';' inside
+      let .leaf lengthSpan (.decimal length) :: afterLength := lengthStart.trees
+        | throw (expected lengthStart "unsuffixed decimal array length")
+      finish { lengthStart with trees := afterLength }
+      return (.array span openBracket element semi lengthSpan length closeBracket, rest)
+    if let some (star, afterStar) := punct '*' c then
+      let (qualifier, mutability, afterQualifier) ←
+        if let some (qualifier, afterQualifier) := word "const" afterStar then
+          pure (qualifier, .immutable, afterQualifier)
+        else if let some (qualifier, afterQualifier) := word "mut" afterStar then
+          pure (qualifier, .mutable, afterQualifier)
+        else throw (expected afterStar "const or mut after *")
+      let (pointee, rest) ← parseTy fuel afterQualifier
+      return (.rawPtr ⟨star.startByte, pointee.span.endByte⟩ star qualifier mutability pointee, rest)
     let (path, rest) ← parsePath .ty (parseTy fuel) fuel c
     return (pathAs Ty.path Ty.multiPath Ty.sourcePath path, rest)
 termination_by structural fuel _ => fuel
