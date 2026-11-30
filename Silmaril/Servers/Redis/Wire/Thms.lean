@@ -31,6 +31,11 @@ theorem readFrame_iff (bytes : Bytes) (argv : List Bytes) (rest : Bytes) :
       ∃ wire, Frame wire argv ∧ bytes = wire ++ rest :=
   Proofs.Servers.Redis.Wire.readFrame_iff bytes argv rest
 
+/-- Every completed frame consumes at least one byte. -/
+theorem readFrame_progress {bytes : Bytes} {argv : List Bytes} {rest : Bytes}
+    (h : readFrame bytes = .ok (argv, rest)) : rest.length < bytes.length :=
+  Proofs.Servers.Redis.Wire.readFrame_progress h
+
 /-- Appending bytes after a completed frame extends only its unconsumed suffix. -/
 theorem readFrame_append {bytes : Bytes} {argv : List Bytes} {rest : Bytes}
     (h : readFrame bytes = .ok (argv, rest)) (more : Bytes) :

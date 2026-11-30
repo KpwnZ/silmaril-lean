@@ -199,6 +199,22 @@ theorem lowerOperand_tuple (span : Span) (elements : List CallOperand) :
   rw [lowerOperand.eq_8]
   rw [List.mapM_subtype (g := lowerOperand) (fun _ _ => rfl), List.unattach_attach]
 
+/-- Normalize name-only targets without lowering any of their leaves as reads. -/
+@[expose] def lowerTarget : TargetPattern → Functions.Lowering.Resolve.SourceExpr
+  | .name _ name => .scalar (.read name)
+  | .grouped _ target => lowerTarget target
+  | .tuple _ children => .tuple (children.map lowerTarget)
+  | .list _ children => .list (children.map lowerTarget)
+
+/-- The lexical slots and leaf occurrences of a target in write order. -/
+@[expose] def targetLayout (slot : String → Binding) :
+    TargetPattern → Lists.Iteration.LoopTarget × List String
+  | .name _ name => (.name (slot name), [name])
+  | .grouped _ target => targetLayout slot target
+  | .tuple _ children | .list _ children =>
+    let layouts := children.map (targetLayout slot)
+    (.sequence (layouts.map Prod.fst), layouts.flatMap Prod.snd)
+
 /-- A normalized function statement or suite and its ordered applications. -/
 structure LoweredBody where
   statement : Modules.Resolve.Statement
@@ -233,13 +249,13 @@ def lowerBodyStmt (span : Span) (source : FunctionStmt) : Except Diagnostic Lowe
       lowerBodyStmt stmt.span stmt.stmt
     return ⟨.branch test.expression (LoweredBody.sequence yes) (LoweredBody.sequence no),
       test.applications ++ yes.flatMap LoweredBody.applications ++ no.flatMap LoweredBody.applications⟩
-  | .forIn target _ iterable body =>
+  | .forIn target iterable body =>
     let iterable ← lowerOperand iterable
     let body ← body.attach.mapM fun ⟨stmt, member⟩ => do
       have := List.sizeOf_lt_of_mem member
       have : sizeOf stmt.stmt ≤ sizeOf stmt := by cases stmt; simp
       lowerBodyStmt stmt.span stmt.stmt
-    return ⟨.forIn target iterable.expression (LoweredBody.sequence body),
+    return ⟨.forInTarget (lowerTarget target) iterable.expression (LoweredBody.sequence body),
       iterable.applications ++ body.flatMap LoweredBody.applications⟩
   | .breakLoop => return ⟨.breakLoop, []⟩
   | .continueLoop => return ⟨.continueLoop, []⟩
@@ -247,12 +263,12 @@ termination_by sizeOf source
 decreasing_by all_goals (simp_all <;> omega)
 
 /-- Lower the iterable before the suite and retain the order of their applications. -/
-theorem lowerBodyStmt_forIn (span targetSpan : Span) (target : String) (iterable : CallOperand)
+theorem lowerBodyStmt_forIn (span : Span) (target : TargetPattern) (iterable : CallOperand)
     (body : List (LocatedStmt FunctionStmt)) :
-    lowerBodyStmt span (.forIn target targetSpan iterable body) = (do
+    lowerBodyStmt span (.forIn target iterable body) = (do
       let operand ← lowerOperand iterable
       let suite ← body.mapM fun stmt => lowerBodyStmt stmt.span stmt.stmt
-      return ⟨.forIn target operand.expression (LoweredBody.sequence suite),
+      return ⟨.forInTarget (lowerTarget target) operand.expression (LoweredBody.sequence suite),
         operand.applications ++ suite.flatMap LoweredBody.applications⟩) := by
   rw [lowerBodyStmt.eq_6]
   rw [List.mapM_subtype (g := fun stmt => lowerBodyStmt stmt.span stmt.stmt) (fun _ _ => rfl),

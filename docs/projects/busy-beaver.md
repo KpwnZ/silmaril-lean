@@ -44,6 +44,33 @@ The examples check both halt spellings, the six-step BB(2) champion, the
 paper's two champion table formats, a write followed by left and right moves,
 and malformed input. [BB(2) shift champions](https://wiki.bbchallenge.org/wiki/BB(2)#Champions)
 
+## Radius-one cellular automaton
+
+`Silmaril.Computability.BusyBeaver.CellularAutomata.Thms` gives a
+one-dimensional synchronous simulation using the alphabet-polymorphic
+`Silmaril.Semantics.Cellular.RadiusOne` update on integer-indexed cells. Each cell
+stores a tape symbol and can carry a live or halted machine state. The old head
+cell writes its symbol while the destination cell receives the new state from
+the same input row. One update represents one machine attempt. An undefined
+attempt preserves the tape and leaves a halted marker at the head, fixing the
+whole row for subsequent updates. Finite state and symbol types give a
+`Fintype` instance for the cell alphabet. The simulation follows the standard
+radius-one construction with a head and quiescent blank background.
+[Lindgren and Nordahl, §3](https://www.complex-systems.com/abstracts/v04_i03_a04/)
+
+`step_encode` and `evolve_encode` cover any starting `Config`, using
+`Tape.nth` at the offset from its absolute head position.
+`evolve_inputRow` specializes the simulation to a finite list starting at
+cell zero, where the head starts even for the empty list.
+`inputRow_eq_blank_of_outside` gives the blank exterior.
+`firstHalt_evolve_iff` identifies the first appearance of a halted marker
+anywhere with `Machine.FirstHaltFrom`. `hasHalted_evolve_iff_within` identifies
+its presence at a given time with a first halt at or before that time.
+
+```sh
+lake build --wfail +Silmaril.Computability.BusyBeaver.CellularAutomata.Thms
+```
+
 ## Exact time maximum
 
 `Silmaril.Computability.BusyBeaver.Maximum.Thms` defines `timeMaximum states symbols`

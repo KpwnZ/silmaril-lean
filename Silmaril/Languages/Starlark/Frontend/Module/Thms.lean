@@ -6,6 +6,7 @@ public import Silmaril.Languages.Starlark.Functions.Lowering.Denotation.Thms
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.Branch
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.CallArguments
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.SequenceDisplay
+import Silmaril.Proofs.Languages.Starlark.Frontend.Module.Target
 
 public section
 
@@ -48,10 +49,26 @@ theorem lowerApplication_parts {span : Span} {callee : CallOperand}
 
 open Functions.Lowering
 
-/-- A located name-target loop lowers and resolves compositionally. The native
-loop uses the exact iterable outcome, and restores that outcome's iterator
-stack on every exit of the suite. -/
-theorem forIn_agrees (span targetSpan : Span) (target : String) (iterable : CallOperand)
+/-- Resolving a lowered name pattern recovers its ordered lexical writes,
+including repeated names. Tuple and list spellings have the same binder. -/
+theorem resolveTarget_lowerTarget (slot : String → Binding) (unsupported : Modules.Resolve.Error)
+    (target : TargetPattern) :
+    Modules.Resolve.resolveTarget slot unsupported (lowerTarget target) = .ok (targetLayout slot target) :=
+  Silmaril.Proofs.Languages.Starlark.Frontend.Module.resolveTarget_lowerTarget slot unsupported target
+
+/-- The collected loop binders are the target leaves followed by the suite's
+binders. The iterable contributes reads only. -/
+theorem forIn_localNames (target : TargetPattern) (iterable : Resolve.SourceExpr)
+    (body : Modules.Resolve.Statement) :
+    (Modules.Resolve.Statement.forInTarget (lowerTarget target) iterable body).localNames =
+      body.localNames.map (fun names => (targetLayout Modules.fileSlot target).2 ++ names) := by
+  simp [Modules.Resolve.Statement.localNames, resolveTarget_lowerTarget, bind, Except.bind, pure, Except.pure]
+  cases body.localNames <;> rfl
+
+/-- A located loop lowers and resolves compositionally. The native loop
+retains writes reached during binding and restores the iterable's guard
+stack on every exit, including failed unpacking before the suite. -/
+theorem forIn_agrees (span : Span) (target : TargetPattern) (iterable : CallOperand)
     (body : List (LocatedStmt FunctionStmt)) (operand : LoweredOperand) (suite : List LoweredBody)
     (operandLowered : lowerOperand iterable = .ok operand)
     (suiteLowered : body.mapM (fun stmt => lowerBodyStmt stmt.span stmt.stmt) = .ok suite)
@@ -61,18 +78,20 @@ theorem forIn_agrees (span targetSpan : Span) (target : String) (iterable : Call
     (suiteResolved : Modules.Resolve.compileBody block (LoweredBody.sequence suite) initial = .ok (compiled, final))
     (available : List Functions.DeclarationId) (state : Lists.State)
     (out : Lists.Outcome Lists.Iteration.Flow) :
-    let statement := Modules.Resolve.Statement.forIn target operand.expression (LoweredBody.sequence suite)
-    let slot := Lists.Iteration.LoopTarget.name (Modules.fileSlot target)
-    let loop := Functions.Body.forInExpr slot resolved compiled.code
-    lowerBodyStmt span (.forIn target targetSpan iterable body) =
+    let statement := Modules.Resolve.Statement.forInTarget (lowerTarget target) operand.expression
+      (LoweredBody.sequence suite)
+    let layout := targetLayout Modules.fileSlot target
+    let loop := Functions.Body.forInExpr layout.1 resolved compiled.code
+    lowerBodyStmt span (.forIn target iterable body) =
         .ok ⟨statement, operand.applications ++ suite.flatMap LoweredBody.applications⟩ ∧
       Modules.Resolve.compileBody block statement initial = .ok (⟨loop, reads ++ compiled.reads⟩, final) ∧
       (Functions.Exec final available state loop out ↔
-        Lists.Iteration.denoteForIn slot (Functions.denoteBody final available compiled.code)
+        Lists.Iteration.denoteForIn layout.1 (Functions.denoteBody final available compiled.code)
           (denoteExpr final available resolved state) = out) ∧
       (Lists.Iteration.finishState (Functions.denoteBody final available loop state)).iterators =
         (Lists.Iteration.finishState (denoteExpr final available resolved state)).iterators := by
-  refine ⟨?_, Modules.Resolve.compileBody_plainFor _ _ _ _ _ _ _ _ _ operandResolved suiteResolved,
+  refine ⟨?_, Modules.Resolve.compileBody_patternFor _ _ _ _ _ _ _ _ _ _
+      (resolveTarget_lowerTarget _ _ _) operandResolved suiteResolved,
     exec_forInExpr_iff_denoteExpr _ _ _ _ _ _ _, iterators_forInExpr _ _ _ _ _ _⟩
   simp [lowerBodyStmt_forIn, operandLowered, suiteLowered, bind, Except.bind, pure, Except.pure]
 
