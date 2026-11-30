@@ -60,15 +60,59 @@ caller expression. `continuation_in_pool` lifts such runs at one index in
 fixed-length pools, carries peer evidence, and takes the selected pair's
 continuation evidence.
 
-The intervening activation premise in `resume_f_then_g` is the match for
-the concrete writes of 0 on the target and 10 on the source. It converts the
-Reserved frame to Active. From the resulting pre-`g` ownership,
-`preserve_store_premises` transports `ProtectedScalar`, `LocalCleanup`,
-and the target's retained zero to the store/publication seam. Reaching
-the literal source store also takes the local `Copy` and `DerefPS`
-reductions and the equality between the tag path's last component and the
-numeric tag. [Store and cleanup proof](pldi25-example18-endcall.md)
+## Literal activation and the suffix boundary
+
+`Activation.activate_after_f` gives four primitive steps on each side.
+`Copy` from the local singleton cell reads the saved pointer and leaves the
+borrow map unchanged. `DerefPS` produces the one-scalar place. The target
+writes 0 and the source writes 10. The final `LetPS` discards poison and
+reaches the call to `g`. These are the writes at lines 22–23, 43–45 and
+99–110 of the frozen example. The second source write of 0 is after `g`.
+[Activation theorem header](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Activation/Thms.lean)
+
+The rule anchors are `tree_borrows/expr_semantics.v:458–463,489–491,498–504`
+(`DerefPS`, `LetPS`, `CopyBS`, `WriteBS`),
+`tree_borrows/bor_semantics.v:363–381,448–468,780–798,890–898,918–926`
+(permission transitions, strong mutable function-entry retag, `CopyIS`
+and `WriteIS`), and `tree_borrows/lang.v:364–373`
+(`HeadPureS`, `HeadImpureS`). The local copy uses the singleton instance of
+`tree_borrows/tree_access_laws.v:734–771` and
+`tree_borrows/step_laws/steps_local.v:28–101`. The protected activation and
+its ownership update use `tree_borrows/step_laws/steps_unique.v:319–359,373–425,583–599`.
+[Frozen artifact](https://zenodo.org/records/15002703/files/coq_artifact.zip)
+
+The supplied `Activation.Site` describes a scalar allocation whose ordered
+tree has its root and the one strong protected retag. It also supplies the
+separate local pointer cell and allocated external byte. Sparse entries at
+other offsets and other allocations remain arbitrary subject to the input
+invariants. The two-item shape is an explicit restriction of this port.
+The source root's explicit Active entry follows from well-formedness and
+allocation. The source retag's initialized Reserved entry comes from the
+caller frame. The input forward relation gives the target's matching
+entries. There is no cousin to make the reservation pseudo-conflicted,
+and the live call excludes the expired-protector case. The paired writes
+compute the one-entry permission update in the actual sparse access
+function. This preserves initialization and protector metadata, so the
+initialized call footprint follows from the pre-write footprint. The pure
+heaplet view gains the unique Active byte under the existing singleton
+ensuring-access token, which accounts for the unequal heap values.
+
+`Activation.resume_f_then_g` transports the site through `f` using
+`PreservesCaller`, instantiates the activation premise of
+`OpenCall.resume_f_then_g` with the derived step pair and Active frame, and
+carries `ProtectedScalar`, `LocalCleanup`, the target zero, and
+`ActivatedRetag` through `g`. The initial retag shape and caller frame,
+both table lookups, and the two `PublicRun` certificates remain premises.
+The combined leaf reuses #6271's `AfterGStep` and the activation copy and
+dereference use its `LoadHead`. The existing `after_g_to_suffix` exposes
+`writeThenFree` and `freeThenExit` and gives the numeric tag equality for
+#6262's `post_g_suffix`. The activation theorem produces that handoff's
+state premises. `after_g_to_step` embeds both the load and literal suffix
+reductions. [Post-`g` load proof](pldi25-example18-after-g.md)
+[#6271](https://github.com/hiloopai/silmaril-lean/pull/6271)
+[Store and cleanup proof](pldi25-example18-endcall.md)
 [#6253](https://github.com/hiloopai/silmaril-lean/pull/6253)
+[#6262](https://github.com/hiloopai/silmaril-lean/pull/6262)
 
 ## Scheduler premise
 
