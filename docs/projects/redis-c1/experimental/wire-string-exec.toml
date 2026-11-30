@@ -1,0 +1,32 @@
+schema = 1
+status = "experimental"
+reference = "../reference.json"
+documentation = "wire-string-exec.md"
+projection = ["wire-exec.toml", "wire-string-histories.toml", "typed-exec.toml"]
+upstream_refinement = "unproved"
+
+[profile]
+framing = "Silmaril.Servers.Redis.Wire.readFrame"
+admission = "Silmaril.Servers.Redis.WireHistory.Strings.decode"
+string_forms = "string-argv-coverage.toml#admitted_forms"
+added_forms = 19
+retained_families = ["list", "hash", "counted hash", "set"]
+completion = "One finite log per client, with at most one admitted MULTI / FIFO / EXEC batch"
+observations = ["Original frame IDs and slots", "MULTI and QUEUED acknowledgments", "Ordered concrete outer and EXEC-local replies", "Entire final typed store"]
+exclusions = ["Rejected or dirty queues", "WATCH and DISCARD", "Expiry and timing", "Blocking", "ACL", "Cluster", "Network delivery and response encoding", "VM execution"]
+
+[evidence]
+defs = "Silmaril/Servers/Redis/WireExec/Strings/Defs.lean"
+theorems = "Silmaril/Servers/Redis/WireExec/Strings/Thms.lean"
+checks = "Silmaril/Servers/Redis/WireExec/Strings/Checks.lean"
+axiom_audit = "tests/servers/redis-data/WireStringExecAxioms.lean"
+grammar = ["decodePrefix_iff", "decodeClient_iff", "prefix_slots", "complete_iff"]
+replay = ["wireReplay_iff", "wireOutcomes_iff", "replay_exec"]
+witness = ["twoClient", "noPartial"]
+
+[empirical]
+runtime_pin = "../reference.json#runtime.image"
+fixture = "tests/servers/redis-data/WireStringExecDifferential.lean"
+runner = "tests/servers/redis-data/check_wire_string_exec.py"
+command = "python3 -B tests/servers/redis-data/check_wire_string_exec.py"
+observations = ["Two schedules with a reader before or after EXEC", "Binary request and reply payloads", "Administrative replies and the entire EXEC array including WRONGTYPE and nested replies", "Concrete hash order and SPOP reply paired with the remaining member", "Final values of all four fixture keys and DBSIZE"]
