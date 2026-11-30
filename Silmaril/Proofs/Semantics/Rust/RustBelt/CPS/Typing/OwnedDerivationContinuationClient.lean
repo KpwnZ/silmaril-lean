@@ -75,4 +75,42 @@ theorem lexical_jump_derived : Body "return" ["return"] [] lexicalJumpBody := by
         simp [argumentContext, slots]
         exact .cons (.perm (List.Perm.swap _ _ _)) (.cons (.perm (.refl _)) .nil)
 
+theorem recursive_jump_derived : Body "return" ["return"] [] recursiveJumpBody := by
+  let variants : List Layout := [.unit, .unit]
+  let flag : Contents := .initialized (.sum variants)
+  let slots : Vector Slot 2 := #v[.whole (.uninit 2), .whole flag]
+  unfold recursiveJumpBody
+  apply Body.letContRec #v["data", "flag"] slots (by decide) (by decide) (by simp)
+  · simp [argumentContext, slots]
+    apply Body.caseOwn (p := .var "flag") (owner := .whole flag) (variants := variants)
+      [(recursiveJumpRetry, .whole), (recursiveJumpExit, .whole)]
+      (.var (by decide)) rfl (.perm (.swap _ _ _)) rfl
+    intro i payload branch mode lookup arm
+    cases i with
+    | zero =>
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj arm)
+      simp only [caseContext, recursiveJumpRetry]
+      apply Body.delete (ty := flag) (by decide) (.perm (.refl _))
+      apply Body.new (n := 1) (by decide)
+      apply Body.sumUnit (variants := variants) (tag := 1) (by decide) rfl (.refl _)
+      apply Body.jumpLocal #v["data", "ready"] (by simp) (by decide) List.mem_cons_self
+      simp [argumentContext]
+      exact .cons (.perm (.swap _ _ _)) (.cons (.perm (.refl _)) .nil)
+    | succ i =>
+      cases i with
+      | zero =>
+        obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj arm)
+        simp only [caseContext, recursiveJumpExit]
+        apply Body.delete (ty := flag) (by decide) (.perm (.refl _))
+        apply Body.delete (ty := .uninit 2) (by decide) (.perm (.refl _))
+        apply Body.new (n := 0) (by decide)
+        exact Body.jump (ty := .uninit 0) (by decide) (by decide) (.inr rfl) (.refl _)
+      | succ i => simp [variants] at lookup
+  · apply Body.new (n := 2) (by decide)
+    apply Body.new (n := 1) (by decide)
+    apply Body.sumUnit (variants := variants) (tag := 0) (by decide) rfl (.refl _)
+    apply Body.jumpLocal #v["saved", "start"] (by simp) (by decide) List.mem_cons_self
+    simp [argumentContext, slots]
+    exact .cons (.perm (.swap _ _ _)) (.cons (.perm (.refl _)) .nil)
+
 end Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation

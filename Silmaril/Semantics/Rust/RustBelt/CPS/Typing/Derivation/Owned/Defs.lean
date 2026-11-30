@@ -16,6 +16,7 @@ The rules use the pinned λRust
 [owned case](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_sum.v#L11-55),
 [owned product contexts](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/product_split.v#L86-138),
 [continuation-context inclusion](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/cont_context.v#L69-114),
+[recursive continuation definition](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/cont.v#L28-43),
 [nonrecursive continuation definition](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/cont.v#L45-59),
 and [jump](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/cont.v#L11-26).
 -/
@@ -237,6 +238,15 @@ inductive Body (ret : String) :
       (labelFresh : label ∉ scope) (distinct : params.toList.Nodup)
       (paramFresh : ∀ p ∈ params.toList, p ∉ label :: scope)
       (continuation : Body ret (params.toList ++ scope) (argumentContext params slots) cont localCont)
+      (tail : Body ret (label :: scope) T next (⟨label, n, slots⟩ :: localCont)) :
+      Body ret scope T (.letCont (.named label) (params.toList.map Binder.named) cont next) localCont
+  /-- Frozen recursive continuation definition. The body has the declared
+  argument resources and can jump to its own contract or an earlier target. -/
+  | letContRec {localCont n scope T label cont next} (params : Vector String n) (slots : Vector Slot n)
+      (labelFresh : label ∉ scope) (distinct : params.toList.Nodup)
+      (paramFresh : ∀ p ∈ params.toList, p ∉ label :: scope)
+      (continuation : Body ret (label :: (params.toList ++ scope)) (argumentContext params slots)
+        cont (⟨label, n, slots⟩ :: localCont))
       (tail : Body ret (label :: scope) T next (⟨label, n, slots⟩ :: localCont)) :
       Body ret scope T (.letCont (.named label) (params.toList.map Binder.named) cont next) localCont
   /-- Frozen jump to a lexical local target, with the full ordered input context. -/
