@@ -23,6 +23,9 @@ documentation, image and module identities are in [reference.json](reference.jso
 - [Standalone direct-channel Pub/Sub](pubsub.md) describes the experimental
   decoded RESP2/RESP3 model, its proof boundary and pinned multi-client probe.
   [Coverage shard](pubsub-coverage.toml)
+- [Standalone pattern Pub/Sub](pattern-pubsub.md) extends the direct profile
+  with decoded pattern subscriptions, a pinned byte-glob subset and delivery
+  counting across both kinds. [Coverage shard](pattern-pubsub-coverage.toml)
 - [Experimental atomic EVAL effects](experimental/atomic-script.md) links the
   decoded Lean model and the pinned standalone source and runtime checks.
 - [Experimental stable-slot Cluster routing](experimental/stable-cluster.md)
