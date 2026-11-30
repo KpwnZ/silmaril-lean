@@ -180,7 +180,7 @@ def truth (value : Value) (heap : Heap := .empty) : Bool :=
   | .listObject object => !object.contents.isEmpty
   | .exceptionClass _ | .exceptionInstance _ | .helper _ | .builtin _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ => true
   | .function closure => (Core.Closure.Value.function closure).truth heap
-  | .boundMethod _ | .tupleIterator _ => true
+  | .boundMethod _ | .tupleIterator _ | .boundIteratorNext _ => true
   | .returnedTuple items => !items.isEmpty
   | .tupleObject object => !object.contents.isEmpty
   | .dictionary object => (Core.Closure.Value.dictionary object).truth heap
@@ -241,6 +241,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .dictionaryData entries => some (.dictionaryData entries)
   | .linkedInstanceData .. | .tupleIteratorData _ => none
   | .tupleIterator identity => some (.tupleIterator identity)
+  | .boundIteratorNext receiver => some (.boundIteratorNext receiver)
   | .stockObjectClass => some .stockObjectClass
   | .stockTypeClass => some .stockTypeClass
   | .stockObject identity => some (.stockObject identity)
@@ -290,6 +291,7 @@ def seededValue : Core.Closure.Value → Value
   | .stockStrClass => .builtin .str
   | .stockIterator operation => .builtin (.iterator operation)
   | .tupleIterator identity => .tupleIterator identity
+  | .boundIteratorNext receiver => .boundIteratorNext receiver
   | .tupleIteratorData remaining => .tupleIteratorData remaining
 
 /-- Project only the builtin table entry used by LOAD_BUILD_CLASS. -/
@@ -405,12 +407,12 @@ def invokeCallback (space : Namespace) (context : CallContext)
   let invocation := callbackInvocation space context.heap closure
   observeCallback space expectation (invocation.runPrefix context.table context.fuel).2.state
 
-def invokeStockIterator (heap : Heap) (operation : Core.Closure.IteratorOperation)
+def invokeIterator (heap : Heap) (native : Core.Closure.NativeCallable)
     (arguments : List Value) : CallObservation × Heap :=
   match arguments.mapM ordinaryValue? with
   | none => (⟨.error .unsupported, none⟩, heap)
   | some values =>
-    match Core.Closure.Executor.invokeImmediate .ordinary heap values (.stockIterator operation) with
+    match Core.Closure.Executor.invokeImmediate .ordinary heap values native with
     | .ok value reached => (⟨.ok (seededValue value), none⟩, reached)
     | .error (.defined error) reached => (⟨.error (.raised (.runtime error)), none⟩, reached)
     | .error _ reached => (⟨.error .unsupported, none⟩, reached)
@@ -419,7 +421,8 @@ def invokeStockIterator (heap : Heap) (operation : Core.Closure.IteratorOperatio
 Python code point. Scalar helper dispatch keeps its existing receipts. -/
 def invokeDescriptor (heap : Heap) (callee : Value) (arguments : List Value) : CallObservation × Heap :=
   match callee, arguments with
-  | .builtin (.iterator operation), values => invokeStockIterator heap operation values
+  | .builtin (.iterator operation), values => invokeIterator heap (.stockIterator operation) values
+  | .boundIteratorNext receiver, values => invokeIterator heap (.boundIteratorNext receiver) values
   | .builtin .tuple, [.text text] =>
     let (value, reached) := heap.materializeFreshTuple (text.singletons.map .text)
     (⟨.ok (seededValue value), none⟩, reached)
@@ -511,7 +514,7 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok .assertFalseHelper) | .finished heap (.ok .assertFailHelper)
   | .finished heap (.ok (.linkedClass _)) | .finished heap (.ok (.linkedInstance _))
   | .finished heap (.ok (.stockIterator _)) | .finished heap (.ok (.tupleIterator _))
-  | .finished heap (.ok (.tupleIteratorData _))
+  | .finished heap (.ok (.tupleIteratorData _)) | .finished heap (.ok (.boundIteratorNext _))
   | .finished heap (.ok .stockStrClass) | .finished heap (.ok .assertInHelper)
   | .finished heap (.ok (.boundMethod _)) =>
     (.ok ⟨.error .unsupported, none⟩, heap)
@@ -777,6 +780,21 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
       | .error error => (.ok ⟨.error error, none⟩, context.heap)
       | .ok (callee, values) => invokeArgumentIn space context allowEscaped callee values
 
+def observeCallAssertionIn (space : Namespace) (context : CallContext)
+    (plan : CallAssertionPlan) : Effect × Heap :=
+  let (result, calls, heap) := observeArgumentIn space context plan.call
+  let checked : Except ModuleFailure Unit := do
+    let value ← result
+    let test ← match plan.test with
+      | .equal operand => do
+        let right ← ((lowerCallOperand operand).eval space #v[]).mapError ModuleFailure.ofCall
+        let some left := ordinaryValue? value | throw ModuleFailure.unsupported
+        let some right := ordinaryValue? right | throw ModuleFailure.unsupported
+        (left.compareScalar right).map seededValue |>.mapError fun _ => ModuleFailure.unsupported
+      | .andBoolean right => pure (if right then value else .bool false)
+    (assertTruthAs true test heap).mapError ModuleFailure.ofCall
+  (⟨checked.map (fun _ => none), calls, none⟩, heap)
+
 def observeArgumentsIn (space : Namespace) (context : CallContext) (arguments : List Argument)
     (allowEscaped : Bool := false) : Except ModuleFailure (List Value) × List CallEvent × Heap :=
   match arguments with
@@ -989,7 +1007,7 @@ def tupleBinding (space : Namespace) : Option Core.Module.TupleDispatch.TypeBind
     | .int _ | .bool _ | .float64 _ | .text _ | .returnedTuple _ | .listObject _
     | .tupleObject _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _
     | .tupleIterator _ | .tupleIteratorData _ => .nonCallable
-    | .exceptionClass _ | .helper _ | .builtin _ | .function _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .linkedClass _ => .outsideProfile
+    | .exceptionClass _ | .helper _ | .builtin _ | .function _ | .boundMethod _ | .boundIteratorNext _ | .stockObjectClass | .stockTypeClass | .linkedClass _ => .outsideProfile
 
 def tupleLookup (space : Namespace) : TupleChain.Lookup :=
   ⟨fun _ => tupleBinding space, fun name =>
@@ -1191,6 +1209,9 @@ def tryCallStep {scope : Scope} (space : Namespace) (context : CallContext) (bef
     match exceptionalStep before.heap current action with
     | .ok next => ⟨{ before with globals := next.moduleGlobals }, .ok ()⟩
     | .error error => ⟨before, .error error⟩
+  | .assertCall plan =>
+    let (item, heap) := observeCallAssertionIn current context plan
+    settleTryCall before current false item heap
   | .flat destination name arguments =>
     let (item, heap) := observeFlatCallIn current context destination name arguments
     settleTryCall before current true item heap
@@ -1241,6 +1262,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
       let (value, reached) := context.heap.materializeModuleTuple items contents trackClosed
       (⟨.ok (some (name, seededValue value)), [], none⟩, reached)
   | .assertNot operand => (assertOperand space operand false context.heap, context.heap)
+  | .assertCall plan => observeCallAssertionIn space context plan
   | .assertIntegerBuiltin test => (assertIntegerBuiltin space test, context.heap)
   | .assertBoolIdentity test => (assertBoolIdentity space test, context.heap)
   | .assertListConstruction test => ((evaluateListConstruction space lists test).effect, context.heap)

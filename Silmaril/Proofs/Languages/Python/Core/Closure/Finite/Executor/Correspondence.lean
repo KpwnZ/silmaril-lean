@@ -200,7 +200,7 @@ private theorem invokeImmediate_project (heap : HeapTable) (arguments : List Val
     | some operands =>
       obtain ⟨instanceValue, name⟩ := operands
       exact linkedHasattrWith_project heap instanceValue name
-  | stockIterator => exact applyIteratorAction_project heap _
+  | stockIterator | boundIteratorNext => exact applyIteratorAction_project heap _
   | _ => first | rfl | exact withHeap_project heap _
 
 private theorem invokePrepared_project (heap : HeapTable) (callee : Value) (arguments : List Value) :
@@ -463,6 +463,7 @@ private theorem invokeNative_project (rows : CodeRows) (heap : HeapTable) (calle
   | stockStr => exact immediateCall_project heap caller stack arguments .stockStr
   | assertIn => exact immediateCall_project heap caller stack arguments .assertIn
   | stockIterator operation => exact immediateCall_project heap caller stack arguments (.stockIterator operation)
+  | boundIteratorNext receiver => exact immediateCall_project heap caller stack arguments (.boundIteratorNext receiver)
 
 private theorem enter_project (active : Silmaril.Languages.Python.Core.Closure.Finite.Dispatch.Active CoreBody Continuation) :
     (enter active).project = coreEnter active.project := rfl
