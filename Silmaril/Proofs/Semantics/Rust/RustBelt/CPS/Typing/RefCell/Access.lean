@@ -81,15 +81,17 @@ private theorem wp_count_case (z : Int) (success busy : Expr) (post : Value → 
     isimp only [tag, Value.toExpr]
     iapply wp_case_literal (result := busy) (by decide : (0 : Int) ≤ 0) rfl post $$ H
 
-theorem wp_refcell_acquire_count (tid : NaInvPoolName) (l : Location) (γ : GName) (β : Lft)
-    (ty : PackedType GF) (q : Qp) (F : CoPset) (hF : ↑refcellInvN ⊆ F)
+theorem wp_refcell_acquire_count_open (tid : NaInvPoolName) (l : Location)
+    (γ : GName) (α β : Lft) (ty : PackedType GF) (q : Qp) (F : CoPset)
     (success busy : Expr) (successClosed : success.Closed []) (busyClosed : busy.Closed [])
     (post : Value → IProp GF) :
-    ⊢ lftCtx -∗ naBorrow β tid refcellInvN (refcellInvariant tid l γ β ty) -∗
-      lft_tok G.atomicName q β -∗ NonAtomicInvariant.own tid F -∗
-      (∀ ν, exclusiveLoan tid l γ β ν ty -∗ lft_tok G.atomicName q β -∗
+    ⊢ lftCtx -∗ ▷ refcellInvariant tid l γ β ty -∗
+      NonAtomicInvariant.own tid (F \ ↑refcellInvN) -∗
+      (▷ refcellInvariant tid l γ β ty -∗ NonAtomicInvariant.own tid (F \ ↑refcellInvN) ={⊤}=∗
+        lft_tok G.atomicName q α ∗ NonAtomicInvariant.own tid F) -∗
+      (∀ ν, exclusiveLoan tid l γ β ν ty -∗ lft_tok G.atomicName q α -∗
         NonAtomicInvariant.own tid F -∗ WP success {{ post }}) -∗
-      (lft_tok G.atomicName q β -∗ NonAtomicInvariant.own tid F -∗ WP busy {{ post }}) -∗
+      (lft_tok G.atomicName q α -∗ NonAtomicInvariant.own tid F -∗ WP busy {{ post }}) -∗
       WP (acquireCountThen l success busy) {{ post }} := by
   let yes := Expr.letIn .anon (acquireCountStore l) success
   let test := Expr.case (.binOp .eq (.var "n") (.lit (.int 0))) [busy, yes]
@@ -99,13 +101,9 @@ theorem wp_refcell_acquire_count (tid : NaInvPoolName) (l : Location) (γ : GNam
     simp [test, yes, acquireCountStore, Expr.letIn, Expr.Closed, Expr.isClosed, Expr.areClosed,
       Binder.names, Binder.name?, List.filterMap] at s b ⊢
     exact ⟨b, s⟩
-  iintro #HLft #Hview Htok Hpool Hyes Hno
-  iapply fupd_wp
-  imod na_bor_acc β tid refcellInvN (refcellInvariant tid l γ β ty) q ⊤ F
-    CoPset.subseteq_top CoPset.subseteq_top hF $$ HLft Hview Htok Hpool with ⟨Hinv, Hpool, Hclose⟩
+  iintro #HLft Hinv Hpool Hclose Hyes Hno
   iunfold refcellInvariant at Hinv
   icases Hinv with ⟨%s, Hcount, Hauth, Hbranch⟩
-  imodintro
   iunfold acquireCountThen
   iapply wp_spawn_let (.named "n") _ test testClosed
   ihave Hread := wp_read_na (GF := GF) ⊤ l 1 (.lit (.int (stateCount s))) $$ Hcount
@@ -157,6 +155,24 @@ theorem wp_refcell_acquire_count (tid : NaInvPoolName) (l : Location) (γ : GNam
       iframe Hcount Hauth Hbranch
     imodintro
     iapply Hno $$ Htok Hpool
+
+theorem wp_refcell_acquire_count (tid : NaInvPoolName) (l : Location) (γ : GName) (β : Lft)
+    (ty : PackedType GF) (q : Qp) (F : CoPset) (hF : ↑refcellInvN ⊆ F)
+    (success busy : Expr) (successClosed : success.Closed []) (busyClosed : busy.Closed [])
+    (post : Value → IProp GF) :
+    ⊢ lftCtx -∗ naBorrow β tid refcellInvN (refcellInvariant tid l γ β ty) -∗
+      lft_tok G.atomicName q β -∗ NonAtomicInvariant.own tid F -∗
+      (∀ ν, exclusiveLoan tid l γ β ν ty -∗ lft_tok G.atomicName q β -∗
+        NonAtomicInvariant.own tid F -∗ WP success {{ post }}) -∗
+      (lft_tok G.atomicName q β -∗ NonAtomicInvariant.own tid F -∗ WP busy {{ post }}) -∗
+      WP (acquireCountThen l success busy) {{ post }} := by
+  iintro #HLft #Hview Htok Hpool Hyes Hno
+  iapply fupd_wp
+  imod na_bor_acc β tid refcellInvN (refcellInvariant tid l γ β ty) q ⊤ F
+    CoPset.subseteq_top CoPset.subseteq_top hF $$ HLft Hview Htok Hpool with ⟨Hinv, Hpool, Hclose⟩
+  imodintro
+  iapply wp_refcell_acquire_count_open tid l γ β β ty q F success busy successClosed busyClosed post $$
+    HLft Hinv Hpool Hclose Hyes Hno
 
 theorem wp_refcell_release_count (tid : NaInvPoolName) (l : Location) (γ : GName) (β ν : Lft)
     (ty : PackedType GF) (q : Qp) (F : CoPset) (hF : ↑refcellInvN ⊆ F)
