@@ -30,4 +30,15 @@ theorem replay_preserves_ordinary {plan : Plan} {initial final : RustBelt.State}
     (location : RustBelt.Location) : final.ordinaryWord location = initial.ordinaryWord location :=
   RustBelt.admittedTrace_preserves_ordinary success location
 
+/-- Under `Host.Agrees`, every successful host execution of a lowered plan preserves
+ordinary words at every location. -/
+theorem runHost_preserves_ordinary {host : Host} {linkage : Linkage} (agreement : host.Agrees linkage)
+    {entry : FnItem} {inputs : List Value} {plan : Plan}
+    (lowered : Lowers linkage entry inputs plan) {initial final : RustBelt.State}
+    {observations : List RustBelt.Observation}
+    (success : Plan.runHost host initial plan = .ok (final, observations))
+    (location : RustBelt.Location) : final.ordinaryWord location = initial.ordinaryWord location := by
+  rw [runHost_eq_replay agreement lowered initial] at success
+  exact replay_preserves_ordinary success location
+
 end Silmaril.Languages.Rust.CellLowering

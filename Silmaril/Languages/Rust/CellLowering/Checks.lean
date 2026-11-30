@@ -35,15 +35,17 @@ private def aliasInputs : List Value := [.cellRef 0, .cellRef 2, .sharedRef 1]
 private def initial : RustBelt.State := ⟨[1, 0, 1], [.ordinary 19, .cell 0]⟩
 private def final : RustBelt.State := ⟨[1, 0, 1], [.ordinary 19, .cell 20]⟩
 
-private def actions (source : String) (inputs : List Value) : Option (List RustBelt.Action) := do
-  let result ← checked source inputs
-  return (← result.toOption).actions
+private def lowered (source : String) (inputs : List Value) (imports : List Binding := bindings) :
+    Option Plan :=
+  (checked source inputs imports).bind Except.toOption
+
+private def actions (source : String) (inputs : List Value) : Option (List RustBelt.Action) :=
+  (lowered source inputs).map Plan.actions
 
 private def outcome (source : String) (inputs : List Value) (state : RustBelt.State := initial)
     (imports : List Binding := bindings) :
     Option (RustBelt.Fault ⊕ (RustBelt.State × List RustBelt.Observation)) := do
-  let result ← checked source inputs imports
-  match (← result.toOption).replay state with
+  match (← lowered source inputs imports).replay state with
   | .error fault => return .inl fault
   | .ok replay => return .inr replay
 
@@ -56,7 +58,7 @@ private def rejected (source : String) (inputs : List Value) (imports : List Bin
 #guard actions aliasSource aliasInputs =
     some [⟨2, .get⟩, ⟨0, .set 20⟩, ⟨1, .read⟩, ⟨2, .get⟩]
 
-#guard ((checked aliasSource aliasInputs).bind Except.toOption).map (List.map LocatedCall.span) =
+#guard (lowered aliasSource aliasInputs).map (List.map LocatedCall.span) =
     some [⟨201, 212⟩, ⟨216, 236⟩, ⟨238, 253⟩, ⟨255, 266⟩]
 
 #guard outcome aliasSource aliasInputs =
@@ -79,6 +81,15 @@ private def rejected (source : String) (inputs : List Value) (imports : List Bin
 #guard outcome
     (wrappers ++ "fn test(c: &Cell<i32>) -> i32 { peek(c) }") [.cellRef 7] =
     some (.inl (.unknownHandle 7))
+
+#guard outcome
+    (wrappers ++ "fn test(w: &i32) -> i32 { read_word(w) }") [.sharedRef 0] =
+    some (.inl (.expectedOrdinary 0))
+
+#guard outcome
+    (wrappers ++ "fn test(c: &Cell<i32>) -> i32 { peek(c) }") [.cellRef 0]
+    ⟨[5], [.ordinary 19, .cell 0]⟩ =
+    some (.inl (.missingSlot 5))
 
 #guard rejected (wrappers ++ "fn test(c: &i32) { put(c, 20); }") [.sharedRef 1] =
     some .wrongArgumentType
@@ -109,6 +120,31 @@ private def rejected (source : String) (inputs : List Value) (imports : List Bin
 
 #guard rejected (wrappers ++ "fn test(c: &Cell<i32>) { peek(c) }") [.cellRef 0] =
     some .wrongResultType
+
+#guard rejected (wrappers ++ "fn test(c: &Cell<i32>) -> i32 { put(c, 20); }") [.cellRef 0] =
+    some .wrongResultType
+
+#guard rejected (wrappers ++ "fn test<T>(c: &Cell<i32>) { put(c, 20); }") [.cellRef 0] =
+    some .unsupportedEntry
+
+-- The v1 parser rejects duplicate parameter names; `openEntry` also guards hand-built ASTs.
+#guard
+  let zero : Span := ⟨0, 0⟩
+  let param : Param :=
+    ⟨zero, ⟨zero, ⟨zero, "c", false⟩, .immutable⟩, .path zero ⟨zero, "i32", false⟩ []⟩
+  let entry : FnItem := ⟨zero, ⟨zero, "test", false⟩, [], [param, param], none, .mk zero [] none⟩
+  match lower ⟨[entry], bindings⟩ entry [.word 0, .word 1] with
+  | .error diagnostic => diagnostic.code == .duplicateParameter
+  | .ok _ => false
+
+#guard rejected (wrappers ++ "fn test(c: &Cell<i32>) { let x = 1; put(c, 20); }") [.cellRef 0] =
+    some .unsupportedStatement
+
+#guard rejected (wrappers ++ "fn test(c: &Cell<i32>) { c; }") [.cellRef 0] =
+    some .expectedDirectCall
+
+#guard rejected (wrappers ++ "fn test(c: &Cell<i32>) { put(c, peek(c)); }") [.cellRef 0] =
+    some .unsupportedOperand
 
 #guard rejected (wrappers ++ "fn test(c: &Cell<i32>) { peek::<i32>(c); }") [.cellRef 0] =
     some .unexpectedTypeArguments

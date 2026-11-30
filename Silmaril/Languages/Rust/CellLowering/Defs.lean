@@ -33,8 +33,10 @@ def Value.sort : Value → ValueType
   | .word _ => .word
   | .unit => .unit
 
-/-- Closed type interpretation. The caller supplies the Rust name-resolution
-assumption that `Cell` denotes `core::cell::Cell` and `i32` the primitive. -/
+/-- Closed type interpretation for `&Cell<i32>`, `&i32`, `i32`, and `()`.
+Explicit lifetimes and `&mut` are excluded. The caller supplies the Rust
+name-resolution assumption that `Cell` denotes `core::cell::Cell` and `i32` the
+primitive. -/
 def ValueType.ofTy : Ty → Option ValueType
   | .path _ name [] => if name.text == "i32" then some .word else none
   | .ref _ none .immutable (.path _ name [.path _ elem []]) =>
@@ -115,7 +117,8 @@ structure SourceError where
   deriving DecidableEq, Repr
 
 /-- Resolve by identifier text in the supplied term namespace. Local parameters
-shadow imports. Both the explicit binding and its source declaration must be unique. -/
+shadow imports. Both the explicit binding and its source declaration must be
+unique; only the declaration's signature is checked (its body is ignored). -/
 def Linkage.resolve (linkage : Linkage) (locals : Locals) (name : Ident) :
     Except SourceError Binding := do
   if locals.any (fun entry => entry.1 == name.text) then
