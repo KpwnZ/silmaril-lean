@@ -35,6 +35,6 @@ theorem runPrefix_append {scope : Source.Scope} (table : Core.Closure.Executor.C
     cases initial with
     | finished => cases second <;> simp [runPrefix]
     | ready => simp [runPrefix, Nat.succ_add, advanceIH, List.append_assoc]
-    | calling => simp [runPrefix, Nat.succ_add, advanceIH, List.append_assoc]
+    | calling | trying => simp [runPrefix, Nat.succ_add, advanceIH, List.append_assoc]
 
 end Silmaril.Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run

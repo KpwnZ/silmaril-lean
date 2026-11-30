@@ -809,9 +809,81 @@ def textSliceGuard? (scope : Scope) : (statement : Source.Stmt) →
     else none
   | _ => none
 
+namespace ExceptionalTry
+
+/-- Suites reuse the ordinary named positional call check. The remaining
+steps are the existing checked scalar and raise steps. -/
+inductive CallStep (scope : Scope) where
+  | plain (step : Step scope)
+  | flat (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
+      (inputs : List (Operand scope))
+  | nested (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
+      (inputs : List (CallArgument scope))
+
+inductive CallSuite (scope : Scope) (inactive : Bool) : List Source.Stmt → List (CallStep scope) → Prop where
+  | nil : CallSuite scope inactive [] []
+  | plain {source rest steps tail} (checked : Suite scope inactive [source] steps)
+      (remaining : CallSuite scope inactive rest tail) :
+      CallSuite scope inactive (source :: rest) (steps.map .plain ++ tail)
+  | flat {source rest target callee args destination reference inputs tail}
+      (site : CallSite source target callee args) (placed : destination.placement = target)
+      (arguments : Positional scope args inputs) (remaining : CallSuite scope inactive rest tail) :
+      CallSuite scope inactive (source :: rest) (.flat destination callee reference inputs :: tail)
+  | nested {source rest target callee args destination reference inputs tail}
+      (site : CallSite source target callee args) (placed : destination.placement = target)
+      (arguments : CallArguments scope args inputs) (remaining : CallSuite scope inactive rest tail) :
+      CallSuite scope inactive (source :: rest) (.nested destination callee reference inputs :: tail)
+
+def callSuite? (scope : Scope) (receivers : List Name) (inactive : Bool) :
+    (source : List Source.Stmt) → Option {steps // CallSuite scope inactive source steps}
+  | [] => some ⟨[], .nil⟩
+  | statement :: rest => do
+    let tail ← callSuite? scope receivers inactive rest
+    if let some plain := suite? scope inactive [statement] then
+      return ⟨plain.val.map .plain ++ tail.val, .plain plain.property tail.property⟩
+    else
+      let ⟨(target, name, args), site⟩ ← callSite? statement
+      let destination ← (lowerDestination scope target).toOption
+      let reference ← globalReference? scope name
+      if let .ok inputs := lowerArguments scope args then
+        return ⟨.flat destination.val name reference inputs.val :: tail.val,
+          .flat site destination.property inputs.property tail.property⟩
+      else
+        let inputs ← (lowerCallArguments scope receivers args).toOption
+        return ⟨.nested destination.val name reference inputs.val :: tail.val,
+          .nested site destination.property inputs.property tail.property⟩
+
+inductive CallTranslation (scope : Scope) : Source.Stmt → Plan (CallStep scope) → Prop where
+  | checked {body handlers otherwise cleanup first handler normal final}
+      (present : body.isEmpty = false)
+      (shape : (!handlers.isEmpty || (otherwise.isEmpty && !cleanup.isEmpty)) = true)
+      (bodyCode : CallSuite scope true body first)
+      (handlerCode : SuiteHandlers scope (CallSuite scope false) handlers handler)
+      (elseCode : CallSuite scope false otherwise normal) (cleanupCode : CallSuite scope false cleanup final) :
+      CallTranslation scope (.try_ body handlers otherwise cleanup) ⟨first, handler, normal, final⟩
+
+def checkCalls (scope : Scope) (receivers : List Name) :
+    (source : Source.Stmt) → Option {plan // CallTranslation scope source plan}
+  | .try_ body handlers otherwise cleanup =>
+    if present : body.isEmpty = false then do
+      if shape : (!handlers.isEmpty || (otherwise.isEmpty && !cleanup.isEmpty)) = true then
+        let first ← callSuite? scope receivers true body
+        let lower := callSuite? scope receivers false
+        let handler ← handlersWith? scope lower handlers
+        let normal ← lower otherwise
+        let final ← lower cleanup
+        return ⟨⟨first.val, handler.val, normal.val, final.val⟩,
+          .checked present shape first.property handler.property normal.property final.property⟩
+      else none
+    else none
+  | _ => none
+
+end ExceptionalTry
+
 inductive Action (scope : Scope) where
   | scalar (action : ModuleEntry.Action scope)
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
+  | tryCalls (plan : ExceptionalTry.Plan (ExceptionalTry.CallStep scope))
   | bindText (name : Name) (reference : GlobalReference scope name) (value : Core.Text)
   | bindDictionary (name : Name) (reference : GlobalReference scope name)
       (display : List Core.Module.Dictionary.Entry)
@@ -864,6 +936,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : ExceptionalTry.Translation tree.scope statement plan)
       (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.exceptionalTry plan :: tail)
+  | tryCalls {index statement rest plan tail}
+      (checked : ExceptionalTry.CallTranslation tree.scope statement plan)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.tryCalls plan :: tail)
   | bindText {index statement rest name points reference value tail}
       (binding : Binding statement name (.text points)) (checked : Core.Text.ofPoints? points = some value)
       (remaining : Translation tree index rest tail) :
@@ -1044,6 +1120,9 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
     else if let some checked := ExceptionalTry.check tree.scope statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.exceptionalTry checked.val :: tail.val, .exceptionalTry checked.property tail.property⟩
+    else if let some checked := ExceptionalTry.checkCalls tree.scope receivers statement then
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.tryCalls checked.val :: tail.val, .tryCalls checked.property tail.property⟩
     else if let some test := integerBuiltinTest? tree.scope statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.assertIntegerBuiltin test.val :: tail.val, .assertIntegerBuiltin test.property tail.property⟩

@@ -32,7 +32,7 @@ theorem run_result {scope : Source.Scope} {space : Namespace} {context : CallCon
       | .faulted heap _ fault => ⟨space, .error (.directCallFault fault), [], heap, lists⟩
       | .running heap .. | .delivering heap .. | .receiving heap .. =>
         ⟨space, .error .directCallFuelExhausted, [], heap, lists⟩ := by
-  simp only [runInstructionsIn, effectWithLists, effect, resolved, invokeFlatCall, profile, notFactory,
+  simp only [runInstructionsIn, effectWithLists, effect, observeFlatCallIn, resolved, invokeFlatCall, profile, notFactory,
     admitted, Bool.false_eq_true, ite_false, ite_true]
   generalize ordinaryCall space context closure operands = state
   cases state with

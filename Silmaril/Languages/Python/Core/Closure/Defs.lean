@@ -145,6 +145,7 @@ inductive Value where
   | assertEqualHelper
   | assertTrueHelper
   | assertFalseHelper
+  | assertFailHelper
   | stockHasattr
   | stockIsinstance
   deriving Repr
@@ -158,6 +159,7 @@ inductive NativeCallable where
   | assertEqual
   | assertTrue
   | assertFalse
+  | assertFail
   | stockHasattr
   | stockIsinstance
 
@@ -170,6 +172,7 @@ def NativeCallable.value : NativeCallable → Value
   | .assertEqual => .assertEqualHelper
   | .assertTrue => .assertTrueHelper
   | .assertFalse => .assertFalseHelper
+  | .assertFail => .assertFailHelper
   | .stockHasattr => .stockHasattr
   | .stockIsinstance => .stockIsinstance
 
@@ -182,6 +185,7 @@ def Value.nativeCallable? : Value → Option NativeCallable
   | .assertEqualHelper => some .assertEqual
   | .assertTrueHelper => some .assertTrue
   | .assertFalseHelper => some .assertFalse
+  | .assertFailHelper => some .assertFail
   | .stockHasattr => some .stockHasattr
   | .stockIsinstance => some .stockIsinstance
   | _ => Option.none
@@ -193,7 +197,7 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .bool value => some (.bool value)
   | .none => some .none
   | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
-  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr | .stockIsinstance => Option.none
+  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance => Option.none
 
 def Value.ofScalar : Core.Module.Value → Value
   | .int value => .int value
@@ -299,6 +303,7 @@ Other runtime errors require their exception object payload to be modeled. -/
 def RuntimeError.handlerInstance? : RuntimeError → Option ExceptionInstance
   | .raisedInstance value => some value
   | .assertionError => some (.empty .assertionError)
+  | .nameError name => some (.message .nameError (Core.Text.ofString s!"name '{name}' is not defined"))
   | _ => none
 
 /-- Invalid runtime references are distinct from defined Python exceptions. -/
@@ -325,7 +330,7 @@ def Value.asInt? : Value → Option Int
   | .bool false => some 0
   | .bool true => some 1
   | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
-  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr | .stockIsinstance => Option.none
+  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance => Option.none
 
 /-- Integer equality is checked before a comparison can consume a float. -/
 def Value.equalInt : Value → Int → Except Failure Value
@@ -336,7 +341,7 @@ def Value.equalInt : Value → Int → Except Failure Value
   | .none, _ | .text _, _ | .exceptionClass _, _ | .exceptionInstance _, _ | .function _, _ | .tuple _, _ | .tupleObject _, _
   | .dictionary _, _ | .dictionaryData _, _ | .stockObjectClass, _ | .stockTypeClass, _
   | .stockObject _, _ | .linkedClass _, _ | .linkedInstance _, _ | .boundMethod _, _ | .linkedInstanceData .., _
-  | .assertEqualHelper, _ | .assertTrueHelper, _ | .assertFalseHelper, _ | .stockHasattr, _ | .stockIsinstance, _ => .ok (.bool false)
+  | .assertEqualHelper, _ | .assertTrueHelper, _ | .assertFalseHelper, _ | .assertFailHelper, _ | .stockHasattr, _ | .stockIsinstance, _ => .ok (.bool false)
 
 inductive IntegerOp where
   | add
@@ -570,6 +575,9 @@ def invokeStockHasattr (heap : Heap) (arguments : List Value) : Except Failure V
   | [_, _] => .error .unsupportedPreparedCall
   | _ => .error (.defined (.positionalArity 2 arguments.length))
 
+def assertFailError (message : Core.Text) : RuntimeError :=
+  .raisedInstance (.message .assertionError message)
+
 /-- Native callable operations that read the heap without changing it. -/
 def NativeCallable.invokePure (heap : Heap) (arguments : List Value) : NativeCallable → Except Failure Value
   | .stockType =>
@@ -577,6 +585,11 @@ def NativeCallable.invokePure (heap : Heap) (arguments : List Value) : NativeCal
   | .assertEqual => invokeAssertEqual heap arguments
   | .assertTrue => invokeAssertBoolean true arguments
   | .assertFalse => invokeAssertBoolean false arguments
+  | .assertFail =>
+    match arguments with
+    | [] => .error (.defined (assertFailError (Core.Text.ofString "")))
+    | [.text message] => .error (.defined (assertFailError message))
+    | _ => .error .unsupportedPreparedCall
   | .stockHasattr => invokeStockHasattr heap arguments
   | .stockObject | .stockIsinstance | .linkedClass _ | .linkedInstance _ | .boundMethod _ => .error .unsupportedPreparedCall
 
@@ -588,7 +601,7 @@ def Value.truth (value : Value) (heap : Heap) : Bool :=
   | .float64 value => !value.val.isZero
   | .text value => value.truth
   | .exceptionClass _ | .exceptionInstance _ | .function _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _
-  | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr | .stockIsinstance => true
+  | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance => true
   | .tuple items => !items.isEmpty
   | .tupleObject object => !object.contents.isEmpty
   | .dictionary object => (heap.dictionaryEntries? object).any (!·.isEmpty)

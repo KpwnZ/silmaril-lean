@@ -116,7 +116,7 @@ private theorem unique {arity : Nat} {request : Request arity} {first second : R
       calc
         _ = _ := (delivers_iff.mpr handled).symm
         _ = _ := equal ▸ delivers_iff.mpr delivered
-  | emptyTuple => cases right; rfl
+  | failAsserted | emptyTuple => cases right; rfl
   | nonCallable => cases right; rfl
   | unsupported => cases right; rfl
 
@@ -135,6 +135,9 @@ private theorem computed (callee : Value) (arguments : List Value) :
       cases value
       · exact .falseAsserted
       · exact .falseAssertionFailed
+    | assertFail message =>
+      rw [invoke, decoded]
+      exact .failAsserted message
     | assertTuple nonempty =>
       rw [invoke, decoded]
       cases nonempty

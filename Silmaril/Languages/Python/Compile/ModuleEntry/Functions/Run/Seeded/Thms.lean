@@ -388,7 +388,15 @@ theorem failing_instruction {scope : Source.Scope} {space : Namespace} {instruct
     runInstructionsIn space context (instruction :: rest) lists =
       let ((item, heap), reachedLists) := effectWithLists space context instruction lists
       ⟨item.reachedNamespace space, .error error, item.calls, heap, reachedLists⟩ := by
-  simp only [runInstructionsIn, failed]
+  cases instruction <;> simp only [runInstructionsIn, failed]
+  case tryCalls plan =>
+    cases completion : (runTryCalls space context plan).completion with
+    | ok _ => simp [effectWithLists, effect, completion, Except.map] at failed
+    | error actual =>
+      have same : actual = error := by simpa [effectWithLists, effect, completion, Except.map] using failed
+      subst error
+      simp [effectWithLists, effect, completion, TryReached.namespaceIn,
+        Effect.reachedNamespace, Except.map]
 
 theorem observeTupleIdentityCall_missing (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) {name : String} (test : TupleIdentity.Test)

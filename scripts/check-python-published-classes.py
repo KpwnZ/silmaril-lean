@@ -134,9 +134,7 @@ def pin_cases(raw, placements):
             assert truth == ([True] if end is None or end >= 14 else [])
             assert errors == ([("<module>", 18, "NameError", "name 'C' is not defined")] if end is None else [])
         if end is None:
-            yield source, """#guard match compile pythonSource with
-  | .error (.source (.scalar .statementProfile)) => true
-  | _ => false"""
+            yield source, "#guard (compile pythonSource).isOk"
             continue
         for helpers, preamble in [(None, False), *placements]:
             scope = {"__builtins__": {}}
@@ -292,7 +290,7 @@ def main():
                                             extra_imports=imports)
     print(json.dumps({"cpython": "3.13.5", "sha256": SHA, "cpython_full_pin_completed": True,
                       "checked_prefix_through_line": 16, "last_reached_statement_line": 14,
-                      "full_pin_checked": False, "next_cutoff_line": 17, "controls": len(cases),
+                      "full_pin_admitted": True, "controls": len(cases),
                       "supplemental_placements_completed": ["builtin", "preamble"],
                       "fixed_profiles_prefix_error": "NameError: __build_class__ not found"}))
 
