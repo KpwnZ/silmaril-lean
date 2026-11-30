@@ -33,20 +33,32 @@ register checker. [Exact artifact pins](../../tools/sqlite-leaf-bundle/profile.j
 
 ### Framed `-O0` bodies
 
-The Lean checker also accepts `RegisterBody.framed`: register operations
-inside the `push rbp; mov rbp, rsp` prologue and the `pop rbp; ret` epilogue,
-checked by the [standard-frame checker](x86-framed-leaf.md).
+The Lean checker also accepts two register bodies for frame-pointer code:
+
+- `RegisterBody.framed`: register operations inside the
+  `push rbp; mov rbp, rsp` prologue and the `pop rbp; ret` epilogue, checked
+  by the [standard-frame checker](x86-framed-leaf.md).
+- `RegisterBody.spilled`: a [pinned spill rule](x86-framed-leaf.md#pinned-spill-bodies)
+  whose result is observed in EAX, accepted when the slice is exactly its
+  encoding. Of the three rules, only `setlkTimeout` has the register profile.
+
 `Silmaril.Elf.LeafBundle.Framed.Checks` rebuilds the gcc `-O0` build from the
-host reader's inventory, offers `sqlite3_threadsafe` as `mov eax, 1` in a
-framed body and keeps the producer's abstentions on the other rows. Lean
-checks the bundle, derives the row's contract and its result 1, and binds the
-row's bytes to the pinned shared object. The other three `-O0` bodies spill
-arguments to the frame, read or write a buffer, or branch.
+host reader's inventory. It offers `sqlite3_threadsafe` as `mov eax, 1` in a
+framed body and `sqlite3_setlk_timeout` as the spilled `setlkTimeout` rule.
+It keeps the producer's abstentions on the two buffer rows. Lean checks the
+bundle, derives each translated row's contract, including the threadsafe
+result 1, and binds both rows' bytes to the pinned shared object.
+
+The `-O0` `sqlite3Get4byte` and `sqlite3Put4byte` bodies also have pinned
+spill contracts, but their rows stay unsupported. The buffer signatures take
+`BufferLeaf.IR` recipe bodies, whose contracts admit no frame writes, and the
+replayed DASL checks assert that the recipes reject these slices. Accepting
+them needs another buffer body form and a new ledger baseline.
 
 The replayed fixture still reports every `-O0` row as unsupported. Its
 producer, profile and expected statuses are inputs of the
 [SQLite replay ledger](../../tools/sqlite-replay-ledger/README.md), so
-translating the row there needs a new ledger baseline.
+translating the rows there needs a new ledger baseline.
 [Framed row checks](../../Silmaril/Elf/LeafBundle/Framed/Checks.lean)
 
 ## Producer and replay
@@ -145,6 +157,10 @@ Framed runs additionally require a readable and writable frame slot below the
 entry RSP, apart from the code. Their only pre-return data accesses are the
 store and reload of the caller's RBP in that slot, they restore RBP, and they
 change memory only in the slot. [Standard-frame contract](x86-framed-leaf.md)
+Spilled runs use the buffer leaves' entry state and require a readable and
+writable frame below the entry RSP, apart from the code. Their trace lists the
+exact frame accesses, they restore RBP, and they change memory only in the
+frame. [Spill contracts](x86-framed-leaf.md#pinned-spill-bodies)
 
 The buffer data-path IR implements the endian result or store bytes. Machine
 execution additionally requires an entry and runtime binding of the exact
