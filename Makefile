@@ -57,7 +57,7 @@ CHECK_TARGETS += +Silmaril.Proofs.Semantics.FunctionBag.Example +Silmaril.Machin
 CHECK_TARGETS += +Silmaril.Semantics.FunctionBag.Graph.Thms \
 	+Silmaril.Elf.Corpus.SqliteJulianDay.Bag.Graph.Examples
 CHECK_TARGETS += +Silmaril.Wasm.Execution.Core.MemoryProfile.Thms LetIterPackingImportTests LetIterWeakTreeSoundnessTests PEGCoreTests
-CHECK_TARGETS += +Silmaril.Wasm.Link.Relational.Checks
+CHECK_TARGETS += +Silmaril.Wasm.Link.Relational.Checks +Silmaril.Wasm.Link.JcoRef.Fixture.Thms
 CHECK_TARGETS += PEGIRBridgeTests PEGForwardCFGTests
 CHECK_TARGETS += DuoidalTests
 CHECK_TARGETS += PeggyDialectTests
