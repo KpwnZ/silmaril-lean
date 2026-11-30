@@ -10,7 +10,7 @@ open Silmaril.Semantics.Rust.TreeBorrows.PLDI25
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry
 
-private theorem frame_store {view : HeapletView} {owners : CallMap}
+theorem public_store_after_entry {view : HeapletView} {owners : CallMap}
     {t s atFT atFS : Sparse.State} {block : Block} {loc : Location} {newTag : Tag}
     {p : Sparse.Place} (wfT : Source.StateWF t) (wfS : Source.StateWF s)
     (fresh : Allocation.FreshBlock s.heap block)
@@ -90,7 +90,7 @@ theorem run_example18 {programT programS : OpenCall.Program} {allowed : Sparse.P
     Allocation.init_allocate_retag (programT := programT) (programS := programS)
       related wfT wfS rootT rootS publicByte bounds argFT argFS argGT argGS
   have policy p (permit : allowed p) :=
-    frame_store (newTag := [old, s.nextTag + 1]) wfT wfS fresh frameT frameS
+    public_store_after_entry (newTag := [old, s.nextTag + 1]) wfT wfS fresh frameT frameS
       (otherBlocks p permit) (writes p permit)
   obtain ⟨afterGT, afterGS, resume, loadT, loadS, suffix⟩ :=
     Callee.resume_example18 tables argsF argsG sourceF sourceG ⟨framed, policy⟩ site otherBlocks zeroRel
