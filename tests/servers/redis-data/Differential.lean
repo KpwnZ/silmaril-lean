@@ -38,6 +38,7 @@ private def jsonError : Error → String
   | .invalidInteger => "ERR value is not an integer or out of range"
   | .offsetOutOfRange => "ERR offset is out of range"
   | .stringTooLarge => "ERR string exceeds maximum allowed size (proto-max-bulk-len)"
+  | reason => s!"unexpected foundation error: {repr reason}"
 
 private def jsonResponse : Response → Json
   | .ok reply => jsonReply reply
@@ -47,6 +48,7 @@ private def jsonValue : Option Value → Json
   | none => .null
   | some (.string value) => Json.mkObj [("string", jsonBytes value)]
   | some (.list head tail) => Json.mkObj [("list", toJson ((head :: tail).map jsonBytes))]
+  | some (.memberSet value) => Json.mkObj [("set", toJson (value.members.map jsonBytes))]
 
 private def k : Key := [0, 255]
 private def l : Key := []

@@ -6,10 +6,18 @@ public import Silmaril.Servers.Redis.Defs
 
 namespace Silmaril.Servers.Redis.Data
 
-/-- Logical values in a single database. A stored list has a leftmost element. -/
+/-- An enumeration of the members of a stored set. Enumeration order is unobservable. -/
+structure SetMembers where
+  members : List Bytes
+  nonempty : members ≠ []
+  distinct : members.Nodup
+  deriving DecidableEq, Repr
+
+/-- Logical values in a single database. Stored lists and sets are nonempty. -/
 inductive Value where
   | string (bytes : Bytes)
   | list (head : Bytes) (tail : List Bytes)
+  | memberSet (value : SetMembers)
   deriving DecidableEq, Repr
 
 abbrev Store := Key → Option Value
@@ -43,6 +51,9 @@ inductive Error where
   | invalidInteger
   | offsetOutOfRange
   | stringTooLarge
+  | setLimitOutOfRange
+  | setPopCountOutOfRange
+  | setRandCountOutOfRange
   deriving DecidableEq, Repr
 
 /-- Logical reply, with null distinct from an empty bulk string. -/
@@ -71,7 +82,7 @@ def Store.getString (store : Store) (key : Key) : Except Error (Option Bytes) :=
   match store key with
   | none => .ok none
   | some (.string bytes) => .ok (some bytes)
-  | some (.list ..) => .error .wrongType
+  | some _ => .error .wrongType
 
 /-- Count successful logical removals in argument order. -/
 def deleteKeys (store : Store) (keys : List Key) : Nat × Store :=
@@ -121,14 +132,14 @@ def execute (limits : Limits) (store : Store) : Command → Except Error (Reply 
     match store key with
     | none => push []
     | some (.list head tail) => push (head :: tail)
-    | some (.string _) => .error .wrongType
+    | some _ => .error .wrongType
   | .lpop key =>
     match store key with
     | none => .ok (.null, store)
-    | some (.string _) => .error .wrongType
     | some (.list head []) => .ok (.bulk head, store.write key none)
     | some (.list head (next :: tail)) =>
       .ok (.bulk head, store.write key (some (.list next tail)))
+    | some _ => .error .wrongType
   | .append key suffix => do
     let old ← store.getString key
     let value ← match old with
