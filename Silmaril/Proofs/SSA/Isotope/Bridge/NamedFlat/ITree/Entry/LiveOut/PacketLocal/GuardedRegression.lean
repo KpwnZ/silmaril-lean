@@ -6,6 +6,7 @@ import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Gua
 import Silmaril.SSA.Isotope.Institution.UndefinedBehaviour.LambdaSSA.Overlay.Shape.Separation.DependentRequestTree.Native.OpenOperands.Step.Silent.Dispatch.Product.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.Product.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Thms
+import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Thms
 import Mathlib.Tactic.FinCases
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.LiveBit.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Recognize.Thms
@@ -1563,6 +1564,114 @@ example : LiveOutList.observeNamed (listSource false) keys repeated seedStore li
   change checkedRepeated.profile.machine.observeAt configurations leftBit ⟨1, leftBit⟩ handler 1 noSelection = _
   rw [checkedRepeated.profile.machine.observe_step leftBit configurations ⟨1, leftBit⟩]
   rfl
+
+namespace Callers
+
+-- Only the left caller reaches the polling row. Its unit reply reaches
+-- the terminal whose third projection differs.
+private def callerSource (fixedLast : Bool) : CFG Reg Labels signature.Instr :=
+  ⟨.term (.br (keys 0) (.var .seed)),
+    [(keys 0, ⟨.arg, .let1 .alt (.app (.literal false) .unit)
+      (.term (.case (.val (.var .arg))
+        .left (.br (keys 1) (.var .alt)) .right (.br (keys 2) (.var .arg))))⟩),
+     (keys 1, ⟨.again, .term (.case (.app .poll (.var .again))
+      .arg (.br (keys 2) (.var .arg))
+      .rest (.case (.val (.var .rest))
+        .left (.br (keys 3) (.var .left))
+        .tail (.case (.val (.var .tail))
+          .right (.br (keys 3) (.var .right)) .impossible (.br (keys 3) .unit))))⟩),
+     (keys 2, ⟨.left, .let1 .again (.app (.literal false) .unit)
+       (.let1 .alt (.app (.literal true) .unit) (.term (.br (keys 4) .unit)))⟩),
+     (keys 3, ⟨.arg, .let1 .again (.app (.literal false) .unit)
+       (.let1 .alt (.app (.literal true) .unit)
+         (.let1 .left (.app (.literal (!fixedLast)) .unit) (.term (.br (keys 5) .unit))))⟩)]⟩
+
+private def admitCaller (fixedLast : Bool) :=
+  LiveOutList.admit? (P := signature) (slots := slots) (seed := Reg.seed) (names := keys)
+    three (callerSource fixedLast) literalValues
+
+private def checkedCaller (fixedLast : Bool) :
+    LiveOutList.Checked (P := signature) (slots := slots) (seed := Reg.seed) (names := keys)
+      three (callerSource fixedLast) literalValues :=
+  (admitCaller fixedLast).get (by cases fixedLast <;> decide +kernel)
+
+private def stores : LiveOutList.CallerStores Reg := fun caller reg => input caller (reg, 0)
+
+private def sameSeed : LiveOutList.CallerStores Reg := fun _ => stores leftBit
+
+private def compareAt (caller : Syntax.Payload Bit) : Option Bool :=
+  LiveOutList.compare? (some (checkedCaller false)) (some (checkedCaller true)) configurations replies
+    caller (stores caller) (stores caller) noSelection noSelection
+
+example : compareAt leftBit = some false := by decide +kernel
+private theorem succeedsRight : compareAt rightBit = some true := by decide +kernel
+
+private theorem wholeRejects :
+    LiveOutList.compareCallers? (some (checkedCaller false)) (some (checkedCaller true))
+      configurations replies stores stores noSelection noSelection = some false := by
+  decide +kernel
+
+-- Left has a genuine counterexample but the requested right seed is
+-- mismatched. Whole-input rejection requires both bindings.
+example : LiveOutList.compareCallers? (some (checkedCaller false)) (some (checkedCaller true))
+    configurations replies stores sameSeed noSelection noSelection = none := by
+  decide +kernel
+
+example : LiveOutList.compareCallers? (source := callerSource false) none (some (checkedCaller true))
+    configurations replies stores stores noSelection noSelection = none := by
+  rfl
+
+private def unitHandler : Syntax.StatePrimitives signature.Instr Nat :=
+  fun _ _ n => if n = 0 then .ret (pack (L := Replies) ⟨1, unitPacket⟩) 1 else .fault n
+
+private noncomputable def observed {σ : Type} (fixedLast : Bool) (caller : Syntax.Payload Bit)
+    (prim : Syntax.StatePrimitives signature.Instr σ) (s : σ) :=
+  LiveOutList.observeNamed (callerSource fixedLast) keys three (stores caller) literalValues prim s noSelection
+
+example (fixedLast : Bool) :
+    observed fixedLast leftBit unitHandler 0 =
+      WithTop.some {Outcome.ret (1 : Tag) (projectedList [true, false, !fixedLast]) 1} := by
+  unfold observed
+  rw [(checkedCaller fixedLast).observe_normalized configurations leftBit (stores leftBit) rfl,
+    (checkedCaller fixedLast).profile.machine.observe_step leftBit configurations ⟨0, leftBit⟩]
+  cases fixedLast
+  · change (checkedCaller false).profile.machine.observeAt configurations leftBit ⟨3, unitPacket⟩ unitHandler 1 noSelection = _
+    rw [(checkedCaller false).profile.machine.observe_step leftBit configurations ⟨3, unitPacket⟩]
+    rfl
+  · change (checkedCaller true).profile.machine.observeAt configurations leftBit ⟨3, unitPacket⟩ unitHandler 1 noSelection = _
+    rw [(checkedCaller true).profile.machine.observe_step leftBit configurations ⟨3, unitPacket⟩]
+    rfl
+
+-- The returned caller is the left Bit. The right Bit succeeds for
+-- all interpreters under its own checked entry binding.
+example :
+    let cutoff := LiveOutList.callersCutoff (checkedCaller false) (checkedCaller true)
+      configurations replies noSelection noSelection
+    ∃ (prim : Syntax.Primitives signature.Instr cutoff) (s : Fin cutoff),
+      ¬ observed false leftBit prim s ≤ observed true leftBit prim s := by
+  obtain ⟨caller, prim, s, failed, separates⟩ := LiveOutList.compareCallers_rejection_witness
+    (checkedCaller false) (checkedCaller true) configurations replies stores stores noSelection noSelection wholeRejects
+  have side : caller = leftBit := by
+    obtain ⟨value, typed⟩ := caller
+    cases typed with
+    | inl h => cases h; rfl
+    | inr h =>
+      cases h
+      change compareAt rightBit = some false at failed
+      rw [succeedsRight] at failed
+      cases failed
+  subst caller
+  exact ⟨prim, s, separates⟩
+
+private def selectLast : Tag → Bool := fun i => i == 1
+
+example (caller : Syntax.Payload Bit) (prim : Syntax.StatePrimitives signature.Instr Nat) (s : Nat) :
+    observed false caller prim s ≤
+      LiveOutList.observeNamed (callerSource true) keys three (stores caller) literalValues prim s selectLast :=
+  LiveOutList.compareCallers_acceptance_sound (checkedCaller false) (checkedCaller true)
+    configurations replies stores stores noSelection selectLast (by decide +kernel) caller prim s
+
+end Callers
 
 end Lists
 

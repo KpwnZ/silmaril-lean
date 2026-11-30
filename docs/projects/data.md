@@ -16,8 +16,9 @@ and proves them in the `Thms` headers.
 | `Layout.Render.Defs` | rendering declarations as C source and as `gdb ptype` output |
 | `Layout.Glibc.Malloc.Defs`, `.Thms` | glibc 2.39 `malloc_chunk`, `malloc_state`, `malloc_par` and tcache structures; their computed layouts equal transcribed DWARF tables on x86-64, AArch64, RISC-V 64 and i386, and render as `gdb ptype` prints them |
 
-`layoutTy` rejects bit-fields. The bit-level API proves
-`Task.bitfieldLayout` for the supported System V and Microsoft x64 policies.
+`layoutTy` rejects bit-fields. The bit-level API supports both System V and Microsoft x64
+policies and proves `bitLayout_wf` for both. Its System V placement discharges
+`Task.bitfieldLayout`.
 [Bit-field layout guide](c-layout.md)
 
 The [C-like declaration relations](c-declaration-relations.md) reuse these
