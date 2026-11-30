@@ -58,40 +58,54 @@ theorem prefix_ready {m : Model} {n : Nat} {e : Source.Expr} {t : Sparse.State} 
     cases preT with
     | advance checked _ => exact ⟨_, _, Interleaved.Pool.edge checked⟩
 
-theorem prefix_effect {m : Model} {p : Sparse.Place} {n : Nat} {mt ms : Thread}
+theorem prefix_effect {m : Model} {footprint : Footprint} {n : Nat} {mt ms : Thread}
     {t s t' s' : Sparse.State}
-    (policy : PhaseScheduler.Peer.Policy m p) (effect : PeerEffect m.scalarRel p t s t' s')
-    (pt : StablePermit p t) (ps : StablePermit p s)
+    (policy : ∀ {p : Sparse.Place}, p ∈ footprint → PhaseScheduler.Peer.Policy m p)
+    (effect : PeerEffect m.scalarRel footprint t s t' s') (pt : Permits footprint t) (ps : Permits footprint s)
     (pre : PrefixPair m n (mt, t) (ms, s)) : PrefixPair m n (mt, t') (ms, s') := by
   cases effect with
   | idle => exact pre
-  | @store v w values =>
+  | @store v w p member values =>
     cases pre with
     | pair preT preS phase =>
-      obtain ⟨_, byteT⟩ := pt.allocated
-      obtain ⟨_, byteS⟩ := ps.allocated
+      obtain ⟨_, byteT⟩ := (pt p member).allocated
+      obtain ⟨_, byteS⟩ := (ps p member).allocated
+      have atPlace := policy member
       obtain ⟨preT', keptT⟩ := Interleaved.transport (v := v)
-        policy.protectedBlock policy.pointerBlock byteT preT
+        atPlace.protectedBlock atPlace.pointerBlock byteT preT
       obtain ⟨preS', keptS⟩ := Interleaved.transport (v := w)
-        policy.protectedBlock policy.pointerBlock byteS preS
-      exact .pair preT' preS' (PhaseScheduler.Peer.overwrite_phase policy.toSeparate values
+        atPlace.protectedBlock atPlace.pointerBlock byteS preS
+      exact .pair preT' preS' (PhaseScheduler.Peer.overwrite_phase atPlace.toSeparate values
         (keptT.heap.trans byteT) (keptS.heap.trans byteS) phase)
 
-theorem phase_effect {m : Model} {p : Sparse.Place} {mt ms : Thread} {t s t' s' : Sparse.State}
-    (policy : PhaseScheduler.Peer.Policy m p) (effect : PeerEffect m.scalarRel p t s t' s')
-    (pt : StablePermit p t) (ps : StablePermit p s)
+theorem phase_effect {m : Model} {footprint : Footprint} {mt ms : Thread} {t s t' s' : Sparse.State}
+    (policy : ∀ {p : Sparse.Place}, p ∈ footprint → PhaseScheduler.Peer.Policy m p)
+    (effect : PeerEffect m.scalarRel footprint t s t' s') (pt : Permits footprint t) (ps : Permits footprint s)
     (phase : Phase m (mt, t) (ms, s)) : Phase m (mt, t') (ms, s') := by
   cases effect with
   | idle => exact phase
-  | store values =>
-    obtain ⟨_, byteT⟩ := pt.allocated
-    obtain ⟨_, byteS⟩ := ps.allocated
-    exact PhaseScheduler.Peer.overwrite_phase policy.toSeparate values byteT byteS phase
+  | @store _ _ p member values =>
+    obtain ⟨_, byteT⟩ := (pt p member).allocated
+    obtain ⟨_, byteS⟩ := (ps p member).allocated
+    exact PhaseScheduler.Peer.overwrite_phase (policy member).toSeparate values byteT byteS phase
 
-theorem at_prefix {m : Model} {places : List Sparse.Place} {t s : Example18.Pool}
+private theorem script_grammar {m : Model} {footprint : Footprint} {eT eS : Source.Expr}
+    (script : Script m.scalarRel footprint eT eS) : Scheduled.SourceContinuation m eS := by
+  induction script with
+  | done => trivial
+  | write _ _ _ ih => exact ⟨rfl, ⟨trivial, trivial⟩, ih⟩
+
+private theorem peer_grammar {m : Model} {footprint : Footprint} {peerT : Thread}
+    {e : Source.Expr} (script : PeerRelated m.scalarRel footprint peerT (.inl e)) :
+    Scheduled.SourceContinuation m e := by
+  cases script with
+  | write _ _ tail => exact ⟨rfl, ⟨trivial, trivial⟩, script_grammar tail⟩
+  | bind tail => exact ⟨rfl, trivial, script_grammar tail⟩
+
+theorem at_prefix {m : Model} {footprints : List Footprint} {t s : Example18.Pool}
     {mt ms : Thread} {n : Nat} (lookupT : t.threads[0]? = some mt) (lookupS : s.threads[0]? = some ms)
-    (frames : Frames m.scalarRel places t s) (pre : PrefixPair m n (mt, t.state) (ms, s.state)) :
-    Related m places t s := by
+    (frames : Frames m.scalarRel footprints t s) (pre : PrefixPair m n (mt, t.state) (ms, s.state)) :
+    Related m footprints t s := by
   refine ⟨mt, ms, lookupT, lookupS, frames, ?_⟩
   cases n with
   | succ n => exact .inl ⟨n, pre⟩
@@ -110,10 +124,11 @@ theorem at_prefix {m : Model} {places : List Sparse.Place} {t s : Example18.Pool
       | succ j =>
         have bound := (List.getElem?_eq_some_iff.mp running).choose
         rw [frames.sourceLength] at bound
-        obtain ⟨p, atPlace⟩ : ∃ p, places[j]? = some p :=
+        obtain ⟨p, atPlace⟩ : ∃ p, footprints[j]? = some p :=
           ⟨_, List.getElem?_eq_some_iff.mpr ⟨by omega, rfl⟩⟩
-        obtain ⟨_, _, _, found, script, _, _⟩ := frames.atPeer atPlace
-        exact Interleaved.reserved_peer_grammar script (s := s.state) (i := 1) (found.symm.trans running)
+        obtain ⟨_, peerS, _, found, script, _, _⟩ := frames.atPeer atPlace
+        cases Option.some.inj (found.symm.trans running)
+        exact peer_grammar script
 
 theorem post_safe {m : Model} {s : Example18.Pool} (programs : RelatedPrograms m)
     (grammar : SourceGrammar m s) (safe : PoolSafe (Scheduled.Step m.sourceProgram) s) :

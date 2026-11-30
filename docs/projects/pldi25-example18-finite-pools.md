@@ -1,26 +1,31 @@
 # Finite physical pools for PLDI 2025 Example 18
 
 `FinitePools.literal_related` starts at the literal InitCall pair
-with the singleton incoming root in slot zero. A finite list gives
-one designated public place per peer. List index `j` describes
-physical slot `j + 1`. The list may be empty. Each pair of peer
-blocks is distinct. Each is disjoint from the referent, the allocated
-local cell, and all allowed callee write blocks. An operational
-permit supplies an allocated byte, a fixed-point one-byte write, and
-the absence of protectors on the peer's block. Allocation freshness
-gives the separation from the local cell.
+with the singleton incoming root in slot zero. List index `j` gives
+the finite footprint of physical slot `j + 1`. A footprint lists
+public one-byte places, and each store carries membership evidence
+for its place. Every block in a peer's footprint is disjoint from the
+other peers' blocks, the referent, the allocated local cell, and all
+allowed callee write blocks. An operational permit at each listed
+place supplies an allocated byte, a fixed-point one-byte write,
+and the absence of protectors on its block. Allocation freshness
+gives separation from the local cell. `singleton_peer` embeds the
+previous one-place scripts with the same starting threads.
 
 [Finite-pool definitions and step interface](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/FinitePools/Thms.lean)
 [Literal entry and adequacy](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/FinitePools/Init/Thms.lean)
 
 ## Selected steps and the unselected frame
 
-`Frames` records the thread relation and both write permits at
-each physical peer index. `peer_step` inverts an actual combined
-runtime reduction. A store gives a pair of related overwrites of
-the selected byte and retains both borrow maps and call sets. A
-poison-discard step leaves the state unchanged and advances the
-script to its next store or empty return. `prefix_main` inverts an
+`Frames` records the thread relation and the permits for every listed
+place in both states. `peer_step` inverts an actual combined-runtime
+reduction. A store gives a pair of related overwrites at one checked
+place and retains both borrow maps and call sets. `effect_own`
+preserves the selected peer's permits, including at places it will
+use later. `effect_other` preserves the byte and tree at every
+place on a block outside the selected footprint. A poison-discard
+step leaves the state unchanged and advances the script to its next
+store or empty return. `prefix_main` inverts an
 actual main entry step by the unique primitive successor and uses
 the same two steps to preserve every peer frame. After entry,
 `phase_step_effect` supplies the matched main reductions and their
@@ -56,20 +61,20 @@ are synchronous, and an omitted source slot carries the same
 rank obligation regardless of pool size.
 [Fixed-pool scheduler interface](pldi25-example18-two-slot-adapter.md)
 
-The checked concrete pools have roots at blocks 1, 2, and 3. The
-caller starts at InitCall and the two running peers write 20 and 30
-respectively at offset zero of blocks 2 and 3. Both actual runtimes
-execute `[0, 1, 2, 0, 1, 2]` with both peers returning before local
-allocation. A second check applies the finite matching theorem to
-that target run and observes both source returns, given source
-pool safety.
+The checked three-slot pools have roots at blocks 1 through 4. Slot
+one writes 20 to block 2, then 40 to block 4. Slot two writes 30 to
+block 3 between those stores. Both runtimes execute
+`[0, 1, 2, 1, 0, 1, 2, 1]` and both peers return before the main
+allocates. A separate check uses the general matcher on that target
+run and derives both source returns, given source pool safety.
 [Three-slot Lean check](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/FinitePools/Checks.lean)
 
 The theorem assumes related installed straight-line callees,
-the source pool safety premise for adequacy, and the disjoint
-one-byte peer scripts above. Its observations concern the concrete
-no-fork semantics. Alias-aware entry and activation, Iris, and
-contextual refinement are outside its scope.
+the source pool safety premise for adequacy, and no-fork peer
+scripts consisting of one-byte stores and their administrative
+lets. Peer footprints remain fixed throughout the run. Alias-aware
+entry and activation, Iris, and contextual refinement are outside
+its scope.
 
 ## Frozen anchors
 
