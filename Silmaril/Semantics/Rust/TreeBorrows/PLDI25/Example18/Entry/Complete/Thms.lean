@@ -7,6 +7,20 @@ import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Complet
 public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry
 
+/-- A checked entry preserves an old public store on a disjoint allocated block. -/
+theorem public_store_after_entry {view : HeapletView} {owners : CallMap}
+    {t s atFT atFS : Sparse.State} {block : Block} {loc : Location} {newTag : Tag}
+    {p : Sparse.Place} (wfT : Source.StateWF t) (wfS : Source.StateWF s)
+    (fresh : Allocation.FreshBlock s.heap block)
+    (target : Outside loc.1 block (initCall t) atFT)
+    (source : Outside loc.1 block (initCall s) atFS)
+    (outside : p.location.1 ≠ loc.1)
+    (store : Callee.PublicStore view owners loc t s p) :
+    Callee.PublicStore (Allocation.localView view (Allocation.cell s block).location)
+      (ownCall (ownCall owners s.nextCall []) s.nextCall [(newTag, loc)]) loc atFT atFS p :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Complete.public_store_after_entry
+    wfT wfS fresh target source outside store
+
 /-- Chain the twelve literal entry steps, the admitted calls with paired
 activation, and the literal post-g load into the universally matched
 cleanup and call-exit suffix. The entry and call runs are for the selected

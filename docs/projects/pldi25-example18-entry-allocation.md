@@ -77,3 +77,33 @@ from the incoming referent. Fresh allocation excludes any allowed store
 at the new pointer cell. The fresh call leaves old protector activity
 unchanged, so those write certificates transport to the Reserved state.
 The scalar relation must relate integer zero to itself.
+
+## Singleton scheduler from InitCall
+
+`Example18.Entry.Scheduled.init_call_adequacy` starts at the two literal
+InitCall expressions. It derives a deterministic twelve-step `Prefix` on
+both sides and constructs the `PhaseScheduler.Model` and its Reserved
+frame from the allocator and retag results. The write policy is transported
+from the initial heaps to that handoff.
+[Lean statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Scheduled/Thms.lean)
+
+The combined runtime uses the same evaluation contexts and no-fork pool
+steps. Its three additions to `Activation.Step` are InitCall (step 1),
+singleton allocation (step 3), and function-entry retag (step 10).
+Activation already covers the named lets (2, 4, 7, 8), the poison-discard
+lets (6, 12), the local pointer copy (9), and the writes (5, 11).
+`primitive_unique` proves agreement of the expression and physical state
+for every combined step at a checked entry input. The proof uses the
+unique evaluation focus, the heap-domain selector's uniqueness, and the
+functional outcomes of the checked head rules. `step_coverage` proves
+that an added entry event and an enabled Activation step cannot compete
+at the same input.
+
+The refinement uses the existing source pool safety premise at the
+derived Reserved continuation. It then proves safety from both literal
+initial pools, matches every target return with the observed empty source
+return and public final state, and transfers fair divergence. A fair
+round crossing the handoff is split at the step boundary, and only
+slot zero is scheduled. Related initial states, singleton incoming roots,
+ownership bounds, related arguments and values, admitted callee tables,
+and disjoint public-store certificates remain explicit.
