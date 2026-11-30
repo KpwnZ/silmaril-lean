@@ -29,6 +29,26 @@ theorem case_parts_interp (env : Environment) (p : Expr) (n : Nat)
       ownedSumParts (env.close p) n (interpVariants variants) payload.interp (Context.interp env rest) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.case_parts_interp env p n variants payload rest
 
+/-- The closed paths agree with the frozen prefix-sum offsets, including
+zero-width fields. All slices keep the original allocation denominator. -/
+theorem product_parts_interp (env : Environment) (p : Expr) (n : Nat) (fields : List Layout) (off : Nat) :
+    Context.interp (GF := GF) env (productParts p n fields off) =
+      hastyPtrOffsets (env.close p) (ownProductPointer n) (interpVariants fields) off :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.product_parts_interp env p n fields off
+
+/-- Interpret permutation, split-field projection and nonempty product
+merge as the existing hasty extraction judgment. -/
+theorem extract_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
+    {p : Expr} {owner : Slot} {T rest : Context} (extract : Extract p owner T rest) :
+    TypeCtxExtractHasty E L (env.close p) (owner.own (GF := GF)) (Context.interp env T) (Context.interp env rest) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.extract_interp E L env extract
+
+/-- Lower the syntactic product steps to linear context inclusion. -/
+theorem product_context_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
+    {T U : Context} (step : ProductContext T U) :
+    TypeCtxIncl E L (Context.interp (GF := GF) env T) (Context.interp env U) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.product_context_interp E L env step
+
 /-- Theorem 7.1 for the owned derivation fragment. Interpret the exact variable
 scope and linear context in the existing CPS body judgment. -/
 theorem body_typed {ret scope T e} (derivation : Body ret scope T e) (E : ExternalCtx) (L : LocalCtx)

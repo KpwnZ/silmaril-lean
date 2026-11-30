@@ -3,7 +3,7 @@ module
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Owned.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Construction.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Thms
-public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Product.Owned.Defs
 
 /-!
 Syntax derivations for owning-pointer rules of the RustBelt
@@ -14,6 +14,7 @@ The rules use the pinned λRust
 [memcpy](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L244-291),
 [sum initialization](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_sum.v#L184-264),
 [owned case](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_sum.v#L11-55),
+[owned product contexts](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/product_split.v#L86-138),
 and [jump](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/cont.v#L11-26).
 -/
 
@@ -23,20 +24,26 @@ namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation
 
 open Iris Lifetime Packed
 
-/-- The initialized pointees of this fragment. Unit is the empty product.
-Sum layout reserves one tag cell and the width of the largest variant. -/
+/-- Unit has zero width. Products lay out their fields adjacently, and
+sums reserve a tag and space for the largest variant. -/
 inductive Layout where
   | unit
   | sum (variants : List Layout)
+  | product (fields : List Layout)
 
 mutual
   def Layout.width : Layout → Nat
     | .unit => 0
     | .sum variants => 1 + maxWidth variants
+    | .product fields => totalWidth fields
 
   def maxWidth : List Layout → Nat
     | [] => 0
     | ty :: rest => max ty.width (maxWidth rest)
+
+  def totalWidth : List Layout → Nat
+    | [] => 0
+    | ty :: rest => ty.width + totalWidth rest
 end
 
 /-- The two forms of pointee in an owned context entry. -/
@@ -69,6 +76,40 @@ inductive PathBound (scope : List String) : Expr → Prop where
   | offset {p : Expr} {n : Int} :
       PathBound scope p → PathBound scope (.binOp .offset p (.lit (.int n)))
 
+/-- Frozen prefix-sum offsets with the same allocation denominator on every slice. -/
+def productParts (p : Expr) (n : Nat) : List Layout → Nat → Context
+  | [], _ => []
+  | ty :: rest, off => (productOffsetPath p off, .slice n (.initialized ty)) ::
+      productParts p n rest (off + ty.width)
+
+/-- A linear extraction can permute the context, project a split product
+field, or join a nonempty product from its exact field places. -/
+inductive Extract : Expr → Slot → Context → Context → Prop where
+  | perm {p slot T rest} : T.Perm ((p, slot) :: rest) → Extract p slot T rest
+  | splitProduct {p q owner slot fields T frame rest}
+      (layout : owner.contents = .initialized (.product fields))
+      (take : T.Perm ((p, owner) :: frame))
+      (field : (productParts p owner.allocation fields 0).Perm ((q, slot) :: rest)) :
+      Extract q slot T (rest ++ frame)
+  | mergeProduct {p owner fields T rest}
+      (layout : owner.contents = .initialized (.product fields)) (nonempty : fields ≠ [])
+      (take : T.Perm (productParts p owner.allocation fields 0 ++ rest)) :
+      Extract p owner T rest
+
+/-- Frozen structural product changes with a frame. Packing a leading unit
+is the instance of product unit equivalence used to initialize the client. -/
+inductive ProductContext : Context → Context → Prop where
+  | split {p owner fields T frame}
+      (layout : owner.contents = .initialized (.product fields))
+      (take : T.Perm ((p, owner) :: frame)) :
+      ProductContext T (productParts p owner.allocation fields 0 ++ frame)
+  | merge {p owner fields T frame}
+      (layout : owner.contents = .initialized (.product fields)) (nonempty : fields ≠ [])
+      (take : T.Perm (productParts p owner.allocation fields 0 ++ frame)) :
+      ProductContext T ((p, owner) :: frame)
+  | packUnit {p ty T frame} (take : T.Perm ((p, .whole (.initialized ty)) :: frame)) :
+      ProductContext T ((p, .whole (.initialized (.product [.unit, ty]))) :: frame)
+
 /-- The three linear entries of the split branch of frozen owned case. -/
 def caseParts (p : Expr) (n : Nat) (types : List Layout) (payload : Layout) : Context :=
   [(.binOp .offset p (.lit (.int 0)), .slice n (.uninit 1)),
@@ -96,12 +137,12 @@ inductive Body (ret : String) : List String → Context → Expr → Prop where
       Body ret scope T (.letIn (.named x) (newExpr (n : Int)) next)
   /-- Frozen letpath, consuming exactly the extracted entry and renaming its path. -/
   | letpath {scope T rest x p slot next} (fresh : x ∉ scope) (bound : PathBound scope p)
-      (take : T.Perm ((p, slot) :: rest))
+      (take : Extract p slot T rest)
       (tail : Body ret (x :: scope) ((.var x, slot) :: rest) next) :
       Body ret scope T (.letIn (.named x) p next)
   /-- Frozen deletion of an exactly sized whole box. -/
   | delete {scope T rest p ty next} (bound : p ∈ scope)
-      (take : T.Perm ((.var p, .whole ty) :: rest)) (tail : Body ret scope rest next) :
+      (take : Extract (.var p) (.whole ty) T rest) (tail : Body ret scope rest next) :
       Body ret scope T (.letIn .anon (deleteExpr (ty.width : Int) (.var p)) next)
   /-- Frozen unit injection. Retype the destination while its unwritten tail
   becomes padding. -/
@@ -132,7 +173,7 @@ inductive Body (ret : String) : List String → Context → Expr → Prop where
   | caseOwn {scope T rest p owner variants} (arms : List (Expr × CaseMode))
       (bound : PathBound scope p)
       (sum : owner.contents = .initialized (.sum variants))
-      (take : T.Perm ((p, owner) :: rest))
+      (take : Extract p owner T rest)
       (length : variants.length = arms.length)
       (branches : ∀ (i : Nat) payload e mode, variants[i]? = some payload →
         arms[i]? = some (e, mode) →
@@ -145,6 +186,9 @@ inductive Body (ret : String) : List String → Context → Expr → Prop where
       (take : T.Perm (caseParts p (Layout.sum variants).width variants payload ++ rest))
       (tail : Body ret scope rest next) :
       Body ret scope T (.letIn .anon (deleteExpr ((Layout.sum variants).width : Int) p) next)
+  /-- The contextual instance of F-consequence for checked product changes. -/
+  | productContext {scope T U e} (changeCtx : ProductContext T U) (tail : Body ret scope U e) :
+      Body ret scope T e
   /-- Frozen unary jump consuming the singleton boxed unit input. The
   zero-width uninitialized box is admissible by the frozen unit equivalence. -/
   | jump {scope T p ty} (retBound : ret ∈ scope) (bound : p ∈ scope)
@@ -168,6 +212,7 @@ mutual
   noncomputable def Layout.interp : Layout → PackedType GF
     | .unit => packedUnit
     | .sum variants => packedSum (interpVariants variants)
+    | .product fields => packedProduct (interpVariants fields)
 
   noncomputable def interpVariants : List Layout → List (PackedType GF)
     | [] => []
