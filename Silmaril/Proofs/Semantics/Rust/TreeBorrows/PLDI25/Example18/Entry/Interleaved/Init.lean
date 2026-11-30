@@ -185,25 +185,24 @@ theorem literal_prefixes {programT programS : OpenCall.Program} {allowed : Spars
   exact Entry.public_store_after_entry wfT wfS freshS (from_alloc outT) (from_alloc outS)
     (otherBlocks p allowed) (writes p allowed)
 
-theorem literal_prefixes_with_aliases {programT programS : OpenCall.Program} {allowed : Sparse.Place → Prop}
+theorem literal_alias_prefixes {programT programS : OpenCall.Program} {allowed : Sparse.Place → Prop}
     {scalarRel : OpenCall.ScalarRel} {resultRel : OpenCall.ResultRel} {view : HeapletView}
     {owners : CallMap} {t s : Sparse.State} {loc : Location} {old : Sparse.NumericTag}
     {argFT argFS argGT argGS : Source.Result}
     (related : StateRel scalarRel view owners t s) (wfT : Source.StateWF t) (wfS : Source.StateWF s)
     (rootT : RootWithAliases t loc old) (rootS : RootWithAliases s loc old)
     (publicByte : PublicAt scalarRel t.heap s.heap loc) (bound : OwnersBelow owners s.nextTag)
-    (tables : Callee.ProgramRel programT programS allowed scalarRel resultRel)
-    (argsF : resultRel argFT argFS) (argsG : resultRel argGT argGS)
     (writes : ∀ p, allowed p → Callee.PublicStore view owners loc t s p)
-    (otherBlocks : ∀ p, allowed p → p.location.1 ≠ loc.1)
-    (zeroRel : scalarRel (.integer 0) (.integer 0)) :
+    (otherBlocks : ∀ p, allowed p → p.location.1 ≠ loc.1) :
     ∃ block atFT atFS,
       let m := Scheduled.model programT programS allowed scalarRel resultRel view owners s loc old block
         argFT argFS argGT argGS
       Allocation.FreshBlock s.heap block ∧
       Prefix programT loc.1 block 12 (Scheduled.initial t loc old argFT argGT true) (entryT m atFT) ∧
       Prefix programS loc.1 block 12 (Scheduled.initial s loc old argFS argGS false) (entryS m atFS) ∧
-      PhaseScheduler.RelatedPrograms m ∧ PhaseScheduler.Aliases.Reserved m atFT atFS := by
+      PhaseScheduler.Aliases.Reserved m atFT atFS ∧
+      (∀ p, Callee.PublicStore view owners loc t s p → p.location.1 ≠ loc.1 →
+        Callee.PublicStore m.view m.owners loc atFT atFS p) := by
   obtain ⟨_, _, openedT, openedS, linked, opened, bounded⟩ :=
     start_entry_call (programT := programT) (programS := programS) related wfT wfS bound
   obtain ⟨block, freshS, freshT, allocT, allocS, allocated, wfAT, wfAS, pointer,
@@ -229,10 +228,36 @@ theorem literal_prefixes_with_aliases {programT programS : OpenCall.Program} {al
   rw [callSame] at target
   have shapeT := retag_replay_cousins wfAT allocated.nextTag.symm replayT
   have shapeS := retag_replay_cousins wfAS rfl replayS
-  refine ⟨block, atFT, atFS, freshS, to_prefix rfl target, to_prefix rfl source,
-    ⟨tables, argsF, argsG, otherBlocks, zeroRel⟩, ⟨⟨framed, ?_⟩, wfFinalT, rfl, cleanup, shapeT, shapeS⟩⟩
-  intro p allowed
-  exact Entry.public_store_after_entry wfT wfS freshS (from_alloc outT) (from_alloc outS)
-    (otherBlocks p allowed) (writes p allowed)
+  have keep p (site : Callee.PublicStore view owners loc t s p) (away : p.location.1 ≠ loc.1) :=
+    Entry.public_store_after_entry (newTag := [old, s.nextTag + 1]) wfT wfS freshS
+      (from_alloc outT) (from_alloc outS) away site
+  exact ⟨block, atFT, atFS, freshS, to_prefix rfl target, to_prefix rfl source,
+    ⟨⟨framed, fun p permit => keep p (writes p permit) (otherBlocks p permit)⟩,
+      wfFinalT, rfl, cleanup, shapeT, shapeS⟩, keep⟩
+
+theorem literal_prefixes_with_aliases {programT programS : OpenCall.Program} {allowed : Sparse.Place → Prop}
+    {scalarRel : OpenCall.ScalarRel} {resultRel : OpenCall.ResultRel} {view : HeapletView}
+    {owners : CallMap} {t s : Sparse.State} {loc : Location} {old : Sparse.NumericTag}
+    {argFT argFS argGT argGS : Source.Result}
+    (related : StateRel scalarRel view owners t s) (wfT : Source.StateWF t) (wfS : Source.StateWF s)
+    (rootT : RootWithAliases t loc old) (rootS : RootWithAliases s loc old)
+    (publicByte : PublicAt scalarRel t.heap s.heap loc) (bound : OwnersBelow owners s.nextTag)
+    (tables : Callee.ProgramRel programT programS allowed scalarRel resultRel)
+    (argsF : resultRel argFT argFS) (argsG : resultRel argGT argGS)
+    (writes : ∀ p, allowed p → Callee.PublicStore view owners loc t s p)
+    (otherBlocks : ∀ p, allowed p → p.location.1 ≠ loc.1)
+    (zeroRel : scalarRel (.integer 0) (.integer 0)) :
+    ∃ block atFT atFS,
+      let m := Scheduled.model programT programS allowed scalarRel resultRel view owners s loc old block
+        argFT argFS argGT argGS
+      Allocation.FreshBlock s.heap block ∧
+      Prefix programT loc.1 block 12 (Scheduled.initial t loc old argFT argGT true) (entryT m atFT) ∧
+      Prefix programS loc.1 block 12 (Scheduled.initial s loc old argFS argGS false) (entryS m atFS) ∧
+      PhaseScheduler.RelatedPrograms m ∧ PhaseScheduler.Aliases.Reserved m atFT atFS := by
+  obtain ⟨block, atFT, atFS, fresh, preT, preS, held, _⟩ :=
+    literal_alias_prefixes (programT := programT) (programS := programS) (resultRel := resultRel)
+      (argFT := argFT) (argFS := argFS) (argGT := argGT) (argGS := argGS)
+      related wfT wfS rootT rootS publicByte bound writes otherBlocks
+  exact ⟨block, atFT, atFS, fresh, preT, preS, ⟨tables, argsF, argsG, otherBlocks, zeroRel⟩, held⟩
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Init

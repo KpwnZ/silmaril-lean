@@ -3,6 +3,7 @@ module
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Adapter.Defs
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Adapter.Thms
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Pool
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Main
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Replay
 
 public section
@@ -55,20 +56,23 @@ theorem returnsFor {m : Model} {phase : Slot → Slot → Prop} {footprints : Li
 
 /-- The fixed-pool scheduler accepts any number of listed peers. The
 per-slot rank is that of the original physical target expression. -/
-@[expose] def simulationFor (m : Model) (phase : Slot → Slot → Prop) (footprints : List Footprint)
-    (programs : RelatedPrograms m) (caller : Caller m phase) (policy : Policy m footprints) :
+@[expose] def simulationWith (m : Model) (phase : Slot → Slot → Prop) (grammar : Example18.Pool → Prop)
+    (footprints : List Footprint)
+    (admission : Admission m grammar) (caller : Caller m phase) (policy : Policy m footprints) :
     PoolSimulation (Scheduled.Step m.targetProgram) (Scheduled.Step m.sourceProgram) (Observes m) where
-  related := RelatedFor m phase footprints
+  related := RelatedWith m phase grammar footprints
   rank t _ i := physicalRank t i
   length := by
     intro _ _ h
-    exact Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.length h
+    exact Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.lengthWith h
   progress := by
     intro _ _ _ _ h safe found
-    exact Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.progress_of_grammar programs caller h (fun _ => safe) found
+    exact Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.progressWith admission caller h (fun _ => safe) found
   matchStep := by
     intro _ _ _ i related safe edge
-    obtain ⟨n, last, run, after, keep, rank⟩ := match_stepFor programs caller policy related safe edge
+    obtain ⟨n, last, run, after, keep, rank⟩ :=
+      Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.match_stepWith
+        admission caller policy related (fun _ => safe) edge
     refine ⟨n, last, run, after, ?_⟩
     intro j omitted
     by_cases selected : j = i
@@ -79,15 +83,28 @@ per-slot rank is that of the original physical target expression. -/
       exact ⟨Nat.le_of_eq (by simp [physicalRank, unchanged]), fun eq => (selected eq).elim⟩
   observeResult := by
     intro _ _ _ _ _ related _ foundT foundS
-    obtain ⟨_, same, observed⟩ := returnsFor caller related foundT
+    obtain ⟨_, same, observed⟩ :=
+      Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.returnsWith
+        caller.returned related foundT
     rw [foundS] at same
     cases same
     exact observed
   finish := by
     intro _ _ _ _ _ related _ foundT foundS
-    obtain ⟨_, done, _⟩ := returnsFor caller related foundT
+    obtain ⟨_, done, _⟩ :=
+      Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.returnsWith
+        caller.returned related foundT
     rw [foundS] at done
     cases done
+
+/-- The fixed-pool scheduler accepts any number of listed peers. The
+per-slot rank is that of the original physical target expression. -/
+@[expose] def simulationFor (m : Model) (phase : Slot → Slot → Prop) (footprints : List Footprint)
+    (programs : RelatedPrograms m) (caller : Caller m phase) (policy : Policy m footprints) :
+    PoolSimulation (Scheduled.Step m.targetProgram) (Scheduled.Step m.sourceProgram) (Observes m) :=
+  simulationWith m phase (SourceGrammar m) footprints
+    (by exact Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.ordinary_admission programs)
+    caller policy
 
 theorem synchronous_returnsFor {m : Model} {phase : Slot → Slot → Prop} {footprints : List Footprint}
     (programs : RelatedPrograms m) (caller : Caller m phase) (policy : Policy m footprints) :

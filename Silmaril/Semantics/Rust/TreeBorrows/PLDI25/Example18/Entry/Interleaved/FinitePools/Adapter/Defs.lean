@@ -29,4 +29,15 @@ structure Caller (m : Model) (phase : Slot → Slot → Prop) : Prop where
   returned : ∀ {t s : Slot} {value : Source.Result}, phase t s → t.1 = .inr value →
     value = .val [] ∧ s.1 = .inr (.val []) ∧ PostExit m t.2 s.2
 
+/-- A post-entry source syntax invariant for the physical runtime. Its
+reducibility direction is needed to derive singleton caller safety. -/
+structure Admission (m : Model) (grammar : Pool → Prop) : Prop where
+  entry : ∀ {footprints : List Footprint} {t s : Pool},
+    s.threads[0]? = some (PhaseScheduler.entryS m s.state).1 →
+    Frames m.scalarRel footprints t s → grammar s
+  closes : ∀ {s s' : Pool} {schedule : List Nat}, grammar s →
+    Concurrent.PoolSteps (Scheduled.Step m.sourceProgram) s schedule s' → grammar s'
+  restrictSafe : ∀ {s : Pool}, grammar s → PoolSafe (Scheduled.Step m.sourceProgram) s →
+    PoolSafe (Activation.Step m.sourceProgram) s
+
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools

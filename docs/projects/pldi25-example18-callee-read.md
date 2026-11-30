@@ -139,13 +139,44 @@ supply the syntax for all other slots. The sum of their ranks decreases on
 every actual selection, with no heap or footprint independence premise
 needed for this bound. The checked schedule `[1, 0, 0]` overwrites the former
 `f` byte with 91, then dispatches `g` and reads 53 from a separate allocation.
-The pool rank goes from 14 to 11. Full pool matching from InitCall would also
-need the reader phase and read certificates to survive paired peer writes
-and the finite-pool entry and source-safety handoff to admit the installed
-reader tables. The current pool theorem transfers the termination bound
-from the admitted caller phase. Its scope is fixed slots and finite store
-scripts, and the one-slot adequacy scope is the two installed readers.
+The pool rank goes from 14 to 11.
 [Termination and fair-divergence theorems](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Scheduled/Aliases/Read/Termination/Thms.lean)
+
+## Fixed-pool readers from literal InitCall
+
+`FinitePools.Readers.init_call_adequacy` instantiates the physical
+fixed-pool scheduler with the two installed readers. It derives the
+twelve entry steps and their framed endpoints, including the allocation,
+function-entry retag, and both public read certificates. The source safety
+premise is ordinary `PoolSafe` at the literal physical InitCall pool.
+
+At the post-entry handoff the finite reader grammar covers every real
+combined-runtime step. It excludes the three entry events and is preserved
+by actual selections of both the caller and the finite store-script peers.
+This gives reducibility in `Activation.Step` from safety in the larger
+`Scheduled.Step` runtime. The chosen-slot replay then derives singleton
+safety at the reached physical footprint. The activation write uses this
+safety at its actual source redex. The call-free cleanup phases use the
+same concrete suffix through publication and EndCall.
+
+A matched peer overwrite may write the exact byte used by either reader.
+It keeps the allocation, borrow tree and calls fixed, and the public
+state relation supplies related values for a later load of that byte.
+A previously loaded pair is held by the two expressions and survives
+subsequent peer writes. The site and peer policies still require
+separation from the caller referent, the peer's separation from the
+fresh local allocation, and pairwise block separation between peer
+footprints. Each peer byte must have the existing unprotected fixed-write
+permit. The read sites remain separately certified one-byte public places.
+The two installed reader bodies and finite store scripts are the admitted
+callee and peer grammar.
+
+The checked three-slot client selects the caller for entry, dispatches
+`f`, writes 20 to the same public byte from a peer, and loads 20 at slot
+zero. Given source safety in that fixture, the sum rank supplies an
+actual target completion from the loaded binding. The physical scheduler
+matches the full schedule with a source return of the empty value.
+[Reader-aware fixed-pool theorems](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/FinitePools/Readers/Thms.lean)
 
 ## Frozen anchors
 

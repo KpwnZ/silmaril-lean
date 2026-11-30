@@ -29,17 +29,15 @@ theorem reader_run {program : OpenCall.Program} {s : Sparse.State}
   prefix_append (next 3 (by decide)) (prefix_append (next 2 (by decide))
     (prefix_append (next 1 (by decide)) (next 0 (by decide))))
 
-theorem named_reader_step {program : OpenCall.Program} {s : Sparse.State}
+theorem named_reader_step_of_copy {program : OpenCall.Program} {s : Sparse.State}
     {name : String} {p : Sparse.Place} {value : Sparse.Scalar} {arg : Source.Result} {rest : Source.Expr} {n : Nat}
     (installed : program name = some (Callee.Read.fn p)) (rank : n < 4) (running : rest.toResult = none)
-    (size : p.size = 1) (heap : s.heap p.location = some value)
-    (access : s.blocks.read s.calls p = some s.blocks) :
+    (copy : n = 2 → p.size = 1 ∧ s.heap p.location = some value ∧
+      s.blocks.read s.calls p = some s.blocks) :
     Prefix program 1 (.inl (namedReaderExpr name p arg rest value (n + 1)), s)
       (.inl (namedReaderExpr name p arg rest value n), s) := by
   apply of_steps
-  · have read : Source.readMem s.heap p.location.1 p.location.2 p.size = some [value] := by
-      simp [size, Source.readMem, heap]
-    match n with
+  · match n with
     | 0 =>
       exact ⟨rest, s, ⟨[], _, _, rfl, rfl, .entry (.copyBind (.bind (r := .val [value]) rfl))⟩, rfl, rfl⟩
     | 1 =>
@@ -47,6 +45,9 @@ theorem named_reader_step {program : OpenCall.Program} {s : Sparse.State}
         rfl, rfl⟩
       simp [namedReaderExpr, Source.fill, Source.Frame.fill, seq, Expr.bindResult, Expr.subst, Result.toExpr]
     | 2 =>
+      obtain ⟨size, heap, access⟩ := copy rfl
+      have read : Source.readMem s.heap p.location.1 p.location.2 p.size = some [value] := by
+        simp [size, Source.readMem, heap]
       exact ⟨_, s, ⟨[.letRhs (some "loaded") (.var "loaded"), .letRhs none rest], _, _, rfl, rfl,
         .entry (.copyBind (.copyPositive (by simp [size]) read access))⟩, rfl, rfl⟩
     | 3 =>
@@ -59,6 +60,15 @@ theorem named_reader_step {program : OpenCall.Program} {s : Sparse.State}
     | 0 => exact running
     | 1 | 2 | 3 => rfl
     | n + 4 => omega
+
+theorem named_reader_step {program : OpenCall.Program} {s : Sparse.State}
+    {name : String} {p : Sparse.Place} {value : Sparse.Scalar} {arg : Source.Result} {rest : Source.Expr} {n : Nat}
+    (installed : program name = some (Callee.Read.fn p)) (rank : n < 4) (running : rest.toResult = none)
+    (size : p.size = 1) (heap : s.heap p.location = some value)
+    (access : s.blocks.read s.calls p = some s.blocks) :
+    Prefix program 1 (.inl (namedReaderExpr name p arg rest value (n + 1)), s)
+      (.inl (namedReaderExpr name p arg rest value n), s) :=
+  named_reader_step_of_copy installed rank running (fun _ => ⟨size, heap, access⟩)
 
 theorem reader_step {program : OpenCall.Program} {s : Sparse.State}
     {p : Sparse.Place} {value : Sparse.Scalar} {arg : Source.Result} {rest : Source.Expr} {n : Nat}

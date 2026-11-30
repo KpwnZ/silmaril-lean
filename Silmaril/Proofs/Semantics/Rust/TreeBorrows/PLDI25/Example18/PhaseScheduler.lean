@@ -121,21 +121,21 @@ private theorem target_free_expr {cell : Sparse.Place} {call : CallId} (size : c
   subst n
   rfl
 
-private theorem cleanup_ready {m : Model} {t s : Sparse.State} (programs : RelatedPrograms m)
+private theorem cleanup_ready {m : Model} {t s : Sparse.State} (zero : m.scalarRel (.integer 0) (.integer 0))
     (active : Active m t s) :
     asThread m.restGT = .inl (freeThenExit m.cell.location m.cell.tag m.call) ∧
     Concurrent.Reducible (Activation.Step m.targetProgram) t (freeThenExit m.cell.location m.cell.tag m.call) ∧
     ∃ source',
       Concurrent.LocalSteps (Activation.Step m.sourceProgram) 5 (asThread m.restGS) s
         (.inl (afterFree m.call)) source' ∧
-      Phase m (.inl (afterFree m.call), freeCell t m.cell.location) (.inl (afterFree m.call), source') ∧
+      CleanupPhase m (.inl (afterFree m.call), freeCell t m.cell.location) (.inl (afterFree m.call), source') ∧
       (∀ p, Policy m p → Keeps p s source') := by
   obtain ⟨_, load, numeric⟩ := after_g_to_suffix active.world.framed active.cleanup active.size
   have start := target_free_expr (call := m.call) active.size
   obtain ⟨source', target', st, tt, rel, pub, wf, retag⟩ := store_free_publish
     active.world.framed.related active.world.framed.wf
     (OpenCall.frame_activated active.world.framed.frame) active.owned numeric active.cleanup
-    active.zero programs.zero
+    active.zero zero
   have targetRun := lift_run (fun edge => Activation.after_g_to_step (Or.inl edge))
     (prefix_steps_to_suffix tt) (bigger := Activation.Step m.targetProgram)
   have sourceRun := lift_run (fun edge => Activation.after_g_to_step (Or.inl edge))
@@ -154,6 +154,27 @@ private theorem cleanup_ready {m : Model} {t s : Sparse.State} (programs : Relat
       exact ⟨start, ⟨_, _, free⟩, source', append_run loadRun beforeLet, .published rel pub wf retag,
         fun _ policy => kept _ policy.protectedBlock policy.pointerBlock⟩
 
+theorem cleanup_progress {m : Model} {t s : Slot} {e : Source.Expr}
+    (zero : m.scalarRel (.integer 0) (.integer 0)) (phase : CleanupPhase m t s)
+    (running : t.1 = .inl e) : Concurrent.Reducible (Activation.Step m.targetProgram) t.2 e := by
+  cases phase with
+  | cleanup state =>
+    obtain ⟨start, progress, _⟩ := cleanup_ready zero state
+    rw [start] at running
+    cases running
+    exact progress
+  | published =>
+    cases running
+    exact ⟨_, _, Steps.let_step _ _⟩
+  | exit rel pub wf retag =>
+    cases running
+    obtain ⟨⟨_, progress⟩, _⟩ := match_published_exit rel pub wf retag
+    exact ⟨_, _, Activation.after_g_to_step (Or.inl (step_to_suffix progress))⟩
+  | ended =>
+    cases running
+    exact ⟨_, _, Steps.let_step _ _⟩
+  | returned => cases running
+
 theorem phase_progress {m : Model} (programs : RelatedPrograms m) {t s : Slot} {e : Source.Expr}
     (phase : Phase m t s) (running : t.1 = .inl e)
     (sourceReady : ∀ {es}, s.1 = .inl es → Concurrent.Reducible (Activation.Step m.sourceProgram) s.2 es) :
@@ -169,22 +190,63 @@ theorem phase_progress {m : Model} (programs : RelatedPrograms m) {t s : Slot} {
   | active pending state =>
     cases running
     exact Callee.framed_callee_progress programs.tables pending state.world (sourceReady rfl)
+  | cleanup h => exact cleanup_progress programs.zero (.cleanup h) running
+  | published r p w a => exact cleanup_progress programs.zero (.published r p w a) running
+  | exit r p w a => exact cleanup_progress programs.zero (.exit r p w a) running
+  | ended h => exact cleanup_progress programs.zero (.ended h) running
+  | returned => cases running
+
+theorem cleanup_step_effect {m : Model} (zero : m.scalarRel (.integer 0) (.integer 0)) {t s : Slot} {e : Source.Expr}
+    {next : Thread} {t' : Sparse.State}
+    (phase : CleanupPhase m t s) (running : t.1 = .inl e)
+    (step : Activation.Step m.targetProgram t.2 e next t') :
+    ∃ n peer s', Concurrent.LocalSteps (Activation.Step m.sourceProgram) n s.1 s.2 peer s' ∧
+      CleanupPhase m (next, t') (peer, s') ∧ (n = 0 → Callee.rank next < Callee.rank t.1) ∧
+      (∀ p : Sparse.Place, Policy m p → Unprotected p t.2 → Unprotected p s.2 →
+        Keeps p t.2 t' ∧ Keeps p s.2 s') := by
+  cases phase with
   | cleanup state =>
-    obtain ⟨start, progress, _⟩ := cleanup_ready programs state
+    obtain ⟨start, _, s', run, published, kept⟩ := cleanup_ready zero state
     rw [start] at running
     cases running
-    exact progress
-  | published =>
+    obtain ⟨rfl, rfl⟩ := Steps.free_step_inv step
+    exact ⟨5, _, s', run, published, nofun, fun p policy _ _ => ⟨keeps_free policy.pointerBlock, kept p policy⟩⟩
+  | published rel pub wf retag =>
     cases running
-    exact ⟨_, _, Steps.let_step _ _⟩
+    obtain ⟨rfl, rfl⟩ := Steps.let_step_inv step
+    exact ⟨1, _, _, .cons (Steps.let_step _ _) .refl, .exit rel pub wf retag, nofun, fun _ _ _ _ => ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩⟩
   | exit rel pub wf retag =>
     cases running
-    obtain ⟨⟨_, progress⟩, _⟩ := match_published_exit rel pub wf retag
-    exact ⟨_, _, Activation.after_g_to_step (Or.inl (step_to_suffix progress))⟩
-  | ended =>
+    obtain ⟨_, matchExit⟩ := match_published_exit rel pub wf retag
+    have edge := Steps.exit_step_reduce step
+    obtain ⟨_, _, _, _, _, _, stateEq⟩ := step_exit_iff.mp edge
+    have ended : m.call ∉ t'.calls := by simp [stateEq]
+    obtain ⟨rfl, s', run, erased, publicByte⟩ := matchExit edge
+    exact ⟨1, _, s', lift_run (fun h => Activation.after_g_to_step (Or.inl (step_to_suffix h))) run,
+      .ended ⟨erased, publicByte, ended, by rwa [erased.calls]⟩, nofun, fun _ _ clearT clearS => ⟨keeps_exit clearT edge, keeps_exit_run clearS run⟩⟩
+  | ended post =>
     cases running
-    exact ⟨_, _, Steps.let_step _ _⟩
+    obtain ⟨rfl, rfl⟩ := Steps.let_step_inv step
+    exact ⟨1, _, _, .cons (Steps.let_step _ _) .refl, .returned post, nofun, fun _ _ _ _ => ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩⟩
   | returned => cases running
+
+private theorem cleanup_to_phase {m : Model} {t s : Slot} (phase : CleanupPhase m t s) : Phase m t s := by
+  cases phase with
+  | cleanup h => exact .cleanup h
+  | published r p w a => exact .published r p w a
+  | exit r p w a => exact .exit r p w a
+  | ended h => exact .ended h
+  | returned h => exact .returned h
+
+private theorem reuse_cleanup {m : Model} {t s : Slot} {e : Source.Expr} {next : Thread}
+    {t' : Sparse.State} (zero : m.scalarRel (.integer 0) (.integer 0)) (phase : CleanupPhase m t s)
+    (running : t.1 = .inl e) (step : Activation.Step m.targetProgram t.2 e next t') :
+    ∃ n peer s', Concurrent.LocalSteps (Activation.Step m.sourceProgram) n s.1 s.2 peer s' ∧
+      Phase m (next, t') (peer, s') ∧ (n = 0 → Callee.rank next < Callee.rank t.1) ∧
+      (∀ p : Sparse.Place, Policy m p → Unprotected p t.2 → Unprotected p s.2 →
+        Keeps p t.2 t' ∧ Keeps p s.2 s') := by
+  obtain ⟨n, peer, s', run, phase', rank, kept⟩ := cleanup_step_effect zero phase running step
+  exact ⟨n, peer, s', run, cleanup_to_phase phase', rank, kept⟩
 
 theorem phase_step_effect {m : Model} (programs : RelatedPrograms m) {t s : Slot} {e : Source.Expr}
     {next : Thread} {t' : Sparse.State}
@@ -234,29 +296,10 @@ theorem phase_step_effect {m : Model} (programs : RelatedPrograms m) {t s : Slot
     cases residual with
     | pending p => exact .active p state'
     | resumed _ => exact .cleanup state'
-  | cleanup state =>
-    obtain ⟨start, _, s', run, published, kept⟩ := cleanup_ready programs state
-    rw [start] at running
-    cases running
-    obtain ⟨rfl, rfl⟩ := Steps.free_step_inv step
-    exact ⟨5, _, s', run, published, nofun, fun p policy _ _ => ⟨keeps_free policy.pointerBlock, kept p policy⟩⟩
-  | published rel pub wf retag =>
-    cases running
-    obtain ⟨rfl, rfl⟩ := Steps.let_step_inv step
-    exact ⟨1, _, _, .cons (Steps.let_step _ _) .refl, .exit rel pub wf retag, nofun, fun _ _ _ _ => ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩⟩
-  | exit rel pub wf retag =>
-    cases running
-    obtain ⟨_, matchExit⟩ := match_published_exit rel pub wf retag
-    have edge := Steps.exit_step_reduce step
-    obtain ⟨_, _, _, _, _, _, stateEq⟩ := step_exit_iff.mp edge
-    have ended : m.call ∉ t'.calls := by simp [stateEq]
-    obtain ⟨rfl, s', run, erased, publicByte⟩ := matchExit edge
-    exact ⟨1, _, s', lift_run (fun h => Activation.after_g_to_step (Or.inl (step_to_suffix h))) run,
-      .ended ⟨erased, publicByte, ended, by rwa [erased.calls]⟩, nofun, fun _ _ clearT clearS => ⟨keeps_exit clearT edge, keeps_exit_run clearS run⟩⟩
-  | ended post =>
-    cases running
-    obtain ⟨rfl, rfl⟩ := Steps.let_step_inv step
-    exact ⟨1, _, _, .cons (Steps.let_step _ _) .refl, .returned post, nofun, fun _ _ _ _ => ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩⟩
+  | cleanup h => exact reuse_cleanup programs.zero (.cleanup h) running step
+  | published r p w a => exact reuse_cleanup programs.zero (.published r p w a) running step
+  | exit r p w a => exact reuse_cleanup programs.zero (.exit r p w a) running step
+  | ended h => exact reuse_cleanup programs.zero (.ended h) running step
   | returned => cases running
 
 theorem phase_step {m : Model} (programs : RelatedPrograms m) {t s : Slot} {e : Source.Expr}

@@ -53,14 +53,14 @@ theorem overwrite_phase {m : Model} {p : Sparse.Place} {v w oldT oldS : Sparse.S
   | discard held => exact .discard (PhaseScheduler.Peer.overwrite_active policy.toSeparate values presentT presentS held)
   | later phase => exact .later (PhaseScheduler.Peer.overwrite_phase policy.toSeparate values presentT presentS phase)
 
-private theorem framed_loads {m : Model} {t s : Sparse.State} (held : Reserved m t s) :
+theorem framed_loads {m : Model} {t s : Sparse.State} (held : Reserved m t s) :
     Activation.Step m.targetProgram t m.restFT (.inl (afterCopy m true)) t ∧
     Activation.Step m.sourceProgram s m.restFS (.inl (afterCopy m false)) s ∧
     Activation.Step m.targetProgram t (afterCopy m true) (.inl (atStore m true)) t ∧
     Activation.Step m.sourceProgram s (afterCopy m false) (.inl (atStore m false)) s :=
   Activation.cousin_load_steps m.atGT m.atGS held.world.framed held.size held.cleanup
 
-private theorem keeps_cousin_store {m : Model} {p : Sparse.Place} {s : Sparse.State}
+theorem keeps_cousin_store {m : Model} {p : Sparse.Place} {s : Sparse.State}
     (apart : p.location.1 ≠ m.loc.1) (value : Int) :
     Keeps p s (Activation.activatedCousinState s m.loc m.root m.via value) := by
   have different : p.location ≠ m.loc := fun h => apart (congrArg Prod.fst h)

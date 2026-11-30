@@ -63,12 +63,15 @@ inductive PrefixPairFor (m : Model) (phase : Slot → Slot → Prop) : Nat → S
 abbrev PrefixPair (m : Model) := PrefixPairFor m (Phase m)
 
 /-- The caller and each peer are read from the original physical pools. -/
-@[expose] def RelatedFor (m : Model) (phase : Slot → Slot → Prop)
+@[expose] def RelatedWith (m : Model) (phase : Slot → Slot → Prop) (grammar : Pool → Prop)
     (footprints : List Footprint) (target source : Pool) : Prop :=
   ∃ t s, target.threads[0]? = some t ∧ source.threads[0]? = some s ∧
     Frames m.scalarRel footprints target source ∧
     ((∃ n, PrefixPairFor m phase (n + 1) (t, target.state) (s, source.state)) ∨
-      phase (t, target.state) (s, source.state) ∧ SourceGrammar m source)
+      phase (t, target.state) (s, source.state) ∧ grammar source)
+
+@[expose] def RelatedFor (m : Model) (phase : Slot → Slot → Prop) :=
+  RelatedWith m phase (SourceGrammar m)
 
 @[expose] def Related (m : Model) := RelatedFor m (Phase m)
 
