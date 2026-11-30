@@ -43,7 +43,8 @@ theorem run_request (g : UnitTable N m) (i : Fin N) :
         (fun reply => run g (g.reply i reply.1 reply.2)) :=
   run_request_proof g i
 
-theorem hasTrace_observation (t : Silmaril.Elgot.ITree.Tree Events Result) (p : FiniteTrace) :
+theorem hasTrace_observation {A : Type} (t : Silmaril.Elgot.ITree.Tree Events A)
+    (p : Silmaril.Elgot.ITree.Trace Events A) :
     HasTrace t p ↔ match observation p with
       | none => True
       | some (r,w) => HasTrace t (trace w r) :=

@@ -16,9 +16,9 @@ public section
 
 namespace Silmaril.Elgot
 
-universe u
+universe u v w
 
-variable {m n : Type u → Type u} [Monad m] [LawfulMonad m] [Iterate m]
+variable {m : Type u → Type v} {n : Type u → Type w} [Monad m] [LawfulMonad m] [Iterate m]
   [Monad n] [LawfulMonad n] [Iterate n]
 
 namespace Embedding

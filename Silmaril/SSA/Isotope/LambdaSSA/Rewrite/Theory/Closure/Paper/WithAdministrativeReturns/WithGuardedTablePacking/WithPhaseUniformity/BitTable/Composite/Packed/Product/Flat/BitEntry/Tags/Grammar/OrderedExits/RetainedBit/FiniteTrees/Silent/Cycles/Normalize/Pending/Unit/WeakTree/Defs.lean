@@ -35,30 +35,37 @@ variable {N m : Nat}
 noncomputable def run (g : UnitTable N m) (a : ResidualAction N m) : Silmaril.Elgot.ITree.Tree Events Result :=
   Check.Refinement.Ordered.denote request g a
 
-/-- Run the same literal LambdaSSA region at an actual public Bit input. -/
-noncomputable def runRegion (g : UnitTable N m) (a : Bool → ResidualAction N m) (b : Bool) : Silmaril.Elgot.ITree.Tree Events Result :=
+/-- Run the written LambdaSSA region with the actual public constructor. -/
+noncomputable def runLiteral (r : Region Instr) (q : Bool) : Silmaril.Elgot.ITree.Tree Events Result :=
   Semantics.Interaction.region interpretation.raw
-    (Semantics.extend (fun _ => .unit) (encodeBit (bit b))) (g.enter a)
+    (Semantics.extend (fun _ => .unit) (encodeBit (bit q))) r
+
+/-- Run the same literal Unit region at an actual public Bit input. -/
+noncomputable def runRegion (g : UnitTable N m) (a : Bool → ResidualAction N m) (q : Bool) :
+    Silmaril.Elgot.ITree.Tree Events Result :=
+  runLiteral (g.enter a) q
 
 abbrev FiniteTrace := Silmaril.Elgot.ITree.Trace Events Result
 
+variable {A : Type}
+
 /-- The tagged observer ends at a pending request or at an exact positional
 return with its encoded Bit payload. -/
-def endpoint : Except RequestTag Result → FiniteTrace
+def endpoint : Except RequestTag A → Silmaril.Elgot.ITree.Trace Events A
   | .error key => .request (.ask key)
   | .ok r => .result r
 
-def prepend (e : Event) (p : FiniteTrace) : FiniteTrace :=
+def prepend (e : Event) (p : Silmaril.Elgot.ITree.Trace Events A) : Silmaril.Elgot.ITree.Trace Events A :=
   .exchange (.ask (e.label, e.query)) (e.right, e.payload) p
 
 /-- Translate only completed exchanges into the trace prefix. The pending
 request, if any, consumes no reply. -/
-def trace (w : Word) (r : Except RequestTag Result) : FiniteTrace :=
+def trace (w : Word) (r : Except RequestTag A) : Silmaril.Elgot.ITree.Trace Events A :=
   w.toList.foldr prepend (endpoint r)
 
 /-- A weak trace ending just after an exchange requires only that its final
 request was visible, since the supplied reply has no further obligation. -/
-def observation : FiniteTrace → Option (Except RequestTag Result × Word)
+def observation : Silmaril.Elgot.ITree.Trace Events A → Option (Except RequestTag A × Word)
   | .prefix => none
   | .result r => some (.ok r, 1)
   | .request (.ask key) => some (.error key, 1)

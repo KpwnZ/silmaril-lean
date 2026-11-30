@@ -139,13 +139,15 @@ theorem outcomes_trace_proof (g : UnitTable N m) (a : ResidualAction N m) (w : W
     (r,w) ∈ (action g.row a).outcomes ↔ HasTrace (run g a) (trace w r) :=
   outcomes_trace_list g r w.toList a
 
-private theorem trace_cons (op q : Bool) (reply : Bool × Bool) (w : Word) (r : Except RequestTag Result) :
+private theorem trace_cons {A : Type} (op q : Bool) (reply : Bool × Bool) (w : Word)
+    (r : Except RequestTag A) :
     trace (FreeMonoid.of (event op q reply) * w) r =
       .exchange (Finite.Event.ask (op,q)) reply (trace w r) := by
   cases reply
   rfl
 
-theorem hasTrace_observation_proof (t : Silmaril.Elgot.ITree.Tree Events Result) (p : FiniteTrace) :
+theorem hasTrace_observation_proof {A : Type} (t : Silmaril.Elgot.ITree.Tree Events A)
+    (p : Silmaril.Elgot.ITree.Trace Events A) :
     HasTrace t p ↔ match observation p with
       | none => True
       | some (r,w) => HasTrace t (trace w r) := by
