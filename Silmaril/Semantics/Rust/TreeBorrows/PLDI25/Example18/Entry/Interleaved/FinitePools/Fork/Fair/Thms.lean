@@ -90,6 +90,19 @@ theorem child_at_boundary {m : Model} {fs : List Footprint} {j : Nat} {parent ch
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Fair.child_at_boundary
     round omittedT
 
+/-- Reblock the actual round sequence for any checked ranked match on
+the existing growing-pool primitive. -/
+theorem match_rounds_for {tp sp : OpenCall.Program} {t s : Pool}
+    (sim : RankedSimulation tp sp) (related : sim.related t s)
+    (safe : Finite.Safe sp s) (target : Run tp t) (fair : target.Fair) :
+    ∃ source : Run sp s, source.Fair ∧
+      ∃ index : Nat → Nat, index 0 = 0 ∧
+        (∀ n, sim.related (target.pool (index n)) (source.pool n)) ∧
+        ∀ n, ∃ count, count ≠ 0 ∧ index (n + 1) = index n + count ∧
+          MatchesSchedule (roundSchedule target.schedule (index n) count) (source.schedule n) :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Fair.match_rounds_for
+    sim related safe target fair
+
 /-- Match a fair target run by grouping nonempty contiguous intervals of target rounds,
 preserving physical indices and the current footprint policy at every source
 boundary. -/
