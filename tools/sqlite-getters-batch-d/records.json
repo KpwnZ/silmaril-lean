@@ -1,0 +1,627 @@
+{
+  "crossBinaryReuseCredit": 0,
+  "distinctStreams": {
+    "sqlite3_backup_pagecount": 1,
+    "sqlite3_backup_remaining": 1,
+    "sqlite3_context_db_handle": 1,
+    "sqlite3_db_mutex": 1,
+    "sqlite3_user_data": 1,
+    "sqlite3_value_encoding": 1,
+    "sqlite3_vtab_distinct": 1
+  },
+  "fixturePR": 5510,
+  "fixtureSha256": "a9df95f55ba2c82be4d83e2c7c6c0844c1d8aa68099db328cde32acb7d41a782",
+  "profiles": {
+    "matrix-3.54.1-clang": {
+      "absentMacros": [
+        "SQLITE_ENABLE_API_ARMOR",
+        "SQLITE_DEBUG",
+        "SQLITE_OMIT_VIRTUALTABLE"
+      ],
+      "definedMacros": {
+        "NDEBUG": "1",
+        "SQLITE_THREADSAFE": "1",
+        "SQLITE_VERSION_NUMBER": "3054001"
+      },
+      "elfSha256": "9b61e3043068618f03016f856ac61f3ff2a5ecbf029864e6ab38934bf1804d37",
+      "macrosSha256": "9163bc6148a60b948c70ac918a3b8ff0ea6a9f9c4b4cef9b994fd4e65cf149eb",
+      "path": "3.54.1/clang-O2/libsqlite3.so"
+    },
+    "matrix-3.54.1-gcc": {
+      "absentMacros": [
+        "SQLITE_ENABLE_API_ARMOR",
+        "SQLITE_DEBUG",
+        "SQLITE_OMIT_VIRTUALTABLE"
+      ],
+      "definedMacros": {
+        "NDEBUG": "1",
+        "SQLITE_THREADSAFE": "1",
+        "SQLITE_VERSION_NUMBER": "3054001"
+      },
+      "elfSha256": "31d32767089dadc634fc6b07f5975fe8371a2c2d5765e35cea6fe0a82166ac06",
+      "macrosSha256": "deca67950a2b9d1f3811da2018a5abd0eec07986b3b69c08dcd0f83ee6257ae4",
+      "path": "3.54.1/gcc-O2/libsqlite3.so"
+    }
+  },
+  "rows": [
+    {
+      "abi": "sysv64",
+      "bodyHex": "8b473cc3",
+      "bodySha256": "ac1bd957c636242fc95bb93e008a40d1a303e40cbba239249b3e4a672245990f",
+      "entryOffset": 0,
+      "extent": {
+        "address": 158544,
+        "fileOffset": 158544,
+        "sectionIndex": 12,
+        "sha256": "31d32767089dadc634fc6b07f5975fe8371a2c2d5765e35cea6fe0a82166ac06",
+        "size": 4,
+        "symbolIndex": 1560,
+        "symbolTable": 33
+      },
+      "fieldReadBound": 1,
+      "instructionStream": [
+        "mov eax,DWORD PTR [rdi+0x3c]",
+        "ret"
+      ],
+      "plan": "Silmaril.X86.SqliteGetters.Stock35401.backupRemainingPlan",
+      "profile": "matrix-3.54.1-gcc",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "sqlite3_backup.nRemaining",
+          "offset": 60,
+          "width": 4
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "width": 8
+        }
+      ],
+      "spec": "Silmaril.X86.SqliteGetters.Stock35401.backupRemainingSpec",
+      "symbol": "sqlite3_backup_remaining",
+      "theorem": "Silmaril.X86.SqliteGetters.Stock35401.gcc_sqlite3_backup_remaining"
+    },
+    {
+      "abi": "sysv64",
+      "bodyHex": "8b4740c3",
+      "bodySha256": "f6864e23687e39e0427e9798a06b84e006fb1e606ae6673ae1bb007f6fbd9e45",
+      "entryOffset": 0,
+      "extent": {
+        "address": 158560,
+        "fileOffset": 158560,
+        "sectionIndex": 12,
+        "sha256": "31d32767089dadc634fc6b07f5975fe8371a2c2d5765e35cea6fe0a82166ac06",
+        "size": 4,
+        "symbolIndex": 1889,
+        "symbolTable": 33
+      },
+      "fieldReadBound": 1,
+      "instructionStream": [
+        "mov eax,DWORD PTR [rdi+0x40]",
+        "ret"
+      ],
+      "plan": "Silmaril.X86.SqliteGetters.Stock35401.backupPagecountPlan",
+      "profile": "matrix-3.54.1-gcc",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "sqlite3_backup.nPagecount",
+          "offset": 64,
+          "width": 4
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "width": 8
+        }
+      ],
+      "spec": "Silmaril.X86.SqliteGetters.Stock35401.backupPagecountSpec",
+      "symbol": "sqlite3_backup_pagecount",
+      "theorem": "Silmaril.X86.SqliteGetters.Stock35401.gcc_sqlite3_backup_pagecount"
+    },
+    {
+      "abi": "sysv64",
+      "bodyHex": "488b4718c3",
+      "bodySha256": "87b488c93c952c68bc55fb37a790b7103a651a90bd3a077a4f75297fa846f60b",
+      "entryOffset": 0,
+      "extent": {
+        "address": 164048,
+        "fileOffset": 164048,
+        "sectionIndex": 12,
+        "sha256": "31d32767089dadc634fc6b07f5975fe8371a2c2d5765e35cea6fe0a82166ac06",
+        "size": 5,
+        "symbolIndex": 1711,
+        "symbolTable": 33
+      },
+      "fieldReadBound": 1,
+      "instructionStream": [
+        "mov rax,QWORD PTR [rdi+0x18]",
+        "ret"
+      ],
+      "plan": "Silmaril.X86.SqliteGetters.Stock35401.dbMutexPlan",
+      "profile": "matrix-3.54.1-gcc",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "sqlite3.mutex",
+          "offset": 24,
+          "width": 8
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "width": 8
+        }
+      ],
+      "spec": "Silmaril.X86.SqliteGetters.Stock35401.dbMutexSpec",
+      "symbol": "sqlite3_db_mutex",
+      "theorem": "Silmaril.X86.SqliteGetters.Stock35401.gcc_sqlite3_db_mutex"
+    },
+    {
+      "abi": "sysv64",
+      "bodyHex": "0fb64716c3",
+      "bodySha256": "63730c7c5f744823f6747361e65f69b558b030f8a39157cb9c9925e47a27727b",
+      "entryOffset": 0,
+      "extent": {
+        "address": 159200,
+        "fileOffset": 159200,
+        "sectionIndex": 12,
+        "sha256": "31d32767089dadc634fc6b07f5975fe8371a2c2d5765e35cea6fe0a82166ac06",
+        "size": 5,
+        "symbolIndex": 1782,
+        "symbolTable": 33
+      },
+      "fieldReadBound": 1,
+      "instructionStream": [
+        "movzx eax,BYTE PTR [rdi+0x16]",
+        "ret"
+      ],
+      "plan": "Silmaril.X86.SqliteGetters.Stock35401.valueEncodingPlan",
+      "profile": "matrix-3.54.1-gcc",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "sqlite3_value.enc",
+          "offset": 22,
+          "width": 1
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "width": 8
+        }
+      ],
+      "spec": "Silmaril.X86.SqliteGetters.Stock35401.valueEncodingSpec",
+      "symbol": "sqlite3_value_encoding",
+      "theorem": "Silmaril.X86.SqliteGetters.Stock35401.gcc_sqlite3_value_encoding"
+    },
+    {
+      "abi": "sysv64",
+      "bodyHex": "8b4770c3",
+      "bodySha256": "6be0459f463d0e76315a5ba22be2eb7c01a450727597a72dd3367b1f7782577e",
+      "entryOffset": 0,
+      "extent": {
+        "address": 162528,
+        "fileOffset": 162528,
+        "sectionIndex": 12,
+        "sha256": "31d32767089dadc634fc6b07f5975fe8371a2c2d5765e35cea6fe0a82166ac06",
+        "size": 4,
+        "symbolIndex": 1593,
+        "symbolTable": 33
+      },
+      "fieldReadBound": 1,
+      "instructionStream": [
+        "mov eax,DWORD PTR [rdi+0x70]",
+        "ret"
+      ],
+      "plan": "Silmaril.X86.SqliteGetters.Stock35401.vtabDistinctPlan",
+      "profile": "matrix-3.54.1-gcc",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "appended HiddenIndexInfo.eDistinct",
+          "offset": 112,
+          "width": 4
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "width": 8
+        }
+      ],
+      "spec": "Silmaril.X86.SqliteGetters.Stock35401.vtabDistinctSpec",
+      "symbol": "sqlite3_vtab_distinct",
+      "theorem": "Silmaril.X86.SqliteGetters.Stock35401.gcc_sqlite3_vtab_distinct"
+    },
+    {
+      "abi": "sysv64",
+      "bodyHex": "488b07488b4018c3",
+      "bodySha256": "6488ad41a51f0a3058913622e765f9aa587d4ba493a16d7d8d32de21d41d9300",
+      "entryOffset": 0,
+      "extent": {
+        "address": 159936,
+        "fileOffset": 159936,
+        "sectionIndex": 12,
+        "sha256": "31d32767089dadc634fc6b07f5975fe8371a2c2d5765e35cea6fe0a82166ac06",
+        "size": 8,
+        "symbolIndex": 1774,
+        "symbolTable": 33
+      },
+      "fieldReadBound": 2,
+      "instructionStream": [
+        "mov rax,QWORD PTR [rdi]",
+        "mov rax,QWORD PTR [rax+0x18]",
+        "ret"
+      ],
+      "plan": "Silmaril.X86.SqliteGetters.Stock35401.contextDbHandlePlan",
+      "profile": "matrix-3.54.1-gcc",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "sqlite3_context.pOut",
+          "offset": 0,
+          "width": 8
+        },
+        {
+          "base": "previous",
+          "field": "sqlite3_value.db",
+          "offset": 24,
+          "width": 8
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "width": 8
+        }
+      ],
+      "spec": "Silmaril.X86.SqliteGetters.Stock35401.contextDbHandleSpec",
+      "symbol": "sqlite3_context_db_handle",
+      "theorem": "Silmaril.X86.SqliteGetters.Stock35401.gcc_sqlite3_context_db_handle"
+    },
+    {
+      "abi": "sysv64",
+      "bodyHex": "488b4708488b4008c3",
+      "bodySha256": "acf3a5b6d0b2da80bf0b4d97165d634aa99c3e578e140e00e28786081518b998",
+      "entryOffset": 0,
+      "extent": {
+        "address": 159920,
+        "fileOffset": 159920,
+        "sectionIndex": 12,
+        "sha256": "31d32767089dadc634fc6b07f5975fe8371a2c2d5765e35cea6fe0a82166ac06",
+        "size": 9,
+        "symbolIndex": 1587,
+        "symbolTable": 33
+      },
+      "fieldReadBound": 2,
+      "instructionStream": [
+        "mov rax,QWORD PTR [rdi+0x8]",
+        "mov rax,QWORD PTR [rax+0x8]",
+        "ret"
+      ],
+      "plan": "Silmaril.X86.SqliteGetters.Stock35401.userDataPlan",
+      "profile": "matrix-3.54.1-gcc",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "sqlite3_context.pFunc",
+          "offset": 8,
+          "width": 8
+        },
+        {
+          "base": "previous",
+          "field": "FuncDef.pUserData",
+          "offset": 8,
+          "width": 8
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "width": 8
+        }
+      ],
+      "spec": "Silmaril.X86.SqliteGetters.Stock35401.userDataSpec",
+      "symbol": "sqlite3_user_data",
+      "theorem": "Silmaril.X86.SqliteGetters.Stock35401.gcc_sqlite3_user_data"
+    },
+    {
+      "abi": "sysv64",
+      "bodyHex": "8b473cc3",
+      "bodySha256": "ac1bd957c636242fc95bb93e008a40d1a303e40cbba239249b3e4a672245990f",
+      "entryOffset": 0,
+      "extent": {
+        "address": 96576,
+        "fileOffset": 96576,
+        "sectionIndex": 12,
+        "sha256": "9b61e3043068618f03016f856ac61f3ff2a5ecbf029864e6ab38934bf1804d37",
+        "size": 4,
+        "symbolIndex": 1540,
+        "symbolTable": 32
+      },
+      "fieldReadBound": 1,
+      "instructionStream": [
+        "mov eax,DWORD PTR [rdi+0x3c]",
+        "ret"
+      ],
+      "plan": "Silmaril.X86.SqliteGetters.Stock35401.backupRemainingPlan",
+      "profile": "matrix-3.54.1-clang",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "sqlite3_backup.nRemaining",
+          "offset": 60,
+          "width": 4
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "width": 8
+        }
+      ],
+      "spec": "Silmaril.X86.SqliteGetters.Stock35401.backupRemainingSpec",
+      "symbol": "sqlite3_backup_remaining",
+      "theorem": "Silmaril.X86.SqliteGetters.Stock35401.clang_sqlite3_backup_remaining"
+    },
+    {
+      "abi": "sysv64",
+      "bodyHex": "8b4740c3",
+      "bodySha256": "f6864e23687e39e0427e9798a06b84e006fb1e606ae6673ae1bb007f6fbd9e45",
+      "entryOffset": 0,
+      "extent": {
+        "address": 96592,
+        "fileOffset": 96592,
+        "sectionIndex": 12,
+        "sha256": "9b61e3043068618f03016f856ac61f3ff2a5ecbf029864e6ab38934bf1804d37",
+        "size": 4,
+        "symbolIndex": 1869,
+        "symbolTable": 32
+      },
+      "fieldReadBound": 1,
+      "instructionStream": [
+        "mov eax,DWORD PTR [rdi+0x40]",
+        "ret"
+      ],
+      "plan": "Silmaril.X86.SqliteGetters.Stock35401.backupPagecountPlan",
+      "profile": "matrix-3.54.1-clang",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "sqlite3_backup.nPagecount",
+          "offset": 64,
+          "width": 4
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "width": 8
+        }
+      ],
+      "spec": "Silmaril.X86.SqliteGetters.Stock35401.backupPagecountSpec",
+      "symbol": "sqlite3_backup_pagecount",
+      "theorem": "Silmaril.X86.SqliteGetters.Stock35401.clang_sqlite3_backup_pagecount"
+    },
+    {
+      "abi": "sysv64",
+      "bodyHex": "488b4718c3",
+      "bodySha256": "87b488c93c952c68bc55fb37a790b7103a651a90bd3a077a4f75297fa846f60b",
+      "entryOffset": 0,
+      "extent": {
+        "address": 143264,
+        "fileOffset": 143264,
+        "sectionIndex": 12,
+        "sha256": "9b61e3043068618f03016f856ac61f3ff2a5ecbf029864e6ab38934bf1804d37",
+        "size": 5,
+        "symbolIndex": 1691,
+        "symbolTable": 32
+      },
+      "fieldReadBound": 1,
+      "instructionStream": [
+        "mov rax,QWORD PTR [rdi+0x18]",
+        "ret"
+      ],
+      "plan": "Silmaril.X86.SqliteGetters.Stock35401.dbMutexPlan",
+      "profile": "matrix-3.54.1-clang",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "sqlite3.mutex",
+          "offset": 24,
+          "width": 8
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "width": 8
+        }
+      ],
+      "spec": "Silmaril.X86.SqliteGetters.Stock35401.dbMutexSpec",
+      "symbol": "sqlite3_db_mutex",
+      "theorem": "Silmaril.X86.SqliteGetters.Stock35401.clang_sqlite3_db_mutex"
+    },
+    {
+      "abi": "sysv64",
+      "bodyHex": "0fb64716c3",
+      "bodySha256": "63730c7c5f744823f6747361e65f69b558b030f8a39157cb9c9925e47a27727b",
+      "entryOffset": 0,
+      "extent": {
+        "address": 98176,
+        "fileOffset": 98176,
+        "sectionIndex": 12,
+        "sha256": "9b61e3043068618f03016f856ac61f3ff2a5ecbf029864e6ab38934bf1804d37",
+        "size": 5,
+        "symbolIndex": 1762,
+        "symbolTable": 32
+      },
+      "fieldReadBound": 1,
+      "instructionStream": [
+        "movzx eax,BYTE PTR [rdi+0x16]",
+        "ret"
+      ],
+      "plan": "Silmaril.X86.SqliteGetters.Stock35401.valueEncodingPlan",
+      "profile": "matrix-3.54.1-clang",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "sqlite3_value.enc",
+          "offset": 22,
+          "width": 1
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "width": 8
+        }
+      ],
+      "spec": "Silmaril.X86.SqliteGetters.Stock35401.valueEncodingSpec",
+      "symbol": "sqlite3_value_encoding",
+      "theorem": "Silmaril.X86.SqliteGetters.Stock35401.clang_sqlite3_value_encoding"
+    },
+    {
+      "abi": "sysv64",
+      "bodyHex": "8b4770c3",
+      "bodySha256": "6be0459f463d0e76315a5ba22be2eb7c01a450727597a72dd3367b1f7782577e",
+      "entryOffset": 0,
+      "extent": {
+        "address": 134416,
+        "fileOffset": 134416,
+        "sectionIndex": 12,
+        "sha256": "9b61e3043068618f03016f856ac61f3ff2a5ecbf029864e6ab38934bf1804d37",
+        "size": 4,
+        "symbolIndex": 1573,
+        "symbolTable": 32
+      },
+      "fieldReadBound": 1,
+      "instructionStream": [
+        "mov eax,DWORD PTR [rdi+0x70]",
+        "ret"
+      ],
+      "plan": "Silmaril.X86.SqliteGetters.Stock35401.vtabDistinctPlan",
+      "profile": "matrix-3.54.1-clang",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "appended HiddenIndexInfo.eDistinct",
+          "offset": 112,
+          "width": 4
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "width": 8
+        }
+      ],
+      "spec": "Silmaril.X86.SqliteGetters.Stock35401.vtabDistinctSpec",
+      "symbol": "sqlite3_vtab_distinct",
+      "theorem": "Silmaril.X86.SqliteGetters.Stock35401.clang_sqlite3_vtab_distinct"
+    },
+    {
+      "abi": "sysv64",
+      "bodyHex": "488b07488b4018c3",
+      "bodySha256": "6488ad41a51f0a3058913622e765f9aa587d4ba493a16d7d8d32de21d41d9300",
+      "entryOffset": 0,
+      "extent": {
+        "address": 102784,
+        "fileOffset": 102784,
+        "sectionIndex": 12,
+        "sha256": "9b61e3043068618f03016f856ac61f3ff2a5ecbf029864e6ab38934bf1804d37",
+        "size": 8,
+        "symbolIndex": 1754,
+        "symbolTable": 32
+      },
+      "fieldReadBound": 2,
+      "instructionStream": [
+        "mov rax,QWORD PTR [rdi]",
+        "mov rax,QWORD PTR [rax+0x18]",
+        "ret"
+      ],
+      "plan": "Silmaril.X86.SqliteGetters.Stock35401.contextDbHandlePlan",
+      "profile": "matrix-3.54.1-clang",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "sqlite3_context.pOut",
+          "offset": 0,
+          "width": 8
+        },
+        {
+          "base": "previous",
+          "field": "sqlite3_value.db",
+          "offset": 24,
+          "width": 8
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "width": 8
+        }
+      ],
+      "spec": "Silmaril.X86.SqliteGetters.Stock35401.contextDbHandleSpec",
+      "symbol": "sqlite3_context_db_handle",
+      "theorem": "Silmaril.X86.SqliteGetters.Stock35401.clang_sqlite3_context_db_handle"
+    },
+    {
+      "abi": "sysv64",
+      "bodyHex": "488b4708488b4008c3",
+      "bodySha256": "acf3a5b6d0b2da80bf0b4d97165d634aa99c3e578e140e00e28786081518b998",
+      "entryOffset": 0,
+      "extent": {
+        "address": 102768,
+        "fileOffset": 102768,
+        "sectionIndex": 12,
+        "sha256": "9b61e3043068618f03016f856ac61f3ff2a5ecbf029864e6ab38934bf1804d37",
+        "size": 9,
+        "symbolIndex": 1567,
+        "symbolTable": 32
+      },
+      "fieldReadBound": 2,
+      "instructionStream": [
+        "mov rax,QWORD PTR [rdi+0x8]",
+        "mov rax,QWORD PTR [rax+0x8]",
+        "ret"
+      ],
+      "plan": "Silmaril.X86.SqliteGetters.Stock35401.userDataPlan",
+      "profile": "matrix-3.54.1-clang",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "sqlite3_context.pFunc",
+          "offset": 8,
+          "width": 8
+        },
+        {
+          "base": "previous",
+          "field": "FuncDef.pUserData",
+          "offset": 8,
+          "width": 8
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "width": 8
+        }
+      ],
+      "spec": "Silmaril.X86.SqliteGetters.Stock35401.userDataSpec",
+      "symbol": "sqlite3_user_data",
+      "theorem": "Silmaril.X86.SqliteGetters.Stock35401.clang_sqlite3_user_data"
+    }
+  ],
+  "schema": "sqlite-getters-batch-d/v1",
+  "sourceSha256": {
+    "sqlite3.c": "0c657666d819f261cc4007526ad57e1669de9949df7a8ea847aa284a2bf0ee52",
+    "sqlite3.h": "d6c84557261893439b341d2e6c35187ae3ea24fbfd843ad94616f72d89242b8c"
+  }
+}

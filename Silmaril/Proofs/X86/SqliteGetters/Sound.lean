@@ -6,7 +6,7 @@ public section
 
 namespace Silmaril.Proofs.X86.SqliteGetters
 
-open Silmaril.X86 (MState State Word Byte Flags AluOp)
+open Silmaril.X86 (MState State Word Byte Flags AluOp Reg)
 open Silmaril.X86.Ext
 open Silmaril.X86.PureLeaf (CallReady)
 open Silmaril.X86.MemEvent (Event extAccesses memEv rmEv popEv)
@@ -214,5 +214,134 @@ theorem libversionSound {body : Body} {slot address : Nat} {bytes : List Byte} {
   have path := qwordPath (offset := 0) load ret mapped.loaded (pc := m.core.rip) (by simpa [atBias] using mapped.rip)
     abi (ea _) bound.2 (flags := m.core.flags)
   simpa using path
+
+private theorem atHead {body : Body} {pc : Nat} {instr : Instr} {tail : List Byte}
+    (suffix : body.bytes.drop pc = encode instr ++ tail) :
+    At body pc (encode instr).length instr := by
+  constructor
+  · have length := congrArg List.length suffix
+    have pos := (decode_length (decode_encode instr)).2.1
+    simp only [List.length_drop, List.length_append] at length
+    omega
+  · rw [suffix, List.take_append_of_le_length (Nat.le_refl _), List.take_length]
+    exact decode_encode instr
+
+private theorem nextSuffix {body : Body} {pc : Nat} {instr : Instr} {tail : List Byte}
+    (suffix : body.bytes.drop pc = encode instr ++ tail) :
+    body.bytes.drop (pc + (encode instr).length) = tail := by
+  rw [← List.drop_drop, suffix]
+  simp
+
+private theorem fieldAddress {m : MState} {src : Reg} {offset width : Nat} {value : Word}
+    (ok : offset < 2 ^ 31) (span : ReadSpan m.memory (m.core.read src) offset width value) (next : Word) :
+    ((Mem.ofReg src none (BitVec.ofNat 32 offset)).addr m.core next).toNat =
+      (m.core.read src).toNat + offset := by
+  have disp : (BitVec.ofNat 32 offset).signExtend 64 = BitVec.ofNat 64 offset := by
+    rw [BitVec.signExtend_eq_setWidth_of_msb_false]
+    · apply BitVec.eq_of_toNat_eq
+      simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat]
+      rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    · rw [BitVec.msb_eq_decide, BitVec.toNat_ofNat, decide_eq_false_iff_not,
+        Nat.mod_eq_of_lt (by omega)]
+      omega
+  simp only [Mem.addr, Mem.ofReg, Base.value_reg, Option.map_none, Option.getD_none,
+    BitVec.add_zero, disp]
+  exact toNat_add_ofNat (by have := span.2.1; omega)
+
+private theorem fieldStep {body : Body} {base exit : Word} {m : MState} {pc len offset : Nat}
+    {src : Reg} {width : FieldWidth} {value : BitVec width.bits}
+    (loaded : Loaded m.memory base body.bytes) (whereAt : m.core.rip = atBias base pc)
+    (load : At body pc len (fieldLoad src offset width)) (ok : offset < 2 ^ 31)
+    (span : ReadSpan m.memory (m.core.read src) offset width.bytes (value.setWidth 64)) :
+    stepOpt exit m = some
+      ⟨{ m.core.write .rax (value.setWidth 64) with rip := atBias base (pc + len) }, m.memory⟩ ∧
+    extAccesses (fieldLoad src offset width) m.core len =
+      [⟨.load, (m.core.read src).toNat + offset, width.bytes, false⟩] := by
+  have ea := fieldAddress ok span
+  have held := span.2.2
+  have bitsFit : width.bits ≤ 64 := by cases width <;> decide
+  have valueNat := BitVec.toNat_setWidth_of_le (b := value) bitsFit
+  have valueFits := value.isLt
+  constructor
+  · cases width
+    · refine stepOpt_movx_mem_mk loaded whereAt load.fits load.decoded (ea _) rfl held ?_
+      apply BitVec.eq_of_toNat_eq
+      simp only [Bool.false_eq_true, ↓reduceIte, Narrow.bits, Sz.bits, Narrow.bytes,
+        valueNat, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
+      change value.toNat < 2 ^ 8 at valueFits
+      omega
+    · refine stepOpt_load_mk loaded whereAt load.fits load.decoded (ea _) rfl held ?_
+      apply BitVec.eq_of_toNat_eq
+      simp only [Sz.bits, Sz.bytes, valueNat, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
+      change value.toNat < 2 ^ 32 at valueFits
+      omega
+    · refine stepOpt_load_mk loaded whereAt load.fits load.decoded (ea _) rfl held ?_
+      apply BitVec.eq_of_toNat_eq
+      simp only [Sz.bits, Sz.bytes, valueNat, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
+      change value.toNat < 2 ^ 64 at valueFits
+      omega
+  · cases width <;>
+      simpa [fieldLoad, FieldWidth.load, FieldWidth.bytes, FieldWidth.bits, extAccesses,
+        rmEv, memEv, Sz.bytes, Narrow.bytes] using ea (m.core.rip + BitVec.ofNat 64 len)
+
+private theorem planPath {body : Body} {anchor exit : Word} (plan : ReadPlan)
+    {m : MState} {src : Reg} {pc : Nat} {fields : plan.Fields}
+    (loaded : Loaded m.memory anchor body.bytes) (whereAt : m.core.rip = atBias anchor pc)
+    (abi : CallReady m exit) (suffix : body.bytes.drop pc = plan.code src)
+    (offsets : plan.displacementsFit = true)
+    (readable : plan.Readable m.memory (m.core.read src) fields) :
+    ReturnsWithAccesses exit m (Final m exit (plan.result fields) m.core.flags)
+      (plan.accesses (m.core.read src) fields ++ [returnRead m]) := by
+  induction plan generalizing m src pc with
+  | field offset width =>
+    have suffix' : body.bytes.drop pc = encode (fieldLoad src offset width) ++ encode .ret := suffix
+    have ret := atHead ((nextSuffix suffix').trans (List.append_nil _).symm)
+    have load := atHead suffix'
+    obtain ⟨step, access⟩ := fieldStep loaded whereAt load (of_decide_eq_true offsets) readable
+    exact advance load loaded whereAt step access (returnAfterWrite ret loaded rfl abi)
+  | follow offset tail ih =>
+    obtain ⟨pointer, fields⟩ := fields
+    obtain ⟨head, later⟩ := Bool.and_eq_true_iff.mp offsets
+    have suffix' : body.bytes.drop pc = encode (fieldLoad src offset .qword) ++ tail.code .rax :=
+      suffix
+    have load := atHead suffix'
+    obtain ⟨step, access⟩ := fieldStep loaded whereAt load (of_decide_eq_true head) readable.1
+    let mid : MState :=
+      ⟨{ m.core.write .rax pointer with rip := atBias anchor (pc + (encode (fieldLoad src offset .qword)).length) },
+        m.memory⟩
+    have midReady : CallReady mid exit :=
+      ⟨abi.aligned, abi.stackFits, abi.exitFits, abi.returnSlot⟩
+    have rest := ih (m := mid) (src := .rax) (fields := fields) loaded rfl midReady
+      (nextSuffix suffix') later (by simpa [mid, read_with_rip] using readable.2)
+    have final : Final mid exit (tail.result fields) mid.core.flags =
+        Final m exit (tail.result fields) m.core.flags := by
+      simp [mid, Final, returnCore, State.write, State.read, Silmaril.Machine.RegisterFile.write_shadow]
+    rw [final] at rest
+    have run := advance load loaded whereAt step access rest
+    simpa [ReadPlan.accesses, ReadPlan.result, FieldWidth.bytes, FieldWidth.bits, mid, read_with_rip,
+      returnRead] using run
+
+theorem readPlanSound {body : Body} {plan : ReadPlan} {maxReads : Nat}
+    (accepted : plan.check maxReads body = true) : plan.Correct plan.result body := by
+  obtain ⟨bounds, bytes⟩ := Bool.and_eq_true_iff.mp accepted
+  intro bias m exit fields mapped abi readable
+  exact planPath plan mapped.loaded (pc := 0) (by simpa [atBias] using mapped.rip) abi
+    (of_decide_eq_true bytes) (Bool.and_eq_true_iff.mp bounds).1 readable
+
+private theorem accessesLength (plan : ReadPlan) (base : Word) (fields : plan.Fields) :
+    (plan.accesses base fields).length = plan.readCount := by
+  induction plan generalizing base with
+  | field => rfl
+  | follow offset tail ih =>
+    obtain ⟨pointer, fields⟩ := fields
+    simp [ReadPlan.accesses, ReadPlan.readCount, ih, Nat.add_comm]
+
+theorem readPlanAccessesLe {body : Body} {plan : ReadPlan} {maxReads : Nat}
+    (accepted : plan.check maxReads body = true) (m : MState) (fields : plan.Fields) :
+    (plan.accesses (m.core.read .rdi) fields ++ [returnRead m]).length ≤ maxReads + 1 := by
+  obtain ⟨bounds, _⟩ := Bool.and_eq_true_iff.mp accepted
+  have fits : plan.readCount ≤ maxReads := of_decide_eq_true (Bool.and_eq_true_iff.mp bounds).2
+  simpa only [List.length_append, List.length_cons, List.length_nil, Nat.zero_add, accessesLength]
+    using Nat.add_le_add_right fits 1
 
 end Silmaril.Proofs.X86.SqliteGetters

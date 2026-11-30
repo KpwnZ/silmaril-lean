@@ -30,4 +30,14 @@ theorem libversion_sound {body : Body} {slot address : Nat} {bytes : List Byte} 
     LibversionCorrect slot address bytes body :=
   Silmaril.Proofs.X86.SqliteGetters.libversionSound load ret offset
 
+theorem readPlan_sound {body : Body} {plan : ReadPlan} {maxReads : Nat}
+    (accepted : plan.check maxReads body = true) : plan.Correct plan.result body :=
+  Silmaril.Proofs.X86.SqliteGetters.readPlanSound accepted
+
+/-- Including RET, the trace has at most one more read than the checked field budget. -/
+theorem readPlan_accesses_le {body : Body} {plan : ReadPlan} {maxReads : Nat}
+    (accepted : plan.check maxReads body = true) (m : MState) (fields : plan.Fields) :
+    (plan.accesses (m.core.read .rdi) fields ++ [returnRead m]).length ≤ maxReads + 1 :=
+  Silmaril.Proofs.X86.SqliteGetters.readPlanAccessesLe accepted m fields
+
 end Silmaril.X86.SqliteGetters
