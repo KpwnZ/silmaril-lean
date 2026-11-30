@@ -334,6 +334,16 @@ def putEntry (entry : Entry) : List Entry → List Entry
     if old.keyCode == entry.keyCode then { old with value := entry.value } :: rest
     else old :: putEntry entry rest
 
+/-- Fold the right table in insertion order using the canonical cached key
+codes. On overlap, keep the left key and its position and replace its value. -/
+def unionEntries (left right : List Entry) : List Entry :=
+  right.foldl (fun entries entry => putEntry entry entries) left
+
+def unionDict (left right : Address) : Meaning Value := do
+  let lhs ← dictEntries left
+  let rhs ← dictEntries right
+  allocateDict (unionEntries lhs rhs)
+
 /-- Display entries are checked after both operands evaluate and before the next pair. -/
 def addDisplayEntry (entries : List Entry) (key value : Value) : Meaning (List Entry) :=
   fun state =>
@@ -406,6 +416,7 @@ def repeatContainer (elements : Address → Meaning (List Value))
 /-- The heap expression route also admits sequence operations. Augmentation
 uses its separately staged operation and the scalar-only `eval`. -/
 def ScalarOp.apply : ScalarOp → List Value → Meaning Value
+  | .binary .bitOr, [.dict left, .dict right] => unionDict left right
   | .binary .add, [.string left, .string right] => do
     fromExcept (checkSequenceSize (left.utf8ByteSize + right.utf8ByteSize))
     pure (.string (left ++ right))
@@ -533,6 +544,17 @@ def editCell (address : Address) (edit : Contents → Except Error Contents) : M
         if cell.contents.sameMutableKind contents then
           .ok () { state with heap := state.heap.setIfInBounds address { cell with contents } }
         else .error (.wrongCellKind address) state
+
+/-- Check the left guard even for an empty or aliased right table. The
+already validated right rows are read from the reached heap and copied by
+reference. The result is the original left address. -/
+def unionDictInPlace (left right : Address) : Meaning Value := fun state =>
+  Outcome.resume (editCell left (fun
+    | .dict lhs =>
+      match dictEntries right state with
+      | .ok rhs _ => .ok (.dict (unionEntries lhs rhs))
+      | .error error _ => .error error
+    | _ => .error (.wrongCellKind left)) state) fun () => pure (.dict left)
 
 /-- List edits validate their operands before the mutable-cell write. -/
 def updateCell (address : Address) (edit : List Value → Except Error (List Value)) :

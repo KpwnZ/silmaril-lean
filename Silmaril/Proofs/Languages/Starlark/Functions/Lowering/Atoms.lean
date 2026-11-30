@@ -148,6 +148,7 @@ theorem scalarOpAction (op : ScalarOp) (operands : List Value) : FrameAction (op
   split <;> first
   | exact actionExcept _
   | exact actionBind (actionExcept _) fun _ => actionPure _
+  | exact actionBind (actionDict _) fun _ => actionBind (actionDict _) fun _ => actionAllocateDict _
   | exact concatenateAction actionList actionAllocate _ _
   | exact concatenateAction actionTuple actionAllocateTuple _ _
   | exact repeatAction actionList actionAllocate _ _

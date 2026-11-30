@@ -166,6 +166,7 @@ private theorem keeps_scalarOp (op : ScalarOp) (values : List Value) : Preserves
   split <;> first
   | exact keeps_except _
   | exact keeps_bind (keeps_except _) fun _ => keeps_pure _
+  | exact keeps_bind (keeps_project _ _) fun _ => keeps_bind (keeps_project _ _) fun _ _ => rfl
   | exact keeps_concatenate (fun _ => keeps_project _ _) (fun _ _ => rfl) _ _
   | exact keeps_repeat (fun _ => keeps_project _ _) (fun _ _ => rfl) _ _
 

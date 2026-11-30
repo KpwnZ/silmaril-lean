@@ -190,6 +190,46 @@ Value comparison uses the enclosing budget minus one. Key selection uses the
 canonical profile described below. Dictionaries support equality only.
 [Dictionary lookup profiles](#dictionary-membership-and-lookup-profiles)
 
+## Dictionary union
+
+The ordinary expression `left | right` evaluates both operands once in
+source order, reads their tables in the reached heap, and allocates one
+mutable dictionary cell. Both operands may be frozen or actively iterated.
+The rows and key codes already validated by dictionary construction supply
+the union. The operation visits right rows in insertion order using
+`putEntry`. An overlapping code keeps the left key object and its position
+but takes the right value. New keys append in right insertion order.
+The result shares the values, including mutable children and frozen
+references. Two integer operands still use the signed bitwise operation.
+
+`|=` between dictionaries checks the saved left cell's freeze and active
+iterator guards before merging, even for an empty right table or self-union.
+It edits that cell and returns the original address. The existing augmented
+write-back runs only after that edit succeeds. For an indexed target, an
+immutable outer receiver can reject the final store while keeping the inner
+dictionary edit. A failed operand or the in-place guard retains the reached
+state. Cold and preloaded controls exercise frozen inputs, and same-source
+fixtures check mixed numeric keys, retained key bits, unequal hash
+collisions, order, and shared children.
+
+`unionEntries_keys` and `findEntry_unionEntries` state the exact key order
+and replacement rules for unique right-side codes. The union preserves
+unique left-side codes. The state lemmas describe the fresh allocation,
+in-place edit, and unchanged heap on guard errors. The expression and
+augmentation theorems give agreement after lowering and resolution.
+[Dictionary spec][dicts] · [Union proofs](../../Silmaril/Languages/Starlark/Lists/Thms.lean) · [UTF-8 agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean)
+
+The checked merge keeps canonical key equality and has no separate union
+size cap. Its ordered table searches by cached code. Pinned Go inserts
+the source rows into a hash table and recurses into same-hash keys with
+its existing depth limit. Both Go union callers ignore an error returned
+by `addAll`. The controls show that an overlap at ten nested tuple
+levels leaves the old value and the earlier right insertion in Go, and
+skips the remaining right suffix. The checked cache completes the overlap
+and visits the suffix. The separate physical Go dictionary model remains
+available for the lower-level hash and comparison behavior.
+[Go fresh union](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L910-L916) · [Go in-place union](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L245-L261) · [Go insertion and prefix stop](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L357-L364) · [Lookup profiles](#dictionary-membership-and-lookup-profiles)
+
 ## Dictionary membership and lookup profiles
 
 Resolved `in` and `not in` implement the checked canonical profile. After

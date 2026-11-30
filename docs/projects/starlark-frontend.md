@@ -640,6 +640,7 @@ accesses, so RHS growth can change the element that receives the result.
 | Numeric pair including a float | `+=`, `-=`, `*=`, `//=`, `%=` | Binary64 operation |
 | Integer and integer | `&=`, `\|=`, `^=`, `<<=`, `>>=` | Signed bitwise operation or checked shift |
 | List and a list, tuple, dictionary or range | `+=` | In-place extension in cursor order |
+| Dictionary and dictionary | `\|=` | [In-place union](starlark-lists.md#dictionary-union) |
 
 Other pairs reach the established assignment type error, subject to
 integer-left division's conversion order. Float coercion, signed zero,
@@ -653,9 +654,9 @@ The same sources check every token and capture saved values, alias
 mutation, shadowing, failed lookup, first errors, and iterator release.
 Go receipts normalize float outputs and reached numeric list or dictionary
 entries to raw binary64 bits, with NaNs compared by classification.
-Pinned Go also supports wider carriers, including sequence repetition,
-concatenation, and dictionary in-place `|=`. Lean uses exact list indices. Pinned Go converts list indices through
-`AsInt32`.
+Pinned Go also supports sequence repetition and concatenation in
+augmented assignment. Lean uses exact list indices. Pinned Go converts
+list indices through `AsInt32`.
 The staged comprehension path keeps its integer addition rule.
 [UTF-8 agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Core operation and write-back](starlark-functions.md#indexed-augmented-subscript-assignment) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Pinned Go compilation](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/internal/compile/compile.go#L1095-L1167)
 
@@ -865,7 +866,7 @@ strongest to weakest. Parentheses can group subexpressions at any level.
 | Shift | `<<`, `>>` | An integer and a checked integer count |
 | Bitwise AND | `&` | Two integers |
 | Bitwise XOR | `^` | Two integers |
-| Bitwise OR | `\|` | Two integers |
+| Bitwise OR | `\|` | Two integers or [two dictionaries](starlark-lists.md#dictionary-union) |
 
 Postfix calls, subscripts and slices bind more tightly than unary operators.
 Unary operators can nest. Each binary level associates left, and the levels
@@ -932,9 +933,9 @@ coercion, type and zero-divisor errors. The pinned Go controls compare all
 non-NaN results as raw 64-bit encodings, including signed zeros and
 subnormals. They compare NaNs by classification because the checked model
 uses a canonical encoding for binary arithmetic and Go's NaN sign and payload
-can differ. String `%` formatting and set and dictionary carriers of bitwise
-tokens remain open. Indexed and name augmentation share the scalar arithmetic
-rules and retain in-place list extension for `+=`.
+can differ. String `%` formatting and set carriers of bitwise tokens remain
+open. The dictionary pair has a separate dispatch for `|` and `|=`. Indexed
+and name augmentation also retain in-place list extension for `+=`.
 [Core spec](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#arithmetic-operations) · [Pinned Go operators](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L748-L1025) · [Pinned Go remainder](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L534-L552) · [Numeric proofs](../../Silmaril/Languages/Starlark/Binary64/Arithmetic/Thms.lean) · [Binary64 value profile](starlark-builtins.md#resolved-binary64-values)
 
 ### Sequence concatenation and repetition
@@ -970,8 +971,10 @@ lemmas identify the input fields passed to the allocator, the count
 bound and the unchanged state when the size check fails. Separate
 controls exercise cold and preloaded frozen operands, mutation visible
 through shared children, and an earlier operand failure. The augmentation
-path retains its in-place list `+=`. String and tuple augmentation, bytes,
-and other carriers are outside this slice.
+path retains its in-place list `+=`. String and tuple augmentation can
+reuse these primitives. It also needs an assignment-specific error mapping
+and an exact write-back result for a fresh tuple when the final store
+fails. Bytes and other carriers remain outside this slice.
 [Exact expression agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Sequence lemmas](../../Silmaril/Languages/Starlark/Lists/Thms.lean) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Pinned Go dispatch](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L770-L901) · [Pinned Go size and count policy](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1143-L1194)
 
 ### Calls in list displays
