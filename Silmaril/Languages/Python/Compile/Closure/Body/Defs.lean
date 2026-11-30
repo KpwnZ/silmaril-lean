@@ -139,6 +139,12 @@ def lowerNameRead (scope : Scope) (allowGlobals : Bool) (name : Name) :
     .ok ⟨.global name, .global (.declared declared.2)⟩
   else (lowerSlot scope name).map fun slot => ⟨.read slot.val, .read slot.property⟩
 
+def lowerDictionaryArgument (scope : Scope) (entries : List (Option Source.Expr × Source.Expr)) :
+    Except Error {target // ExprTranslation scope (.dictionary entries) target} :=
+  match checked : entries.mapM Compile.ModuleEntry.Functions.Dictionary.entry? with
+  | some values => .ok ⟨.dictionaryDisplay values, .dictionaryDisplay checked⟩
+  | none => .error .expressionShape
+
 mutual
   def lowerExprWith (scope : Scope) (allowGlobals : Bool) : (source : Source.Expr) →
       Except Error {target // ExprTranslation scope source target}
@@ -161,10 +167,6 @@ mutual
     | .attribute (.name name) "__dict__" => do
       let receiver ← lowerExprWith scope allowGlobals (.name name)
       return ⟨.instanceDictionary receiver.val, .instanceDictionary receiver.property⟩
-    | .dictionary entries =>
-      match checked : entries.mapM Compile.ModuleEntry.Functions.Dictionary.entry? with
-      | some values => .ok ⟨.dictionaryDisplay values, .dictionaryDisplay checked⟩
-      | none => .error .expressionShape
     | .comparison (.name left) [(.ne, .name right)] => do
       let lhs ← lowerExprWith scope allowGlobals (.name left)
       let rhs ← lowerExprWith scope allowGlobals (.name right)
@@ -191,6 +193,10 @@ mutual
   def lowerArgumentsWith (scope : Scope) (allowGlobals : Bool) : (sources : List Source.Expr) →
       Except Error {targets // ArgumentsTranslation scope sources targets}
     | [] => .ok ⟨[], .nil⟩
+    | .dictionary entries :: rest => do
+      let first ← lowerDictionaryArgument scope entries
+      let tail ← lowerArgumentsWith scope allowGlobals rest
+      return ⟨first.val :: tail.val, .cons first.property tail.property⟩
     | source :: rest => do
       let first ← lowerExprWith scope allowGlobals source
       let tail ← lowerArgumentsWith scope allowGlobals rest
@@ -200,6 +206,10 @@ mutual
   def lowerTaggedArgumentsWith (scope : Scope) (allowGlobals : Bool) : (sources : List (Source.ArgumentKind × Source.Expr)) →
       Except Error {targets // TaggedArgumentsTranslation scope sources targets}
     | [] => .ok ⟨[], .nil⟩
+    | (.positional, .dictionary entries) :: rest => do
+      let first ← lowerDictionaryArgument scope entries
+      let tail ← lowerTaggedArgumentsWith scope allowGlobals rest
+      return ⟨first.val :: tail.val, .cons first.property tail.property⟩
     | (.positional, source) :: rest => do
       let first ← lowerExprWith scope allowGlobals source
       let tail ← lowerTaggedArgumentsWith scope allowGlobals rest
