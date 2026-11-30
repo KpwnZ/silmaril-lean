@@ -4,6 +4,7 @@ public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Case.Owned.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Context.Defs
 
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.SumCaseOwned
+import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.SumCaseOwnedCleanup
 
 public section
 
@@ -37,5 +38,15 @@ theorem type_case_own (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF) (T T' : 
       types branches) :
     ⊢ typedBody E L C T (.case (.read .na1 p) branches) :=
   Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.type_case_own E L C T T' p n types branches take checked
+
+/-- Rejoin all three owned case parts for deletion, using the inverse of
+the frozen freeability and heap-vector splits. The reconstructed owner
+has the same allocation denominator and uninitialized contents. -/
+theorem owned_sum_parts_rejoin_uninit (E : ExternalCtx) (L : LocalCtx) (p : Expr) (n : Nat)
+    (types : List (PackedType GF)) (payload : PackedType GF) (fit : payload.size ≤ sumPayloadSize types)
+    (rest : TypeCtx GF) :
+    TypeCtxIncl E L (ownedSumParts p n types payload rest)
+      (.hasty p (ownPtrOwnership n (packedSum types).size (uninitOwnership (packedSum types).size)) :: rest) :=
+  Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.owned_sum_parts_rejoin_uninit E L p n types payload fit rest
 
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing
