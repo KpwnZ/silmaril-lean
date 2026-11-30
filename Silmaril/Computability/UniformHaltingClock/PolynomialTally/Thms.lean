@@ -5,10 +5,41 @@ public import Silmaril.Computability.UniformHaltingClock.Thms
 import Silmaril.Computability.MeasuredFamily.Thms
 import Silmaril.Proofs.Computability.UniformHaltingClock.PolynomialTally.Majorant
 import Silmaril.Proofs.Computability.UniformHaltingClock.PolynomialTally.Realization
+import Silmaril.Proofs.Computability.UniformHaltingClock.PolynomialTally.Arithmetic
+import Silmaril.Proofs.Computability.UniformHaltingClock.PolynomialTally.Sequence
 
 public section
 
 namespace Silmaril.Computability.UniformHaltingClock.PolynomialTally
+
+open Silmaril.Semantics.Operational (StepsN)
+
+/-- Sequencing preparation routines preserves both paths and adds their costs. -/
+theorem Preparation.then_paths {α L R : Type} (left : Preparation α L) (right : Preparation α R)
+    {m n : Nat} {initialMemory middleMemory finalMemory : Memory α} {initial middle final : Contents α}
+    (prepares : StepsN left.Edge m (some left.entry, initialMemory, initial) (none, middleMemory, middle))
+    (continues : StepsN right.Edge n (some right.entry, middleMemory, middle) (none, finalMemory, final)) :
+    StepsN (left.then right).Edge (m + n) (some (left.then right).entry, initialMemory, initial)
+      (none, finalMemory, final) :=
+  Proofs.Computability.UniformHaltingClock.PolynomialTally.thenPaths left right prepares continues
+
+/-- A path restoring the raw word with an empty scratch stack and the desired
+fuel tally establishes the TM2 initializer contract at the same cost. -/
+theorem Preparation.prepares_from_paths (source : Program) {L : Type}
+    (prep : Preparation (Symbol source) L) (encoding : InputEncoding) (budget timeBound : Nat → Nat)
+    (paths : ∀ word : List (Symbol source), ∃ steps memory,
+      StepsN prep.Edge steps (some prep.entry, none, contentsOf word [] [])
+        (none, memory, contentsOf word [] (List.replicate (budget word.length) ())) ∧
+      steps ≤ timeBound word.length) : (prep.setup source).Prepares encoding budget timeBound :=
+  Proofs.Computability.UniformHaltingClock.PolynomialTally.preparesFromPaths source prep encoding budget timeBound paths
+
+/-- Costed preparation on a raw word, independent of the source simulator. -/
+theorem prepare_word {α : Type} (token : α) (c k : Nat) (positive : 0 < c) (word : List α) :
+    ∃ steps memory,
+      StepsN (polynomial token c k).Edge steps (some (polynomial token c k).entry, none, contentsOf word [] [])
+        (none, memory, contentsOf word [] (List.replicate (c * (word.length + 1) ^ k) ())) ∧
+      steps ≤ preparationBound k word.length (c * (word.length + 1) ^ k) :=
+  Proofs.Computability.UniformHaltingClock.PolynomialTally.prepareWord token c k positive word
 
 /-- Preparation restores the initial source configuration and constructs the
 exact unary fuel for any positive coefficient and any natural degree. -/

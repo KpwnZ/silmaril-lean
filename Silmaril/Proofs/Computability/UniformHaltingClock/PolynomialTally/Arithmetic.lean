@@ -11,10 +11,10 @@ open Silmaril.Semantics.Operational (StepsN)
 
 variable {α : Type} {degree : Nat}
 
-abbrev Config (α : Type) (degree : Nat) := Option (Label degree) × Memory α × Contents α
+abbrev Config (α : Type) (degree : Nat) := Configuration α (Label degree)
 
-def Edge (token : α) (coefficient : Nat) (start final : Config α degree) : Prop :=
-  ∃ label, start.1 = some label ∧ (statement token coefficient label).eval start.2.1 start.2.2 = final
+abbrev Edge (token : α) (coefficient : Nat) (start final : Config α degree) : Prop :=
+  (polynomial token coefficient degree).Edge start final
 
 private def Runs (token : α) (coefficient : Nat) (start : Label degree) (before : Contents α)
     (time : Nat) (finish : Option (Label degree)) (after : Contents α) : Prop :=
