@@ -1,0 +1,100 @@
+schema = 1
+status = "experimental"
+phase = 6
+release = "8.12.0"
+server_commit = "215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2"
+reference = "../reference.json"
+inventory = "inventory.json"
+typed_family = "data-bindings-streams.toml"
+inherits = "wire-sorted-sets.toml"
+profile = "wire-streams.md"
+upstream_refinement = "unproved"
+
+[source_sha256]
+"src/object.c" = "b4e376746ce9ee20ef74022226b3a947117b7a401afa502911f5b25a2be14268"
+"src/util.c" = "6d86a19f0311ce76e07f30ef6d683132d9aa11e74a40e68542649ed39bc365c4"
+"src/db.c" = "532b26e404da61bdbec2b40ff31e55048bb2693d7cee697a7d95f6fef482035c"
+"src/commands/xinfo-stream.json" = "339b7a0bd93bb2b370f8b22dce1626a0dc909dcabae40e7dbd5c07d4f8299b7b"
+
+[forms.xadd]
+shapes = ["XADD key ms-seq field value [field value ...]"]
+handler = "xaddCommand"
+registry_arity = -5
+
+[forms.xlen]
+shapes = ["XLEN key"]
+handler = "xlenCommand"
+registry_arity = 2
+
+[forms.xdel]
+shapes = ["XDEL key ms-seq [ms-seq ...]"]
+handler = "xdelCommand"
+registry_arity = -3
+
+[forms.xrange]
+shapes = ["XRANGE key low high", "XRANGE key low high COUNT count"]
+handler = "xrangeCommand"
+registry_arity = -4
+
+[forms.xrevrange]
+shapes = ["XREVRANGE key high low", "XREVRANGE key high low COUNT count"]
+handler = "xrevrangeCommand"
+registry_arity = -4
+
+[counts]
+added_typed_commands = 0
+first_byte_routes = 5
+added_argv_shapes = 7
+added_frame_encodings = 0
+added_mixed_names = 5
+mixed_unbatched_names = 91
+mixed_clean_exec_names_with_controls = 93
+
+[model]
+argv = "Silmaril.Servers.Redis.StreamArgv.decode"
+framing = "Silmaril.Servers.Redis.Wire.readFrame"
+router = "Silmaril.Servers.Redis.WireHistory.Streams.decode"
+handler = "Silmaril.Servers.Redis.Data.Stream.atomic"
+unbatched = "Silmaril.Servers.Redis.WireHistory.Streams.wireReplay"
+clean_exec = "Silmaril.Servers.Redis.WireExec.Streams.wireReplay"
+id_components = "canonical ASCII decimal UInt64 pairs"
+range_count = "one canonical signed LP64 integer"
+range_endpoints = ["inclusive full pair", "-", "+"]
+xadd_max_field_value_bytes = 1073741824
+logical_stream_state = ["present or absent key", "ordered live entries with ordered field/value occurrences", "last-generated ID"]
+
+[exclusions]
+xadd_options = ["*", "ms-*", "NOMKSTREAM", "MAXLEN", "MINID", "LIMIT", "KEEPREF", "DELREF", "ACKED", "IDMP", "IDMPAUTO"]
+other = [
+  "Short, noncanonical, overflowing and exclusive IDs, and sentinels on write/delete",
+  "Repeated COUNT and any other range option",
+  "Other stream commands, including XINFO, XTRIM, groups and reads with cursors or blocking",
+  "Stream layout, entry counters and tombstone metadata in the typed state",
+  "Timing, expiry, WATCH, DISCARD, dirty or aborted transactions, RESP3, response encoding, transport and VM execution",
+]
+
+[evidence]
+argv = "Silmaril/Servers/Redis/StreamArgv/Thms.lean"
+history = "Silmaril/Servers/Redis/WireHistory/Streams/Thms.lean"
+exec = "Silmaril/Servers/Redis/WireExec/Streams/Thms.lean"
+checks = "Silmaril/Servers/Redis/WireExec/Streams/Checks.lean"
+axioms = "tests/servers/redis-data/WireStreamsAxioms.lean"
+
+[empirical]
+fixture = "tests/servers/redis-data/WireStreamsDifferential.lean"
+runner = "tests/servers/redis-data/check_wire_streams.py"
+runtime_pin = "../reference.json#runtime.image"
+encodings = ["multibulk", "inline"]
+stream_node_max_entries = [100, 1]
+proto_max_bulk_len = 1048576
+unbatched_frame_replies = 37
+exec_frame_replies = 39
+exec_fifo_replies = 37
+observer_reads = 2
+store_rows = 8
+final_present_keys = 7
+sample_pairs = 2
+boundary_pipelines = 44
+excluded_transactions = 1
+upstream_snapshot = ["TYPE", "DBSIZE", "XRANGE - +", "XINFO STREAM", "XINFO STREAM FULL COUNT 0"]
+additional_fixture_metadata = ["length", "recorded-first-entry-id", "entries-added", "max-deleted-entry-id", "empty group list"]
