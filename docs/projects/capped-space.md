@@ -65,6 +65,32 @@ configuration count, simulation correspondence and exact decision. A TM
 implementation with a logarithmic fuel counter and a work-tape space bound
 would require a separate resource proof.
 
+## Checked distinct-cell cap
+
+A native blank-tape trace records the set of coordinates occupied by the head,
+including the initial and final configurations. Revisits count once. Unit
+head moves ensure that the set is an integer interval `[low, high]` with
+`low ≤ 0 ≤ high`. The proof extends the interval at an endpoint whenever a
+step visits a new cell. If its cardinality is at most `s`, choosing
+`left = -low` covers it by `[-left, s - 1 - left]`. Conversely, staying in one
+of those width-`s` windows bounds the number of distinct visited cells by `s`.
+[`VisitedCells.Thms`](../../Silmaril/Computability/CappedSpace/VisitedCells/Thms.lean)
+
+The decider tries the `s` windows with `0 ≤ left < s` and accepts as soon as a
+fixed-window decider accepts. The empty enumeration at `s = 0` rejects even
+an accepting initial halt, since that run visits cell zero. The example that
+moves left and returns accepts at cap two, even though the width-two window
+starting at zero rejects it. [Visited-cell examples](../../Silmaril/Computability/CappedSpace/VisitedCells/Examples.lean)
+
+Write `C = |Q| × s × |Γ|^s`. A halting trace within the cap has at most `C`
+configuration positions, including the halt, and therefore at most `C - 1`
+native transitions. The sum of the configured transition budgets for all
+candidates is `s × (C - 1)`, with natural subtraction. A simulator can also
+inspect the step at a fuel boundary without advancing, and the Lean program
+has enumeration, tape-operation, and arithmetic costs. The checked bounds
+count transitions and fuel. Lean execution time and a TM work-tape or
+logarithmic-counter resource bound remain unproved.
+
 ## Instantiating a deterministic Turing machine
 
 Fix a machine with finite control `Q`, a fixed work alphabet `Γ` with a blank,
