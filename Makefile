@@ -51,6 +51,9 @@ SQLITE_SOURCE_SPEC_TARGETS := +Silmaril.Compiler.C.PureSpec.Sqlite.Thms \
 CHECK_TARGETS += $(SQLITE_SOURCE_SPEC_TARGETS)
 SQLITE_TIMEOUT_SOURCE_TARGET := +Silmaril.Compiler.C.PureSpec.Sqlite.Timeout.Thms
 CHECK_TARGETS += $(SQLITE_TIMEOUT_SOURCE_TARGET)
+SQLITE_DIAGNOSTIC_PREDICATE_TARGETS := +Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.Thms \
+	+Silmaril.Compiler.C.PureSpec.Sqlite.DiagnosticPredicates.Thms
+CHECK_TARGETS += $(SQLITE_DIAGNOSTIC_PREDICATE_TARGETS)
 CHECK_TARGETS += +Silmaril.Elf.Corpus.SqliteTranslationRecord.Checks
 CHECK_TARGETS += +Silmaril.Elf.LeafBundle.Thms +Silmaril.Elf.LeafBundle.Dasl.Thms
 CHECK_TARGETS += +Silmaril.Elf.LeafBundle.Canonical.Checks
@@ -579,6 +582,8 @@ check-integrations-tools:
 		$(LAKE) build --wfail $(SQLITE_SOURCE_SPEC_TARGETS) && LAKE="$(LAKE)" bash examples/sqlite-source-spec/check.sh --lean)
 	$(if $(filter Silmaril $(SQLITE_TIMEOUT_SOURCE_TARGET),$(CHECK_TARGETS)),\
 		$(LAKE) build --wfail $(SQLITE_TIMEOUT_SOURCE_TARGET) +Silmaril.Elf.LeafBundle.Canonical.Checks && LAKE="$(LAKE)" bash examples/sqlite-source-spec/check-timeout.sh --lean)
+	$(if $(filter Silmaril $(SQLITE_DIAGNOSTIC_PREDICATE_TARGETS),$(CHECK_TARGETS)),\
+		LAKE="$(LAKE)" $(PYTHON) -B tools/sqlite-diagnostic-predicates/replay.py --lean-only)
 	$(if $(filter Silmaril +Silmaril.X86.PureLeaf.Thms +Silmaril.X86.PureLeaf.CFG.Thms sqlite-pure-propose,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tools/sqlite-pure-leaf/check.py)
 	$(if $(filter Silmaril +Silmaril.Elf.LeafBundle.Thms,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -IB tools/sqlite-leaf-bundle/check.py)
 	$(if $(filter Silmaril +Silmaril.Elf.LeafBundle.Dasl.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -IB tools/sqlite-leaf-bundle/dasl.py --linked-only --out .lake/sqlite-leaf-bundle/dasl-check)

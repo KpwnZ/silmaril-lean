@@ -21,7 +21,7 @@ OUTPUT = ROOT / "Silmaril/Compiler/C/PureSpec/Sqlite/Generated.lean"
 IDENT = re.compile(r"[A-Za-z_][A-Za-z_0-9]*\Z")
 TYPES = {"int": "i32", "unsigned int": "u32", "long long": "i64"}
 WIDTH = {"i32": 32, "u32": 32, "i64": 64}
-COMPARISONS = {"==": "eq", "<": "lt", "<=": "le", ">=": "ge"}
+COMPARISONS = {"==": "eq", "!=": "ne", "<": "lt", "<=": "le", ">=": "ge", ">": "lt"}
 ENV = {"PATH": os.environ["PATH"], "LC_ALL": "C", "TZ": "UTC", "SOURCE_DATE_EPOCH": "0"}
 
 
@@ -106,12 +106,25 @@ class Expr:
             return f"(.literal .{self.ty} {self.args[0]} (by decide))"
         if self.op == "arg":
             return f"(.arg {self.args[0]} (by decide))"
+        # Encode C truth conversion with the existing comparison and
+        # short-circuit AND nodes. De Morgan lowering still skips the RHS
+        # of || whenever the LHS is nonzero.
+        if self.op == "compare .ne":
+            equal = Expr("i32", "compare .eq", self.args)
+            return equal.is_zero().lean(indent)
+        if self.op == "or":
+            left, right = self.args
+            both_zero = Expr("i32", "and", (left.is_zero(), right.is_zero()))
+            return both_zero.is_zero().lean(indent)
         operands = [arg.lean(indent + 2) for arg in self.args]
         line = f"(.{self.op} {' '.join(operands)})"
         if "\n" not in line and indent + len(line) <= 96:
             return line
         pad = " " * (indent + 2)
         return f"(.{self.op}\n{pad}" + f"\n{pad}".join(operands) + ")"
+
+    def is_zero(self):
+        return Expr("i32", "compare .eq", (self, Expr("i32", "literal", (0,))))
 
     def constant(self):
         if self.op == "literal":
@@ -132,15 +145,16 @@ class Expr:
         return a | values[1]
 
     def condition(self, names):
-        if self.op == "and":
+        if self.op in {"and", "or"}:
             left, right = self.args
-            return f"({left.condition(names)}) ∧ ({right.condition(names)})"
+            connect = "∧" if self.op == "and" else "∨"
+            return f"({left.condition(names)}) {connect} ({right.condition(names)})"
         if self.op.startswith("compare ."):
             left, right = (arg.spec(names) for arg in self.args)
             op = self.op.removeprefix("compare .")
             if op == "ge":
                 return f"{right} ≤ {left}"
-            symbol = {"eq": "=", "lt": "<", "le": "≤"}[op]
+            symbol = {"eq": "=", "ne": "≠", "lt": "<", "le": "≤"}[op]
             return f"{left} {symbol} {right}"
         return f"{self.spec(names)} ≠ 0"
 
@@ -192,9 +206,12 @@ def expression(node, formals):
         opcode = node["opcode"]
         if opcode in COMPARISONS:
             require(left.ty == right.ty and ty == "i32", "comparison operand types differ")
+            if opcode == ">":
+                left, right = right, left
             return Expr(ty, f"compare .{COMPARISONS[opcode]}", (left, right))
         op = {
             ("&&", "i32", "i32", "i32"): "and",
+            ("||", "i32", "i32", "i32"): "or",
             ("<<", "i64", "i32", "i64"): "shl64",
             ("|", "i64", "i64", "i64"): "or64",
         }.get((opcode, left.ty, right.ty, ty))
@@ -229,6 +246,27 @@ class Branch:
         pad = " " * indent
         return (f"if {self.test.condition(names)} then {self.yes.spec(names, indent + 2)}\n"
                 f"{pad}else {self.no.spec(names, indent)}")
+
+
+def without_void_zero(stmts):
+    """Erase only the inert (void)0 emitted for release-mode assertions."""
+    remaining = []
+    for stmt in stmts:
+        value = stmt
+        while value["kind"] == "ParenExpr" and len(children(value)) == 1:
+            value = children(value)[0]
+        if value["kind"] == "CStyleCastExpr" and value["castKind"] == "ToVoid":
+            require(ctype(value) == "void" and len(children(value)) == 1,
+                    "invalid void expression")
+            value = children(value)[0]
+            while value["kind"] == "ParenExpr" and len(children(value)) == 1:
+                value = children(value)[0]
+            require(value["kind"] == "IntegerLiteral" and value.get("value") == "0"
+                    and ctype(value) == "int" and not children(value),
+                    "discard must be exactly (void)0")
+        else:
+            remaining.append(stmt)
+    return remaining
 
 
 def body(stmts, formals):
@@ -270,11 +308,11 @@ def declaration(nodes, symbol):
     return node, params, names, children(code)
 
 
-def extract(nodes, symbol):
+def extract(nodes, symbol, *, release_asserts=False):
     node, params, names, stmts = declaration(nodes, symbol)
     types = [scalar(p) for p in params]
     formals = {p["id"]: (i, name, ty) for i, (p, name, ty) in enumerate(zip(params, names, types))}
-    return node, names, types, body(stmts, formals)
+    return node, names, types, body(without_void_zero(stmts) if release_asserts else stmts, formals)
 
 
 def source_span(node, source, filename, symbol):
