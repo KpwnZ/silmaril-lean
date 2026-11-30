@@ -54,7 +54,8 @@ retain their existing types. Parser soundness and completeness remain open.
 `Frontend.Module.parseUtf8` and `Frontend.Module.parse` lower complete files
 to located `Modules.Resolve.Command`s. The module profile accepts top-level
 scalar assignments and expression statements, multiline `def` declarations
-with positional parameters and optional scalar defaults, postfix call
+with positional and keyword-only parameters, a named positional collector,
+and scalar or direct-call defaults, postfix call
 assignments and expression statements, and leading load statements. Top-level name assignments also accept the collection displays
 of the call profile. An application chain starts with a bare identifier or a
 parenthesized scalar expression. Module-function returns, name assignments,
@@ -86,10 +87,9 @@ function parser. Its expressions, defaults, and call operands use integer
 literals, names, `and`, `or`, and conditional expressions. Unary and binary
 operators produce an unsupported diagnostic spanning the containing statement,
 default, or argument. Module functions admit calls at the root of a return,
-name assignment RHS, or expression statement. Other body expression positions,
-keyword-only parameters, and variadic parameters remain outside this profile.
+name assignment RHS, or expression statement.
 
-### Defaults and call operands
+### Scalar defaults
 
 ```starlark
 # 雪
@@ -105,14 +105,135 @@ module publishes `out = 7` and `override = 9`. A separate control puts the
 assignment to `seed` after `def` and supplies an explicit named override. It
 still fails on the uninitialized default read at definition time.
 
+### Direct calls in defaults
+
+Positional and keyword-only defaults can use a single call to a bare
+name, with zero or more scalar positional operands. The parser uses
+the shared module application grammar for this form and retains the
+existing scalar parser for other defaults. The frontend records the
+full default, callee, and operands, with header applications before
+body applications in the located command.
+
+Lowering places the call in the existing plain normalized default
+expression. Resolution reads the callable in the defining module,
+including its file-local load aliases. The checked definition rule
+evaluates each default once in declaration order and installs the
+closure after all defaults succeed. Omission uses the saved value,
+and an explicit actual overrides it. The first default error keeps
+the reached state and prevents closure installation and publication.
+[Definition evaluation theorem](../../Silmaril/Languages/Starlark/Functions/Lowering/Denotation/Thms.lean)
+
+The three-file fixtures import a callable into a wrapper header and
+load the wrapper from a consumer. Lean checks allocation order,
+saved list identity on repeated omission, overrides of both formal
+classes, and retained allocations when a middle default fails.
+Pinned Go compares the same outputs, saved-value identity, and
+successful dependency publications. Go-only print probes check the
+call order, count, and skipped later default.
+
+Computed callees, nested or conditional call defaults, named actuals,
+and spreads in default calls remain outside this slice. The checked
+wrapper trace for lexical defaults and the standalone scalar parser
+retain their existing scope.
+[Default-call checks](../../Silmaril/Languages/Starlark/Frontend/Module/Loader/DefaultCallChecks.lean)
+
+### Bare-star keyword-only formals
+
+In a module function header, a bare `*` separates ordinary positional
+formals from keyword-only formals. The suffix can mix required and
+defaulted formals in declaration order, including a required formal
+after a defaulted keyword-only formal. The positional prefix can be
+empty. Defaults use the existing scalar grammar. The source tree
+retains the separator, whole-formal, name, and default spans. Lowering
+passes the two ordered groups to the existing normalized signature.
+
+The checked module frontend follows pinned Starlark-Go for a nonempty
+required-only suffix. The pinned spec prose additionally requires a
+defaulted formal. `Signature.validateCore` checks that stricter rule
+after the shared normalized validation. Empty and repeated separators
+and duplicate names receive spanned frontend diagnostics. The Go
+comparison checks its corresponding syntax or validation stage.
+Named `*args` formals use the same boundary with a collector name.
+
+The shared three-file fixture loads an exported wrapper that calls its
+own captured import. It checks omission and override of a saved
+keyword-only default, a saved positional default, omission of a required
+keyword, and rejection of positional supply beyond the positional
+prefix. Lean inspects the reached closure, saved-default order, and
+published dependencies. The pinned Go oracle checks the same exports,
+errors and load order. A second wrapper has only required keyword
+formals and an empty saved-default table. Shared cases supply its
+keywords out of declaration order, omit one, and supply it
+positionally. Both headers have CRLF span fixtures. The standalone
+scalar function parser retains its header grammar.
+[Keyword-only checks](../../Silmaril/Languages/Starlark/Frontend/Module/Loader/KeywordOnlyChecks.lean) · [Pinned spec](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#functions)
+
+### Named positional collectors
+
+A module header can declare `*rest` with or without following keyword-only
+formals. The frontend records the separate half-open spans of the star, name,
+and whole collector formal. Lowering keeps the positional and keyword-only
+lists in declaration order and puts the collector in the existing `varargs`
+field. The resolver places its slot after the ordinary and keyword-only slots.
+The collector has no default. A repeated star, duplicate formal, or missing
+separator is diagnosed at the source boundary. The resolved validator still
+checks positional default order.
+
+The three-file UTF-8 fixture loads an exported wrapper that forwards to
+its captured import. It checks empty and ordered surplus tuples, saved and
+overridden scalar defaults, and omission of a required keyword. The alias
+fixture passes one list twice. Lean checks that both reached tuple entries
+use the original address and that publication freezes the list. The pinned
+Go oracle checks tuple contents, identity against the input list, and the
+rejection of mutation after freezing. Lean also checks that a binding
+failure keeps the dependencies published, skips the later write, and has
+no collector tuple in the residual heap. Go compares observable outcomes.
+
+The standalone scalar function header retains its prior grammar.
+The source checks exercise the existing loader and
+binder on concrete text fixtures.
+[Collector checks](../../Silmaril/Languages/Starlark/Frontend/Module/Loader/PositionalCollectorChecks.lean) · [Checked wrapper scope](starlark-modules.md#composing-checked-imports)
+
+### Terminal keyword collectors
+
+Module function headers admit a terminal `**kw` with an optional trailing
+comma. It can follow positional formals, `*args`, or a keyword-only suffix.
+A bare `*` still requires an ordinary keyword-only formal. The frontend
+retains the half-open spans of the double star, the name, and the whole
+formal, and lowers the name to the normalized `kwargs` field. Resolved
+slot order is positional, keyword-only, `*args`, then `**kwargs`.
+The parser diagnoses absent or duplicate names, collector defaults, and
+formals after the collector. The pinned Go comparison distinguishes its
+syntax and validation stages for those cases.
+
+The three-file fixture calls an exported wrapper that forwards its bound
+parameters and both collectors to its captured import. Cold and preloaded
+cases check that named arguments fill their formal slots, including required
+and defaulted keyword-only slots, before the leftover keys are collected
+in argument order. The returned dictionary preserves references to the
+original list and publication freezes both. Empty packs, repeated explicit
+keywords, overlap with a positional binding or another surplus keyword,
+and missing formals have separate controls. Lean checks caller restoration,
+cache hits and retained heap contents, including operand allocations and
+the absence of collector allocations after binding failure. The Go oracle
+checks observable results, errors, key order, aliasing and host cache reuse.
+
+These fixtures use the general resolved loader and its operational
+correspondence. The specialized published-wrapper trace retains its
+positional-collector scope. The standalone header parser and the admitted
+default expressions retain their existing scope.
+[Keyword collector checks](../../Silmaril/Languages/Starlark/Frontend/Module/Loader/KeywordCollectorChecks.lean) · [Loader correspondence](../../Silmaril/Languages/Starlark/Frontend/Module/Loader/Thms.lean)
+
+### Call arguments
+
 Call arguments use the order positional, named, optional `*`, then optional
 `**`. Operands use the module expression grammar, including scalar
-expressions, applications, and list displays. This admits
+expressions, applications, and list and tuple displays. This admits
 calls such as `f(*identity(xs), **identity(identity(kw)))` and call-free
-expressions such as `f(*(xs if flag else ys), **(False or kw))`. At a spread
-root, `*` also accepts a tuple display of scalar operands and `**`
-accepts a dictionary display with simple unescaped quoted keys and scalar
-values. Module assignments can bind these displays to names.
+expressions such as `f(*(xs if flag else ys), **(False or kw))`.
+`*` accepts list and tuple displays. At a spread root, `**` also accepts
+a dictionary display with simple unescaped quoted keys and scalar values.
+Module assignments can bind these displays to names.
 
 ```starlark
 # 雪
@@ -204,7 +325,7 @@ three left-associated normalized applications and their original UTF-8
 spans, then checks the following assignment was parsed separately.
 
 The head's parenthesized expression uses the existing call-free scalar
-profile. Attribute lookup, subscripts, and calls within tuple and dict displays
+profile. Attribute lookup, subscripts, and calls within dictionary displays
 remain outside this grammar. The normalized checker and evaluator
 handle callable values, binding, runtime errors, and the existing restriction
 on recursive closure invocation.
@@ -349,8 +470,9 @@ Go-only mutation controls record test and suite order and skipped effects.
 [Branch checks](../../Silmaril/Languages/Starlark/Frontend/Module/BranchCallChecks.lean) · [Theorems](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean)
 
 The checked module operator profile admits `and`, `or`, and conditional
-expressions. Computed callees formed from call-containing groups and calls
-in parameter defaults and tuple or dict display elements remain outside this profile.
+expressions. Computed callees formed from call-containing groups, calls
+in dictionary display elements, and calls nested inside default expressions
+remain outside this profile.
 Unary `not`, `+`, `-`, and `~`, binary arithmetic
 `+`, `-`, `*`, `/`, `//`, and `%`, equality, ordering, membership, shifts,
 and bitwise operators remain outside the checked module operator profile.
@@ -380,9 +502,39 @@ display and immediate element positions on the same CRLF input. Shared
 controls cover nested lists and calls, function bodies, spreads, invalid
 separators, and a reached binding error. Lean inspects the allocation
 prefix. Go-only mutation traces check element order and skipped effects.
-The standalone scalar parser stays call-free. Tuple and dictionary
-elements, comprehensions, and default expressions keep their prior scope.
+The standalone scalar parser stays call-free. Dictionary elements,
+comprehensions, and collection displays at the root of defaults remain
+outside the frontend profile.
 [List display checks](../../Silmaril/Languages/Starlark/Frontend/Module/ListDisplayChecks.lean) · [Theorems](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean)
+
+### Calls in tuple displays
+
+The module precedence parser shares the opening parse for groups and
+tuples. `(f())` groups the call, `(f(),)` makes a singleton tuple, and
+`()` makes an empty tuple. After the first comma, the same delimiter
+loop as list displays reads the remaining elements with the module
+expression grammar. Nested displays, conditional and logical expressions,
+and optional trailing commas after multiple elements are supported.
+Unparenthesized tuples remain outside this profile. A grouped call can
+be a tuple element. Computed callees such as `(f())()` remain outside
+the supported callee forms.
+
+`lowerOperand_tuple` preserves element order and collects each element's
+application metadata. `denoteTuple_cons` gives one evaluation of the
+first element and the exact state handed to the remainder.
+`denoteTuple_order` allocates the tuple after all elements succeed and
+preserves the exact reached error state. Lean checks a failure after a
+completed inner tuple, with no later element effects or outer allocation.
+Go-only mutation controls check the reached prefix and skipped effects.
+
+Lean checks grouping, normalized shape, and exact UTF-8 tuple, element,
+callee, application, and operand spans. Pinned Go checks the tuple and
+element line and column spans on the same CRLF source. The oracle uses
+Go's enclosing parenthesis node for nonempty tuples and advances the
+empty tuple's closing-token position to its half-open end.
+Standalone scalar parsing and the dictionary, comprehension, and
+default-expression boundaries retain their prior scope.
+[Tuple display checks](../../Silmaril/Languages/Starlark/Frontend/Module/TupleDisplayChecks.lean) · [Theorems](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean)
 
 ### Leading loads and UTF-8 graphs
 
@@ -505,6 +657,9 @@ length and token count.
 lake build --wfail +Silmaril.Languages.Starlark.Frontend.Checks \
   +Silmaril.Languages.Starlark.Frontend.Module.Checks \
   +Silmaril.Languages.Starlark.Frontend.Module.Loader.Checks \
+  +Silmaril.Languages.Starlark.Frontend.Module.Loader.KeywordOnlyChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.Loader.PositionalCollectorChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.Loader.DefaultCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.SpreadChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ComputedCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ReturnCallChecks \
@@ -513,7 +668,8 @@ lake build --wfail +Silmaril.Languages.Starlark.Frontend.Checks \
   +Silmaril.Languages.Starlark.Frontend.Module.LogicalCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ConditionalCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.BranchCallChecks \
-  +Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks +Silmaril.Languages.Starlark.Checks
+  +Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.TupleDisplayChecks +Silmaril.Languages.Starlark.Checks
 scripts/starlark/frontend/run.sh
 ```
 
@@ -553,8 +709,8 @@ reports those errors at its source boundary.
 ## Next parser boundary
 
 - Add inline suites and use the layout tokens for `for` and nested definitions.
-  Extend the normalized module adapter with keyword-only and variadic
-  parameters and additional call positions. Broader load spellings and
+  Extend the normalized module adapter with additional call positions.
+  Broader load spellings and
   positions can extend the leading-load profile.
 - Extend expressions with tuple and collection displays, calls, attributes,
   indexing and slices. Add membership, the remaining operator levels,

@@ -31,17 +31,6 @@ structure LocatedArgument where
   span : Span
   expr : SourceExpr
 
-structure LocatedParameter where
-  span : Span
-  name : String
-  defaultValue : Option LocatedArgument
-
-structure LocatedFunction (Stmt : Type := SourceStmt) where
-  name : String
-  parameters : List LocatedParameter
-  span : Span
-  body : List (LocatedStmt Stmt)
-
 structure LocatedNamedArgument (Operand : Type := LocatedArgument) where
   nameSpan : Span
   name : String
@@ -75,13 +64,45 @@ inductive CallOperand where
   | group (span : Span) (body : CallOperand)
   | conditional (span : Span) (test yes no : CallOperand)
   | list (span : Span) (elements : List CallOperand)
+  | tuple (span : Span) (elements : List CallOperand)
 
 abbrev LocatedCallArguments := CallArguments CallOperand
 
 def CallOperand.span : CallOperand → Span
   | .scalar value => value.span
   | .display span _ | .call span .. | .logical span .. | .group span _ | .conditional span ..
-  | .list span _ => span
+  | .list span _ | .tuple span _ => span
+
+structure LocatedParameter where
+  span : Span
+  name : String
+  defaultValue : Option CallOperand
+  nameSpan : Span := span
+
+structure LocatedPositionalCollector where
+  span : Span
+  nameSpan : Span
+  name : String
+
+/-- The single-star boundary and the keyword-only formals after it. -/
+structure LocatedKeywordOnly where
+  separator : Span
+  parameters : List LocatedParameter
+  collector : Option LocatedPositionalCollector := none
+
+structure LocatedKeywordCollector where
+  span : Span
+  separator : Span
+  nameSpan : Span
+  name : String
+
+structure LocatedFunction (Stmt : Type := SourceStmt) where
+  name : String
+  parameters : List LocatedParameter
+  span : Span
+  body : List (LocatedStmt Stmt)
+  keywordOnly : Option LocatedKeywordOnly := none
+  kwargs : Option LocatedKeywordCollector := none
 
 structure CallSpans where
   positional : List Span
@@ -185,12 +206,27 @@ private def infixOperator (s : Stream) : Option Infix :=
   | .symbol "%" => some (.arithmetic 6 .mod)
   | _ => none
 
+private def parseDisplayItems {α : Type} (item : Stream → Except Diagnostic (α × Stream))
+    (closing : String) : Nat → Stream → List α → Except Diagnostic (List α × Stream)
+  | 0, s, _ => failAt .exhausted s
+  | fuel + 1, s, items => do
+    if s.peek.kind = .symbol closing then return (items.reverse, s.pop)
+    let (value, rest) ← item s
+    let items := value :: items
+    if rest.peek.kind = .symbol "," then parseDisplayItems item closing fuel rest.pop items
+    else if rest.peek.kind = .symbol closing then return (items.reverse, rest.pop)
+    else expect s!"',' or '{closing}'" rest
+
 private structure ExprGrammar (Expr : Type) where
   scalar : LocatedArgument → Expr
   asScalar : Expr → Option SourceExpr
   grouped : Span → Expr → Expr
   logical : Span → LogicalOp → Expr → Expr → Expr
   conditional : Span → Expr → Expr → Expr → Expr
+  tuple : Option (Span → List Expr → Expr) := none
+  atom : Stream → Except Diagnostic (Option (Expr × Stream)) := fun _ => pure none
+  suffix : Stream → Expr → Stream → Except Diagnostic (Expr × Stream) :=
+    fun _ value rest => pure (value, rest)
 
 private def ExprGrammar.requireScalar {Expr : Type} (grammar : ExprGrammar Expr)
     (expr : Expr) (operator : Stream) : Except Diagnostic SourceExpr :=
@@ -199,44 +235,53 @@ private def ExprGrammar.requireScalar {Expr : Type} (grammar : ExprGrammar Expr)
   | none => failAt (.unsupported .operator) operator
 
 private def scalarGrammar : ExprGrammar SourceExpr :=
-  ⟨LocatedArgument.expr, some, fun _ expr => expr, fun _ => .logical, fun _ => .conditional⟩
+  { scalar := LocatedArgument.expr
+    asScalar := some
+    grouped := fun _ expr => expr
+    logical := fun _ => .logical
+    conditional := fun _ => .conditional }
 
 -- Binding powers, from weakest to strongest, are conditional, or, and, not,
--- comparison, additive, multiplicative and unary sign. The atom hook parses
--- a postfix application before the infix loop considers any operator.
+-- comparison, additive, multiplicative and unary sign. Applications bind
+-- before the infix loop. Grouping and tuple syntax share the opening parse.
 mutual
 
-private def parseExprWith {Expr : Type} (grammar : ExprGrammar Expr)
-    (atom : Stream → Except Diagnostic (Option (Expr × Stream))) :
+private def parseExprWith {Expr : Type} (grammar : ExprGrammar Expr) :
     Nat → Nat → Stream → Except Diagnostic (Expr × Stream)
   | 0, _, s => failAt .exhausted s
   | fuel + 1, minimum, s => do
     let next := s.pop
     let scalar (value : SourceExpr) (rest : Stream) :=
       (grammar.scalar ⟨⟨s.peek.span.start, rest.lastEnd⟩, value⟩, rest)
-    let (left, rest) ← match ← atom s with
+    let (left, rest) ← match ← grammar.atom s with
       | some parsed => pure parsed
       | none =>
         match s.peek.kind with
         | .name name => pure (scalar (.read name) next)
         | .integer value => pure (scalar (.int (Int.ofNat value)) next)
         | .symbol "(" => do
-          if next.peek.kind = .symbol ")" then failAt (.unsupported .tuple) s
+          if next.peek.kind = .symbol ")" then
+            let some tuple := grammar.tuple | failAt (.unsupported .tuple) s
+            let rest := next.pop
+            pure (tuple ⟨s.peek.span.start, rest.lastEnd⟩ [], rest)
           else
-            let (expr, close) ← parseExprWith grammar atom fuel 0 next
+            let (expr, close) ← parseExprWith grammar fuel 0 next
             match close.peek.kind with
             | .symbol ")" =>
               let rest := close.pop
               pure (grammar.grouped ⟨s.peek.span.start, rest.lastEnd⟩ expr, rest)
-            | .symbol "," => failAt (.unsupported .tuple) close
+            | .symbol "," =>
+              let some tuple := grammar.tuple | failAt (.unsupported .tuple) close
+              let (elements, rest) ← parseDisplayItems (parseExprWith grammar fuel 0) ")" fuel close.pop [expr]
+              pure (tuple ⟨s.peek.span.start, rest.lastEnd⟩ elements, rest)
             | _ => expect "')'" close
         | .symbol "+" | .symbol "-" => do
           let op := if s.peek.kind = .symbol "+" then UnaryOp.positive else .negative
-          let (arg, rest) ← parseExprWith grammar atom fuel 7 next
+          let (arg, rest) ← parseExprWith grammar fuel 7 next
           pure (scalar (.unary op (← grammar.requireScalar arg s)) rest)
         | .keyword "not" => do
           unless minimum ≤ 3 do return ← expect "an expression" s
-          let (arg, rest) ← parseExprWith grammar atom fuel 3 next
+          let (arg, rest) ← parseExprWith grammar fuel 3 next
           pure (scalar (.unary .not (← grammar.requireScalar arg s)) rest)
         | .keyword "lambda" =>
           if minimum == 0 then failAt (.unsupported .lambda) s else expect "an expression" s
@@ -245,10 +290,10 @@ private def parseExprWith {Expr : Type} (grammar : ExprGrammar Expr)
         | .plainString _ => failAt (.unsupported .quotedLiteral) s
         | .outside feature => failAt (.unsupported feature) s
         | _ => expect "an expression" s
-    parseInfixWith grammar atom fuel minimum false s.peek.span.start left rest
+    let (left, rest) ← grammar.suffix s left rest
+    parseInfixWith grammar fuel minimum false s.peek.span.start left rest
 
-private def parseInfixWith {Expr : Type} (grammar : ExprGrammar Expr)
-    (atom : Stream → Except Diagnostic (Option (Expr × Stream))) :
+private def parseInfixWith {Expr : Type} (grammar : ExprGrammar Expr) :
     Nat → Nat → Bool → Position → Expr → Stream → Except Diagnostic (Expr × Stream)
   | 0, _, _, _, _, s => failAt .exhausted s
   | fuel + 1, minimum, compared, start, left, s => do
@@ -260,25 +305,25 @@ private def parseInfixWith {Expr : Type} (grammar : ExprGrammar Expr)
       | .comparison op =>
         if compared then failAt .chainedComparison s
         else if let some op := op then
-          let (right, rest) ← parseExprWith grammar atom fuel 5 next
+          let (right, rest) ← parseExprWith grammar fuel 5 next
           let value := scalar (.binary op (← grammar.requireScalar left s) (← grammar.requireScalar right s)) rest
-          parseInfixWith grammar atom fuel minimum true start value rest
+          parseInfixWith grammar fuel minimum true start value rest
         else failAt (.unsupported .operator) s
       | .arithmetic p op =>
-        let (right, rest) ← parseExprWith grammar atom fuel (p + 1) next
+        let (right, rest) ← parseExprWith grammar fuel (p + 1) next
         let value := scalar (.binary op (← grammar.requireScalar left s) (← grammar.requireScalar right s)) rest
-        parseInfixWith grammar atom fuel minimum compared start value rest
+        parseInfixWith grammar fuel minimum compared start value rest
       | .logical op =>
         let p := (Infix.logical op).priority
-        let (right, rest) ← parseExprWith grammar atom fuel (p + 1) next
+        let (right, rest) ← parseExprWith grammar fuel (p + 1) next
         let value := grammar.logical ⟨start, rest.lastEnd⟩ op left right
-        parseInfixWith grammar atom fuel minimum false start value rest
+        parseInfixWith grammar fuel minimum false start value rest
     else match s.peek.kind with
     | .keyword "if" =>
       if minimum != 0 then return (left, s)
-      let (test, afterTest) ← parseExprWith grammar atom fuel 1 s.pop
+      let (test, afterTest) ← parseExprWith grammar fuel 1 s.pop
       unless afterTest.peek.kind = .keyword "else" do return ← expect "'else'" afterTest
-      let (no, rest) ← parseExprWith grammar atom fuel 0 afterTest.pop
+      let (no, rest) ← parseExprWith grammar fuel 0 afterTest.pop
       return (grammar.conditional ⟨start, rest.lastEnd⟩ test left no, rest)
     | .keyword "not" => expect "'in' after 'not'" s.pop
     | .symbol "(" => failAt (.unsupported .call) s
@@ -291,7 +336,7 @@ private def parseInfixWith {Expr : Type} (grammar : ExprGrammar Expr)
 end
 
 private def parseExpr : Nat → Nat → Stream → Except Diagnostic (SourceExpr × Stream) :=
-  parseExprWith scalarGrammar (fun _ => pure none)
+  parseExprWith scalarGrammar
 
 private def parseSmallStmt (exprFuel : Nat) (inFunction : Bool) (s : Stream) :
     Except Diagnostic (SourceStmt × Stream) := do
@@ -427,39 +472,91 @@ private def parseLocatedExpr (exprFuel : Nat) (s : Stream) :
   let (expr, rest) ← parseExpr exprFuel 0 s
   return (⟨⟨s.peek.span.start, rest.lastEnd⟩, expr⟩, rest)
 
-private def parseParameters (exprFuel : Nat) (allowDefaults : Bool) :
-    Nat → Stream → List LocatedParameter → Except Diagnostic (List LocatedParameter × Stream)
-  | 0, s, _ => failAt .exhausted s
-  | fuel + 1, s, parameters => do
+private abbrev DefaultParser := Nat → Stream → Except Diagnostic (CallOperand × Stream)
+
+private def hasParameter (positional : List LocatedParameter) (keywordOnly : Option LocatedKeywordOnly)
+    (name : String) : Bool :=
+  let sameName := fun (parameter : LocatedParameter) => parameter.name == name
+  positional.any sameName || keywordOnly.any (fun group =>
+    group.parameters.any sameName || group.collector.any (fun collector => collector.name == name))
+
+private def finishParameters (positional : List LocatedParameter) (keywordOnly : Option LocatedKeywordOnly)
+    (kwargs : Option LocatedKeywordCollector) (rest : Stream) :
+    Except Diagnostic (List LocatedParameter × Option LocatedKeywordOnly × Option LocatedKeywordCollector × Stream) := do
+  if let some group := keywordOnly then
+    if group.collector.isNone && group.parameters.isEmpty then
+      return ← .error ⟨.expected "a keyword-only parameter after '*'", group.separator⟩
+  return (positional.reverse,
+    keywordOnly.map (fun group => { group with parameters := group.parameters.reverse }), kwargs, rest)
+
+private def parseParameters (exprFuel : Nat) (parseDefault : Option DefaultParser) :
+    Nat → Stream → List LocatedParameter → Option LocatedKeywordOnly →
+      Except Diagnostic (List LocatedParameter × Option LocatedKeywordOnly × Option LocatedKeywordCollector × Stream)
+  | 0, s, _, _ => failAt .exhausted s
+  | fuel + 1, s, positional, keywordOnly => do
     match s.peek.kind with
-    | .symbol ")" => return (parameters.reverse, s.pop)
-    | .symbol "*" | .symbol "**" => failAt (.unsupported .parameters) s
+    | .symbol ")" => finishParameters positional keywordOnly none s.pop
+    | .symbol "*" =>
+      unless parseDefault.isSome do return ← failAt (.unsupported .parameters) s
+      if keywordOnly.isSome then return ← expect "a single '*' parameter boundary" s
+      let next := s.pop
+      let (collector, rest) ← match next.peek.kind with
+        | .name _ | .outside .nonAsciiName => do
+          let (name, rest) ← parseName next
+          if positional.any (fun parameter => parameter.name == name) then
+            return ← failAt (.duplicateParameter name) next
+          pure (some ⟨⟨s.peek.span.start, rest.lastEnd⟩, next.peek.span, name⟩, rest)
+        | _ => pure (none, next)
+      let group : LocatedKeywordOnly := ⟨s.peek.span, [], collector⟩
+      match rest.peek.kind with
+      | .symbol "," => parseParameters exprFuel parseDefault fuel rest.pop positional (some group)
+      | .symbol ")" => parseParameters exprFuel parseDefault fuel rest positional (some group)
+      | _ => expect (if collector.isSome then "',' or ')'" else "',' after '*'") rest
+    | .symbol "**" =>
+      unless parseDefault.isSome do return ← failAt (.unsupported .parameters) s
+      let next := s.pop
+      let (name, rest) ← parseName next
+      if hasParameter positional keywordOnly name then
+        return ← failAt (.duplicateParameter name) next
+      let kwargs := ⟨⟨s.peek.span.start, rest.lastEnd⟩, s.peek.span, next.peek.span, name⟩
+      let close ← match rest.peek.kind with
+        | .symbol "," => pure rest.pop
+        | .symbol ")" => pure rest
+        | _ => expect "',' or ')'" rest
+      unless close.peek.kind = .symbol ")" do return ← expect "')' after keyword collector" close
+      finishParameters positional keywordOnly (some kwargs) close.pop
     | _ =>
       let (name, rest) ← parseName s
-      if parameters.any (fun parameter => parameter.name == name) then
+      if hasParameter positional keywordOnly name then
         return ← failAt (.duplicateParameter name) s
       let (value, rest) ← if rest.peek.kind = .symbol "=" then do
-          unless allowDefaults do return ← failAt (.unsupported .parameters) rest
-          let (expr, rest) ← parseLocatedExpr exprFuel rest.pop
+          let some parse := parseDefault | failAt (.unsupported .parameters) rest
+          let (expr, rest) ← parse exprFuel rest.pop
           pure (some expr, rest)
         else pure (none, rest)
-      let parameters := ⟨⟨s.peek.span.start, rest.lastEnd⟩, name, value⟩ :: parameters
-      match rest.peek.kind with
-      | .symbol "," => parseParameters exprFuel allowDefaults fuel rest.pop parameters
-      | .symbol ")" => return (parameters.reverse, rest.pop)
-      | _ => expect "',' or ')'" rest
+      let parameter := ⟨⟨s.peek.span.start, rest.lastEnd⟩, name, value, s.peek.span⟩
+      let next ← match rest.peek.kind with
+        | .symbol "," => pure rest.pop
+        | .symbol ")" => pure rest
+        | _ => expect "',' or ')'" rest
+      match keywordOnly with
+      | none => parseParameters exprFuel parseDefault fuel next (parameter :: positional) none
+      | some group =>
+        parseParameters exprFuel parseDefault fuel next positional
+          (some { group with parameters := parameter :: group.parameters })
 
 private def parseFunctionAt {Stmt Test : Type} (grammar : SuiteGrammar Stmt Test)
-    (fuel : Nat) (allowDefaults : Bool) (s : Stream) :
+    (fuel : Nat) (parseDefault : Option DefaultParser) (s : Stream) :
     Except Diagnostic (LocatedFunction Stmt × Stream) := do
   unless s.peek.kind = .keyword "def" do return ← expect "'def'" s
   let (name, rest) ← parseName s.pop
-  let (parameters, rest) ← parseParameters fuel allowDefaults fuel (← consumeSymbol "(" rest) []
+  let (parameters, keywordOnly, kwargs, rest) ←
+    parseParameters fuel parseDefault fuel (← consumeSymbol "(" rest) [] none
   let (body, rest) ← parseSuite grammar fuel fuel (← consumeSymbol ":" rest)
-  return (⟨name, parameters, ⟨s.peek.span.start, rest.lastEnd⟩, body⟩, rest)
+  return (⟨name, parameters, ⟨s.peek.span.start, rest.lastEnd⟩, body, keywordOnly, kwargs⟩, rest)
 
 private def parseFunctionTokens (tokens : List Token) : Except Diagnostic ParsedFunction := do
-  let (fn, rest) ← parseFunctionAt scalarSuite (parserFuel tokens) false ⟨tokens, {}⟩
+  let (fn, rest) ← parseFunctionAt scalarSuite (parserFuel tokens) none ⟨tokens, {}⟩
   unless rest.peek.kind = .eof do return ← failAt (.unsupported .functionFile) rest
   return ⟨fn.name, fn.parameters.map LocatedParameter.name, fn.span, fn.body⟩
 
@@ -471,35 +568,11 @@ def parseFunction (source : String) : Except Diagnostic ParsedFunction := do
 def parseFunctionUtf8 (source : ByteArray) : Except Diagnostic ParsedFunction := do
   parseFunctionTokens (← lexUtf8 source)
 
-private def parseDisplayItems {α : Type} (item : Stream → Except Diagnostic (α × Stream))
-    (closing : String) : Nat → Stream → List α → Except Diagnostic (List α × Stream)
-  | 0, s, _ => failAt .exhausted s
-  | fuel + 1, s, items => do
-    if s.peek.kind = .symbol closing then return (items.reverse, s.pop)
-    let (value, rest) ← item s
-    let items := value :: items
-    if rest.peek.kind = .symbol "," then parseDisplayItems item closing fuel rest.pop items
-    else if rest.peek.kind = .symbol closing then return (items.reverse, rest.pop)
-    else expect s!"',' or '{closing}'" rest
-
 private def hasExprSuffix (s : Stream) : Bool :=
   (infixOperator s).isSome || match s.peek.kind with
     | .keyword "if" | .symbol "(" | .symbol "[" | .symbol "." | .symbol ","
     | .symbol "/" | .symbol "|" | .symbol "^" | .symbol "&" | .symbol "<<" | .symbol ">>" => true
     | _ => false
-
--- A single parenthesized operand without a comma belongs to the scalar parser.
-private def parseTupleDisplay (fuel : Nat) (s : Stream) :
-    Except Diagnostic (Option (CollectionDisplay × Stream)) := do
-  let next := s.pop
-  if next.peek.kind = .symbol ")" then return some (.sequence true [], next.pop)
-  let (first, rest) ← parseLocatedExpr fuel next
-  match rest.peek.kind with
-  | .symbol "," =>
-    let (elements, rest) ← parseDisplayItems (parseLocatedExpr fuel) ")" fuel rest.pop [first]
-    return some (.sequence true elements, rest)
-  | .symbol ")" => return none
-  | _ => expect "',' or ')'" rest
 
 private def parseMappingEntry (fuel : Nat) (s : Stream) :
     Except Diagnostic (LocatedNamedArgument × Stream) := do
@@ -510,29 +583,6 @@ private def parseMappingEntry (fuel : Nat) (s : Stream) :
 private def parseMappingDisplay (fuel : Nat) (s : Stream) : Except Diagnostic (CollectionDisplay × Stream) := do
   let (entries, rest) ← parseDisplayItems (parseMappingEntry fuel) "}" fuel s.pop []
   return (.mapping entries, rest)
-
-private def parseCollectionDisplay (fuel : Nat) (s : Stream) :
-    Except Diagnostic (Option (CollectionDisplay × Stream)) :=
-  match s.peek.kind with
-  | .symbol "(" => parseTupleDisplay fuel s
-  | .symbol "{" => some <$> parseMappingDisplay fuel s
-  | _ => pure none
-
--- Probe only for a head immediately followed by an application. Ordinary
--- parenthesized expressions and tuples still go to their existing parsers.
-private def callHead (exprFuel : Nat) (s : Stream) : Option (CallOperand × Stream) := do
-  match s.peek.kind with
-  | .name name =>
-    if s.pop.peek.kind = .symbol "(" then
-      some (.scalar ⟨s.peek.span, .read name⟩, s.pop)
-    else none
-  | .symbol "(" =>
-    let (value, close) ← (parseLocatedExpr exprFuel s.pop).toOption
-    let rest := close.pop
-    if close.peek.kind = .symbol ")" && rest.peek.kind = .symbol "(" then
-      some (.scalar ⟨⟨s.peek.span.start, rest.lastEnd⟩, value.expr⟩, rest)
-    else none
-  | _ => none
 
 private def moduleExpressionGrammar : ExprGrammar CallOperand where
   scalar := .scalar
@@ -551,6 +601,7 @@ private def moduleExpressionGrammar : ExprGrammar CallOperand where
     | .scalar condition, .scalar consequent, .scalar alternative =>
       .scalar ⟨span, .conditional condition.expr consequent.expr alternative.expr⟩
     | _, _, _ => .conditional span test yes no
+  tuple := some .tuple
 
 -- Every application consumes an opening parenthesis and matching close.
 -- Each suffix wraps the expression accumulated so far as its sole callee.
@@ -570,16 +621,22 @@ private def parseCallOperand (exprFuel : Nat) :
     Nat → Stream → Except Diagnostic (CallOperand × Stream)
   | 0, s => failAt .exhausted s
   | fuel + 1, s =>
-    parseExprWith moduleExpressionGrammar (fun head => do
-      if head.peek.kind = .symbol "[" then
-        let element (next : Stream) := do
-          let (value, rest) ← parseCallOperand exprFuel fuel next
-          if rest.peek.kind = .keyword "for" then failAt (.unsupported .collection) rest
-          else return (value, rest)
-        let (elements, rest) ← parseDisplayItems element "]" exprFuel head.pop []
-        return some (.list ⟨head.peek.span.start, rest.lastEnd⟩ elements, rest)
-      let some (callee, next) := callHead exprFuel head | return none
-      some <$> parsePostfixApplications exprFuel fuel callee next) exprFuel 0 s
+    parseExprWith
+      { moduleExpressionGrammar with
+        atom := fun head => do
+          unless head.peek.kind = .symbol "[" do return none
+          let element (next : Stream) := do
+            let (value, rest) ← parseCallOperand exprFuel fuel next
+            if rest.peek.kind = .keyword "for" then failAt (.unsupported .collection) rest
+            else return (value, rest)
+          let (elements, rest) ← parseDisplayItems element "]" exprFuel head.pop []
+          return some (.list ⟨head.peek.span.start, rest.lastEnd⟩ elements, rest)
+        suffix := fun start callee rest =>
+          match start.peek.kind, callee, rest.peek.kind with
+          | .name _, .scalar _, .symbol "("
+          | .symbol "(", .scalar _, .symbol "(" =>
+            parsePostfixApplications exprFuel fuel callee rest
+          | _, _, _ => pure (callee, rest) } exprFuel 0 s
 termination_by structural fuel _ => fuel
 
 private def parseSpread (exprFuel : Nat) :
@@ -587,20 +644,15 @@ private def parseSpread (exprFuel : Nat) :
   | 0, _, s => failAt .exhausted s
   | fuel + 1, mapping, s => do
     let next := s.pop
-    let readDisplay := do
-      let some (display, rest) ← parseCollectionDisplay exprFuel next
-        | failAt (.unsupported .callArguments) next
-      pure (CallOperand.display ⟨next.peek.span.start, rest.lastEnd⟩ display, rest)
     let (operand, rest) ← match next.peek.kind with
-      | .symbol "{" => readDisplay
-      | .symbol "(" =>
-        match parseCallOperand exprFuel fuel next with
-        | .error ⟨.unsupported .tuple, _⟩ => readDisplay
-        | parsed => parsed
+      | .symbol "{" => do
+        let (display, rest) ← parseMappingDisplay exprFuel next
+        pure (CallOperand.display ⟨next.peek.span.start, rest.lastEnd⟩ display, rest)
       | _ => parseCallOperand exprFuel fuel next
     match operand with
     | .display _ (.mapping _) => unless mapping do return ← failAt (.unsupported .callArguments) next
-    | .display _ (.sequence ..) | .list .. => if mapping then return ← failAt (.unsupported .callArguments) next
+    | .display _ (.sequence ..) | .list .. | .tuple .. =>
+      if mapping then return ← failAt (.unsupported .callArguments) next
     | _ => pure ()
     if rest.peek.kind != .symbol "," && hasExprSuffix rest then
       return ← failAt (.unsupported .callArguments) rest
@@ -653,18 +705,30 @@ end
 private def parseModuleExpr (exprFuel : Nat) (s : Stream) : Except Diagnostic (CallOperand × Stream) :=
   parseCallOperand exprFuel (4 * exprFuel) s
 
+-- Keep the scalar default grammar and admit one direct call at its root.
+private def parseModuleDefault : DefaultParser := fun fuel s => do
+  match s.remaining with
+  | ⟨.name _, _⟩ :: ⟨.symbol "(", _⟩ :: _ =>
+    let (value, rest) ← parseModuleExpr fuel s
+    let .call _ (.scalar ⟨_, .read _⟩) arguments := value | failAt (.unsupported .call) s.pop
+    let scalar := fun | CallOperand.scalar _ => true | _ => false
+    unless arguments.named.isEmpty && arguments.star.isNone && arguments.starStar.isNone &&
+        arguments.positional.all scalar do
+      return ← failAt (.unsupported .callArguments) s.pop
+    return (value, rest)
+  | _ =>
+    let (value, rest) ← parseLocatedExpr fuel s
+    return (.scalar value, rest)
+
 private def parseRootCall (exprFuel : Nat) (s : Stream) :
     Except Diagnostic (Option (CallOperand × Stream)) := do
   match s.peek.kind with
   | .name _ | .integer _ | .symbol "(" | .symbol "[" | .symbol "+" | .symbol "-" | .keyword "not" =>
-    match parseModuleExpr exprFuel s with
-    | .ok (.scalar _, _) => return none
-    | .ok (value, rest) =>
-      if hasExprSuffix rest then failAt (.unsupported .call) rest
-      else return some (value, rest)
-    | .error diagnostic =>
-      if s.peek.kind == .symbol "(" && diagnostic.kind == .unsupported .tuple then return none
-      else throw diagnostic
+    let (value, rest) ← parseModuleExpr exprFuel s
+    if let .scalar _ := value then return none
+    if rest.peek.kind = .symbol "," then failAt (.unsupported .tuple) rest
+    else if hasExprSuffix rest then failAt (.unsupported .call) rest
+    else return some (value, rest)
   | _ => return none
 
 private def parseFunctionSmall (exprFuel : Nat) (inFunction : Bool) (s : Stream) :
@@ -692,7 +756,8 @@ private def parseFileSmall (exprFuel : Nat) (s : Stream) : Except Diagnostic (Fi
     let rhs := s.pop.pop
     if let some (value, rest) ← parseRootCall exprFuel rhs then
       return (.assignCall target value, rest)
-    if let some (display, rest) ← parseCollectionDisplay exprFuel rhs then
+    if rhs.peek.kind = .symbol "{" then
+      let (display, rest) ← parseMappingDisplay exprFuel rhs
       if hasExprSuffix rest then return ← failAt (.unsupported .collection) rest
       return (.assignDisplay target display, rest)
     let (stmt, rest) ← parseSmallStmt exprFuel false s
@@ -744,7 +809,7 @@ private def parseFileCommands (exprFuel : Nat) :
     | .newline => parseFileCommands exprFuel fuel true leading s.pop commands
     | .keyword "def" =>
       unless lineStart do return ← expect "a simple statement" s
-      let (fn, rest) ← parseFunctionAt moduleSuite exprFuel true s
+      let (fn, rest) ← parseFunctionAt moduleSuite exprFuel (some parseModuleDefault) s
       parseFileCommands exprFuel fuel true false rest (⟨fn.span, .define fn⟩ :: commands)
     | .keyword "if" | .keyword "for" =>
       unless lineStart do return ← expect "a simple statement" s

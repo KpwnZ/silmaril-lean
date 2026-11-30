@@ -9,6 +9,10 @@ trap 'rm -rf "$oracle"' EXIT
 lake build --wfail +Silmaril.Languages.Starlark.Frontend.Checks \
   +Silmaril.Languages.Starlark.Frontend.Module.Checks \
   +Silmaril.Languages.Starlark.Frontend.Module.Loader.Checks \
+  +Silmaril.Languages.Starlark.Frontend.Module.Loader.KeywordOnlyChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.Loader.PositionalCollectorChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.Loader.KeywordCollectorChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.Loader.DefaultCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.SpreadChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ComputedCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ReturnCallChecks \
@@ -17,7 +21,8 @@ lake build --wfail +Silmaril.Languages.Starlark.Frontend.Checks \
   +Silmaril.Languages.Starlark.Frontend.Module.LogicalCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ConditionalCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.BranchCallChecks \
-  +Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks
+  +Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.TupleDisplayChecks
 lake env lean -DautoImplicit=false -DwarningAsError=true --run "$script_dir/Fixtures.lean" \
   "$oracle/fixtures.json"
 

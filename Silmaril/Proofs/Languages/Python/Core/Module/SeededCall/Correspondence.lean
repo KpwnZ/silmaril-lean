@@ -9,6 +9,32 @@ namespace Silmaril.Proofs.Languages.Python.Core.Module.SeededCall
 open Silmaril.Languages.Python.Core.Module.SeededCall
 open Silmaril.Languages.Python.Core.Module.TupleDispatch (equalContents)
 
+theorem lookupBinding_remove (bindings : Bindings) (name query : String) :
+    lookupBinding (bindings.filter fun binding => binding.1 != name) query =
+      if query = name then none else lookupBinding bindings query := by
+  induction bindings with
+  | nil => simp [lookupBinding]
+  | cons item rest ih =>
+    obtain ⟨key, value⟩ := item
+    by_cases removed : key = name
+    · subst key
+      by_cases target : query = name
+      · subst query
+        simpa [List.filter_cons] using ih
+      · simpa [List.filter_cons, lookupBinding, List.findSome?_cons, target] using ih
+    · rw [List.filter_cons]
+      have keep : ((key != name) : Bool) = true := by simp [removed]
+      simp only [keep, ite_true]
+      by_cases hit : query = key
+      · subst query
+        simp [lookupBinding, removed]
+      · by_cases target : query = name
+        · have miss : name ≠ key := Ne.symm removed
+          subst query
+          simp only [lookupBinding] at ih ⊢
+          simpa only [List.findSome?_cons, Prod.fst, ite_eq_right miss] using ih
+        · simpa [lookupBinding, List.findSome?_cons, hit, target] using ih
+
 theorem delivers_iff {expectation : Expectation} {input output : Result} :
     expectation.deliver input = output ↔ Delivers expectation input output := by
   constructor
@@ -65,7 +91,7 @@ private theorem unique {arity : Nat} {request : Request arity} {first second : R
     cases right with
     | equalTuple _ _ same => contradiction
     | unequalTuple => rfl
-  | asserted | assertionFailed | textConversion | truthConversion | intFromBool | callable | isinstance | distinctIntBool | copyTuple | copyTupleObject => cases right; rfl
+  | asserted | assertionFailed | equalStockClass | textConversion | truthConversion | intFromBool | callable | isinstance | distinctIntBool | copyTuple | copyTupleObject => cases right; rfl
   | falseAsserted | falseAssertionFailed | tupleAsserted | tupleAssertionFailed => cases right; rfl
   | listAsserted _ nonempty =>
     cases right with
@@ -126,10 +152,13 @@ private theorem computed (callee : Value) (arguments : List Value) :
     | compare left right =>
       rw [invoke, decoded]
       by_cases same : left = right
-      · simp [same]
+      · simp [Silmaril.Languages.Python.Core.Closure.assertEqualIntegers, same, Except.map, Except.mapError]
         exact .equal _ _ rfl
-      · simp [same]
+      · simp [Silmaril.Languages.Python.Core.Closure.assertEqualIntegers, same, Except.map, Except.mapError]
         exact .unequal _ _ same
+    | compareStockClass =>
+      rw [invoke, decoded]
+      exact .equalStockClass
     | compareNumeric left right =>
       rw [invoke, decoded]
       by_cases same : left.equal right = true

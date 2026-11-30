@@ -22,6 +22,7 @@ open Core.Module.Functions (Invocation Session TopFunction)
 inductive Argument where
   | scalar (operand : Core.Module.Functions.Operand)
   | dictionaryGet (test : Core.Module.Dictionary.Get)
+  | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
   | call (name : String) (arguments : List Core.Module.Functions.Operand)
 
 inductive Instruction (scope : Scope) where
@@ -84,6 +85,7 @@ def callValue? {scope : Scope} : CallValue scope → Option Core.Module.Function
 
 def callArgument? {scope : Scope} : CallArgument scope → Option Argument
   | .dictionaryGet test => some (.dictionaryGet test)
+  | .dictionaryDisplay entries => some (.dictionaryDisplay entries)
   | .value (.scalar .none_) => some (.scalar (.literal .none))
   | .value operand => (callValue? operand).map .scalar
   | .call name _ operands => (operands.mapM callValue?).map (.call name)
@@ -233,8 +235,8 @@ def tupleBinding (session : Session) : Option Core.Module.TupleDispatch.TypeBind
   (session.globals "tuple").map fun
     | .none => .noneValue
     | .int _ | .bool _ | .float64 _ | .text _ | .tuple _ | .tupleObject _
-    | .exceptionInstance _ | .dictionary _ | .dictionaryData _ => .nonCallable
-    | .exceptionClass _ | .function _ => .outsideProfile
+    | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .stockObject _ => .nonCallable
+    | .exceptionClass _ | .function _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => .outsideProfile
 
 def tupleLookup (session : Session) : TupleChain.Lookup :=
   ⟨fun _ => tupleBinding session, fun name => (session.globals name).map TupleChain.Compared.ofClosure⟩
@@ -289,11 +291,13 @@ decreasing_by
     | have smaller := Core.Module.Identity.sizeOf_operand_lt link.property
       omega
 
-def Argument.emit {layout : Layout} (destination : Slot layout) (next : Body layout) :
+def Argument.emit {layout : Layout} (destination : Fin layout.locals) (next : Body layout) :
     Argument → Body layout
-  | .scalar operand => .store destination operand.lower next
-  | .dictionaryGet test => .store destination (.dictionaryGet test) next
-  | .call name arguments => .call destination (.readGlobal name) (arguments.map Core.Module.Functions.Operand.lower) next
+  | .scalar operand => .store (.local destination) operand.lower next
+  | .dictionaryGet test => .store (.local destination) (.dictionaryGet test) next
+  | .dictionaryDisplay entries => .storeDictionary destination entries next
+  | .call name arguments => .call (.local destination) (.readGlobal name)
+      (arguments.map Core.Module.Functions.Operand.lower) next
 
 /-- Save the outer callable first and evaluate each argument once in source
 order. The scratch slots are private to this frame and use no shared cells. -/
@@ -302,9 +306,9 @@ def prepareNestedCall (session : Session) (destination : Core.Module.Functions.D
   let layout : Layout := ⟨arguments.length + 2, 0, 0⟩
   let callee : Slot layout := .local ⟨0, by change 0 < arguments.length + 2; omega⟩
   let result : Slot layout := .local ⟨1, by change 1 < arguments.length + 2; omega⟩
-  let slots : List (Slot layout) := (List.finRange arguments.length).map fun i =>
-    .local ⟨i.val + 2, Nat.add_lt_add_right i.isLt 2⟩
-  let invoke := Body.call result (.read callee) (slots.map .read) (.ret (.read result))
+  let slots : List (Fin layout.locals) := (List.finRange arguments.length).map fun i =>
+    ⟨i.val + 2, Nat.add_lt_add_right i.isLt 2⟩
+  let invoke := Body.call result (.read callee) (slots.map fun slot => .read (.local slot)) (.ret (.read result))
   let body := (slots.zip arguments).foldr (fun (slot, argument) next => argument.emit slot next) invoke
   let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
   ⟨session.globals, destination, .running session.heap frame (.store callee (.readGlobal name) body) [], session.lists⟩
@@ -336,7 +340,7 @@ def Completion.isPythonError : Completion → Bool
 def raiseValue : Value → ExceptionalTry.RaiseValue
   | .exceptionClass kind => .stockClass kind
   | .exceptionInstance value => .exceptionInstance value
-  | .function _ => .otherCallable
+  | .function _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => .otherCallable
   | _ => .nonCallable
 
 def raiseText? : Value → Option Core.Text
@@ -363,9 +367,21 @@ def matchHandler (session : Session) (error : Completion) (name : String) : Exce
   | .raised raised => matchType raised.classify
   | _ => .error .scalarProfile
 
+def Completion.handlerInstance? : Completion → Option Core.Closure.ExceptionInstance
+  | .assertionError => some (.empty .assertionError)
+  | .raised error => error.handlerInstance?
+  | _ => none
+
+def bindCaught (session : Session) (name : String) (pending : Completion) : Except Completion Session :=
+  pending.handlerInstance?.elim (.error .scalarProfile) fun value =>
+    .ok (session.bindGlobal name (.exceptionInstance value))
+
+def handlerOperations : ExceptionalTry.HandlerOperations Session Completion :=
+  ⟨matchHandler, bindCaught, Session.unbindGlobal⟩
+
 def runExceptionalTry {scope : Scope} (session : Session) (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope)) :
     ExceptionalTry.Outcome Session Completion :=
-  ExceptionalTry.run (ExceptionalTry.runSuite exceptionalStep) Completion.isPythonError matchHandler session plan
+  ExceptionalTry.run (ExceptionalTry.runSuite exceptionalStep) Completion.isPythonError handlerOperations session plan
 
 inductive VarNamesFailure where
   | unsupportedReceiver
@@ -420,6 +436,10 @@ def operandFailure : Core.Closure.Failure → Completion
   | .unsupportedTupleElement => .executorFault .unsupportedTupleElement
   | .unsupportedFloatOperand => .executorFault .unsupportedFloatOperand
   | .unsupportedDictionaryOperand => .executorFault .unsupportedDictionaryOperand
+  | .unsupportedStockClassReceiver => .executorFault .unsupportedStockClassReceiver
+  | .unsupportedEqualityOperands => .executorFault .unsupportedEqualityOperands
+  | .unsupportedStockComparisonOperands => .executorFault .unsupportedStockComparisonOperands
+  | .unsupportedPreparedCall => .executorFault .unsupportedPreparedCall
   | .unsupportedCallable => .executorFault .unsupportedCallable
 
 def bindTuple (session : Session) (name : String) (items : List Core.Closure.GlobalTupleItem)

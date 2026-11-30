@@ -755,7 +755,8 @@ theorem compiled_seed {A : Type 1} {Events : Type → Type}
 namespace Computed
 
 open Silmaril.Isotope.Bridge.NamedFlat.Phi.Certified.Entry.OrderedExits.Readback.RequestPrefix.EffectfulEntry.Multiple.Computed
-  (Residual Operand Requests Scheduled Substitution Boundary Lifted scheduleCase scheduleCases substExpr renameExpr bindSubstitution hoist scheduleJump)
+  (Residual Operand Requests Scheduled Substitution Boundary Lifted scheduleCase scheduleCases scheduleWithBindings
+    scheduleCaseWithBindings scheduleJumpWithBindings hoistWithBindings substExpr renameExpr bindSubstitution liftSubstitution hoist scheduleJump)
 
 variable {Δ Θ : List PacketType}
 
@@ -771,16 +772,22 @@ private theorem residual_tree (instr : Primitive E F α) (layout : Positions Γ)
   | inr value ih => simp only [Residual.erase, term, Residual.eval, ih, pure_bind]
 
 /-- Compose the actual term interpretations of the scheduled let binders. -/
-private def bindRequests {β : Type u} (instr : Primitive E F α) :
-    {Γ Δ : List PacketType} → Requests sig Γ Δ → Env α → (Env α → Tree E β) → Tree E β
-  | _, _, .done, env, finish => finish env
-  | _, _, .request op arg next, env, finish =>
+private def bindRequests (instr : Primitive E F α) :
+    {β : Type u} → {Γ Δ : List PacketType} → Requests sig Γ Δ → Env α → (Env α → Tree E β) → Tree E β
+  | _, _, _, .done, env, finish => finish env
+  | _, _, _, .request op arg next, env, finish =>
     term instr env (.op op (arg.erase position)) >>= fun reply =>
       bindRequests instr next (extend env reply) finish
-  | _, _, .unpack value next, env, finish =>
+  | _, _, _, .unpack value next, env, finish =>
     term instr env (value.erase position) >>= fun
       | .pair left right => bindRequests instr next (extend (extend env left) right) finish
       | _ => diverge
+  | _, _, _, .choose test left l right r next, env, finish =>
+    (term instr env (test.erase position) >>= fun
+      | .inl payload => bindRequests instr left (extend env payload) fun arm => pure (l.eval (readSlots position arm))
+      | .inr payload => bindRequests instr right (extend env payload) fun arm => pure (r.eval (readSlots position arm))
+      | _ => diverge) >>= fun result =>
+    bindRequests instr next (extend env result) finish
 
 private theorem bind_append {β : Type u} (instr : Primitive E F α) (env : Env α)
     (left : Requests sig Γ Δ) (right : Requests sig Δ Θ) (finish : Env α → Tree E β) :
@@ -794,6 +801,8 @@ private theorem bind_append {β : Type u} (instr : Primitive E F α) (env : Env 
     apply bind_congr
     intro result
     cases result <;> first | exact ih _ right | rfl
+  | choose test left l right r rest _ _ ih =>
+    simp only [Requests.append, bindRequests, ih]
 
 /-- At every completed schedule, each older ambient slot is still
 available at its shifted lexical index. -/
@@ -820,6 +829,13 @@ private theorem bind_scope_congr {β : Type u} (instr : Primitive E F α) (env :
       intro final older
       exact equal final (fun i => older (i + 2))
     | atom _ | unit | inl _ | inr _ => rfl
+  | choose test left l right r next _ _ ih =>
+    simp only [bindRequests]
+    apply bind_congr
+    intro result
+    apply ih
+    intro final older
+    exact equal final (fun i => older (i + 1))
 
 theorem slots_position (requests : Requests sig Γ Δ) {ty : PacketType} (slot : Slot Γ ty) :
     position (requests.slots slot) = requests.shift (position slot) := by
@@ -827,6 +843,7 @@ theorem slots_position (requests : Requests sig Γ Δ) {ty : PacketType} (slot :
   | done => rfl
   | request op arg next ih => exact ih (.there slot)
   | unpack value next ih => exact ih (.there (.there slot))
+  | choose _ _ _ _ _ next _ _ ih => exact ih (.there slot)
 
 private theorem shift_append (left : Requests sig Γ Δ) (right : Requests sig Δ Θ) (i : Nat) :
     (left.append right).shift i = right.shift (left.shift i) := by
@@ -850,6 +867,20 @@ private theorem eval_weaken (requests : Requests sig Γ Δ) (env target : Env α
   intro t slot
   change target (position (requests.slots slot)) = env (position slot)
   rw [slots_position, older]
+
+private theorem eval_lift {a : PacketType} (values : Substitution Γ Δ) (env target : Env α)
+    (payload : Value α)
+    (agree : ∀ {t} (slot : Slot Γ t), (values slot).eval (readSlots position target) = env (position slot))
+    {t : PacketType} (slot : Slot (a :: Γ) t) :
+    (liftSubstitution values slot).eval (readSlots position (extend target payload)) =
+      extend env payload (position slot) := by
+  cases slot with
+  | here => rfl
+  | there old =>
+    change (renameExpr (fun slot => .there slot) (values old)).eval
+      (readSlots position (extend target payload)) = env (position old)
+    exact (eval_subst (fun slot => .var (.there slot)) target (extend target payload)
+      (values old) (fun _ => rfl)).trans (agree old)
 
 private theorem schedule_run {β : Type u} (instr : Primitive E F α) {ty : PacketType}
     (arg : Operand sig Γ ty) (values : Substitution Γ Δ) (env target : Env α)
@@ -972,18 +1003,77 @@ private theorem schedule_run {β : Type u} (instr : Primitive E F α) {ty : Pack
         intro result
         cases result <;> simp only [finishInit, diverge_bind]
 
+  | @case Γ a b c test left right ihTest ihLeft ihRight =>
+    let tested := test.scheduleWith values
+    let retained : Substitution Γ tested.scope := tested.requests.weaken values
+    let l := left.scheduleWith (liftSubstitution retained)
+    let r := right.scheduleWith (liftSubstitution retained)
+    let finishTest : Value α → Tree E β := fun
+      | .inl payload => term instr (extend env payload) left.written >>= finish
+      | .inr payload => term instr (extend env payload) right.written >>= finish
+      | _ => diverge
+    change bindRequests instr
+      (tested.requests.append (.choose tested.value l.requests l.value r.requests r.value .done)) target
+      (fun final => finish (Residual.eval (readSlots position final) (.var .here))) = _
+    rw [bind_append]
+    calc
+      _ = bindRequests instr tested.requests target
+          (fun mid => finishTest (tested.value.eval (readSlots position mid))) := by
+        apply bind_scope_congr
+        intro mid older
+        have kept {t : PacketType} (slot : Slot Γ t) :
+            (retained slot).eval (readSlots position mid) = env (position slot) :=
+          (eval_weaken tested.requests target mid (values slot) older).trans (agree slot)
+        simp only [bindRequests, residual_tree instr position mid (readSlots position mid) tested.value
+          (fun _ => rfl), pure_bind, Residual.eval, readSlots, position, extend_zero, finishTest]
+        cases tested.value.eval (readSlots position mid) with
+        | inl payload =>
+          dsimp only
+          rw [ihLeft (liftSubstitution retained) (extend env payload) (extend mid payload)
+            (eval_lift retained env mid payload kept) pure, bind_pure]
+        | inr payload =>
+          dsimp only
+          rw [ihRight (liftSubstitution retained) (extend env payload) (extend mid payload)
+            (eval_lift retained env mid payload kept) pure, bind_pure]
+        | atom _ | unit | pair _ _ => exact diverge_bind _
+      _ = _ := by
+        rw [ihTest values env target agree finishTest]
+        simp only [Operand.written, term, bind_assoc]
+        apply bind_congr
+        intro value
+        cases value <;> simp only [finishTest, diverge_bind]
+
 private theorem term_wrap (instr : Primitive E F α) (env : Env α)
     (requests : Requests sig Γ Δ) (body : LambdaSSA.Tm F) :
     term instr env (requests.wrap LambdaSSA.Tm.let₁ LambdaSSA.Tm.let₂ body) =
       bindRequests instr requests env (fun final => term instr final body) := by
-  induction requests generalizing env with
+  induction requests generalizing env body with
   | done => rfl
   | request op arg next ih => simp only [Requests.wrap, term, bindRequests, ih]
   | unpack value next ih =>
     simp only [Requests.wrap, term, bindRequests]
     apply bind_congr
     intro result
-    cases result <;> first | exact ih _ | rfl
+    cases result <;> first | exact ih _ _ | rfl
+  | choose test left l right r next ihLeft ihRight ihNext =>
+    simp only [Requests.wrap, term, bindRequests, ihNext]
+    congr 1
+    apply bind_congr
+    intro value
+    cases value with
+    | inl payload =>
+      dsimp only
+      rw [ihLeft (extend env payload) (l.erase position)]
+      apply bind_scope_congr
+      intro arm _
+      exact residual_tree instr position arm (readSlots position arm) l (fun _ => rfl)
+    | inr payload =>
+      dsimp only
+      rw [ihRight (extend env payload) (r.erase position)]
+      apply bind_scope_congr
+      intro arm _
+      exact residual_tree instr position arm (readSlots position arm) r (fun _ => rfl)
+    | atom _ | unit | pair _ _ => rfl
 
 private theorem region_wrap (instr : Primitive E F α) (env : Env α)
     (requests : Requests sig Γ Δ) (body : Region F) :
@@ -997,6 +1087,11 @@ private theorem region_wrap (instr : Primitive E F α) (env : Env α)
     apply bind_congr
     intro result
     cases result <;> first | exact ih _ | rfl
+  | choose test left l right r next _ _ ihNext =>
+    have selected := term_wrap instr env (.choose test left l right r .done) (.var 0)
+    simp only [Requests.wrap, term, bindRequests, extend_zero, bind_pure] at selected
+    simp only [Requests.wrap, region, term, bindRequests, ihNext, selected]
+
 
 theorem operand_run (instr : Primitive E F α) (env : Env α) {ty : PacketType} (arg : Operand sig Γ ty) :
     term instr env arg.written = term instr env arg.schedule.term := by
@@ -1019,7 +1114,7 @@ private theorem schedule_case_run (instr : Primitive E F α) (env : Env α) {a b
     | .inr payload => region instr (extend env payload) right
     | _ => diverge
   let scheduled := arg.schedule
-  rw [scheduleCase, region_wrap]
+  rw [scheduleCase, scheduleCaseWithBindings, Scheduled.wrapRegion, region_wrap]
   calc
     _ = bindRequests instr scheduled.requests env
         (fun final => finish (Residual.eval (readSlots position final) scheduled.value)) :=
@@ -1047,7 +1142,7 @@ private theorem hoist_run (instr : Primitive E F α) (env : Env α) (outer : F)
     (argument : Operand sig Γ (sig.argument outer)) (tail : Region F) :
     region instr env (.let₁ (.op outer argument.written) tail) =
       region instr env (hoist outer argument tail) := by
-  rw [hoist, region_wrap]
+  rw [hoist, hoistWithBindings, Scheduled.wrapRegion, region_wrap]
   let s := argument.schedule
   calc
     _ = bindRequests instr s.requests env (fun final =>
@@ -1073,7 +1168,7 @@ private theorem hoist_run (instr : Primitive E F α) (env : Env α) (outer : F)
 private theorem schedule_jump_run (instr : Primitive E F α) (env : Env α) (label : Nat)
     {ty : PacketType} (argument : Operand sig Γ ty) :
     region instr env (.br label argument.written) = region instr env (scheduleJump label argument) := by
-  rw [scheduleJump, region_wrap]
+  rw [scheduleJump, scheduleJumpWithBindings, Scheduled.wrapRegion, region_wrap]
   calc
     _ = bindRequests instr argument.schedule.requests env (fun final =>
         pure (label, Residual.eval (readSlots position final) argument.schedule.value)) := by
@@ -1086,13 +1181,14 @@ private theorem schedule_jump_run (instr : Primitive E F α) (env : Env α) (lab
       simp only [region, residual_tree instr position final (readSlots position final)
         argument.schedule.value (fun _ => rfl), pure_bind]
 
-theorem schedule_cases_run [DecidableEq F] (instr : Primitive E F α) (env : Env α)
-    {labels : Nat} {types : Fin labels → PacketType} (Γ : List PacketType) (written prepared : Region F)
-    (accepted : scheduleCases sig types Γ written = some prepared) :
-    region instr env written = region instr env prepared := by
+private theorem schedule_with_bindings_run [DecidableEq F] (instr : Primitive E F α) (env : Env α)
+    {labels : Nat} {types : Fin labels → PacketType} (Γ : List PacketType) (written : Region F)
+    (prepared : Region F × Silmaril.Isotope.Bridge.NamedFlat.BindingTypes PacketType)
+    (accepted : scheduleWithBindings sig types Γ written = some prepared) :
+    region instr env written = region instr env prepared.1 := by
   induction written generalizing Γ env prepared with
   | br label arg =>
-    simp only [scheduleCases] at accepted
+    simp only [scheduleWithBindings] at accepted
     split at accepted
     · obtain ⟨⟨argument, sourceEq⟩, _, rfl⟩ := Option.map_eq_some_iff.mp accepted
       change _ = region instr env (scheduleJump label argument)
@@ -1102,19 +1198,22 @@ theorem schedule_cases_run [DecidableEq F] (instr : Primitive E F α) (env : Env
   | let₁ value tail ih =>
     cases value
     case op op argument =>
-      simp only [scheduleCases, Option.bind_eq_some_iff, Option.map_eq_some_iff] at accepted
+      simp only [scheduleWithBindings, Option.bind_eq_some_iff, Option.map_eq_some_iff] at accepted
       obtain ⟨⟨arg, sourceEq⟩, _, next, checked, rfl⟩ := accepted
-      rw [← hoist_run instr env op arg next, ← sourceEq]
+      change _ = region instr env (hoist op arg next.1)
+      rw [← hoist_run instr env op arg next.1, ← sourceEq]
       simp only [region]
       exact bind_congr fun reply => ih (extend env reply) (sig.reply op :: Γ) next checked
     all_goals
-      simp only [scheduleCases, Option.bind_eq_some_iff, Option.map_eq_some_iff] at accepted
+      simp only [scheduleWithBindings, Option.bind_eq_some_iff, Option.map_eq_some_iff] at accepted
       obtain ⟨⟨ty, _⟩, _, next, checked, rfl⟩ := accepted
+      change _ = region instr env (.let₁ _ next.1)
       simp only [region]
       exact bind_congr fun reply => ih (extend env reply) (ty :: Γ) next checked
   | let₂ value tail ih =>
-    simp only [scheduleCases, Option.bind_eq_some_iff, Option.map_eq_some_iff] at accepted
+    simp only [scheduleWithBindings, Option.bind_eq_some_iff, Option.map_eq_some_iff] at accepted
     obtain ⟨⟨a, b⟩, _, next, checked, rfl⟩ := accepted
+    change _ = region instr env (.let₂ _ next.1)
     simp only [region]
     apply bind_congr
     intro result
@@ -1122,9 +1221,10 @@ theorem schedule_cases_run [DecidableEq F] (instr : Primitive E F α) (env : Env
     | pair left right => exact ih (extend (extend env left) right) (b :: a :: Γ) next checked
     | atom _ | unit | inl _ | inr _ => rfl
   | case test left right ihLeft ihRight =>
-    simp only [scheduleCases, Option.bind_eq_some_iff, Option.map_eq_some_iff] at accepted
+    simp only [scheduleWithBindings, Option.bind_eq_some_iff, Option.map_eq_some_iff] at accepted
     obtain ⟨found, _, left', hl, right', hr, rfl⟩ := accepted
-    rw [← schedule_case_run instr env found.operand left' right', ← found.source_eq]
+    change _ = region instr env (scheduleCase found.operand left'.1 right'.1)
+    rw [← schedule_case_run instr env found.operand left'.1 right'.1, ← found.source_eq]
     simp only [region]
     apply bind_congr
     intro result
@@ -1133,6 +1233,13 @@ theorem schedule_cases_run [DecidableEq F] (instr : Primitive E F α) (env : Env
     | inr payload => exact ihRight (extend env payload) _ right' hr
     | atom _ | unit | pair _ _ => rfl
   | cfg _ _ _ _ _ => cases accepted
+
+theorem schedule_cases_run [DecidableEq F] (instr : Primitive E F α) (env : Env α)
+    {labels : Nat} {types : Fin labels → PacketType} (Γ : List PacketType) (written prepared : Region F)
+    (accepted : scheduleCases sig types Γ written = some prepared) :
+    region instr env written = region instr env prepared := by
+  obtain ⟨result, checked, rfl⟩ := Option.map_eq_some_iff.mp accepted
+  exact schedule_with_bindings_run instr env Γ written result checked
 
 private theorem boundary_run {labels : Nat} {types : Fin labels → PacketType}
     (boundary : Boundary sig context types) (instr : Primitive E F α) (env : Env α) :

@@ -4,6 +4,7 @@ public import Silmaril.SSA.Isotope.LambdaSSA.Categorical.Coherence.NestedCfg.Adm
 import Silmaril.Proofs.SSA.Isotope.LambdaSSA.Categorical.NestedCfgAdmissionSyntax
 import Silmaril.SSA.Isotope.LambdaSSA.Categorical.Coherence.NestedCfg.Exits.Check.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.LabelRenaming.Restriction.Check.Thms
+import Silmaril.SSA.Isotope.LambdaSSA.Categorical.Coherence.NestedCfg.Trim.Check.Thms
 
 /-! # Finite traversal and exact input-type readback -/
 
@@ -18,35 +19,37 @@ open Silmaril.Isotope.LambdaSSA.Semantics.Categorical
 
 variable {Φ : Type v} [HasTy Φ (Ty Empty)]
 
+theorem inner_checked {k n : Nat} {keep : Fin (k + 1) ↪ Fin (n + 1)} {P : Fin (k + 1) → Ty Empty}
+    {body : Region Φ} {p : InnerPlan Φ (k + 1) (n + 1)} {A : Ty Empty} {out : RouteLayout Empty}
+    (ok : checkInner? keep P A out body = some p) : p.Valid keep P A out body := by
+  simp only [checkInner?, Option.bind_eq_some_iff] at ok
+  obtain ⟨table, ht, entry, he, rows, hr, ok⟩ := ok
+  split at ok <;> try contradiction
+  rename_i all
+  cases Option.some.inj ok
+  exact ⟨CfgRestriction.check?_sound ht, he, Region.checkFamily_some hr,
+    fun i => by simpa using List.all_eq_true.mp all i (List.mem_finRange _)⟩
+
 theorem valid {k n : Nat} {keep : Fin (k + 1) ↪ Fin (n + 1)} {P : Fin (k + 1) → Ty Empty}
     {r : Region Φ} {p : Plan Φ (k + 1) (n + 1)} {L : LCtx (Ty Empty)}
     (ok : check? keep P r L = some p) : p.Valid keep P r L := by
   simp only [check?] at ok
   split at ok <;> try contradiction
   rename_i blocks
-  simp only [Option.bind_eq_some_iff] at ok
-  obtain ⟨payload, init, body, chosen, ok⟩ := ok
-  split at ok <;> try contradiction
-  rename_i entry size rows
-  split at ok <;> try contradiction
-  rename_i sizeEq
-  subst size
-  simp only [Option.bind_eq_some_iff] at ok
-  obtain ⟨e, he, bs, hbs, ce, hce, cs, hcs, ok⟩ := ok
-  split at ok <;> try contradiction
-  rename_i all
-  cases Option.some.inj ok
-  obtain ⟨scope, restore⟩ := Region.restrictLabels?_sound he
-  have kept := fun i => Region.restrictLabels?_sound (Region.checkFamily_some hbs i)
-  refine ⟨?_, init, ?_, scope, fun i => (kept i).1, hce, Region.checkFamily_some hcs, ?_⟩
+  simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at ok
+  obtain ⟨payload, init, body, chosen, p, h, rfl⟩ := ok
+  have i := inner_checked h
+  have sc : ∀ j, (p.table.rows j).LabelsBound (k + 1 + (L.length + 1)) := by
+    simpa only [enclosingLayout, List.length_cons, List.length_map] using i.table.rowScope
+  refine ⟨?_, init, ?_, ?_, sc, i.entryRoute, i.rowRoutes, i.paths⟩
   · congr 1
-    funext i
-    cases Subsingleton.elim i (0 : Fin 1)
+    funext j
+    cases Subsingleton.elim j (0 : Fin 1)
     rfl
-  · rw [restore, funext (fun i => (kept i).2)]
-    exact NestedCfgAdmissionSyntax.selected chosen
-  · intro i
-    simpa using (List.all_eq_true.mp all i (List.mem_finRange _))
+  · have prune := NestedCfgAdmissionSyntax.selected chosen
+    rw [← i.table.source] at prune
+    exact prune
+  · simpa only [enclosingLayout, List.length_cons, List.length_map] using i.table.entryScope
 
 private theorem branch_type {Γ K : List (Ty Empty)} {i : Nat} {a : Tm Φ} {A : Ty Empty}
     (unique : TypeDetermined Γ a A) (typed : (Region.br i a).HasType Γ K) : At K i A := by
@@ -63,10 +66,10 @@ private theorem case_types {Γ K : List (Ty Empty)} {a : Tm Φ} {l r : Region Φ
 
 /-- Recover the payload type and tag at a checked transfer in an exact witness. -/
 theorem route_target {layout : RouteLayout Empty} {Γ K : List (Ty Empty)} {r s : Region Φ}
-    {i : Nat} {A : Ty Empty} (wide flag : Bool) (ok : r.checkRoutes? layout Γ = some s)
-    (target : branchesTo i s = true) (localType : layout[i]? = some (A, flag))
+    {i : Nat} {A : Ty Empty} (wide : Bool) {tag : Option CaseTag} (ok : r.checkRoutes? layout Γ = some s)
+    (target : branchesTo i s = true) (localType : layout[i]? = some (A, tag))
     (typed : (if wide then r else s).HasType Γ K) :
-    if wide && flag then ∃ D, At K i (.coprod A D) else At K i A := by
+    match if wide then tag else none with | none => At K i A | some t => ∃ D, At K i (t.sumType A D) := by
   induction r generalizing Γ s with
   | br j a =>
       cases hit : layout[j]? with
@@ -87,18 +90,21 @@ theorem route_target {layout : RouteLayout Empty} {Γ K : List (Ty Empty)} {r s 
               subst j
               obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hit.symm.trans localType))
               have unique := (Tm.synthRouteType?_sound found).2.1
-              cases tag
-              · cases Option.some.inj payload
-                cases wide <;> exact branch_type unique typed
-              · cases wide
-                · exact branch_type unique typed
-                · have eq : a = .inl b := by
-                    cases a <;> first | contradiction | cases Option.some.inj payload; rfl
-                  subst a
-                  cases typed with
-                  | br lookup ht =>
-                      cases ht with
-                      | inl h => exact ⟨_, (unique _ h) ▸ lookup⟩
+              cases tag with
+              | none =>
+                  cases Option.some.inj payload
+                  cases wide <;> exact branch_type unique typed
+              | some tag =>
+                  cases wide
+                  · exact branch_type unique typed
+                  · have eq : a = tag.inject b := by
+                      cases tag <;> cases a <;> first | contradiction | cases Option.some.inj payload; rfl
+                    subst a
+                    cases tag <;> cases typed with
+                    | br lookup ht =>
+                        cases ht
+                        rename_i h
+                        exact ⟨_, (unique _ h) ▸ lookup⟩
   | case a l r il ir =>
       cases found : a.synthRouteType? Γ with
       | none => simp [Region.checkRoutes?, found] at ok
@@ -118,10 +124,9 @@ theorem route_target {layout : RouteLayout Empty} {Γ K : List (Ty Empty)} {r s 
 /-- A checked plain transfer fixes its exact target type. -/
 theorem plain_target {layout : RouteLayout Empty} {Γ K : List (Ty Empty)} {r s : Region Φ}
     {i : Nat} {A : Ty Empty} (wide : Bool) (ok : r.checkRoutes? layout Γ = some s)
-    (target : branchesTo i s = true) (localType : layout[i]? = some (A, false))
+    (target : branchesTo i s = true) (localType : layout[i]? = some (A, none))
     (typed : (if wide then r else s).HasType Γ K) : At K i A := by
-  simpa only [Bool.and_false, Bool.false_eq_true, ite_false] using
-    route_target wide false ok target localType typed
+  cases wide <;> exact route_target _ ok target localType typed
 
 private theorem local_at {α : Type} {m : Nat} (P : Fin m → α) (L : List α) (i : Fin m) :
     (List.ofFn P ++ L)[i.val]? = some (P i) := by
@@ -140,6 +145,26 @@ theorem of_worklist {m : Nat} {seed : Fin m → Bool} {edge : Fin m → Fin m �
       · obtain ⟨j, known, next⟩ := List.any_eq_true.mp step
         exact advance j i (ih known) next
 
+theorem aligned_inner {m n : Nat} {keep : Fin m ↪ Fin n} {P S : Fin m → Ty Empty}
+    {out : RouteLayout Empty} {K : LCtx (Ty Empty)} {A : Ty Empty} {entry commonEntry : Region Φ} {rows : Fin n → Region Φ}
+    {commonRows : Fin m → Region Φ} (wide : Bool)
+    (er : entry.checkRoutes? (innerLayout P out) [A] = some commonEntry)
+    (rr : ∀ i, (rows (keep i)).checkRoutes? (innerLayout P out) [P i, A] = some (commonRows i))
+    (typedEntry : (if wide then entry else commonEntry).HasType [A] (List.ofFn S ++ K))
+    (typedRows : ∀ i, (if wide then rows (keep i) else commonRows i).HasType
+      [S i, A] (List.ofFn S ++ K))
+    {d : Nat} (paths : ∀ i, i ∈ anchored commonEntry commonRows d) : S = P := by
+  have entryFixed (i : Fin m) (h : branchesTo i commonEntry = true) : S i = P i :=
+    Option.some.inj ((local_at S K i).symm.trans
+      (plain_target wide er h (local_at (fun j => (P j, none)) _ i) typedEntry))
+  have advance (j i : Fin m) (known : S j = P j) (next : branchesTo i (commonRows j) = true) :
+      S i = P i := by
+    have typed := typedRows j
+    rw [known] at typed
+    exact Option.some.inj ((local_at S K i).symm.trans
+      (plain_target wide (rr j) next (local_at (fun j => (P j, none)) _ i) typed))
+  exact funext fun i => of_worklist entryFixed advance (paths i)
+
 theorem aligned {m n : Nat} {keep : Fin m ↪ Fin n} {P S : Fin m → Ty Empty}
     {L K : LCtx (Ty Empty)} {A : Ty Empty} {entry commonEntry : Region Φ} {rows : Fin n → Region Φ}
     {commonRows : Fin m → Region Φ} (wide : Bool)
@@ -148,16 +173,7 @@ theorem aligned {m n : Nat} {keep : Fin m ↪ Fin n} {P S : Fin m → Ty Empty}
     (typedEntry : (if wide then entry else commonEntry).HasType [A] (List.ofFn S ++ K))
     (typedRows : ∀ i, (if wide then rows (keep i) else commonRows i).HasType
       [S i, A] (List.ofFn S ++ K))
-    {d : Nat} (paths : ∀ i, i ∈ anchored commonEntry commonRows d) : S = P := by
-  have entryFixed (i : Fin m) (h : branchesTo i commonEntry = true) : S i = P i :=
-    Option.some.inj ((local_at S K i).symm.trans
-      (plain_target wide er h (local_at (fun j => (P j, false)) _ i) typedEntry))
-  have advance (j i : Fin m) (known : S j = P j) (next : branchesTo i (commonRows j) = true) :
-      S i = P i := by
-    have typed := typedRows j
-    rw [known] at typed
-    exact Option.some.inj ((local_at S K i).symm.trans
-      (plain_target wide (rr j) next (local_at (fun j => (P j, false)) _ i) typed))
-  exact funext fun i => of_worklist entryFixed advance (paths i)
+    {d : Nat} (paths : ∀ i, i ∈ anchored commonEntry commonRows d) : S = P :=
+  aligned_inner wide er rr typedEntry typedRows paths
 
 end Silmaril.Proofs.SSA.Isotope.LambdaSSA.Categorical.NestedCfgFiniteSyntax

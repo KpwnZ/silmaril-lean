@@ -286,11 +286,27 @@ positional arguments are looked up in order before a stock arity error.
 A missing or unsupported receiver stops before argument preparation.
 Failure leaves the reached heap and namespace intact. The unchanged
 `dict-clear.py` prefix through line 2 completes in all four fixed runner
-profiles. Its next cutoff is the dictionary equality assertion on line 3.
+profiles.
 Escaping bound methods, keyword or expanded arguments, and `update` are
 outside the checked slice.
 Run the pinned differential with
 `python3.13 -I scripts/check-python-dictionary-clear.py --upstream /path/to/pinned/rigorous`.
+
+Exact dictionary displays can also supply a direct positional call
+argument. Both runners resolve the callee first and allocate an admitted
+display when its operand is reached. Earlier allocations survive a later
+argument or invocation failure. A named argument retains its dictionary
+handle. The live stock equality helper reads the reached entries behind
+both handles. It compares exact key/value pairs independent of insertion
+order and retains both ordered entry lists on an assertion failure.
+
+Both stock helper placements complete the unchanged `dict-clear.py`
+prefix through line 3. Ordinary and empty-seeded execution clear the
+original handle and stop at the missing helper before allocating the
+second display. Line 5 passes a bound method as a callback and remains a
+compiler cutoff. The equality rule covers flat exact dictionaries.
+Run the pinned differential with
+`python3.13 -I scripts/check-python-dictionary-arguments.py --upstream /path/to/pinned/rigorous`.
 
 The function-aware checker can omit an `if` whose closed guard selects an
 empty arm or an arm of `pass` statements. The otherwise unsupported arm
@@ -354,6 +370,12 @@ Exception identity and traceback observations are outside this profile.
 The runner saves the live callee before evaluating any argument. A module
 binding masks the builtin fallback, and a saved alias survives rebinding.
 A missing name or invalid named raise operand produces its defined error.
+A standalone module-level `raise name` uses the same live lookup and
+normalization and delivers its exact error with the reached namespace.
+In unchanged `support_exception.py`, each fixed profile retains `s = 1`
+and reports missing `TypeError`. Supplying the stock class separately
+delivers a `TypeError` with empty arguments. The raise emits no call
+receipt.
 An explicit call to a known noncallable value produces the call's own
 defined error. Immediate constructors emit no separate module receipt.
 General callable constructors, standalone instance construction, nontext
@@ -372,8 +394,20 @@ lookup. The checked ancestry relation uses the represented stock classes.
 Missing names and invalid class bindings replace the pending error. If
 every class misses, the original error and payload remain pending. Cleanup
 runs with that reached state and can replace the pending error. Tuple
-filters, general handler expressions, exception target binding and
-exception chaining are outside this observation profile.
+filters, general handler expressions and exception chaining are outside
+this observation profile.
+
+A selected named handler can bind an explicit stock exception instance or
+an empty `AssertionError` to its module target. Reads and aliases carry
+the exact class and arguments. On either exit from the handler, the runner
+removes the module target before cleanup, even if the handler assigned it
+again. Earlier bindings of that name are discarded, aliases retain their
+payloads, and the seeded lookup resumes builtin fallback. A selected
+target for a runtime error with no represented instance is outside the
+execution profile. The checked rules make no instance identity observation.
+In unchanged `testtry1.py`, the protected suite completes, both handlers
+are skipped, and else and cleanup leave `x = 5`, `y = 6`, `z = 7`. Run
+`python3.13 -I scripts/check-python-handler-targets.py --upstream /path/to/pinned/rigorous`.
 
 The protected suite of a standalone module-level try can use bare
 `raise` when no exception is active. It produces Python's no-active-exception
@@ -734,6 +768,66 @@ the selected binding only on successful completion. The runner gives the
 labelled invocation trace and a residual state that can be resumed with
 further fuel. Its prefix composition theorem agrees with
 a run using the combined fuel.
+
+Inside a checked ordinary function, a named call used as a statement may
+supply linked positional operands. The executor reads the live callee
+first, prepares arguments once from left to right, and discards the return
+value before continuing the body. Errors propagate with the reached heap.
+The seeded runner uses the same body executor for a published function
+invoked through its existing selector. The metadata collectors follow
+callee and argument emission order for their checked operand subset.
+
+A supplemental seed can supply the exact stock `object` class. The
+callee is resolved from the live namespace. A zero-argument call allocates
+a fresh witness in the closure heap, and copying the instance retains the
+same reference. For a name receiver in a linked ordinary function,
+`receiver.__class__` reads the current value and returns the stock class
+when the reached heap verifies that reference. This ordinary operand
+also runs through the Finite executor and through the seeded runner's
+existing published-call path. Other receivers are outside this attribute
+profile.
+
+The existing seeded equality helper can be resolved inside a linked
+function. Its projected callable reads from the live module-first
+namespace and uses the ordinary executor's argument preparation.
+The same checked equality rule covers exact integers and the exact stock
+`object` class pair. An integer mismatch retains the ordered pair in the
+assertion payload. The enclosing published call settles its own receipt.
+Fixed seed entries are unchanged.
+
+A linked positional argument can prepare one nested call through a name.
+The outer callee is read before its operands. The nested argument saves
+the inner callee, prepares its name and text literal operands left to
+right, and dispatches only a checked pure native operation. A supplemental `type` descriptor
+returns the stock `object` class for a live exact instance. The same
+descriptor works under an alias after rebinding. Operand calls needing an
+entered function frame or allocation remain outside this profile.
+Linked `left != right` for two names reads the operands left to right.
+After both reads succeed, the executor checks that the reached heap contains
+both exact stock-object witnesses and compares their references. The same
+witness yields false and distinct allocations yield true. Other operand
+pairs are outside this comparison profile.
+
+The linked pinned `___assertTrue` descriptor accepts an exact Boolean.
+False raises an assertion with the Boolean as its payload. The descriptor
+is resolved from the live namespace, so a saved helper remains usable
+after its original binding is shadowed. With supplemental stock `object`
+and `type` and either pinned equality and truth helper placement, the
+byte-exact `test_object_class.py` prefix through line 8 completes.
+The linked pinned `___assertFalse` descriptor uses the same checked Boolean
+rule with the opposite expected value. A true operand raises with the
+Boolean payload `True`. A supplemental stock `hasattr` descriptor validates
+the exact object's reference in the reached heap. It recognizes
+`__class__` and missing text names that lack the double-underscore prefix.
+Other double-underscore names and nonstock receivers with text names are
+outside the profile. An exact integer attribute name raises a type error
+after argument preparation and before any receiver query.
+
+With stock `hasattr` and the pinned false helper also supplied, the prefix
+through line 9 completes in both runners and CPython 3.13.5. The next
+complete statement is the rejected linked `try` block at lines 11–16,
+whose protected body attempts an attribute store and whose handler uses a
+tuple filter. The four fixed profiles are unchanged.
 
 The adjacent keyword discard profile checks a bare call immediately
 after its undecorated function definition. The definition has one required
