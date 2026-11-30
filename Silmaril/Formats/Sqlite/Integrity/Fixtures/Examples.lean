@@ -8,9 +8,9 @@ public meta import Silmaril.Formats.Sqlite.Integrity.Fixtures.Defs
 
 /-! # Byte-level fixtures
 
-`data/valid.db`, `data/foreign-key.db`, `data/text.db`, `data/raw-text.db`
-and `data/integer-text.db` were written by stock SQLite
-(generator in `data/README.md`; hashes and native verdicts in the topic
+`data/valid.db`, `data/foreign-key.db`, `data/text.db`, `data/raw-text.db`,
+`data/integer-text.db` and `data/multi-page.db` were written by stock SQLite
+(generators in `data/README.md`; hashes and native verdicts in the topic
 `README.md`). Each check below runs the untrusted decoder, checks its output
 against `Realizes`, and runs the abstract check: `checkFile`. The edited files exist only here, in
 memory; they are never given to native SQLite.
@@ -28,6 +28,7 @@ def foreignKey : Bytes := ⟨include_bytes "data/foreign-key.db"⟩
 def text : Bytes := ⟨include_bytes "data/text.db"⟩
 def rawText : Bytes := ⟨include_bytes "data/raw-text.db"⟩
 def integerText : Bytes := ⟨include_bytes "data/integer-text.db"⟩
+def multiPage : Bytes := ⟨include_bytes "data/multi-page.db"⟩
 
 def run (profile : Profile) (policy : Policy) (file : Bytes) : FileVerdict :=
   checkFile decode? profile policy interp file
@@ -155,5 +156,19 @@ def dirty : Bytes := setByte valid (512 + 100) 7
 #guard run .full { trailing := .wholePages } (appendZeros valid 7) == .checked (.invalid .trailing)
 #guard run .full { trailing := .wholePages } (appendZeros valid 512) == .checked .pass
 #guard run .full { trailing := .exact } (appendZeros valid 512) == .checked (.invalid .trailing)
+
+/-! ## A multi-page table (interior root)
+
+`data/multi-page.db` holds table `t` with 40 rows on 512-byte pages. Stock
+SQLite 3.54.1 puts its root on page 2 as a table-interior page over leaves 3
+and 4. The decoder reads it, and the file passes the `Realizes` check, so the
+file gets a verdict: `unsupported interiorPage`, since interior traversal is
+outside the slice. The leaves' rowids are 1 to 40 in page order. -/
+#guard (decode? multiPage).map (·.pages.length) == some 4
+#guard (decode? multiPage).bind (·.page? 2) == some (.interior .table)
+#guard (decode? multiPage).map (fun db => (db.leaves.drop 1).flatMap Leaf.rowids) ==
+  some ((List.range 40).map fun i => (i + 1 : Int))
+#guard run .quick {} multiPage == .checked (.unsupported .interiorPage)
+#guard run .full {} multiPage == .checked (.unsupported .interiorPage)
 
 end Silmaril.Formats.Sqlite.Integrity.Fixtures.Files
