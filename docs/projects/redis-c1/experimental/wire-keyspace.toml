@@ -1,0 +1,66 @@
+schema = 1
+status = "experimental"
+phase = 2
+release = "8.12.0"
+server_commit = "215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2"
+reference = "../reference.json"
+inventory = "../inventory.json"
+typed_family = "../data-bindings-keyspace.toml"
+inherits = "wire-foundation.toml"
+profile = "wire-keyspace.md"
+upstream_refinement = "unproved"
+
+[forms]
+exists = { argv = "EXISTS key [key ...]", handler = "existsCommand", registry_arity = -2, min_operands = 1 }
+type = { argv = "TYPE key", handler = "typeCommand", registry_arity = 2, min_operands = 1, max_operands = 1 }
+rename = { argv = "RENAME source destination", handler = "renameCommand", registry_arity = 3, min_operands = 2, max_operands = 2 }
+renamenx = { argv = "RENAMENX source destination", handler = "renamenxCommand", registry_arity = 3, min_operands = 2, max_operands = 2 }
+copy = { argv = "COPY source destination [REPLACE]", handler = "copyCommand", registry_arity = -3, min_operands = 2, max_operands = 3 }
+unlink = { argv = "UNLINK key [key ...]", handler = "unlinkCommand", registry_arity = -2, min_operands = 1 }
+touch = { argv = "TOUCH key [key ...]", handler = "touchCommand", registry_arity = -2, min_operands = 1 }
+
+[counts]
+first_byte_routes = 7
+added_mixed_names = 7
+mixed_unbatched_names = 76
+mixed_clean_exec_names_with_controls = 78
+
+[model]
+argv = "Silmaril.Servers.Redis.KeyspaceArgv.decode"
+framing = "Silmaril.Servers.Redis.Wire.readFrame"
+router = "Silmaril.Servers.Redis.WireHistory.Keyspace.decode"
+handler = "Silmaril.Servers.Redis.Data.Keyspace.atomic"
+unbatched = "Silmaril.Servers.Redis.WireHistory.Keyspace.wireReplay"
+clean_exec = "Silmaril.Servers.Redis.WireExec.Keyspace.wireReplay"
+reuses = ["WireHistory.routeWith", "Data.Sequential.sumAtomic", "WireHistory.wireReplayWith", "WireExec.wireReplayWith", "WireExec.replay_execWith"]
+exclusions = [
+  "Explicit DB, including DB 0, repeated REPLACE, and all other COPY options",
+  "Enumeration, metadata and TOUCH side effects, expiry, WATCH, DISCARD, dirty transactions",
+  "RESP3, response encoding, network transport, VM execution",
+]
+
+[evidence]
+argv = "Silmaril/Servers/Redis/KeyspaceArgv/Thms.lean"
+history = "Silmaril/Servers/Redis/WireHistory/Keyspace/Thms.lean"
+exec = "Silmaril/Servers/Redis/WireExec/Keyspace/Thms.lean"
+checks = "Silmaril/Servers/Redis/WireExec/Keyspace/Checks.lean"
+axioms = "tests/servers/redis-data/WireKeyspaceAxioms.lean"
+argv_theorems = ["name_iff", "wrongArity_iff", "copyOptions_iff", "decode_iff"]
+history_theorems = ["decode_inherited", "decode_selected", "inherited_unselected", "decode_iff", "decodeFrame_iff", "decodeLog_iff", "observedStep_eq", "keyspace_step_iff", "wireReplay_iff", "wireOutcomes_iff"]
+exec_theorems = ["decodeClient_iff", "complete_iff", "wireReplay_iff", "wireOutcomes_iff", "replay_exec"]
+witnesses = ["execReplay", "unbatchedReplay", "fifoOccurrences", "rejectionBoundaries"]
+
+[empirical]
+fixture = "tests/servers/redis-data/WireKeyspaceDifferential.lean"
+runner = "tests/servers/redis-data/check_wire_keyspace.py"
+runtime_pin = "../reference.json#runtime.image"
+unbatched_frame_replies = 24
+exec_frame_replies = 27
+exec_fifo_replies = 24
+boundary_pipelines = 13
+observations = [
+  "Exact Lean-generated multibulk and inline requests, RESP2 replies, and both finite logical stores",
+  "Binary and empty keys, binary payloads, duplicate EXISTS, TOUCH and UNLINK operands, type changes and handler errors inside EXEC",
+  "COPY to present or missing destinations, missing sources and aliases; RENAME and RENAMENX overwrite, refusal, missing source and alias cases",
+  "Arity and COPY option rejection retain the next frame in Lean; Redis accepts explicit DB 0, repeated REPLACE and a NUL-terminated REPLACE prefix in the tested pipelines",
+]
