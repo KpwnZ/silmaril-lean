@@ -56,6 +56,34 @@ theorem resolveTarget_lowerTarget (slot : String → Binding) (unsupported : Mod
     Modules.Resolve.resolveTarget slot unsupported (lowerTarget target) = .ok (targetLayout slot target) :=
   Silmaril.Proofs.Languages.Starlark.Frontend.Module.resolveTarget_lowerTarget slot unsupported target
 
+/-- Every target leaf is a binder in the whole function, even when the
+statement is unreachable. -/
+theorem assignTarget_localNames (target : TargetPattern) (rhs : Resolve.SourceExpr) :
+    (Modules.Resolve.Statement.assignTarget (lowerTarget target) rhs).localNames =
+      .ok (targetLayout Modules.fileSlot target).2 := by
+  simp [Modules.Resolve.Statement.localNames, resolveTarget_lowerTarget, bind, Except.bind, pure, Except.pure]
+
+/-- Pattern assignment evaluates the RHS once before binding. An RHS
+failure skips all writes and a failed nested target keeps reached writes. -/
+theorem assignTarget_agrees (span : Span) (target : TargetPattern) (value : CallOperand)
+    (rhs : LoweredOperand) (lowered : lowerOperand value = .ok rhs)
+    (block : Modules.Resolve.BlockContext) (program : Functions.Program)
+    (resolved : Functions.Lowering.Expr) (reads : List Binding)
+    (operand : Resolve.resolveTracked block.reads rhs.expression = .ok (resolved, reads))
+    (available : List Functions.DeclarationId) (state : Lists.State)
+    (out : Lists.Outcome Lists.Iteration.Flow) :
+    let statement := Modules.Resolve.Statement.assignTarget (lowerTarget target) rhs.expression
+    let pattern := (targetLayout Modules.fileSlot target).1
+    let code := Functions.Body.assignTargetExpr pattern resolved
+    lowerBodyStmt span (.assignTarget target value) = .ok ⟨statement, rhs.applications⟩ ∧
+      Modules.Resolve.compileBody block statement program = .ok (⟨code, reads⟩, program) ∧
+      (Functions.Exec program available state code out ↔
+        (Lists.Outcome.resume (denoteExpr program available resolved state) fun value next =>
+          Lists.Outcome.resume (Lists.Iteration.bindTarget pattern value next) fun () => pure .next) = out) := by
+  refine ⟨?_, Modules.Resolve.compileBody_patternAssignment _ _ _ _ _ _ _
+      (resolveTarget_lowerTarget _ _ _) operand, exec_assignTargetExpr_iff_denoteExpr _ _ _ _ _ _⟩
+  simp [lowerBodyStmt_assignTarget, lowered, bind, Except.bind, pure, Except.pure]
+
 /-- The collected loop binders are the target leaves followed by the suite's
 binders. The iterable contributes reads only. -/
 theorem forIn_localNames (target : TargetPattern) (iterable : Resolve.SourceExpr)
