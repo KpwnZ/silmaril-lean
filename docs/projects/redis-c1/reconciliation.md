@@ -2,7 +2,7 @@
 
 Reconciles the pinned Redis Open Source **8.12.0 GA** baseline ([reference.json](reference.json), [inventory.json](inventory.json), [coverage.toml](coverage.toml)) against `main` after [#6042](https://github.com/hiloopai/silmaril-lean/pull/6042) (`Data.Keyspace`) and [#6257](https://github.com/hiloopai/silmaril-lean/pull/6257) (`WireHistory.Strings`).
 
-For the layer-by-layer architecture, consistency taxonomy (`SCOrder` vs. real-time `concurrent`, `Transaction`/`Script`, `Lifetime`/`TimedWatch`, `Replication`/`Ack`/`Recovery`), and baseline composition narrative, see [experimental/architecture-and-coverage.md](experimental/architecture-and-coverage.md) (recorded at `a5d72da9e9b3db36652f44ec875b54abded27368`, [#6151](https://github.com/hiloopai/silmaril-lean/pull/6151)). This document supersedes its coverage snapshot and records every slice landed since then.
+For the layer-by-layer architecture, consistency taxonomy (`SCOrder` vs. real-time `concurrent`, `Transaction`/`Script`, `Lifetime`/`TimedWatch`, `Replication`/`Ack`/`Recovery`), and baseline composition narrative, see [experimental/architecture-and-coverage.md](experimental/architecture-and-coverage.md) (recorded at `a5d72da9e9b3db36652f44ec875b54abded27368`, [#6151](https://github.com/hiloopai/silmaril-lean/pull/6151)). This document supersedes its coverage snapshot and records every slice landed since then. Earlier baseline counts such as `44/41` or `245/286` refer only to commit `6ad0931ba1`, before counted expiry-free hashes ([data-bindings-hash-counted.toml](data-bindings-hash-counted.toml)), packed bitfields ([data-bindings-packed-bitfields.toml](data-bindings-packed-bitfields.toml)), LCS ([data-bindings-lcs.toml](data-bindings-lcs.toml)), and the subsequent data shards landed; treat old blanket tickets for those families as stale and consult the exact form boundaries in their landed shards.
 
 ---
 
@@ -32,9 +32,17 @@ bash scripts/check-layout.sh
 
 ## 2. Explicit denominators, accounting, and non-enumerable forms
 
-Do not conflate **registry rows**, **top-level roots**, **subcommands**, **modeled form records**, and **distinct command forms**. One registry entry can have multiple modeled forms, two entries (`lpop`, `set`) appear in two reconciled sequential shards, and `COMMAND INFO` does not enumerate optional flag combinations or handler-parsed subforms.
+Do not conflate **registry rows**, **top-level roots**, **subcommands**, **modeled form records**, and **distinct command forms**. One registry entry can have multiple modeled forms, two entries (`lpop`, `set`) appear in two reconciled sequential shards, and `COMMAND INFO` does not enumerate optional flag combinations or handler-parsed subforms. In particular, `reconcile_sequential.py` counts **recipe/shard declarations and registry-entry links**, not exhaustive legal syntax.
 
-### 2.1 Registry denominators ([inventory.json](inventory.json))
+### 2.1 Shard discovery and ledger schema variants
+
+- **Alternate shard naming:** `reconcile_sequential.py` discovers every `docs/projects/redis-c1/*.toml` file whose name contains `"-bindings"`. That matches **13** `data-bindings*.toml` files plus **`sorted-set-bindings.toml`** (14 shards total).
+- **Schema and ledger variants:**
+  - `data-bindings-bitmaps.toml` omits the per-form `coverage` field on all 5 records (dense-only with `bitmap-default-roaring no`), whereas the other 13 shards assign `full`, `partial`, or `relational`.
+  - Gap sections across shards use four accepted keys (`deferred`, `remaining`, `gaps` mapped to `open`; `excluded` mapped to `excluded`), and queue links vary across `batch` (integer), `queue` (fragment path), `queue_batch` (string), or omitted.
+  - Non-reconciled shards outside `reconcile_sequential.py` vary between `upstream_refinement = "unproved"` and `implementation_refinement = "unproved"`, and between `[[form]]`, `[form.<cmd>]`, and `[forms.<cmd>]`; [experimental/hash-field-deadlines.md](experimental/hash-field-deadlines.md) (#6142) has no companion `.toml` shard.
+
+### 2.2 Registry denominators ([inventory.json](inventory.json))
 
 | Scope | Total entries | Top-level (containers) | Registered subcommands | Leaf entries (fixed arity / variadic-or-optional) |
 | --- | ---: | ---: | ---: | ---: |
@@ -45,7 +53,7 @@ Do not conflate **registry rows**, **top-level roots**, **subcommands**, **model
 | **Bundled modules** (standalone; Bloom 52, Search 125, JSON 25, TS 23) | **225** | 145 (5) | 80 | 220 |
 | **Sentinel-exclusive** (absent from server modes) | **22** | — | — | — |
 
-### 2.2 Non-enumerable forms and honest lower bounds
+### 2.3 Non-enumerable forms and honest lower bounds
 
 - **Honest lower bound on distinct command forms:** **449** across visible `standalone-core` (**691** across the 715-entry discoverable union), counting one canonical form per non-container leaf entry.
 - **Why total forms are not enumerable from the registry:** **243** of the 449 `standalone-core` leaf entries (**427** of 691 in the union) have `arity < 0`, covering variadic arguments, optional modifiers, repeated flags, and handler-parsed subcommands (such as `CLUSTER MIGRATION STATUS`). Even fixed-arity entries (`arity > 0`) can split into multiple semantic forms (e.g., `LMOVE` has 4 direction pairs). In [experimental/sequential-queue.toml](experimental/sequential-queue.toml), **23** open form boundaries explicitly mark commands whose option/state splits remain unresolved.
@@ -162,14 +170,18 @@ Reproduced from `reconcile_sequential.py --ref HEAD` and `check_sequential.py --
 - **Dependencies:** All 7 `Data.Value` types and 14 sequential shards are already landed on `main`; requires no new upstream Redis discovery or clock/network semantics.
 - **Why this is the highest-leverage next parent task:** Right now **49 of 111** sequential `Data.Store` entries are stranded outside `AdmissibleHistory`/`TypedExec`/`WireExec`, and clean `WireExec` has already bifurcated from unbatched `WireHistory.Strings`. Fixing the composition seam now prevents every subsequent data-family PR from widening the split and immediately multiplies the coverage of typed histories, framed EXEC, and the runnable VM.
 
-### Bounded follow-on deliverables (after Deliverable A)
+### Bounded follow-on deliverables & candidate scope comparison by dependencies
 
-- **Deliverable B — Close near-complete sequential data batches (`shared-strings`, `keyspace-local`, `lists-local`, `hash-local`, `sets-local`, `bitmap`)**
-  - *Scope:* Finish the remaining high-value expiry-free entries/forms in already-started batches (`HINCRBYFLOAT`, `INCRBYFLOAT`, `DELEX`, `DIGEST`, `SET IFDEQ/IFDNE`, `MSETEX`, `UNLINK`, `RANDOMKEY`, `TOUCH`, `BITRANGEINTARRAY`, and tightening `partial` exclusions in lists/sets).
-  - *Dependencies:* `Data.Store` (existing); `DIGEST`/`IFDEQ`/`IFDNE` depend on XXH3 digest specification.
-- **Deliverable C — Full-batch completion for `zset-local` (+24), `stream-data` (+9), `arrays-local` (+9), and `hll` (+2)**
-  - *Scope:* Expand the 4 newly opened value families (`SortedSets`, `Stream`, `Arrays`, `HyperLogLog`) to cover their remaining local non-blocking commands (`ZRANGE`/`ZUNION`/`ZINTER`/`ZDIFF`/`ZPOPMIN`/`ZMPOP`/`ZMOVE`, `XTRIM`/`XREAD` nonblocking/`XINFO`, remaining `ARR*` commands, `PFCOUNT`/`PFMERGE`).
-  - *Dependencies:* Deliverable A (so new commands land directly into the unified router/EXEC/VM).
+| Candidate scope | Exact remaining surface | Key technical dependencies | Leverage / notes |
+| --- | --- | --- | --- |
+| **Deliverable A (Recommended parent task)** — Unified `Data.Store` composition, `WireExec` alignment & `Trace.Typed` VM | 49 stranded `Data.Store` entries, 12 missing core `Data`/`Hash` argv decoders, `WireExec` vs. 19-form `WireHistory.Strings` split, `Trace.Typed` (2 → multi-family) | **None beyond landed `Data.Store` shards** (0 new store/clock/glob primitives) | Highest architectural leverage; closes the #6226/#6257 bifurcation before more families land. |
+| **Sorted-set ranges** (`zset-local` subset) | Close `zrange` partial (`BYLEX`, `LIMIT`) + 10 range/range-del entries (`zrangebyscore`, `zrangebylex`, `zrevrange*`, `zrangestore`, `zlexcount`, `zremrangeby*`) | **None beyond existing `Data.SortedSets.SortedSet`** (0 new store/clock/glob primitives) | Cleanest pure-data bounded slice; lifts `zset-local` from 9/33 to 19/33 (with `zrange` full) without new state machinery. |
+| **HLL `PFCOUNT` / `PFMERGE`** (`hll` 1/3 → 3/3) | 2 entries (`pfcount`, `pfmerge`) on existing `.string` HLL registers | Dense/sparse 16,384-register merge + cardinality estimation; explicit handling of `PFCOUNT`'s cached-header write side-effect (`pfcount-cache` probe clears bit 120 despite `readonly` flag) | Small entry count (2), closes the `hll` batch, but requires modeling the `PFCOUNT` cache-mutation subtlety. |
+| **`HSCAN` (`MATCH`/`COUNT`/`NOVALUES`)** (`scan` 0/4) | `hscan` (per-key hash cursor); `sscan`/`zscan` similar; `scan` needs finite DB0 | Relational cursor/iteration invariants, binary glob (`MATCH`; can reuse/generalize `PubSub.Pattern.Glob`), optional `NOVALUES` reply shape | `HSCAN` works on existing `HashValue` without finite DB0; full `SCAN` waits on finite DB0. |
+| **`DBSIZE` / `KEYS` / `RANDOMKEY`** (+ `FLUSHDB`/`FLUSHALL`) | Closes remaining 5 entries of `keyspace-local` (8/13 → 13/13; `unlink` and `touch` are already `full` in #6042) | **Finite DB0 representation** (current `Data.Store := Key → Option Value` has no finite key domain), binary glob (`KEYS`), admissible random choice (`RANDOMKEY`) | Medium-high dependency cost because changing or refining `Data.Store` to carry a finite key domain touches all 14 sequential shards. |
+| **Stream generated IDs & trim** (`stream-data` 5/14) | `xadd` auto-IDs (`*`, `ms-*`, `MAXLEN`/`MINID`, `IDMP`), `xtrim`, `xread` (nonblocking), `xsetid`/`xdelex`/`xinfo\|stream` | Wall-clock snapshot (`*`), `ms-*` overflow, exact vs. approximate (`~`/`LIMIT`) layout boundary for `XTRIM`, producer-dedup/metadata state | Requires clock + layout-boundary interfaces; best split into exact `XTRIM`/nonblocking `XREAD` vs. clocked `*`/IDMP. |
+| **List variants** (`lists-local` vs. `lists-blocking`) | `lists-local` is already **18/18** semantically modeled and **18/18** argv-decoded (`ListArgv` already covers the lexical exclusions on its 10 `partial` records). Residual gap is **`lists-blocking`** (`blmove`, `blmpop`, `blmovem`, `brpoplpush` + unifying `blpop`/`brpop` onto `Data.Store`). | Blocking scheduler, fractional timeouts, `WRONGTYPE` across `Data.Value` | Lower urgency for sequential `lists-local` (already effectively complete with `ListArgv`); blocking unification is a dedicated scheduler slice. |
+| **Near-complete expiry-free batch cleanup** | `hincrbyfloat` (`hash-local`), `incrbyfloat`/`delex`/`digest`/`set ifdeq\|ifdne`/`msetex` (`shared-strings`), `bitrangeintarray` (`bitmap`) | XXH3 digest spec for `DIGEST`/`IFDEQ`/`IFDNE`; `long double` / binary64 formatting for `*INCRBYFLOAT` | High-value cleanup once XXH3 / float-format boundaries are pinned. |
 
 ### Large residual gaps requiring dedicated additional budget
 
