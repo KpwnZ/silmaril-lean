@@ -20,7 +20,9 @@ theorem runGraph_eq_runHostObserved {host : Host} {linkage : Linkage}
   Proofs.Languages.Rust.CellLowering.RVSDG.runGraph_eq_runHostObserved
     agreement lowered state input related
 
-/-- Convert the graph's result to the existing source runner's encoding. -/
+/-- Convert the graph's result to the existing source runner's encoding,
+projecting away the retained successful observation prefix on fault to match
+`Plan.runHost`. -/
 theorem runGraph_eq_runHost {host : Host} {linkage : Linkage}
     (agreement : host.Agrees linkage) {entry : FnItem} {inputs : List Value} {plan : Plan}
     (lowered : Lowers linkage entry inputs plan) (state : RustBelt.State)

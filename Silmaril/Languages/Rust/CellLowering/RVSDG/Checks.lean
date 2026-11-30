@@ -41,20 +41,24 @@ private def runSource (entrySource : String) (inputs : List Value) : Option Grap
          peek(right); put(left, 20); read_word(word); peek(right)
        }"
       [.cellRef 0, .cellRef 2, .sharedRef 1] with
-  | some (observations, .ok final) =>
+  | some result@(observations, .ok final) =>
     observations = [.value 0, .unit, .value 19, .value 20] ∧
-    final = ⟨[1, 0, 1], [.ordinary 19, .cell 20]⟩
+    final = ⟨[1, 0, 1], [.ordinary 19, .cell 20]⟩ ∧
+    result.toHostResult = .ok (final, observations)
   | _ => False
 
 -- The forbidden write faults after the get and set, before the unknown-handle get.
+-- The graph result retains the two-call prefix; `toHostResult` projects to the fault alone.
 #guard
   match runSource
       "fn entry(left: &Cell<i32>, word: &i32, missing: &Cell<i32>) {
          peek(left); put(left, 20); try_write(word, 21); peek(missing);
        }"
       [.cellRef 0, .sharedRef 1, .cellRef 7] with
-  | some (observations, .error fault) =>
-    observations = [.value 0, .unit] ∧ fault = .writeThroughShared 1
+  | some result@(observations, .error fault) =>
+    observations = [.value 0, .unit] ∧
+    fault = .writeThroughShared 1 ∧
+    result.toHostResult = .error (.writeThroughShared 1)
   | _ => False
 
 -- A syntactically valid call with an ordinary handle is rejected at its call span.
