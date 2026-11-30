@@ -1858,6 +1858,9 @@ private theorem reborrow_client :
       StablePermit p target.state ∧ StablePermit p source.state ∧
       Scheduled.Read.PublicRead m.view m.owners m.loc target.state source.state p ∧
       ByteRead m q.location q.tag target.state source.state ∧ ByteRead m q.location via target.state source.state ∧
+      (∀ tag, tag = q.tag ∨ tag = via →
+        Callee.Read.Scoped.Protected.ClosesAndCopies m q.location q.tag via tag child
+          (childAfterPeer atFT child) (childAfterPeer atFS child)) ∧
       target.state.heap q.location = some (.integer 3) ∧ source.state.heap q.location = some (.integer 3) ∧
       target.state.heap p.location = some (.integer 20) ∧ source.state.heap p.location = some (.integer 20) ∧
       target.state.blocks q.location.1 = some (childTree childRoots q.location q.tag via child) ∧
@@ -1960,7 +1963,8 @@ private theorem reborrow_client :
   have restored := Callee.Read.Scoped.Protected.resume_reserved reserved world closeWF (keeps atFT) (keeps atFS)
   refine ⟨block, atFT, atFS, runT, runS, interleaved, restored, released, distinct, ownerMap,
     peer_closed (overwrite_permit peerT p.location (.integer 20)),
-    peer_closed (overwrite_permit peerS p.location (.integer 20)), readClosed, rootRead, childRead, valueT, valueS, ?_, ?_,
+    peer_closed (overwrite_permit peerS p.location (.integer 20)), readClosed, rootRead, childRead,
+    (fun _ path => Callee.Read.Scoped.Protected.close_then_copy interleaved path), valueT, valueS, ?_, ?_,
     interleaved.target, interleaved.source⟩
   all_goals simp [reborrowFinish, pool, closed, childAfterPeer, overwrite]
 
