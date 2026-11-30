@@ -77,6 +77,7 @@ SQLITE_LEMON_TARGETS += $(SQLITE_LEMON_AUTOMATON_TARGET) $(SQLITE_LEMON_FIRST_TA
 	+Silmaril.Formats.Lemon.Table.Construction.Actions.Tests
 CHECK_TARGETS += $(SQLITE_LEMON_TARGETS)
 CHECK_TARGETS += +Silmaril.Proofs.Semantics.FunctionBag.Example +Silmaril.Machine.FunctionBag.Defs
+CHECK_TARGETS += +Silmaril.Machine.Link.SysVBag.Checks +Silmaril.Machine.CBackend.Lir.Bag.Checks
 CHECK_TARGETS += +Silmaril.Semantics.FunctionBag.Graph.Thms \
 	+Silmaril.Elf.Corpus.SqliteJulianDay.Bag.Graph.Examples
 CHECK_TARGETS += +Silmaril.Wasm.Execution.Core.MemoryProfile.Thms LetIterPackingImportTests LetIterWeakTreeSoundnessTests PEGCoreTests
