@@ -65,26 +65,33 @@ theorem readKey?_eq_some_iff (usable : File.View) (usableSize : Nat) (kind : Lea
     | some r =>
       obtain ⟨length, e⟩ := r
       simp only [Option.bind_eq_bind, Option.bind_some]
-      constructor
-      · intro h
-        refine ⟨length, ?_⟩
-        split at h
-        · next hl =>
-          obtain ⟨payload, hp, he⟩ := Option.bind_eq_some_iff.mp h
+      by_cases hw : e ≤ start + 8 ∧ length < 2 ^ 32
+      · rw [ite_eq_right (not_not_intro hw)]
+        constructor
+        · intro h
+          refine ⟨length, ?_⟩
+          split at h
+          · next hl =>
+            obtain ⟨payload, hp, he⟩ := Option.bind_eq_some_iff.mp h
+            obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj he)
+            obtain ⟨hlen, hbytes⟩ := (mapM_range_eq_some_iff _ _ _).mp hp
+            exact ⟨rfl, hw.1, hw.2, .inl ⟨hl, payload, rfl, hlen, fun i hi => hbytes i hi⟩⟩
+          · next hl =>
+            obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h)
+            exact ⟨rfl, hw.1, hw.2, .inr ⟨by omega, rfl⟩⟩
+        · rintro ⟨length', he, -, -, hk⟩
           obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj he)
-          obtain ⟨hlen, hbytes⟩ := (mapM_range_eq_some_iff _ _ _).mp hp
-          exact ⟨rfl, .inl ⟨hl, payload, rfl, hlen, fun i hi => hbytes i hi⟩⟩
-        · next hl =>
-          obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h)
-          exact ⟨rfl, .inr ⟨by omega, rfl⟩⟩
-      · rintro ⟨length', he, hk⟩
+          rcases hk with ⟨hl, payload, rfl, hlen, hbytes⟩ | ⟨hl, rfl⟩
+          · rw [ite_eq_left hl]
+            exact Option.bind_eq_some_iff.mpr
+              ⟨payload, (mapM_range_eq_some_iff _ _ _).mpr ⟨hlen, hbytes⟩, rfl⟩
+          · rw [ite_eq_right (by omega)]
+            rfl
+      · rw [ite_eq_left hw]
+        simp only [reduceCtorEq, false_iff, not_exists, not_and]
+        intro length' he h8 h32
         obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj he)
-        rcases hk with ⟨hl, payload, rfl, hlen, hbytes⟩ | ⟨hl, rfl⟩
-        · rw [ite_eq_left hl]
-          exact Option.bind_eq_some_iff.mpr
-            ⟨payload, (mapM_range_eq_some_iff _ _ _).mpr ⟨hlen, hbytes⟩, rfl⟩
-        · rw [ite_eq_right (by omega)]
-          rfl
+        exact absurd ⟨h8, h32⟩ hw
 
 theorem readCell?_eq_some_iff (usable : File.View) (usableSize : Nat) (kind : LeafKind)
     (offset : Nat) (cell : Interior.Cell) :

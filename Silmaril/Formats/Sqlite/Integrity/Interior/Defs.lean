@@ -9,12 +9,15 @@ an executable reader. `Interior/Thms.lean` proves that the reader returns a
 node exactly when the node satisfies the contract (`read?_eq_some_iff`), so the
 contract has at most one witness per page.
 
-The statement (`NodeAt`) and the reader (`read?`) are written separately. The
-statement says, field by field, which bytes each part of a `Node` denotes. The
-reader is a `do` block over the same fields. They share only the existing
-helpers: `File.View.get?` and `be?`, the varint reader `Varint.readNat?`, and,
-from the integrity topic, `usablePrefix`, `headerOffset`, `LeafKind`, its
-`interiorTypeByte` and the index `maxLocal`.
+The statement (`NodeAt`) is a declarative restatement over the same
+primitives the reader (`read?`) uses: `File.View.get?` and `be?`, the varint
+reader `Varint.readNat?`, and, from the integrity topic, `usablePrefix`,
+`headerOffset`, `LeafKind`, its `interiorTypeByte` and the index `maxLocal`.
+Where the reader iterates (`List.mapM` over the pointer array and the payload),
+the statement quantifies over indices and bytes. So the equivalence theorem
+rules out reader artifacts; it is not evidence that the layout matches SQLite.
+`NodeAt` itself is the trusted statement, checked against the C source by
+review and against stock files by the fixtures.
 
 What is formalized here is the page layout, not SQLite's C behaviour:
 
@@ -25,7 +28,10 @@ What is formalized here is the page layout, not SQLite's C behaviour:
   four-byte left child, then for a table page the rowid varint
   (`btreeParseCellPtrNoPayload`), and for an index page the payload-length
   varint (`btreeParseCellPtrIndex`) followed, when the payload is at most
-  `maxLocal`, by that many local payload bytes.
+  `maxLocal`, by that many local payload bytes. The length varint must take at
+  most eight bytes and denote less than `2^32`; there SQLite's `u32`,
+  seven-bits-per-byte reading and `Varint.readNat?` agree. Other encodings are
+  unreadable here (no claim).
 * **Spilled index payloads** (`payloadLength > maxLocal`) are a typed gap,
   `Key.spilled`: the length is read, and nothing after it. The local share,
   the overflow page pointer and the cell's extent belong to a later Overflow
@@ -105,9 +111,11 @@ def BytesAt (view : File.View) (start : Nat) (bytes : List UInt8) : Prop :=
 
 /-- The key that starts at `start` and whose varint ends at `keyEnd`.
 
-A table key is the rowid varint. An index key is the payload-length varint;
-when the length is at most `maxLocal` the payload bytes follow it on the page,
-otherwise the key is the `spilled` gap. -/
+A table key is the rowid varint. An index key is the payload-length varint,
+of at most eight bytes and a value below `2^32` (where it agrees with
+`btreeParseCellPtrIndex`'s `u32` reading); when the length is at most
+`maxLocal` the payload bytes follow it on the page, otherwise the key is the
+`spilled` gap. -/
 def KeyAt (usable : File.View) (usableSize : Nat) :
     LeafKind → Nat → Nat → Key → Prop
   | .table, start, keyEnd, key =>
@@ -115,6 +123,7 @@ def KeyAt (usable : File.View) (usableSize : Nat) :
       key = .rowid (Int64.ofInt (File.signed 8 raw))
   | .index, start, keyEnd, key =>
     ∃ length, Varint.readNat? usable start = some (length, keyEnd) ∧
+      keyEnd ≤ start + 8 ∧ length < 2 ^ 32 ∧
       ((length ≤ LeafKind.index.maxLocal usableSize ∧
           ∃ payload, key = .onPage payload ∧ payload.length = length ∧
             BytesAt usable keyEnd payload) ∨
@@ -166,7 +175,8 @@ def readKey? (usable : File.View) (usableSize : Nat) : LeafKind → Nat → Opti
     pure (keyEnd, .rowid (Int64.ofInt (File.signed 8 raw)))
   | .index, start => do
     let (length, keyEnd) ← Varint.readNat? usable start
-    if length ≤ LeafKind.index.maxLocal usableSize then
+    if ¬ (keyEnd ≤ start + 8 ∧ length < 2 ^ 32) then none
+    else if length ≤ LeafKind.index.maxLocal usableSize then
       let payload ← (List.range length).mapM fun i => usable.get? (keyEnd + i)
       pure (keyEnd, .onPage payload)
     else pure (keyEnd, .spilled length)
@@ -203,22 +213,31 @@ def Node.LocalOnly (node : Node) : Prop := ∀ cell ∈ node.cells, cell.stop?.i
 instance (node : Node) : Decidable node.LocalOnly := by
   unfold Node.LocalOnly; infer_instance
 
-/-- The per-page range checks of `checkTreePage` (`sqlite3.c` 83631–83920)
+/-- The per-page range checks of `checkTreePage` (`sqlite3.c` 83631–83905)
 that the layout expresses, for a database of `pageCount` pages.
 
 * `pointerArray`: the pointer array ends at or before the content area. This
-  is stricter than stock, which only requires `fragmented + contentStart` to
-  reach past it (`btreeComputeFreeSpace`), and matches `Leaf.Layout.pointers`.
-* `contentStart`: the content area starts inside the usable prefix
-  (`btreeInitPage`, asserted at 83706).
+  is stricter than stock, whose `btreeComputeFreeSpace` (74923) requires only
+  `fragmented + contentStart + freeblock sizes ≥ header + 12 + 2·count`; it
+  matches `Leaf.Layout.pointers`.
+* `contentStart`: the content area starts inside the usable prefix. Stock
+  enforces this through `btreeComputeFreeSpace`'s `nFree ≤ usableSize` (74923),
+  not in `btreeInitPage`.
 * `offsets`: "Offset %u out of range %u..%u" (83751).
 * `extents`: "Extends off end of page" (83759), for cells whose extent the
   layout determines; a `spilled` cell's extent is the Overflow gap.
 * `headerSize`: "Bad cell header size" (83764): a non-empty local index
-  payload's first byte, its record-header size, is at least 2.
+  payload's first byte, its record-header size, is at least 2. Stock applies
+  this to the local part of spilled payloads too; that belongs to the Overflow
+  contract and is not checked here.
 * `children`: every child pointer names a page of the database; stock reports
   a page number outside `1..pageCount` through `checkRef` ("invalid page
-  number", 83450), and `checkTreePage` silently skips 0. -/
+  number", 83450), and `checkTreePage` silently skips 0.
+
+The upper bounds in `offsets` (`offset + 4 ≤ usableSize`) and `extents` hold
+for every node that satisfies `NodeAt`, since all its reads are of the usable
+prefix: for such nodes stock's "Extends off end of page" shows up as `read?`
+returning `none` (no claim). They are stated for nodes from other sources. -/
 structure Node.Bounded (usableSize pageCount number : Nat) (node : Node) : Prop where
   pointerArray : headerOffset number + 12 + 2 * node.cells.length ≤
     contentStartOfField node.contentStartField

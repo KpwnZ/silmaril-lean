@@ -49,13 +49,15 @@ of page". This contract never reads the reserved tail as cell bytes.
 ### Where the reading differs from the C code
 
 - **Index payload-length varint.** `btreeParseCellPtrIndex` and `cellSizePtr`
-  decode it into a `u32`, seven bits per byte for up to nine bytes. `Varint.readNat?`
-  uses all eight bits of a ninth byte and does not truncate. The two agree on
-  encodings of at most eight bytes whose value fits in 32 bits, which covers every
-  local payload (`≤ maxLocal < 2^16`). They can differ on a nine-byte encoding, or on
-  a length of 2^32 or more. Both are `spilled` here, or unreadable, and nothing is
-  claimed for them. The Overflow contract must restate the length with SQLite's
-  `u32` reading before it computes the local share.
+  (74115–74121) read it into a `u32`, seven bits from each of up to nine bytes.
+  `Varint.readNat?` uses all eight bits of a ninth byte and does not truncate.
+  The contract therefore requires the varint to take at most eight bytes and
+  denote less than `2^32` (`KeyAt .index`). The two readings agree there, and
+  every other encoding leaves the page unreadable, with no claim. For example,
+  eight `0x80` bytes then `0x85` read as 133 with `readNat?` and as 5 in C. An
+  eight-byte encoding of `2^32 + 5` reads as 5 in C. `Examples.lean` checks
+  that both give no key here. Stock files use the shortest encoding: one or two
+  bytes for any local payload.
 - **Table rowid varint.** `sqlite3GetVarint` with nine full bytes, stored as `i64`.
   That is `Varint.readNat?` followed by `File.signed 8`, as on table leaves.
 - Cell sizes below four bytes do not arise: an interior cell has its four-byte child
@@ -72,9 +74,12 @@ of page". This contract never reads the reserved tail as cell bytes.
   node exactly when the reader finds none.
 - `NodeAt` is decidable through the reader.
 
-`NodeAt` and `KeyAt` are written independently of `read?`. They quantify over
-bytes (`BytesAt`) and state each field as a big-endian read. The reader is a `do`
-block with `List.mapM`. The proofs are in
+`NodeAt` and `KeyAt` restate the layout declaratively over the same primitives
+the reader uses (`be?`, `get?`, `Varint.readNat?`, `maxLocal`). Where the reader
+iterates with `List.mapM`, they quantify over indices and bytes (`BytesAt`). The
+equivalence therefore rules out reader artifacts, but it is **not** evidence that
+the layout matches SQLite. `NodeAt` is the trusted statement. It is checked
+against the C source by review, and against stock files by the fixtures. The proofs are in
 `Silmaril/Proofs/Formats/Sqlite/Integrity/Interior/Read.lean`. Axioms: `propext`,
 `Classical.choice` and `Quot.sound` only. There is no `sorry`, `admit`,
 `native_decide`, `unsafe` or `implemented_by`.
@@ -86,17 +91,21 @@ block with `List.mapM`. The proofs are in
 
 | Field | SQLite |
 |---|---|
-| `contentStart ≤ usableSize` | `btreeInitPage`, asserted at 83706 |
+| `contentStart ≤ usableSize` | `btreeComputeFreeSpace`'s `nFree ≤ usableSize` (74923); the assert at 83706 relies on it |
 | `offsets`: `contentStart ≤ offset ≤ usableSize - 4` | "Offset %u out of range" (83751) |
 | `extents`: cell end ≤ `usableSize`, for cells with a known extent | "Extends off end of page" (83759) |
-| `headerSize`: a non-empty local index payload starts with a byte ≥ 2 | "Bad cell header size" (83764) |
+| `headerSize`: a non-empty local index payload starts with a byte ≥ 2 | "Bad cell header size" (83764). Stock also checks the local part of spilled payloads; that is left to Overflow |
 | `children`: every child in `1..pageCount` | `checkRef` "invalid page number" (83450). Child 0 is silently skipped by `checkTreePage`; here it fails `Bounded` |
-| `pointerArray`: header + 12 + 2·count ≤ content start | **stricter** than stock (`btreeComputeFreeSpace`), the same rule as `Leaf.Layout.pointers` |
+| `pointerArray`: header + 12 + 2·count ≤ content start | **stricter** than stock. `btreeComputeFreeSpace` (74923) only needs fragmented + content start + freeblock sizes to reach header + 12 + 2·count. This is the same rule as `Leaf.Layout.pointers` |
 
 `Node.LocalOnly` holds when no cell is `spilled`. Not in `Bounded`: the freeblock
 chain, the coverage and fragmentation checks ("Multiple uses for byte",
 "Fragmentation of %u bytes"), and the `MX_CELL` cell-count bound of `btreeInitPage`.
 A spilled cell's extent is the Overflow gap, so `extents` says nothing about it.
+The upper bounds in `offsets` and `extents` hold for every node that satisfies
+`NodeAt`, because its reads are all of the usable prefix. For such nodes, stock's
+"Extends off end of page" shows up as `read? = none`. The bounds are stated for
+nodes from other sources.
 
 ## Fixtures
 
@@ -121,7 +130,10 @@ separate script, not by `read?`. The checks cover:
 - index interior payloads decoding as `(v, rowid)` records through `Record.parse?`;
 - every child of each root having the root's leaf type;
 - leaf pages and page 1 read at offset 0 having no node;
-- the usable-prefix boundary, with a usable size of 400 and of 508.
+- the usable-prefix boundary, with a usable size of 400 and of 508;
+- in-memory keys (never given to SQLite) with a nine-byte length varint and with
+  a length of `2^32 + 5`, both unreadable, and a two-byte length of 130 read on
+  page.
 
 These are evaluated checks, not kernel proofs. By `read?_eq_some_iff`, every node
 they observe satisfies `NodeAt`.
@@ -144,9 +156,10 @@ scripts/check-layout.sh
 
 - **Trusted readers.** `Varint.readNat?` and `File.View.be?` are trusted, as in
   `Integrity.Layout`. The varint differences from the C code are listed above.
-- **Overflow.** A later contract owns the `spilled` gap: SQLite's `u32` length, the
-  local share (`minLocal`, `surplus`), the overflow pointer at `nSize - 4`, and the
-  chain (`checkList`).
+- **Overflow.** A later contract owns the `spilled` gap: the local share (`minLocal`,
+  `surplus`), the "Bad cell header size" check on that local part, the overflow
+  pointer at `nSize - 4`, and the chain (`checkList`). The spilled length is
+  already restricted to encodings where it equals SQLite's `u32`.
 - **Traversal** (after this slice): depth at most `BTCURSOR_MAX_DEPTH` (20) and equal
   child depths ("Child page depth differs", 83804); rowid separator semantics from
   `checkTreePage`'s `maxKey`/`keyCanBeEqual` (83770–83775: every key in a cell's left

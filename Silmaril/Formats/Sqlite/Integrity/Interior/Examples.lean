@@ -123,4 +123,28 @@ def payloadLengths (node : Node) : List (Option Nat) :=
 -- Bounded holds; it says nothing about the spilled cells' extents.
 #guard (node? spilledIndex 3).any fun node => decide (node.Bounded 512 89 3)
 
+/-! ## Index length varints outside the agreed encodings are unreadable
+
+SQLite reads an index payload length as a `u32`, seven bits from each of up to
+nine bytes; `Varint.readNat?` uses all eight bits of a ninth byte. The
+contract therefore admits only encodings of at most eight bytes with a value
+below `2^32`. These in-memory keys (never given to SQLite) fall outside it. -/
+
+/-- A four-byte left child followed by `key`, as a view. -/
+def keyView (key : List UInt8) : File.View := File.View.ofBytes ⟨⟨([0, 0, 0, 1] ++ key).toArray⟩⟩
+
+-- A nine-byte varint: SQLite reads 5, `Varint.readNat?` reads 133 (≤ maxLocal 224
+-- for 1000 usable bytes).
+#guard LeafKind.index.maxLocal 1000 == 224
+#guard (Varint.readNat? (keyView (List.replicate 8 0x80 ++ [0x85])) 4).map (·.1) == some 133
+#guard readKey? (keyView (List.replicate 8 0x80 ++ [0x85] ++ List.replicate 133 0)) 1000 .index 4
+  == none
+-- An eight-byte varint of 2^32 + 5: SQLite's `u32` keeps 5.
+#guard (Varint.readNat? (keyView [0x80, 0x80, 0x80, 0x90, 0x80, 0x80, 0x80, 0x05]) 4).map (·.1)
+  == some (2 ^ 32 + 5)
+#guard readKey? (keyView [0x80, 0x80, 0x80, 0x90, 0x80, 0x80, 0x80, 0x05]) 1000 .index 4 == none
+-- A two-byte length of 130 (an ordinary encoding) is read as on-page.
+#guard (readKey? (keyView ([0x81, 0x02] ++ List.replicate 130 2)) 1000 .index 4).map
+  (fun (_, key) => key.payload?.map List.length) == some (some 130)
+
 end Silmaril.Formats.Sqlite.Integrity.Interior.Files
