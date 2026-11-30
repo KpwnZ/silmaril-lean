@@ -1,16 +1,16 @@
 # Rust syntax coverage and specification boundary (v1)
 
-The baseline is `main` at `b4a7d8cf5d1bec1151c51fee24e28cd10cd9dbf7`
+The baseline is `main` at `ef65af3bb76bf7b3d4e78b4f6d3decbf7e525a1b`
 (2026-11-30). This document tracks coverage for the Rust 2024 source-syntax
 lane in `hiloopai/silmaril-lean` across four distinct layers—raw lexing,
 balanced token trees, surface grammar, and `syn`-style AST carriers—grounded
 in pinned upstream artifacts and empirical probes.
-[Main snapshot](https://github.com/hiloopai/silmaril-lean/tree/b4a7d8cf5d1bec1151c51fee24e28cd10cd9dbf7)
+[Main snapshot](https://github.com/hiloopai/silmaril-lean/tree/ef65af3bb76bf7b3d4e78b4f6d3decbf7e525a1b)
 
 **Scope and architectural boundaries.** This lane owns pure Rust source
-syntax under `Silmaril.Languages.Rust.{Source,Token,Grammar,Syntax}` (in the
-`Languages` region; see [regions.toml](../../regions.toml)). It is strictly
-source-only and independent of operational semantics (such as
+syntax under `Silmaril.Languages.Rust.{Source,Token,Grammar,Frontend,Syntax}`
+(in the `Languages` region; see [regions.toml](../../regions.toml)). It is
+strictly source-only and independent of operational semantics (such as
 `Silmaril.Semantics.Rust.*`; see
 [rust-semantics-coverage.md](rust-semantics-coverage.md)) and independent of
 any target IR (SSA, RVSDG, MLIR, Wasm, X86, or the RVSDG action-script fixture
@@ -53,12 +53,13 @@ Explicit exclusions of the current `rust2024V1` surface:
 
 ## Landed baseline on `main`
 
-Three Rust 2024 source-syntax increments have landed on `main` (all verified on
+Four Rust 2024 source-syntax increments have landed on `main` (all verified on
 exact PR heads under `lean / check on prove` and `CI`):
 
 - **PR [`#5715`](https://github.com/hiloopai/silmaril-lean/pull/5715)** (*Define a Rust 2024 source syntax fragment*): head `344fb756704c6ce4049aae3e93cc3338cd14199b`, merged to `main` at [`61c2a39d66629e5b032520f56af29e9b6bfd85a2`](https://github.com/hiloopai/silmaril-lean/commit/61c2a39d66629e5b032520f56af29e9b6bfd85a2) (2026-11-30); exact-head CI run [`46373270082`](https://github.com/hiloopai/silmaril-lean/actions/runs/46373270082). Landed `Source/Defs`, `Token/Defs`, and `Syntax/{Defs,Fixtures,Checks}`.
 - **PR [`#5742`](https://github.com/hiloopai/silmaril-lean/pull/5742)** (*Scan and group the Rust 2024 source token fragment*): head `f2fa659861f065620ffbe2438e504c378dd04d12`, merged to `main` at [`0ba39c87ea1d70195c256a8b633789fb1a2b576b`](https://github.com/hiloopai/silmaril-lean/commit/0ba39c87ea1d70195c256a8b633789fb1a2b576b) (2026-11-30); exact-head CI run [`46374727210`](https://github.com/hiloopai/silmaril-lean/actions/runs/46374727210). Landed `Token/{Lex,Group,Thms,Checks}` and `Proofs/Languages/Rust/Token/Lex`.
 - **PR [`#5747`](https://github.com/hiloopai/silmaril-lean/pull/5747)** (*Parse the Rust 2024 v1 token grammar*): head `667ddff80ef86b72555b5d3ef315f0b3d219c6f5`, merged to `main` at [`6a93129490da312ce44e046c017ec1728519edd3`](https://github.com/hiloopai/silmaril-lean/commit/6a93129490da312ce44e046c017ec1728519edd3) (2026-11-30); exact-head CI run [`46374965803`](https://github.com/hiloopai/silmaril-lean/actions/runs/46374965803). Landed `Grammar/{Rules,Parser,Defs,Thms,Checks}` and `Proofs/Languages/Rust/Grammar/Assignment`.
+- **PR [`#5764`](https://github.com/hiloopai/silmaril-lean/pull/5764)** (*Compose the Rust 2024 v1 source frontend*): head `16d38e37714296e9c9dbb466c054ef1327420d54`, merged to `main` at [`c99ed56dc245740a029d601bd251e4aa612a890e`](https://github.com/hiloopai/silmaril-lean/commit/c99ed56dc245740a029d601bd251e4aa612a890e) (2026-11-30); exact-head CI run [`46375966675`](https://github.com/hiloopai/silmaril-lean/actions/runs/46375966675). Landed `Frontend/{Defs,Checks}` composing `lex`, `group`, and `Grammar.{parseFile,parseExpr}` with kernel-checked `cbv` source-to-AST and diagnostic regressions.
 
 | Module | Landed surface on `main` | Admitted restrictions & what is not yet present |
 | --- | --- | --- |
@@ -70,27 +71,29 @@ exact PR heads under `lean / check on prove` and `CI`):
 | [`Silmaril/Languages/Rust/Token/Checks.lean`](../../Silmaril/Languages/Rust/Token/Checks.lean) | `#guard_msgs` privacy checks (`RawStream.mk`, `TokenStream.mk` inaccessible) plus `#guard` regressions for `lex` and `(lex source).bind group`. | Automated differential oracle against `rustc 1.85.0`. |
 | [`Silmaril/Languages/Rust/Grammar/Rules.lean`](../../Silmaril/Languages/Rust/Grammar/Rules.lean), [`Parser.lean`](../../Silmaril/Languages/Rust/Grammar/Parser.lean), [`Defs.lean`](../../Silmaril/Languages/Rust/Grammar/Defs.lean) | `IsNonAssignment`, `RightAssociated`; importable entry points `Grammar.parseFile`, `Grammar.parseExpr`, `Grammar.parseFileTrees`, `Grammar.parseExprTrees`. Recursive descent (fuel `8 * eofByte + 16`) for files of free `fn` items, unique `<T, ...>` type params and `(mut x: Ty, ...)` params (duplicate check after stripping `r#`), joint `->` return types, `Ty` (`()`, `&['a\|'static\|'_] [mut] Ty`, single-ident path with `<...>`/`::<...>`), `Expr` (single-ident path with optional `::<...>`, decimal, `()`, `(e)`, `{ block }`, postfix calls `callee(args...)`, prefix `&`/`&mut`/`*`, right-associative `=` rejecting joint `==`/`=>`), and `Stmt` (`;`, `let [mut] x [: Ty] = e;`, `e;`, optional tail). Enforces Rust 2024 strict+reserved keywords (including `gen`). | Leaves out: semicolon-free block statements before another statement/tail, method calls (`x.m(...)`), field access, general binary/unary operators and control flow, uninitialized/pattern/`else` `let`, item qualifiers, attributes, visibility, bounds, `where` clauses, lifetime/const params/args, raw lifetimes, raw borrows, multi-segment/keyword/qualified paths, and non-`fn` items. Fuel exhaustion reports `.unsupported`. Name resolution, type checking, and assignment-place validation belong to later stages. |
 | [`Silmaril/Languages/Rust/Grammar/Thms.lean`](../../Silmaril/Languages/Rust/Grammar/Thms.lean) & [`Silmaril/Proofs/Languages/Rust/Grammar/Assignment.lean`](../../Silmaril/Proofs/Languages/Rust/Grammar/Assignment.lean) | Kernel-checked theorems `Grammar.parseExprTrees_rightAssociated` and `Grammar.parseExpr_rightAssociated`: successful `parseExprTrees`/`parseExpr` yields `RightAssociated expr`. | **Restricted theorem scope:** proves only unparenthesized assignment-spine right-association for `parseExpr`/`parseExprTrees`. Does not prove full parser soundness/completeness, span containment, fuel sufficiency, `parseFile` invariants, or `rustc` equivalence. |
-| [`Silmaril/Languages/Rust/Grammar/Checks.lean`](../../Silmaril/Languages/Rust/Grammar/Checks.lean) | Kernel-reduced `rfl` regressions over explicit token trees matching `Syntax.Fixtures`, multi-fn files, `fn r#gen<U,T,>(...)`, `*f(x) = y = z` precedence, and negative checks (keywords, raw idents, commas, semicolons, spaced `:`/`:`/`-`/`>`, joint `==`, duplicate params). | Raw-source-to-AST frontend fixture module (not yet landed on `main`; see composition below). |
+| [`Silmaril/Languages/Rust/Grammar/Checks.lean`](../../Silmaril/Languages/Rust/Grammar/Checks.lean) | Kernel-reduced `rfl` regressions over explicit token trees matching `Syntax.Fixtures`, multi-fn files, `fn r#gen<U,T,>(...)`, `*f(x) = y = z` precedence, and negative checks (keywords, raw idents, commas, semicolons, spaced `:`/`:`/`-`/`>`, joint `==`, duplicate params). | Explicit-tree checks only; end-to-end raw-source checks live in `Frontend/Checks.lean`. |
+| [`Silmaril/Languages/Rust/Frontend/Defs.lean`](../../Silmaril/Languages/Rust/Frontend/Defs.lean) & [`Checks.lean`](../../Silmaril/Languages/Rust/Frontend/Checks.lean) | Public source-string entry points `Frontend.parseFile : String → Except Diagnostic File` and `Frontend.parseExpr : String → Except Diagnostic Expr` (composing `lex`, `group`, and `Grammar.{parseFile,parseExpr}`). `Checks.lean` runs kernel-checked `cbv` reductions from raw Rust source strings to `Syntax.Fixtures` (`sharedBorrow`, `mutableBorrow`, `readDeref`, `assignDeref`, `borrowWriteRead`, `callStatement`, `callTail`, `genericIdentity`, `explicitInstantiation`), multi-fn files, UTF-8 trivia/comment byte spans, `r#gen`, and stage-preserving `.lex`/`.group`/`.parse` diagnostics. | No `Frontend/Thms.lean` yet (composition does not yet expose an end-to-end theorem beyond `Token.Thms.lex_lossless` and `Grammar.Thms.parseExpr_rightAssociated`). |
 | [`Silmaril/Languages/Rust/Syntax/Defs.lean`](../../Silmaril/Languages/Rust/Syntax/Defs.lean), [`Fixtures.lean`](../../Silmaril/Languages/Rust/Syntax/Fixtures.lean), [`Checks.lean`](../../Silmaril/Languages/Rust/Syntax/Checks.lean) | AST carriers (`Ident`, `Lifetime`, `Mutability`, `Binder`, `Ty`, `Expr`, `Stmt`, `Block`, `Param`, `FnItem`, `File`), 10 hand-built AST fixtures, and `rfl` checks plus the `referenceGroup` `(&'a T)` token-tree check. | Pretty-printer, `Syntax/Thms.lean`, and the remaining Rust 2024 AST variants listed in Layer 4. |
 
-### Importable entry points and raw-source composition
+### Importable entry points and source frontend usage
 
-No combined source-frontend facade module has landed on `main` yet; callers
-compose the landed scanner, grouper, and parser entry points directly:
+Consumers can parse raw Rust 2024 v1 source strings directly through
+`Silmaril.Languages.Rust.Frontend.Defs` (which composes `lex`, `group`, and
+`Grammar.{parseFile,parseExpr}`):
 
 ```lean
-import Silmaril.Languages.Rust.Token.Lex
-import Silmaril.Languages.Rust.Token.Group
-import Silmaril.Languages.Rust.Grammar.Defs
+import Silmaril.Languages.Rust.Frontend.Defs
 
 open Silmaril.Languages.Rust
 
-def parseSourceFile (source : String) : Except Diagnostic File :=
-  ((lex source).bind group).bind Grammar.parseFile
-
-def parseSourceExpr (source : String) : Except Diagnostic Expr :=
-  ((lex source).bind group).bind Grammar.parseExpr
+#check (Frontend.parseFile : String → Except Diagnostic File)
+#check (Frontend.parseExpr : String → Except Diagnostic Expr)
 ```
+
+For stage-level access, callers can also import `Silmaril.Languages.Rust.Token.Lex`
+(`lex`), `Silmaril.Languages.Rust.Token.Group` (`group`), and
+`Silmaril.Languages.Rust.Grammar.Defs` (`Grammar.parseFile`, `Grammar.parseExpr`,
+`Grammar.parseFileTrees`, `Grammar.parseExprTrees`).
 
 Public theorem headers importable without internal proof dependencies:
 - `Silmaril.Languages.Rust.Token.Thms`: `Silmaril.Languages.Rust.lex_lossless`
@@ -226,8 +229,8 @@ claiming Rust trait/API parity (`Parse`, `ToTokens`, `Spanned`, `Visit`,
 
 | ID | Feature area | Planned / landed Lean surface | Status | Explicit gaps and non-goals |
 | --- | --- | --- | --- | --- |
-| `RS-FIX-01` | Hand-built AST & token-tree fixtures and `rfl` checks | `Silmaril.Languages.Rust.Syntax.{Fixtures,Checks}` | **Carrier fragment** | 10 hand-built AST fixtures + 1 `(&'a T)` token-tree fixture checked by `rfl` on `main` (8 of the AST fixtures are also reproduced from explicit token trees in `Grammar.Checks`). |
-| `RS-FIX-02` | Executable lexer/grouper/parser regressions and scoped `Thms.lean` laws | `Silmaril.Languages.Rust.Token.{Checks,Thms}`, `Silmaril.Languages.Rust.Grammar.{Checks,Thms}`, `Silmaril.Proofs.Languages.Rust.{Token.Lex,Grammar.Assignment}` | **Checked (scoped)** | Landed: `lex_lossless`, `parseExpr_rightAssociated`, `parseExprTrees_rightAssociated`, `Token.Checks` (`#guard`/`#guard_msgs`), and `Grammar.Checks` (explicit-tree `rfl`). Not yet landed on `main`: end-to-end raw-source-to-AST frontend fixture module, span-contiguity/monotonicity theorems, `group` balance/spacing theorems, full parser soundness/completeness/round-trip proofs, and automated differential corpus harness against `rustc 1.85.0`. |
+| `RS-FIX-01` | Hand-built AST & token-tree fixtures and `rfl` checks | `Silmaril.Languages.Rust.Syntax.{Fixtures,Checks}` | **Carrier fragment** | 10 hand-built AST fixtures + 1 `(&'a T)` token-tree fixture checked by `rfl` on `main` (reproduced from explicit token trees in `Grammar.Checks` and from raw source strings via `cbv` in `Frontend.Checks`). |
+| `RS-FIX-02` | Executable lexer/grouper/parser/frontend regressions and scoped `Thms.lean` laws | `Silmaril.Languages.Rust.Token.{Checks,Thms}`, `Silmaril.Languages.Rust.Grammar.{Checks,Thms}`, `Silmaril.Languages.Rust.Frontend.{Defs,Checks}`, `Silmaril.Proofs.Languages.Rust.{Token.Lex,Grammar.Assignment}` | **Checked (scoped)** | Landed: `lex_lossless`, `parseExpr_rightAssociated`, `parseExprTrees_rightAssociated`, `Token.Checks` (`#guard`/`#guard_msgs`), `Grammar.Checks` (explicit-tree `rfl`), and `Frontend.Checks` (raw-source-to-AST and diagnostic `cbv` regressions). Not yet landed on `main`: `Frontend/Thms.lean`, span-contiguity/monotonicity theorems, `group` balance/spacing theorems, full parser soundness/completeness/round-trip proofs, and automated differential corpus harness against `rustc 1.85.0`. |
 
 ---
 
@@ -258,7 +261,7 @@ All commands below were verified directly against `rustc 1.85.0`
    - `"&'a T".parse::<proc_macro2::TokenStream>()` (`proc-macro2 1.0.107`) prints `Punct('&', Joint), Punct('\'', Joint), Ident("a"), Ident("T")`.
    - `syn::parse_str::<syn::Ident>("gen")` returns `Ok("gen")`, and `syn::parse_str::<syn::ItemFn>("fn gen() {}")` returns `Ok(...)`.
 
-3. **Verify the landed Lean scanner, grouper, grammar, theorem, and syntax check modules (in a Lean/Lake environment):**
+3. **Verify the landed Lean scanner, grouper, grammar, frontend, theorem, and syntax check modules (in a Lean/Lake environment):**
 
    ```sh
    lake build --wfail \
@@ -266,6 +269,7 @@ All commands below were verified directly against `rustc 1.85.0`
      +Silmaril.Languages.Rust.Token.Checks \
      +Silmaril.Languages.Rust.Grammar.Thms \
      +Silmaril.Languages.Rust.Grammar.Checks \
+     +Silmaril.Languages.Rust.Frontend.Checks \
      +Silmaril.Languages.Rust.Syntax.Checks
    ```
 
@@ -275,7 +279,10 @@ All commands below were verified directly against `rustc 1.85.0`
    `61c2a39d66629e5b032520f56af29e9b6bfd85a2`),
    [`46374727210`](https://github.com/hiloopai/silmaril-lean/actions/runs/46374727210)
    (`#5742`, head `f2fa659861f065620ffbe2438e504c378dd04d12`, merged at
-   `0ba39c87ea1d70195c256a8b633789fb1a2b576b`), and
+   `0ba39c87ea1d70195c256a8b633789fb1a2b576b`),
    [`46374965803`](https://github.com/hiloopai/silmaril-lean/actions/runs/46374965803)
    (`#5747`, head `667ddff80ef86b72555b5d3ef315f0b3d219c6f5`, merged at
-   `6a93129490da312ce44e046c017ec1728519edd3`).)*
+   `6a93129490da312ce44e046c017ec1728519edd3`), and
+   [`46375966675`](https://github.com/hiloopai/silmaril-lean/actions/runs/46375966675)
+   (`#5764`, head `16d38e37714296e9c9dbb466c054ef1327420d54`, merged at
+   `c99ed56dc245740a029d601bd251e4aa612a890e`).)*
