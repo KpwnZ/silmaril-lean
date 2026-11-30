@@ -55,9 +55,13 @@ private def parseTupleField (eofByte : Nat) (trees : List TokenTree) :
   let (attrs, rest) ← ItemSequence.parseOuterAttrs eofByte trees
   let (decoration, rest) ←
     match rest with
-    -- In this position an empty paren group after bare `pub` is the unit type.
-    | .leaf pubSpan (.word "pub") :: afterPub@(.group .paren _ _ [] :: _) =>
-      .ok (⟨attrs, some (.pub pubSpan)⟩, afterPub)
+    -- A tuple field may start with a parenthesized type after bare `pub`.
+    | .leaf pubSpan (.word "pub") :: afterPub@(.group .paren _ _ children :: _) =>
+      let isRestriction := match children with
+        | .leaf _ (.word "in") :: _ => true
+        | [.leaf _ (.word scope)] => isVisibilityPathRoot scope
+        | _ => false
+      if isRestriction then decorate attrs rest else .ok (⟨attrs, some (.pub pubSpan)⟩, afterPub)
     | _ => decorate attrs rest
   let (ty, rest) ← parseTyPrefix eofByte rest
   let (comma, rest) ← parseComma eofByte rest "tuple fields"

@@ -13,10 +13,12 @@ punctuation adjacency, delimiter pairs, and half-open UTF-8 spans come from
 the caller. Explicit tree inputs are also useful for fixtures.
 
 Free functions have ordered type parameters and named term parameters. Types
-include unit, references (with optional ordinary, static, or placeholder
-lifetimes), and paths with direct or turbofish angle type arguments on each
-segment. Expression paths require turbofish arguments. Both path productions
-admit a leading joint `::` and `crate`, `self`, `super`, and `Self` as segments.
+include unit, parenthesized types, tuples, slices, arrays with one unsuffixed
+decimal length token, raw pointers, references (with optional ordinary, static,
+or placeholder lifetimes), and paths with direct or turbofish angle type
+arguments on each segment. Expression paths require turbofish arguments.
+Both path productions admit a leading joint `::` and `crate`, `self`, `super`,
+and `Self` as segments.
 Rooted paths and paths with keyword segments use `SourcePath`. It preserves the
 root, connectors, keyword category, and punctuation for every written angle
 clause. Unrooted identifier-only paths retain their original single- or

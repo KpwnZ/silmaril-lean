@@ -48,8 +48,8 @@ retain their existing contracts.
   comma, if written, including a trailing comma. Outer attributes are allowed
   on variants and both field forms. The parser retains written visibility on
   each. Rust 1.85 parses it there and rejects it during validation (E0449).
-  In a tuple field, bare `pub` followed by `()` leaves the unit type for
-  the field parser. Enum generics, `where` clauses, and explicit discriminants
+  In a tuple field, bare `pub` can precede `()`, a parenthesized type, or a
+  tuple type. Enum generics, `where` clauses, and explicit discriminants
   on any variant form are outside this fragment. Inner attributes are excluded
   on variants, fields, and inside the enum or variant delimiters.
   [Rust Reference, enumerations](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/enumerations.md)
@@ -122,7 +122,9 @@ retain their existing contracts.
   The path consumes all children after `in` within the parenthesis group,
   leaving the enclosing sibling list intact. Malformed restrictions yield
   a parse diagnostic. A parenthesis group following `pub` commits to a
-  restriction, with the existing tuple-field handling of bare `pub ()`.
+  restriction in ordinary decoration positions. In tuple fields, a group
+  starting with `in` or consisting of exactly `crate`, `self`, or `super`
+  commits to a restriction. Other groups go to the type parser after bare `pub`.
   [Pinned Rust Reference](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/visibility-and-privacy.md#pubin-path-pubcrate-pubsuper-and-pubself)
 
 The Edition 2024 leading rule is enforced in the visibility parser.
@@ -147,6 +149,67 @@ blocks and item families such as `type`, `const`, and `static`.
 Invocations inherit the existing lexer profile, including Unicode identifiers,
 raw strings, and unsuffixed base-prefixed integers. Path segments keep their
 original spelling and byte ranges. [Unicode identifier profile](rust-unicode-identifiers.md)
+
+## Compound types
+
+`Grammar.parseTyPrefix` and the shared signature parser admit the following
+syntax. Each compound node includes its outer half-open UTF-8 range and the
+written token ranges listed below. Each child type carries its own `Ty.span`.
+
+| Source form | Constructor | Recorded syntax |
+| --- | --- | --- |
+| `()` | `Ty.unit` | Existing whole-group range |
+| `(T)` | `Ty.paren` | Both parentheses and the inner type |
+| `(T,)`, `(T,U)`, `(T,U,)` | `Ty.tuple` | Both parentheses, ordered elements and all commas including a trailing comma |
+| `[T]` | `Ty.slice` | Both brackets and the element type |
+| `[T; 0]`, `[T; 1_0]` | `Ty.array` | Both brackets, element type, semicolon, and the verbatim length spelling and range |
+| `*const T`, `*mut T` | `Ty.rawPtr` | Star, keyword, pointee, and `Mutability.immutable` for `const` or `.mutable` for `mut` |
+
+An array length is exactly one grouped `Leaf.decimal` token, an unsuffixed
+base-10 integer spelling with any lexer-admitted underscores. Const names,
+suffixed or nondecimal integers, inferred lengths, and other const expressions
+are deferred, along with length evaluation and validation. Type macros, `_`,
+`!`, bare function types, trait object and `impl Trait` types, qualified paths,
+and parenthesized path arguments are outside this fragment.
+[Pinned Rust Reference, types](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/types.md)
+
+These types compose wherever the shared parser already reads a type, including
+references, angle type arguments, fields, parameters, returns, and local type
+annotations. A prefix parse returns the original following sibling trees.
+Content inside each delimiter pair is consumed in full, and an error at the
+end of a group points to the start of its closing delimiter. The closed impl
+header and Cell and Borrow lowering adapters continue to admit their existing
+type shapes. [Source and span checks](../../Silmaril/Languages/Rust/Frontend/CompoundTypeChecks.lean)
+
+### Rust 1.85.0 parse evidence
+
+The following Edition 2024 command dumps the pre-expansion AST from rustc
+1.85.0 (`4d91de4e48198da2e33413efdcd9cd2cc0c46688`). It shows `Tup` for `()`
+and the comma forms, `Paren` for `(T)`, `Slice` and `Array` for brackets, and
+`Ptr` with `Not` or `Mut` for the two raw pointer keywords. In the enum, the
+first three fields have bare public visibility, `pub(crate)` is restricted,
+and the final `(crate::T)` is a parenthesized type after bare `pub`.
+[Pinned rustc type parser](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_parse/src/parser/ty.rs#L391-L504) · [Pinned rustc visibility parser](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_parse/src/parser/mod.rs#L1453-L1509)
+
+```sh
+RUSTC_BOOTSTRAP=1 rustup run 1.85.0 rustc --edition=2024 --crate-type=lib -Zunpretty=ast-tree - <<'RS'
+type Unit = ();
+type Paren = (T);
+type One = (T,);
+type Pair = (T,U);
+type Trailing = (T,U,);
+type Slice = [T];
+type Array = [T; 1_0];
+type ConstPtr = *const T;
+type MutPtr = *mut T;
+enum E { V(pub (), pub (T), pub (T,), pub(crate) [T], pub (crate::T)) }
+RS
+```
+
+With `-Zparse-crate-root-only` in place of `-Zunpretty=ast-tree`, rustc rejects
+`type Probe = FORM;` for each of `[T;]`, `[T 1]`, `(T U)`, `(T,,U)`, `*T`, and
+`*mut`. It parses `[T; N]`, `[T; 0x10]`, `[T; 1usize]`, and `[T; 1+2]`, which
+are outside the decimal-token length scope above.
 
 ## Extending and checking the grammar
 

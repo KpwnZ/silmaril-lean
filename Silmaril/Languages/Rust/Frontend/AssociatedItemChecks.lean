@@ -92,6 +92,17 @@ private def isParseError (source : String) : Bool :=
   "impl S { fn f() { const {} } }", "impl S { fn f() { value!() } }",
   "trait T { m!{} }", "impl S!{}", "impl!{}", "trait!{}"].all isParseError)
 
+private def rejectsImplHeaderType (before ty after : String) : Bool :=
+  match parseItemFile (before ++ ty ++ after) with
+  | .error d => d.phase == .parse && d.code == .unsupported &&
+      d.span == ⟨before.utf8ByteSize, before.utf8ByteSize + ty.utf8ByteSize⟩
+  | .ok _ => false
+
+#guard ["(T)", "(T,)", "[T]", "[T; 1]", "*const T", "*mut T"].all fun ty =>
+  rejectsImplHeaderType "impl " ty " {}" &&
+  rejectsImplHeaderType "impl " ty " for T {}" &&
+  rejectsImplHeaderType "impl Tr for " ty " {}"
+
 -- A missing terminator inside the body is diagnosed at its closing brace.
 #guard match parseItemFile "trait T {fn f()} mod m {}" with
   | .error d => d.code == .expected && d.span == ⟨15, 15⟩
