@@ -54,14 +54,16 @@ documentation, image and module identities are in [reference.json](reference.jso
 - The experimental typed choice-trace VM replays completed HGETALL and counted SPOP calls
   with explicit reply-order and sampling witnesses. [Profile](experimental/typed-choice-trace.md) ·
   [Evidence shard](experimental/typed-choice-trace.toml)
-- **[Post-#6439 / #6459 / #6480 coverage reconciliation](reconciliation.md)** reconciles
-  this pinned `8.12.0` baseline against `main` (`b5acfa25cf`), separating
-  formal models, argv grammars, wire drivers, typed histories/EXEC (including
-  A1 `#6305` and cumulative A2 Phases 1–6: `#6349` foundation, `#6379` keyspace,
-  `#6404` dense bitmaps, `#6439` dense `BITPOS`/`BITOP`, `#6459` score-free
-  sorted sets, and `#6480` bounded explicit-ID streams vs. backward-compatible
-  profiles), runnable VMs, empirical probes, upstream refinement, and grouped
-  residual gaps.
+- **[Post-#6503 / #6527 / #6541 coverage reconciliation](reconciliation.md)** reconciles
+  this pinned `8.12.0` baseline against `main` (`618a17eccf`; last Redis merge
+  `#6541` at `64a869059d`), separating formal models, argv grammars, wire
+  drivers, typed histories/EXEC (including A1 `#6305` and cumulative A2 Phases
+  1–9: `#6349` foundation, `#6379` keyspace, `#6404` dense bitmaps, `#6439`
+  dense `BITPOS`/`BITOP`, `#6459` score-free sorted sets, `#6480` bounded
+  explicit-ID streams, `#6503` sparse arrays + `ResponseAdapter`, `#6527`
+  remaining typed hash routes, and `#6541` adapter-backed packed bitfields vs.
+  earlier profiles), runnable VMs, empirical probes, upstream refinement, and
+  grouped residual gaps.
 - [Experimental architecture, composition, and coverage guide](experimental/architecture-and-coverage.md)
   traces binary framing through typed handlers to client histories and compares
   consistency and composition boundaries (historical snapshot at `a5d72da9e`;
@@ -78,8 +80,11 @@ documentation, image and module identities are in [reference.json](reference.jso
   [keyspace wire replay](experimental/wire-keyspace.md),
   [dense bitmap wire replay](experimental/wire-bitmaps.md),
   [BITPOS and BITOP wire replay](experimental/wire-bitmaps-extended.md),
-  [sorted-set wire replay](experimental/wire-sorted-sets.md), and
-  [bounded stream wire replay](experimental/wire-streams.md).
+  [sorted-set wire replay](experimental/wire-sorted-sets.md),
+  [bounded stream wire replay](experimental/wire-streams.md),
+  [sparse-array wire replay](experimental/wire-arrays.md),
+  [cumulative hash wire replay](experimental/wire-hashes.md), and
+  [packed-bitfield wire replay](experimental/wire-packed-bitfields.md).
 - Sequential `Data.Store` binding shards (14 reconciled by
   [reconcile_sequential.py](experimental/reconcile_sequential.py)):
   [foundation](data-bindings.toml), [strings](data-bindings-strings.toml),
