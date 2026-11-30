@@ -1,5 +1,6 @@
 module
 
+import Silmaril.SSA.SeaOfNodes.Quads.Loop.Tail.TwoBackedges.MLIR.CF.Phi.Denotation.Thms
 import Silmaril.SSA.SeaOfNodes.Quads.Loop.Tail.TwoBackedges.MLIR.CF.Phi.Petri.Thms
 import Silmaril.SSA.RVSDG.NestedTheta.Petri.Replay.Defs
 
@@ -91,6 +92,39 @@ example (side : Bool) : runPhi side 5 = none ∧ runCF side 5 = none := by
 
 example (side : Bool) (fuel : Nat) : runPhi side fuel = runCF side fuel :=
   rows.run_eq _ fuel
+
+private theorem terminatingDenotation (side : Bool) :
+    (if side then 19 else 33 : Word i16) ∈ program.denote model (input side) := by
+  apply (mem_denote_iff_numbered (p := program) _ _).mpr
+  cases side
+  · exact ⟨1, falseRoute.2⟩
+  · exact ⟨1, trueRoute.2⟩
+
+-- Four native visits and five Φ visits both exhaust their budgets before the return.
+example (side : Bool) :
+    program.source.runFrom model 4 0 (input side) = none ∧ runPhi side 5 = none ∧
+      program.source.runFrom model 5 0 (input side) = some (if side then 19 else 33 : Word i16) ∧
+      program.denote model (input side) = Part.some (if side then 19 else 33 : Word i16) := by
+  cases side <;> exact ⟨rfl, rfl, rfl, Part.eq_some_iff.mpr (terminatingDenotation _)⟩
+
+example (side : Bool) :
+    ∃ recovered, readRows program = some recovered ∧
+      ∃ fuel, recovered.run (encodeValues (input side)) fuel =
+        some (.cons (if side then 19 else 33 : Word i16) .nil) :=
+  (mem_denote_iff_readRows _ _).mp (terminatingDenotation side)
+
+private def loopingProgram : Program Op regs (.data i16) :=
+  { program with feedback := fun _ => [] }
+
+-- The selected feedback sends the unchanged bank back to the header indefinitely.
+private theorem loopingDenotation (side : Bool) :
+    loopingProgram.denote model (input side) = Part.none := by
+  apply loopingProgram.denote_eq_none_of_backedge_invariant model (input side) (· = input side) rfl
+  rintro _ rfl
+  exact ⟨side, input side, rfl, rfl⟩
+
+example (side : Bool) (fuel : Nat) : loopingProgram.source.runFrom model fuel 0 (input side) = none :=
+  (loopingProgram.denote_eq_none_iff model _).mp (loopingDenotation side) fuel
 
 -- Substitute the other edge's packet at the common header in the same run.
 private def resume (side : Bool) : Option (Env [i16]) :=

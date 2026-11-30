@@ -108,15 +108,45 @@ result, and `runPrefix_sound` connects the arrival invariant to the existing
 fuelled prefix. Finite prefixes of nonreturning executions are included.
 [Global theorems][global-thms] · [Concrete execution][concrete-execution]
 
-The regression checks a post-fixpoint for a CFG that enters a loop with `1`.
-The first backedge selects the true slot and the next selects the false slot.
-Both produce the same frame carrying `0`, and both exact slots are recorded.
-The invariant covers the repeated arrival. A finite indexed state order and
-termination and leastness of a solver for the combined equations remain
-follow-up work, along with rewrite preservation. [Global regression][global-regression]
+## Bounded whole-CFG solver
+
+`Global.Solver.solve` runs the same sweep from all-bottom facts and false
+marks. The first sweep marks entry and installs the supplied seed. Each
+iteration uses only the preceding state. `solveChecked` first runs
+`Dominance.checkClosed` and returns a solution when the inventory passes.
+The supplied inventory may include unreachable blocks or repeated labels.
+[Solver definitions][solver-defs]
+
+The rank sums the Boolean ranks of the listed vertices and their source
+slots, plus the flat ranks of every typed entry and block argument. The
+budget allows one ascent per Boolean and two per fact. Strict growth of
+supported states raises this sum because a strict coordinate must occur in
+the inventory or in the entry input. Outside the inventory all marks and
+records are false and all arguments are bottom. Initialization and every
+sweep satisfy that support condition, with no finiteness assumption on
+labels. Repeated entries count again in both the rank and the budget.
+[Solver theorems][solver-thms]
+
+The bounded solve is fixed by the sweep and lies below every supported
+post-fixpoint in the ascending information order. On a checked inventory,
+each concrete arrival for an input covered by the seed has a covered frame.
+The solver also records the exact concrete slot and covers its successor
+packet, and the arrival invariant applies to the fuelled execution prefix.
+These results concern analysis of the input CFG.
+[Solver theorems][solver-thms]
+
+The regression forwards a seed of `1` into a loop whose two parallel
+backedges both pass `0`. Sweep two reaches the loop with a constant
+argument. Sweep three records the true slot and joins the incoming constants
+to overdefined. Sweep four also records the false slot. Concrete evaluation
+takes those slots in sequence and produces the same frame on both backedges.
+The executable check also rejects an inventory missing the entry target.
+[Solver regression][solver-regression] · [Post-fixpoint regression][global-regression]
 
 ```sh
-lake build --wfail +Silmaril.Proofs.SSA.SeaOfNodes.GCM.SCCP.Global.Regression
+lake build --wfail +Silmaril.SSA.SeaOfNodes.GCM.SCCP.Global.Solver.Thms \
+  +Silmaril.Proofs.SSA.SeaOfNodes.GCM.SCCP.Global.Solver.Regression \
+  +Silmaril.Proofs.SSA.SeaOfNodes.GCM.SCCP.Global.Regression
 ```
 
 [flat]: ../../Silmaril/Semantics/Dataflow/Flat/Defs.lean
@@ -136,5 +166,8 @@ lake build --wfail +Silmaril.Proofs.SSA.SeaOfNodes.GCM.SCCP.Global.Regression
 [global-defs]: ../../Silmaril/SSA/SeaOfNodes/GCM/SCCP/Global/Defs.lean
 [global-thms]: ../../Silmaril/SSA/SeaOfNodes/GCM/SCCP/Global/Thms.lean
 [global-regression]: ../../Silmaril/Proofs/SSA/SeaOfNodes/GCM/SCCP/Global/Regression.lean
+[solver-defs]: ../../Silmaril/SSA/SeaOfNodes/GCM/SCCP/Global/Solver/Defs.lean
+[solver-thms]: ../../Silmaril/SSA/SeaOfNodes/GCM/SCCP/Global/Solver/Thms.lean
+[solver-regression]: ../../Silmaril/Proofs/SSA/SeaOfNodes/GCM/SCCP/Global/Solver/Regression.lean
 [check-closed]: ../../Silmaril/SSA/SeaOfNodes/GCM/Dominance/Defs.lean
 [concrete-execution]: ../../Silmaril/SSA/SeaOfNodes/GCM/Execution/Defs.lean
