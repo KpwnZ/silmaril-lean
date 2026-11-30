@@ -4,7 +4,10 @@ public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interle
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Finite.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Thms
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Prefix
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Append
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Plans
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Thms
 
 public section
 namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree
@@ -14,38 +17,36 @@ open Example18
 open Example18.Entry
 open Example18.Entry.Interleaved.FinitePools (Footprint)
 open Example18.Entry.Interleaved.FinitePools.Fork
-open Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin (Site)
+open Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin (Site park)
 open Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Entry (installed)
 open Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree
 
-private theorem discard_primitive (program : OpenCall.Program) (s : Sparse.State) (e : Source.Expr) :
-    Source.PrimStep (Allocation.Head program) (Plan.discard e) s e s [] :=
-  ⟨[], _, _, rfl, rfl, .entry (.copyBind (.bind rfl))⟩
+open OpenCall (seq)
 
-private theorem discard_step (program : OpenCall.Program) (s : Sparse.State) (e : Source.Expr) :
-    Scheduled.Step program s (Plan.discard e) (asThread e) s := by
-  obtain ⟨k, atFocus, result, input, output, rule⟩ := discard_primitive program s e
-  exact ⟨_, ⟨k, atFocus, result, input, output, Or.inl rule⟩, rfl⟩
+theorem bind_selected {program : OpenCall.Program} {p : Pool} {i : Nat} {e : Source.Expr} {v : Sparse.Scalar}
+    (found : p.threads[i]? = some (.inl (seq (.val [v]) e))) :
+    Step program p i [] (p.replace i (asThread e) p.state) :=
+  selected_primitive found (bind_primitive program p.state v e)
 
 theorem discard_selected {program : OpenCall.Program} {p : Pool} {i : Nat} {e : Source.Expr}
     (found : p.threads[i]? = some (.inl (Plan.discard e))) :
     Step program p i [] (p.replace i (asThread e) p.state) :=
-  empty_step_iff.mpr (.run found (discard_step program p.state e))
+  bind_selected found
 
-theorem discard_selected_inv {program : OpenCall.Program} {p q : Pool} {i : Nat} {e : Source.Expr}
-    {spawned : List Source.Expr} (found : p.threads[i]? = some (.inl (Plan.discard e)))
-    (actual : Step program p i spawned q) :
-    spawned = [] ∧ q = p.replace i (asThread e) p.state := by
-  have ready : Example18.Entry.Scheduled.Step program p.state (Plan.discard e) (asThread e) p.state :=
-    discard_step program p.state e
-  have empty := Finite.empty_of_ready found ⟨_, _, ready⟩ actual
-  subst spawned
-  cases empty_step_iff.mp actual with
-  | run selected one =>
-    cases Sum.inl.inj (Option.some.inj (found.symm.trans selected))
-    obtain ⟨out, edge, rfl⟩ := one
-    cases Example18.Entry.Scheduled.primitive_unique (discard_primitive program p.state e) edge
-    exact ⟨rfl, rfl⟩
+private theorem view_discard (site : Site) (plans : Plans) (p : Pool) {j : Nat} {plan : Plan}
+    (found : plans[j]? = some (some plan)) (apart : j + 1 ≠ site.peer + 1)
+    (bound : j + 1 < p.threads.length) (next : Thread) :
+    view site plans (p.replace (j + 1) next p.state) = view site plans p := by
+  rw [view_replace_pending site plans p found apart bound]
+  have parkedBound : j + 1 < (park site p).threads.length :=
+    by simpa [park, Concurrent.Pool.replace] using bound
+  have lookup : (view site plans p).threads[j + 1]? = some (.inr (.val [])) := by
+    rw [view, Family.mask_lookup, pending_view, found, List.getElem?_eq_getElem parkedBound]
+    rfl
+  obtain ⟨within, eq⟩ := List.getElem?_eq_some_iff.mp lookup
+  change (⟨(view site plans p).threads.set (j + 1) (.inr (.val [])), p.state⟩ : Pool) = view site plans p
+  rw [← eq, List.set_getElem_self within]
+  rfl
 
 theorem match_discard {m : PhaseScheduler.Model} {site : Site} {fs : List Footprint} {plans : Plans}
     {t s t' : Pool} {j : Nat} {plan : Plan} {spawned : List Source.Expr}
@@ -63,13 +64,17 @@ theorem match_discard {m : PhaseScheduler.Model} {site : Site} {fs : List Footpr
     cases atPlan
   have boundT := (List.getElem?_eq_some_iff.mp target).1
   have boundS := (List.getElem?_eq_some_iff.mp source).1
-  obtain ⟨rfl, rfl⟩ := discard_selected_inv target actual
-  have keepT := view_replace_pending site plans t atPlan notLoop boundT (asThread plan.target)
-  have keepS := view_replace_pending site plans s atPlan notLoop boundS (asThread plan.source)
+  obtain ⟨rfl, rfl⟩ := selected_inv target (bind_primitive _ _ .poison _) actual
+  have keepT := view_discard site plans t atPlan notLoop boundT (asThread plan.target)
+  have keepS := view_discard site plans s atPlan notLoop boundS (asThread plan.source)
   let nextT := t.replace (j + 1) (asThread plan.target) t.state
   let nextS := s.replace (j + 1) (asThread plan.source) s.state
-  have readyT : nextT.threads[j + 1]? = some (.inl plan.target) := List.getElem?_set_self boundT
-  have readyS : nextS.threads[j + 1]? = some (.inl plan.source) := List.getElem?_set_self boundS
+  have code := start_code (rel.atPending atPlan).certified
+  have running := prefix_running code
+  have readyT : nextT.threads[j + 1]? = some (.inl plan.target) :=
+    (List.getElem?_set_self boundT).trans (congrArg some running.1)
+  have readyS : nextS.threads[j + 1]? = some (.inl plan.source) :=
+    (List.getElem?_set_self boundS).trans (congrArg some running.2)
   refine ⟨rfl, List.length_set, nextS, discard_selected source,
     ⟨rel.length, ?_, rel.loopPlace, rel.loopOrdinary, ?_, ?_⟩, ⟨readyT, readyS⟩, ⟨rfl, rfl⟩⟩
   · rw [keepT, keepS]
@@ -82,7 +87,7 @@ theorem match_discard {m : PhaseScheduler.Model} {site : Site} {fs : List Footpr
     by_cases same : k = j
     · subst k
       cases Option.some.inj (Option.some.inj (found.symm.trans atPlan))
-      exact .inl ⟨readyT, readyS⟩
+      exact ⟨_, _, readyT, readyS, code⟩
     · have apart : j + 1 ≠ k + 1 := fun eq => same (Nat.succ.inj eq.symm)
       simp only [nextS, Concurrent.Pool.replace, List.getElem?_set_ne apart]
       exact cert.code

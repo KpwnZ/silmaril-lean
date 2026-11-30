@@ -29,29 +29,33 @@ theorem append_parent {p : Pool} {i : Nat} (next : Thread) (child : Source.Expr)
   rw [replaceAndAppend, Concurrent.Pool.replace, List.getElem?_append_left (by simpa using bound),
     List.getElem?_set_self bound]
 
-/-- Updating a pending slot's real code leaves the finite view unchanged
-when the ordinary step also leaves the shared state unchanged. -/
+/-- The finite view keeps the masked code but reflects the actual new state. -/
 theorem view_replace_pending (site : Site) (plans : Plans) (p : Pool) {j : Nat} {plan : Plan}
     (found : plans[j]? = some (some plan)) (apart : j + 1 ≠ site.peer + 1)
-    (bound : j + 1 < p.threads.length) (next : Thread) :
-    view site plans (p.replace (j + 1) next p.state) = view site plans p := by
+    (bound : j + 1 < p.threads.length) (next : Thread) (state : Sparse.State) :
+    view site plans (p.replace (j + 1) next state) =
+      (view site plans p).replace (j + 1) (.inr (.val [])) state := by
   rw [view, park_replace]
   let q := park site p
   have qBound : j + 1 < q.threads.length := by rw [park_length]; exact bound
-  have replacement : (if j + 1 = site.peer + 1 then .inr (.val []) else next) = next := ite_eq_right (fun eq => False.elim (apart eq))
+  have maskedBound : j + 1 < (Family.mask (maskPlans plans) q).threads.length := by
+    rwa [Family.mask_length]
+  have replacement : (if j + 1 = site.peer + 1 then .inr (.val []) else next) = next :=
+    ite_eq_right (fun eq => False.elim (apart eq))
   rw [replacement]
-  suffices same : (Family.mask (maskPlans plans) (q.replace (j + 1) next q.state)).threads =
-      (Family.mask (maskPlans plans) q).threads by
-    exact congrArg (fun ts => (⟨ts, p.state⟩ : Pool)) same
+  suffices same : (Family.mask (maskPlans plans) (q.replace (j + 1) next state)).threads =
+      ((Family.mask (maskPlans plans) q).replace (j + 1) (.inr (.val [])) state).threads by
+    exact congrArg (fun ts => (⟨ts, state⟩ : Pool)) same
   apply List.ext_getElem?
   intro k
-  rw [Family.mask_lookup, Family.mask_lookup]
-  change Option.map _ (q.threads.set (j + 1) next)[k]? = Option.map _ q.threads[k]?
+  rw [Family.mask_lookup]
+  change Option.map _ (q.threads.set (j + 1) next)[k]? =
+    ((Family.mask (maskPlans plans) q).threads.set (j + 1) (.inr (.val [])))[k]?
   by_cases same : k = j + 1
   · subst k
-    rw [List.getElem?_set_self qBound, List.getElem?_eq_getElem qBound, pending_view, found]
+    rw [List.getElem?_set_self qBound, List.getElem?_set_self maskedBound, pending_view, found]
     rfl
-  · rw [List.getElem?_set_ne (Ne.symm same)]
+  · rw [List.getElem?_set_ne (Ne.symm same), List.getElem?_set_ne (Ne.symm same), Family.mask_lookup]
 
 /-- Appending a pending child uses its physical expression and hides it only
 in the finite matching view. The old positions and shared state coincide. -/

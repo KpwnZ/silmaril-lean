@@ -54,7 +54,7 @@ private theorem sum_replace {xs : List Nat} {j n : Nat} (value : Nat) (found : x
 
 theorem births_split (plan : Plan) :
     plan.births = (plan.parentNext.map Plan.births).getD 0 + (plan.next.map Plan.births).getD 0 + 1 := by
-  cases plan <;> simp [Plan.births, Plan.parentNext, Plan.next]
+  induction plan <;> simp_all [Plan.births, Plan.parentNext, Plan.next]
 
 /-- Consume the birth itself and retain both continuation budgets. -/
 theorem consume_births {plans : Plans} {j : Nat} {plan : Plan} (found : plans[j]? = some (some plan)) :
@@ -69,6 +69,38 @@ theorem consume_births {plans : Plans} {j : Nat} {plan : Plan} (found : plans[j]
   simp only [remaining, consume, List.map_append, List.map_singleton, List.sum_append, List.sum_singleton]
   unfold remaining at replaced
   omega
+
+private theorem prefix_code {r : OpenCall.ScalarRel} {fp : Footprint} {ops : AccessPrefix}
+    {fT fS eT eS : Source.Expr} (cert : ops.Certified r fp) (tail : PrefixCode r fp fT fS eT eS) :
+    PrefixCode r fp fT fS (ops.code true eT) (ops.code false eS) := by
+  induction ops with
+  | nil => exact tail
+  | cons op ops ih =>
+    cases op with
+    | read p => exact .read cert.1 (ih cert.2)
+    | write p v w => exact .write cert.1 cert.2.1 (ih cert.2.2)
+
+theorem start_code {r : OpenCall.ScalarRel} {plan : Plan} (cert : plan.Certified r) :
+    PrefixCode r plan.footprint plan.forkTarget plan.forkSource plan.target plan.source := by
+  induction plan with
+  | prefixed ops tail ih => exact prefix_code cert.1 (ih cert.2)
+  | _ => exact .ready
+
+@[expose] def Continuation (r : OpenCall.ScalarRel) (next : Option Plan) (fp : Footprint) (eT eS : Source.Expr) : Prop :=
+  match next with
+  | none => Script r fp eT eS
+  | some plan => plan.Certified r ∧ fp = plan.footprint ∧ eT = plan.target ∧ eS = plan.source
+
+theorem certified_split {r : OpenCall.ScalarRel} {plan : Plan} (cert : plan.Certified r) :
+    Continuation r plan.parentNext plan.shallow.parent plan.shallow.parentT plan.shallow.parentS ∧
+      Plan.Separate plan.shallow.parent plan.shallow.child ∧
+      Continuation r plan.next plan.shallow.child plan.shallow.childT plan.shallow.childS := by
+  induction plan with
+  | last => exact cert
+  | spawn => exact ⟨cert.1, cert.2.1, cert.2.2, rfl, rfl, rfl⟩
+  | resume => exact ⟨⟨cert.1, rfl, rfl, rfl⟩, cert.2⟩
+  | branch => exact ⟨⟨cert.1, rfl, rfl, rfl⟩, cert.2.1, cert.2.2, rfl, rfl, rfl⟩
+  | prefixed _ _ ih => exact ih cert.2
 
 theorem frames_length {m : PhaseScheduler.Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s : Pool}
     (rel : Related m site fs plans t s) :

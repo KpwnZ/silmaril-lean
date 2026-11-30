@@ -8,50 +8,95 @@ namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved
 open PhaseScheduler (Model)
 open OpenCall (seq)
 
-/-- A finite fork plan with a script or another fork on either side.
-Each constructor describes one actual fork. -/
+/-- One access in a finite prefix. Reads copy one byte and discard the
+result. Writes use literal paired scalars. -/
+inductive PrefixOp where
+  | read (place : Sparse.Place)
+  | write (place : Sparse.Place) (target source : Sparse.Scalar)
+
+abbrev AccessPrefix := List PrefixOp
+
+@[expose] def AccessPrefix.code (target : Bool) : AccessPrefix → Source.Expr → Source.Expr
+  | [], rest => rest
+  | .read p :: ops, rest => seq (.copy (.place p)) (code target ops rest)
+  | .write p v w :: ops, rest => seq (Callee.store p (if target then v else w)) (code target ops rest)
+
+@[expose] def AccessPrefix.Certified (r : OpenCall.ScalarRel) (fp : Footprint) : AccessPrefix → Prop
+  | [] => True
+  | .read p :: ops => p ∈ fp ∧ Certified r fp ops
+  | .write p v w :: ops => p ∈ fp ∧ r v w ∧ Certified r fp ops
+
+/-- Residual paired code en route to a specific fork. A binding can discard
+the previous fork's poison, a store result or a byte copied by this prefix. -/
+inductive PrefixCode (r : OpenCall.ScalarRel) (fp : Footprint) (forkT forkS : Source.Expr) :
+    Source.Expr → Source.Expr → Prop where
+  | ready : PrefixCode r fp forkT forkS forkT forkS
+  | read {p t s} : p ∈ fp → PrefixCode r fp forkT forkS t s →
+      PrefixCode r fp forkT forkS (seq (.copy (.place p)) t) (seq (.copy (.place p)) s)
+  | write {p v w t s} : p ∈ fp → r v w → PrefixCode r fp forkT forkS t s →
+      PrefixCode r fp forkT forkS (seq (Callee.store p v) t) (seq (Callee.store p w) s)
+  | bind {v w t s} : PrefixCode r fp forkT forkS t s →
+      PrefixCode r fp forkT forkS (seq (.val [v]) t) (seq (.val [w]) s)
+
+/-- A finite fork plan with a script or another plan on either side.
+A certified access prefix can precede any fork. -/
 inductive Plan where
   | last (parent child : Footprint) (parentT parentS childT childS : Source.Expr)
   | spawn (parent : Footprint) (parentT parentS : Source.Expr) (child : Plan)
   | resume (parent : Plan) (child : Footprint) (childT childS : Source.Expr)
   | branch (parent child : Plan)
+  | prefixed (ops : AccessPrefix) (tail : Plan)
 
-@[expose] def Plan.shallow : Plan → Family.Plan
-  | .last parent child parentT parentS childT childS => ⟨parent, child, parentT, parentS, childT, childS⟩
+structure CompiledPlan where
+  fork : Family.Plan
+  target : Source.Expr
+  source : Source.Expr
+
+@[expose] def CompiledPlan.ofFork (fork : Family.Plan) : CompiledPlan :=
+  ⟨fork, seq (.fork fork.childT) fork.parentT, seq (.fork fork.childS) fork.parentS⟩
+
+@[expose] def Plan.compile : Plan → CompiledPlan
+  | .last parent child parentT parentS childT childS =>
+    .ofFork ⟨parent, child, parentT, parentS, childT, childS⟩
   | .spawn parent parentT parentS child =>
-    let c := child.shallow
-    ⟨parent, c.parent ++ c.child, parentT, parentS,
-      seq (.fork c.childT) c.parentT, seq (.fork c.childS) c.parentS⟩
+    let c := child.compile
+    .ofFork ⟨parent, c.fork.parent ++ c.fork.child, parentT, parentS, c.target, c.source⟩
   | .resume parent child childT childS =>
-    let p := parent.shallow
-    ⟨p.parent ++ p.child, child,
-      seq (.fork p.childT) p.parentT, seq (.fork p.childS) p.parentS, childT, childS⟩
+    let p := parent.compile
+    .ofFork ⟨p.fork.parent ++ p.fork.child, child, p.target, p.source, childT, childS⟩
   | .branch parent child =>
-    let p := parent.shallow
-    let c := child.shallow
-    ⟨p.parent ++ p.child, c.parent ++ c.child,
-      seq (.fork p.childT) p.parentT, seq (.fork p.childS) p.parentS,
-      seq (.fork c.childT) c.parentT, seq (.fork c.childS) c.parentS⟩
+    let p := parent.compile
+    let c := child.compile
+    .ofFork ⟨p.fork.parent ++ p.fork.child, c.fork.parent ++ c.fork.child,
+      p.target, p.source, c.target, c.source⟩
+  | .prefixed ops tail =>
+    let c := tail.compile
+    ⟨c.fork, ops.code true c.target, ops.code false c.source⟩
+
+@[expose] def Plan.shallow (plan : Plan) : Family.Plan := plan.compile.fork
+@[expose] def Plan.target (plan : Plan) : Source.Expr := plan.compile.target
+@[expose] def Plan.source (plan : Plan) : Source.Expr := plan.compile.source
+
+@[expose] def Plan.forkTarget (plan : Plan) : Source.Expr := (CompiledPlan.ofFork plan.shallow).target
+@[expose] def Plan.forkSource (plan : Plan) : Source.Expr := (CompiledPlan.ofFork plan.shallow).source
+@[expose] def Plan.footprint (plan : Plan) : Footprint := plan.shallow.parent ++ plan.shallow.child
 
 @[expose] def Plan.parentNext : Plan → Option Plan
   | .last .. | .spawn .. => none
   | .resume parent _ _ _ | .branch parent _ => some parent
+  | .prefixed _ tail => tail.parentNext
 
 @[expose] def Plan.next : Plan → Option Plan
   | .last .. | .resume .. => none
   | .spawn _ _ _ child | .branch _ child => some child
+  | .prefixed _ tail => tail.next
 
 @[expose] def Plan.births : Plan → Nat
   | .last .. => 1
   | .spawn _ _ _ child => child.births + 1
   | .resume parent _ _ _ => parent.births + 1
   | .branch parent child => parent.births + child.births + 1
-
-@[expose] def Plan.target (plan : Plan) : Source.Expr :=
-  seq (.fork plan.shallow.childT) plan.shallow.parentT
-
-@[expose] def Plan.source (plan : Plan) : Source.Expr :=
-  seq (.fork plan.shallow.childS) plan.shallow.parentS
+  | .prefixed _ tail => tail.births
 
 /-- The fork leaves its poison to be discarded by the surrounding let. -/
 @[expose] def Plan.discard (e : Source.Expr) : Source.Expr := seq (.val [.poison]) e
@@ -60,19 +105,17 @@ inductive Plan where
   ∀ {p q : Sparse.Place}, p ∈ parent → q ∈ child → p.location.1 ≠ q.location.1
 
 /-- Each split separates the full footprints of the two continuations.
-Both subplans are certified before the fork can run. -/
+Each prefix is certified against its current, unsplit footprint. -/
 @[expose] def Plan.Certified (r : OpenCall.ScalarRel) : Plan → Prop
   | .last parent child parentT parentS childT childS =>
     Script r parent parentT parentS ∧ Plan.Separate parent child ∧ Script r child childT childS
   | .spawn parent parentT parentS child =>
-    Script r parent parentT parentS ∧ Plan.Separate parent (child.shallow.parent ++ child.shallow.child) ∧
-      child.Certified r
+    Script r parent parentT parentS ∧ Plan.Separate parent child.footprint ∧ child.Certified r
   | .resume parent child childT childS =>
-    parent.Certified r ∧ Plan.Separate (parent.shallow.parent ++ parent.shallow.child) child ∧
-      Script r child childT childS
+    parent.Certified r ∧ Plan.Separate parent.footprint child ∧ Script r child childT childS
   | .branch parent child =>
-    parent.Certified r ∧ Plan.Separate (parent.shallow.parent ++ parent.shallow.child)
-      (child.shallow.parent ++ child.shallow.child) ∧ child.Certified r
+    parent.Certified r ∧ Plan.Separate parent.footprint child.footprint ∧ child.Certified r
+  | .prefixed ops tail => ops.Certified r tail.footprint ∧ tail.Certified r
 
 abbrev Plans := List (Option Plan)
 
@@ -87,16 +130,16 @@ abbrev Plans := List (Option Plan)
 @[expose] def remaining (plans : Plans) : Nat :=
   (plans.map fun p => (p.map Plan.births).getD 0).sum
 
-/-- A pending plan is either ready at the fork or still under the
-poison discard left by the previous fork at the same physical index. -/
-@[expose] def PendingCode (plan : Plan) (t s : Option Thread) : Prop :=
-  (t = some (.inl plan.target) ∧ s = some (.inl plan.source)) ∨
-    (t = some (.inl (Plan.discard plan.target)) ∧ s = some (.inl (Plan.discard plan.source)))
+/-- The current code stays live at the same slot until the certified fork.
+The plan and its outstanding birth count are independent of prefix progress. -/
+@[expose] def PendingCode (r : OpenCall.ScalarRel) (plan : Plan) (t s : Option Thread) : Prop :=
+  ∃ eT eS, t = some (.inl eT) ∧ s = some (.inl eS) ∧
+    PrefixCode r plan.footprint plan.forkTarget plan.forkSource eT eS
 
 structure Pending (r : OpenCall.ScalarRel) (fs : List Footprint) (j : Nat) (plan : Plan) (t s : Pool) : Prop where
   certified : plan.Certified r
-  footprint : fs[j]? = some (plan.shallow.parent ++ plan.shallow.child)
-  code : PendingCode plan t.threads[j + 1]? s.threads[j + 1]?
+  footprint : fs[j]? = some plan.footprint
+  code : PendingCode r plan t.threads[j + 1]? s.threads[j + 1]?
 
 @[expose] def view (site : Site) (plans : Plans) (p : Pool) : Pool :=
   Family.mask (maskPlans plans) (park site p)

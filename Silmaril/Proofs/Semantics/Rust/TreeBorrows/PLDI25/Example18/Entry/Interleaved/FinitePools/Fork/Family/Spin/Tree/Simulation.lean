@@ -12,7 +12,7 @@ import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interle
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.EntryReplay
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.EntryTables
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Birth
-import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Discard
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Prefix
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Plans
 
 public section
@@ -29,9 +29,10 @@ open Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleav
 open PhaseScheduler (Model)
 open PhaseScheduler.Peer.Adapter (MatchesSchedule Observes physicalRank roundSchedule)
 
-private theorem pending_active {plan : Plan} {t s : Pool} {i : Nat}
-    (code : PendingCode plan t.threads[i]? s.threads[i]?) : activeAt t i ∧ activeAt s i := by
-  rcases code with ⟨target, source⟩ | ⟨target, source⟩ <;> exact ⟨⟨_, target⟩, ⟨_, source⟩⟩
+private theorem pending_active {r : OpenCall.ScalarRel} {plan : Plan} {t s : Pool} {i : Nat}
+    (code : PendingCode r plan t.threads[i]? s.threads[i]?) : activeAt t i ∧ activeAt s i := by
+  obtain ⟨eT, eS, target, source, _⟩ := code
+  exact ⟨⟨eT, target⟩, ⟨eS, source⟩⟩
 
 private theorem after_ordinary {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s t' s' : Pool}
     {i n : Nat} (rel : Related m site fs plans t s)
@@ -101,13 +102,14 @@ theorem ranked_match_step {m : Model} {site : Site} {fs : List Footprint} {plans
         congrArg (· + remaining plans) length, nofun⟩
     | some plan =>
       have found := lookup_pending atPlan
-      rcases (rel.atPending found).code with ⟨readyT, readyS⟩ | ⟨discardT, discardS⟩
-      · obtain ⟨_, policy', s', birth, next, spent⟩ := match_ready_birth policy rel found readyT readyS actual
+      by_cases ordinary : spawned = []
+      · subst spawned
+        obtain ⟨length, s', edge, next, _, _⟩ := match_prefix programs policy rel found actual
+        exact ⟨1, fs, plans, s', .cons edge .refl, policy, next, congrArg (· + remaining plans) length, nofun⟩
+      · obtain ⟨_, policy', s', birth, next, spent⟩ := match_birth policy rel found actual ordinary
         refine ⟨1, _, _, s', .cons birth.sourceStep .refl, policy', next, ?_, nofun⟩
         rw [birth.lengths.1]
         omega
-      · obtain ⟨_, length, s', edge, next, _, _⟩ := match_discard rel found discardT discardS actual
-        exact ⟨1, fs, plans, s', .cons edge .refl, policy, next, congrArg (· + remaining plans) length, nofun⟩
 
 theorem match_steps {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s t' : Pool}
     {schedule : List Nat} (programs : Programs m site) (policy : Policy m fs) (rel : Related m site fs plans t s)
@@ -138,10 +140,7 @@ theorem progress {m : Model} {site : Site} {fs : List Footprint} {plans : Plans}
       have visible : Family.pendingAt (maskPlans plans) (j + 1) = none := by rw [pending_view, atPlan]; rfl
       obtain ⟨_, _, edge⟩ := peer_ready_framed programs rel.framed rel.loopPlace rel.loop visible found
       exact ⟨[], _, empty_step_iff.mpr (.run found edge)⟩
-    | some plan =>
-      rcases (rel.atPending (lookup_pending atPlan)).code with ⟨ready, _⟩ | ⟨discard, _⟩
-      · exact ⟨_, _, fork_selected ready⟩
-      · exact ⟨_, _, discard_selected discard⟩
+    | some _ => exact pending_progress rel (lookup_pending atPlan)
 
 theorem returns {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s : Pool}
     {i : Nat} {v : Source.Result} (programs : Programs m site) (rel : Related m site fs plans t s)
