@@ -25,6 +25,9 @@ documentation, image and module identities are in [reference.json](reference.jso
   [Coverage shard](pubsub-coverage.toml)
 - [Experimental hash-field deadlines](experimental/hash-field-deadlines.md)
   covers the decoded deadline family for one listpack hash.
+- [Experimental counted hash commands with field deadlines](experimental/counted-hash-deadlines.md)
+  covers HGETEX PERSIST/PXAT and HSETEX KEEPTTL/PXAT on listpack hashes.
+  [Evidence shard](experimental/counted-hash-deadlines.toml)
 - [Experimental atomic EVAL effects](experimental/atomic-script.md) links the
   decoded Lean model and the pinned standalone source and runtime checks.
 - [Experimental stable-slot Cluster routing](experimental/stable-cluster.md)
