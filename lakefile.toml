@@ -488,6 +488,11 @@ globs = ["tests.ssa.LetIterWeakTreeSoundness"]
 name = "DuoidalTests"
 globs = ["tests.calculi.duoidal.Regression"]
 
+# Experimental BLC connections to Mathlib TM2 and the Busy Beaver transition tables.
+[[lean_lib]]
+name = "BLCTuringExperiment"
+globs = ["tests.calculi.blc_turing.+"]
+
 # Check the bounded time-zone models for the Infinite Undo demo.
 [[lean_lib]]
 name = "DateTimeFalsehoodsZoneTests"
