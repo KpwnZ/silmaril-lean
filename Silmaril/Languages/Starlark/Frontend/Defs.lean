@@ -282,6 +282,12 @@ private def scalarGrammar : ExprGrammar SourceExpr :=
       | .mem | .notMem => none
     negate := fun _ => .unary .not }
 
+private def scalarAtom : TokenKind → Option SourceExpr
+  | .name name => some (.read name)
+  | .integer value => some (.int (Int.ofNat value))
+  | .float bits => some (.float bits)
+  | _ => none
+
 -- Binding powers, from weakest to strongest, are conditional, or, and, not,
 -- comparison, bitwise or, xor, and, shifts, additive, multiplicative and unary.
 -- Applications bind before the infix loop. Grouping and tuple syntax share
@@ -295,13 +301,12 @@ private def parseExprWith {Expr : Type} (grammar : ExprGrammar Expr) :
     let next := s.pop
     let scalar (value : SourceExpr) (rest : Stream) :=
       (grammar.scalar ⟨⟨s.peek.span.start, rest.lastEnd⟩, value⟩, rest)
-    let (left, rest) ← match ← grammar.atom s with
+    let special ← grammar.atom s
+    let atom := special.orElse fun () => (scalarAtom s.peek.kind).map (fun value => scalar value next)
+    let (left, rest) ← match atom with
       | some parsed => pure parsed
       | none =>
         match s.peek.kind with
-        | .name name => pure (scalar (.read name) next)
-        | .integer value => pure (scalar (.int (Int.ofNat value)) next)
-        | .float bits => pure (scalar (.float bits) next)
         | .symbol "(" => do
           if next.peek.kind = .symbol ")" then
             let some tuple := grammar.tuple | failAt (.unsupported .tuple) s
@@ -854,17 +859,20 @@ private def parseModuleDefault : DefaultParser := fun fuel s => do
     let (value, rest) ← parseLocatedExpr fuel s
     return (.scalar value, rest)
 
+private def startsModuleExpr : TokenKind → Bool
+  | .name _ | .integer _ | .float _ | .plainString _ => true
+  | .symbol token => ["(", "[", "{", "+", "-", "~"].contains token
+  | .keyword token => token == "not"
+  | _ => false
+
 private def parseNonScalarModuleExpr (exprFuel : Nat) (s : Stream) :
     Except Diagnostic (Option (CallOperand × Stream)) := do
-  match s.peek.kind with
-  | .name _ | .integer _ | .float _ | .plainString _ | .symbol "(" | .symbol "[" | .symbol "{"
-  | .symbol "+" | .symbol "-" | .symbol "~" | .keyword "not" =>
-    let (value, rest) ← parseModuleExpr exprFuel s
-    if let .scalar _ := value then return none
-    if rest.peek.kind = .symbol "," then failAt (.unsupported .tuple) rest
-    else if hasExprSuffix rest then failAt (.unsupported .call) rest
-    else return some (value, rest)
-  | _ => return none
+  unless startsModuleExpr s.peek.kind do return none
+  let (value, rest) ← parseModuleExpr exprFuel s
+  if let .scalar _ := value then return none
+  if rest.peek.kind = .symbol "," then failAt (.unsupported .tuple) rest
+  else if hasExprSuffix rest then failAt (.unsupported .call) rest
+  else return some (value, rest)
 
 private def parseAssignmentValue (operand : Stream → Except Diagnostic (CallOperand × Stream))
     (fuel : Nat) (s : Stream) : Except Diagnostic (CallOperand × Stream) := do
