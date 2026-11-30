@@ -22,6 +22,10 @@ theorem sum_ownership_has_size (types : List (PackedType GF)) :
     OwnershipHasSize (sumOwnership types) (1 + sumPayloadSize types) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.Packed.sum_ownership_has_size types
 
+theorem split_sum_mt (types : List (PackedType GF)) (tid : NaInvPoolName) (l : Location) :
+    ownedCells l (sumOwnership types) tid ⊣⊢ ∃ i : Nat, sumSplitPayload types tid l i :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.Packed.split_sum_mt types tid l
+
 instance sum_shared_persistent (types : List (PackedType GF)) (κ : Lft) (tid : NaInvPoolName)
     (l : Location) : Persistent (sumShared types κ tid l) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.Packed.sum_shared_persistent types κ tid l

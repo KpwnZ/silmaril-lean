@@ -3,6 +3,7 @@ module
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Defs
 
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Context
+import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Freeability
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Nested
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Reborrow
 
@@ -22,6 +23,13 @@ open Iris Iris.BI Lifetime
 
 variable {GF : BundledGFunctors} [G : TypeG GF]
 local bi (IProp GF)
+
+/-- Frozen [`freeable_sz_split`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/own.v#L34-44).
+Each subrange carries its own size divided by the original allocation size. -/
+theorem freeable_sz_split (n a b : Nat) (l : Operational.Location) :
+    freeableSize (GF := GF) n (a + b) l ⊣⊢
+      freeableSize n a l ∗ freeableSize n b (l.shift a) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.Borrow.freeable_sz_split n a b l
 
 /-- The source's `box` specialization `own_ptr size ty`. -/
 theorem own_ptr_box (size : Nat) (own : Ownership GF) :

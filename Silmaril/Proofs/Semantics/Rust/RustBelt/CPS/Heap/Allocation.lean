@@ -29,6 +29,21 @@ theorem offset_lookup (start i : Int) (n : Nat) :
           (start ≤ i ∧ i < start + (n + 1 : Nat)) := by omega
       simp only [bounds]
 
+private theorem offsets_append (start : Int) (m n : Nat) :
+    blockOffsets start m • blockOffsets (start + m) n = blockOffsets start (m + n) := by
+  apply equiv_iff_eq.mp
+  intro i
+  rw [Heap.get?_op, offset_lookup, offset_lookup, offset_lookup]
+  by_cases left : start ≤ i ∧ i < start + (m : Int)
+  · have right : ¬ (start + (m : Int) ≤ i ∧ i < start + (m : Int) + (n : Int)) := by omega
+    have whole : start ≤ i ∧ i < start + ((m + n : Nat) : Int) := by omega
+    rw [ite_eq_left left, ite_eq_right right, ite_eq_left whole]; rfl
+  · by_cases right : start + (m : Int) ≤ i ∧ i < start + (m : Int) + (n : Int)
+    · have whole : start ≤ i ∧ i < start + ((m + n : Nat) : Int) := by omega
+      rw [ite_eq_right left, ite_eq_left right, ite_eq_left whole]; rfl
+    · have whole : ¬ (start ≤ i ∧ i < start + ((m + n : Nat) : Int)) := by omega
+      rw [ite_eq_right left, ite_eq_right right, ite_eq_right whole]; rfl
+
 private theorem offsets_valid (start : Int) (n : Nat) : ✓ blockOffsets start n := by
   induction n generalizing start with
   | zero => exact Heap.valid_empty
@@ -109,6 +124,22 @@ private theorem initMem_succ (heap : Heap) (l : Location) (n : Nat) :
 
 variable {GF : BundledGFunctors} [G : LRustG GF]
 local bi (IProp GF)
+
+theorem freeable_append (l : Location) (q r : Qp) (m n : Nat) :
+    freeable (GF := GF) l (q + r) (m + n) ⊣⊢
+      freeable l q m ∗ freeable (l.shift m) r n := by
+  unfold freeable
+  rw [← iOwn_op.to_eq, ← frag_op]
+  change _ ⊣⊢ iOwn (F := constOF (Auth BlockMap)) G.names.blocks
+    (◯ ((singleton l.block (q, blockOffsets l.offset m) : BlockMap) •
+      singleton l.block (r, blockOffsets (l.offset + m) n)))
+  rw [Heap.singleton_op_singleton]
+  have join : (q, blockOffsets l.offset m) • (r, blockOffsets (l.offset + m) n) =
+      (q + r, blockOffsets l.offset (m + n)) := by
+    change (q + r, blockOffsets l.offset m • blockOffsets (l.offset + m) n) = _
+    rw [offsets_append]
+  rw [join]
+  exact .rfl
 
 private theorem alloc_cells (heap : Heap) (l : Location) (n : Nat) (cells : CellMap)
     (hmatches : HeapMatches heap cells) (fresh : ∀ i, heap (l.shift i) = none) :

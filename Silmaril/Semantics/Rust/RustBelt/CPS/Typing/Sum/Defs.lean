@@ -30,6 +30,14 @@ def sumHeader (l : Location) (i size maxSize : Nat) (q : Qp) : IProp GF :=
   iprop(mapsto l q (.lit (.int i)) ∗ ∃ padding : List Value,
     ⌜size + padding.length = maxSize⌝ ∗ mapstoVec (l.shift (1 + (size : Int))) q padding)
 
+/-- Full tag, padding and selected payload ownership for the actual sum tag. -/
+def sumSplitPayload (types : List (PackedType GF)) (tid : NaInvPoolName)
+    (l : Location) (i : Nat) : IProp GF :=
+  match types[i]? with
+  | none => iprop(False)
+  | some ty => iprop(sumHeader l i ty.size (sumPayloadSize types) 1 ∗
+      ownedCells (l.shift 1) ty.own tid)
+
 /-- Frozen `sum.ty_shr` (`sum.v:61–65`). The tag and padding are
 fractured together, and the selected payload has its own shared interpretation. -/
 noncomputable def sumShared (types : List (PackedType GF)) (κ : Lft) (tid : NaInvPoolName)

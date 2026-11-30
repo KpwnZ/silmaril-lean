@@ -74,6 +74,12 @@ theorem heap_alloc [LRustG GF] {heap : Heap} {l : Location} {n : Nat}
       freeable l 1 n ∗ mapstoVec l 1 (List.replicate n (.lit .poison)) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Heap.heap_alloc positive fresh
 
+/-- Split and rejoin adjacent ranges of the same allocation with additive freeability fractions. -/
+theorem freeable_append [LRustG GF] (l : Location) (q r : Qp) (m n : Nat) :
+    freeable (GF := GF) l (q + r) (m + n) ⊣⊢
+      freeable l q m ∗ freeable (l.shift m) r n :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Heap.freeable_append l q r m n
+
 /-- Whole-block ownership and full idle cells justify the exact-range guard
 and remove the cells and the freeability entry together. -/
 theorem heap_free [LRustG GF] {heap : Heap} {l : Location} (vs : List Value) :

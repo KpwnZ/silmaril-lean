@@ -83,15 +83,8 @@ theorem sum_ownership_has_size (types : List (PackedType GF)) :
     ipureintro
     exact len
 
-private def splitPayload (types : List (PackedType GF)) (tid : NaInvPoolName)
-    (l : Location) (i : Nat) : IProp GF :=
-  match types[i]? with
-  | none => iprop(False)
-  | some ty => iprop(sumHeader l i ty.size (sumPayloadSize types) 1 ∗
-      ownedCells (l.shift 1) ty.own tid)
-
-private theorem split_sum_mt (types : List (PackedType GF)) (tid : NaInvPoolName) (l : Location) :
-    ownedCells l (sumOwnership types) tid ⊣⊢ ∃ i : Nat, splitPayload types tid l i := by
+theorem split_sum_mt (types : List (PackedType GF)) (tid : NaInvPoolName) (l : Location) :
+    ownedCells l (sumOwnership types) tid ⊣⊢ ∃ i : Nat, sumSplitPayload types tid l i := by
   constructor
   · iunfold ownedCells, sumOwnership
     iintro ⟨%vs, Hcells, %i, H⟩
@@ -111,7 +104,7 @@ private theorem split_sum_mt (types : List (PackedType GF)) (tid : NaInvPoolName
       icases (mapstoVec_append (l.shift 1) 1 payload padding).mp $$ Hcells with ⟨Hpayload, Hpad⟩
       isimp only [shift_shift, size] at Hpad
       iexists i
-      isimp only [splitPayload, lookup, sumHeader, ownedCells]
+      isimp only [sumSplitPayload, lookup, sumHeader, ownedCells]
       isplitl [Htag Hpad]
       · iframe Htag
         iexists padding
@@ -124,11 +117,11 @@ private theorem split_sum_mt (types : List (PackedType GF)) (tid : NaInvPoolName
   · iintro ⟨%i, H⟩
     cases lookup : types[i]? with
     | none =>
-      isimp only [splitPayload, lookup] at H
+      isimp only [sumSplitPayload, lookup] at H
       iexfalso
       iexact H
     | some ty =>
-      isimp only [splitPayload, lookup, sumHeader, ownedCells] at H
+      isimp only [sumSplitPayload, lookup, sumHeader, ownedCells] at H
       icases H with ⟨⟨Htag, %padding, %paddingSize, Hpad⟩, ⟨%payload, Hpayload, Hown⟩⟩
       have sized : ty.own tid payload ⊢ ⌜payload.length = ty.size⌝ := ty.property.2.1 tid payload
       ihave %size := sized $$ Hown
@@ -176,7 +169,7 @@ theorem sum_share (types : List (PackedType GF)) (κ : Lft) (tid : NaInvPoolName
   ihave #Hctx := HLft
   iunfold lftCtx at Hctx
   ihave Hsplit := bor_iff κ (ownedCells l (sumOwnership types) tid)
-    iprop(∃ i, splitPayload types tid l i) $$ [] Hbor
+    iprop(∃ i, sumSplitPayload types tid l i) $$ [] Hbor
   · inext
     iintro !>
     isplit
@@ -184,16 +177,16 @@ theorem sum_share (types : List (PackedType GF)) (κ : Lft) (tid : NaInvPoolName
       iapply (split_sum_mt types tid l).mp $$ H
     · iintro H
       iapply (split_sum_mt types tid l).mpr $$ H
-  imod bor_exists G.atomicName G.intersectionName κ (splitPayload types tid l) E hE $$
+  imod bor_exists G.atomicName G.intersectionName κ (sumSplitPayload types tid l) E hE $$
     Hctx Hsplit with ⟨%i, Hbor⟩
   cases lookup : types[i]? with
   | none =>
-    isimp only [splitPayload, lookup] at Hbor
+    isimp only [sumSplitPayload, lookup] at Hbor
     imod bor_persistent_tok G.atomicName G.intersectionName κ iprop(False) q E hE $$
       Hctx Hbor Htok with ⟨Hbad, _⟩
     imod Hbad with ⟨⟩
   | some ty =>
-    isimp only [splitPayload, lookup] at Hbor
+    isimp only [sumSplitPayload, lookup] at Hbor
     imod bor_sep G.atomicName G.intersectionName κ
       (sumHeader l i ty.size (sumPayloadSize types) 1) (ownedCells (l.shift 1) ty.own tid) E hE $$
       Hctx Hbor with ⟨Hheader, Hpayload⟩
