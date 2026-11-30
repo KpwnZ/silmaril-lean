@@ -87,16 +87,19 @@ retain their existing contracts.
   only the written syntax. The parser reads no module files and interprets no
   `path` attributes. The `unsafe mod` forms are outside this fragment.
   [Rust Reference, modules](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/modules.md)
-- Implementations support `impl TypePath { … }` and
-  `impl TraitPath for TypePath { … }`. Both paths use the existing signature
-  type parser, restricted here to identifier segments without angle arguments.
-  The AST retains the keyword spans, the path syntax and, in trait impls, the
-  span of `for`. `Item.traitItem` represents plain `trait Name { … }`
+- Plain `impl TypePath { … }` and positive `impl TraitPath for TypePath { … }`
+  use `Item.implItem` with identifier paths without angle arguments. The AST
+  retains the keyword spans, the path syntax and, in trait impls, the span of
+  `for`. Inherent impls with a written angle parameter list, `where` clause,
+  or both use `Item.genericImplItem` at file scope and in inline modules.
+  Their self type uses the shared unqualified type paths with angle arguments.
+  `Item.traitItem` represents plain `trait Name { … }`
   declarations. Traits with a written angle list, `where` clause, or both
   use `Item.genericTraitItem` at file scope and in inline modules. They retain
   both optional clauses in the shared ASTs. Both trait forms retain the keyword
   and name. Impl and trait bodies retain both braces, any leading inner
   attributes and an ordered, possibly empty list of decorated functions.
+  [Inherent impl contract and probes](rust-generics.md#inherent-impl-integration)
   [Generic trait contract and probes](rust-generics.md#trait-integration)
   [Rust Reference, implementations](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/implementations.md)
   [Rust Reference, traits](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/traits.md)
@@ -246,9 +249,9 @@ These types compose wherever the shared parser already reads a type, including
 references, angle type arguments, fields, parameters, returns, and local type
 annotations. A prefix parse returns the original following sibling trees.
 Content inside each delimiter pair is consumed in full, and an error at the
-end of a group points to the start of its closing delimiter. The closed impl
-header and Cell and Borrow lowering adapters continue to admit their existing
-type shapes. [Source and span checks](../../Silmaril/Languages/Rust/Frontend/CompoundTypeChecks.lean)
+end of a group points to the start of its closing delimiter. Impl self types
+require outer path shapes. Cell and Borrow lowering adapters retain their
+existing type shapes. [Source and span checks](../../Silmaril/Languages/Rust/Frontend/CompoundTypeChecks.lean)
 
 ### Rust 1.85.0 parse evidence
 
@@ -302,11 +305,12 @@ path. [Exact AST, sibling and diagnostic fixtures](../../Silmaril/Languages/Rust
 
 The legacy `File` still admits free functions, whose signatures and bodies use
 this shared syntax. General item fields and associated function signatures and
-bodies also use it. Impl headers still require unqualified identifier paths
-without arguments. Borrow and Cell lowering reject qualified expression paths
-at their closed admissions, and their type checks retain their original
-accepted shapes. `$crate`, parenthesized type path arguments, generic lifetime
-and const parameters and arguments, bounds, and `where` clauses remain open.
+bodies also use it. Clause-bearing inherent impls can use qualified paths
+inside self type arguments. Their outer self type must be an unqualified path.
+Borrow and Cell lowering reject qualified expression paths at their closed
+admissions, and their type checks retain their original accepted shapes.
+`$crate`, parenthesized type path arguments, lifetime arguments, and explicit
+const arguments are outside the shared path parser.
 Expansion, resolution, and semantic checking are outside this syntax layer.
 
 ### Rust 1.85.0 parse evidence
@@ -396,6 +400,7 @@ inputs.
 lake build --wfail \
   +Silmaril.Languages.Rust.Frontend.ItemChecks \
   +Silmaril.Languages.Rust.Frontend.AssociatedItemChecks \
+  +Silmaril.Languages.Rust.Frontend.GenericImplChecks \
   +Silmaril.Languages.Rust.Frontend.MacroChecks \
   +Silmaril.Languages.Rust.Frontend.ProfileChecks \
   +Silmaril.Languages.Rust.Frontend.AttributeChecks \

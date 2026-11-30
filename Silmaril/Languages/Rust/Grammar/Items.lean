@@ -265,29 +265,55 @@ private def parseAssociatedBody (eofByte : Nat) (allowDeclaration : Bool) (trees
     return (⟨decoration, fn⟩, rest)
   return (⟨openBrace, closeBrace, attrs, functions⟩, rest)
 
-private def parseImplPath (eofByte : Nat) (trees : List TokenTree) :
-    Except Diagnostic (Ty × List TokenTree) := do
-  let (ty, rest) ← parseTyPrefix eofByte trees
+private def requirePlainImplPath (ty : Ty) : Except Diagnostic Unit := do
   let isPlain := match ty with
     -- The single-segment AST stores the full path span even for empty angles.
     | .path span name _ => span == name.span
     | .multiPath _ path => path.first.arguments.isNone && path.second.segment.arguments.isNone &&
         path.rest.all (·.segment.arguments.isNone)
     | _ => false
-  if isPlain then return (ty, rest)
-  throw ⟨.parse, .unsupported, ty.span, none, "expected an identifier path without type arguments"⟩
+  unless isPlain do
+    throw ⟨.parse, .unsupported, ty.span, none, "expected an identifier path without type arguments"⟩
+
+private def rejectQualifiedImplPath (span : Span) : Diagnostic :=
+  ⟨.parse, .unsupported, span, none, "qualified self types are outside this impl fragment"⟩
 
 private def parseImpl (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTree) :
-    Except Diagnostic (ImplItem × List TokenTree) := do
-  let (path, rest) ← parseImplPath eofByte trees
-  let (traitRef, selfTy, rest) ←
-    match rest with
-    | .leaf forSpan (.word "for") :: afterFor => do
-      let (selfTy, rest) ← parseImplPath eofByte afterFor
-      pure (some ⟨path, forSpan⟩, selfTy, rest)
-    | _ => pure (none, path, rest)
+    Except Diagnostic (Item × List TokenTree) := do
+  -- Preserve the rejection of an initial qualification, including the ambiguous `<T>::Assoc`.
+  if let .leaf _ (.punct '<' _) :: _ := trees then
+    if let .ok (path, _) := parseQualifiedPathPrefix .ty eofByte trees then
+      throw (rejectQualifiedImplPath path.span)
+  let (generics, selfStart) ← parseGenericParamsPrefix eofByte trees
+  let (firstTy, rest) ← parseTyPrefix eofByte selfStart
+  if let .leaf forSpan (.word "for") :: afterFor := rest then
+    if let some params := generics then
+      throw ⟨.parse, .unsupported, params.span, none,
+        "generic parameters on trait impls are outside this fragment"⟩
+    requirePlainImplPath firstTy
+    let (selfTy, rest) ← parseTyPrefix eofByte afterFor
+    requirePlainImplPath selfTy
+    if let .leaf span (.word "where") :: _ := rest then
+      throw ⟨.parse, .unsupported, span, none, "where clauses on trait impls are outside this fragment"⟩
+    let (body, rest) ← parseAssociatedBody eofByte false rest
+    let span : Span := ⟨keywordSpan.startByte, body.closeBrace.endByte⟩
+    return (.implItem ⟨span, keywordSpan, some ⟨firstTy, forSpan⟩, selfTy, body⟩, rest)
+  let (whereClause, rest) ← parseWhereClausePrefix eofByte rest
+  let hasClauses := generics.isSome || whereClause.isSome
+  if hasClauses then
+    match firstTy with
+    | .path .. | .multiPath .. | .sourcePath .. => pure ()
+    | .qualifiedPath path => throw (rejectQualifiedImplPath path.span)
+    | _ => throw ⟨.parse, .unsupported, firstTy.span, none,
+        "expected an unqualified type path for impl self type"⟩
+  else
+    requirePlainImplPath firstTy
   let (body, rest) ← parseAssociatedBody eofByte false rest
-  return (⟨⟨keywordSpan.startByte, body.closeBrace.endByte⟩, keywordSpan, traitRef, selfTy, body⟩, rest)
+  let span : Span := ⟨keywordSpan.startByte, body.closeBrace.endByte⟩
+  if hasClauses then
+    let spelling := selfStart.takeWhile (·.span.endByte ≤ firstTy.span.endByte)
+    return (.genericImplItem ⟨span, keywordSpan, generics, ⟨firstTy, spelling⟩, whereClause, body⟩, rest)
+  return (.implItem ⟨span, keywordSpan, none, firstTy, body⟩, rest)
 
 private def parseTrait (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTree) :
     Except Diagnostic (Item × List TokenTree) := do
@@ -318,7 +344,7 @@ private def parseItemBody (eofByte : Nat)
   | .leaf span (.word "mod") :: rest =>
     (parseModule eofByte parseContents span rest).map fun (item, rest) => (.modItem item, rest)
   | .leaf span (.word "impl") :: rest =>
-    (parseImpl eofByte span rest).map fun (item, rest) => (.implItem item, rest)
+    parseImpl eofByte span rest
   | .leaf span (.word "trait") :: rest =>
     parseTrait eofByte span rest
   | .leaf span (.word "unsafe") :: .leaf _ (.word "mod") :: _ =>

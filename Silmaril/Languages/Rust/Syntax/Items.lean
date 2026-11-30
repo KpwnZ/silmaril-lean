@@ -261,6 +261,20 @@ structure ImplItem where
   selfTy : Ty
   body : AssociatedBody
 
+/-- A brace-bodied inherent implementation with written angle parameters, a
+`where` clause, or both. `selfTy` retains the shared type path and its tokens. -/
+structure GenericImplItem where
+  span : Span
+  keywordSpan : Span
+  generics : Option GenericParams
+  selfTy : GenericSpelling Ty
+  whereClause : Option WhereClause
+  body : AssociatedBody
+
+/-- From `impl` through the last written header token, before the body. -/
+def GenericImplItem.headerSpan (item : GenericImplItem) : Span :=
+  ⟨item.keywordSpan.startByte, (item.whereClause.elim item.selfTy.ast.span WhereClause.span).endByte⟩
+
 /-- An ordinary trait declaration from `trait` through the closing brace. -/
 structure TraitItem where
   span : Span
@@ -295,6 +309,7 @@ inductive Item where
   | genericEnumItem (item : GenericEnumItem)
   | externBlock (item : ExternBlock)
   | genericTraitItem (item : GenericTraitItem)
+  | genericImplItem (item : GenericImplItem)
 
 def Item.span : Item → Span
   | .fnItem item => item.span
@@ -312,6 +327,7 @@ def Item.span : Item → Span
   | .genericEnumItem item => item.span
   | .externBlock item => item.span
   | .genericTraitItem item => item.span
+  | .genericImplItem item => item.span
 
 /-- A complete source file. Its span includes trivia. Inner attributes precede
 every item and all lists retain source order. -/
