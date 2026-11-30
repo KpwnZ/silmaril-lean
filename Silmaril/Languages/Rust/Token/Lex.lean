@@ -295,40 +295,81 @@ private def apostropheStep (rest : List Char) : ScanStep :=
     else charLiteralStep false rest 0
   | [] => lifetimeStep rest
 
-private def finishInteger (kind : RawKind) (rest : List Char) (width : Nat)
-    (suffixMessage : String) : ScanStep :=
+private def numericSuffixWidth (rest : List Char) : Nat :=
   match rest with
-  | '.' :: tail =>
-    if tail.head?.any (fun c => c == '.' || isWordStart c) then .ok (kind, width)
-    else .error (.unsupported, width + 1, "floating-point literals are outside the source profile")
-  | c :: tail =>
-    if isWordStart c then
-      let suffixWidth := prefixWidth isWordContinue tail 1
-      .error (.unsupported, width + suffixWidth, suffixMessage)
-    else .ok (kind, width)
-  | [] => .ok (kind, width)
+  | c :: tail => if isWordStart c then prefixWidth isWordContinue tail 1 else 0
+  | [] => 0
+
+private def finishNumber (kind : Option String → RawKind) (rest : List Char) (width : Nat) :
+    ScanStep :=
+  let suffixWidth := numericSuffixWidth rest
+  let suffix := if suffixWidth == 0 then none else some (String.ofList (rest.take suffixWidth))
+  .ok (kind suffix, width + suffixWidth)
+
+private def integerKind (base : IntegerBase) : Option String → RawKind
+  | some suffix => .literal (.suffixedInteger base suffix)
+  | none =>
+    match base with
+    | .decimal => .decimal
+    | .binary => .literal .binary
+    | .octal => .literal .octal
+    | .hexadecimal => .literal .hexadecimal
+
+-- A dot before another dot or a word start belongs to the next token.
+private def startsFloatDot (afterDot : List Char) : Bool :=
+  !afterDot.head?.any (fun c => c == '.' || isWordStart c)
+
+private def decimalDigitOrSeparator (c : Char) : Bool := c.isDigit || c == '_'
+
+private def decimalTail (kind : Option String → RawKind) (rest : List Char) (width : Nat) :
+    ScanStep :=
+  match rest with
+  | 'e' :: body | 'E' :: body =>
+    let signWidth := if body.head?.any (fun c => c == '+' || c == '-') then 1 else 0
+    let digits := body.drop signWidth
+    let digitWidth := prefixWidth decimalDigitOrSeparator digits 0
+    let stop := width + 1 + signWidth + digitWidth
+    let tail := digits.drop digitWidth
+    if (digits.take digitWidth).any Char.isDigit then
+      finishNumber (fun suffix => .literal (.decimalFloat suffix)) tail stop
+    else
+      .error (.invalidLexeme, stop + numericSuffixWidth tail, "expected at least one digit in exponent")
+  | _ => finishNumber kind rest width
 
 private def decimalStep (rest : List Char) : ScanStep :=
-  let width := prefixWidth (fun c => c.isDigit || c == '_') rest 0
-  finishInteger .decimal (rest.drop width) width "only unsuffixed decimal integers are admitted"
+  let width := prefixWidth decimalDigitOrSeparator rest 0
+  let tail := rest.drop width
+  match tail with
+  | '.' :: afterDot =>
+    if startsFloatDot afterDot then
+      let fractionWidth := prefixWidth decimalDigitOrSeparator afterDot 0
+      if fractionWidth == 0 then .ok (.literal (.decimalFloat none), width + 1)
+      else decimalTail (fun suffix => .literal (.decimalFloat suffix)) (afterDot.drop fractionWidth)
+        (width + 1 + fractionWidth)
+    else .ok (.decimal, width)
+  | _ => decimalTail (integerKind .decimal) tail width
 
-private def baseIntegerStep (radix : Nat) (kind : LiteralKind) (body : List Char)
+private def baseIntegerStep (radix : Nat) (base : IntegerBase) (body : List Char)
     (width : Nat) (hasDigit : Bool) : ScanStep :=
-  let finish (rest : List Char) : ScanStep :=
-    if hasDigit then
-      finishInteger (.literal kind) rest width "integer literal suffixes are outside the source profile"
-    else .error (.invalidLexeme, width, "expected at least one digit after the integer base prefix")
+  let finish (tail : List Char) : ScanStep :=
+    if !hasDigit then
+      .error (.invalidLexeme, width, "expected at least one digit after the integer base prefix")
+    else
+      let reserved := match tail with
+        -- Hexadecimal consumes e and E as digits. In binary and octal they start a reserved number.
+        | 'e' :: _ | 'E' :: _ => true
+        | '.' :: afterDot => startsFloatDot afterDot
+        | _ => false
+      if reserved then .error (.unsupported, width + 1, "base-prefixed floating-point forms are reserved")
+      else finishNumber (integerKind base) tail width
   match body with
-  | [] => finish []
   | c :: rest =>
-    if c == '_' then baseIntegerStep radix kind rest (width + 1) hasDigit
-    else if (hexDigit c).any (· < radix) then baseIntegerStep radix kind rest (width + 1) true
+    if c == '_' then baseIntegerStep radix base rest (width + 1) hasDigit
+    else if (hexDigit c).any (· < radix) then baseIntegerStep radix base rest (width + 1) true
     else if c.isDigit then
       .error (.invalidLexeme, width + 1, s!"invalid digit for a base {radix} integer literal")
-    -- Hexadecimal consumes e and E above. In binary and octal they start a reserved number.
-    else if hasDigit && (c == 'e' || c == 'E') then
-      .error (.unsupported, width + 1, "floating-point literals are outside the source profile")
     else finish body
+  | [] => finish []
 
 private def scanHead (first : Char) (rest : List Char) : ScanStep :=
   match first, rest with
@@ -393,9 +434,9 @@ decreasing_by simp [List.length_drop]; omega
 /-- Scan the Rust 2024 v1 source fragment, retaining exact spelling and UTF-8
 byte spans. This profile admits Rust whitespace, comments, words and raw
 identifiers using Unicode 16.0.0 XID properties and the Rust Reference's
-underscore and joiner rules, ordinary ASCII lifetimes, unsuffixed decimal
-integers (including digit separators), ordinary, byte and C strings in cooked
-and raw forms, punctuation, and physical delimiters. BOMs and shebangs are
+underscore and joiner rules, ordinary ASCII lifetimes, numeric literals,
+cooked and raw forms of ordinary, byte and C strings, punctuation, and
+physical delimiters. BOMs and shebangs are
 unsupported. Identifier spellings retain raw markers and canonically equivalent
 spellings verbatim.
 
@@ -435,16 +476,24 @@ including [raw strings](https://github.com/rust-lang/reference/blob/b05d56e8dfab
 [input format](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/input-format.md),
 and [comments](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/comments.md).
 
-The profile also admits unsuffixed `0b`, `0o`, and `0x` integers. These prefixes
-require at least one digit of the corresponding radix and admit underscores
-anywhere after the prefix. A missing digit is diagnosed over the prefix and any
-underscores, including at EOF. An out-of-range decimal digit is diagnosed
-through that digit. The scanner retains spelling without decoding a value.
-Numeric suffixes and floats are unsupported, as are reserved base-prefixed forms
-using a float dot or a binary/octal exponent. A dot before another dot or a word
-start remains punctuation. See the pinned Reference on
-[integer literals](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#integer-literals)
-and [reserved number forms](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#reserved-forms-similar-to-number-literals).
+Decimal integers and `0b`, `0o`, and `0x` integers admit digit separators.
+A base prefix requires a digit of its radix. A missing digit is diagnosed over
+the prefix and any underscores. An out-of-range decimal digit is diagnosed
+through that digit. A dot before another dot, an underscore, or an XID start
+remains punctuation. Other dots after an integer body start a float form,
+which is reserved for base-prefixed integers. Binary and octal exponent forms
+are also reserved.
+
+Decimal float spellings have a dot, an exponent, or both. An exponent starts
+with `e` or `E`, allows a sign, and requires a decimal digit among its digits
+and underscores. A missing exponent digit is diagnosed over the malformed
+literal, including any adjacent suffix. A trailing-dot float has no suffix.
+Other numeric tokens admit an adjacent non-raw identifier or keyword
+suffix using the profile's XID rules. The scanner retains both the full
+spelling and the suffix without interpreting either. For example, `1f32` is an
+integer-shaped token and `1.0f32` is a float-shaped token. Expression suffix and
+type validation belongs to the expression language.
+See the pinned Reference on [number literals](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#number-literals).
 
 The profile admits unsuffixed [character](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#character-literals)
 and [byte](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#byte-literals)

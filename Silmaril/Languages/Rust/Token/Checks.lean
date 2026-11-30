@@ -95,8 +95,7 @@ private def hasError {α : Type} (result : Except Diagnostic α) (phase : Phase)
   | .ok _ => false
   | .error d => decide (d.phase = phase ∧ d.code = code)
 
-#guard ["2u32", "1.0", "1.", "1e+2", "'r#lt",
-    "'a#", "word#tag", "word'life", "word\"s\"", "##", "#\"s\"#", "#!/usr/bin/env rustx",
+#guard ["'r#lt", "'a#", "word#tag", "word'life", "word\"s\"", "##", "#\"s\"#", "#!/usr/bin/env rustx",
     String.singleton (Char.ofNat 0xfeff) ++ "fn x() {}"].all fun source =>
   hasError (lex source) .lex .unsupported
 
@@ -276,10 +275,6 @@ example : issue (lex "0x__g") = some (.lex, .invalidLexeme, ⟨0, 4⟩, none) :=
 example : issue (lex "0b2") = some (.lex, .invalidLexeme, ⟨0, 3⟩, none) := by cbv
 example : issue (lex "/*é*/0b10_2") = some (.lex, .invalidLexeme, ⟨6, 12⟩, none) := by cbv
 example : issue (lex "0o78") = some (.lex, .invalidLexeme, ⟨0, 4⟩, none) := by cbv
-example : issue (lex "0b1u8") = some (.lex, .unsupported, ⟨0, 5⟩, none) := by cbv
-example : issue (lex "0o7custom") = some (.lex, .unsupported, ⟨0, 9⟩, none) := by cbv
-example : issue (lex "/*é*/0xFz_2") = some (.lex, .unsupported, ⟨6, 12⟩, none) := by cbv
-example : issue (lex "0Xff") = some (.lex, .unsupported, ⟨0, 4⟩, none) := by cbv
 example : issue (lex "0x10.2") = some (.lex, .unsupported, ⟨0, 5⟩, none) := by cbv
 example : issue (lex "0b1.") = some (.lex, .unsupported, ⟨0, 4⟩, none) := by cbv
 example : issue (lex "0o7e+2") = some (.lex, .unsupported, ⟨0, 4⟩, none) := by cbv
