@@ -98,6 +98,9 @@ theorem disjoint_composes :
     disjointLink.view.shape.wires = [sharedWire] := by
   exact ⟨by decide, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+theorem disjoint_key_footprints : left.keys.Disjoint separate.keys :=
+  disjoint_composes.1.keys_disjoint
+
 private def namedJoin : Join left right := ⟨by decide⟩
 private def binding : Binding ABI Effect := ⟨callHelper, offerHelper⟩
 
@@ -120,6 +123,43 @@ theorem named_composes :
 
 theorem helper_dispatch : namedLink.view.shape.Allows entry (.internal 0 helper) :=
   namedLink.dispatch_allowed (move := .openPort "helper-call") ⟨callHelper, by decide, rfl, rfl⟩
+
+private inductive Role where
+  | consumer | provider
+
+private inductive Phase where
+  | inspect | link
+
+private def resolutionPolicy :
+    Silmaril.Semantics.Footprint.ResolutionPolicy String Role Phase (Binding ABI Effect) where
+  roles phase source target := phase = .link ∧ source = .consumer ∧ target = .provider
+  permits _ _ _ key b := key = b.required.symbol ∧ policy.permits b
+
+theorem named_resolution :
+    Silmaril.Semantics.Footprint.Resolution resolutionPolicy .link .consumer .provider
+      left.keys right.keys "helper" binding := by
+  have selected : binding ∈ namedLink.witness.bindings := List.mem_cons_self
+  exact namedLink.resolution (resolutionPolicy := resolutionPolicy) (phase := .link)
+    (consumer := .consumer) (provider := .provider) (binding := binding)
+    selected (by decide) (by decide) ⟨rfl, rfl, rfl⟩
+    ⟨rfl, namedLink.witness.permits binding selected⟩
+
+theorem named_pair_shares_key :
+    (caller, provider) ∈ Silmaril.Semantics.Footprint.relOn
+      (fun bag : Bag callerShape Body Unit => (bag.footprint key).keys)
+      (fun bag : Bag providerShape Body Unit => (bag.footprint key).keys)
+      {views | "helper" ∈ views.1.Shared views.2} :=
+  named_resolution.shared
+
+theorem rejects_wrong_phase :
+    ¬ Silmaril.Semantics.Footprint.Resolution resolutionPolicy .inspect .consumer .provider
+      left.keys right.keys "helper" binding :=
+  fun h => Phase.noConfusion h.roles.1
+
+theorem rejects_wrong_role :
+    ¬ Silmaril.Semantics.Footprint.Resolution resolutionPolicy .link .provider .provider
+      left.keys right.keys "helper" binding :=
+  fun h => Role.noConfusion h.roles.2.1
 
 theorem rejects_definition_conflict :
     let renamed := { right with definitions := [⟨"helper", helper⟩, ⟨"other_shared", shared⟩] }

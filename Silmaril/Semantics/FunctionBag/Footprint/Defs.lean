@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.FunctionBag.Defs
+public import Silmaril.Semantics.Footprint.Defs
 
 /-! A symbol footprint observes a bag's declared cut and optional canonical
 definition keys. The compatibility checks use one namespace for definition and
@@ -36,6 +37,21 @@ def Bag.footprint {Body Residual : Type} (bag : Bag s Body Residual)
 namespace Footprint
 
 variable {left right upper : Footprint ABI Effect}
+
+/-- The generic rows retain the full FunctionBag port types and effect bound. -/
+abbrev Rows (ABI Effect : Type) :=
+  Silmaril.Semantics.Footprint.Rows FunctionId DefinitionKey (Import ABI Effect)
+    (Export ABI Effect) Wire Effect
+
+def rows (view : Footprint ABI Effect) : Rows ABI Effect :=
+  ⟨view.shape.members, view.definitions, view.shape.imports, view.shape.exports,
+    view.shape.wires, view.shape.effects⟩
+
+def ofRows (view : Rows ABI Effect) : Footprint ABI Effect :=
+  ⟨⟨view.members, view.wires, view.requirements, view.exports, view.resources⟩, view.definitions⟩
+
+def keys (view : Footprint ABI Effect) : Silmaril.Semantics.Footprint.Keys String :=
+  view.rows.keys (·.symbol) (·.symbol) (·.symbol)
 
 /-- All observed spellings, including aliases and unresolved import demands. -/
 def symbols (view : Footprint ABI Effect) : List String :=
@@ -76,32 +92,20 @@ instance [DecidableEq ABI] [DecidableEq Effect] (view : Footprint ABI Effect) :
 
 /-- Inclusion of observed rows, ignoring order and multiplicity. -/
 def Subset (view upper : Footprint ABI Effect) : Prop :=
-  view.shape.members ⊆ upper.shape.members ∧ view.definitions ⊆ upper.definitions ∧
-    view.shape.imports ⊆ upper.shape.imports ∧ view.shape.exports ⊆ upper.shape.exports ∧
-    view.shape.wires ⊆ upper.shape.wires ∧ view.shape.effects ⊆ upper.shape.effects
-
-/-- Row union in left order followed by rows specific to the right. -/
-def mergeRows {Row : Type} [DecidableEq Row] (left right : List Row) : List Row :=
-  left ++ right.filter (· ∉ left)
+  view.rows.Subset upper.rows
 
 /-- Union of observations. Shared rows agree in full. Validity checks that
 unequal rows can coexist under the ownership, port and wire keys. -/
 def merge [DecidableEq ABI] [DecidableEq Effect] (left right : Footprint ABI Effect) :
-    Footprint ABI Effect where
-  shape :=
-    { members := mergeRows left.shape.members right.shape.members
-      wires := mergeRows left.shape.wires right.shape.wires
-      imports := mergeRows left.shape.imports right.shape.imports
-      exports := mergeRows left.shape.exports right.shape.exports
-      effects := mergeRows left.shape.effects right.shape.effects }
-  definitions := mergeRows left.definitions right.definitions
+    Footprint ABI Effect :=
+  ofRows (left.rows.merge right.rows)
 
 def Compatible [DecidableEq ABI] [DecidableEq Effect] (left right : Footprint ABI Effect) : Prop :=
-  left.Valid ∧ right.Valid ∧ (left.merge right).Valid
+  Silmaril.Semantics.Footprint.Rows.Compatible (fun view => (ofRows view).Valid) left.rows right.rows
 
 instance [DecidableEq ABI] [DecidableEq Effect] (left right : Footprint ABI Effect) :
     Decidable (left.Compatible right) := by
-  unfold Compatible
+  change Decidable (left.Valid ∧ right.Valid ∧ (left.merge right).Valid)
   infer_instance
 
 /-- A local join of interface observations in the row-inclusion preorder. -/
@@ -113,7 +117,10 @@ variable [DecidableEq ABI] [DecidableEq Effect]
 def Join.view (_joined : Join left right) : Footprint ABI Effect := left.merge right
 
 def join? (left right : Footprint ABI Effect) : Option (Join left right) :=
-  if h : left.Compatible right then some ⟨h⟩ else none
+  letI : DecidablePred (fun view : Rows ABI Effect => (ofRows view).Valid) :=
+    fun view => inferInstanceAs (Decidable (ofRows view).Valid)
+  (Silmaril.Semantics.Footprint.Rows.join? (fun view => (ofRows view).Valid) left.rows right.rows).map
+    fun joined => ⟨joined.compatible⟩
 
 /-- Definition keys are independent of visibility. The existing flattening
 keeps members and effects, installs the selected wires, and recomputes ports. -/
