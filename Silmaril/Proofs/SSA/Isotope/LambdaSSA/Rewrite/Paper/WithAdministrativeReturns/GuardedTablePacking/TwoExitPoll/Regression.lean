@@ -1,5 +1,7 @@
 module
 
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.WeakTree.Source.Thms
+
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.WeakTree.Thms
 
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Refinement.Ordered.Source.Institution.Compile.Thms
@@ -1852,6 +1854,73 @@ example : ∀ q, TraceLE (runRegion (nestedUnit false) nestedSeed q)
   (Pending.WeakTree.included_iff_traceLE _ _ _ _).1 (by decide)
 
 end WeakTree
+
+namespace SourceWeakTree
+
+open RetainedBit.FiniteTrees.Silent.Cycles
+open Pending.WeakTree (run trace runRegion_eq_run run_exit run_request run_spin FiniteTrace)
+open Pending.WeakTree.Source (runAt runAt_eq_compiled sourceIncluded_iff_traceLE sourceCounterexample_trace)
+open Silmaril.Elgot.ITree (HasTrace TraceLE Trace hasTrace_vis_exchange_iff)
+open TwoExitPoll (encodeBit)
+
+private def sourceCycle : RetainedBit.FiniteTrees.Silent.Cycles.Table 1 3 where
+  start := 1
+  program i :=
+    if i = 1 then
+      .ask true (fun h => h 0)
+        (.stop fun h => .jump 1 (!(h 0))) (.stop fun h => .exit 2 (h 0))
+    else .stop fun h => .exit 0 (h 0)
+
+-- The stored nonzero start requests false. The first reply returns to that
+-- header with true, and the second returns its supplied Bit at exit 2.
+example : HasTrace (runAt sourceCycle sourceCycle.start false)
+    (.exchange (.ask (true,false)) (false,false)
+      (.exchange (.ask (true,true)) (true,true) (.result (2,encodeBit (bit true))))) := by
+  rw [runAt_eq_compiled, runRegion_eq_run]
+  let c := Pending.Outline.compile sourceCycle sourceCycle.start
+  let first : Fin c.count := ⟨0, by decide⟩
+  let next : Fin c.count := ⟨1, by decide⟩
+  change HasTrace (run c.table (.jump first.succ)) _
+  rw [run_request, show (c.table.opcode first, c.table.query first) = (true,false) from rfl,
+    hasTrace_vis_exchange_iff]
+  change HasTrace (run c.table (.jump next.succ)) _
+  rw [run_request, show (c.table.opcode next, c.table.query next) = (true,true) from rfl,
+    hasTrace_vis_exchange_iff]
+  change HasTrace (run c.table (.exit 2 true)) _
+  simp [run_exit, HasTrace]
+
+example :
+    HasTrace (runAt (nestedProbe false) (nestedProbe false).start changedQueryWitness.input)
+      (trace changedQueryWitness.word changedQueryWitness.observation.outcome) ∧
+    ¬ HasTrace (runAt (outlinedProbe true) (outlinedProbe true).start changedQueryWitness.input)
+      (trace changedQueryWitness.word changedQueryWitness.observation.outcome) :=
+  sourceCounterexample_trace (w := changedQueryWitness) rfl
+
+-- Every reply to the nested request silently spins at the written source.
+example (reply : Bool × Bool) (p : FiniteTrace) :
+    HasTrace (runAt (nestedProbe false) (nestedProbe false).start false)
+      (.exchange (.ask (false,true)) (false,false)
+        (.exchange (.ask (true,false)) reply p)) ↔ p = .prefix := by
+  rw [runAt_eq_compiled, runRegion_eq_run]
+  let c := Pending.Outline.compile (nestedProbe false) (nestedProbe false).start
+  let first : Fin c.count := ⟨0, by decide⟩
+  let worker : Fin c.count := ⟨2, by decide⟩
+  change HasTrace (run c.table (.jump first.succ)) _ ↔ _
+  rw [run_request, show (c.table.opcode first, c.table.query first) = (false,true) from rfl,
+    hasTrace_vis_exchange_iff]
+  change HasTrace (run c.table (.jump worker.succ)) _ ↔ _
+  rw [run_request, show (c.table.opcode worker, c.table.query worker) = (true,false) from rfl,
+    hasTrace_vis_exchange_iff]
+  have spin : c.table.reply worker reply.1 reply.2 = .jump 0 := by
+    obtain ⟨tag, pl⟩ := reply
+    cases tag <;> cases pl <;> rfl
+  rw [spin, run_spin, Silmaril.Elgot.ITree.hasTrace_diverge_iff]
+
+example : ∀ b, TraceLE (runAt (nestedProbe false) (nestedProbe false).start b)
+    (runAt (outlinedProbe false) (outlinedProbe false).start b) :=
+  (sourceIncluded_iff_traceLE _ _).1 (by decide)
+
+end SourceWeakTree
 
 end MixedSilentCycles
 

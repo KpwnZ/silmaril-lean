@@ -133,13 +133,13 @@ it preserves pure computations, sequencing, and the chosen iteration operator.
 
 namespace Silmaril.Elgot
 
-universe u
+universe u v w
 
-variable {m n : Type u → Type u} [Monad m] [LawfulMonad m] [Iterate m]
+variable {m : Type u → Type v} {n : Type u → Type w} [Monad m] [LawfulMonad m] [Iterate m]
   [Monad n] [LawfulMonad n] [Iterate n]
 
 /-- An injective monad interpretation that preserves the chosen iterations. -/
-structure Embedding (m n : Type u → Type u) [Monad m] [Iterate m] [Monad n] [Iterate n] where
+structure Embedding (m : Type u → Type v) (n : Type u → Type w) [Monad m] [Iterate m] [Monad n] [Iterate n] where
   map {A : Type u} : m A → n A
   injective {A : Type u} : Function.Injective (map (A := A))
   map_pure {A : Type u} (a : A) : map (pure a) = pure a
