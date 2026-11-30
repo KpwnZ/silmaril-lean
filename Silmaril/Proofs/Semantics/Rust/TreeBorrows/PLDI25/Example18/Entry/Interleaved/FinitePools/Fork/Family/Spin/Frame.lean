@@ -42,12 +42,17 @@ theorem park_append (site : Site) (p : Pool) {i : Nat} (other : i ≠ site.peer 
   simp only [park, replaceAndAppend, Concurrent.Pool.replace, List.map_singleton, List.set_append_left _ _ inSet,
     List.set_comm _ _ other]
 
-theorem parked_family_lengths {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s : Pool}
-    (related : Family.Related m fs plans (park site t) (park site s)) :
+theorem parked_framed_lengths {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s : Pool}
+    (framed : Aliases.Related m fs (mask plans (park site t)) (mask plans (park site s))) :
     t.threads.length = fs.length + 1 ∧ s.threads.length = fs.length + 1 := by
-  obtain ⟨_, _, _, _, frames, _⟩ := related.framed
+  obtain ⟨_, _, _, _, frames, _⟩ := framed
   exact ⟨by simpa only [Family.mask_length, park_length] using frames.targetLength,
     by simpa only [Family.mask_length, park_length] using frames.sourceLength⟩
+
+theorem parked_family_lengths {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s : Pool}
+    (related : Family.Related m fs plans (park site t) (park site s)) :
+    t.threads.length = fs.length + 1 ∧ s.threads.length = fs.length + 1 :=
+  parked_framed_lengths related.framed
 
 theorem pool_lengths {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s : Pool}
     (related : Related m site fs plans t s) :

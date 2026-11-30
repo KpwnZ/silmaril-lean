@@ -1,0 +1,211 @@
+module
+
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Fair.Defs
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Aliases.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Fair.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Finite.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Thms
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Ordinary
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.EntryMain
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.EntryPeers
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.EntryReplay
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.EntryTables
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Birth
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Plans
+
+public section
+namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree
+
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25
+open Example18
+open Example18.Entry.Interleaved.FinitePools (Footprint Policy)
+open Example18.Entry.Interleaved.FinitePools.Fork
+open Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin (Site Cycling)
+open Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Entry (installed Programs)
+open Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree
+open Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Entry (match_caller_framed match_peer_framed caller_ready_framed peer_ready_framed install_step ordinary_lookup)
+open PhaseScheduler (Model)
+open PhaseScheduler.Peer.Adapter (MatchesSchedule Observes physicalRank roundSchedule)
+
+private theorem after_ordinary {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s t' s' : Pool}
+    {i n : Nat} (rel : Related m site fs plans t s)
+    (visible : Family.pendingAt (maskPlans plans) i = none)
+    (framed : Example18.Entry.Interleaved.FinitePools.Aliases.Related m fs (view site plans t') (view site plans s'))
+    (cycle : Cycling site t'.threads[site.peer + 1]? s'.threads[site.peer + 1]?)
+    (actual : Step (installed m site).targetProgram t i [] t')
+    (source : Finite.Steps (installed m site).sourceProgram s (List.replicate n i) s') :
+    Related m site fs plans t' s' := by
+  refine ⟨rel.length, framed, rel.loopPlace, rel.loopOrdinary, cycle, ?_⟩
+  intro j plan atPlan
+  have apart : j + 1 ≠ i := by
+    intro eq
+    rw [← eq, pending_view, atPlan] at visible
+    cases visible
+  have cert := rel.atPending atPlan
+  have keepT := Fair.steps_other (.cons actual .refl) (List.getElem?_eq_some_iff.mp cert.target).1
+    (by simpa using apart)
+  have keepS := Fair.steps_other source (List.getElem?_eq_some_iff.mp cert.source).1
+    (fun member => apart (List.eq_of_mem_replicate member))
+  exact {cert with target := keepT.trans cert.target, source := keepS.trans cert.source}
+
+private theorem lookup_pending {plans : Plans} {j : Nat} {plan : Plan}
+    (found : plans[j]?.join = some plan) : plans[j]? = some (some plan) := by
+  cases h : plans[j]? with
+  | none => rw [h] at found; cases found
+  | some p => rw [h] at found; exact congrArg some found
+
+theorem match_caller {m : Model} {site : Site} {fs : List Footprint} {plans : Plans}
+    {t s t' : Pool} {spawned : List Source.Expr}
+    (programs : Programs m site) (policy : Policy m fs) (rel : Related m site fs plans t s)
+    (safe : Finite.Safe (installed m site).sourceProgram s)
+    (actual : Step (installed m site).targetProgram t 0 spawned t') :
+    spawned = [] ∧ t'.threads.length = t.threads.length ∧
+      ∃ n s', Finite.Steps (installed m site).sourceProgram s (List.replicate n 0) s' ∧
+        Related m site fs plans t' s' ∧ (n = 0 → physicalRank t' 0 < physicalRank t 0) ∧
+        ∀ {j : Nat} {f : Footprint}, fs[j]? = some f → ∀ {p : Sparse.Place}, p ∈ f →
+          PhaseScheduler.Peer.Keeps p t.state t'.state ∧ PhaseScheduler.Peer.Keeps p s.state s'.state := by
+  obtain ⟨rfl, length, n, s', run, framed, cycle, rank, keeps⟩ :=
+    match_caller_framed programs policy rel.framed rel.loop safe actual
+  exact ⟨rfl, length, n, s', run, after_ordinary rel rfl framed cycle actual run, rank, keeps⟩
+
+theorem ranked_match_step {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s t' : Pool}
+    {i : Nat} {spawned : List Source.Expr} (programs : Programs m site) (policy : Policy m fs)
+    (rel : Related m site fs plans t s) (safe : Finite.Safe (installed m site).sourceProgram s)
+    (actual : Step (installed m site).targetProgram t i spawned t') :
+    ∃ n fs' plans' s', Finite.Steps (installed m site).sourceProgram s (List.replicate n i) s' ∧
+      Policy m fs' ∧ Related m site fs' plans' t' s' ∧
+      t'.threads.length + remaining plans' = t.threads.length + remaining plans ∧
+      (n = 0 → i = 0 ∧ spawned = [] ∧ physicalRank t' i < physicalRank t i) := by
+  cases i with
+  | zero =>
+    obtain ⟨empty, length, n, s', run, next, rank, _⟩ := match_caller programs policy rel safe actual
+    exact ⟨n, fs, plans, s', run, policy, next, congrArg (· + remaining plans) length,
+      fun h => ⟨rfl, empty, rank h⟩⟩
+  | succ j =>
+    cases atPlan : plans[j]?.join with
+    | none =>
+      have visible : Family.pendingAt (maskPlans plans) (j + 1) = none := by rw [pending_view, atPlan]; rfl
+      obtain ⟨rfl, length, s', edge, framed, cycle, _⟩ :=
+        match_peer_framed programs policy rel.framed rel.loopPlace rel.loop visible actual
+      have run : Finite.Steps (installed m site).sourceProgram s (List.replicate 1 (j + 1)) s' := .cons edge .refl
+      exact ⟨1, fs, plans, s', run, policy, after_ordinary rel visible framed cycle actual run,
+        congrArg (· + remaining plans) length, nofun⟩
+    | some plan =>
+      obtain ⟨_, policy', s', birth, next, spent⟩ := match_birth policy rel (lookup_pending atPlan) actual
+      refine ⟨1, _, _, s', .cons birth.sourceStep .refl, policy', next, ?_, nofun⟩
+      rw [birth.lengths.1]
+      omega
+
+theorem match_steps {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s t' : Pool}
+    {schedule : List Nat} (programs : Programs m site) (policy : Policy m fs) (rel : Related m site fs plans t s)
+    (safe : Finite.Safe (installed m site).sourceProgram s)
+    (run : Finite.Steps (installed m site).targetProgram t schedule t') :
+    ∃ matched fs' plans' s', MatchesSchedule schedule matched ∧
+      Finite.Steps (installed m site).sourceProgram s matched s' ∧ Policy m fs' ∧ Related m site fs' plans' t' s' ∧
+      t'.threads.length + remaining plans' = t.threads.length + remaining plans := by
+  induction run generalizing fs plans s with
+  | refl => exact ⟨[], fs, plans, s, .nil, .refl, policy, rel, rfl⟩
+  | cons head _ ih =>
+    obtain ⟨n, _, _, _, first, policy', rel', budget, _⟩ := ranked_match_step programs policy rel safe head
+    obtain ⟨_, fs', plans', s', aligned, rest, finalPolicy, after, bound⟩ :=
+      ih policy' rel' (Finite.reachable_safe safe first)
+    exact ⟨_, fs', plans', s', .cons n aligned, Finite.append first rest, finalPolicy, after, bound.trans budget⟩
+
+theorem progress {m : Model} {site : Site} {fs : List Footprint} {plans : Plans}
+    {t s : Pool} {i : Nat} {e : Source.Expr} (programs : Programs m site) (rel : Related m site fs plans t s)
+    (safe : Finite.Safe (installed m site).sourceProgram s) (found : t.threads[i]? = some (.inl e)) :
+    ∃ spawned next, Step (installed m site).targetProgram t i spawned next := by
+  cases i with
+  | zero =>
+    obtain ⟨_, _, edge⟩ := caller_ready_framed programs rel.framed safe found
+    exact ⟨[], _, empty_step_iff.mpr (.run found (install_step programs.targetFree edge))⟩
+  | succ j =>
+    cases atPlan : plans[j]?.join with
+    | none =>
+      have visible : Family.pendingAt (maskPlans plans) (j + 1) = none := by rw [pending_view, atPlan]; rfl
+      obtain ⟨_, _, edge⟩ := peer_ready_framed programs rel.framed rel.loopPlace rel.loop visible found
+      exact ⟨[], _, empty_step_iff.mpr (.run found edge)⟩
+    | some plan => exact ⟨_, _, fork_selected (rel.atPending (lookup_pending atPlan)).target⟩
+
+theorem returns {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s : Pool}
+    {i : Nat} {v : Source.Result} (programs : Programs m site) (rel : Related m site fs plans t s)
+    (found : t.threads[i]? = some (.inr v)) :
+    ∃ w, s.threads[i]? = some (.inr w) ∧ Observes (installed m site) i t v s w := by
+  have apart : i ≠ site.peer + 1 := by
+    rintro rfl
+    obtain ⟨_, _, loopT, _, _⟩ := cycle_at rel.loop
+    rw [found] at loopT
+    cases loopT
+  have visible : Family.pendingAt (maskPlans plans) i = none := by
+    cases i with
+    | zero => rfl
+    | succ j =>
+      rw [pending_view]
+      cases h : plans[j]? with
+      | none => rfl
+      | some c =>
+        cases c with
+        | none => rfl
+        | some plan =>
+          have live := (rel.atPending h).target
+          rw [found] at live
+          cases live
+  have atTarget := (ordinary_lookup (site := site) visible apart).trans found
+  obtain ⟨w, atSource, obs⟩ := Example18.Entry.Interleaved.FinitePools.Aliases.returns programs.caller rel.framed atTarget
+  exact ⟨w, (ordinary_lookup (site := site) visible apart).symm.trans atSource, obs.1, obs.2.1, fun h => by
+    obtain ⟨related, byte, targetEnded, sourceEnded⟩ := obs.2.2 h
+    exact ⟨related, byte, targetEnded, sourceEnded⟩⟩
+
+theorem adequacy {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s : Pool}
+    (programs : Programs m site) (policy : Policy m fs) (rel : Related m site fs plans t s)
+    (safe : Finite.Safe (installed m site).sourceProgram s) : Finite.Adequacy (installed m site) t s := by
+  constructor
+  · intro _ _ run _ _ found
+    obtain ⟨_, _, _, _, _, sourceRun, _, after, _⟩ := match_steps programs policy rel safe run
+    exact progress programs after (Finite.reachable_safe safe sourceRun) found
+  · intro _ _ _ _ run found
+    obtain ⟨matched, _, _, s', aligned, sourceRun, _, after, _⟩ := match_steps programs policy rel safe run
+    obtain ⟨w, foundS, obs⟩ := returns programs after found
+    exact ⟨matched, s', w, aligned, sourceRun, foundS, obs⟩
+
+private theorem source_active {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s : Pool} {i : Nat}
+    (programs : Programs m site) (rel : Related m site fs plans t s) (live : activeAt s i) : activeAt t i := by
+  obtain ⟨e, atSource⟩ := live
+  have lengths := frames_length rel
+  have inTarget : i < t.threads.length := by
+    have inSource := (List.getElem?_eq_some_iff.mp atSource).1
+    omega
+  have atTarget : t.threads[i]? = some t.threads[i] := List.getElem?_eq_some_iff.mpr ⟨inTarget, rfl⟩
+  generalize t.threads[i] = thread at atTarget
+  cases thread with
+  | inl e => exact ⟨e, atTarget⟩
+  | inr v =>
+    obtain ⟨_, done, _⟩ := returns programs rel atTarget
+    rw [atSource] at done
+    cases done
+
+theorem match_rounds {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s : Pool}
+    (programs : Programs m site) (policy : Policy m fs) (rel : Related m site fs plans t s)
+    (safe : Finite.Safe (installed m site).sourceProgram s)
+    (target : Fair.Run (installed m site).targetProgram t) (fair : target.Fair) :
+    ∃ source : Fair.Run (installed m site).sourceProgram s, source.Fair ∧
+      ∃ index : Nat → Nat, index 0 = 0 ∧
+        (∀ n, ∃ fs' plans', Policy m fs' ∧ Related m site fs' plans' (target.pool (index n)) (source.pool n) ∧
+          (target.pool (index n)).threads.length + remaining plans' = t.threads.length + remaining plans) ∧
+        ∀ n, ∃ count, count ≠ 0 ∧ index (n + 1) = index n + count ∧
+          MatchesSchedule (roundSchedule target.schedule (index n) count) (source.schedule n) := by
+  let sim : Fair.RankedSimulation (installed m site).targetProgram (installed m site).sourceProgram := {
+    related := fun t' s' => ∃ fs' plans', Policy m fs' ∧ Related m site fs' plans' t' s' ∧
+      t'.threads.length + remaining plans' = t.threads.length + remaining plans
+    active := by
+      rintro _ _ _ ⟨_, _, _, after, _⟩ live
+      exact source_active programs after live
+    step := by
+      rintro _ _ _ _ _ ⟨_, _, policy', after, budget⟩ actualSafe actual
+      obtain ⟨n, fs', plans', s', edge, nextPolicy, next, kept, rank⟩ :=
+        ranked_match_step programs policy' after actualSafe actual
+      exact ⟨n, s', edge, ⟨fs', plans', nextPolicy, next, kept.trans budget⟩, fun zero => (rank zero).2⟩ }
+  exact Fair.match_rounds_for sim ⟨fs, plans, policy, rel, rfl⟩ safe target fair
+
+end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree

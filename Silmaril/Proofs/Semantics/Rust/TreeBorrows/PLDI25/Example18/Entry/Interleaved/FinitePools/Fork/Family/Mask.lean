@@ -14,7 +14,7 @@ open Example18.Entry.Interleaved.FinitePools.Fork.Family
 theorem mask_length (plans : Plans) (pool : Pool) :
     (mask plans pool).threads.length = pool.threads.length := List.length_mapIdx
 
-private theorem mask_lookup (plans : Plans) (p : Pool) (i : Nat) :
+theorem mask_lookup (plans : Plans) (p : Pool) (i : Nat) :
     (mask plans p).threads[i]? =
       p.threads[i]?.map (fun t => if (pendingAt plans i).isSome then .inr (.val []) else t) :=
   List.getElem?_mapIdx

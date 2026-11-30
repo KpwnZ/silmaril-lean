@@ -35,6 +35,18 @@ theorem split_policy {m : Model} {fs : List Footprint} {j : Nat} {parent child :
     Policy m (splitFootprints fs j parent child) :=
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.split_policy policy split
 
+/-- The projected append takes its two write permits from the selected
+union footprint and retains the aliased caller at its current phase. -/
+theorem frame_append {m : Model} {fs : List Footprint} {t s : Pool} {j : Nat} {parent child : Footprint}
+    {pt ps : Thread} {ct cs : Source.Expr}
+    (related : Aliases.Related m fs t s) (split : Split fs j parent child)
+    (parentPair : PeerRelated m.scalarRel parent pt ps)
+    (childPair : PeerRelated m.scalarRel child (asThread ct) (asThread cs)) :
+    Aliases.Related m (splitFootprints fs j parent child)
+      (replaceAndAppend t (j + 1) pt t.state [ct])
+      (replaceAndAppend s (j + 1) ps s.state [cs]) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.frame_append related split parentPair childPair
+
 /-- Match a selected peer fork by one source step and establish the ordinary
 alias-aware relation on the resulting physical pools. -/
 theorem match_peer_fork {m : Model} {fs : List Footprint} {j : Nat} {parent child : Footprint}

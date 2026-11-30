@@ -1,0 +1,145 @@
+module
+
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Fair.Defs
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Plans
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Birth
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Init
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Simulation
+
+public section
+namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree
+
+open PhaseScheduler (Model)
+open PhaseScheduler.Peer.Adapter (MatchesSchedule physicalRank roundSchedule)
+open Example18.Entry (RootWithAliases OwnersBelow)
+open Example18.Entry.Scheduled (initial model)
+open Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Entry (installed Programs)
+
+/-- Exactly one outstanding birth is spent, including when the child inherits a subtree. -/
+theorem consume_births {plans : Plans} {j : Nat} {plan : Plan} (found : plans[j]? = some (some plan)) :
+    remaining (consume plans j plan) + 1 = remaining plans :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.consume_births
+    found
+
+/-- The new cell contains the certified descendant, if any. -/
+theorem consume_child (plans : Plans) (j : Nat) (plan : Plan) :
+    (consume plans j plan)[plans.length]? = some plan.next :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.consume_child
+    plans j plan
+
+/-- Transfer the descendant certificate to the fresh physical child at the actual birth. -/
+theorem child_certificate {r : OpenCall.ScalarRel} {program : OpenCall.Program} {fs : List Footprint}
+    {j : Nat} {plan child : Plan} {t s t' s' : Pool}
+    (cert : plan.Certified r) (next : plan.next = some child)
+    (length : t.threads.length = fs.length + 1)
+    (birth : Family.Birth program (j + 1) plan.shallow t s t' s') :
+    Pending r (splitFootprints fs j plan.shallow.parent plan.shallow.child) fs.length child t' s' :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.child_certificate
+    cert next length birth
+
+/-- Invert and match a physical birth, preserving all old slots and installing the child certificate. -/
+theorem match_birth {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s t' : Pool}
+    {j : Nat} {plan : Plan} {spawned : List Source.Expr}
+    (policy : Policy m fs) (rel : Related m site fs plans t s) (atPlan : plans[j]? = some (some plan))
+    (actual : Step (installed m site).targetProgram t (j + 1) spawned t') :
+    spawned = [plan.shallow.childT] ∧ Policy m (splitFootprints fs j plan.shallow.parent plan.shallow.child) ∧
+      ∃ s', Family.Birth (installed m site).sourceProgram (j + 1) plan.shallow t s t' s' ∧
+        Related m site (splitFootprints fs j plan.shallow.parent plan.shallow.child) (consume plans j plan) t' s' ∧
+        remaining (consume plans j plan) + 1 = remaining plans :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.match_birth
+    policy rel atPlan actual
+
+/-- Initialize the finite forest and actual loop at literal aliased InitCall. -/
+theorem literal_related {programT programS : OpenCall.Program} {allowed : Sparse.Place → Prop}
+    {scalarRel : OpenCall.ScalarRel} {resultRel : OpenCall.ResultRel} {view : HeapletView}
+    {owners : CallMap} {t s : Sparse.State} {loc : Location} {old : Sparse.NumericTag}
+    {argFT argFS argGT argGS : Source.Result}
+    {site : Site} {footprints : List Footprint} {plans : Plans} {peersT peersS : List Thread}
+    (related : StateRel scalarRel view owners t s) (wfT : Source.StateWF t) (wfS : Source.StateWF s)
+    (rootT : RootWithAliases t loc old) (rootS : RootWithAliases s loc old)
+    (publicByte : PublicAt scalarRel t.heap s.heap loc) (bound : OwnersBelow owners s.nextTag)
+    (tables : Callee.ProgramRel programT programS allowed scalarRel resultRel)
+    (targetFree : programT "spin" = none) (sourceFree : programS "spin" = none)
+    (values : scalarRel site.targetValue site.sourceValue)
+    (argsF : resultRel argFT argFS) (argsG : resultRel argGT argGS)
+    (writes : ∀ p, allowed p → Callee.PublicStore view owners loc t s p)
+    (otherBlocks : ∀ p, allowed p → p.location.1 ≠ loc.1)
+    (zeroRel : scalarRel (.integer 0) (.integer 0))
+    (peers : InitialPeers scalarRel site footprints plans
+      (pool (initial t loc old argFT argGT true) peersT)
+      (pool (initial s loc old argFS argGS false) peersS))
+    (publicPeers : ∀ {j : Nat} {footprint : Footprint}, footprints[j]? = some footprint →
+      ∀ {p : Sparse.Place}, p ∈ footprint →
+        p.location.1 ≠ loc.1 ∧ ¬ view.privateAt owners p.location ∧
+          ∀ q, allowed q → p.location.1 ≠ q.location.1)
+    (pairwise : ∀ {i j : Nat} {left right : Footprint}, footprints[i]? = some left → footprints[j]? = some right →
+      i ≠ j → ∀ {p q : Sparse.Place}, p ∈ left → q ∈ right → p.location.1 ≠ q.location.1) :
+    ∃ block,
+      let m := model programT programS allowed scalarRel resultRel view owners s loc old block
+        argFT argFS argGT argGS
+      let target := pool (initial t loc old argFT argGT true) peersT
+      let source := pool (initial s loc old argFS argGS false) peersS
+      Policy m footprints ∧ Programs m site ∧ Related m site footprints plans target source :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.literal_related
+    related wfT wfS rootT rootS publicByte bound tables targetFree sourceFree values argsF argsG
+    writes otherBlocks zeroRel peers publicPeers pairwise
+
+/-- Slot zero matches with all peer bytes, borrow trees and fork certificates preserved. -/
+theorem match_caller {m : Model} {site : Site} {fs : List Footprint} {plans : Plans}
+    {t s t' : Pool} {spawned : List Source.Expr}
+    (programs : Programs m site) (policy : Policy m fs) (rel : Related m site fs plans t s)
+    (safe : Finite.Safe (installed m site).sourceProgram s)
+    (actual : Step (installed m site).targetProgram t 0 spawned t') :
+    spawned = [] ∧ t'.threads.length = t.threads.length ∧
+      ∃ n s', Finite.Steps (installed m site).sourceProgram s (List.replicate n 0) s' ∧
+        Related m site fs plans t' s' ∧ (n = 0 → physicalRank t' 0 < physicalRank t 0) ∧
+        ∀ {j : Nat} {f : Footprint}, fs[j]? = some f → ∀ {p : Sparse.Place}, p ∈ f →
+          PhaseScheduler.Peer.Keeps p t.state t'.state ∧ PhaseScheduler.Peer.Keeps p s.state s'.state :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.match_caller programs policy rel safe actual
+
+/-- Match each actual selected step and conserve the length-plus-descendants budget. -/
+theorem ranked_match_step {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s t' : Pool}
+    {i : Nat} {spawned : List Source.Expr} (programs : Programs m site) (policy : Policy m fs)
+    (rel : Related m site fs plans t s) (safe : Finite.Safe (installed m site).sourceProgram s)
+    (actual : Step (installed m site).targetProgram t i spawned t') :
+    ∃ n fs' plans' s', Finite.Steps (installed m site).sourceProgram s (List.replicate n i) s' ∧
+      Policy m fs' ∧ Related m site fs' plans' t' s' ∧
+      t'.threads.length + remaining plans' = t.threads.length + remaining plans ∧
+      (n = 0 → i = 0 ∧ spawned = [] ∧ physicalRank t' i < physicalRank t i) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ranked_match_step
+    programs policy rel safe actual
+
+/-- Replay matched selections in their original physical positions through a finite mixed schedule. -/
+theorem match_steps {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s t' : Pool}
+    {schedule : List Nat} (programs : Programs m site) (policy : Policy m fs) (rel : Related m site fs plans t s)
+    (safe : Finite.Safe (installed m site).sourceProgram s)
+    (run : Finite.Steps (installed m site).targetProgram t schedule t') :
+    ∃ matched fs' plans' s', MatchesSchedule schedule matched ∧
+      Finite.Steps (installed m site).sourceProgram s matched s' ∧ Policy m fs' ∧ Related m site fs' plans' t' s' ∧
+      t'.threads.length + remaining plans' = t.threads.length + remaining plans :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.match_steps
+    programs policy rel safe run
+
+/-- Transfer reachable safety and return observations on the growing pools. -/
+theorem adequacy {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s : Pool}
+    (programs : Programs m site) (policy : Policy m fs) (rel : Related m site fs plans t s)
+    (safe : Finite.Safe (installed m site).sourceProgram s) : Finite.Adequacy (installed m site) t s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.adequacy
+    programs policy rel safe
+
+/-- Transfer actual fair rounds under reachable physical source safety. -/
+theorem match_rounds {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s : Pool}
+    (programs : Programs m site) (policy : Policy m fs) (rel : Related m site fs plans t s)
+    (safe : Finite.Safe (installed m site).sourceProgram s)
+    (target : Fair.Run (installed m site).targetProgram t) (fair : target.Fair) :
+    ∃ source : Fair.Run (installed m site).sourceProgram s, source.Fair ∧
+      ∃ index : Nat → Nat, index 0 = 0 ∧
+        (∀ n, ∃ fs' plans', Policy m fs' ∧ Related m site fs' plans' (target.pool (index n)) (source.pool n) ∧
+          (target.pool (index n)).threads.length + remaining plans' = t.threads.length + remaining plans) ∧
+        ∀ n, ∃ count, count ≠ 0 ∧ index (n + 1) = index n + count ∧
+          MatchesSchedule (roundSchedule target.schedule (index n) count) (source.schedule n) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.match_rounds
+    programs policy rel safe target fair
+
+end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree

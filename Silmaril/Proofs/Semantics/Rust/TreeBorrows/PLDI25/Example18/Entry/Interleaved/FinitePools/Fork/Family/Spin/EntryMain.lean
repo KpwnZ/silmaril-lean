@@ -58,26 +58,34 @@ theorem after_ordinary {m : Model} {site : Site} {fs : List Footprint} {plans : 
     target := (park_other site t' notLoop).trans (keepT.trans atT)
     source := (park_other site s' notLoop).trans (keepS.trans atS)}
 
+theorem caller_ready_framed {m : Model} {site : Site} {fs : List Footprint} {plans : Plans}
+    {t s : Pool} {e : Source.Expr} (programs : Programs m site)
+    (framed : Aliases.Related m fs (mask plans (park site t)) (mask plans (park site s))) (safe : Finite.Safe (installed m site).sourceProgram s)
+    (found : t.threads[0]? = some (.inl e)) : Reducible (Scheduled.Step m.targetProgram) t.state e :=
+  Aliases.progress_of_grammar (t := mask plans (park site t)) (s := mask plans (park site s)) (i := 0)
+    programs.caller framed (view_safe programs safe)
+    ((ordinary_lookup (site := site) (plans := plans) rfl (Nat.zero_ne_add_one _)).trans found)
+
 theorem caller_ready {m : Model} {site : Site} {fs : List Footprint} {plans : Plans}
     {t s : Pool} {e : Source.Expr} (programs : Programs m site)
     (rel : Related m site fs plans t s) (safe : Finite.Safe (installed m site).sourceProgram s)
     (found : t.threads[0]? = some (.inl e)) : Reducible (Scheduled.Step m.targetProgram) t.state e :=
-  Aliases.progress_of_grammar (t := mask plans (park site t)) (s := mask plans (park site s)) (i := 0)
-    programs.caller rel.family.framed (view_safe programs safe)
-    ((ordinary_lookup (site := site) (plans := plans) rfl (Nat.zero_ne_add_one _)).trans found)
+  caller_ready_framed programs rel.family.framed safe found
 
-theorem match_caller {m : Model} {site : Site} {fs : List Footprint} {plans : Plans}
+theorem match_caller_framed {m : Model} {site : Site} {fs : List Footprint} {plans : Plans}
     {t s t' : Pool} {spawned : List Source.Expr}
-    (programs : Programs m site) (policy : Policy m fs) (rel : Related m site fs plans t s)
+    (programs : Programs m site) (policy : Policy m fs) (before : Aliases.Related m fs (mask plans (park site t)) (mask plans (park site s)))
+    (loop : Cycling site t.threads[site.peer + 1]? s.threads[site.peer + 1]?)
     (safe : Finite.Safe (installed m site).sourceProgram s)
     (actual : Step (installed m site).targetProgram t 0 spawned t') :
     spawned = [] ∧ t'.threads.length = t.threads.length ∧
       ∃ n s', Finite.Steps (installed m site).sourceProgram s (List.replicate n 0) s' ∧
-        Related m site fs plans t' s' ∧ (n = 0 → physicalRank t' 0 < physicalRank t 0) ∧
+        Aliases.Related m fs (mask plans (park site t')) (mask plans (park site s')) ∧
+        Cycling site t'.threads[site.peer + 1]? s'.threads[site.peer + 1]? ∧ (n = 0 → physicalRank t' 0 < physicalRank t 0) ∧
         ∀ {j : Nat} {f : Footprint}, fs[j]? = some f → ∀ {p : Sparse.Place}, p ∈ f →
           PhaseScheduler.Peer.Keeps p t.state t'.state ∧ PhaseScheduler.Peer.Keeps p s.state s'.state := by
   obtain ⟨e, found⟩ := Finite.selected_lookup actual
-  have ready := caller_ready programs rel safe found
+  have ready := caller_ready_framed programs before safe found
   have installedReady : Reducible (Scheduled.Step (installed m site).targetProgram) t.state e := by
     obtain ⟨_, _, old⟩ := ready
     exact ⟨_, _, install_step programs.targetFree old⟩
@@ -93,16 +101,30 @@ theorem match_caller {m : Model} {site : Site} {fs : List Footprint} {plans : Pl
         (mask plans (park site (t.replace 0 next state))) :=
       (ordinary_replace _ rfl apart _ _).symm ▸ .run shadowFound baseline
     obtain ⟨n, _, sourceRun, framed, kept, rank⟩ := Aliases.match_step_of_grammar
-      programs.caller policy rel.family.framed (view_safe programs safe) shadowEdge
+      programs.caller policy before (view_safe programs safe) shadowEdge
     obtain ⟨s', physical, rfl⟩ := replay programs.sourceFree sourceRun
-    obtain ⟨eT, eS, loopT, loopS, _⟩ := cycle_at rel.loop
+    obtain ⟨eT, eS, loopT, loopS, _⟩ := cycle_at loop
     have afterT := Fair.steps_other (.cons actual .refl) (List.getElem?_eq_some_iff.mp loopT).1
       (by simp)
     have afterS := Fair.steps_other physical (List.getElem?_eq_some_iff.mp loopS).1
       (fun member => Nat.succ_ne_zero _ (List.eq_of_mem_replicate member))
-    have pair := after_ordinary rel rfl framed (by rw [afterT, afterS]; exact rel.loop) actual physical
-    refine ⟨rfl, List.length_set, n, s', physical, pair, ?_, fun {_ _} atPlace {_} member =>
+    refine ⟨rfl, List.length_set, n, s', physical, framed, by rwa [afterT, afterS], ?_, fun {_ _} atPlace {_} member =>
       kept.2 atPlace (Nat.succ_ne_zero _) member⟩
     simpa only [physicalRank, ordinary_lookup (site := site) (plans := plans) rfl apart] using rank
+
+theorem match_caller {m : Model} {site : Site} {fs : List Footprint} {plans : Plans}
+    {t s t' : Pool} {spawned : List Source.Expr}
+    (programs : Programs m site) (policy : Policy m fs) (rel : Related m site fs plans t s)
+    (safe : Finite.Safe (installed m site).sourceProgram s)
+    (actual : Step (installed m site).targetProgram t 0 spawned t') :
+    spawned = [] ∧ t'.threads.length = t.threads.length ∧
+      ∃ n s', Finite.Steps (installed m site).sourceProgram s (List.replicate n 0) s' ∧
+        Related m site fs plans t' s' ∧ (n = 0 → physicalRank t' 0 < physicalRank t 0) ∧
+        ∀ {j : Nat} {f : Footprint}, fs[j]? = some f → ∀ {p : Sparse.Place}, p ∈ f →
+          PhaseScheduler.Peer.Keeps p t.state t'.state ∧ PhaseScheduler.Peer.Keeps p s.state s'.state := by
+  obtain ⟨empty, length, n, s', run, framed, cycle, rank, keeps⟩ :=
+    match_caller_framed programs policy rel.family.framed rel.loop safe actual
+  subst spawned
+  exact ⟨rfl, length, n, s', run, after_ordinary rel rfl framed cycle actual run, rank, keeps⟩
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Entry
