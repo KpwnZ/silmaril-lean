@@ -91,9 +91,9 @@ theorem compares_of (rules : Discharge ν) (d : Deriv (⊥ : Bool) Γ da db) : C
   | caseBetaR d e f => exact rules (.caseBetaR d e f) trivial trivial
   | caseEta d => exact fun γ ρ => equivalent_caseEta d γ ρ
   | bindOp d e => exact rules (.bindOp d e) trivial trivial
-  | bindLet d e f => exact rules (.bindLet d e f) trivial trivial
-  | bindLetPair d e f => exact rules (.bindLetPair d e f) trivial trivial
-  | bindLetCase d e f g => exact rules (.bindLetCase d e f g) trivial trivial
+  | bindLet d e f => exact fun γ ρ => equivalent_bindLet d e f γ ρ
+  | bindLetPair d e f => exact fun γ ρ => equivalent_bindLetPair d e f γ ρ
+  | bindLetCase d e f g => exact fun γ ρ => equivalent_bindLetCase d e f g γ ρ
   | bindPair d e => exact rules (.bindPair d e) trivial trivial
   | bindCase d e f => exact rules (.bindCase d e f) trivial trivial
   | emptyInitial d e f => exact fun γ ρ => equivalent_emptyInitial d e f γ ρ

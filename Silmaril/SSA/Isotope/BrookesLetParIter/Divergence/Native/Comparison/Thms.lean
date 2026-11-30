@@ -5,6 +5,7 @@ public import Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Native.Renaming.
 public import Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.StructuralLaws.Defs
 public import Silmaril.Semantics.Brookes.Divergence.Composition.StructuralLaws.Defs
 import Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.NonFeedback
+import Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.Sequencing
 
 public section
 
@@ -72,5 +73,41 @@ theorem pure_lowerNative_silentReturn (d : HasType Instr Γ β t A) (hp : Pure (
     let p := lowerNative d γ ρ
     ∃ k a, p.machine.SilentReturn p.entry k a :=
   Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.pure_lowerNative_silentReturn γ ρ d hp
+
+section Sequencing
+
+variable {B C D : SCType}
+
+/-- Reassociate two native single-binder lets while preserving their shared-store steps. -/
+theorem equivalent_bindLet {a : LetIter.LocallyNameless.Tm ν Instr n}
+    {b c : LetIter.LocallyNameless.Tm ν Instr (n + 1)}
+    (ha : HasType Instr Γ β a A) (hb : HasType Instr Γ (.snoc β A) b B)
+    (hc : HasType Instr Γ (.snoc β B) c C) (γ : CtxDen Γ) (ρ : BoundDen β) :
+    (lowerNative (.let₁ (.let₁ ha hb) hc) γ ρ).MutuallySimulates
+      (lowerNative (.let₁ ha (.let₁ hb hc.underBinder)) γ ρ) :=
+  Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.equivalent_bindLet ha hb hc γ ρ
+
+/-- Move a continuation under a pair elimination without changing either bound result. -/
+theorem equivalent_bindLetPair {e : LetIter.LocallyNameless.Tm ν Instr n}
+    {c : LetIter.LocallyNameless.Tm ν Instr (n + 2)}
+    {d : LetIter.LocallyNameless.Tm ν Instr (n + 1)}
+    (he : HasType Instr Γ β e (product A B))
+    (hc : HasType Instr Γ (.snoc (.snoc β A) B) c C) (hd : HasType Instr Γ (.snoc β C) d D)
+    (γ : CtxDen Γ) (ρ : BoundDen β) :
+    (lowerNative (.let₁ (.let₂ he hc) hd) γ ρ).MutuallySimulates
+      (lowerNative (.let₂ he (.let₁ hc (hd.underBinder.underBinder))) γ ρ) :=
+  Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.equivalent_bindLetPair he hc hd γ ρ
+
+/-- Move a continuation into the selected branch of a native sum elimination. -/
+theorem equivalent_bindLetCase {e : LetIter.LocallyNameless.Tm ν Instr n}
+    {l r d : LetIter.LocallyNameless.Tm ν Instr (n + 1)}
+    (he : HasType Instr Γ β e (coprod A B))
+    (hl : HasType Instr Γ (.snoc β A) l C) (hr : HasType Instr Γ (.snoc β B) r C)
+    (hd : HasType Instr Γ (.snoc β C) d D) (γ : CtxDen Γ) (ρ : BoundDen β) :
+    (lowerNative (.let₁ (.case he hl hr) hd) γ ρ).MutuallySimulates
+      (lowerNative (.case he (.let₁ hl hd.underBinder) (.let₁ hr hd.underBinder)) γ ρ) :=
+  Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.equivalent_bindLetCase he hl hr hd γ ρ
+
+end Sequencing
 
 end Silmaril.Isotope.BrookesLetParIter.Divergence.Native

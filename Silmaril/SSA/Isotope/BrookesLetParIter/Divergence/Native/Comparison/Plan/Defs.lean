@@ -34,6 +34,7 @@ def OpenRule : Deriv (⊥ : Bool) Γ da db → Prop
   | .sub _ _ | .op _ | .let₁ _ _ | .pair _ _ | .let₂ _ _ | .inl _ | .inr _ => False
   | .case _ _ _ | .abort _ | .iter _ _ => False
   | .pairEta _ | .caseEta _ | .emptyInitial _ _ _ => False
+  | .bindLet _ _ _ | .bindLetPair _ _ _ | .bindLetCase _ _ _ _ => False
   | _ => True
 
 /-- Each open rule is discharged at its literal typed endpoints, with

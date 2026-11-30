@@ -29,6 +29,21 @@ def castEta : Deriv (⊥ : Bool) Γ (.let₁ castLoad HasType.newest) castLoad :
 theorem nested_cast_eta : Compares castEta :=
   fun γ ρ => equivalent_letEta castLoad γ ρ
 
+def readAgain : HasType Instr Γ (.snoc β Silmaril.unit) (.op (.load false) .unit) word :=
+  .op .unit
+
+def writeResult : HasType Instr Γ (.snoc β word) (.op (.store true) (.bv 0)) Silmaril.unit :=
+  .op (.sub .bv (.refl word))
+
+def castBind : Deriv (⊥ : Bool) Γ (.let₁ (.let₁ castLoad readAgain) writeResult)
+    (.let₁ castLoad (.let₁ readAgain writeResult.underBinder)) :=
+  .bindLet castLoad readAgain writeResult
+
+/-- Reassociation compares the actual typed witness for a nested cast,
+a second load, and a store of that load's result. -/
+theorem nested_cast_bind : Compares castBind :=
+  fun γ ρ => equivalent_bindLet castLoad readAgain writeResult γ ρ
+
 def exactUnit : LetIter.LocallyNameless.Derivation Instr Γ β .unit Silmaril.unit := .unit
 
 def pureDoubleCast : HasType Instr Γ β .unit Silmaril.unit :=
