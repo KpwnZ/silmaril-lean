@@ -38,6 +38,7 @@ type loaderControl struct {
 	Preload   string
 	Marker    string
 	Wrapper   string
+	ListAlias string
 	Tuple     *tupleControl
 	Published []string
 	Prints    []string
@@ -317,6 +318,15 @@ func checkLoader(file *syntax.File, parseError error, control loaderControl) err
 			return fmt.Errorf("want wrapper function %s, got %v", control.Wrapper, globals)
 		}
 	}
+	if control.ListAlias != "" {
+		item, ok := globals[control.ListAlias].(*starlark.List)
+		if len(globals) != wantCount+1 || !ok || item.Len() == 0 ||
+			globals["out"] != item || item.String() != control.Want ||
+			item.SetIndex(0, item.Index(0)) == nil {
+			return fmt.Errorf("want out and %s to share frozen list %s, got %v", control.ListAlias, control.Want, globals)
+		}
+		return nil
+	}
 	if control.Tuple != nil {
 		if control.Tuple.AliasName != "" {
 			wantCount++
@@ -401,9 +411,14 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		failed = true
 	}
+	loops, err := checkGoLoopControls()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		failed = true
+	}
 	if failed {
 		os.Exit(1)
 	}
 	fmt.Printf("Pinned Go matched %d parse expectations, %d module observations, %d loader controls, and %d Go-only controls\n",
-		len(fixtures), modules, loaders, spreads)
+		len(fixtures), modules, loaders, spreads+loops)
 }
