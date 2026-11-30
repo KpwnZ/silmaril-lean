@@ -53,7 +53,7 @@ children = ["silmaril.selftest.truth", "silmaril.selftest.small", "silmaril.self
   "formats.examples",
   "formats.catalogue", "silmaril.selftest.consequence", "silmaril.selftest.wasm_acceptors",
   "silmaril.elf.cli", "silmaril.component_tests", "containers", "calculi.per_constraints.examples",
-  "silmaril.selftest.halting"]
+  "silmaril.selftest.halting", "silmaril.selftest.beeping"]
 
 [[group]]
 name = "calculi.per_constraints.examples"
