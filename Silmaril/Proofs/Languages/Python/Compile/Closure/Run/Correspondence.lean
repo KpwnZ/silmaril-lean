@@ -35,6 +35,7 @@ private theorem prepared_argument_complete {layout : Layout} {source : Body.Expr
   cases translated with
   | name read => cases read <;> rfl
   | text _ => rfl
+  | nullaryCall callee => simp [preparedArgument?, name_read_complete callee]
 
 private theorem prepared_arguments_complete {layout : Layout} {sources : List (Body.Expr layout)}
     {targets : List (PreparedArgument layout)} (translated : PreparedArgumentsTranslation sources targets) :

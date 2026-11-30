@@ -1637,6 +1637,134 @@ and repeated selectors. Inputs, dispatch rows and ordinary ordered
 unit exits must fit the existing admitted named profile.
 [Named Bit selector lists][ssa-ub-named-dispatch-list]
 
+`LiveOutList.compareCallers?` checks both values of the typed Bit caller
+using the same admitted tables, layout and ordered projection. Each
+endpoint supplies its original mutable entry store as a function of the
+caller. Both endpoints must bind the seed correctly at both values.
+Failed admission or seed agreement yields unknown, even when the other
+caller already has a counterexample.
+
+The whole-input cutoff is the maximum of the two existing reachable-pair
+counts. Acceptance compares the original runners for either caller
+under the same deterministic handler and initial state. Rejection
+identifies the caller and a separating handler and initial state on
+that cutoff. The regression admits one pair whose left caller can
+return with a different third Bit at the same exit and final state.
+The right caller succeeds for the same pair.
+[Both caller Bits][ssa-ub-named-dispatch-callers]
+
+`LiveOutList.refinementSentence` installs those same checked rows as typed
+packed dispatcher entries in the existing `CodedModel` institution. The
+terminal row evaluates the full ordered tuple from its typed incoming packet
+and caller before applying the existing selected-exit continuation.
+`Checked.observe_codedEntry` identifies each packed endpoint with the original
+named observation at the agreeing mutable seed. The equation retains the
+ordered exit, tuple, initial and final state, ordinary divergence, primitive
+faults and selected UB.
+
+`compareCallers_satisfies` gives satisfaction for every supported deterministic
+coded model at either Bit. `compareCallers_countermodel` gives a caller, handler
+and separating initial state on the existing whole-input cutoff for that same
+sentence. The regression uses the third-field mismatch and checks that
+selecting the mismatching target exit gives satisfaction. A wrong binding for
+the other caller leaves the verdict unknown even though the sentence has a
+countermodel with the valid caller.
+
+[Named dispatcher refinement sentences][ssa-ub-named-dispatch-sentence]
+
+`CodedModel.renameState` conjugates the deterministic handler by a state
+equivalence. It pulls the initial state back before each call and maps the
+state on successful replies and faults forward. The two original named
+runners and their packed entries commute with this change at the same typed
+caller. Ordered tags, live-out values, ordinary divergence and selected UB
+are retained. `refinementSentence_renameState_iff` gives the satisfaction
+square for both caller Bits, and a permutation of the cutoff carrier moves
+the separating initial state of a rejected comparison within that same
+carrier. The regression swaps states 0 and 1 on both sides of the third-field
+mismatch and checks satisfaction with the target exit selected and
+non-satisfaction with both exits ordinary.
+
+[State transport for named refinement sentences][ssa-ub-named-dispatch-state]
+
+`Profile.renameOpcode` translates the uniform constructor-Bit dispatcher
+along a bijection of opcode alphabets. The renamed table uses the existing
+`CFG.mapOp` and flat instruction relabelling. The inverse bijection transports
+the named compiler signature and its literal interpreter. The model reduct interprets
+each source request at its image, with the same Bit operand, typed reply,
+ordered routing and machine state. Primitive fault and divergence are
+preserved as well.
+
+`Checked.rebindOpcode?` takes a separate admission of the relabelled
+named table and checks its exact numbered readback against the translated
+profile. `refinementSentence_rebindOpcode_iff` proves preservation and
+reflection for these two checked endpoints through the original named and
+packed observations. The ordered result tuple and the selected UB exits
+retain their original decoding. Rejection at the original cutoff yields
+a refuting coded model on that cutoff by the inverse model rebind.
+The regression swaps the polling opcode with the other request opcode.
+Both named executions still return at the same ordered exit and final
+state and differ only at the third Bit. The renamed handler faults on
+the old opcode and replies on its image. Selecting the target exit as UB
+yields satisfaction in the same renamed model.
+
+[Opcode rebinding for named refinement sentences][ssa-ub-named-dispatch-opcode]
+
+`compareCallers_rebindOpcode_eq_iff` connects that satisfaction square
+to the executable verdict. For two exactly paired admitted endpoints,
+the `Option Bool` verdicts coincide precisely when the aggregate
+caller-seed checks agree. With valid seeds, acceptance characterizes
+validity in the coded deterministic models and any rejection supplies
+a model on its side's existing cutoff. The opcode reduct and inverse
+rebind identify the two validity statements. This compares verdict
+tags and permits distinct exhaustive inventories on the two sides.
+Witnesses and cutoff counts can depend on those inventories.
+
+Both failed seed checks give unknown. A failed seed check on just one
+side, or an absent admission while the other side is admitted and has
+valid seeds, gives different verdicts. The poll/flip fixture exercises
+acceptance, rejection, and both of these unmatched-input scenarios.
+Maps that change reply codes or identify opcodes lie outside this
+theorem.
+[Whole-input verdict under opcode rebinding][ssa-ub-named-dispatch-opcode-verdict]
+
+`Checked.compileRenameOpcode` derives the paired admission directly
+from the original for its literal `CFG.mapOp` image under the transported
+signature. Live-out attachment, the empty-record versioner and lexical
+elaboration commute with the opcode map. The certificate carries packet
+closure, the original argument types, and exact first-match numbering
+for the original internal labels and ordered exits. The selectors are
+the same ordered list. The existing rebind checker is also available
+for a separately supplied admission.
+
+`compareCallers_compileRenameOpcode` specializes the verdict equality
+to those compiler outputs. Literal opcode translation uses the same
+caller stores and seed register, so the aggregate checks agree even on
+failure. The poll/flip regression computes acceptance, rejection and
+unknown from the derived admissions.
+[Literal opcode compilation][ssa-ub-named-dispatch-opcode-compilation]
+
+`opcodeInstitution` uses the existing room functor on the groupoid of
+opcode alphabets and bijections. Fix the constructor-Bit request and
+reply types, packet layout, and ordered live-out arity. A sentence
+presents two of the existing dispatcher profiles with their literal
+interpreter and ordered exit selections. Its satisfaction is the
+existing coded refinement relation. The models are the deterministic
+coded handlers at a typed caller. The room functor translates sentences
+covariantly and takes handler reducts contravariantly.
+
+Literal named compilation presents the translated sentence in this
+room. The named graph uses `CFG.mapOp_id` and `CFG.mapOp_comp`.
+Sequential opcode renames also agree with their composite on the
+transported compiler signature, the actual versioned lexical source,
+and the installed coded refinement sentence. Identity renaming recovers
+each of these. The handler reduct satisfies the corresponding identity
+and composition laws. These equalities are on the exposed projections
+of the admission, whose proof-bearing records can have different
+indices. The regression composes `poll ↔ flip` with
+`flip ↔ literal false`, and checks selected-UB acceptance and the
+ordinary third-field rejection for both compilation paths.
+[Opcode groupoid institution][ssa-ub-named-dispatch-opcode-composition]
+
 ## Coverage and gaps
 
 | Language | Refinement and institutions in the repository | UB construction and remaining hypotheses |
@@ -1814,6 +1942,13 @@ lake build --wfail +Silmaril.SSA.Isotope.Institution.UndefinedBehaviour.LambdaSS
 [ssa-ub-named-ordered-liveout-silent]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Thms.lean
 [ssa-ub-named-ordered-identity]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Identity/Thms.lean
 [ssa-ub-open-guarded-silent]: ../../Silmaril/SSA/Isotope/Institution/UndefinedBehaviour/LambdaSSA/Overlay/Shape/Separation/DependentRequestTree/Native/OpenOperands/Step/Silent/Thms.lean
+[ssa-ub-named-dispatch-opcode-composition]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Opcode/Composition/Thms.lean
+[ssa-ub-named-dispatch-opcode-compilation]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Opcode/Compilation/Thms.lean
+[ssa-ub-named-dispatch-opcode-verdict]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Opcode/Verdict/Thms.lean
+[ssa-ub-named-dispatch-opcode]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Opcode/Thms.lean
+[ssa-ub-named-dispatch-state]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/State/Thms.lean
+[ssa-ub-named-dispatch-sentence]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Thms.lean
+[ssa-ub-named-dispatch-callers]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Thms.lean
 [ssa-ub-named-dispatch-list]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Thms.lean
 [ssa-ub-named-dispatch-product]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/Product/Thms.lean
 [ssa-ub-named-packet-dispatch]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/Thms.lean

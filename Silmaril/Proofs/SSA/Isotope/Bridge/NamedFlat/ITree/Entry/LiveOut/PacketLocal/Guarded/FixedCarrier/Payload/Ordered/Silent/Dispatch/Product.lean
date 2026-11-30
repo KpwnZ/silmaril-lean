@@ -34,7 +34,7 @@ open Syntax (Payload StatePrimitives)
 
 attribute [local instance] requestTypes
 
-universe v
+universe v w
 
 variable {Φ : Type} {slots : List Bool} {A : Syntax.Ty}
   (p : Machine Φ slots A) (configs : ConfigurationEnumeration (layout slots))
@@ -64,7 +64,7 @@ private theorem return_tag (q : Packet (layout slots)) (i : Tag) :
   · apply p.return_tag
   · apply p.fallback_tag
 
-private theorem observe_feedback {σ : Type v} (prim : StatePrimitives Φ σ)
+theorem observe_feedback {σ : Type v} (prim : StatePrimitives Φ σ)
     (selected : Tag → Bool) (q : Packet (layout slots)) (s : σ) :
     p.observeAt configs caller q prim s selected =
       (Feedback.close (p.feedback configs caller prim selected) (blockPoint q s)).bind
@@ -82,6 +82,24 @@ private theorem observe_feedback {σ : Type v} (prim : StatePrimitives Φ σ)
   | some result =>
     obtain ⟨origin, head⟩ := result
     cases head <;> simp only [Machine.head, Machine.result, eq]
+
+theorem observe_mapState {σ : Type v} {τ : Type w}
+    (selected : Tag → Bool) (e : σ ↪ τ) (prim : StatePrimitives Φ σ) (other : StatePrimitives Φ τ)
+    (agree : ∀ f a s, other f a (e s) = (prim f a s).mapState e)
+    (q : Packet (layout slots)) (s : σ) :
+    p.observeAt configs caller q other (e s) selected =
+      (p.observeAt configs caller q prim s selected).mapState e := by
+  rw [observe_feedback p configs caller, observe_feedback p configs caller]
+  refine head_feedback_mapState (A := A) (p.head configs caller selected)
+    (fun q i => (p.result configs caller q i).2.val) e prim other agree
+    (p.feedback configs caller prim selected) (p.feedback configs caller other selected)
+    ?_ ?_ selected q s
+  · intro q s
+    have step := feedback_step p configs caller prim selected q s
+    cases h : (p.head configs caller selected q).execute prim s <;> simpa only [h] using step
+  · intro q s
+    have step := feedback_step p configs caller other selected q s
+    cases h : (p.head configs caller selected q).execute other s <;> simpa only [h] using step
 
 private noncomputable def observer (selected : Tag → Bool) :
     HeadObserver.{0,v} (Recognize.signature Φ) (layout slots) where
@@ -115,19 +133,7 @@ private noncomputable def observer (selected : Tag → Bool) :
         rw [feedback_step, steps]⟩)
     rw [observe_feedback p configs caller, loop]
     exact Syntax.diverge_bind _
-  mapState := by
-    intro σ τ e prim other agree q s
-    rw [observe_feedback p configs caller, observe_feedback p configs caller]
-    refine head_feedback_mapState (A := A) (p.head configs caller selected)
-      (fun q i => (p.result configs caller q i).2.val) e prim other agree
-      (p.feedback configs caller prim selected) (p.feedback configs caller other selected)
-      ?_ ?_ selected q s
-    · intro q s
-      have step := feedback_step p configs caller prim selected q s
-      cases h : (p.head configs caller selected q).execute prim s <;> simpa only [h] using step
-    · intro q s
-      have step := feedback_step p configs caller other selected q s
-      cases h : (p.head configs caller selected q).execute other s <;> simpa only [h] using step
+  mapState e prim other agree q s := observe_mapState p configs caller selected e prim other agree q s
 
 section Product
 
@@ -143,14 +149,22 @@ theorem machine_accepts {σ : Type v}
     (observer other configs caller selected') (⟨0, caller⟩, ⟨0, caller⟩)
     (Option.isNone_iff_eq_none.mp yes) prim s
 
-theorem machine_rejects (no : p.checkProduct configs caller other replies selected selected' = false) :
-    let cutoff := p.productCutoff configs caller other replies selected selected'
+theorem machine_rejects_of_le {cutoff : Nat}
+    (bound : p.productCutoff configs caller other replies selected selected' ≤ cutoff)
+    (no : p.checkProduct configs caller other replies selected selected' = false) :
     ∃ (prim : Primitives Φ cutoff) (s : Fin cutoff),
       ¬ p.observeAt configs caller ⟨0, caller⟩ prim s selected ≤
         other.observeAt configs caller ⟨0, caller⟩ prim s selected' :=
   head_witness (observer p configs caller selected) (observer other configs caller selected')
     (start := (⟨0, caller⟩, ⟨0, caller⟩)) (replies := replies) (left := configs) (right := configs)
-    (n := p.productCutoff configs caller other replies selected selected') le_rfl (Option.isNone_eq_false_iff.mp no)
+    (n := cutoff) bound (Option.isNone_eq_false_iff.mp no)
+
+theorem machine_rejects (no : p.checkProduct configs caller other replies selected selected' = false) :
+    let cutoff := p.productCutoff configs caller other replies selected selected'
+    ∃ (prim : Primitives Φ cutoff) (s : Fin cutoff),
+      ¬ p.observeAt configs caller ⟨0, caller⟩ prim s selected ≤
+        other.observeAt configs caller ⟨0, caller⟩ prim s selected' :=
+  machine_rejects_of_le p configs caller other replies selected selected' le_rfl no
 
 end Product
 
