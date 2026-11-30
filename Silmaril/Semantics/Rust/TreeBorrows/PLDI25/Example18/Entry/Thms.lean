@@ -1,0 +1,63 @@
+module
+
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Defs
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry
+
+public section
+namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry
+
+/-- The paired literal InitCall steps produce a live empty token and a call
+with no old operational protectors. Both whole-state and owner validity
+facts survive the call opening. -/
+theorem start_entry_call {programT programS : OpenCall.Program}
+    {scalarRel : OpenCall.ScalarRel} {view : HeapletView} {owners : CallMap}
+    {t s : Sparse.State} (related : StateRel scalarRel view owners t s)
+    (wfT : Source.StateWF t) (wfS : Source.StateWF s) (bound : OwnersBelow owners s.nextTag) :
+    Source.PrimStep (Head programT) .initCall t (.val [.callId s.nextCall]) (initCall t) [] ∧
+    Source.PrimStep (Head programS) .initCall s (.val [.callId s.nextCall]) (initCall s) [] ∧
+    Source.StateWF (initCall t) ∧ Source.StateWF (initCall s) ∧
+    StateRel scalarRel view (ownCall owners s.nextCall []) (initCall t) (initCall s) ∧
+    FreshEntryCall (ownCall owners s.nextCall []) (initCall s) s.nextCall ∧
+    OwnersBelow (ownCall owners s.nextCall []) (initCall s).nextTag :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.start_entry_call related wfT wfS bound
+
+/-- A successful literal mutable one-scalar retag under an operationally
+fresh call creates a strong Reserved tag whose exact initialized footprint
+is the retagged byte. The old allocation can have arbitrary aliases. -/
+theorem retag_reserved_runtime {s next : Sparse.State} {loc : Location} {call : CallId}
+    {old : Sparse.NumericTag} {tree : Sparse.Tree} {parent : Sparse.Item}
+    (lookup : s.blocks loc.1 = some tree)
+    (found : tree.find? (fun item => item.info.tag == old) = some parent)
+    (fresh : NoProtector s call) (run : retag s loc old call = some next) :
+    ReservedRetag next call (parent.info.path ++ [s.nextTag]) loc :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.retag_reserved_runtime lookup found fresh run
+
+/-- For a singleton incoming referent root, prove the literal local copy,
+function-entry retag, pointer writeback and let on both sides. The resulting
+Reserved frame supplies the input of `OpenCall.resume_f_then_g`, together
+with the surviving local cells, the exact new call payload and the related
+public scalar. -/
+theorem retag_setup_reserved {programT programS : OpenCall.Program} {scalarRel : OpenCall.ScalarRel}
+    {view : HeapletView} {owners : CallMap} {t s : Sparse.State} {loc : Location}
+    {old : Sparse.NumericTag} {cell : Sparse.Place} {call : CallId}
+    (related : StateRel scalarRel view owners t s)
+    (wfT : Source.StateWF t) (wfS : Source.StateWF s)
+    (rootT : RootReferent t loc old) (rootS : RootReferent s loc old)
+    (opened : FreshEntryCall owners s call) (bound : OwnersBelow owners s.nextTag)
+    (pointer : PointerCell view t s cell loc old)
+    (publicValue : PublicAt scalarRel t.heap s.heap loc)
+    (argFT argFS argGT argGS : Source.Result) :
+    ∃ tag t' s', tag = [old, s.nextTag] ∧
+      Source.Steps (Head programT) 4 (retagThen cell call (beforeF cell call argFT argGT true))
+        t (beforeF cell call argFT argGT true) t' ∧
+      Source.Steps (Head programS) 4 (retagThen cell call (beforeF cell call argFS argGS false))
+        s (beforeF cell call argFS argGS false) s' ∧
+      OpenCall.FramedState scalarRel view (ownCall owners call [(tag, loc)])
+        call tag cell.location loc (.reserved false) t' s' ∧
+      Source.StateWF t' ∧ LocalCleanup t' s' loc cell.location cell.tag ∧
+      OwnersBelow (ownCall owners call [(tag, loc)]) s'.nextTag ∧
+      PublicAt scalarRel t'.heap s'.heap loc :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.retag_setup_reserved
+    related wfT wfS rootT rootS opened bound pointer publicValue argFT argFS argGT argGS
+
+end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry
