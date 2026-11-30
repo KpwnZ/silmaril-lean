@@ -143,6 +143,18 @@ private theorem public_head_steps {targetProgram sourceProgram : Program} {scala
   | write size _ _ presentT presentS blockT blockS accessT accessS _ =>
     exact ⟨fixed_write size presentT blockT accessT, fixed_write size presentS blockS accessS⟩
 
+theorem public_head_match {targetProgram sourceProgram : Program} {scalarRel : ScalarRel}
+    {view : HeapletView} {owners : CallMap} {call : CallId} {tag : Tag}
+    {pointerCell loc : Location} {phase : Permission}
+    {t s t' s' : Sparse.State} {et es et' es' : Source.Expr}
+    (step : PublicHead targetProgram sourceProgram scalarRel view owners loc et t et' t' es s es' s')
+    (framed : FramedState scalarRel view owners call tag pointerCell loc phase t s) :
+    Head targetProgram et t et' t' [] ∧ Head sourceProgram es s es' s' [] ∧
+      FramedState scalarRel view owners call tag pointerCell loc phase t' s' ∧
+      PreservesCaller view owners loc t s t' s' := by
+  obtain ⟨target, source⟩ := public_head_steps step
+  exact ⟨target, source, public_head_frames step framed⟩
+
 private theorem seq_step {program : Program} {s s' : Sparse.State} {e e' rest : Source.Expr}
     {frames : List Source.Frame} (step : Head program e s e' s' []) :
     leaf program s (seq (Source.fill frames e) rest) (.inl (seq (Source.fill frames e') rest)) s' := by
@@ -210,7 +222,7 @@ private theorem append_local {step : LeafStep} {n m : Nat} {first mid last : Thr
   | refl => exact nextRun
   | cons head _ ih => exact .cons head (ih nextRun)
 
-private theorem append_runs {stepT stepS : LeafStep} {firstT firstS midT midS lastT lastS : Thread}
+theorem continuation_run_append {stepT stepS : LeafStep} {firstT firstS midT midS lastT lastS : Thread}
     {t s midStateT midStateS t' s' : Sparse.State}
     (first : ContinuationRun stepT stepS firstT firstS midT midS t s midStateT midStateS)
     (next : ContinuationRun stepT stepS midT midS lastT lastS midStateT midStateS t' s') :
@@ -263,7 +275,7 @@ theorem resume_f_then_g {programT programS : Program} {stepT stepS : LeafStep} {
   obtain ⟨runActivation, framedG⟩ := activation framedF
   obtain ⟨runG, _, finalFrame, kept⟩ := resume_call (restT := afterG pointerCell call true)
     (restS := afterG pointerCell call false) lookupGT lookupGS gBody framedG
-  exact ⟨append_runs (append_runs (lift_runs includesT includesS runF) runActivation)
+  exact ⟨continuation_run_append (continuation_run_append (lift_runs includesT includesS runF) runActivation)
     (lift_runs includesT includesS runG), finalFrame, frame_activated finalFrame.frame, kept⟩
 
 private theorem preserve_local_cell {s s' : Sparse.State} {loc : Location} {tag : Sparse.NumericTag}
