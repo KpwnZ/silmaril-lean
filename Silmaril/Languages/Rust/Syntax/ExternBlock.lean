@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Rust.Attribute.Defs
+public import Silmaril.Languages.Rust.Grammar.MacroInvocation
 public import Silmaril.Languages.Rust.Syntax.AssociatedFunction.Defs
 public import Silmaril.Languages.Rust.Syntax.Visibility.Defs
 
@@ -84,6 +85,26 @@ structure ForeignItem where
   semiSpan : Span
   visibility : Option Visibility := none
 
+/-- A written foreign macro invocation and its outer decoration. Parentheses
+and brackets have a semicolon. Brace invocations end at the closing brace. -/
+structure ForeignMacroInvocation where
+  outerAttrs : List Attribute
+  invocation : MacroInvocation
+  semiSpan : Option Span
+
+/-- From the path through the invocation's last written token. -/
+def ForeignMacroInvocation.span (item : ForeignMacroInvocation) : Span :=
+  ⟨item.invocation.span.startByte, (item.semiSpan.getD item.invocation.payload.closeSpan).endByte⟩
+
+/-- An entry in an extern block's ordered body. -/
+inductive ForeignMember where
+  | declaration (item : ForeignItem)
+  | macroInvocation (item : ForeignMacroInvocation)
+
+def ForeignMember.span : ForeignMember → Span
+  | .declaration item => item.span
+  | .macroInvocation item => item.span
+
 /-- A block from `unsafe` through the closing brace, excluding outer decoration.
 `abi = none` records that the ABI was omitted in the source. `innerAttrs`
 holds the attributes at the start of the body in source order. -/
@@ -94,7 +115,13 @@ structure ExternBlock where
   abi : Option ExternAbi
   openBrace : Span
   closeBrace : Span
-  items : List ForeignItem
+  members : List ForeignMember
   innerAttrs : List Attribute := []
+
+/-- The block's written function and static declarations in source order. -/
+def ExternBlock.items (block : ExternBlock) : List ForeignItem :=
+  block.members.filterMap fun
+    | .declaration item => some item
+    | .macroInvocation _ => none
 
 end Silmaril.Languages.Rust

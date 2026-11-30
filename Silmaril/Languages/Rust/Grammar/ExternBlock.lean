@@ -157,22 +157,47 @@ private def parseForeignDeclaration (allowVariadic : Bool) (eofByte : Nat) (tree
   | .leaf span (.word "static") :: afterStatic => parseForeignStatic eofByte span afterStatic
   | _ => throw (expected eofByte trees "a foreign fn or static declaration")
 
-private def parseForeignItem (allowVariadic : Bool) (eofByte : Nat) (trees : List TokenTree) :
-    Except Diagnostic (ForeignItem × List TokenTree) := do
-  let (outerAttrs, rest) ← ItemSequence.parseOuterAttrs eofByte trees
-  let (visibility, rest) ← parseVisibilityPrefix rest
-  let start := rest.head?.elim eofByte (·.span.startByte)
-  let (safety, rest) := splitForeignSafety rest
-  let (declaration, semiSpan, suffix) ← parseForeignDeclaration allowVariadic eofByte rest
-  return (⟨⟨start, semiSpan.endByte⟩, outerAttrs, safety, declaration, semiSpan, visibility⟩, suffix)
+private def foreignMacroTerminator (eofByte : Nat) (delimiter : Delimiter)
+    (trees : List TokenTree) : Except Diagnostic (Option Span × List TokenTree) :=
+  match delimiter, trees with
+  | .brace, _ => .ok (none, trees)
+  | _, .leaf semiSpan (.punct ';' _) :: rest => .ok (some semiSpan, rest)
+  | _, _ => .error (expected eofByte trees "; after foreign macro invocation")
 
-private def parseForeignItems (allowVariadic : Bool) (eofByte : Nat) :
-    Nat → List TokenTree → List ForeignItem → Except Diagnostic (List ForeignItem)
+private def rejectForeignMacroVisibility : Option Visibility → Except Diagnostic Unit
+  | none => .ok ()
+  | some visibility =>
+    let span := match visibility with
+      | .pub span => span
+      | .restricted pubSpan _ _ _ closeSpan | .restrictedIn pubSpan _ _ _ closeSpan =>
+        ⟨pubSpan.startByte, closeSpan.endByte⟩
+    .error (unsupported span "visibility is not allowed on foreign macro invocations")
+
+private def parseForeignMember (allowVariadic : Bool) (eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (ForeignMember × List TokenTree) := do
+  let (outerAttrs, rest) ← ItemSequence.parseOuterAttrs eofByte trees
+  let (visibility, input) ← parseVisibilityPrefix rest
+  let (safety, afterSafety) := splitForeignSafety input
+  match parseForeignDeclaration allowVariadic eofByte afterSafety with
+  | .ok (declaration, semiSpan, suffix) =>
+    let start := input.head?.elim eofByte (·.span.startByte)
+    return (.declaration ⟨⟨start, semiSpan.endByte⟩, outerAttrs, safety, declaration, semiSpan, visibility⟩, suffix)
+  | .error declarationError =>
+    -- Try the original input, since `safe` can be a path segment.
+    match parseBareMacroInvocationPrefix eofByte input with
+    | .error _ => throw declarationError
+    | .ok (invocation, rest) =>
+      rejectForeignMacroVisibility visibility
+      let (semi, suffix) ← foreignMacroTerminator eofByte invocation.payload.delimiter rest
+      return (.macroInvocation ⟨outerAttrs, invocation, semi⟩, suffix)
+
+private def parseForeignMembers (allowVariadic : Bool) (eofByte : Nat) :
+    Nat → List TokenTree → List ForeignMember → Except Diagnostic (List ForeignMember)
   | _, [], itemsRev => .ok itemsRev.reverse
   | 0, tree :: _, _ => .error (unsupported tree.span "parser recursion budget exhausted")
   | fuel + 1, trees, itemsRev => do
-    let (item, rest) ← parseForeignItem allowVariadic eofByte trees
-    parseForeignItems allowVariadic eofByte fuel rest (item :: itemsRev)
+    let (item, rest) ← parseForeignMember allowVariadic eofByte trees
+    parseForeignMembers allowVariadic eofByte fuel rest (item :: itemsRev)
 
 private def parseExternInnerAttrs (eofByte : Nat) :
     List TokenTree → Except Diagnostic (List Attribute × List TokenTree)
@@ -200,9 +225,9 @@ public def parseExternBlockPrefix (eofByte : Nat) (trees : List TokenTree) :
   let .group .brace openBrace closeBrace children :: suffix := rest
     | throw (expected eofByte rest "extern block braces")
   let (attrs, members) ← parseExternInnerAttrs closeBrace.startByte children
-  let items ← parseForeignItems (supportsForeignVariadicAbi abi)
+  let body ← parseForeignMembers (supportsForeignVariadicAbi abi)
     closeBrace.startByte members.length members []
   return (⟨⟨unsafeSpan.startByte, closeBrace.endByte⟩, unsafeSpan, externSpan, abi,
-    openBrace, closeBrace, items, attrs⟩, suffix)
+    openBrace, closeBrace, body, attrs⟩, suffix)
 
 end Silmaril.Languages.Rust.Grammar

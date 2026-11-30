@@ -5,6 +5,7 @@ import all Silmaril.Languages.Rust.Grammar.ExternBlock.Defs
 import all Silmaril.Languages.Rust.Grammar.ExternBlock
 import Silmaril.Languages.Rust.Grammar.ExternBlock.Abi.Thms
 import Silmaril.Languages.Rust.Grammar.ItemSequence
+import Silmaril.Languages.Rust.Grammar.MacroInvocation.Thms
 import Silmaril.Languages.Rust.Grammar.Parser
 import all Silmaril.Languages.Rust.Grammar.SimplePath
 import Silmaril.Languages.Rust.Grammar.Visibility.Thms
@@ -449,10 +450,71 @@ private theorem splitForeignSafety_complete {allowVariadic : Bool} {eofByte : Na
   | safe => rfl
   | «unsafe» => rfl
 
-private theorem parseForeignItem_sound {allowVariadic : Bool} {eofByte : Nat} {trees rest : List TokenTree}
-    {item : ForeignItem} (h : parseForeignItem allowVariadic eofByte trees = .ok (item, rest)) :
-    ForeignItemPrefix productionForeignMemberGrammar allowVariadic eofByte trees item rest := by
-  unfold parseForeignItem at h
+private theorem foreignMacroTerminator_sound {eofByte : Nat} {delimiter : Delimiter}
+    {trees rest : List TokenTree} {semi : Option Span}
+    (h : foreignMacroTerminator eofByte delimiter trees = .ok (semi, rest)) :
+    ForeignMacroTerminator delimiter trees semi rest := by
+  unfold foreignMacroTerminator at h
+  split at h
+  · cases h; exact .brace
+  · cases h
+    cases delimiter
+    · exact .paren
+    · contradiction
+    · exact .bracket
+  · contradiction
+
+private theorem foreignMacroTerminator_complete {eofByte : Nat} {delimiter : Delimiter}
+    {trees rest : List TokenTree} {semi : Option Span}
+    (h : ForeignMacroTerminator delimiter trees semi rest) :
+    foreignMacroTerminator eofByte delimiter trees = .ok (semi, rest) := by
+  cases h <;> rfl
+
+private theorem reservedNotSimplePath {spelling : String}
+    (notKeyword : spelling ∉ ["crate", "self", "super"]) (unraw : rawIdentText spelling = none)
+    (reserved : isRust2024Reserved spelling = true) : ¬ SimplePathWord spelling := by
+  intro head
+  cases head with
+  | keyword member => exact notKeyword member
+  | plain _ _ _ unreserved => simp [reserved] at unreserved
+  | raw rawWord _ _ _ => simp [unraw] at rawWord
+
+private theorem bareMacroSkipsForeignDeclaration {allowVariadic : Bool} {eofByte : Nat}
+    {trees rest : List TokenTree} {invocation : MacroInvocation}
+    (h : BareMacroInvocationPrefix trees invocation rest) :
+    ∃ diagnostic, parseForeignDeclaration allowVariadic eofByte (splitForeignSafety trees).2 =
+      .error diagnostic := by
+  cases h with
+  | invocation writtenPath =>
+    cases writtenPath with
+    | path root head tail =>
+      cases root with
+      | rooted separator =>
+        cases separator
+        exact ⟨_, rfl⟩
+      | omitted noSeparator =>
+        rename_i spelling _
+        by_cases safe : spelling = "safe"
+        · subst spelling
+          cases tail with
+          | stop => exact ⟨_, rfl⟩
+          | step separator _ _ =>
+            cases separator
+            exact ⟨_, rfl⟩
+        · have noUnsafe : spelling ≠ "unsafe" := fun eq =>
+            reservedNotSimplePath (spelling := "unsafe") (by decide) (by decide) (by decide) (eq ▸ head)
+          have noFn : spelling ≠ "fn" := fun eq =>
+            reservedNotSimplePath (spelling := "fn") (by decide) (by decide) (by decide) (eq ▸ head)
+          have noStatic : spelling ≠ "static" := fun eq =>
+            reservedNotSimplePath (spelling := "static") (by decide) (by decide) (by decide) (eq ▸ head)
+          exact ⟨_, by
+            simp [splitForeignSafety, parseForeignDeclaration, safe, noUnsafe, noFn, noStatic]
+            rfl⟩
+
+private theorem parseForeignMember_sound {allowVariadic : Bool} {eofByte : Nat} {trees rest : List TokenTree}
+    {item : ForeignMember} (h : parseForeignMember allowVariadic eofByte trees = .ok (item, rest)) :
+    ForeignMemberPrefix productionForeignMemberGrammar allowVariadic eofByte trees item rest := by
+  unfold parseForeignMember at h
   cases attrsResult : ItemSequence.parseOuterAttrs eofByte trees with
   | error => simp [attrsResult, bind, Except.bind] at h
   | ok result =>
@@ -461,34 +523,64 @@ private theorem parseForeignItem_sound {allowVariadic : Bool} {eofByte : Nat} {t
     cases visResult : parseVisibilityPrefix afterAttrs with
     | error => simp [visResult] at h
     | ok result =>
-      obtain ⟨visibility, afterVisibility⟩ := result
+      obtain ⟨visibility, input⟩ := result
       simp only [visResult] at h
       have writtenVisibility := parseVisibilityPrefix_sound visResult
-      have writtenSafety := splitForeignSafety_sound (trees := afterVisibility)
-      cases selected : splitForeignSafety afterVisibility with
+      have writtenSafety := splitForeignSafety_sound (trees := input)
+      cases selected : splitForeignSafety input with
       | mk safety afterSafety =>
         simp only [selected] at h writtenSafety
-        cases parsed : parseForeignDeclaration allowVariadic eofByte afterSafety with
-        | error => simp [parsed] at h
+        cases declarationResult : parseForeignDeclaration allowVariadic eofByte afterSafety with
         | ok result =>
           obtain ⟨declaration, semi, suffix⟩ := result
-          simp only [parsed] at h
+          simp only [declarationResult] at h
           cases h
           obtain ⟨tokens, qualifier, rfl⟩ := writtenSafety
-          exact .item attrsResult writtenVisibility qualifier (parseForeignDeclaration_sound parsed)
+          exact .declaration (.item attrsResult writtenVisibility qualifier
+            (parseForeignDeclaration_sound declarationResult))
+        | error diagnostic =>
+          simp only [declarationResult] at h
+          cases macroResult : parseBareMacroInvocationPrefix eofByte input with
+          | error => simp [macroResult] at h
+          | ok result =>
+            obtain ⟨invocation, afterInvocation⟩ := result
+            cases visibility with
+            | some _ => simp [macroResult, rejectForeignMacroVisibility] at h
+            | none =>
+              simp only [macroResult, rejectForeignMacroVisibility] at h
+              cases terminatorResult : foreignMacroTerminator eofByte invocation.payload.delimiter afterInvocation with
+              | error => simp [terminatorResult] at h
+              | ok result =>
+                obtain ⟨semi, suffix⟩ := result
+                simp only [terminatorResult] at h
+                cases h
+                cases writtenVisibility with
+                | omitted noPub =>
+                  exact .macroInvocation attrsResult (.omitted noPub)
+                    (parseBareMacroInvocationPrefix_sound macroResult)
+                    (foreignMacroTerminator_sound terminatorResult)
 
-private theorem parseForeignItem_complete {allowVariadic : Bool} {eofByte : Nat} {trees rest : List TokenTree}
-    {item : ForeignItem} (h : ForeignItemPrefix productionForeignMemberGrammar allowVariadic eofByte trees item rest) :
-    parseForeignItem allowVariadic eofByte trees = .ok (item, rest) := by
+private theorem parseForeignMember_complete {allowVariadic : Bool} {eofByte : Nat} {trees rest : List TokenTree}
+    {item : ForeignMember} (h : ForeignMemberPrefix productionForeignMemberGrammar allowVariadic eofByte trees item rest) :
+    parseForeignMember allowVariadic eofByte trees = .ok (item, rest) := by
   cases h with
-  | item attributes visibility qualifier written =>
+  | declaration written =>
+    cases written with
+    | item attributes visibility qualifier written =>
+      simp only [productionForeignMemberGrammar] at attributes
+      simp [parseForeignMember, attributes, parseVisibilityPrefix_complete visibility,
+        splitForeignSafety_complete qualifier written, parseForeignDeclaration_complete written,
+        bind, Except.bind, pure, Except.pure]
+  | macroInvocation attributes visibility written terminator =>
     simp only [productionForeignMemberGrammar] at attributes
-    simp [parseForeignItem, attributes, parseVisibilityPrefix_complete visibility,
-      splitForeignSafety_complete qualifier written,
-      parseForeignDeclaration_complete written, bind, Except.bind, pure, Except.pure]
+    obtain ⟨diagnostic, failed⟩ := bareMacroSkipsForeignDeclaration (allowVariadic := allowVariadic)
+      (eofByte := eofByte) written
+    simp only [parseForeignMember, attributes, parseVisibilityPrefix_complete visibility, bind, Except.bind]
+    rw [failed, parseBareMacroInvocationPrefix_complete (eofByte := eofByte) written]
+    simp [rejectForeignMacroVisibility, foreignMacroTerminator_complete terminator, pure, Except.pure]
 
-private theorem parseForeignItems_sound {allowVariadic : Bool} {eofByte budget : Nat} {trees : List TokenTree}
-    {acc items : List ForeignItem} (h : parseForeignItems allowVariadic eofByte budget trees acc = .ok items) :
+private theorem parseForeignMembers_sound {allowVariadic : Bool} {eofByte budget : Nat} {trees : List TokenTree}
+    {acc items : List ForeignMember} (h : parseForeignMembers allowVariadic eofByte budget trees acc = .ok items) :
     ∃ members, ForeignMembers productionForeignMemberGrammar allowVariadic eofByte budget trees members ∧
       items = acc.reverse ++ members := by
   induction budget generalizing trees acc items with
@@ -500,24 +592,24 @@ private theorem parseForeignItems_sound {allowVariadic : Bool} {eofByte budget :
     cases trees with
     | nil => cases h; exact ⟨[], .nil, by simp⟩
     | cons first trees =>
-      simp only [parseForeignItems] at h
-      cases parsed : parseForeignItem allowVariadic eofByte (first :: trees) with
+      simp only [parseForeignMembers] at h
+      cases parsed : parseForeignMember allowVariadic eofByte (first :: trees) with
       | error => simp [parsed, bind, Except.bind] at h
       | ok result =>
         obtain ⟨item, rest⟩ := result
         simp only [parsed, bind, Except.bind] at h
         obtain ⟨members, tail, rfl⟩ := ih h
-        exact ⟨item :: members, .cons (parseForeignItem_sound parsed) tail, by simp⟩
+        exact ⟨item :: members, .cons (parseForeignMember_sound parsed) tail, by simp⟩
 
-private theorem parseForeignItems_complete {allowVariadic : Bool} {eofByte budget : Nat} {trees : List TokenTree}
-    {items : List ForeignItem}
+private theorem parseForeignMembers_complete {allowVariadic : Bool} {eofByte budget : Nat} {trees : List TokenTree}
+    {items : List ForeignMember}
     (h : ForeignMembers productionForeignMemberGrammar allowVariadic eofByte budget trees items)
-    (acc : List ForeignItem) :
-    parseForeignItems allowVariadic eofByte budget trees acc = .ok (acc.reverse ++ items) := by
+    (acc : List ForeignMember) :
+    parseForeignMembers allowVariadic eofByte budget trees acc = .ok (acc.reverse ++ items) := by
   induction h generalizing acc with
-  | nil => simp [parseForeignItems]
+  | nil => simp [parseForeignMembers]
   | cons head _ ih =>
-    simp [parseForeignItems, parseForeignItem_complete head, bind, Except.bind, ih]
+    simp [parseForeignMembers, parseForeignMember_complete head, bind, Except.bind, ih]
 
 private theorem parseExternInnerAttrs_sound {eofByte : Nat} {trees rest : List TokenTree}
     {attrs : List Attribute} (h : parseExternInnerAttrs eofByte trees = .ok (attrs, rest)) :
@@ -583,14 +675,14 @@ theorem parseExternBlockPrefix_sound {eofByte : Nat} {trees rest : List TokenTre
           | ok result =>
             obtain ⟨attrs, members⟩ := result
             simp only [parsedAttrs] at h
-            cases parsedBody : parseForeignItems (supportsForeignVariadicAbi abi)
+            cases parsedBody : parseForeignMembers (supportsForeignVariadicAbi abi)
                 closeBrace.startByte members.length members [] with
             | error => simp [parsedBody] at h
             | ok items =>
               simp only [parsedBody] at h
               cases h
               obtain ⟨tokens, writtenAbi, rfl⟩ := parseAbi_sound parsedAbi
-              obtain ⟨items, body, rfl⟩ := parseForeignItems_sound parsedBody
+              obtain ⟨items, body, rfl⟩ := parseForeignMembers_sound parsedBody
               exact .block writtenAbi supportsForeignVariadicAbi_iff
                 (parseExternInnerAttrs_sound parsedAttrs) body
         · contradiction
@@ -604,7 +696,7 @@ theorem parseExternBlockPrefix_complete {eofByte : Nat} {trees rest : List Token
   | block writtenAbi eligibility innerAttrs body =>
     have allowed := Bool.eq_iff_iff.mpr (supportsForeignVariadicAbi_iff.trans eligibility.symm)
     simp [parseExternBlockPrefix, parseAbi_complete writtenAbi, allowed,
-      parseExternInnerAttrs_complete innerAttrs, parseForeignItems_complete body [],
+      parseExternInnerAttrs_complete innerAttrs, parseForeignMembers_complete body [],
       bind, Except.bind, pure, Except.pure]
 
 end Silmaril.Proofs.Languages.Rust.Grammar

@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Rust.Grammar.Attribute
 public import Silmaril.Languages.Rust.Grammar.ExternBlock
+public import Silmaril.Languages.Rust.Grammar.MacroInvocation.Defs
 public import Silmaril.Languages.Rust.Grammar.SimplePath.Defs
 public import Silmaril.Languages.Rust.Grammar.Visibility.Defs
 import Silmaril.Languages.Rust.Grammar.ItemSequence
@@ -200,16 +201,40 @@ public inductive ForeignItemPrefix (shared : ForeignMemberGrammar) (allowVariadi
         ⟨⟨(qualifier ++ declarationInput).head?.elim eofByte (·.span.startByte), semi.endByte⟩,
           attrs, safety, declaration, semi, visibility⟩ rest
 
+/-- Parenthesis and bracket invocations consume a semicolon. A brace
+invocation consumes no terminator and leaves its original suffix verbatim. -/
+public inductive ForeignMacroTerminator : Delimiter → List TokenTree → Option Span → List TokenTree → Prop where
+  | brace {rest : List TokenTree} : ForeignMacroTerminator .brace rest none rest
+  | paren {semi : Span} {spacing : Spacing} {rest : List TokenTree} :
+      ForeignMacroTerminator .paren (.leaf semi (.punct ';' spacing) :: rest) (some semi) rest
+  | bracket {semi : Span} {spacing : Spacing} {rest : List TokenTree} :
+      ForeignMacroTerminator .bracket (.leaf semi (.punct ';' spacing) :: rest) (some semi) rest
+
+/-- A declaration or a macro invocation with outer attributes. The macro
+branch requires absent visibility and a bare path, bang and group. -/
+public inductive ForeignMemberPrefix (shared : ForeignMemberGrammar) (allowVariadic : Bool) (eofByte : Nat) :
+    List TokenTree → ForeignMember → List TokenTree → Prop where
+  | declaration {trees rest : List TokenTree} {item : ForeignItem}
+      (written : ForeignItemPrefix shared allowVariadic eofByte trees item rest) :
+      ForeignMemberPrefix shared allowVariadic eofByte trees (.declaration item) rest
+  | macroInvocation {trees input afterInvocation rest : List TokenTree} {attrs : List Attribute}
+      {invocation : MacroInvocation} {semi : Option Span}
+      (attributes : shared.outerAttrs eofByte trees attrs input)
+      (noVisibility : VisibilityPrefix input none input)
+      (written : BareMacroInvocationPrefix input invocation afterInvocation)
+      (terminator : ForeignMacroTerminator invocation.payload.delimiter afterInvocation semi rest) :
+      ForeignMemberPrefix shared allowVariadic eofByte trees (.macroInvocation ⟨attrs, invocation, semi⟩) rest
+
 /-- All brace children are consumed in member order. The bound counts member
 steps and is initially the number of child siblings. This includes the actual
 loop's success on empty input at budget zero, without a decrease assumption
 on the shared productions. -/
 public inductive ForeignMembers (shared : ForeignMemberGrammar) (allowVariadic : Bool) (eofByte : Nat) :
-    Nat → List TokenTree → List ForeignItem → Prop where
+    Nat → List TokenTree → List ForeignMember → Prop where
   | nil {budget : Nat} : ForeignMembers shared allowVariadic eofByte budget [] []
   | cons {budget : Nat} {first : TokenTree} {trees rest : List TokenTree}
-      {item : ForeignItem} {items : List ForeignItem}
-      (head : ForeignItemPrefix shared allowVariadic eofByte (first :: trees) item rest)
+      {item : ForeignMember} {items : List ForeignMember}
+      (head : ForeignMemberPrefix shared allowVariadic eofByte (first :: trees) item rest)
       (tail : ForeignMembers shared allowVariadic eofByte budget rest items) :
       ForeignMembers shared allowVariadic eofByte (budget + 1) (first :: trees) (item :: items)
 
@@ -239,7 +264,7 @@ public inductive ExternBlockPrefix (shared : ForeignMemberGrammar) :
     List TokenTree → ExternBlock → List TokenTree → Prop where
   | block {unsafeSpan externSpan openBrace closeBrace : Span} {abi : Option ExternAbi}
       {allowVariadic : Bool}
-      {abiTokens children members rest : List TokenTree} {items : List ForeignItem}
+      {abiTokens children members rest : List TokenTree} {items : List ForeignMember}
       {attrs : List Attribute}
       (writtenAbi : ExternAbiTokens abiTokens abi)
       (eligibility : allowVariadic = true ↔ ExternAbiVariadic abi)
