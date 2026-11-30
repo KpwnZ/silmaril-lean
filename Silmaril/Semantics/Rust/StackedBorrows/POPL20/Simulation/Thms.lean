@@ -35,12 +35,11 @@ given its intermediate global simulation at the two initial configurations.
 Establishing that hypothesis from the local function simulations is the job of
 [`sim_local_conf_sim`](https://gitlab.mpi-sws.org/FP/stacked-borrows/blob/1e98a4b8b70684247390b3cfee5c68b1a889ab30/theories/sim/local_adequacy.v#L82-87)
 and the initial main-call construction in `program.v`.
-The local proof uses
-[`fill_step_inv_2`](https://gitlab.mpi-sws.org/FP/stacked-borrows/blob/1e98a4b8b70684247390b3cfee5c68b1a889ab30/theories/sim/local_adequacy.v#L10-17):
-from `ThreadStep ft (ctx.plug e, before) (dst, after)`, obtain either
-`∃ e', dst = ctx.plug e' ∧ ThreadStep ft (e, before) (e', after)` or
-`∃ result, e.toResult = some result`.
-The first branch uses [`fill_tstep_inv`](https://gitlab.mpi-sws.org/FP/stacked-borrows/blob/1e98a4b8b70684247390b3cfee5c68b1a889ab30/theories/lang/steps_inversion.v#L78-89). -/
+The context inversion used at returns and calls is available as
+`ThreadStep.fill_step_inv_2` in `ContextDecomposition.Thms`.
+The [local-to-global proof](https://gitlab.mpi-sws.org/FP/stacked-borrows/blob/1e98a4b8b70684247390b3cfee5c68b1a889ab30/theories/sim/local_adequacy.v#L82-232)
+also needs resource-indexed body and function simulation, world satisfaction,
+related results, and the call-stack continuations. -/
 theorem behavesProgram_of_globalSim {fs ft : FunctionEnv} {idx : Nat}
     (sim : GlobalSim fs ft idx ThreadConfig.initial ThreadConfig.initial)
     {obs : Observation} (behavior : BehavesProgram ft obs) : BehavesProgram fs obs :=
