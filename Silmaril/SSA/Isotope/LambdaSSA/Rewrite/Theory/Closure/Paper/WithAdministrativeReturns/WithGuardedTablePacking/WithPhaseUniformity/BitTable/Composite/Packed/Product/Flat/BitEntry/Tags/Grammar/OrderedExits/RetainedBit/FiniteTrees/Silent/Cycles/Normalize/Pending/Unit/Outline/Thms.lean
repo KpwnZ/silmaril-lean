@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Outline.Defs
+public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Outline.Trim.Thms
 public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Thms
 
 import Silmaril.Proofs.SSA.Isotope.LambdaSSA.Rewrite.Paper.WithAdministrativeReturns.GuardedTablePacking.PhaseUniformity.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Outline.Replay
@@ -42,6 +42,12 @@ theorem outline_replay (rows : Fin (N+1) → Plan N m) (a : Bool → ResidualAct
     WithGuardedTablePacking.Eqv false [Bit] (selectedUnitCFG rows a) (selected rows a) (Bits m) :=
   outline_proof rows a
 
+/-- Read either compact public selector back at its exact flat position. -/
+theorem compact_select_map (rows : Fin (N+1) → Plan N m) (a : Bool → ResidualAction N m) (b : Bool)
+    (entry : Safe rows (.stop (ResidualAction.toTransfer (a b)))) :
+    ((compact rows a).select b).map (Trim.place (flat rows)) = (a b).map (baseTag rows) :=
+  compact_select_map_proof rows a b entry
+
 theorem safe_unit_replay (rows : Fin (N+1) → Plan N m) (a : Bool → ResidualAction N m)
     (spin : rows 0 = spinPlan N m) (safe : ∀ j, Safe rows (rows j))
     (entry : ∀ b, Safe rows (.stop (ResidualAction.toTransfer (a b)))) :
@@ -54,6 +60,12 @@ theorem ranked_unit_replay {rows : Fin (N+1) → Plan N m} (h : RankedHops rows)
     ∃ (k : Nat) (g : UnitTable k m) (a : Bool → ResidualAction k m),
       WithPhaseUniformity.Eqv false [Bit] (h.normalized entry) (g.enter a) (Bits m) :=
   ranked_outline_proof h entry
+
+/-- The executable compiler replays the written CFG at the selected header. -/
+theorem compile_replay (t : Table K m) (i : Fin (K+1)) :
+    WithPhaseUniformity.Eqv false [Bit] (t.enter i)
+      (compile t i).enter (Bits m) :=
+  compile_replay_proof t i
 
 /-- Every finite positional retained-Bit table has a native literal
 Unit presentation at any selected header. -/

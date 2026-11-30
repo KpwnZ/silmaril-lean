@@ -24,9 +24,9 @@ exchange word, and a pending tag or ordered return present on
 exactly one side. The fuel invariant also rules out exhaustion
 on rejected inputs.
 
-The inputs are literal `UnitTable` values and their selectors.
-The original retained-Bit outlining theorem still uses classical
-silent-orbit classification and classical reindexing of active rows.
+This module compares literal `UnitTable` values and their selectors.
+The `Source.Thms` header composes it with executable normalization
+from written positional retained-Bit tables.
 -/
 
 public section

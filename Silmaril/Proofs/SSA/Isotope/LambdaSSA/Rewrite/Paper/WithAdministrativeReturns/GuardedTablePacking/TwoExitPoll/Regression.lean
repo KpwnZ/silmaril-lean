@@ -1,5 +1,7 @@
 module
 
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Source.Thms
+meta import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Source.Defs
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Orbit.Normalize.Thms
 
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Thms
@@ -1578,6 +1580,34 @@ example : Pending.Check.counterexample revisits revisits (fun _ => .jump 0) (fun
 
 open RetainedBit.FiniteTrees.Silent.Cycles in
 example : Pending.Check.counterexample revisits revisits (fun _ => .jump 1) (fun _ => .jump 1) = none := rfl
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : Pending.Check.Source.compare (nestedProbe false) (outlinedProbe false) = true := by decide
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : Pending.Check.Source.compare (nestedProbe false) (outlinedProbe true) = false := by decide
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : Pending.Check.Source.counterexample (nestedProbe false) (outlinedProbe true) =
+    some changedQueryWitness := rfl
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : changedQueryWitness.DistinguishesRegions (nestedProbe false).source (outlinedProbe true).source :=
+  Pending.Check.Source.counterexample_sound rfl
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+/-- info: true -/
+#guard_msgs in
+#eval Pending.Check.Source.compare (nestedProbe false) (outlinedProbe false)
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+/-- info: some (false, 1, true, some (true, false)) -/
+#guard_msgs in
+#eval (Pending.Check.Source.counterexample (nestedProbe false) (outlinedProbe true)).map
+  (fun w => (w.input, (FreeMonoid.toList w.word).length, w.onLeft,
+    match w.observation with
+    | .pending op q => some (op,q)
+    | .returned _ _ => none))
 
 end MixedSilentCycles
 
