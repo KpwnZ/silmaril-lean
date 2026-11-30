@@ -20,8 +20,8 @@ theorem read_body_certificate {target source : Program} {name : String} {allowed
     CallCertificate target source name allowed rel :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.certificate atT atS sites final
 
-theorem body_code {allowed : Sparse.Place → Prop} {rel : ScalarRel} {t s : Source.Expr}
-    (related : Body allowed rel t s) : FiniteCode t ∧ FiniteCode s :=
+theorem body_code {reads writes : Sparse.Place → Prop} {rel : ScalarRel} {t s : Source.Expr}
+    (related : BodyUsing reads writes rel t s) : FiniteCode t ∧ FiniteCode s :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.code related
 
 /-- Dispatch and every public copy and let reduction match at the same
@@ -42,5 +42,25 @@ theorem body_step {programT programS : Program} {name : String} {allowed : Spars
       CallNext allowed rel restT restS nextT nextS :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.next
     known certificate codeT codeS before sites current
+
+/-- Match each actual target callee transition by a source transition,
+including the paired public overwrite. The successor states remain related. -/
+theorem body_step_with_stores {programT programS : Program} {name : String} {reads writes : Sparse.Place → Prop}
+    {argT argS : Source.Result} {restT restS eT eS : Source.Expr} {t s : Sparse.State}
+    {rel : ScalarRel} {view : HeapletView} {owners : CallMap} {loc : Location}
+    (known : name = "f" ∨ name = "g")
+    (certificate : CallCertificateUsing programT programS name reads writes rel)
+    (codeT : FiniteCode restT) (codeS : FiniteCode restS)
+    (before : StateRel rel view owners t s)
+    (sites : ∀ p, reads p → PublicRead view owners loc t s p)
+    (stores : ∀ p, writes p → Callee.PublicStore view owners loc t s p)
+    (current : PendingUsing reads writes rel name argT argS eT eS) :
+    ∃ nextT nextS t' s', Activation.Step programT t (seq eT restT) nextT t' ∧
+      (∀ {peer after}, Entry.Scheduled.Step programT t (seq eT restT) peer after → peer = nextT ∧ after = t') ∧
+      Activation.Step programS s (seq eS restS) nextS s' ∧
+      CallNextUsing reads writes rel restT restS nextT nextS ∧
+      AccessEffect writes rel t s t' s' ∧ StateRel rel view owners t' s' :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.nextUsing
+    known certificate codeT codeS before sites stores current
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read

@@ -21,7 +21,7 @@ open Example18.Entry.Interleaved.FinitePools (Caller)
 open Example18.Entry.Interleaved.FinitePools.Readers
 open PhaseScheduler (Model Slot ActivationExpr PostExit runtimePool)
 open PhaseScheduler.Aliases (afterStore atStore)
-open PhaseScheduler.Peer (Policy Keeps Unprotected)
+open PhaseScheduler.Peer (Policy Separate Keeps Unprotected)
 open OpenCall (seq overwrite)
 open Concurrent (LocalSteps Reducible PoolSafe)
 
@@ -52,7 +52,7 @@ private theorem progress {m : Model} {t s : Slot} {e : Source.Expr}
   cases phase with
   | f pending held =>
     cases running
-    obtain ⟨_, _, step, _⟩ := programs.nextF held pending
+    obtain ⟨_, _, _, _, step, _⟩ := programs.nextF held pending
     exact ⟨_, _, step⟩
   | copy held =>
     cases running
@@ -69,7 +69,7 @@ private theorem progress {m : Model} {t s : Slot} {e : Source.Expr}
     exact ⟨_, _, PhaseScheduler.Steps.let_step _ _⟩
   | g pending held =>
     cases running
-    obtain ⟨_, _, step, _⟩ := programs.nextG held pending
+    obtain ⟨_, _, _, _, step, _⟩ := programs.nextG held pending
     exact ⟨_, _, step⟩
   | cleanup phase => exact PhaseScheduler.cleanup_progress programs.zero phase running
 
@@ -84,12 +84,12 @@ private theorem match_step {m : Model} {t s : Slot} {e : Source.Expr}
   cases phase with
   | f pending held =>
     cases running
-    obtain ⟨_, _, _, unique, source, after⟩ := programs.nextF held pending
+    obtain ⟨_, _, _, _, _, unique, source, after, heldAfter, keeps⟩ := programs.nextF held pending
     obtain ⟨rfl, rfl⟩ := unique actual
-    refine ⟨1, _, _, .cons source .refl, ?_, nofun, fun _ _ _ _ => ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩⟩
+    refine ⟨1, _, _, .cons source .refl, ?_, nofun, fun p policy _ _ => keeps p policy⟩
     cases after with
-    | same next => exact .f next held
-    | done => exact .copy held
+    | same next => exact .f next heldAfter
+    | done => exact .copy heldAfter
   | copy held =>
     cases running
     obtain ⟨checkT, checkS, _, _⟩ := Aliases.framed_loads held.held
@@ -116,16 +116,34 @@ private theorem match_step {m : Model} {t s : Slot} {e : Source.Expr}
       nofun, fun _ _ _ _ => ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩⟩
   | g pending held =>
     cases running
-    obtain ⟨_, _, _, unique, source, after⟩ := programs.nextG held pending
+    obtain ⟨_, _, _, _, _, unique, source, after, heldAfter, keeps⟩ := programs.nextG held pending
     obtain ⟨rfl, rfl⟩ := unique actual
-    refine ⟨1, _, _, .cons source .refl, ?_, nofun, fun _ _ _ _ => ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩⟩
+    refine ⟨1, _, _, .cons source .refl, ?_, nofun, fun p policy _ _ => keeps p policy⟩
     cases after with
-    | same next => exact .g next held
-    | done => exact .cleanup (.cleanup held.held)
+    | same next => exact .g next heldAfter
+    | done => exact .cleanup (.cleanup heldAfter.held)
   | cleanup phase =>
     obtain ⟨n, peer, source, run, after, rank, keeps⟩ :=
       PhaseScheduler.cleanup_step_effect programs.zero phase running actual
     exact ⟨n, peer, source, run, .cleanup after, rank, keeps⟩
+
+theorem overwrite_reserved_sites {m : Model} {p : Sparse.Place} {t s : Sparse.State}
+    {v w oldT oldS : Sparse.Scalar}
+    (sep : Separate m p) (values : m.scalarRel v w)
+    (atT : t.heap p.location = some oldT) (atS : s.heap p.location = some oldS)
+    (held : ReservedReadersUsing m sitesF sitesG t s) :
+    ReservedReadersUsing m sitesF sitesG (overwrite t p.location v) (overwrite s p.location w) :=
+  ⟨Aliases.overwrite_reserved_separate sep values atT atS held.held,
+    fun q hq => overwrite_read atT atS (held.f q hq), fun q hq => overwrite_read atT atS (held.g q hq)⟩
+
+theorem overwrite_active_sites {m : Model} {p : Sparse.Place} {t s : Sparse.State}
+    {v w oldT oldS : Sparse.Scalar}
+    (sep : Separate m p) (values : m.scalarRel v w)
+    (atT : t.heap p.location = some oldT) (atS : s.heap p.location = some oldS)
+    (held : ActiveReaderUsing m sitesG t s) :
+    ActiveReaderUsing m sitesG (overwrite t p.location v) (overwrite s p.location w) :=
+  ⟨PhaseScheduler.Peer.overwrite_active sep values atT atS held.held,
+    fun q hq => overwrite_read atT atS (held.g q hq)⟩
 
 theorem overwrite_phase {m : Model} {p : Sparse.Place} {t s : Slot}
     {v w oldT oldS : Sparse.Scalar}
@@ -133,25 +151,13 @@ theorem overwrite_phase {m : Model} {p : Sparse.Place} {t s : Slot}
     (allocatedT : t.2.heap p.location = some oldT) (allocatedS : s.2.heap p.location = some oldS)
     (phase : PhaseUsing m f g sitesF sitesG t s) :
     PhaseUsing m f g sitesF sitesG (t.1, overwrite t.2 p.location v) (s.1, overwrite s.2 p.location w) := by
-  have reserved {t s : Sparse.State} {ot os : Sparse.Scalar}
-      (atT : t.heap p.location = some ot) (atS : s.heap p.location = some os)
-      (held : ReservedReadersUsing m sitesF sitesG t s) :
-      ReservedReadersUsing m sitesF sitesG (overwrite t p.location v) (overwrite s p.location w) :=
-    ⟨Aliases.overwrite_reserved policy values atT atS held.held,
-      fun q hq => overwrite_read atT atS (held.f q hq), fun q hq => overwrite_read atT atS (held.g q hq)⟩
-  have active {t s : Sparse.State} {ot os : Sparse.Scalar}
-      (atT : t.heap p.location = some ot) (atS : s.heap p.location = some os)
-      (held : ActiveReaderUsing m sitesG t s) :
-      ActiveReaderUsing m sitesG (overwrite t p.location v) (overwrite s p.location w) :=
-    ⟨PhaseScheduler.Peer.overwrite_active policy.toSeparate values atT atS held.held,
-      fun q hq => overwrite_read atT atS (held.g q hq)⟩
   cases phase with
-  | f pending held => exact .f pending (reserved allocatedT allocatedS held)
-  | copy held => exact .copy (reserved allocatedT allocatedS held)
-  | deref held => exact .deref (reserved allocatedT allocatedS held)
-  | write held => exact .write (reserved allocatedT allocatedS held)
-  | discard held => exact .discard (active allocatedT allocatedS held)
-  | g pending held => exact .g pending (active allocatedT allocatedS held)
+  | f pending held => exact .f pending (overwrite_reserved_sites policy.toSeparate values allocatedT allocatedS held)
+  | copy held => exact .copy (overwrite_reserved_sites policy.toSeparate values allocatedT allocatedS held)
+  | deref held => exact .deref (overwrite_reserved_sites policy.toSeparate values allocatedT allocatedS held)
+  | write held => exact .write (overwrite_reserved_sites policy.toSeparate values allocatedT allocatedS held)
+  | discard held => exact .discard (overwrite_active_sites policy.toSeparate values allocatedT allocatedS held)
+  | g pending held => exact .g pending (overwrite_active_sites policy.toSeparate values allocatedT allocatedS held)
   | cleanup phase =>
     exact .cleanup (PhaseScheduler.Peer.overwrite_cleanup policy.toSeparate values allocatedT allocatedS phase)
 
@@ -171,15 +177,24 @@ theorem callerUsing {m : Model} (programs : CallSteps m f g sitesF sitesG) :
     Caller m (PhaseUsing m f g sitesF sitesG) :=
   ⟨progress programs, match_step programs, overwrite_phase, returned⟩
 
+theorem pure_advance {m : Model} {pending : Source.Expr → Source.Expr → Prop}
+    {frame : Sparse.State → Sparse.State → Prop} {restT restS eT eS : Source.Expr} {t s : Sparse.State}
+    (held : frame t s) (step : ReaderAdvance m.targetProgram m.sourceProgram pending restT restS eT eS t s) :
+    CallAdvance m pending frame restT restS eT eS t s := by
+  obtain ⟨_, _, target, unique, source, after⟩ := step
+  exact ⟨_, _, _, _, target, unique, source, after, held, fun _ _ => ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩⟩
+
 theorem caller {m : Model} {pF pG : Sparse.Place} (programs : Programs m pF pG) :
     Caller m (Phase m pF pG) := by
   apply callerUsing
   refine ⟨programs.otherBlock, programs.zero, .dispatch, ?_, ?_⟩
   · intro _ _ _ _ held pending
+    apply pure_advance held
     exact reader_next (Or.inl rfl) programs.target.installedF programs.source.installedF
       (Scheduled.Read.after_f_code _ _ _ true) (Scheduled.Read.after_f_code _ _ _ false)
       rfl rfl held.held.world.framed.related (held.f pF rfl) pending
   · intro _ _ _ _ held pending
+    apply pure_advance held
     exact reader_next (Or.inr rfl) programs.target.installedG programs.source.installedG
       (Scheduled.Read.after_g_code _ _ true) (Scheduled.Read.after_g_code _ _ false)
       rfl rfl held.held.world.framed.related (held.g pG rfl) pending

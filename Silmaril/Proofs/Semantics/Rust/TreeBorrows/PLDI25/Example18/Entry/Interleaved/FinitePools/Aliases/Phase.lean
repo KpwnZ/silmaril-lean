@@ -30,15 +30,22 @@ private theorem overwrite_cell {s : Sparse.State} {l loc : Location} {old value 
     LocalCell (overwrite s l value) loc tag :=
   ⟨fun off => (overwrite_domain present value (loc.1, off)) ▸ cell.cell off, cell.root⟩
 
+theorem overwrite_reserved_separate {m : Model} {p : Sparse.Place} {v w oldT oldS : Sparse.Scalar}
+    {t s : Sparse.State} (sep : PhaseScheduler.Peer.Separate m p) (values : m.scalarRel v w)
+    (presentT : t.heap p.location = some oldT) (presentS : s.heap p.location = some oldS)
+    (before : Reserved m t s) :
+    Reserved m (overwrite t p.location v) (overwrite s p.location w) :=
+  ⟨PhaseScheduler.Peer.overwrite_world sep values presentT presentS before.world,
+    overwrite_wf before.targetWF presentT, before.size,
+    ⟨before.cleanup.separate, overwrite_cell presentT before.cleanup.targetCell,
+      overwrite_cell presentS before.cleanup.sourceCell⟩, before.targetTree, before.sourceTree⟩
+
 theorem overwrite_reserved {m : Model} {p : Sparse.Place} {v w oldT oldS : Sparse.Scalar}
     {t s : Sparse.State} (policy : Policy m p) (values : m.scalarRel v w)
     (presentT : t.heap p.location = some oldT) (presentS : s.heap p.location = some oldS)
     (before : Reserved m t s) :
     Reserved m (overwrite t p.location v) (overwrite s p.location w) :=
-  ⟨PhaseScheduler.Peer.overwrite_world policy.toSeparate values presentT presentS before.world,
-    overwrite_wf before.targetWF presentT, before.size,
-    ⟨before.cleanup.separate, overwrite_cell presentT before.cleanup.targetCell,
-      overwrite_cell presentS before.cleanup.sourceCell⟩, before.targetTree, before.sourceTree⟩
+  overwrite_reserved_separate policy.toSeparate values presentT presentS before
 
 theorem overwrite_phase {m : Model} {p : Sparse.Place} {v w oldT oldS : Sparse.Scalar}
     {t s : Slot} (policy : Policy m p) (values : m.scalarRel v w)

@@ -23,6 +23,16 @@ theorem overwrite_reserved {m : Model} {p : Sparse.Place} {v w oldT oldS : Spars
     Reserved m (overwrite t p.location v) (overwrite s p.location w) :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Aliases.overwrite_reserved policy values presentT presentS before
 
+/-- An allocated public overwrite outside the caller's two blocks
+preserves the ordered aliased Reserved frame. -/
+theorem overwrite_reserved_separate {m : Model} {p : Sparse.Place} {v w oldT oldS : Sparse.Scalar}
+    {t s : Sparse.State} (sep : PhaseScheduler.Peer.Separate m p) (values : m.scalarRel v w)
+    (presentT : t.heap p.location = some oldT) (presentS : s.heap p.location = some oldS)
+    (before : Reserved m t s) :
+    Reserved m (overwrite t p.location v) (overwrite s p.location w) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Aliases.overwrite_reserved_separate
+    sep values presentT presentS before
+
 /-- Match a selected aliased caller step and preserve every admissible peer byte and tree. -/
 theorem step_effect {m : Model} (programs : RelatedPrograms m) {t s : Slot} {e : Source.Expr}
     {next : Thread} {t' : Sparse.State} (phase : Phase m t s) (running : t.1 = .inl e)
