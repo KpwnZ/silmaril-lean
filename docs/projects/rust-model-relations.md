@@ -98,45 +98,33 @@ Why these three actions separate the two models:
 [Stacked Borrows §§6.2–6.3, Figs. 3–4][stacked-pdf] ·
 [Tree Borrows §2.2 (Example 7), Fig. 1, and §3.2][tree-pdf]
 
-Extending the relation with explicit reads requires adding `AccessRead` (Fig. 3,
-which disables `Unique` items above the granting item) to the Stacked Borrows
-slice. Tree Borrows already models reads that preserve a foreign `.reserved` tag
-or freeze a foreign `.unique` tag; for reads through older tags, a new trace
-premise or state relation would need to account for those differing effects.
+The separate POPL20 Stacked Borrows module provides `access1` for explicit
+reads. A read disables `Unique` items above the grantor. Tree Borrows preserves
+a foreign `.reserved` tag and freezes a foreign `.unique` tag on reads. A
+relation for reads through older tags would need to account for these effects.
 [Stacked Borrows §6.2, Fig. 3][stacked-pdf] ·
 [Tree Borrows §2.2, Fig. 1][tree-pdf]
 
-## Relationship to RustBelt `Cell`: ordinary-observation projection, not borrowing-policy equivalence
+## Ordinary shared reads in RustBelt
 
-The merged [RustBelt `Cell` slice](../../Silmaril/Semantics/Rust/RustBelt/Defs.lean)
-does **not** model dynamic borrow stacks or trees, retags, or mutable aliasing
-policies. It models a fixed store of tagged `Slot.ordinary` and `Slot.cell`
-32-bit words accessed through shared handles (`read`, `get`, `set`, `write`),
-and [`RustBelt.Thms`](../../Silmaril/Semantics/Rust/RustBelt/Thms.lean) proves
-that every admitted trace leaves every ordinary slot unchanged
-(`step_preserves_ordinary`, `admittedTrace_preserves_ordinary`). Because the
-slices formalize different abstractions, RustBelt `Cell` is **not** a candidate
-for a borrowing-policy equivalence with Stacked Borrows or Tree Borrows.
+The RustBelt `Cell` slice models a fixed store of 32-bit words tagged as
+`Slot.ordinary` or `Slot.cell`. Shared handles resolve to a slot and select an
+operation on its typed interface. Dynamic borrow stacks, trees, and retags
+belong to the other models. `step_preserves_ordinary` and
+`admittedTrace_preserves_ordinary` prove that successful steps and traces
+preserve all ordinary slots.
+[RustBelt definitions](../../Silmaril/Semantics/Rust/RustBelt/Defs.lean) ·
+[Preservation theorems](../../Silmaril/Semantics/Rust/RustBelt/Thms.lean)
 
-Where RustBelt *can* attach is a narrower **ordinary-observation projection**:
-comparing the values returned by a finite sequence of ordinary shared loads from
-a single initialized ordinary slot holding an unsigned byte value (embedded as
-`BitVec 32` by zero extension in RustBelt and as `Int` in Stacked Borrows),
-given a map from each compared handle to that slot and a live shared tag over a
-stable read-only region. Tree Borrows already includes `.shared` retags and
-`.read` in its slice; starting from the root tag on the Stacked Borrows side
-would first require adding ordinary shared retags (`SharedRO`) and `AccessRead`.
-RustBelt's `admittedTrace_preserves_ordinary` would supply the stable ordinary
-value on its side.
-[RustBelt §§4.3, 5.3 (Fig. 5)][belt-pdf] ·
-[Stacked Borrows §§3.5, 6.2–6.3][stacked-pdf] ·
-[Tree Borrows §2.2, Fig. 1][tree-pdf]
+`BorrowRelation.OrdinarySharedRead.agreement` compares the return values of
+ordinary shared loads from one initialized byte across RustBelt, POPL20
+Stacked Borrows, and Tree Borrows. It uses RustBelt's ordinary `.read`, a
+matching top shared item for POPL20 `access1`, and the first shared child of
+the Tree Borrows root. [Three-model ordinary shared reads](rust-ordinary-shared-read.md)
 
-Even that future projection theorem would relate only the merged Lean slices'
-observable return values on a restricted read-only fragment—not establish a
-formal correspondence to `λRust` operational semantics or RustBelt's Iris
-logical relation and adequacy theorem. In the POPL 2018 paper, ordinary shared
-loads are justified by lifetime-indexed fractured borrows, while `Cell` (§2.5.1,
+The three-model theorem concerns observable return values in the Lean
+read-only fragment. In the POPL 2018 paper, ordinary shared loads are justified
+by lifetime-indexed fractured borrows, while `Cell` (§2.5.1,
 §6.1 Fig. 6) is verified via non-atomic persistent borrows, `!Sync` thread
 tokens, and temporary full access inside the library call bodies rather than
 atomic whole-call steps. Connecting the merged `Cell` slice's call results to
