@@ -1,0 +1,76 @@
+schema = 1
+status = "experimental"
+phase = 4
+release = "8.12.0"
+server_commit = "215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2"
+reference = "../reference.json"
+inventory = "../inventory.json"
+typed_family = "../data-bindings-bitmaps.toml"
+inherits = "wire-bitmaps.toml"
+profile = "wire-bitmaps-extended.md"
+upstream_refinement = "unproved"
+
+[forms.bitpos]
+argv = "BITPOS key bit [start [end [BYTE|BIT]]]"
+handler = "bitposCommand"
+registry_arity = -3
+shapes = ["key bit", "key bit start", "key bit start end", "key bit start end BYTE", "key bit start end BIT"]
+units = ["BYTE", "BIT"]
+
+[forms.bitop]
+argv = "BITOP AND|OR|XOR|NOT|DIFF|DIFF1|ANDOR|ONE destkey key [key ...]"
+handler = "bitopCommand"
+registry_arity = -4
+source_counts = { AND = ">=1", OR = ">=1", XOR = ">=1", NOT = "1", DIFF = ">=2", DIFF1 = ">=2", ANDOR = ">=2", ONE = ">=1" }
+
+[counts]
+added_typed_commands = 0
+first_byte_routes = 2
+added_argv_shapes = 13
+added_frame_encodings = 0
+added_mixed_names = 2
+mixed_unbatched_names = 81
+mixed_clean_exec_names_with_controls = 83
+
+[model]
+argv = "Silmaril.Servers.Redis.BitmapArgv.Extended.decode"
+framing = "Silmaril.Servers.Redis.Wire.readFrame"
+router = "Silmaril.Servers.Redis.WireHistory.Bitmaps.Extended.decode"
+handler = "Silmaril.Servers.Redis.Data.Bitmaps.atomic"
+unbatched = "Silmaril.Servers.Redis.WireHistory.Bitmaps.Extended.wireReplay"
+clean_exec = "Silmaril.Servers.Redis.WireExec.Bitmaps.Extended.wireReplay"
+bitmap_default_roaring = false
+numeric_lexicon = "ListArgv.Grammar.Signed (canonical signed LP64)"
+bit_value_domain = [0, 1]
+reuses = ["ListArgv.signed?", "ListArgv.Keyword", "BitmapArgv.readUnit", "WireHistory.routeWith", "WireHistory.Bitmaps.observedStep", "WireHistory.wireReplayWith", "WireExec.wireReplayWith", "WireExec.replay_execWith"]
+
+[exclusions]
+commands = ["bitconvert", "bitfield", "bitfield_ro", "bitrangeintarray", "bitroarop"]
+other = [
+  "Roaring, automatic conversion, and non-dense backing",
+  "Noncanonical or overflowing signed LP64 numerals and NUL-suffixed unit and operator tokens",
+  "Malformed argv in a queue, dirty or aborted transactions",
+  "Timing and expiry, WATCH, DISCARD, RESP3, response encoding, transport, VM execution",
+]
+
+[evidence]
+argv = "Silmaril/Servers/Redis/BitmapArgv/Extended/Thms.lean"
+history = "Silmaril/Servers/Redis/WireHistory/Bitmaps/Extended/Thms.lean"
+exec = "Silmaril/Servers/Redis/WireExec/Bitmaps/Extended/Thms.lean"
+checks = "Silmaril/Servers/Redis/WireExec/Bitmaps/Extended/Checks.lean"
+axioms = "tests/servers/redis-data/WireBitmapsExtendedAxioms.lean"
+witnesses = ["execBothOrders", "fixtureObserver", "unbatchedReplay", "queuedSlots", "repeatedOccurrences", "fifoOccurrences", "rejectionBoundaries", "framingAndExecRejection", "excludedRoutes"]
+
+[empirical]
+fixture = "tests/servers/redis-data/WireBitmapsExtendedDifferential.lean"
+runner = "tests/servers/redis-data/check_wire_bitmaps_extended.py"
+runtime_pin = "../reference.json#runtime.image"
+proto_max_bulk_len = 1048576
+unbatched_frame_replies = 29
+exec_frame_replies = 31
+exec_fifo_replies = 29
+observer_reads = 2
+final_present_keys = 7
+final_store_rows = 9
+boundary_pipelines = 19
+excluded_transactions = 1

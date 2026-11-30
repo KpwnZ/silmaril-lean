@@ -72,6 +72,29 @@ theorem replay_exec {limits : Limits} {initial final : Data.Store} {clients : Li
 /-- With one EXEC and one read-only observer as the two outer calls, the observer
 reads either the entire initial store or the entire final store. The batch itself
 connects exactly those stores through its typed FIFO and recorded replies. -/
+theorem typed_observer_before_or_after {limits : Limits} {initial final : Data.Store}
+    {history : Completed Action ActionReply} {choices : List Nat}
+    {outer : List (State.Op Action ActionReply)} {client : Nat}
+    {batch : Batch Request} {observer : Invocation Action}
+    {read : Request} {observation : Response} {replies : List Response}
+    (calls : history.calls = [batch.call client, observer])
+    (reads : observer.command = .command read)
+    (readReply : history.reply observer.id = .command observation)
+    (execReply : history.reply batch.exec.id = .exec replies)
+    (readOnly : ∀ store next, WireHistory.Bitmaps.atomic limits store read observation next → next = store)
+    (h : Data.AdmissibleHistory.replay (atomic limits) initial (history, choices) (outer, final)) :
+    State.Legal (WireHistory.Bitmaps.atomic limits) initial (batchLog batch.fifo replies) final ∧
+      ((outer = serialLog history.reply [observer, batch.call client] ∧
+        WireHistory.Bitmaps.atomic limits initial read observation initial) ∨
+       (outer = serialLog history.reply [batch.call client, observer] ∧
+        WireHistory.Bitmaps.atomic limits final read observation final)) :=
+  Proofs.Servers.Redis.WireExec.Bitmaps.observer_before_or_after calls reads readReply execReply
+    readOnly h
+
+
+/-- With one EXEC and one read-only observer as the two outer calls, the observer
+reads either the entire initial store or the entire final store. The batch itself
+connects exactly those stores through its typed FIFO and recorded replies. -/
 theorem observer_before_or_after {limits : Limits} {initial final : Data.Store}
     {history : Completed Action ActionReply} {choices : List Nat}
     {outer : List (State.Op Action ActionReply)} {client : Nat}
@@ -90,7 +113,7 @@ theorem observer_before_or_after {limits : Limits} {initial final : Data.Store}
         WireHistory.Bitmaps.atomic limits initial read observation initial) ∨
        (outer = serialLog history.reply [batch.call client, observer] ∧
         WireHistory.Bitmaps.atomic limits final read observation final)) :=
-  Proofs.Servers.Redis.WireExec.Bitmaps.observer_before_or_after calls reads readReply execReply
+  typed_observer_before_or_after calls reads readReply execReply
     readOnly ((wireReplay_iff _ _ _ _ _ _ clean).mp h)
 
 end Silmaril.Servers.Redis.WireExec.Bitmaps
