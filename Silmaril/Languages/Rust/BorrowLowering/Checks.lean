@@ -207,6 +207,19 @@ private def sourceError (source : String) : Option ErrorKind :=
     ("fn f(){let mut cell=0;cell = (&raw const cell)(1);}", ⟨30, 45⟩)] : List (String × Span)).all
     fun (source, span) => sourceDiagnostic source == some ⟨.unsupportedBorrow, span⟩
 
+#guard (["0b1", "0o7", "0xF", "1e2"] : List String).all fun spelling =>
+  sourceDiagnostic ("fn f(){let mut cell=" ++ spelling ++ ";}") ==
+    some ⟨.unsupportedNumericLiteral, ⟨20, 20 + spelling.utf8ByteSize⟩⟩
+
+#guard ([("fn f(){let mut cell=0;cell=(1e2);}", ⟨28, 31⟩),
+    ("fn f(){let mut cell=0;0b1}", ⟨22, 25⟩),
+    ("fn f(){let mut cell=0;*0o7;}", ⟨23, 26⟩),
+    ("fn f(){let mut cell=0;cell=0b1(2);}", ⟨27, 30⟩)] : List (String × Span)).all
+    fun (source, span) => sourceDiagnostic source == some ⟨.unsupportedNumericLiteral, span⟩
+
+#guard sourceDiagnostic "fn f(){let mut cell=1_2;}" =
+  some ⟨.invalidByteLiteral, ⟨20, 23⟩⟩
+
 #guard match sourcePlan "fn id<T>(x: T) -> T { x } fn test() { let mut cell: u8 = id::<u8>(1); }" with
   | some (.ok plan) => plan.initial == 1 && plan.actions.isEmpty
   | _ => false

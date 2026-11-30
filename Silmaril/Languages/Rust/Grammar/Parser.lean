@@ -316,6 +316,13 @@ termination_by structural fuel _ => fuel
 private abbrev Operand := { expr : Expr // IsNonAssignment expr }
 private abbrev ParsedExpr := { expr : Expr // RightAssociated expr }
 
+private def numericLiteralKind : LiteralKind → Option NumericLiteralKind
+  | .binary => some .binary
+  | .octal => some .octal
+  | .hexadecimal => some .hexadecimal
+  | .decimalFloat none => some .decimalFloat
+  | _ => none
+
 mutual
 
 private def parseExpr : Nat → (statementHead : Bool) → Cursor → Except Diagnostic (Parsed ParsedExpr)
@@ -388,6 +395,9 @@ private def parseAtom : Nat → Cursor → Except Diagnostic (Parsed Operand)
       return (⟨.block block, trivial⟩, rest)
     if let .leaf span (.decimal digits) :: rest := c.trees then
       return (⟨.natLit span digits, trivial⟩, { c with trees := rest })
+    if let .leaf span (.literal kind spelling) :: rest := c.trees then
+      if let some numericKind := numericLiteralKind kind then
+        return (⟨.numericLit span numericKind spelling, trivial⟩, { c with trees := rest })
     if (punct '<' c).isSome then
       let (path, rest) ← parseQualifiedPath .expr (parseTy fuel) fuel c
       return (⟨.qualifiedPath path, trivial⟩, rest)

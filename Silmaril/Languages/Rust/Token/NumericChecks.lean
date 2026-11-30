@@ -108,9 +108,8 @@ example : [0x200c, 0x200d].map (fun n => issue (lex ("1λ" ++ String.singleton (
 
 example : Frontend.parseExpr "12_3" = .ok (.natLit ⟨0, 4⟩ "12_3") := by cbv
 
-example : ["2u32", "1f32", "1.0", "0x1", "1λ"].map (issue ∘ Frontend.parseExpr) =
+example : ["2u32", "1f32", "1λ"].map (issue ∘ Frontend.parseExpr) =
     [some (.parse, .expected, ⟨0, 4⟩), some (.parse, .expected, ⟨0, 4⟩),
-     some (.parse, .expected, ⟨0, 3⟩), some (.parse, .expected, ⟨0, 3⟩),
      some (.parse, .expected, ⟨0, 3⟩)] := by cbv
 
 end Silmaril.Languages.Rust
