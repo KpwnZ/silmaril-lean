@@ -71,4 +71,38 @@ theorem init_allocate_retag {programT programS : OpenCall.Program}
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation.init_allocate_retag
     related wfT wfS rootT rootS publicByte bounds argFT argFS argGT argGS
 
+/-- Execute the same twelve literal steps with a single structural root and old aliases.
+Retain the exact incoming nodes, and identify them as cousins of the fresh retag. -/
+theorem init_allocate_retag_with_aliases {programT programS : OpenCall.Program}
+    {scalarRel : OpenCall.ScalarRel} {view : HeapletView} {owners : CallMap} {t s : Sparse.State}
+    {referent : Location} {old : Sparse.NumericTag}
+    (related : StateRel scalarRel view owners t s) (wfT : Source.StateWF t) (wfS : Source.StateWF s)
+    (rootT : RootWithAliases t referent old) (rootS : RootWithAliases s referent old)
+    (publicByte : PublicAt scalarRel t.heap s.heap referent) (bounds : OwnersBelow owners s.nextTag)
+    (argFT argFS argGT argGS : Source.Result) :
+    ∃ block t' s',
+      let c := s.nextCall
+      let p := cell s block
+      let value := Sparse.Scalar.pointer referent old
+      let tag := [old, s.nextTag + 1]
+      let owner := Entry.ownCall (Entry.ownCall owners c []) c [(tag, referent)]
+      let privateView := localView view p.location
+      let tCall := Entry.initCall t
+      let sCall := Entry.initCall s
+      Source.Steps (Head programT) 12 (entryExpr value argFT argGT true)
+        t (Entry.beforeF p c argFT argGT true) t' ∧
+      Source.Steps (Head programS) 12 (entryExpr value argFS argGS false)
+        s (Entry.beforeF p c argFS argGS false) s' ∧
+      OpenCall.FramedState scalarRel privateView owner c tag p.location referent (.reserved false) t' s' ∧
+      Source.StateWF t' ∧ LocalCleanup t' s' referent p.location p.tag ∧
+      OwnersBelow owner s'.nextTag ∧ PublicAt scalarRel t'.heap s'.heap referent ∧
+      Entry.RetagReplay t t' referent old (s.nextTag + 1) c ∧
+      Entry.RetagReplay s s' referent old (s.nextTag + 1) c ∧
+      Activation.CousinAllocation t' referent old (s.nextTag + 1) c ∧
+      Activation.CousinAllocation s' referent old (s.nextTag + 1) c ∧
+      FreshBlock s.heap block ∧
+      Entry.Outside referent.1 block tCall t' ∧ Entry.Outside referent.1 block sCall s' :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation.init_allocate_retag_with_aliases
+    related wfT wfS rootT rootS publicByte bounds argFT argFS argGT argGS
+
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation

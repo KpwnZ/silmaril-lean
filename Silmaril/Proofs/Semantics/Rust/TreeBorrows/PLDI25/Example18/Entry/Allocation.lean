@@ -357,6 +357,51 @@ private theorem steps_new_place {program : OpenCall.Program} {s : Sparse.State} 
   · exact ⟨[.letRhs none last], _, _, rfl, rfl, initialized_write value⟩
   · exact ⟨[], _, _, rfl, rfl, .entry (.copyBind (.bind rfl))⟩
 
+private theorem allocate_local_pointer_core {programT programS : OpenCall.Program}
+    {scalarRel : OpenCall.ScalarRel} {view : HeapletView} {owners : CallMap} {t s : Sparse.State}
+    {referent : Location} {old : Sparse.NumericTag} {call : CallId}
+    (related : StateRel scalarRel view owners t s) (wfT : Source.StateWF t) (wfS : Source.StateWF s)
+    (present : (s.heap referent).isSome = true)
+    (publicByte : PublicAt scalarRel t.heap s.heap referent)
+    (opened : FreshEntryCall owners s call) (bounds : OwnersBelow owners s.nextTag) :
+    ∃ block,
+      let p := cell s block
+      let value := Sparse.Scalar.pointer referent old
+      let t' := withCell t block value
+      let s' := withCell s block value
+      let privateView := localView view p.location
+      FreshBlock s.heap block ∧ FreshBlock t.heap block ∧
+      Source.Steps (Head programT) 4 (newPlace value) t (.place p) t' ∧
+      Source.Steps (Head programS) 4 (newPlace value) s (.place p) s' ∧
+      StateRel scalarRel privateView owners t' s' ∧ Source.StateWF t' ∧ Source.StateWF s' ∧
+      PointerCell privateView t' s' p referent old ∧
+      PublicAt scalarRel t'.heap s'.heap referent ∧
+      FreshEntryCall owners s' call ∧ OwnersBelow owners s'.nextTag := by
+  obtain ⟨b, freshS⟩ := fresh_exists wfS.metadata.heapFinite
+  have freshT := fresh_transfer related.heapDomain freshS
+  have distinct : referent.1 ≠ b := Nat.ne_of_lt (freshS.above referent present)
+  let value := Sparse.Scalar.pointer referent old
+  have sameCell : cell t b = cell s b := by simp [cell, related.nextTag]
+  have targetRun := steps_new_place (program := programT) freshT wfT value
+  have sourceRun := steps_new_place (program := programS) freshS wfS value
+  rw [sameCell] at targetRun
+  refine ⟨b, freshS, freshT, targetRun, sourceRun, cells_related related value,
+    state_with_cell_wf wfT freshT value, state_with_cell_wf wfS freshS value, ?_,
+    ?_,
+    preserve_fresh_call opened value, ?_⟩
+  · refine ⟨rfl, ⟨Ne.symm distinct, ?_, allocated_local freshS value⟩,
+      Or.inl rfl, ?_, ?_⟩
+    · simpa [cell, ← related.nextTag] using allocated_local freshT value
+    · simp [withCell, cell]
+    · simp [withCell, cell]
+  · unfold PublicAt
+    rw [cell_heap_other distinct, cell_heap_other distinct]
+    exact publicByte
+  · intro c payload tag l owned mem
+    obtain ⟨n, number, lt⟩ := bounds c payload tag l owned mem
+    exact ⟨n, number, Nat.lt_succ_of_lt lt⟩
+
+
 theorem allocate_local_pointer {programT programS : OpenCall.Program}
     {scalarRel : OpenCall.ScalarRel} {view : HeapletView} {owners : CallMap} {t s : Sparse.State}
     {referent : Location} {old : Sparse.NumericTag} {call : CallId}
@@ -378,30 +423,12 @@ theorem allocate_local_pointer {programT programS : OpenCall.Program}
       RootReferent t' referent old ∧ RootReferent s' referent old ∧
       PublicAt scalarRel t'.heap s'.heap referent ∧
       FreshEntryCall owners s' call ∧ OwnersBelow owners s'.nextTag := by
-  obtain ⟨b, freshS⟩ := fresh_exists wfS.metadata.heapFinite
-  have freshT := fresh_transfer related.heapDomain freshS
-  have distinct : referent.1 ≠ b := Nat.ne_of_lt (freshS.above referent rootS.allocated)
-  let value := Sparse.Scalar.pointer referent old
-  have sameCell : cell t b = cell s b := by simp [cell, related.nextTag]
-  have targetRun := steps_new_place (program := programT) freshT wfT value
-  have sourceRun := steps_new_place (program := programS) freshS wfS value
-  rw [sameCell] at targetRun
-  refine ⟨b, freshS, freshT, targetRun, sourceRun, cells_related related value,
-    state_with_cell_wf wfT freshT value, state_with_cell_wf wfS freshS value, ?_,
-    preserve_root rootT distinct value, preserve_root rootS distinct value, ?_,
-    preserve_fresh_call opened value, ?_⟩
-  · refine ⟨rfl, ⟨Ne.symm distinct, ?_, allocated_local freshS value⟩,
-      Or.inl rfl, ?_, ?_⟩
-    · simpa [cell, ← related.nextTag] using allocated_local freshT value
-    · simp [withCell, cell]
-    · simp [withCell, cell]
-  · unfold PublicAt
-    rw [cell_heap_other distinct, cell_heap_other distinct]
-    exact publicByte
-  · intro c payload tag l owned mem
-    obtain ⟨n, number, lt⟩ := bounds c payload tag l owned mem
-    exact ⟨n, number, Nat.lt_succ_of_lt lt⟩
-
+  obtain ⟨b, freshS, freshT, runT, runS, linked, newT, newS, pointer, public', opened', bound'⟩ :=
+    allocate_local_pointer_core (programT := programT) (programS := programS)
+      related wfT wfS rootS.allocated publicByte opened bounds
+  have distinct := Nat.ne_of_lt (freshS.above referent rootS.allocated)
+  exact ⟨b, freshS, freshT, runT, runS, linked, newT, newS, pointer,
+    preserve_root rootT distinct _, preserve_root rootS distinct _, public', opened', bound'⟩
 
 private theorem lift_entry_step {program : OpenCall.Program} {e e' : Source.Expr} {s s' : Sparse.State}
     (step : Source.PrimStep (Entry.Head program) e s e' s' []) :
@@ -558,6 +585,75 @@ theorem init_allocate_retag {programT programS : OpenCall.Program}
   exact ⟨b, t', s', entry_steps (lift_entry_step openT) allocT (lift_entry_run retagT),
     entry_steps (lift_entry_step openS) allocS (lift_entry_run retagS),
     framed, wfFinalT, cleanup, boundFinal, publicFinal, site, freshS,
+    outside_allocation frameT, outside_allocation frameS⟩
+
+private theorem keep_root_aliases {s : Sparse.State} {loc : Location} {old : Sparse.NumericTag}
+    {b : Block} {v : Sparse.Scalar} (root : Entry.RootWithAliases s loc old) (different : loc.1 ≠ b) :
+    Entry.RootWithAliases (withCell s b v) loc old := by
+  obtain ⟨item, aliases, tree, tag, ancestry, stable⟩ := root.tree
+  exact ⟨(congrArg Option.isSome (cell_heap_other different)).trans root.allocated,
+    item, aliases, (cell_lookup_other different).trans tree, tag, ancestry, stable⟩
+
+private theorem replay_before_allocation {s after : Sparse.State} {loc : Location}
+    {b : Block} {v : Sparse.Scalar} {old via : Sparse.NumericTag} {call : CallId}
+    (different : loc.1 ≠ b)
+    (replay : Entry.RetagReplay (withCell (Entry.initCall s) b v) after loc old via call) :
+    Entry.RetagReplay s after loc old via call := by
+  obtain ⟨r, aliases, oldTree, tag, ancestry, newTree⟩ := replay.ordered
+  refine ⟨⟨r, aliases, ?_, tag, ancestry, newTree⟩, ?_⟩
+  · rw [cell_lookup_other different] at oldTree
+    exact oldTree
+  · exact replay.heapAt.trans (cell_heap_other different)
+
+theorem init_allocate_retag_with_aliases {programT programS : OpenCall.Program}
+    {scalarRel : OpenCall.ScalarRel} {view : HeapletView} {owners : CallMap} {t s : Sparse.State}
+    {referent : Location} {old : Sparse.NumericTag}
+    (related : StateRel scalarRel view owners t s) (wfT : Source.StateWF t) (wfS : Source.StateWF s)
+    (rootT : Entry.RootWithAliases t referent old) (rootS : Entry.RootWithAliases s referent old)
+    (publicByte : PublicAt scalarRel t.heap s.heap referent) (bounds : OwnersBelow owners s.nextTag)
+    (argFT argFS argGT argGS : Source.Result) :
+    ∃ block t' s',
+      let c := s.nextCall
+      let p := cell s block
+      let value := Sparse.Scalar.pointer referent old
+      let tag := [old, s.nextTag + 1]
+      let owner := Entry.ownCall (Entry.ownCall owners c []) c [(tag, referent)]
+      let privateView := localView view p.location
+      let tCall := Entry.initCall t
+      let sCall := Entry.initCall s
+      Source.Steps (Head programT) 12 (entryExpr value argFT argGT true)
+        t (Entry.beforeF p c argFT argGT true) t' ∧
+      Source.Steps (Head programS) 12 (entryExpr value argFS argGS false)
+        s (Entry.beforeF p c argFS argGS false) s' ∧
+      OpenCall.FramedState scalarRel privateView owner c tag p.location referent (.reserved false) t' s' ∧
+      Source.StateWF t' ∧ LocalCleanup t' s' referent p.location p.tag ∧
+      OwnersBelow owner s'.nextTag ∧ PublicAt scalarRel t'.heap s'.heap referent ∧
+      Entry.RetagReplay t t' referent old (s.nextTag + 1) c ∧
+      Entry.RetagReplay s s' referent old (s.nextTag + 1) c ∧
+      Activation.CousinAllocation t' referent old (s.nextTag + 1) c ∧
+      Activation.CousinAllocation s' referent old (s.nextTag + 1) c ∧
+      FreshBlock s.heap block ∧
+      Entry.Outside referent.1 block tCall t' ∧ Entry.Outside referent.1 block sCall s' := by
+  obtain ⟨openT, openS, wfT', wfS', linked, opened, bound⟩ :=
+    Entry.start_entry_call (programT := programT) (programS := programS) related wfT wfS bounds
+  obtain ⟨b, freshS, _, allocT, allocS, afterAlloc, wfAllocT, wfAllocS, pointer,
+      publicAlloc, openedAlloc, boundAlloc⟩ :=
+    allocate_local_pointer_core (programT := programT) (programS := programS)
+      linked wfT' wfS' (referent := referent) (old := old) rootS.allocated publicByte opened bound
+  have different := Nat.ne_of_lt (freshS.above referent rootS.allocated)
+  obtain ⟨tag, t', s', tagEq, retagT, retagS, framed, wfFinalT, cleanup, boundFinal,
+      publicFinal, replayT, replayS, frameT, frameS⟩ :=
+    Entry.retag_setup_reserved_with_aliases (programT := programT) (programS := programS)
+      afterAlloc wfAllocT wfAllocS (keep_root_aliases ⟨rootT.allocated, rootT.tree⟩ different)
+      (keep_root_aliases ⟨rootS.allocated, rootS.tree⟩ different)
+      openedAlloc boundAlloc pointer publicAlloc argFT argFS argGT argGS
+  subst tag
+  have shapeT := Entry.retag_replay_cousins wfAllocT afterAlloc.nextTag.symm replayT
+  have shapeS := Entry.retag_replay_cousins wfAllocS rfl replayS
+  exact ⟨b, t', s', entry_steps (lift_entry_step openT) allocT (lift_entry_run retagT),
+    entry_steps (lift_entry_step openS) allocS (lift_entry_run retagS), framed, wfFinalT, cleanup,
+    boundFinal, publicFinal, replay_before_allocation different replayT,
+    replay_before_allocation different replayS, shapeT, shapeS, freshS,
     outside_allocation frameT, outside_allocation frameS⟩
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation

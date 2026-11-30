@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Defs
-public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Aliases.Defs
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Source.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Sparse.Thms
@@ -110,6 +110,30 @@ private theorem cousin_of_fresh {s : Sparse.State} {loc : Location} {root item :
   have different : item.info.path ≠ root.info.path ++ [s.nextTag] :=
     fun same => absent (by rw [same]; simp)
   simp [accessRelation, different, noPrefix, reversePrefix]
+
+theorem retag_replay_cousins {before after : Sparse.State} {loc : Location}
+    {old via : Sparse.NumericTag} {call : CallId} (wf : Source.StateWF before)
+    (fresh : before.nextTag = via) (replay : RetagReplay before after loc old via call) :
+    Activation.CousinAllocation after loc old via call := by
+  obtain ⟨root, aliases, lookup, tag, ancestry, next⟩ := replay.ordered
+  obtain ⟨protector, defaultPerm, _⟩ := root_metadata wf lookup ancestry
+  have info : root.info = Activation.rootInfo old := by
+    cases root with
+    | mk metadata entries =>
+      cases metadata
+      simp_all [Activation.rootInfo]
+  have rootEq : root = Activation.rootItem old root.entries := by
+    cases root with
+    | mk metadata entries =>
+      change metadata = Activation.rootInfo old at info
+      rw [info]
+  have child : reservedChild [old] via call loc.2 =
+      Activation.retagItem old via call (reservedChild [old] via call loc.2).entries := rfl
+  refine ⟨root.entries, (reservedChild [old] via call loc.2).entries, aliases, ?_, ?_⟩
+  · rwa [← child, ← rootEq]
+  · intro i mem
+    have cousin := cousin_of_fresh wf lookup ancestry mem
+    simpa [Sparse.ItemInfo.path, ancestry, tag, fresh] using cousin
 
 private theorem materialized {item : Sparse.Item} {calls : List CallId} {via : Tag} {off : Int}
     {value : LazyPermission} (access : item.readAt calls via off = some value) :

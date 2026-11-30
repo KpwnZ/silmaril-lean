@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Defs
-public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Defs
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Aliases.Defs
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry
 
 public section
@@ -38,6 +38,14 @@ theorem retag_reserved_runtime {s next : Sparse.State} {loc : Location} {call : 
     (fresh : NoProtector s call) (run : retag s loc old call = some next) :
     ReservedRetag next call (parent.info.path ++ [s.nextTag]) loc :=
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.retag_reserved_runtime lookup found fresh run
+
+/-- Realized ancestry and the fresh numeric tag identify all retained items
+after the root and new child as cousins of the new child. -/
+theorem retag_replay_cousins {before after : Sparse.State} {loc : Location}
+    {old via : Sparse.NumericTag} {call : CallId} (wf : Source.StateWF before)
+    (fresh : before.nextTag = via) (replay : RetagReplay before after loc old via call) :
+    Activation.CousinAllocation after loc old via call :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.retag_replay_cousins wf fresh replay
 
 /-- Replay the literal paired copy, function-entry retag, writeback and
 let with stable old aliases. The Reserved frame retains the exact new
