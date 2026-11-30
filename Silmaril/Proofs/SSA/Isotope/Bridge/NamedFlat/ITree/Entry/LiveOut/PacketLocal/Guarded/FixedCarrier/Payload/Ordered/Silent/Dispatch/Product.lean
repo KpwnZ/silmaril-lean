@@ -143,14 +143,22 @@ theorem machine_accepts {σ : Type v}
     (observer other configs caller selected') (⟨0, caller⟩, ⟨0, caller⟩)
     (Option.isNone_iff_eq_none.mp yes) prim s
 
-theorem machine_rejects (no : p.checkProduct configs caller other replies selected selected' = false) :
-    let cutoff := p.productCutoff configs caller other replies selected selected'
+theorem machine_rejects_of_le {cutoff : Nat}
+    (bound : p.productCutoff configs caller other replies selected selected' ≤ cutoff)
+    (no : p.checkProduct configs caller other replies selected selected' = false) :
     ∃ (prim : Primitives Φ cutoff) (s : Fin cutoff),
       ¬ p.observeAt configs caller ⟨0, caller⟩ prim s selected ≤
         other.observeAt configs caller ⟨0, caller⟩ prim s selected' :=
   head_witness (observer p configs caller selected) (observer other configs caller selected')
     (start := (⟨0, caller⟩, ⟨0, caller⟩)) (replies := replies) (left := configs) (right := configs)
-    (n := p.productCutoff configs caller other replies selected selected') le_rfl (Option.isNone_eq_false_iff.mp no)
+    (n := cutoff) bound (Option.isNone_eq_false_iff.mp no)
+
+theorem machine_rejects (no : p.checkProduct configs caller other replies selected selected' = false) :
+    let cutoff := p.productCutoff configs caller other replies selected selected'
+    ∃ (prim : Primitives Φ cutoff) (s : Fin cutoff),
+      ¬ p.observeAt configs caller ⟨0, caller⟩ prim s selected ≤
+        other.observeAt configs caller ⟨0, caller⟩ prim s selected' :=
+  machine_rejects_of_le p configs caller other replies selected selected' le_rfl no
 
 end Product
 
