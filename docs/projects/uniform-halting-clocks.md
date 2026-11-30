@@ -53,3 +53,35 @@ can use the tally itself because its source depends only on input length.
 lake build --wfail +Silmaril.Computability.UniformHaltingClock.Thms \
   +Silmaril.Computability.UniformHaltingClock.Examples
 ```
+
+## Fuel-fed bounded simulation
+
+`FuelSimulation.program` specializes any fixed finite TM2 program into a
+simulator with one additional stack over `Unit`. Each tick permits one source
+label transition. The simulator reads the fuel, pops one tick and executes the
+source statement in the same TM2 transition. A source halt on the last tick
+keeps its Boolean answer. An empty tally at a live label halts with timeout in
+one transition. An already terminal source needs zero transitions.
+[Construction](../../Silmaril/Computability/UniformHaltingClock/FuelSimulation/Defs.lean)
+
+`Initialized` specifies the handoff. The prepared configuration has the source
+label and stack contents, the source control state with the simulator flag set,
+and the supplied number of ticks on the extra stack. `run` proves that from
+this configuration the simulator halts in at most `fuel + 1` transitions. For
+a source halt it agrees with `firstHaltWithin?` on the exact count and gives the
+source's Boolean result. For a timeout it proves the source is still live after
+`fuel` transitions. For either canonical Nat encoding, `run_input` also proves
+that the compiled program's Boolean flag agrees with the measured-family
+bounded test, which returns true for either kind of source halt.
+[Contracts and theorems](../../Silmaril/Computability/UniformHaltingClock/FuelSimulation/Thms.lean)
+
+The transition bound starts at the prepared configuration. A TM2 initializer
+that constructs the tally while preserving the source input, and a checked
+composition with that initializer, are still needed for a general clock
+compiler. The checked examples cover accepting and rejecting halts on the last
+tick, a short deadline, and both live and terminal configurations at zero fuel.
+[Checked examples](../../Silmaril/Computability/UniformHaltingClock/FuelSimulation/Examples.lean)
+
+```sh
+lake build --wfail +Silmaril.Computability.UniformHaltingClock.FuelSimulation.Examples
+```
