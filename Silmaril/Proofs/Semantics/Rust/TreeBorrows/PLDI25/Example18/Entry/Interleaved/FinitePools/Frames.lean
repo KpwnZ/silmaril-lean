@@ -38,8 +38,8 @@ theorem lift_step {program : OpenCall.Program} {s s' : Sparse.State}
     Scheduled.Step program s e next s' :=
   (Scheduled.activation_step_iff ⟨_, _, step⟩).mpr step
 
-theorem lookup_peer {r : OpenCall.ScalarRel} {footprints : List Footprint} {t s : Example18.Pool}
-    {j : Nat} {thread : Thread} (frames : Frames r footprints t s)
+theorem lookup_peer {peerRel : Footprint → Thread → Thread → Prop} {footprints : List Footprint} {t s : Example18.Pool}
+    {j : Nat} {thread : Thread} (frames : FramesFor peerRel footprints t s)
     (lookup : t.threads[j + 1]? = some thread) :
     ∃ footprint, footprints[j]? = some footprint := by
   have bound := (List.getElem?_eq_some_iff.mp lookup).choose
@@ -55,14 +55,14 @@ theorem replace_other {pool : Example18.Pool} {i j : Nat} {next : Thread} {state
     (apart : j ≠ i) : (pool.replace i next state).threads[j]? = pool.threads[j]? :=
   List.getElem?_set_ne apart.symm
 
-theorem update_frames {r : OpenCall.ScalarRel} {footprints : List Footprint} {t s : Example18.Pool}
+theorem update_frames {peerRel : Footprint → Thread → Thread → Prop} {footprints : List Footprint} {t s : Example18.Pool}
     {i : Nat} {nextT nextS : Thread} {stateT stateS : Sparse.State}
-    (frames : Frames r footprints t s)
+    (frames : FramesFor peerRel footprints t s)
     (keep : ∀ {j : Nat} {footprint : Footprint}, footprints[j]? = some footprint → j + 1 ≠ i →
       ∀ {p : Sparse.Place}, p ∈ footprint → Keeps p t.state stateT ∧ Keeps p s.state stateS)
     (selected : ∀ {j : Nat} {footprint : Footprint}, footprints[j]? = some footprint → j + 1 = i →
-      PeerRelated r footprint nextT nextS ∧ Permits footprint stateT ∧ Permits footprint stateS) :
-    Frames r footprints (t.replace i nextT stateT) (s.replace i nextS stateS) ∧
+      peerRel footprint nextT nextS ∧ Permits footprint stateT ∧ Permits footprint stateS) :
+    FramesFor peerRel footprints (t.replace i nextT stateT) (s.replace i nextS stateS) ∧
       KeepsOthers footprints i t s (t.replace i nextT stateT) (s.replace i nextS stateS) := by
   refine ⟨⟨by simpa [Concurrent.Pool.replace] using frames.targetLength,
     by simpa [Concurrent.Pool.replace] using frames.sourceLength, ?_⟩,
@@ -76,7 +76,7 @@ theorem update_frames {r : OpenCall.ScalarRel} {footprints : List Footprint} {t 
       script, fun p hp => preserve (keep found same hp).1 (permitT p hp),
       fun p hp => preserve (keep found same hp).2 (permitS p hp)⟩
 
-private theorem overwrite_permit {p : Sparse.Place} {s : Sparse.State}
+theorem overwrite_permit {p : Sparse.Place} {s : Sparse.State}
     (permit : StablePermit p s) (loc : Location) (value : Sparse.Scalar) :
     StablePermit p (overwrite s loc value) := by
   obtain ⟨old, read⟩ := permit.allocated

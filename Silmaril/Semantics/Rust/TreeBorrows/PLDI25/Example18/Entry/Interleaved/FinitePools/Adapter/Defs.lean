@@ -40,4 +40,31 @@ structure Admission (m : Model) (grammar : Pool → Prop) : Prop where
   restrictSafe : ∀ {s : Pool}, grammar s → PoolSafe (Scheduled.Step m.sourceProgram) s →
     PoolSafe (Activation.Step m.sourceProgram) s
 
+/-- A fixed-slot peer interpreter. Each actual peer step consumes a source
+step. Stable permits and effects let the scheduler preserve the caller and
+every unselected footprint. -/
+structure PeerMachine (m : Model) (peerRel : Footprint → Thread → Thread → Prop) : Prop where
+  progress : ∀ {footprint : Footprint} {s : Sparse.State} {e : Source.Expr} {peer : Thread},
+    Permits footprint s → peerRel footprint (.inl e) peer → Reducible (Scheduled.Step m.targetProgram) s e
+  step : ∀ {footprint : Footprint} {t s t' : Sparse.State} {e : Source.Expr} {source next : Thread},
+    peerRel footprint (.inl e) source → Permits footprint t → Permits footprint s →
+    Scheduled.Step m.targetProgram t e next t' →
+    ∃ nextS s', LocalSteps (Scheduled.Step m.sourceProgram) 1 source s nextS s' ∧
+      peerRel footprint next nextS ∧ PeerEffect m.scalarRel footprint t s t' s'
+  returned : ∀ {footprint : Footprint} {v : Source.Result} {peer : Thread},
+    peerRel footprint (.inr v) peer → v = .val [] ∧ peer = .inr (.val [])
+
+/-- Only the selected caller needs an Activation safety projection. The
+source peer instructions can have their own admission proof. -/
+structure CallerAdmission (m : Model) (peerRel : Footprint → Thread → Thread → Prop)
+    (grammar : Pool → Prop) : Prop where
+  entry : ∀ {footprints : List Footprint} {t s : Pool},
+    s.threads[0]? = some (PhaseScheduler.entryS m s.state).1 →
+    FramesFor peerRel footprints t s → grammar s
+  closes : ∀ {s s' : Pool} {schedule : List Nat}, grammar s →
+    Concurrent.PoolSteps (Scheduled.Step m.sourceProgram) s schedule s' → grammar s'
+  callerSafe : ∀ {s : Pool} {thread : Thread}, grammar s →
+    PoolSafe (Scheduled.Step m.sourceProgram) s → s.threads[0]? = some thread →
+    PoolSafe (Activation.Step m.sourceProgram) (runtimePool (thread, s.state))
+
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools
