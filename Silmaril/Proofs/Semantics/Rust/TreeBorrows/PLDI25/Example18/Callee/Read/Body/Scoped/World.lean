@@ -7,23 +7,24 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Thms
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Facts
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scope
 
 public section
 namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped
 
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18
-open Example18.Callee.Read (AccessEffect explicit_child_open)
+open Example18.Callee.Read (AccessEffect)
 open Example18.Callee.Read.Scoped
 open Entry (ownCall initCall)
 open Entry.Scheduled.Read (PublicRead)
 open OpenCall (Program ScalarRel overwrite)
 
-theorem open_focus {programT programS : Program} {writes : Sparse.Place → Prop}
+theorem open_focus_core {programT programS : Program} {writes : Sparse.Place → Prop}
     {rel : ScalarRel} {view : HeapletView} {owners : CallMap} {parent : CallId} {tag : Tag}
     {cell loc : Location} {phase : Permission} {t s : Sparse.State}
     (world : Callee.World writes rel view owners parent tag cell loc phase t s)
-    (wfT : Source.StateWF t) (bound : Entry.OwnersBelow owners s.nextTag) (framesT framesS : List Source.Frame) :
+    (wfT : Source.StateWF t) (framesT framesS : List Source.Frame) :
     Entry.Scheduled.Step programT t (Source.fill framesT .initCall)
       (asThread (Source.fill framesT (.val [.callId s.nextCall]))) (initCall t) ∧
     (∀ {next after}, Entry.Scheduled.Step programT t (Source.fill framesT .initCall) next after →
@@ -31,8 +32,8 @@ theorem open_focus {programT programS : Program} {writes : Sparse.Place → Prop
     Entry.Scheduled.Step programS s (Source.fill framesS .initCall)
       (asThread (Source.fill framesS (.val [.callId s.nextCall]))) (initCall s) ∧
     OpenWorld writes rel view owners parent s.nextCall tag cell loc phase (initCall t) (initCall s) ∧
-    parent ≠ s.nextCall := by
-  obtain ⟨stepT, stepS, opened, fresh, apart, _⟩ := explicit_child_open world wfT bound framesT framesS
+    parent ≠ s.nextCall ∧ Source.StateWF (initCall t) := by
+  obtain ⟨stepT, stepS, opened, fresh, apart, _, wfAfter⟩ := Body.explicit_child_open_core world wfT framesT framesS
   have absent : owners s.nextCall = none := by
     cases lookup : owners s.nextCall with
     | none => rfl
@@ -43,13 +44,29 @@ theorem open_focus {programT programS : Program} {writes : Sparse.Place → Prop
   have noT : Entry.NoProtector (initCall t) s.nextCall := by
     rw [world.framed.related.nextCall]
     exact Entry.next_call_no_protector wfT
-  refine ⟨stepT, ?_, stepS, ⟨opened, ⟨absent, noT, fresh.fresh⟩⟩, apart⟩
+  refine ⟨stepT, ?_, stepS, ⟨opened, ⟨absent, noT, fresh.fresh⟩⟩, apart, wfAfter⟩
   rintro next after ⟨out, actual, rfl⟩
   have plan : Source.PrimStep (Entry.Allocation.Head programT) (Source.fill framesT .initCall)
       t (Source.fill framesT (.val [.callId t.nextCall])) (initCall t) [] :=
     ⟨framesT, _, _, rfl, rfl, .entry (.initCallIS t)⟩
   obtain ⟨outEq, stateEq⟩ := Prod.mk.inj (Entry.Scheduled.primitive_unique plan actual)
   exact ⟨congrArg asThread (outEq.symm.trans (by rw [world.framed.related.nextCall])), stateEq.symm⟩
+
+theorem open_focus {programT programS : Program} {writes : Sparse.Place → Prop}
+    {rel : ScalarRel} {view : HeapletView} {owners : CallMap} {parent : CallId} {tag : Tag}
+    {cell loc : Location} {phase : Permission} {t s : Sparse.State}
+    (world : Callee.World writes rel view owners parent tag cell loc phase t s)
+    (wfT : Source.StateWF t) (_bound : Entry.OwnersBelow owners s.nextTag) (framesT framesS : List Source.Frame) :
+    Entry.Scheduled.Step programT t (Source.fill framesT .initCall)
+      (asThread (Source.fill framesT (.val [.callId s.nextCall]))) (initCall t) ∧
+    (∀ {next after}, Entry.Scheduled.Step programT t (Source.fill framesT .initCall) next after →
+      next = asThread (Source.fill framesT (.val [.callId s.nextCall])) ∧ after = initCall t) ∧
+    Entry.Scheduled.Step programS s (Source.fill framesS .initCall)
+      (asThread (Source.fill framesS (.val [.callId s.nextCall]))) (initCall s) ∧
+    OpenWorld writes rel view owners parent s.nextCall tag cell loc phase (initCall t) (initCall s) ∧
+    parent ≠ s.nextCall := by
+  obtain ⟨target, unique, source, held, different, _⟩ := open_focus_core world wfT framesT framesS
+  exact ⟨target, unique, source, held, different⟩
 
 theorem open_read {view : HeapletView} {owners : CallMap} {loc : Location} {t s : Sparse.State}
     {p : Sparse.Place} (wfT : Source.StateWF t) (wfS : Source.StateWF s)

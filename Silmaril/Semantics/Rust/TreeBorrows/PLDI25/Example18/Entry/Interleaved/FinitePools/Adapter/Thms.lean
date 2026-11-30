@@ -73,9 +73,10 @@ theorem returnsFor {m : Model} {phase : Slot → Slot → Prop} {footprints : Li
 
 /-- The fixed-pool scheduler accepts any number of listed peers. The
 per-slot rank is that of the original physical target expression. -/
-@[expose] def simulationUsing (m : Model) (peerRel : Footprint → Thread → Thread → Prop) (phase : Slot → Slot → Prop) (grammar : Example18.Pool → Prop)
+@[expose] def simulationPhysical (m : Model) (peerRel : Footprint → Thread → Thread → Prop) (phase : Slot → Slot → Prop) (grammar : Example18.Pool → Prop)
     (footprints : List Footprint)
-    (peers : PeerMachine m peerRel) (admission : CallerAdmission m peerRel grammar) (caller : Caller m phase) (policy : Policy m footprints) :
+    {ready : Slot → Prop} (peers : PeerMachine m peerRel) (admission : CallerAdmissionFor m peerRel grammar ready)
+    (caller : PhysicalCaller m phase ready) (policy : Policy m footprints) :
     PoolSimulation (Scheduled.Step m.targetProgram) (Scheduled.Step m.sourceProgram) (Observes m) where
   related := RelatedUsing m peerRel phase grammar footprints
   rank t _ i := physicalRank t i
@@ -84,11 +85,11 @@ per-slot rank is that of the original physical target expression. -/
     exact Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.lengthUsing h
   progress := by
     intro _ _ _ _ h safe found
-    exact Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.progressUsing peers admission caller h (fun _ => safe) found
+    exact Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.progressPhysical peers admission caller h (fun _ => safe) found
   matchStep := by
     intro _ _ _ i related safe edge
     obtain ⟨n, last, run, after, keep, rank⟩ :=
-      Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.match_stepUsing
+      Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.match_stepPhysical
         peers admission caller policy related (fun _ => safe) edge
     refine ⟨n, last, run, after, ?_⟩
     intro j omitted
@@ -113,6 +114,15 @@ per-slot rank is that of the original physical target expression. -/
         peers caller.returned related foundT
     rw [foundS] at done
     cases done
+
+/-- The fixed-pool scheduler accepts any number of listed peers. The
+per-slot rank is that of the original physical target expression. -/
+@[expose] def simulationUsing (m : Model) (peerRel : Footprint → Thread → Thread → Prop) (phase : Slot → Slot → Prop) (grammar : Example18.Pool → Prop)
+    (footprints : List Footprint)
+    (peers : PeerMachine m peerRel) (admission : CallerAdmission m peerRel grammar) (caller : Caller m phase) (policy : Policy m footprints) :
+    PoolSimulation (Scheduled.Step m.targetProgram) (Scheduled.Step m.sourceProgram) (Observes m) :=
+  simulationPhysical m peerRel phase grammar footprints peers admission
+    (by exact Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.lift_caller caller) policy
 
 /-- The fixed-pool scheduler accepts any number of listed peers. The
 per-slot rank is that of the original physical target expression. -/

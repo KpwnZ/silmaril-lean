@@ -58,9 +58,12 @@ theorem prefix_ready {m : Model} {phase : Slot → Slot → Prop} {n : Nat} {e :
     cases preT with
     | advance checked _ => exact ⟨_, _, Interleaved.Pool.edge checked⟩
 
-theorem prefix_effect {m : Model} {phase : Slot → Slot → Prop} {footprint : Footprint} {n : Nat} {mt ms : Thread}
+theorem prefix_effectUsing {m : Model} {phase : Slot → Slot → Prop} {footprint : Footprint} {n : Nat} {mt ms : Thread}
     {t s t' s' : Sparse.State}
-    (caller : Caller m phase)
+    (overwritePhase : ∀ {a b : Slot} {p : Sparse.Place} {v w oldT oldS : Sparse.Scalar},
+      PhaseScheduler.Peer.Policy m p → m.scalarRel v w →
+      a.2.heap p.location = some oldT → b.2.heap p.location = some oldS → phase a b →
+      phase (a.1, overwrite a.2 p.location v) (b.1, overwrite b.2 p.location w))
     (policy : ∀ {p : Sparse.Place}, p ∈ footprint → PhaseScheduler.Peer.Policy m p)
     (effect : PeerEffect m.scalarRel footprint t s t' s') (pt : Permits footprint t) (ps : Permits footprint s)
     (pre : PrefixPairFor m phase n (mt, t) (ms, s)) : PrefixPairFor m phase n (mt, t') (ms, s') := by
@@ -76,11 +79,14 @@ theorem prefix_effect {m : Model} {phase : Slot → Slot → Prop} {footprint : 
         atPlace.protectedBlock atPlace.pointerBlock byteT preT
       obtain ⟨preS', keptS⟩ := Interleaved.transport (v := w)
         atPlace.protectedBlock atPlace.pointerBlock byteS preS
-      exact .pair preT' preS' (caller.overwrite atPlace values
+      exact .pair preT' preS' (overwritePhase atPlace values
         (keptT.heap.trans byteT) (keptS.heap.trans byteS) phase)
 
-theorem phase_effect {m : Model} {phase : Slot → Slot → Prop} {footprint : Footprint} {mt ms : Thread} {t s t' s' : Sparse.State}
-    (caller : Caller m phase)
+theorem phase_effectUsing {m : Model} {phase : Slot → Slot → Prop} {footprint : Footprint} {mt ms : Thread} {t s t' s' : Sparse.State}
+    (overwritePhase : ∀ {a b : Slot} {p : Sparse.Place} {v w oldT oldS : Sparse.Scalar},
+      PhaseScheduler.Peer.Policy m p → m.scalarRel v w →
+      a.2.heap p.location = some oldT → b.2.heap p.location = some oldS → phase a b →
+      phase (a.1, overwrite a.2 p.location v) (b.1, overwrite b.2 p.location w))
     (policy : ∀ {p : Sparse.Place}, p ∈ footprint → PhaseScheduler.Peer.Policy m p)
     (effect : PeerEffect m.scalarRel footprint t s t' s') (pt : Permits footprint t) (ps : Permits footprint s)
     (before : phase (mt, t) (ms, s)) : phase (mt, t') (ms, s') := by
@@ -89,7 +95,22 @@ theorem phase_effect {m : Model} {phase : Slot → Slot → Prop} {footprint : F
   | @store _ _ p member values =>
     obtain ⟨_, byteT⟩ := (pt p member).allocated
     obtain ⟨_, byteS⟩ := (ps p member).allocated
-    exact caller.overwrite (policy member) values byteT byteS before
+    exact overwritePhase (policy member) values byteT byteS before
+
+theorem prefix_effect {m : Model} {phase : Slot → Slot → Prop} {footprint : Footprint} {n : Nat} {mt ms : Thread}
+    {t s t' s' : Sparse.State}
+    (caller : Caller m phase)
+    (policy : ∀ {p : Sparse.Place}, p ∈ footprint → PhaseScheduler.Peer.Policy m p)
+    (effect : PeerEffect m.scalarRel footprint t s t' s') (pt : Permits footprint t) (ps : Permits footprint s)
+    (pre : PrefixPairFor m phase n (mt, t) (ms, s)) : PrefixPairFor m phase n (mt, t') (ms, s') :=
+  prefix_effectUsing caller.overwrite policy effect pt ps pre
+
+theorem phase_effect {m : Model} {phase : Slot → Slot → Prop} {footprint : Footprint} {mt ms : Thread} {t s t' s' : Sparse.State}
+    (caller : Caller m phase)
+    (policy : ∀ {p : Sparse.Place}, p ∈ footprint → PhaseScheduler.Peer.Policy m p)
+    (effect : PeerEffect m.scalarRel footprint t s t' s') (pt : Permits footprint t) (ps : Permits footprint s)
+    (before : phase (mt, t) (ms, s)) : phase (mt, t') (ms, s') :=
+  phase_effectUsing caller.overwrite policy effect pt ps before
 
 private theorem script_grammar {m : Model} {footprint : Footprint} {eT eS : Source.Expr}
     (script : Script m.scalarRel footprint eT eS) : Scheduled.SourceContinuation m eS := by
@@ -129,7 +150,7 @@ theorem ordinary_admission {m : Model} (programs : RelatedPrograms m) :
   restrictSafe grammar safe := Interleaved.source_handoff_safe programs .refl grammar safe
 
 theorem at_prefixUsing {m : Model} {peerRel : Footprint → Thread → Thread → Prop} {grammar : Example18.Pool → Prop} {phase : Slot → Slot → Prop} {footprints : List Footprint} {t s : Example18.Pool}
-    (admission : CallerAdmission m peerRel grammar) {mt ms : Thread} {n : Nat} (lookupT : t.threads[0]? = some mt) (lookupS : s.threads[0]? = some ms)
+    {ready : Slot → Prop} (admission : CallerAdmissionFor m peerRel grammar ready) {mt ms : Thread} {n : Nat} (lookupT : t.threads[0]? = some mt) (lookupS : s.threads[0]? = some ms)
     (frames : FramesFor peerRel footprints t s) (pre : PrefixPairFor m phase n (mt, t.state) (ms, s.state)) :
     RelatedUsing m peerRel phase grammar footprints t s := by
   refine ⟨mt, ms, lookupT, lookupS, frames, ?_⟩

@@ -29,6 +29,25 @@ structure Caller (m : Model) (phase : Slot → Slot → Prop) : Prop where
   returned : ∀ {t s : Slot} {value : Source.Result}, phase t s → t.1 = .inr value →
     value = .val [] ∧ s.1 = .inr (.val []) ∧ PostExit m t.2 s.2
 
+/-- Match caller reductions directly in the physical no-fork runtime.
+The source readiness predicate is supplied at the selected physical slot. -/
+structure PhysicalCaller (m : Model) (phase : Slot → Slot → Prop) (ready : Slot → Prop) : Prop where
+  progress : ∀ {t s : Slot} {e : Source.Expr}, phase t s → t.1 = .inl e →
+    ready s → Reducible (Scheduled.Step m.targetProgram) t.2 e
+  step : ∀ {t s : Slot} {e : Source.Expr} {next : Thread} {t' : Sparse.State},
+    phase t s → t.1 = .inl e → ready s →
+    Scheduled.Step m.targetProgram t.2 e next t' →
+    ∃ n peer s', LocalSteps (Scheduled.Step m.sourceProgram) n s.1 s.2 peer s' ∧
+      phase (next, t') (peer, s') ∧ (n = 0 → Callee.rank next < Callee.rank t.1) ∧
+      ∀ p, PhaseScheduler.Peer.Policy m p → Unprotected p t.2 → Unprotected p s.2 →
+        Keeps p t.2 t' ∧ Keeps p s.2 s'
+  overwrite : ∀ {t s : Slot} {p : Sparse.Place} {v w oldT oldS : Sparse.Scalar},
+    PhaseScheduler.Peer.Policy m p → m.scalarRel v w →
+    t.2.heap p.location = some oldT → s.2.heap p.location = some oldS → phase t s →
+    phase (t.1, overwrite t.2 p.location v) (s.1, overwrite s.2 p.location w)
+  returned : ∀ {t s : Slot} {value : Source.Result}, phase t s → t.1 = .inr value →
+    value = .val [] ∧ s.1 = .inr (.val []) ∧ PostExit m t.2 s.2
+
 /-- A post-entry source syntax invariant for the physical runtime. Its
 reducibility direction is needed to derive singleton caller safety. -/
 structure Admission (m : Model) (grammar : Pool → Prop) : Prop where
@@ -54,10 +73,10 @@ structure PeerMachine (m : Model) (peerRel : Footprint → Thread → Thread →
   returned : ∀ {footprint : Footprint} {v : Source.Result} {peer : Thread},
     peerRel footprint (.inr v) peer → v = .val [] ∧ peer = .inr (.val [])
 
-/-- Only the selected caller needs an Activation safety projection. The
-source peer instructions can have their own admission proof. -/
-structure CallerAdmission (m : Model) (peerRel : Footprint → Thread → Thread → Prop)
-    (grammar : Pool → Prop) : Prop where
+/-- The source grammar supplies the selected caller readiness needed by the
+local proof. Peers have their own admission proof. -/
+structure CallerAdmissionFor (m : Model) (peerRel : Footprint → Thread → Thread → Prop)
+    (grammar : Pool → Prop) (ready : Slot → Prop) : Prop where
   entry : ∀ {footprints : List Footprint} {t s : Pool},
     s.threads[0]? = some (PhaseScheduler.entryS m s.state).1 →
     FramesFor peerRel footprints t s → grammar s
@@ -65,6 +84,10 @@ structure CallerAdmission (m : Model) (peerRel : Footprint → Thread → Thread
     Concurrent.PoolSteps (Scheduled.Step m.sourceProgram) s schedule s' → grammar s'
   callerSafe : ∀ {s : Pool} {thread : Thread}, grammar s →
     PoolSafe (Scheduled.Step m.sourceProgram) s → s.threads[0]? = some thread →
-    PoolSafe (Activation.Step m.sourceProgram) (runtimePool (thread, s.state))
+    ready (thread, s.state)
+
+/-- Admission for callers that use the existing Activation safety projection. -/
+abbrev CallerAdmission (m : Model) (peerRel : Footprint → Thread → Thread → Prop) (grammar : Pool → Prop) :=
+  CallerAdmissionFor m peerRel grammar (fun s => PoolSafe (Activation.Step m.sourceProgram) (runtimePool s))
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools

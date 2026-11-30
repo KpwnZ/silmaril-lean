@@ -951,18 +951,17 @@ private theorem old_owner_of_empty {owners : CallMap} {call c : CallId}
     cases mem
   · simpa [ownCall, new] using h
 
-theorem start_entry_call {programT programS : OpenCall.Program}
+theorem start_entry_call_core {programT programS : OpenCall.Program}
     {scalarRel : OpenCall.ScalarRel} {view : HeapletView} {owners : CallMap}
     {t s : Sparse.State} (related : StateRel scalarRel view owners t s)
-    (wfT : Source.StateWF t) (wfS : Source.StateWF s) (bound : OwnersBelow owners s.nextTag) :
+    (wfT : Source.StateWF t) (wfS : Source.StateWF s) :
     Source.PrimStep (Head programT) .initCall t (.val [.callId s.nextCall]) (initCall t) [] ∧
     Source.PrimStep (Head programS) .initCall s (.val [.callId s.nextCall]) (initCall s) [] ∧
     Source.StateWF (initCall t) ∧ Source.StateWF (initCall s) ∧
     StateRel scalarRel view (ownCall owners s.nextCall []) (initCall t) (initCall s) ∧
-    FreshEntryCall (ownCall owners s.nextCall []) (initCall s) s.nextCall ∧
-    OwnersBelow (ownCall owners s.nextCall []) (initCall s).nextTag := by
+    FreshEntryCall (ownCall owners s.nextCall []) (initCall s) s.nextCall := by
   obtain ⟨absent, fresh⟩ := init_call_fresh related wfS
-  refine ⟨?_, ⟨[], _, _, rfl, rfl, .initCallIS s⟩, init_wf wfT, init_wf wfS, ?_, fresh, ?_⟩
+  refine ⟨?_, ⟨[], _, _, rfl, rfl, .initCallIS s⟩, init_wf wfT, init_wf wfS, ?_, fresh⟩
   · rw [related.nextCall]
     exact ⟨[], _, _, rfl, rfl, .initCallIS t⟩
   · refine ⟨related.heapDomain, init_blocks (t := t) (s := s) wfT wfS related.calls related.nextCall related.blocks,
@@ -983,8 +982,22 @@ theorem start_entry_call {programT programS : OpenCall.Program}
       · exact List.mem_cons_of_mem _ (related.live c payload (by simpa [ownCall, fresh] using hc))
     · intro c d p q tag l r hp hq ml mr
       exact related.uniqueOwner _ _ _ _ _ _ _ (old_owner_of_empty hp ml) (old_owner_of_empty hq mr) ml mr
-  · intro c payload tag loc owned mem
-    exact bound c payload tag loc (old_owner_of_empty owned mem) mem
+
+theorem start_entry_call {programT programS : OpenCall.Program}
+    {scalarRel : OpenCall.ScalarRel} {view : HeapletView} {owners : CallMap}
+    {t s : Sparse.State} (related : StateRel scalarRel view owners t s)
+    (wfT : Source.StateWF t) (wfS : Source.StateWF s) (bound : OwnersBelow owners s.nextTag) :
+    Source.PrimStep (Head programT) .initCall t (.val [.callId s.nextCall]) (initCall t) [] ∧
+    Source.PrimStep (Head programS) .initCall s (.val [.callId s.nextCall]) (initCall s) [] ∧
+    Source.StateWF (initCall t) ∧ Source.StateWF (initCall s) ∧
+    StateRel scalarRel view (ownCall owners s.nextCall []) (initCall t) (initCall s) ∧
+    FreshEntryCall (ownCall owners s.nextCall []) (initCall s) s.nextCall ∧
+    OwnersBelow (ownCall owners s.nextCall []) (initCall s).nextTag := by
+  obtain ⟨target, source, wfT', wfS', framed, fresh⟩ :=
+    start_entry_call_core (programT := programT) (programS := programS) related wfT wfS
+  refine ⟨target, source, wfT', wfS', framed, fresh, ?_⟩
+  intro c payload tag loc owned mem
+  exact bound c payload tag loc (old_owner_of_empty owned mem) mem
 
 
 -- The local copy, writeback and entry frame at the call to f.

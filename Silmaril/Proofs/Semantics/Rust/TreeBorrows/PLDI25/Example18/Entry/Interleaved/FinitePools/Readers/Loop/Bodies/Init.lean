@@ -23,6 +23,54 @@ open PhaseScheduler (Model)
 open PhaseScheduler.Peer.Adapter (PoolSimulation Observes MatchesSchedule roundSchedule)
 open Concurrent (PoolSafe ScheduledRun)
 
+theorem literal_frames {programT programS : OpenCall.Program}
+    {rel : OpenCall.ScalarRel} {view : HeapletView} {owners : CallMap} {t s : Sparse.State}
+    {loc : Location} {old : Sparse.NumericTag} {placesF placesG allowed : Sparse.Place → Prop}
+    {spin : Sparse.Place} {v w : Sparse.Scalar} {argFT argFS argGT argGS : Source.Result}
+    {footprints : List Footprint} {peersT peersS : List Thread}
+    (related : StateRel rel view owners t s) (wfT : Source.StateWF t) (wfS : Source.StateWF s)
+    (rootT : RootWithAliases t loc old) (rootS : RootWithAliases s loc old)
+    (publicByte : PublicAt rel t.heap s.heap loc) (bounds : OwnersBelow owners s.nextTag)
+    (sitesF : ReadSites placesF view owners loc t s) (sitesG : ReadSites placesG view owners loc t s)
+    (stores : ∀ p, allowed p → Callee.PublicStore view owners loc t s p)
+    (otherBlocks : ∀ p, allowed p → p.location.1 ≠ loc.1)
+    (frames : FramesFor (Peers rel spin v w) footprints (pool (initial t loc old argFT argGT true) peersT)
+      (pool (initial s loc old argFS argGS false) peersS))
+    (publicPeers : ∀ {j : Nat} {footprint : Footprint}, footprints[j]? = some footprint →
+      ∀ {q : Sparse.Place}, q ∈ footprint → q.location.1 ≠ loc.1 ∧ ¬ view.privateAt owners q.location)
+    (storesApart : ∀ {j : Nat} {footprint : Footprint}, footprints[j]? = some footprint →
+      ∀ {p : Sparse.Place}, p ∈ footprint → ∀ q, allowed q → p.location.1 ≠ q.location.1)
+    (pairwise : ∀ {i j : Nat} {left right : Footprint}, footprints[i]? = some left →
+      footprints[j]? = some right → i ≠ j →
+      ∀ {q r : Sparse.Place}, q ∈ left → r ∈ right → q.location.1 ≠ r.location.1) :
+    ∃ block,
+      let m := model programT programS allowed rel Eq view owners s loc old block argFT argFS argGT argGS
+      Policy m footprints ∧ (∀ p, allowed p → PhaseScheduler.Peer.Separate m p) ∧
+      ∃ atFT atFS,
+        Interleaved.Prefix m.targetProgram m.loc.1 m.cell.location.1 12 (initial t loc old argFT argGT true)
+          (PhaseScheduler.entryT m atFT) ∧
+        Interleaved.Prefix m.sourceProgram m.loc.1 m.cell.location.1 12 (initial s loc old argFS argGS false)
+          (PhaseScheduler.entryS m atFS) ∧
+        Readers.ReservedReadersUsing m placesF placesG atFT atFS := by
+  obtain ⟨block, atFT, atFS, fresh, preT, preS, held, keep⟩ :=
+    Interleaved.Init.literal_alias_prefixes (programT := programT) (programS := programS)
+      (allowed := allowed) (resultRel := Eq) (argFT := argFT) (argFS := argFS)
+      (argGT := argGT) (argGS := argGS) related wfT wfS rootT rootS publicByte bounds
+      stores otherBlocks
+  refine ⟨block, ⟨?_, pairwise⟩, ?_, atFT, atFS, preT, preS, held, ?_, ?_⟩
+  · intro j footprint atPeer p member
+    obtain ⟨_, _, _, _, _, _, permit⟩ := frames.atPeer atPeer
+    obtain ⟨outside, bytePublic⟩ := publicPeers atPeer member
+    exact Interleaved.Client.entry_policy fresh (permit p member) outside bytePublic (storesApart atPeer member)
+  · intro p hp
+    have site := stores p hp
+    exact ⟨Nat.ne_of_lt (fresh.above p.location site.allocatedS), otherBlocks p hp,
+      (keep p site (otherBlocks p hp)).writable⟩
+  · intro p hp
+    exact ⟨keep p (sitesF p hp).store (sitesF p hp).separate, (sitesF p hp).separate⟩
+  · intro p hp
+    exact ⟨keep p (sitesG p hp).store (sitesG p hp).separate, (sitesG p hp).separate⟩
+
 theorem literal_relatedAt {programT programS : OpenCall.Program}
     {rel : OpenCall.ScalarRel} {view : HeapletView} {owners : CallMap} {t s : Sparse.State}
     {loc : Location} {old : Sparse.NumericTag} {depth : Bool} {placesF placesG allowed : Sparse.Place → Prop}
@@ -54,25 +102,12 @@ theorem literal_relatedAt {programT programS : OpenCall.Program}
       let source := pool (initial s loc old argFS argGS false) peersS
       Policy m footprints ∧ ProgramsAt m placesF placesG depth ∧
         RelatedAt m placesF placesG depth spin v w footprints target source := by
-  obtain ⟨block, _, _, fresh, preT, preS, held, keep⟩ :=
-    Interleaved.Init.literal_alias_prefixes (programT := programT) (programS := programS)
-      (allowed := allowed) (resultRel := Eq) (argFT := argFT) (argFS := argFS)
-      (argGT := argGT) (argGS := argGS) related wfT wfS rootT rootS publicByte bounds
-      stores otherBlocks
-  refine ⟨block, ⟨?_, pairwise⟩, ⟨bodyF, bodyG, childF, childG, ?_, zero⟩,
-    _, _, rfl, rfl, frames, .inl ⟨11, .pair preT preS (.f .dispatch ⟨held, ?_, ?_⟩)⟩⟩
-  · intro j footprint atPeer p member
-    obtain ⟨_, _, _, _, _, _, permit⟩ := frames.atPeer atPeer
-    obtain ⟨outside, bytePublic⟩ := publicPeers atPeer member
-    exact Interleaved.Client.entry_policy fresh (permit p member) outside bytePublic (storesApart atPeer member)
-  · intro p hp
-    have site := stores p hp
-    exact ⟨Nat.ne_of_lt (fresh.above p.location site.allocatedS), otherBlocks p hp,
-      (keep p site (otherBlocks p hp)).writable⟩
-  · intro p hp
-    exact ⟨keep p (sitesF p hp).store (sitesF p hp).separate, (sitesF p hp).separate⟩
-  · intro p hp
-    exact ⟨keep p (sitesG p hp).store (sitesG p hp).separate, (sitesG p hp).separate⟩
+  obtain ⟨block, policy, sites, _, _, preT, preS, held⟩ :=
+    literal_frames related wfT wfS rootT rootS publicByte bounds sitesF sitesG stores otherBlocks
+      frames publicPeers storesApart pairwise
+      (programT := programT) (programS := programS)
+  exact ⟨block, policy, ⟨bodyF, bodyG, childF, childG, sites, zero⟩,
+    _, _, rfl, rfl, frames, .inl ⟨11, .pair preT preS (.f .dispatch held)⟩⟩
 
 theorem literal_related_with_stores {programT programS : OpenCall.Program}
     {rel : OpenCall.ScalarRel} {view : HeapletView} {owners : CallMap} {t s : Sparse.State}

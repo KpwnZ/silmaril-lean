@@ -52,8 +52,27 @@ theorem ordinary {m : Model} (programs : RelatedPrograms m) : Caller m (PhaseSch
   overwrite policy := PhaseScheduler.Peer.overwrite_phase policy.toSeparate
   returned := PhaseScheduler.return_inv
 
-theorem progressUsing {m : Model} {peerRel : Footprint → Thread → Thread → Prop} {grammar : Example18.Pool → Prop} {phase : Slot → Slot → Prop} {footprints : List Footprint} {t s : Example18.Pool}
-    {i : Nat} {e : Source.Expr} (peers : PeerMachine m peerRel) (admission : CallerAdmission m peerRel grammar) (caller : Caller m phase)
+theorem lift_local {program : OpenCall.Program} {n : Nat} {first last : Thread} {s s' : Sparse.State}
+    (run : Concurrent.LocalSteps (Activation.Step program) n first s last s') :
+    Concurrent.LocalSteps (Scheduled.Step program) n first s last s' := by
+  induction run with
+  | refl => exact .refl
+  | cons edge _ ih => exact .cons (lift_step edge) ih
+
+theorem lift_caller {m : Model} {phase : Slot → Slot → Prop} (caller : Caller m phase) :
+    PhysicalCaller m phase (fun s => PoolSafe (Activation.Step m.sourceProgram) (runtimePool s)) := by
+  refine ⟨?_, ?_, caller.overwrite, caller.returned⟩
+  · intro _ _ _ held running safe
+    obtain ⟨_, _, edge⟩ := caller.progress held running safe
+    exact ⟨_, _, lift_step edge⟩
+  · intro _ _ _ _ _ held running safe physical
+    have enabled := caller.progress held running safe
+    obtain ⟨n, peer, s', run, after, rank, keeps⟩ := caller.step held running safe
+      ((Scheduled.activation_step_iff enabled).mp physical)
+    exact ⟨n, peer, s', lift_local run, after, rank, keeps⟩
+
+theorem progressPhysical {m : Model} {peerRel : Footprint → Thread → Thread → Prop} {grammar : Example18.Pool → Prop} {phase : Slot → Slot → Prop} {footprints : List Footprint} {t s : Example18.Pool}
+    {i : Nat} {e : Source.Expr} (peers : PeerMachine m peerRel) {ready : Slot → Prop} (admission : CallerAdmissionFor m peerRel grammar ready) (caller : PhysicalCaller m phase ready)
     (related : RelatedUsing m peerRel phase grammar footprints t s) (safe : grammar s → PoolSafe (Scheduled.Step m.sourceProgram) s)
     (found : t.threads[i]? = some (.inl e)) : Reducible (Scheduled.Step m.targetProgram) t.state e := by
   obtain ⟨mt, ms, foundT, foundS, frames, main⟩ := related
@@ -63,9 +82,7 @@ theorem progressUsing {m : Model} {peerRel : Footprint → Thread → Thread →
     subst mt
     rcases main with ⟨_, pre⟩ | ⟨phase, admitted⟩
     · exact prefix_ready pre
-    · obtain ⟨_, _, step⟩ := caller.progress phase rfl
-        (admission.callerSafe admitted (safe admitted) foundS)
-      exact ⟨_, _, lift_step step⟩
+    · exact caller.progress phase rfl (admission.callerSafe admitted (safe admitted) foundS)
   | succ j =>
     obtain ⟨p, atPlace⟩ := lookup_peer frames found
     obtain ⟨_, _, atTarget, _, script, pt, _⟩ := frames.atPeer atPlace
@@ -81,8 +98,8 @@ private theorem update_main {peerRel : Footprint → Thread → Thread → Prop}
       KeepsOthers footprints 0 t s (t.replace 0 nextT t') (s.replace 0 nextS s') :=
   update_frames frames (fun {_ _} atPlace _ {_} hp => keep atPlace hp) (fun _ impossible => (Nat.succ_ne_zero _ impossible).elim)
 
-theorem match_stepUsing {m : Model} {peerRel : Footprint → Thread → Thread → Prop} {grammar : Example18.Pool → Prop} {phase : Slot → Slot → Prop} {footprints : List Footprint} {t s t' : Example18.Pool}
-    {i : Nat} (peers : PeerMachine m peerRel) (admission : CallerAdmission m peerRel grammar) (caller : Caller m phase) (policy : Policy m footprints)
+theorem match_stepPhysical {m : Model} {peerRel : Footprint → Thread → Thread → Prop} {grammar : Example18.Pool → Prop} {phase : Slot → Slot → Prop} {footprints : List Footprint} {t s t' : Example18.Pool}
+    {i : Nat} (peers : PeerMachine m peerRel) {ready : Slot → Prop} (admission : CallerAdmissionFor m peerRel grammar ready) (caller : PhysicalCaller m phase ready) (policy : Policy m footprints)
     (related : RelatedUsing m peerRel phase grammar footprints t s) (safe : grammar s → PoolSafe (Scheduled.Step m.sourceProgram) s)
     (step : PoolStep (Scheduled.Step m.targetProgram) t i t') :
     ∃ n s', PoolSteps (Scheduled.Step m.sourceProgram) s (List.replicate n i) s' ∧
@@ -102,12 +119,9 @@ theorem match_stepUsing {m : Model} {peerRel : Footprint → Thread → Thread �
           keep p (policy.permit atPlace hp) (pt p hp) (ps p hp))
         exact ⟨1, _, localRun.toPool foundS,
           at_prefixUsing admission (replace_selected found) (replace_selected foundS) frames' residual, inactive, nofun⟩
-      · have localSafe : PoolSafe (Activation.Step m.sourceProgram) (runtimePool (ms, s.state)) :=
-          admission.callerSafe admitted (safe admitted) foundS
-        have enabled := caller.progress phase rfl localSafe
-        obtain ⟨n, _, _, localRun, phase', rank, keep⟩ :=
-          caller.step phase rfl localSafe ((Scheduled.activation_step_iff enabled).mp actual)
-        have run := Scheduled.Adequacy.lift_run (localRun.toPool foundS)
+      · have localSafe := admission.callerSafe admitted (safe admitted) foundS
+        obtain ⟨n, _, _, localRun, phase', rank, keep⟩ := caller.step phase rfl localSafe actual
+        have run := localRun.toPool foundS
         have grammar' : grammar _ := admission.closes admitted run
         obtain ⟨frames', inactive⟩ := update_main (nextT := next) frames (fun {_ _} atPlace {p} hp =>
           let ⟨_, _, _, _, _, pt, ps⟩ := frames.atPeer atPlace
@@ -141,9 +155,24 @@ theorem match_stepUsing {m : Model} {peerRel : Footprint → Thread → Thread �
         (Ne.symm (Nat.succ_ne_zero _))).trans foundS
       refine ⟨1, _, run, ⟨mt, ms, mainT, mainS, frames', ?_⟩, inactive, nofun⟩
       rcases main with ⟨n, pre⟩ | ⟨phase, admitted⟩
-      · exact .inl ⟨n, prefix_effect caller (fun {_} hp => policy.permit atPlace hp) effect permitT permitS pre⟩
-      · exact .inr ⟨phase_effect caller (fun {_} hp => policy.permit atPlace hp) effect permitT permitS phase,
+      · exact .inl ⟨n, prefix_effectUsing caller.overwrite (fun {_} hp => policy.permit atPlace hp) effect permitT permitS pre⟩
+      · exact .inr ⟨phase_effectUsing caller.overwrite (fun {_} hp => policy.permit atPlace hp) effect permitT permitS phase,
           admission.closes admitted run⟩
+
+theorem progressUsing {m : Model} {peerRel : Footprint → Thread → Thread → Prop} {grammar : Example18.Pool → Prop} {phase : Slot → Slot → Prop} {footprints : List Footprint} {t s : Example18.Pool}
+    {i : Nat} {e : Source.Expr} (peers : PeerMachine m peerRel) (admission : CallerAdmission m peerRel grammar) (caller : Caller m phase)
+    (related : RelatedUsing m peerRel phase grammar footprints t s) (safe : grammar s → PoolSafe (Scheduled.Step m.sourceProgram) s)
+    (found : t.threads[i]? = some (.inl e)) : Reducible (Scheduled.Step m.targetProgram) t.state e :=
+  progressPhysical peers admission (lift_caller caller) related safe found
+
+theorem match_stepUsing {m : Model} {peerRel : Footprint → Thread → Thread → Prop} {grammar : Example18.Pool → Prop} {phase : Slot → Slot → Prop} {footprints : List Footprint} {t s t' : Example18.Pool}
+    {i : Nat} (peers : PeerMachine m peerRel) (admission : CallerAdmission m peerRel grammar) (caller : Caller m phase) (policy : Policy m footprints)
+    (related : RelatedUsing m peerRel phase grammar footprints t s) (safe : grammar s → PoolSafe (Scheduled.Step m.sourceProgram) s)
+    (step : PoolStep (Scheduled.Step m.targetProgram) t i t') :
+    ∃ n s', PoolSteps (Scheduled.Step m.sourceProgram) s (List.replicate n i) s' ∧
+      RelatedUsing m peerRel phase grammar footprints t' s' ∧ KeepsOthers footprints i t s t' s' ∧
+      (n = 0 → physicalRank t' i < physicalRank t i) :=
+  match_stepPhysical peers admission (lift_caller caller) policy related safe step
 
 theorem returnsUsing {m : Model} {peerRel : Footprint → Thread → Thread → Prop} {grammar : Example18.Pool → Prop} {phase : Slot → Slot → Prop} {footprints : List Footprint} {t s : Example18.Pool}
     (peers : PeerMachine m peerRel) {i : Nat} {v : Source.Result} (observe : ∀ {t s : Slot} {v : Source.Result}, phase t s → t.1 = .inr v →

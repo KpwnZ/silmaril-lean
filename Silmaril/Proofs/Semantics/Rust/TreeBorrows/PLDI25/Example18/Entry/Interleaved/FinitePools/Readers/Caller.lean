@@ -3,6 +3,7 @@ module
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Defs
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Aliases.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Aliases.Thms
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Aliases.Phase
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.ReadStep
@@ -10,6 +11,8 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Alia
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.State
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Steps
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Pool
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Frames
 
 public section
 namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers
@@ -17,7 +20,8 @@ namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Inte
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18 hiding Step
 open Example18.Entry
-open Example18.Entry.Interleaved.FinitePools (Caller)
+open Example18.Entry.Interleaved.FinitePools (Caller PhysicalCaller)
+open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools (lift_local lift_step)
 open Example18.Entry.Interleaved.FinitePools.Readers
 open PhaseScheduler (Model Slot ActivationExpr PostExit runtimePool)
 open PhaseScheduler.Aliases (afterStore atStore)
@@ -47,7 +51,8 @@ private theorem activation_store {m : Model} {t s : Sparse.State}
 
 private theorem progress {m : Model} {t s : Slot} {e : Source.Expr}
     (programs : CallSteps m f g sitesF sitesG) (phase : PhaseUsing m f g sitesF sitesG t s) (running : t.1 = .inl e)
-    (safe : PoolSafe (Activation.Step m.sourceProgram) (runtimePool s)) :
+    (ready : s.1 = .inl (atStore m false) →
+      Reducible (Activation.Step m.sourceProgram) s.2 (atStore m false)) :
     Reducible (Activation.Step m.targetProgram) t.2 e := by
   cases phase with
   | f pending held =>
@@ -62,7 +67,7 @@ private theorem progress {m : Model} {t s : Slot} {e : Source.Expr}
     exact ⟨_, _, (Aliases.framed_loads held.held).2.2.1⟩
   | write held =>
     cases running
-    have ready := safe .refl (i := 0) rfl
+    have ready := ready rfl
     exact ⟨_, _, (activation_store programs held ready).1⟩
   | discard =>
     cases running
@@ -76,7 +81,8 @@ private theorem progress {m : Model} {t s : Slot} {e : Source.Expr}
 private theorem match_step {m : Model} {t s : Slot} {e : Source.Expr}
     {next : Thread} {t' : Sparse.State}
     (programs : CallSteps m f g sitesF sitesG) (phase : PhaseUsing m f g sitesF sitesG t s) (running : t.1 = .inl e)
-    (safe : PoolSafe (Activation.Step m.sourceProgram) (runtimePool s))
+    (ready : s.1 = .inl (atStore m false) →
+      Reducible (Activation.Step m.sourceProgram) s.2 (atStore m false))
     (actual : Activation.Step m.targetProgram t.2 e next t') :
     ∃ n peer s', LocalSteps (Activation.Step m.sourceProgram) n s.1 s.2 peer s' ∧
       PhaseUsing m f g sitesF sitesG (next, t') (peer, s') ∧ (n = 0 → Callee.rank next < Callee.rank t.1) ∧
@@ -104,7 +110,7 @@ private theorem match_step {m : Model} {t s : Slot} {e : Source.Expr}
     exact ⟨1, _, _, .cons checkS .refl, .write held, nofun, fun _ _ _ _ => ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩⟩
   | write held =>
     cases running
-    obtain ⟨checkT, source, active⟩ := activation_store programs held (safe .refl (i := 0) rfl)
+    obtain ⟨checkT, source, active⟩ := activation_store programs held (ready rfl)
     obtain ⟨rfl, rfl⟩ := Activation.literal_store_deterministic actual checkT
     exact ⟨1, _, _, .cons source .refl, .discard active, nofun,
       fun _ policy _ _ => ⟨Aliases.keeps_cousin_store policy.protectedBlock 0,
@@ -175,7 +181,33 @@ private theorem returned {m : Model} {t s : Slot} {v : Source.Result}
 
 theorem callerUsing {m : Model} (programs : CallSteps m f g sitesF sitesG) :
     Caller m (PhaseUsing m f g sitesF sitesG) :=
-  ⟨progress programs, match_step programs, overwrite_phase, returned⟩
+  ⟨fun phase running safe => progress programs phase running
+      (fun equal => safe .refl (i := 0) (congrArg some equal)),
+    fun phase running safe => match_step programs phase running
+      (fun equal => safe .refl (i := 0) (congrArg some equal)), overwrite_phase, returned⟩
+
+private theorem store_ready {m : Model} {s : Slot}
+    (safe : PoolSafe (Scheduled.Step m.sourceProgram) (runtimePool s))
+    (atWrite : s.1 = .inl (atStore m false)) :
+    Reducible (Activation.Step m.sourceProgram) s.2 (atStore m false) := by
+  obtain ⟨_, _, physical⟩ := safe .refl (i := 0) (congrArg some atWrite)
+  have code : Scheduled.Read.FiniteCode (atStore m false) :=
+    ⟨⟨trivial, trivial⟩, Scheduled.Read.outer_call_code false (Or.inr rfl) m.argGS,
+      Scheduled.Read.after_g_code m.cell m.call false⟩
+  exact ⟨_, _, Scheduled.Read.finite_covered code physical⟩
+
+theorem physical_caller {m : Model} (programs : CallSteps m f g sitesF sitesG) :
+    PhysicalCaller m (PhaseUsing m f g sitesF sitesG)
+      (fun s => PoolSafe (Scheduled.Step m.sourceProgram) (runtimePool s)) := by
+  refine ⟨?_, ?_, overwrite_phase, returned⟩
+  · intro _ _ _ phase running safe
+    obtain ⟨_, _, edge⟩ := progress programs phase running (store_ready safe)
+    exact ⟨_, _, lift_step edge⟩
+  · intro _ _ _ _ _ phase running safe actual
+    have ready := store_ready safe
+    obtain ⟨n, peer, s', run, after, rank, keeps⟩ := match_step programs phase running ready
+      ((Scheduled.activation_step_iff (progress programs phase running ready)).mp actual)
+    exact ⟨n, peer, s', lift_local run, after, rank, keeps⟩
 
 theorem pure_advance {m : Model} {pending : Source.Expr → Source.Expr → Prop}
     {frame : Sparse.State → Sparse.State → Prop} {restT restS eT eS : Source.Expr} {t s : Sparse.State}
