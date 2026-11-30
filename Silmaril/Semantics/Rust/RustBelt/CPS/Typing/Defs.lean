@@ -141,13 +141,145 @@ noncomputable def mainOwn (main : Value) : IProp GF :=
       ▷ ∀ (κ : Lft) (k : Value), □ mainBody κ k
         (unaryBody self ret body k))
 
-/-- The empty-external-context instance of source `typed_val main main_type`,
-still quantified over local contexts. It types the closed value as an instruction
-with empty input type context. The result gives back the thread token and local
-context, and owns the resulting value at `main_type`. -/
+/-- The interface used by the entry proof. The source value judgment specializes
+to this interface by choosing an empty external context. -/
 def TypedMain (main : Value) : Prop :=
   ∀ L : List (Lft × List Lft),
     ⊢ ∀ tid : NaInvPoolName, lftCtx -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗
       WP main.toExpr {{ v, NonAtomicInvariant.own tid ⊤ ∗ localCtx L ∗ mainOwn v }}
+
+abbrev ExternalCtx := List (Lft × Lft)
+abbrev LocalCtx := List (Lft × List Lft)
+
+/-- Frozen [`lifetime/model/definitions.v:187–190`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/definitions.v#L187-190).
+Inclusion transfers a live token to the larger lifetime with a restoration
+wand. Death propagates in the opposite direction. All updates use the lifetime mask. -/
+noncomputable def lifetimeIncl (κ κ' : Lft) : IProp GF :=
+  iprop(□ ((∀ q : Qp, lft_tok G.atomicName q κ ={↑lftN}=∗
+    ∃ q' : Qp, lft_tok G.atomicName q' κ' ∗
+      (lft_tok G.atomicName q' κ' ={↑lftN}=∗ lft_tok G.atomicName q κ)) ∗
+    (lft_dead G.atomicName κ' ={↑lftN}=∗ lft_dead G.atomicName κ)))
+
+instance (κ κ' : Lft) : Persistent (lifetimeIncl (GF := GF) κ κ') := by
+  unfold lifetimeIncl
+  infer_instance
+
+/-- Frozen [`lft_contexts.v:29–60`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lft_contexts.v#L29-60).
+External entries are persistent lifetime inclusions. The program judgments use
+the local context at fraction one, as given by `localCtx`. -/
+noncomputable def externalCtx : ExternalCtx → IProp GF
+  | [] => iprop(True)
+  | (κ, κ') :: rest => iprop(lifetimeIncl κ κ' ∗ externalCtx rest)
+
+/-- The external context can be reused across calls. -/
+instance (E : ExternalCtx) : Persistent (externalCtx (GF := GF) E) := by
+  induction E with
+  | nil => exact inferInstanceAs (Persistent iprop(⌜True⌝))
+  | cons entry rest ih =>
+    exact inferInstanceAs (Persistent iprop(lifetimeIncl entry.1 entry.2 ∗ externalCtx rest))
+
+/-- The `ty_own` projection of the frozen semantic type
+[`type.v:22–48`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L22-48).
+The program judgments below only inspect this projection. -/
+abbrev Ownership (GF : BundledGFunctors) := NaInvPoolName → List Value → IProp GF
+
+inductive TypeCtxEntry (GF : BundledGFunctors) where
+  | hasty (path : Expr) (own : Ownership GF)
+  | blocked (path : Expr) (κ : Lft) (own : Ownership GF)
+
+abbrev TypeCtx (GF : BundledGFunctors) := List (TypeCtxEntry GF)
+
+/-- Path evaluation and the two entry interpretations from
+[`type_context.v:25–33,65–84,113–115`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v#L25-33). -/
+def evalPath (path : Expr) : Option Value :=
+  match path with
+  | .binOp .offset base (.lit (.int n)) =>
+    match evalPath base with
+    | some (.lit (.loc l)) => some (.lit (.loc (l.shift n)))
+    | _ => none
+  | path => path.toValue
+
+noncomputable def typeCtxEntry (tid : NaInvPoolName) : TypeCtxEntry GF → IProp GF
+  | .hasty p own => iprop(∃ v, ⌜evalPath p = some v⌝ ∗ own tid [v])
+  | .blocked p κ own =>
+    iprop(∃ v, ⌜evalPath p = some v⌝ ∗ (lft_dead G.atomicName κ ={⊤}=∗ own tid [v]))
+
+noncomputable def typeCtx (tid : NaInvPoolName) : TypeCtx GF → IProp GF
+  | [] => iprop(True)
+  | x :: rest => iprop(typeCtxEntry tid x ∗ typeCtx tid rest)
+
+/-- Frozen [`cont_context.v:10–31`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/cont_context.v#L10-31).
+The continuation contract checks arity, local lifetimes and argument ownership. -/
+structure ContCtxEntry (GF : BundledGFunctors) where
+  continuation : Value
+  lifetimes : LocalCtx
+  arity : Nat
+  inputs : Vector Value arity → TypeCtx GF
+
+abbrev ContCtx (GF : BundledGFunctors) := List (ContCtxEntry GF)
+
+noncomputable def contCtxEntry (tid : NaInvPoolName) (x : ContCtxEntry GF) : IProp GF :=
+  iprop(∀ args : Vector Value x.arity, NonAtomicInvariant.own tid ⊤ -∗
+    localCtx x.lifetimes -∗ typeCtx tid (x.inputs args) -∗
+    WP (Expr.app x.continuation.toExpr (args.toList.map Value.toExpr)) {{ _v, ⌜True⌝ }})
+
+noncomputable def contCtx (tid : NaInvPoolName) (C : ContCtx GF) : IProp GF :=
+  iprop(∀ x : ContCtxEntry GF, ⌜x ∈ C⌝ -∗ contCtxEntry tid x)
+
+/-- Frozen [`programs.v:11–16,49–54,81–88`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L11-16).
+The body consumes a continuation context. The instruction returns the pool
+token, the local context and its result-dependent type context. Both WPs use
+the full mask and require a non-stuck expression. -/
+noncomputable def typedBody (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
+    (T : TypeCtx GF) (e : Expr) : IProp GF :=
+  iprop(∀ tid : NaInvPoolName, lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid ⊤ -∗
+    localCtx L -∗ contCtx tid C -∗ typeCtx tid T -∗ WP e {{ _v, ⌜True⌝ }})
+
+noncomputable def typedInstruction (E : ExternalCtx) (L : LocalCtx) (T : TypeCtx GF)
+    (e : Expr) (result : Value → TypeCtx GF) : IProp GF :=
+  iprop(∀ tid : NaInvPoolName, lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid ⊤ -∗
+    localCtx L -∗ typeCtx tid T -∗ WP e {{ v,
+      NonAtomicInvariant.own tid ⊤ ∗ localCtx L ∗ typeCtx tid (result v) }})
+
+def TypedVal (v : Value) (own : Ownership GF) : Prop :=
+  ∀ (E : ExternalCtx) (L : LocalCtx),
+    ⊢ typedInstruction E L [] v.toExpr (fun result => [.hasty result.toExpr own])
+
+/-- The ownership of the empty product
+[`product.v:14–18,156–160`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/product.v#L156-160). -/
+def unitOwnership : Ownership GF := fun _ vs => iprop(⌜vs = []⌝)
+
+/-- The ownership projection of `box` at a type of the given size.
+The two laters and the zero-size freeability case are explicit.
+[`own.v:12–17,23–32,49–62,152`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/own.v#L49-62). -/
+noncomputable def boxOwnership (size : Nat) (own : Ownership GF) : Ownership GF
+  | tid, [.lit (.loc l)] =>
+      let dispose := match size with
+        | 0 => iprop(True)
+        | n + 1 => freeable l 1 (n + 1)
+      iprop((▷ ∃ vs, mapstoVec l 1 vs ∗ own tid vs) ∗ ▷ dispose)
+  | _, _ => iprop(False)
+
+def returnCont (κ : Lft) (k : Value) (own : Ownership GF) : ContCtxEntry GF :=
+  ⟨k, [(κ, [])], 1, fun args => [.hasty (args[0]).toExpr own]⟩
+
+/-- Ownership at the nullary instance of [`function.v:11–31,143–148`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L11-31).
+The closure's parameter list has exactly the continuation binder. The unique
+length-zero argument vector is eliminated. The abstract parameter, lifetime
+and continuation are quantified in that order, inside the later and outside the box. -/
+noncomputable def nullaryFnOwnership {A : Type} (E : A → Lft → ExternalCtx)
+    (resultSize : A → Nat) (resultOwn : A → Ownership GF) : Ownership GF :=
+  fun _ vs => iprop(∃ (self ret : Binder) (body : Expr)
+      (closed : body.Closed (Binder.names [self, ret])),
+    ⌜vs = [Value.recursive self [ret] body closed]⌝ ∗
+      ▷ ∀ (x : A) (κ : Lft) (k : Value), □
+        typedBody (E x κ) [(κ, [])] [returnCont κ k (boxOwnership (resultSize x) (resultOwn x))]
+          [] (unaryBody self ret body k))
+
+/-- `main_type` in frozen [`soundness.v:23–32`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/soundness.v#L23-32).
+The empty product adds neither well-formedness nor outlives constraints to the
+declared empty function context. -/
+noncomputable def mainType : Ownership GF :=
+  nullaryFnOwnership (A := Unit) (fun _ _ => []) (fun _ => 0) (fun _ => unitOwnership)
 
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing
