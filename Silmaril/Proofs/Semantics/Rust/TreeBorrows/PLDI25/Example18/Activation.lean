@@ -38,11 +38,11 @@ theorem trace_steps {program : Program} {cell : Sparse.Place} {loc : Location}
   | refl => exact .refl
   | cons step _ ih => exact .cons (trace_step step) ih
 
-private theorem one_offsets (loc : Location) (tag : Sparse.NumericTag) :
+theorem one_offsets (loc : Location) (tag : Sparse.NumericTag) :
     (Sparse.Place.mk loc tag 1).offsets = [loc.2] := by
   simp [Sparse.Place.offsets, List.range_succ]
 
-private theorem effective_of_initialized {item : Sparse.Item} {off : Int} {perm : Permission}
+theorem effective_of_initialized {item : Sparse.Item} {off : Int} {perm : Permission}
     (h : item.effective off = ⟨.initialized, perm⟩) :
     item.entries off = some ⟨.initialized, perm⟩ := by
   cases entry : item.entries off <;> simp_all [Sparse.Item.effective]
@@ -58,12 +58,12 @@ private theorem entry_of_active {item : Sparse.Item} (valid : item.Valid) {off :
     cases perm
     simp_all
 
-private theorem init_of_related {calls : List CallId} {old next : Tree} {tag : Tag}
+theorem init_of_related {calls : List CallId} {old next : Tree} {tag : Tag}
     {prot : Option Protector} {left right : LazyPermission}
     (h : PermEqUpTo calls old next tag prot .forwards left right) : left.init = right.init := by
   cases h <;> first | assumption | rfl
 
-private theorem root_entry_of_heap {s : Sparse.State} {b : Block} {item : Sparse.Item} {off : Int}
+theorem root_entry_of_heap {s : Sparse.State} {b : Block} {item : Sparse.Item} {off : Int}
     (root : Source.rootHeap s b item) (allocated : (s.heap (b, off)).isSome = true) :
     item.entries off = some ⟨.initialized, .active⟩ := by
   obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp allocated
@@ -101,7 +101,7 @@ private theorem singleton_read {s : Sparse.State} {cell : Sparse.Place} {item : 
     by_cases h : b = cell.location.1 <;> simp [h, tree]
   simp [Sparse.Blocks.read, tree, Sparse.tagPath, tag, offsets, List.mapM_cons, unchanged, replace]
 
-private theorem framed_load {program : Program} {s : Sparse.State} {cell : Sparse.Place}
+theorem framed_load {program : Program} {s : Sparse.State} {cell : Sparse.Place}
     {loc : Location} {via : Sparse.NumericTag} {rest : Source.Expr} {v : Int}
     {n : Nat} {next : Thread} {final : Sparse.State}
     (size : cell.size = 1) (pointer : s.heap cell.location = some (.pointer loc via))
@@ -122,7 +122,7 @@ private theorem framed_load {program : Program} {s : Sparse.State} {cell : Spars
     ⟨mid, ⟨[.deref 1, .writeL value, .letRhs none rest], _, _, rfl, rfl, copy⟩, rfl⟩ ?_
   exact .cons ⟨last, ⟨[.writeL value, .letRhs none rest], _, _, rfl, rfl, .deref⟩, rfl⟩ tail
 
-private theorem local_reads {t s : Sparse.State} {cell : Sparse.Place} {loc : Location}
+theorem local_reads {t s : Sparse.State} {cell : Sparse.Place} {loc : Location}
     {scalarRel : ScalarRel} {view : HeapletView} {owners : CallMap}
     (related : StateRel scalarRel view owners t s) (wf : Source.StateWF s) (size : cell.size = 1)
     (cleanup : LocalCleanup t s loc cell.location cell.tag) :
@@ -156,20 +156,13 @@ private theorem local_reads {t s : Sparse.State} {cell : Sparse.Place} {loc : Lo
 
 -- An initialized Reserved source retag is equally activable on the target.
 
-private abbrev rootItem (root : Sparse.NumericTag) (entries : Sparse.Entries) : Sparse.Item :=
-  ⟨rootInfo root, entries⟩
-
-private abbrev retagItem (root via : Sparse.NumericTag) (call : CallId)
-    (entries : Sparse.Entries) : Sparse.Item :=
-  ⟨retagInfo root via call, entries⟩
-
 private def rootNode (root : Sparse.NumericTag) : Node :=
   ⟨[root], none, ⟨.initialized, .active⟩⟩
 
 private def retagNode (root via : Sparse.NumericTag) (call : CallId) (p : Permission) : Node :=
   ⟨[root, via], some ⟨call, .strong⟩, ⟨.initialized, p⟩⟩
 
-private theorem root_rel (root via : Sparse.NumericTag) :
+theorem root_rel (root via : Sparse.NumericTag) :
     accessRelation [root] [root, via] = .descendant true := by
   simp [accessRelation]
 
@@ -262,7 +255,7 @@ private theorem reserved_entries {t s : Sparse.State} {view : HeapletView} {owne
 
 -- Compute the write using the real sparse borrow access.
 
-private theorem write_one {calls : List CallId} {tag : Tag} {item : Sparse.Item}
+theorem write_one {calls : List CallId} {tag : Tag} {item : Sparse.Item}
     {off : Int} {p : LazyPermission} (ok : writeAt calls tag item off = some p) :
     writeItem calls tag [off] item =
       some { item with entries := fun k => if k = off then some p else item.entries k } := by
@@ -271,7 +264,7 @@ private theorem write_one {calls : List CallId} {tag : Tag} {item : Sparse.Item}
   funext k
   by_cases h : k = off <;> simp [h, ok]
 
-private theorem write_activation {s : Sparse.State} {loc : Location} {root via : Sparse.NumericTag}
+theorem write_activation {s : Sparse.State} {loc : Location} {root via : Sparse.NumericTag}
     {call : CallId} {re we : Sparse.Entries}
     (distinct : root ≠ via)
     (rootEntry : re loc.2 = some ⟨.initialized, .active⟩)
@@ -301,23 +294,21 @@ private theorem write_activation {s : Sparse.State} {loc : Location} {root via :
   change write [r, w] s.calls ⟨loc, via, 1⟩ = some ([r, w].map (activateItem via loc.2))
   simp [write, found, one_offsets, List.mapM_cons, rStay, wChange, rSame]
 
-private theorem write_then_let {program : Program} {s : Sparse.State} {loc : Location}
-    {root via : Sparse.NumericTag} {call : CallId} {re we : Sparse.Entries}
+theorem checked_write_then_let {program : Program} {s : Sparse.State} {loc : Location}
+    {via : Sparse.NumericTag} {items : Sparse.Tree}
     {v : Int} {rest : Source.Expr} {cell : Sparse.Place}
-    (distinct : root ≠ via) (tree : s.blocks loc.1 = some [rootItem root re, retagItem root via call we])
-    (rootEntry : re loc.2 = some ⟨.initialized, .active⟩)
-    (writerEntry : we loc.2 = some ⟨.initialized, .reserved false⟩)
+    (tree : s.blocks loc.1 = some items)
+    (access : write items s.calls ⟨loc, via, 1⟩ = some (items.map (activateItem via loc.2)))
     (allocated : (s.heap loc).isSome = true) :
     Concurrent.LocalSteps (TraceStep program cell loc) 2
       (.inl (seq (.write (.place ⟨loc, via, 1⟩) (.val [.integer v])) rest)) s
       (asThread rest) (activatedState s loc via v) := by
   let next := activatedState s loc via v
-  let rewritten := [rootItem root re, retagItem root via call we].map (activateItem via loc.2)
+  let rewritten := items.map (activateItem via loc.2)
   have eq : replaceBlock s.blocks loc.1 rewritten = next.blocks := by
     funext b
     by_cases h : b = loc.1 <;> simp [next, activatedState, replaceBlock, h, tree, rewritten]
   obtain ⟨old, heap⟩ := Option.isSome_iff_exists.mp allocated
-  have access := write_activation (s := s) distinct rootEntry (call := call) writerEntry
   have head : OpenCall.Head program (.write (.place ⟨loc, via, 1⟩) (.val [.integer v])) s (.val [.poison]) next [] := by
     have h := OpenCall.Head.write (program := program) (p := ⟨loc, via, 1⟩)
       (value := .integer v) rfl heap tree access
@@ -329,46 +320,58 @@ private theorem write_then_let {program : Program} {s : Sparse.State} {loc : Loc
   refine .cons (next := .inl mid) ⟨mid, ⟨[.letRhs none rest], _, _, rfl, rfl, .write rfl head⟩, rfl⟩ ?_
   exact .cons ⟨rest, ⟨[], mid, rest, rfl, rfl, .bind (result := .val [.poison]) rfl⟩, rfl⟩ .refl
 
+private theorem write_then_let {program : Program} {s : Sparse.State} {loc : Location}
+    {root via : Sparse.NumericTag} {call : CallId} {re we : Sparse.Entries}
+    {v : Int} {rest : Source.Expr} {cell : Sparse.Place}
+    (distinct : root ≠ via) (tree : s.blocks loc.1 = some [rootItem root re, retagItem root via call we])
+    (rootEntry : re loc.2 = some ⟨.initialized, .active⟩)
+    (writerEntry : we loc.2 = some ⟨.initialized, .reserved false⟩)
+    (allocated : (s.heap loc).isSome = true) :
+    Concurrent.LocalSteps (TraceStep program cell loc) 2
+      (.inl (seq (.write (.place ⟨loc, via, 1⟩) (.val [.integer v])) rest)) s
+      (asThread rest) (activatedState s loc via v) :=
+  checked_write_then_let tree (write_activation distinct rootEntry writerEntry) allocated
+
 -- Transport over the one-entry update.
 
-private theorem activate_info (via : Sparse.NumericTag) (off : Int) (item : Sparse.Item) :
+theorem activate_info (via : Sparse.NumericTag) (off : Int) (item : Sparse.Item) :
     (activateItem via off item).info = item.info := by
   unfold activateItem
   split <;> rfl
 
-private theorem activate_at_other (via : Sparse.NumericTag) (item : Sparse.Item) {off k : Int}
+theorem activate_at_other (via : Sparse.NumericTag) (item : Sparse.Item) {off k : Int}
     (hne : k ≠ off) : (activateItem via off item).effective k = item.effective k := by
   by_cases h : item.info.tag = via <;> simp [activateItem, Sparse.Item.effective, h, hne]
 
-private theorem root_stays {root via : Sparse.NumericTag} (ne : root ≠ via)
+theorem root_stays {root via : Sparse.NumericTag} (ne : root ≠ via)
     (entries : Sparse.Entries) (off : Int) :
     activateItem via off (rootItem root entries) = rootItem root entries := by
   simp [activateItem, rootInfo, ne]
 
-private theorem writer_active (root via : Sparse.NumericTag) (call : CallId)
+theorem writer_active (root via : Sparse.NumericTag) (call : CallId)
     (entries : Sparse.Entries) (off : Int) :
     (activateItem via off (retagItem root via call entries)).effective off =
       ⟨.initialized, .active⟩ := by
   simp [activateItem, retagInfo, Sparse.Item.effective]
 
-private theorem changed_block {s : Sparse.State} {b : Block} {tree : Sparse.Tree}
+theorem changed_block {s : Sparse.State} {b : Block} {tree : Sparse.Tree}
     {loc : Location} {via : Sparse.NumericTag} {v : Int}
     (same : b = loc.1) (old : s.blocks b = some tree) :
     (activatedState s loc via v).blocks b = some (tree.map (activateItem via loc.2)) := by
   subst b
   simp [activatedState, old]
 
-private theorem other_block (s : Sparse.State) (loc : Location) (via : Sparse.NumericTag) (v : Int)
+theorem other_block (s : Sparse.State) (loc : Location) (via : Sparse.NumericTag) (v : Int)
     {b : Block} (different : b ≠ loc.1) :
     (activatedState s loc via v).blocks b = s.blocks b := by
   simp [activatedState, different]
 
-private theorem domain (s : Sparse.State) (loc : Location) (via : Sparse.NumericTag) (v : Int)
+theorem domain (s : Sparse.State) (loc : Location) (via : Sparse.NumericTag) (v : Int)
     (allocated : (s.heap loc).isSome = true) (l : Location) :
     ((activatedState s loc via v).heap l).isSome = (s.heap l).isSome := by
   by_cases h : l = loc <;> simp [activatedState, OpenCall.overwrite, h, allocated]
 
-private theorem activate_layout (s : Sparse.State) (loc : Location) (via : Sparse.NumericTag) (v : Int) :
+theorem activate_layout (s : Sparse.State) (loc : Location) (via : Sparse.NumericTag) (v : Int) :
     (activatedState s loc via v).blocks.layout = s.blocks.layout := by
   funext b
   by_cases h : b = loc.1
@@ -376,7 +379,7 @@ private theorem activate_layout (s : Sparse.State) (loc : Location) (via : Spars
     simp [Sparse.Blocks.layout, activatedState, List.map_map, Function.comp_def, activate_info]
   · simp [Sparse.Blocks.layout, other_block s loc via v h]
 
-private theorem other_tree {s : Sparse.State} {loc : Location} {via : Sparse.NumericTag}
+theorem other_tree {s : Sparse.State} {loc : Location} {via : Sparse.NumericTag}
     {v : Int} {b : Block} {old : Sparse.Tree}
     (tree : s.blocks loc.1 = some old) {out : Sparse.Tree}
     (found : (activatedState s loc via v).blocks b = some out) :
@@ -387,7 +390,7 @@ private theorem other_tree {s : Sparse.State} {loc : Location} {via : Sparse.Num
     exact Or.inl ⟨rfl, Option.some.inj (found.symm.trans (changed_block rfl tree))⟩
   · exact Or.inr ⟨h, (other_block s loc via v h).symm.trans found⟩
 
-private theorem pair_paths {root via : Sparse.NumericTag} {call : CallId}
+theorem pair_paths {root via : Sparse.NumericTag} {call : CallId}
     {re we : Sparse.Entries} {a b : Sparse.Item}
     (ma : a ∈ [rootItem root re, retagItem root via call we])
     (mb : b ∈ [rootItem root re, retagItem root via call we]) :
@@ -396,7 +399,7 @@ private theorem pair_paths {root via : Sparse.NumericTag} {call : CallId}
   rcases ma with rfl | rfl <;> rcases mb with rfl | rfl <;>
     simp [rootInfo, retagInfo, Sparse.ItemInfo.path, accessRelation]
 
-private theorem after_entry {root via : Sparse.NumericTag} {call : CallId} {re we : Sparse.Entries}
+theorem after_entry {root via : Sparse.NumericTag} {call : CallId} {re we : Sparse.Entries}
     {off : Int} (distinct : root ≠ via) (r : re off = some ⟨.initialized, .active⟩)
     {item : Sparse.Item} (mem : item ∈ [rootItem root re, retagItem root via call we]) :
     (activateItem via off item).effective off = ⟨.initialized, .active⟩ := by
@@ -406,7 +409,7 @@ private theorem after_entry {root via : Sparse.NumericTag} {call : CallId} {re w
     simp [Sparse.Item.effective, r]
   · exact writer_active _ _ _ _ _
 
-private theorem keeps_init {root via : Sparse.NumericTag} {call : CallId} {re we : Sparse.Entries}
+theorem keeps_init {root via : Sparse.NumericTag} {call : CallId} {re we : Sparse.Entries}
     {off : Int} (distinct : root ≠ via) (w : we off = some ⟨.initialized, .reserved false⟩)
     {item : Sparse.Item} (mem : item ∈ [rootItem root re, retagItem root via call we]) (k : Int) :
     ((activateItem via off item).effective k).init = (item.effective k).init := by
@@ -419,7 +422,7 @@ private theorem keeps_init {root via : Sparse.NumericTag} {call : CallId} {re we
       simp [Sparse.Item.effective, w]
   · rw [activate_at_other via item h]
 
-private theorem updated_valid {root via : Sparse.NumericTag} {call : CallId} {we : Sparse.Entries}
+theorem updated_valid {root via : Sparse.NumericTag} {call : CallId} {we : Sparse.Entries}
     {off : Int} (valid : (retagItem root via call we).Valid) :
     (activateItem via off (retagItem root via call we)).Valid := by
   obtain ⟨support, covers⟩ := valid.finite
@@ -626,7 +629,7 @@ private theorem active_private {view : HeapletView} {owners : CallMap} {tag : Ta
   · exact Or.inl localAt
   · exact Or.inr ⟨c, t, payload, Or.inr unique, lookup, member⟩
 
-private theorem activation_related {scalarRel : ScalarRel} {view : HeapletView} {owners : CallMap}
+theorem activation_related {scalarRel : ScalarRel} {view : HeapletView} {owners : CallMap}
     {t s : Sparse.State} {loc : Location} {via : Sparse.NumericTag} {tag : Tag} {call : CallId}
     (related : StateRel scalarRel view owners t s)
     (allocated : (s.heap loc).isSome = true)
@@ -647,7 +650,7 @@ private theorem activation_related {scalarRel : ScalarRel} {view : HeapletView} 
       · exact Or.inl (by simpa [PublicAt, activatedState, OpenCall.overwrite, atSite] using publicByte)
       · exact Or.inr (active_private privateByte)
 
-private theorem cleanup_transport {t s t' s' : Sparse.State} {loc localLoc : Location}
+theorem cleanup_transport {t s t' s' : Sparse.State} {loc localLoc : Location}
     {localTag : Sparse.NumericTag} (cleanup : LocalCleanup t s loc localLoc localTag)
     (td : ∀ l, (t'.heap l).isSome = (t.heap l).isSome)
     (sd : ∀ l, (s'.heap l).isSome = (s.heap l).isSome)
