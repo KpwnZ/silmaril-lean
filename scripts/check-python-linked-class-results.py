@@ -196,6 +196,34 @@ answer = saved(3)
   [("answer", .int 7), ("old", .linkedInstance ⟨⟨3⟩, ⟨2⟩⟩),
    ("first", .linkedInstance ⟨⟨7⟩, ⟨6⟩⟩)]"""
 
+    source = """def factory():
+    class Clears:
+        def clear(self):
+            return 19
+    return Clears
+
+def other():
+    class Gets:
+        def get(self, key, default):
+            return default
+    return Gets
+
+first = factory()()
+second = other()()
+cleared = first.clear()
+value = second.get("key", 80)
+first = {1: 2}
+first.clear()
+"""
+    for helpers, preamble in placements:
+        outcome, scope, _, calls, count, _ = execute(source, helpers, preamble)
+        assert outcome is None and count == 0 and not calls
+        assert scope["cleared"] == 19 and scope["value"] == 80 and scope["first"] == {}
+    yield source, """#guard linkedModule pythonSource .normal 8 4
+  [(1, "Clears", none, []), (4, "Gets", none, [])]
+  ["factory", "factory()", "other", "other()", "first.clear", "second.get", "first.clear"]
+  [(7, .dictionaryData [])] [("cleared", .int 19), ("value", .int 80)]"""
+
     source = CLASSES["control_source"]("""
         x = 4
         class Base:

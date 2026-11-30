@@ -1070,7 +1070,7 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
       let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
       match checked : entries.mapM Dictionary.entry? with
       | some display =>
-        let tail ← lowerPlan tree index rest receivers
+        let tail ← lowerPlan tree index rest (receivers.filter (· != name))
         return ⟨.bindDictionary name reference display :: tail.val, .bindDictionary binding checked tail.property⟩
       | none => throw (.scalar .expressionProfile)
     else if let some ⟨(name, .tuple elements), binding⟩ := binding? statement then
@@ -1096,12 +1096,14 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
           return ⟨.define name reference child parameters.val code.val :: tail.val,
             .defineLambda binding definition tail.property⟩
         else throw (.functionScope path)
-    else if let some get := dictionaryBinding? tree.scope statement then
+    else if let some get := (dictionaryBinding? tree.scope statement).filter (fun binding =>
+        !receivers.contains binding.test.receiver) then
       let some reference := globalReference? tree.scope get.name | throw (.unresolvedGlobal get.name)
       let tail ← lowerPlan tree index rest receivers
       return ⟨.readDictionary get.name reference get.test :: tail.val,
         .readDictionary get.binding get.checked tail.property⟩
-    else if let some ⟨(destination, call), site⟩ := dictionaryClearSite? tree.scope statement then
+    else if let some ⟨(destination, call), site⟩ := (dictionaryClearSite? tree.scope statement).filter (fun checked =>
+        !receivers.contains checked.val.2.receiver) then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.clearDictionary destination call :: tail.val, .clearDictionary site tail.property⟩
     else if let some ⟨(target, name, arguments), site⟩ := callSite? statement then
