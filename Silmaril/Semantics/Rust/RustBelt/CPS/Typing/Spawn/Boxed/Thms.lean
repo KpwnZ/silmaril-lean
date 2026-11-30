@@ -8,10 +8,19 @@ public section
 namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing
 
 open Iris Iris.BI
+open Iris.ProgramLogic
 open Operational (Location)
 
 variable {GF : BundledGFunctors} [TypeG GF] [TokenG GF]
 local bi (IProp GF)
+
+omit [TokenG GF] in
+/-- Evaluate the RHS, then pay the actual CPS let beta step. -/
+theorem wp_spawn_let (binder : Binder) (left body : Expr)
+    (closed : body.Closed (Binder.names [.anon, binder])) (post : Value → IProp GF) :
+    (WP left {{ v, ▷ WP (Expr.substBinder binder v.toExpr body) {{ post }} }}) ⊢
+      WP (Expr.letIn binder left body) {{ post }} :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.wp_spawn_let binder left body closed post
 
 /-- Frozen `spawn_spec` (`lang/lib/spawn.v:64–81`) for a value argument.
 Allocate the two cells, initialize the flag, and supply the actual child
@@ -34,6 +43,19 @@ theorem wp_spawn_box (E : ExternalCtx) (L : LocalCtx) (tid : NaInvPoolName)
       WP (spawnBoxExpr child) {{ b, NonAtomicInvariant.own tid ⊤ ∗ localCtx L ∗
         packedBox (joinHandleType ty) tid [b] ∗ frame }} :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.wp_spawn_box E L tid ty child frame
+
+/-- Allocate the protocol and box, then jump directly to the library
+wrapper's return continuation after the store. -/
+theorem wp_spawn_box_return (E : ExternalCtx) (L : LocalCtx) (tid : NaInvPoolName)
+    (ty : Packed.PackedType GF) (child k : Value) (post : Value → IProp GF) :
+    ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗
+      (∀ c : Location, finishHandle c (fun r => packedBox ty tid [r]) -∗
+        WP (Expr.app child.toExpr [Expr.lit (.loc c)]) {{ _v, True }}) -∗
+      (∀ b : Value, NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗
+        packedBox (joinHandleType ty) tid [b] -∗
+        WP (Expr.app k.toExpr [b.toExpr]) {{ post }}) -∗
+      WP (spawnBoxWith (some k.toExpr) child.toExpr) {{ post }} :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.wp_spawn_box_with E L tid ty child (some k) post
 
 /-- The actual beta substitution for the frozen boxed join closure. -/
 theorem join_box_body_subst (k box : Value) :

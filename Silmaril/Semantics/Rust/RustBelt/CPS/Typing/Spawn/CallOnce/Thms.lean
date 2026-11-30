@@ -22,6 +22,17 @@ theorem spawn_call_once_external_sat (fty retty : PackedType GF) (fwf : TyWf fty
       ((spawnCallOnceParams fty retty fwf rwf).external call) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.spawn_call_once_external_sat fty retty fwf rwf parent call
 
+/-- Call the typed worker in an initialized child pool. The boxed argument
+is transported from the parent by `Send`, and the call ends its own lifetime. -/
+theorem wp_call_once_in_child (E : ExternalCtx) (sig : FunctionParams GF 1)
+    (parent child : NaInvPoolName) (f arg k : Value)
+    (env : ∀ κ, ExternalCtxSat (GF := GF) E [] (sig.external κ))
+    (sendArg : Send sig.args[0]) :
+    ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own child ⊤ -∗
+      functionOwnership (fun _ : Unit => sig) parent [f] -∗ packedBox sig.args[0] parent [arg] -∗
+      callResult sig.result 1 k -∗ WP (callValues f (Vector.singleton arg) k) {{ _v, True }} :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.wp_call_once_in_child E sig parent child f arg k env sendArg
+
 /-- Run the frozen unary `call_once` shape inside an actual fork. The
 continuation applies `finish` to the handle and returned box after
 changing the result ownership back to the parent index. -/
