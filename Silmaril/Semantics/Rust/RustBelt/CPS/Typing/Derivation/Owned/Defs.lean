@@ -15,6 +15,7 @@ The rules use the pinned λRust
 [sum initialization](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_sum.v#L184-264),
 [owned case](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_sum.v#L11-55),
 [owned product contexts](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/product_split.v#L86-138),
+[nonrecursive continuation definition](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/cont.v#L45-59),
 and [jump](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/cont.v#L11-26).
 -/
 
@@ -128,72 +129,86 @@ def caseContext (p : Expr) (owner : Slot) (types : List Layout) (payload : Layou
   | .whole => (p, owner) :: rest
 
 /-- A syntax-directed body derivation with a single unary return
-continuation expecting a boxed unit. Its rules inspect the open CPS
-expression directly. Box binders are named and fresh in the current scope. -/
-inductive Body (ret : String) : List String → Context → Expr → Prop where
+continuation expecting a boxed unit and an optional active local continuation.
+Both accept one argument. Binders are named and fresh in the enclosing scope. -/
+inductive Body (ret : String) :
+    List String → Context → Expr → (localCont : Option (String × Slot) := none) → Prop where
   /-- Frozen allocation and let. The new box has uninitialized contents. -/
-  | new {scope T x n next} (fresh : x ∉ scope)
-      (tail : Body ret (x :: scope) ((.var x, .whole (.uninit n)) :: T) next) :
-      Body ret scope T (.letIn (.named x) (newExpr (n : Int)) next)
+  | new {localCont scope T x n next} (fresh : x ∉ scope)
+      (tail : Body ret (x :: scope) ((.var x, .whole (.uninit n)) :: T) next localCont) :
+      Body ret scope T (.letIn (.named x) (newExpr (n : Int)) next) localCont
   /-- Frozen letpath, consuming exactly the extracted entry and renaming its path. -/
-  | letpath {scope T rest x p slot next} (fresh : x ∉ scope) (bound : PathBound scope p)
+  | letpath {localCont scope T rest x p slot next} (fresh : x ∉ scope) (bound : PathBound scope p)
       (take : Extract p slot T rest)
-      (tail : Body ret (x :: scope) ((.var x, slot) :: rest) next) :
-      Body ret scope T (.letIn (.named x) p next)
+      (tail : Body ret (x :: scope) ((.var x, slot) :: rest) next localCont) :
+      Body ret scope T (.letIn (.named x) p next) localCont
   /-- Frozen deletion of an exactly sized whole box. -/
-  | delete {scope T rest p ty next} (bound : p ∈ scope)
-      (take : Extract (.var p) (.whole ty) T rest) (tail : Body ret scope rest next) :
-      Body ret scope T (.letIn .anon (deleteExpr (ty.width : Int) (.var p)) next)
+  | delete {localCont scope T rest p ty next} (bound : p ∈ scope)
+      (take : Extract (.var p) (.whole ty) T rest) (tail : Body ret scope rest next localCont) :
+      Body ret scope T (.letIn .anon (deleteExpr (ty.width : Int) (.var p)) next) localCont
   /-- Frozen unit injection. Retype the destination while its unwritten tail
   becomes padding. -/
-  | sumUnit {scope T rest p variants next} {tag : Nat} (bound : p ∈ scope)
+  | sumUnit {localCont scope T rest p variants next} {tag : Nat} (bound : p ∈ scope)
       (lookup : variants[tag]? = some .unit)
       (take : T.Perm ((.var p, .whole (.uninit (Layout.sum variants).width)) :: rest))
-      (tail : Body ret scope ((.var p, .whole (.initialized (.sum variants))) :: rest) next) :
-      Body ret scope T (.letIn .anon (sumUnitExpr (tag : Int) (.var p)) next)
+      (tail : Body ret scope ((.var p, .whole (.initialized (.sum variants))) :: rest) next localCont) :
+      Body ret scope T (.letIn .anon (sumUnitExpr (tag : Int) (.var p)) next) localCont
   /-- Frozen sum payload memcpy with an owning move source. The source
   keeps its allocation and becomes uninitialized. -/
-  | sumMove {scope T rest dst src payload variants next} {tag : Nat}
+  | sumMove {localCont scope T rest dst src payload variants next} {tag : Nat}
       (dstBound : dst ∈ scope) (srcBound : src ∈ scope)
       (lookup : variants[tag]? = some payload)
       (take : T.Perm ((.var dst, .whole (.uninit (Layout.sum variants).width)) ::
         (.var src, .whole (.initialized payload)) :: rest))
       (tail : Body ret scope ((.var dst, .whole (.initialized (.sum variants))) ::
-        (.var src, .whole (.uninit payload.width)) :: rest) next) :
+        (.var src, .whole (.uninit payload.width)) :: rest) next localCont) :
       Body ret scope T (.letIn .anon (sumMemcpyExpr (tag : Int) (payload.width : Int)
-        (.var dst) (.var src)) next)
+        (.var dst) (.var src)) next) localCont
   /-- Frozen memcpy using read_own_move and write_own on whole boxes. -/
-  | move {scope T rest dst src ty next}
+  | move {localCont scope T rest dst src ty next}
       (dstBound : dst ∈ scope) (srcBound : src ∈ scope)
       (take : T.Perm ((.var dst, .whole (.uninit ty.width)) :: (.var src, .whole ty) :: rest))
-      (tail : Body ret scope ((.var dst, .whole ty) :: (.var src, .whole (.uninit ty.width)) :: rest) next) :
-      Body ret scope T (.letIn .anon (memcpyExpr (.var dst) (.lit (.int ty.width)) (.var src)) next)
+      (tail : Body ret scope ((.var dst, .whole ty) :: (.var src, .whole (.uninit ty.width)) :: rest) next localCont) :
+      Body ret scope T (.letIn .anon (memcpyExpr (.var dst) (.lit (.int ty.width)) (.var src)) next) localCont
   /-- Frozen owned case. The same index selects the layout, expression, and
   choice of branch context. Branches may choose either context independently. -/
-  | caseOwn {scope T rest p owner variants} (arms : List (Expr × CaseMode))
+  | caseOwn {localCont scope T rest p owner variants} (arms : List (Expr × CaseMode))
       (bound : PathBound scope p)
       (sum : owner.contents = .initialized (.sum variants))
       (take : Extract p owner T rest)
       (length : variants.length = arms.length)
       (branches : ∀ (i : Nat) payload e mode, variants[i]? = some payload →
         arms[i]? = some (e, mode) →
-        Body ret scope (caseContext p owner variants payload rest mode) e) :
-      Body ret scope T (.case (.read .na1 p) (arms.map Prod.fst))
+        Body ret scope (caseContext p owner variants payload rest mode) e localCont) :
+      Body ret scope T (.case (.read .na1 p) (arms.map Prod.fst)) localCont
   /-- Rejoin the three slices of a whole allocation as uninitialized cells
   and delete at the original base. The tag requires no type information. -/
-  | deleteParts {scope T rest p variants payload next} (bound : PathBound scope p)
+  | deleteParts {localCont scope T rest p variants payload next} (bound : PathBound scope p)
       (variant : payload ∈ variants)
       (take : T.Perm (caseParts p (Layout.sum variants).width variants payload ++ rest))
-      (tail : Body ret scope rest next) :
-      Body ret scope T (.letIn .anon (deleteExpr ((Layout.sum variants).width : Int) p) next)
+      (tail : Body ret scope rest next localCont) :
+      Body ret scope T (.letIn .anon (deleteExpr ((Layout.sum variants).width : Int) p) next) localCont
   /-- The contextual instance of F-consequence for checked product changes. -/
-  | productContext {scope T U e} (changeCtx : ProductContext T U) (tail : Body ret scope U e) :
-      Body ret scope T e
+  | productContext {localCont scope T U e} (changeCtx : ProductContext T U) (tail : Body ret scope U e localCont) :
+      Body ret scope T e localCont
   /-- Frozen unary jump consuming the singleton boxed unit input. The
   zero-width uninitialized box is admissible by the frozen unit equivalence. -/
-  | jump {scope T p ty} (retBound : ret ∈ scope) (bound : p ∈ scope)
+  | jump {localCont scope T p ty} (retBound : ret ∈ scope) (bound : p ∈ scope)
       (unit : ty = .initialized .unit ∨ ty = .uninit 0) (take : T.Perm [(.var p, .whole ty)]) :
-      Body ret scope T (.app (.var ret) [.var p])
+      Body ret scope T (.app (.var ret) [.var p]) localCont
+
+  /-- Frozen nonrecursive continuation definition with one explicit owned input.
+  The continuation can capture the outer values in scope. Its linear context
+  consists solely of the argument, and its own name is out of scope. -/
+  | letCont {scope T label param slot cont next} (labelFresh : label ∉ scope)
+      (paramFresh : param ∉ scope) (distinct : param ≠ label)
+      (continuation : Body ret (param :: scope) [(.var param, slot)] cont none)
+      (tail : Body ret (label :: scope) T next (some (label, slot))) :
+      Body ret scope T (.letCont (.named label) [.named param] cont next) none
+  /-- Frozen jump to the active local continuation after extracting its exact input. -/
+  | jumpLocal {scope T label p slot} (bound : p ∈ scope)
+      (targetBound : label ∈ scope) (take : Extract (.var p) slot T []) :
+      Body ret scope T (.app (.var label) [.var p]) (some (label, slot))
 
 abbrev Environment := List (String × Value)
 
@@ -230,10 +245,13 @@ noncomputable def Slot.own : Slot → Ownership GF
 noncomputable def Context.interp (env : Environment) (T : Context) : TypeCtx GF :=
   T.map fun (p, slot) => .hasty (env.close p) slot.own
 
-/-- The semantic continuation context corresponding to the singleton
-return continuation in the derivation. -/
+/-- A unary continuation's argument is its only linear input. -/
+noncomputable def ownedEntry (L : LocalCtx) (slot : Slot) (k : Value) : ContCtxEntry GF :=
+  ⟨k, L, 1, fun args => [.hasty (args[0]).toExpr slot.own]⟩
+
+/-- The semantic contract of the outer return continuation. -/
 noncomputable def returnEntry (L : LocalCtx) (k : Value) : ContCtxEntry GF :=
-  ⟨k, L, 1, fun args => [.hasty (args[0]).toExpr (boxOwnership 0 unitOwnership)]⟩
+  ownedEntry L (.whole (.initialized .unit)) k
 
 end Interpretation
 

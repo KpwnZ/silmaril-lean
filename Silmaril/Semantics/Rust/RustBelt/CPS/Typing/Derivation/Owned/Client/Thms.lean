@@ -11,7 +11,7 @@ namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation
 
 open Iris.ProgramLogic
 
-/-- The explicit syntax derivation uses every constructor of the fragment. -/
+/-- The explicit syntax derivation checks allocation, sum construction, moving and deletion. -/
 theorem move_sum_derived : Body "return" ["return"] [] moveSumBody :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.move_sum_derived
 
