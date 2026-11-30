@@ -45,7 +45,7 @@ private theorem positive_head {head : UInt8} {tail : Bytes} {value : Int}
   | digits leading _ =>
     constructor <;> rintro rfl <;> exact (by decide : ¬ LeadingDigit _) leading
 
-private theorem decimal_iff (word : Bytes) (value : Int) :
+theorem decimal_iff (word : Bytes) (value : Int) :
     decimal? word = some value ↔ Decimal word value := by
   constructor
   · unfold decimal?

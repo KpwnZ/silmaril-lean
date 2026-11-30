@@ -130,6 +130,22 @@ theorem decodeLog_iff (client : Nat) (bytes : Bytes) (slots : List Slot) (calls 
     | nil => exact .nil
     | cons framed parsed _ ih => exact .cons framed parsed ih
 
+theorem wireOutcomesWith_iff {Req Err : Type} {decodeArgv : List Bytes → Except Err Req}
+    (step typed : State.Atomic Data.Store Req Response) (agrees : step = typed)
+    (initial : Data.Store) (clients : List ClientLog) (reply : Nat → Response)
+    (outcome : Outcome Req Response) :
+    (∃ choices, wireReplayWith decodeArgv step initial clients reply choices outcome) ↔
+      ∃ history, completeWith decodeArgv clients reply = some history ∧
+        Data.AdmissibleHistory.admissible typed initial history outcome := by
+  obtain ⟨log, final⟩ := outcome
+  simp only [wireReplayWith, agrees]
+  constructor
+  · rintro ⟨_, history, clean, replayed⟩
+    exact ⟨history, clean, Data.AdmissibleHistory.replay_sound replayed⟩
+  · rintro ⟨history, clean, allowed⟩
+    obtain ⟨choices, replayed⟩ := Data.AdmissibleHistory.replay_complete allowed
+    exact ⟨choices, history, clean, replayed⟩
+
 theorem wireReplay_iff (limits : Limits) (initial : Data.Store) (clients : List ClientLog)
     (reply : Nat → Response) (choices : List Nat) (outcome : Outcome Request Response)
     {history : Completed Request Response} (clean : complete clients reply = some history) :

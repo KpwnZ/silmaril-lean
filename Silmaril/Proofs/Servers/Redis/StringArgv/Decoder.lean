@@ -123,7 +123,7 @@ private theorem pairs_acc_iff (args : List Bytes) (reversed pairs : List (Key ×
     | cons _ ih => simpa [readPairs, List.reverse_cons, List.append_assoc] using ih (_ :: reversed)
 termination_by args.length
 
-private theorem pairs_iff {args : List Bytes} {pairs : List (Key × Bytes)} :
+theorem pairs_iff {args : List Bytes} {pairs : List (Key × Bytes)} :
     readPairs args [] = some pairs ↔ Pairs args pairs := by
   simp [pairs_acc_iff]
 

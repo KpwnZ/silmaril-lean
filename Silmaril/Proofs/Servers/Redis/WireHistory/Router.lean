@@ -187,7 +187,7 @@ theorem driveFrameWith_executed_iff (limits : Limits) (store next : Data.Store)
       ∃ wire argv, Wire.Frame wire argv ∧ bytes = wire ++ rest ∧ Parses argv request ∧
         stepWith limits store request choice = some (spec, next) := by
   rw [framing_iff]
-  simp only [← decode_iff, driveFrameWith, decodeFrame]
+  simp only [← decode_iff, driveFrameWith, decodeFrame, decodeFrameWith]
   cases frame : Wire.readFrame bytes with
   | error reason => simp
   | ok parsed =>
@@ -216,7 +216,7 @@ theorem driveFrameWith_rejected_iff (limits : Limits) (store next : Data.Store)
       ∃ wire argv, Wire.Frame wire argv ∧ bytes = wire ++ rest ∧
         decode argv = .error reason ∧ next = store := by
   rw [framing_iff]
-  simp only [driveFrameWith, decodeFrame]
+  simp only [driveFrameWith, decodeFrame, decodeFrameWith]
   cases frame : Wire.readFrame bytes with
   | error failure => simp
   | ok parsed =>
@@ -231,7 +231,7 @@ theorem driveFrameWith_blocked_iff (limits : Limits) (store next : Data.Store)
     (id : Nat) (bytes retained : Bytes) (choice : List Bytes) (reason : Resp.FramingError) :
     driveFrameWith limits store id bytes choice = some (.error (reason, retained), next) ↔
       Wire.readFrame bytes = .error reason ∧ retained = bytes ∧ next = store := by
-  unfold driveFrameWith decodeFrame
+  unfold driveFrameWith decodeFrame decodeFrameWith
   cases frame : Wire.readFrame bytes with
   | error failure => simp [and_assoc, eq_comm]
   | ok parsed =>

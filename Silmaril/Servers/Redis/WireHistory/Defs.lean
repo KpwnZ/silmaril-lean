@@ -66,11 +66,25 @@ inductive Parses : List Bytes → Request → Prop where
   | hash {argv request} : HashArgv.Parses argv request → Parses argv (ofHash request)
   | set {argv request} : SetArgv.Parses argv request → Parses argv (ofSet request)
 
+/-- Compose an argv router with an extension. Only an absent route falls through.
+A selected route owns both its successful requests and its rejections. -/
+def routeWith {Base Added Req BaseErr AddedErr : Type}
+    (base : List Bytes → Except BaseErr Base) (added : List Bytes → Option (Except AddedErr Added))
+    (ofBase : Base → Req) (ofAdded : Added → Req) (argv : List Bytes) :
+    Except (Sum BaseErr AddedErr) Req :=
+  match added argv with
+  | none => ((base argv).map ofBase).mapError Sum.inl
+  | some result => (result.map ofAdded).mapError Sum.inr
+
 /-- Read exactly one frame. Even an argv rejection comes with the frame's suffix. -/
-def decodeFrame (bytes : Bytes) : Except Resp.FramingError (Except Error Request × Bytes) :=
+def decodeFrameWith {Req Err : Type} (decodeArgv : List Bytes → Except Err Req)
+    (bytes : Bytes) : Except Resp.FramingError (Except Err Req × Bytes) :=
   match Wire.readFrame bytes with
   | .error reason => .error reason
-  | .ok (argv, rest) => .ok (decode argv, rest)
+  | .ok (argv, rest) => .ok (decodeArgv argv, rest)
+
+def decodeFrame (bytes : Bytes) : Except Resp.FramingError (Except Error Request × Bytes) :=
+  decodeFrameWith decode bytes
 
 /-- Lift an exact typed reply into the hash handler's reply-specification type. -/
 def exactReply (reply : Response) : HashArgv.Response :=
@@ -174,6 +188,13 @@ def completeWith {Req Err : Type} (decodeArgv : List Bytes → Except Err Req)
   else none
 
 abbrev complete := completeWith decode
+
+/-- Replay a shared-store profile's decoded log with recorded replies at the original IDs. -/
+def wireReplayWith {Req Err : Type} (decodeArgv : List Bytes → Except Err Req)
+    (step : State.Atomic Data.Store Req Response) (initial : Data.Store) (clients : List ClientLog)
+    (reply : Nat → Response) (choices : List Nat) (outcome : Outcome Req Response) : Prop :=
+  ∃ history, completeWith decodeArgv clients reply = some history ∧
+    Data.AdmissibleHistory.replay step initial (history, choices) outcome
 
 /-- Replay the cached requests from clean client logs with concrete replies indexed by
 the original slot IDs. Only the execution stage uses the store or handler choices. -/
