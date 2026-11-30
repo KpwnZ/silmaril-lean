@@ -48,27 +48,50 @@ to rebuild the processed entries. The killed entry joins that map only after
 the transition has returned its dead storage and zero count. Entries supplied
 in the dead phase retain that storage. The complement stays outside the pass.
 
-The model's local death continuation is a premise on each alive entry. Given dead
-borrow storage, a delayed borrow payload, and a death witness, it must return
-the borrow storage, the delayed inheritance payload, and the complete count
-fragment under `↑borN`. The frozen source continuation also takes and returns
-the registry authority and the live strict subintersections. Its reborrow
-continuation uses the full indexed slice fragment to restore a slot in a strict
-subintersection, refill it with a delayed payload, and recover its unit count
-ticket. That indexed transition and the corresponding cross-entry continuation
-contract remain to be proved for the full source rule. The standalone invariant
-also leaves registration phase selection independent of the atomic authority.
-[Cross-entry contract][continuation] · [Indexed reborrow restoration][reborrow] ·
-[Registration phase selection][phase]
+## Indexed reborrow restoration
+
+`indexed_borrow_own` pairs the persistent intersection agreement with a
+fractional singleton fragment at the registered borrow name. The full
+fragment for a stored slice is the source's `idx_bor_own`. A full fragment
+for a reborrowed slice records its larger target. Agreement with the
+authoritative map determines the exact slice and state and permits the
+exclusive update. The proposition is tied to the same slice name by the
+Iris box's persistent `slice` resource. [Ghost resources][indexed-definitions] ·
+[Source reborrow][reborrow]
+
+| Lean declaration in [Thms.lean][thms] | Checked rule and source |
+| --- | --- |
+| `indexed_borrow_insert` | Given registered live borrow storage and `▷ P`, allocate a fresh full slice with a stored fragment. The box aggregate becomes `P ∗ Pb`. [Live borrow allocation][borrow-insert] |
+| `indexed_reborrow_open` | With the full stored fragment, its slice, and an actual unit ticket at the strict larger intersection, empty the smaller slot under a mask containing `↑borN`. Return `▷ P` and the full reborrowed fragment, and park the ticket in the smaller slot's accounting. [Open and park the ticket][reborrow-open] |
+| `indexed_reborrow_restore` | With the full reborrowed fragment, its slice, and `▷ P`, change that slot to stored, refill the box, and extract the unit count ticket from the replaced accounting entry. Return the full stored fragment. [Restore the slot and recover the ticket][reborrow] |
+| `indexed_reborrow_restore_registered` | At `↑borN`, use the indexed registry agreement to locate the smaller live entry, restore its slot, and return the original registry authority and updated live collection along with the stored fragment and unit ticket. [Registry access and restoration][reborrow] |
+| `lifetime_entry_kill_reborrow` | Run one ordered cross-entry death step under `↑borN ∪ ↑inhN`. Registered strict supersets supply zero counts. Pack the full restored fragment with the remaining delayed payload for the predecessor death shift, combine its returned count fragment with the recovered unit, reset the larger count, and fill its inheritance box. The registry, zero counts, and live collection are returned. [One-entry death][kill] · [Predecessor shift and count][reborrow] |
+
+The indexed rules use undelayed ownership of the live borrow storage and
+preserve the single later on the payload. The cross-entry step assumes
+coverage of registered strict supersets by the zero counts and of registered
+strict subintersections by the supplied live collection. It also assumes
+the larger box aggregate `P ∗ Pb`, the full reborrowed fragment, and a
+predecessor `entry_death_shift` over those fixed registry maps. That shift
+must yield the delayed inheritance payload and the previous count fragment.
+[Cross-entry contract][continuation] · [Source ordering][pass]
 
 ## Remaining lifetime rules and adequacy
 
 - Port the persistent inclusion rules and the token accessor for
   intersections with unequal fractions. [Inclusion and intersection signatures][inclusion]
-- Use the pinned Iris `Boxes` and the registered borrow state to prove
-  `bor_create`, indexed access, and `bor_acc_strong`. Its close wand must
-  rebuild a borrow using the caller's replacement proposition and delayed
-  obligation, and return the caller's fraction. [Borrow creation][borrow] ·
+- Full `lft_kill` needs the well-founded alive entry family whose continuation
+  ranges over the current registry and its live strict subintersections.
+  The atomic ending pass must supply and thread that family across all
+  affected keys. The standalone pass still uses the local death wand.
+  [Cross-entry contract][continuation] · [Ordered source pass][pass]
+- Source creation and registration need atomic-authority phase selection,
+  dead-entry allocation, and inheritance extension and extraction. The
+  checked indexed insertion covers the live borrow box and fragment.
+  [Registration phase selection][phase] · [Borrow creation][borrow]
+- The strong accessor needs lifetime inclusion, fraction-accounted indexed
+  open and close, and a close wand that rebuilds the borrow with the caller's
+  replacement proposition and delayed obligation and returns the fraction.
   [Strong accessor and close proof][accessors] · [Pinned Iris Boxes][boxes]
 - RB-1's operational theorem takes Iris adequacy as a premise. The
   λRust heap interpretation and WP adequacy bridge, semantic typing rules
@@ -103,10 +126,14 @@ scripts/check-layout.sh
 [pass]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/creation.v#L58-107
 [end-pass]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/creation.v#L128-178
 [continuation]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/definitions.v#L135-162
+[indexed-definitions]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/definitions.v#L192-201
+[kill]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/creation.v#L13-56
+[reborrow-open]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/reborrow.v#L29-53
 [reborrow]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/reborrow.v#L70-98
 [phase]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/faking.v#L53-78
 [inclusion]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime_sig.v#L136-150
 [borrow]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/borrow.v#L70
+[borrow-insert]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/borrow.v#L25-47
 [accessors]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/accessors.v#L149-213
 [boxes]: https://github.com/hiloopai/iris-lean/blob/8b7e85ded4d5a9c560c042362cefdc2f1fb6d18d/Iris/Iris/Instances/Lib/Boxes.lean
 [rb1]: https://github.com/hiloopai/silmaril-lean/pull/5755
