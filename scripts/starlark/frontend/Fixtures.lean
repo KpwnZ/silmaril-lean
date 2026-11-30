@@ -60,6 +60,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
     moduleIndexedControls loadedModuleIndexedControls
     subscriptReadControls subscriptReadProfileControls
     sliceReadControls sliceReadProfileControls sliceTargetControls
+    comparisonControls comparisonProfileControls comparisonSyntaxControls
     frozenStoreLabel frozenStoreSource
     subscriptAssignmentSyntax)
 
@@ -231,6 +232,8 @@ private def storeExpected : StoreResult → String × String
   | .sliceStopType => ("runtime", "invalid end index: got bool, want int")
   | .sliceStrideType => ("runtime", "invalid slice step: got bool, want int")
   | .zeroSliceStride => ("runtime", "zero is not a valid slice step")
+  | .mixedOrder => ("runtime", "int < bool not implemented")
+  | .scalarMembershipTarget => ("runtime", "unknown binary op: int in int")
   | .missingKey key => ("runtime", s!"key {reprStr key} not in dict")
   | .additionFailure _ => ("runtime", "unknown binary op: int + bool")
   | .unboundLocal name => ("runtime", s!"local variable {name} referenced before assignment")
@@ -292,15 +295,16 @@ public def main (args : List String) : IO Unit := do
     Json.mkObj [("name", toJson control.name), ("source", toJson control.source),
       ("accepts", toJson true), ("module", moduleObservation control.expected)]
   let stores := subscriptControls ++ addIndexControls ++ indexedArithmeticControls ++ nameAugmentControls ++
-    moduleIndexedControls ++ subscriptReadControls ++ sliceReadControls
-  let subscriptProfiles := (subscriptReadProfileControls ++ sliceReadProfileControls).toArray.map fun (name, source, phase, want) =>
+    moduleIndexedControls ++ subscriptReadControls ++ sliceReadControls ++ comparisonControls
+  let profiles := subscriptReadProfileControls ++ sliceReadProfileControls ++ comparisonProfileControls
+  let profileFixtures := profiles.toArray.map fun (name, source, phase, want) =>
     Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson true),
       ("module", Json.mkObj [("phase", toJson phase), ("want", toJson want)])]
   let sliceTargets := sliceTargetControls.toArray.map fun (name, source) =>
     Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson true),
       ("module", Json.mkObj [("phase", toJson "validation"), ("want", toJson "can't assign to sliceexpr")])]
   let modules := modules.push patternLoadCollisionFixture ++ stores.toArray.map simpleStoreFixture ++
-    subscriptProfiles ++ sliceTargets
+    profileFixtures ++ sliceTargets
   let frozenStores :=
     frozenStoreControls ++ frozenAddIndexControls ++ frozenIndexedArithmeticControls ++ frozenNameAugmentControls
   let loaders := Silmaril.Languages.Starlark.Frontend.Module.Loader.controls.toArray.map loaderFixture ++
@@ -322,6 +326,8 @@ public def main (args : List String) : IO Unit := do
   let moduleSyntax := (moduleSyntax ++ patternAssignmentSyntax ++ globalPatternSyntax ++ subscriptAssignmentSyntax).toArray.map
     fun (name, source, accepts) =>
       Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson accepts)]
+  let moduleSyntax := moduleSyntax ++ comparisonSyntaxControls.toArray.map fun (name, source) =>
+    Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson false)]
   let branchSpans := Json.mkObj [("name", toJson "utf8-branch-test-spans"),
     ("source", toJson branchSpanSource), ("accepts", toJson true),
     ("branchTests", spanCoordinates branchTestSpans)]

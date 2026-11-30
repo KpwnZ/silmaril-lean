@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Defs
 public import Silmaril.Languages.Starlark.Frontend.Lexer.Defs
+public import Silmaril.Languages.Starlark.Lists.Defs
 
 /-! # Scalar Starlark source text
 
@@ -68,6 +69,8 @@ inductive CallOperand where
   | string (span : Span) (value : String)
   | index (span : Span) (receiver subscript : CallOperand)
   | slice (span : Span) (receiver : CallOperand) (start stop stride : Option CallOperand)
+  | compare (span : Span) (op : Lists.ComparisonOp) (left right : CallOperand)
+  | negate (span : Span) (value : CallOperand)
 
 abbrev LocatedCallArguments := CallArguments CallOperand
 
@@ -75,6 +78,7 @@ def CallOperand.span : CallOperand → Span
   | .scalar value => value.span
   | .display span _ | .call span .. | .logical span .. | .group span _ | .conditional span ..
   | .list span _ | .tuple span _ | .string span _ | .index span .. | .slice span .. => span
+  | .compare span .. | .negate span _ => span
 
 structure LocatedParameter where
   span : Span
@@ -202,7 +206,7 @@ private def expect {α : Type} (description : String) (s : Stream) : Except Diag
 
 private inductive Infix where
   | arithmetic (priority : Nat) (op : BinaryOp)
-  | comparison (op : Option BinaryOp)
+  | comparison (op : Lists.ComparisonOp)
   | logical (op : LogicalOp)
 
 private def Infix.priority : Infix → Nat
@@ -215,15 +219,15 @@ private def infixOperator (s : Stream) : Option Infix :=
   match s.peek.kind with
   | .keyword "or" => some (.logical .or)
   | .keyword "and" => some (.logical .and)
-  | .keyword "in" => some (.comparison none)
+  | .keyword "in" => some (.comparison .mem)
   | .keyword "not" =>
-    if s.pop.peek.kind = .keyword "in" then some (.comparison none) else none
-  | .symbol "==" => some (.comparison (some .eq))
-  | .symbol "!=" => some (.comparison (some .ne))
-  | .symbol "<" => some (.comparison (some .lt))
-  | .symbol "<=" => some (.comparison (some .le))
-  | .symbol ">" => some (.comparison (some .gt))
-  | .symbol ">=" => some (.comparison (some .ge))
+    if s.pop.peek.kind = .keyword "in" then some (.comparison .notMem) else none
+  | .symbol "==" => some (.comparison .eq)
+  | .symbol "!=" => some (.comparison .ne)
+  | .symbol "<" => some (.comparison (.ordered .lt))
+  | .symbol "<=" => some (.comparison (.ordered .le))
+  | .symbol ">" => some (.comparison (.ordered .gt))
+  | .symbol ">=" => some (.comparison (.ordered .ge))
   | .symbol "+" => some (.arithmetic 5 .add)
   | .symbol "-" => some (.arithmetic 5 .sub)
   | .symbol "*" => some (.arithmetic 6 .mul)
@@ -248,6 +252,8 @@ private structure ExprGrammar (Expr : Type) where
   grouped : Span → Expr → Expr
   logical : Span → LogicalOp → Expr → Expr → Expr
   conditional : Span → Expr → Expr → Expr → Expr
+  compare : Span → Lists.ComparisonOp → Expr → Expr → Option Expr
+  negate : Span → Expr → Expr
   tuple : Option (Span → List Expr → Expr) := none
   atom : Stream → Except Diagnostic (Option (Expr × Stream)) := fun _ => pure none
   suffix : Stream → Expr → Stream → Except Diagnostic (Expr × Stream) :=
@@ -264,7 +270,14 @@ private def scalarGrammar : ExprGrammar SourceExpr :=
     asScalar := some
     grouped := fun _ expr => expr
     logical := fun _ => .logical
-    conditional := fun _ => .conditional }
+    conditional := fun _ => .conditional
+    compare := fun _ op left right =>
+      match op with
+      | .eq => some (.binary .eq left right)
+      | .ne => some (.binary .ne left right)
+      | .ordered order => some (.binary order.binaryOp left right)
+      | .mem | .notMem => none
+    negate := fun _ => .unary .not }
 
 -- Binding powers, from weakest to strongest, are conditional, or, and, not,
 -- comparison, additive, multiplicative and unary sign. Applications bind
@@ -307,7 +320,7 @@ private def parseExprWith {Expr : Type} (grammar : ExprGrammar Expr) :
         | .keyword "not" => do
           unless minimum ≤ 3 do return ← expect "an expression" s
           let (arg, rest) ← parseExprWith grammar fuel 3 next
-          pure (scalar (.unary .not (← grammar.requireScalar arg s)) rest)
+          pure (grammar.negate ⟨s.peek.span.start, rest.lastEnd⟩ arg, rest)
         | .keyword "lambda" =>
           if minimum == 0 then failAt (.unsupported .lambda) s else expect "an expression" s
         | .symbol "[" | .symbol "{" => failAt (.unsupported .collection) s
@@ -328,12 +341,14 @@ private def parseInfixWith {Expr : Type} (grammar : ExprGrammar Expr) :
       let next := s.pop
       match op with
       | .comparison op =>
-        if compared then failAt .chainedComparison s
-        else if let some op := op then
-          let (right, rest) ← parseExprWith grammar fuel 5 next
-          let value := scalar (.binary op (← grammar.requireScalar left s) (← grammar.requireScalar right s)) rest
-          parseInfixWith grammar fuel minimum true start value rest
-        else failAt (.unsupported .operator) s
+        if compared then return ← failAt .chainedComparison s
+        let rightStart := match op with
+          | .notMem => next.pop
+          | _ => next
+        let (right, rest) ← parseExprWith grammar fuel 5 rightStart
+        let some value := grammar.compare ⟨start, rest.lastEnd⟩ op left right
+          | return ← failAt (.unsupported .operator) s
+        parseInfixWith grammar fuel minimum true start value rest
       | .arithmetic p op =>
         let (right, rest) ← parseExprWith grammar fuel (p + 1) next
         let value := scalar (.binary op (← grammar.requireScalar left s) (← grammar.requireScalar right s)) rest
@@ -685,6 +700,8 @@ private def moduleExpressionGrammar : ExprGrammar CallOperand where
     | .scalar condition, .scalar consequent, .scalar alternative =>
       .scalar ⟨span, .conditional condition.expr consequent.expr alternative.expr⟩
     | _, _, _ => .conditional span test yes no
+  compare span op left right := some (.compare span op left right)
+  negate := .negate
   tuple := some .tuple
 
 private def subscriptHead : CallOperand → Bool

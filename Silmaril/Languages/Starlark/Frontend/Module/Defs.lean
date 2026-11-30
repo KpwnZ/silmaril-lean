@@ -33,6 +33,7 @@ def LocatedCommand.application (command : LocatedCommand) : Option ApplicationSp
   | .assign _ (.list _) | .eval (.list _) | .assign _ (.tuple _) | .eval (.tuple _)
   | .assign _ (.dict _) | .eval (.dict _) | .assign _ (.index ..) | .eval (.index ..) => none
   | .assign _ (.slice ..) | .eval (.slice ..) => none
+  | .assign _ (.compare ..) | .eval (.compare ..) | .assign _ (.negate _) | .eval (.negate _) => none
   | .assignTarget _ (.call ..) => command.applications.head?
   | .assign .. | .eval .. => command.applications.head?
   | _ => none
@@ -166,6 +167,13 @@ def lowerOperand : CallOperand → Except Diagnostic LoweredOperand
     return ⟨.slice receiver.expression (start.map LoweredOperand.expression)
         (stop.map LoweredOperand.expression) (stride.map LoweredOperand.expression),
       receiver.applications ++ (start.toList ++ stop.toList ++ stride.toList).flatMap LoweredOperand.applications⟩
+  | .compare _ op left right => do
+    let lhs ← lowerOperand left
+    let rhs ← lowerOperand right
+    return ⟨.compare op lhs.expression rhs.expression, lhs.applications ++ rhs.applications⟩
+  | .negate _ operand => do
+    let value ← lowerOperand operand
+    return ⟨.negate value.expression, value.applications⟩
 termination_by operand => sizeOf operand
 decreasing_by all_goals (simp_all <;> omega)
 
@@ -249,6 +257,19 @@ theorem lowerOperand_slice (span : Span) (receiver : CallOperand) (start stop st
         receiver.applications ++
           (start.toList ++ stop.toList ++ stride.toList).flatMap LoweredOperand.applications⟩) :=
   lowerOperand.eq_12 span receiver start stop stride
+
+theorem lowerOperand_compare (span : Span) (op : Lists.ComparisonOp) (left right : CallOperand) :
+    lowerOperand (.compare span op left right) = (do
+      let lhs ← lowerOperand left
+      let rhs ← lowerOperand right
+      return ⟨.compare op lhs.expression rhs.expression, lhs.applications ++ rhs.applications⟩) :=
+  lowerOperand.eq_13 span op left right
+
+theorem lowerOperand_negate (span : Span) (operand : CallOperand) :
+    lowerOperand (.negate span operand) = (do
+      let value ← lowerOperand operand
+      return ⟨.negate value.expression, value.applications⟩) :=
+  lowerOperand.eq_14 span operand
 
 /-- Normalize name-only targets without lowering any of their leaves as reads. -/
 @[expose] def lowerTarget : TargetPattern → Functions.Lowering.Resolve.SourceExpr

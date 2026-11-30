@@ -805,13 +805,47 @@ a reached test. Lean checks the allocation order and suppressed writes.
 Go-only mutation controls record test and suite order and skipped effects.
 [Branch checks](../../Silmaril/Languages/Starlark/Frontend/Module/BranchCallChecks.lean) · [Theorems](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean)
 
-The checked module operator profile admits `and`, `or`, and conditional
-expressions. Calls nested inside default expressions remain outside this profile.
-Unary `+` and `-` on integer literals lower as signed constants. General
-unary operations and binary arithmetic
-`+`, `-`, `*`, `/`, `//`, and `%`, equality, ordering, membership, shifts,
-and bitwise operators remain outside the checked module operator profile.
-The standalone scalar parser retains its existing call-free operators.
+### Comparison, membership and negation
+
+The ordinary module operand grammar admits `==`, `!=`, `<`, `<=`, `>`,
+`>=`, `in` and `not in` in module expressions and function suites.
+All eight operators have one precedence level and are nonassociative.
+Both Lean and pinned Go reject an unparenthesized chain such as
+`a < b in xs`. Postfix expressions bind more tightly than comparison.
+Unary `not` binds less tightly than comparison and more tightly than
+`and`, `or` and conditional expressions.
+
+`compare_agrees` relates successful source lowering and lexical resolution
+to exact operational and denotational expression outcomes. Each operand
+evaluates once, left before right. A failure preserves the reached state
+and skips the remaining operands and the test. A reached test uses the
+heap left by both operands. Unary `not` compiles to one truth test and
+intrinsic Boolean results, so names shadowing `True` or `False` have no
+effect on negation.
+
+| Operators | Checked values |
+| --- | --- |
+| `==`, `!=` | Scalars, strings, and recursive lists, tuples and dictionaries supported by the existing equality profile |
+| `<`, `<=`, `>`, `>=` | Numeric pairs, Boolean pairs, and string pairs |
+| `in`, `not in` | Lists and tuples through element equality, dictionaries through canonical key lookup |
+
+The concrete numeric text profile supplies integers. The normalized
+comparator also handles existing binary64 values. A missing dictionary
+key gives a Boolean absence result. An unhashable key reaches a checked
+error. Default Go discards the mapping lookup error and observes a miss,
+which negated membership complements. Go also provides lexicographic
+list and tuple ordering, range and string membership, and additional
+carrier behavior.
+Those extensions remain outside this checked layer. Shared sources check
+the common observations and distinguish these Go results from the
+checked errors.
+
+Unary `+` and `-` on integer literals lower as signed constants.
+General arithmetic, other unary operations, shifts and bitwise operators
+remain outside the module operand profile. The standalone scalar parser
+retains its call-free operator subset. The existing parameter-default
+grammar remains separate.
+[Agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Value profiles](starlark-lists.md#list-and-tuple-equality-and-membership) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Pinned Go precedence](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/syntax/parse.go#L644-L692)
 
 ### Calls in list displays
 
@@ -1052,9 +1086,8 @@ reports those errors at its source boundary.
   Extend the normalized module adapter with additional call positions.
   Broader load spellings and
   positions can extend the leading-load profile.
-- Extend expressions with tuple and collection displays, calls, attributes,
-  indexing and slices. Add membership, the remaining operator levels,
-  comprehensions, and lambdas as their target AST forms become available.
+- Extend the expression profile with attributes, the remaining operator
+  levels, additional comparison carriers, comprehensions and lambdas.
 - Finish literal validation and decoding for strings, bytes, escapes, and
   floats. Add Unicode letter and decimal-digit classification for identifiers
   and carry nested source locations through the eventual module adapter.

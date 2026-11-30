@@ -15,6 +15,7 @@ public inductive StoreResult where
   | operandFailure | invalidReceiver | indexType | unhashableKey
   | bounds (index : Int) (length : Nat)
   | sliceTarget | sliceStartType | sliceStopType | sliceStrideType | zeroSliceStride
+  | mixedOrder | scalarMembershipTarget
   | missingKey (key : String)
   | additionFailure (previous : Int)
   | unboundLocal (name : String)
@@ -365,6 +366,63 @@ public def sliceReadProfileControls : List (String × String × String × String
   ("slice-read-exact-stride", wideSliceStride, "runtime", "invalid slice step: 2147483648 out of range"),
   ("slice-read-incomplete-utf8", incompleteUTF8Slice, "publication", "1")]
 
+public def comparisonControls : List StoreControl := [
+  ⟨"comparison-ordered-scalars-and-strings", setup listTarget ++
+    "out=7 if False < True and -2 <= -2 and 9 > 3 and 'é' >= 'é' and 'é' < '雪' and not (3 > 3) else 0",
+    .published 7, listContents, [], false⟩,
+  ⟨"comparison-equality-recursive-values", setup listTarget ++
+    "out=7 if [1,(2,)] == [1,(2,)] and {'a':[1], 'b':(2,)} == {'b':(2,), 'a':[1]} " ++
+    "and [1] != (1,) and False != 0 and None == None and (1 < 2) == True else 0",
+    .published 7, listContents, [], false⟩,
+  ⟨"comparison-membership-hits-and-misses", setup listTarget ++
+    "out=7 if [1] in [[1]] and (1,) in ((1,),) and False not in [0] " ++
+    "and 'a' in {'a':0} and 'missing' not in {'a':0} and not (8 in ()) else 0",
+    .published 7, listContents, [], false⟩,
+  ⟨"comparison-precedence-with-reached-effects", setup listTarget ++
+    "def pick():\n" ++
+    "  return note(5,7) if not note(1,3) in note(2,[1,2]) and note(3,0) or note(4,9) else note(99,0)\n" ++
+    "out=pick()",
+    .published 7, listContents, [1,2,3,4,5], false⟩,
+  ⟨"comparison-negate-ignores-boolean-name-shadowing", setup listTarget ++
+    "True=0; False=1\nout=7 if not [] and not (not [1]) else 0",
+    .published 7, listContents, [], false⟩,
+  ⟨"comparison-reads-reached-heap-after-rhs", setup listTarget ++
+    "def rhs():\n  alias[0]=77\n  return note(2,[77,8])\n" ++
+    "out=7 if note(1,alias) == rhs() else 0",
+    .published 7, .list [77,8], [1,2], false⟩,
+  ⟨"comparison-in-display-and-named-operand", setup listTarget ++
+    "def pick(flag):\n  if flag:\n    return 7\n  return 0\n" ++
+    "out=pick(flag=[7 in alias, False][0] and alias[-1] >= alias[0])",
+    .published 7, listContents, [], false⟩,
+  ⟨"comparison-with-short-circuit-skips-errors", setup listTarget ++
+    "out=7 if False and 1 in note(9,0) or 1 not in [] or 1 < note(8,True) else 0",
+    .published 7, listContents, [], false⟩,
+  ⟨"comparison-left-error-skips-right-and-conditional", setup listTarget ++
+    "out=note(3,7) if len(note(1,9)) in note(2,[9]) else note(4,0)\nalias[0]=99",
+    .operandFailure, listContents, [1], true⟩,
+  ⟨"comparison-right-error-keeps-effects", setup listTarget ++
+    "def fail():\n  alias[0]=77\n  return len(note(2,9))\n" ++
+    "out=note(3,7) if note(1,9) not in fail() else note(4,0)\nalias[1]=99",
+    .operandFailure, .list [77,8], [1,2], true⟩,
+  ⟨"comparison-mixed-order-error-after-rhs", setup listTarget ++
+    "out=7 if note(1,1) < note(2,True) else 0\nalias[0]=99",
+    .mixedOrder, listContents, [1,2], true⟩,
+  ⟨"comparison-membership-target-error-after-rhs", setup listTarget ++
+    "out=7 if note(1,1) in note(2,2) else 0\nalias[0]=99",
+    .scalarMembershipTarget, listContents, [1,2], true⟩]
+
+private def unhashableMembership := "out=7 if [] not in {} else 0"
+private def rangeMembership := "out=7 if 2 in range(4) else 0"
+private def stringMembership := "out=7 if 'é' in 'aé' else 0"
+private def orderedLists := "out=7 if [1] < [2] else 0"
+
+/-- Go succeeds on these sources. The checked profile reports the errors below. -/
+public def comparisonProfileControls : List (String × String × String × String) := [
+  ("comparison-go-dict-error-is-miss", unhashableMembership, "publication", "7"),
+  ("comparison-go-range-membership", rangeMembership, "publication", "7"),
+  ("comparison-go-string-membership", stringMembership, "publication", "7"),
+  ("comparison-go-list-order", orderedLists, "publication", "7")]
+
 private def int (n : Int) : Lists.Value := .scalar (.int n)
 
 -- Each event stores the previous event chain alongside the new marker.
@@ -416,6 +474,8 @@ private def errorMatches (target : Lists.Value) (value : Option Lists.Value)
   | .sliceStartType, .sliceStartType (.scalar (.bool true))
   | .sliceStopType, .sliceStopType (.scalar (.bool true))
   | .sliceStrideType, .sliceStrideType (.scalar (.bool true)) => true
+  | .mixedOrder, .comparisonType (.scalar (.int 1)) (.scalar (.bool true)) => true
+  | .scalarMembershipTarget, .membershipTarget (.scalar (.int 2)) => true
   | .missingKey want, .missingKey (.string actual) => actual == want
   | .additionFailure want, .integerAddType (.scalar (.int old)) (.scalar (.bool true)) => old == want
   | .unboundLocal name, .uninitialized slot => slot == Modules.fileSlot name
@@ -515,6 +575,15 @@ private def runLoadedModuleIndex (control : StoreControl) (preload : Bool) : Boo
   runLoadedModuleIndex control false && runLoadedModuleIndex control true
 #guard subscriptReadControls.all runPlain
 #guard sliceReadControls.all runPlain
+#guard comparisonControls.all runPlain
+#guard match runUtf8 unhashableMembership.toUTF8 with
+  | .ok (.error (.runtime (.unhashableKey (.list _))) _) => true
+  | _ => false
+#guard match runUtf8 rangeMembership.toUTF8, runUtf8 stringMembership.toUTF8, runUtf8 orderedLists.toUTF8 with
+  | .ok (.error (.runtime (.membershipTarget (.range _))) _),
+    .ok (.error (.runtime (.membershipTarget (.string "aé"))) _),
+    .ok (.error (.runtime (.comparisonType (.list _) (.list _))) _) => true
+  | _, _, _ => false
 #guard match runUtf8 wideSubscript.toUTF8 with
   | .ok (.ok published _) => published.exports.lookup "out" == some (int 0)
   | _ => false
@@ -613,5 +682,26 @@ public def sliceTargetControls : List (String × String) := [
   ("slice-augmented-target-rejected", "def f(xs):\n  (xs[:]) += [2]")]
 
 #guard sliceTargetControls.all fun (_, source) => (frontendDiagnostic source).isSome
+
+public def comparisonSyntaxControls : List (String × String) := [
+  ("comparison-chain-mixed-order-and-membership", "out=1 < 2 in [2]"),
+  ("comparison-chain-membership-and-equality", "out=1 in [1] == True"),
+  ("comparison-chain-negated-membership", "def f(xs):\n  return 1 not in xs <= 2")]
+
+#guard comparisonSyntaxControls.all fun (_, source) =>
+  (frontendDiagnostic source).map Diagnostic.kind == some .chainedComparison
+
+private def comparisonPrecedence : Bool := Id.run do
+  let .ok parsed := parseUtf8 "out=7 if not a in xs and b not in ys or c < d else 0".toUTF8 | return false
+  let [command] := parsed.commands | return false
+  match command.command with
+  | .assign "out" (.conditional (.logical .or
+      (.logical .and (.negate (.compare .mem (.scalar (.read "a")) (.scalar (.read "xs"))))
+        (.compare .notMem (.scalar (.read "b")) (.scalar (.read "ys"))))
+      (.compare (.ordered .lt) (.scalar (.read "c")) (.scalar (.read "d"))))
+      (.scalar (.int 7)) (.scalar (.int 0))) => return true
+  | _ => return false
+
+#guard comparisonPrecedence
 
 end Silmaril.Languages.Starlark.Frontend.Module
