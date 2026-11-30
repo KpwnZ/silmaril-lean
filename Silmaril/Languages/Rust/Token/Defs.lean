@@ -30,11 +30,21 @@ inductive Spacing where
   | joint
   deriving DecidableEq, Repr
 
-/-- Literal kinds carried with their spelling. Unsuffixed decimal integers
-have their existing dedicated raw and grouped constructors. -/
+/-- Literal kinds carried with their spelling. A string suffix, when present,
+is part of that spelling. Unsuffixed decimal integers have dedicated raw and
+grouped constructors. -/
 inductive LiteralKind where
   | string
   | rawString
+  | binary
+  | octal
+  | hexadecimal
+  | char
+  | byteChar
+  | byteString
+  | rawByteString
+  | cString
+  | rawCString
   deriving DecidableEq, Repr
 
 /-- Shape of an individual raw lexeme. Words include keywords and keep their
@@ -71,7 +81,7 @@ structure RawStream where
 
 /-- A significant leaf. Words retain original spelling, including any `r#`.
 Literal leaves carry the complete token spelling, including quotes, escapes,
-and raw string hash markers.
+raw string hash markers, string suffixes, and integer base prefixes and separators.
 Ordinary punctuation is joint if the next raw lexeme at the same level is
 punctuation with an adjacent byte range. Trivia and physical delimiters break
 this adjacency. The lifetime projection emits a joint apostrophe followed by

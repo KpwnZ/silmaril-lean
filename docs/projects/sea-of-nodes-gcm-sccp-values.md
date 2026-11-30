@@ -149,6 +149,40 @@ lake build --wfail +Silmaril.SSA.SeaOfNodes.GCM.SCCP.Global.Solver.Thms \
   +Silmaril.Proofs.SSA.SeaOfNodes.GCM.SCCP.Global.Regression
 ```
 
+## Conditional-arm pruning
+
+`Global.Prune.pruneChecked` calls `solveChecked` on the original CFG. Its
+`Option` result is `none` when the inventory fails the successor-closure
+check and `some` with a rewritten typed CFG and a source-slot map when the
+check passes. At the entry and every labelled block, a conditional with
+exactly one recorded slot becomes a jump carrying that original edge,
+including its typed operands. The map sends the emitted `.jump` to the
+original `.onTrue` or `.onFalse`. With zero or two recorded slots, the
+conditional and its slot identities are preserved.
+[Rewrite definitions][prune-defs]
+
+For any input covered by the seed, every conditional reached by concrete
+execution selects a recorded slot by `solve_traversed_sound`. When the record
+is exclusive, this determines the concrete guard bit. Both CFGs evaluate the
+same straight-line bindings with the same pure total `Eval`. The only skipped
+evaluation is reading the guard variable and testing its low bit. With the
+original slot restored, each reachable tagged transition agrees, including
+the destination's argument values. The two runners visit the same blocks and
+return the same result at every fuel budget, and their finite returns agree.
+[Rewrite theorems][prune-thms]
+
+The regression prunes two reached conditionals whose arms share destinations.
+It checks that the entry jump retains the original false arm's typed operand
+and returns 71, while the relay's jump retains its original true slot. An
+overdefined seed preserves both entry arms and produces 71 or 23 depending on
+the concrete guard. An inventory missing the relay's successor is rejected.
+[Rewrite regression][prune-regression]
+
+```sh
+lake build --wfail +Silmaril.SSA.SeaOfNodes.GCM.SCCP.Global.Prune.Thms \
+  +Silmaril.Proofs.SSA.SeaOfNodes.GCM.SCCP.Global.Prune.Regression
+```
+
 [flat]: ../../Silmaril/Semantics/Dataflow/Flat/Defs.lean
 [flat-thms]: ../../Silmaril/Semantics/Dataflow/Flat/Thms.lean
 [diamond]: ../../Silmaril/SSA/SeaOfNodes/Diamond/SCCP/Defs.lean
@@ -169,5 +203,8 @@ lake build --wfail +Silmaril.SSA.SeaOfNodes.GCM.SCCP.Global.Solver.Thms \
 [solver-defs]: ../../Silmaril/SSA/SeaOfNodes/GCM/SCCP/Global/Solver/Defs.lean
 [solver-thms]: ../../Silmaril/SSA/SeaOfNodes/GCM/SCCP/Global/Solver/Thms.lean
 [solver-regression]: ../../Silmaril/Proofs/SSA/SeaOfNodes/GCM/SCCP/Global/Solver/Regression.lean
+[prune-defs]: ../../Silmaril/SSA/SeaOfNodes/GCM/SCCP/Global/Prune/Defs.lean
+[prune-thms]: ../../Silmaril/SSA/SeaOfNodes/GCM/SCCP/Global/Prune/Thms.lean
+[prune-regression]: ../../Silmaril/Proofs/SSA/SeaOfNodes/GCM/SCCP/Global/Prune/Regression.lean
 [check-closed]: ../../Silmaril/SSA/SeaOfNodes/GCM/Dominance/Defs.lean
 [concrete-execution]: ../../Silmaril/SSA/SeaOfNodes/GCM/Execution/Defs.lean

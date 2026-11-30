@@ -103,4 +103,14 @@ theorem wp_free (E : CoPset) (l : Location) (vs : List Value) :
       · simp only [Iris.Algebra.BigOpL.bigOpL_nil]
         itrivial
 
+theorem wp_free_later (E : CoPset) (l : Location) (vs : List Value) :
+    (▷ mapstoVec (GF := GF) l 1 vs) ∗ (▷ freeable l 1 vs.length) ⊢
+      WP (Expr.free (.lit (.int vs.length)) (.lit (.loc l))) @ E {{ w, ⌜w = .lit .poison⌝ }} := by
+  iintro ⟨Hvec, Hfree⟩
+  iapply fupd_wp
+  imod Hvec with Hvec
+  imod Hfree with Hfree
+  imodintro
+  iapply wp_free E l vs $$ [$Hvec $Hfree]
+
 end Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Heap

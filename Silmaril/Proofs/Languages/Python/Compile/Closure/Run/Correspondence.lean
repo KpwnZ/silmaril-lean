@@ -25,7 +25,7 @@ private theorem operand_complete {layout : Layout} {source : Body.Expr layout} {
   induction translated with
   | addInt _ _ first second => simp [operand?, first, second]
   | mulInt _ _ first second => simp [operand?, first, second]
-  | readStockClass read => simp [operand?, name_read_complete read]
+  | readStockClass read | instanceDictionary read => simp [operand?, name_read_complete read]
   | stockObjectNe first second => simp [operand?, name_read_complete first, name_read_complete second]
   | _ => rfl
 
@@ -35,6 +35,7 @@ private theorem prepared_argument_complete {layout : Layout} {source : Body.Expr
   cases translated with
   | name read => cases read <;> rfl
   | text _ => rfl
+  | nullaryCall callee => simp [preparedArgument?, name_read_complete callee]
 
 private theorem prepared_arguments_complete {layout : Layout} {sources : List (Body.Expr layout)}
     {targets : List (PreparedArgument layout)} (translated : PreparedArgumentsTranslation sources targets) :
@@ -119,6 +120,11 @@ theorem lower_complete {layout : Layout} {source : Link.Code layout}
   | assertCodeNames read _ remaining => simp [lowerCode, name_read_complete read, remaining]
   | discardCall callee arguments _ remaining =>
     simp [lowerCode, operand_complete callee, arguments_complete arguments, remaining]
+  | defineClass checked _ tail =>
+    simp only [lowerCode]
+    split <;> simp_all
+    rename_i plan selected
+    exact Option.some.inj (selected.symm.trans checked)
   | tryExcept plan _ remaining => simp [lowerCode, try_plan_complete plan, remaining]
   | assign value _ remaining =>
     have complete := operand_complete value
