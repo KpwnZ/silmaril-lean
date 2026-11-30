@@ -8,8 +8,10 @@ public meta import Silmaril.Cerberus.Elaboration.Functions.Defs
 public meta import Silmaril.Cerberus.Core.Outcome.Defs
 public meta import Silmaril.Cerberus.Core.CallReach.Defs
 
-/-! Executable scalar fixtures run the actual frontend, selected elaborator
-and bounded Core dynamics. The kernel-checked generic laws live in Scalar.Thms. -/
+/-! The handwritten wire ASTs and separately parsed C fixtures give
+value-level agreement on the listed inputs. An Ail recognizer relating the
+two inputs remains open. The generic laws are in
+`Silmaril.Compiler.C.Compact.Scalar.Thms`. -/
 
 public meta section
 
@@ -43,6 +45,8 @@ private def expectValue (expr : ErasedExpr) (input expected : Int) : IO Unit :=
 private def runtimePath : System.FilePath :=
   "corpus/sqlite/semantic-inputs/3.54.1/default/x86_64/O2/global-version/runtime.sexp"
 
+/-- Core procedure observations, including the wrapping witness, use these
+captured SQLite `stdlib` and `impl` bindings. -/
 private def runtimeFromCapture : IO Functions.RuntimeInputs := do
   let text ← IO.FS.readFile runtimePath
   let document ← checked ((Codec.WellFormed.parseDocument text).mapError reprStr)
@@ -314,6 +318,7 @@ private def namedArray (runtime : Functions.RuntimeInputs) : IO Unit := do
   check "named char array bytes or terminator differ" (bytes == [some 65, some 90, some 0])
   IO.println "PASS named char array: bytes [65, 90, 0], matching base and allocation ID, Core sizeof array 3 and pointer 8"
 
+/-- Check coverage gaps in the selected Lean port after frontend success. -/
 private def rejects (runtime : Functions.RuntimeInputs) : IO Unit := do
   for (source, expected) in [
       ("int reject(double x) { return x > 1.0; }",
