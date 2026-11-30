@@ -254,4 +254,60 @@ private theorem uniq_memcpy_registered_two_cells (κDst κSrc : Lft) (tid : NaIn
     iunfold shrCopyOwnership
     iexact HSrc
 
+-- The size-one components of frozen product2 own their heap cells and
+-- freeability. Moving the pair must transfer both boxes to the destination.
+private noncomputable def intBoxPair : Ownership GF := fun tid vs =>
+  iprop(∃ a b : Value, ⌜vs = [a, b]⌝ ∗
+    boxOwnership 1 integerOwnership tid [a] ∗ boxOwnership 1 integerOwnership tid [b])
+
+private theorem int_box_pair_size : OwnershipHasSize (intBoxPair (GF := GF)) 2 := by
+  intro tid vs
+  iunfold intBoxPair
+  iintro ⟨%a, %b, %eq, _, _⟩
+  subst vs
+  ipureintro
+  rfl
+
+private theorem typed_memcpy_move_box_pair (L : LocalCtx) (dst src : Location)
+    (frame : TypeCtxEntry GF) (k : Value) :
+    let pDst := destinationPath dst
+    let pSrc := offsetPath src
+    let empty := boxOwnership 2 (uninitOwnership 2)
+    let full := boxOwnership 2 intBoxPair
+    let destination := TypeCtxEntry.hasty pDst empty
+    let source := TypeCtxEntry.hasty pSrc full
+    let ret : ContCtxEntry GF :=
+      ⟨k, L, 0, fun _ => [.hasty pDst full, .hasty pSrc empty, frame]⟩
+    (⊢ typedBody [] L [ret] [frame, source, destination]
+      (.letIn .anon (memcpyExpr pDst (.lit (.int 2)) pSrc) (.app k.toExpr []))) := by
+  let pDst := destinationPath dst
+  let pSrc := offsetPath src
+  let empty := boxOwnership 2 (uninitOwnership (GF := GF) 2)
+  let full := boxOwnership 2 (intBoxPair (GF := GF))
+  let destination := TypeCtxEntry.hasty pDst empty
+  let source := TypeCtxEntry.hasty pSrc full
+  let ret : ContCtxEntry GF := ⟨k, L, 0, fun _ => [.hasty pDst full, .hasty pSrc empty, frame]⟩
+  let jump := Expr.app k.toExpr []
+  change ⊢ typedBody [] L [ret] [frame, source, destination]
+    (.letIn .anon (memcpyExpr pDst (.lit (.int 2)) pSrc) jump)
+  have closed : jump.Closed [] := by
+    change (k.toExpr.isClosed [] && true) = true
+    simpa using k.closed
+  have takeDst : TypeCtxExtractHasty [] L pDst empty [frame, source, destination] [frame, source] :=
+    tctx_extract_hasty_further [] L pDst empty frame
+      (tctx_extract_hasty_further [] L pDst empty source
+        (tctx_extract_hasty_here_eq [] L pDst pDst empty [] rfl))
+  have takeSrc : TypeCtxExtractHasty [] L pSrc full [frame, source] [frame] :=
+    tctx_extract_hasty_further [] L pSrc full frame
+      (tctx_extract_hasty_here_eq [] L pSrc pSrc full [] rfl)
+  have extract : TypeCtxExtractCtx [] L [destination, source] [frame, source, destination] [frame] :=
+    tctx_extract_ctx_hasty [] L pDst empty takeDst
+      (tctx_extract_ctx_hasty [] L pSrc full takeSrc (tctx_extract_ctx_nil [] L [frame]))
+  have sized : OwnershipHasSize (uninitOwnership (GF := GF) 2) 2 := fun _ _ => .rfl
+  iapply type_memcpy_extract [] L [ret] [frame, source, destination] [frame]
+    2 intBoxPair empty full full empty int_box_pair_size
+    (write_box [] L 2 (uninitOwnership 2) intBoxPair sized int_box_pair_size)
+    (read_box_move [] L 2 intBoxPair int_box_pair_size) 2 rfl pDst pSrc jump closed extract
+  exact typed_body_jump [] [ret] ret #v[] List.mem_cons_self
+
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing
