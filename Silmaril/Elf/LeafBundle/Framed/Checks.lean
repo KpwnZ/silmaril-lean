@@ -1,25 +1,23 @@
 module
 
 public import Silmaril.Elf.LeafBundle.Thms
+public import Silmaril.Elf.LeafBundle.Dasl.Defs
 public import Silmaril.X86.FramedLeaf.Thms
 public import Silmaril.Elf.Corpus.SqliteBuildQueries.Equivalence.Thms
 
-/-! # Translated register rows in the gcc `-O0` leaf bundle
+/-! # Translated rows in the gcc `-O0` leaf bundle
 
-The artifact, extents, bytes and abstention reasons are those that the host
-reader and producer of `tools/sqlite-leaf-bundle/check.py` report for the gcc
-`-O0` build of `tools/sqlite-leaf-bundle/profile.json`. Here
-`sqlite3_threadsafe` is offered as a framed register body and
-`sqlite3_setlk_timeout` as the pinned spilled body. The two buffer rows keep
-the producer's abstentions: the ledger-pinned DASL checks assert that the leaf
-checker rejects them with the buffer recipes. Their machine contracts are
-`FramedLeaf.Spill.get4_correct` and `put4_correct`.
+The artifact, extents and bytes are those that the host reader of
+`tools/sqlite-leaf-bundle/check.py` reports for the gcc `-O0` build of
+`tools/sqlite-leaf-bundle/profile.json`. Here `sqlite3_threadsafe` is offered
+as a framed register body, and `sqlite3_setlk_timeout`, `sqlite3Get4byte` and
+`sqlite3Put4byte` as pinned spilled bodies. The buffer recipes still reject
+the two buffer slices, as the ledger-pinned DASL checks assert.
 
 The replayed fixture still abstains on every `-O0` row, because the SQLite
 replay ledger pins that producer, profile and expected statuses. As in the
-replay, the bundle check is relative to the supplied inventory.
-`threadsafe_in_file` and `timeout_in_file` additionally bind the translated
-rows' bytes to the pinned ELF.
+replay, the bundle check is relative to the supplied inventory. The `_in_file`
+theorems additionally bind the translated rows' bytes to the pinned ELF.
 -/
 
 @[expose] public section
@@ -70,10 +68,14 @@ def threadsafeBody : Body .registers := RegisterBody.framed [.move32 .eax 1]
 
 def threadsafeOffer : OfferedRow :=
   ⟨threadsafeRow, threadsafeReceipt, .translated threadsafeSlice.extent threadsafeBody⟩
-def getOffer : OfferedRow :=
-  ⟨getRow, getReceipt, .unsupported getSlice.extent "no whole-function MOV/BSWAP/RET recipe"⟩
-def putOffer : OfferedRow :=
-  ⟨putRow, putReceipt, .unsupported putSlice.extent "no whole-function MOV/BSWAP/RET recipe"⟩
+/-- The pinned spilled `sqlite3Get4byte` body with the get recipe's data path. -/
+def getBody : Body .readBE32 := BufferBody.spilled (BufferLeaf.IR.recipe .get4)
+
+/-- The pinned spilled `sqlite3Put4byte` body with the put recipe's data path. -/
+def putBody : Body .writeBE32 := BufferBody.spilled (BufferLeaf.IR.recipe .put4)
+
+def getOffer : OfferedRow := ⟨getRow, getReceipt, .translated getSlice.extent getBody⟩
+def putOffer : OfferedRow := ⟨putRow, putReceipt, .translated putSlice.extent putBody⟩
 /-- The pinned spilled `sqlite3_setlk_timeout` body. -/
 def timeoutBody : Body .registers := RegisterBody.spilled .setlkTimeout
 
@@ -118,6 +120,45 @@ restores RBP and writes only its 24-byte frame. -/
 theorem timeout_correct (entry : Word) : FramedLeaf.Spill.Correct .setlkTimeout entry :=
   timeout_runtime.2 entry
 
+/-- The checked get row carries the pinned spill contract and the IR's endian effect. -/
+theorem get4_runtime : BodyRuntime .readBE32 getSlice getBody :=
+  @checkBody_runtime .readBE32 getSlice getBody
+    (Bundle.row_checked (build := build) (offer := getOffer) reflected
+      (by simp [bundle]) (by simp [build])
+      (show getOffer.Binds getSlice getSlice.extent getBody from ⟨rfl, rfl⟩)).2.2
+
+/-- Every admitted call returns the big-endian value of the four bytes at RDI,
+restores RBP and writes only its 32-byte frame. -/
+theorem get4_correct (entry : Word) : FramedLeaf.Spill.Correct .get4 entry :=
+  get4_runtime.2.1 entry
+
+/-- The checked put row carries the pinned spill contract and the IR's endian effect. -/
+theorem put4_runtime : BodyRuntime .writeBE32 putSlice putBody :=
+  @checkBody_runtime .writeBE32 putSlice putBody
+    (Bundle.row_checked (build := build) (offer := putOffer) reflected
+      (by simp [bundle]) (by simp [build])
+      (show putOffer.Binds putSlice putSlice.extent putBody from ⟨rfl, rfl⟩)).2.2
+
+/-- Every admitted call writes ESI big endian to the four bytes at RDI,
+restores RBP and writes only its 36-byte frame and the destination. -/
+theorem put4_correct (entry : Word) : FramedLeaf.Spill.Correct .put4 entry :=
+  put4_runtime.2.1 entry
+
+/-- The recipe form rejects the `-O0` buffer slices, and the spilled form needs
+the rule's slice and recipe data path. -/
+example : checkBody .readBE32 getSlice (BufferLeaf.IR.recipe .get4) = false := by decide +kernel
+example : checkBody .writeBE32 putSlice (BufferLeaf.IR.recipe .put4) = false := by decide +kernel
+example : checkBody .readBE32 getSlice (BufferBody.spilled BufferLeaf.IR.shiftOrGet) = false := by
+  decide +kernel
+example : checkBody .writeBE32 getSlice (BufferBody.spilled (BufferLeaf.IR.recipe .put4)) = false := by
+  decide +kernel
+
+/-- A DASL buffer entry accepts the spilled body only under the spilled layout. -/
+example : Dasl.Entry.check ⟨getRow, getSlice, .bufferSpilled⟩ .buffer getBody = true := by
+  decide +kernel
+example : Dasl.Entry.check ⟨getRow, getSlice, .buffer⟩ .buffer getBody = false := by
+  decide +kernel
+
 /-- The row's bytes are the code at its address in the pinned `-O0` shared object. -/
 theorem threadsafe_in_file :
     Silmaril.Elf.CodeAt
@@ -130,6 +171,18 @@ open Silmaril.Elf.Staged.CorpusVariants.Sqlite.N3541.Default.X8664.O0.Unstripped
 shared object. -/
 theorem timeout_in_file :
     Silmaril.Elf.CodeAt F timeoutSlice.extent.address timeoutSlice.bytes :=
+  codeAt_of_kbytes K.wf_true K.toByteArray_eq parses (ph := ph1) (by decide +kernel)
+    (by decide +kernel)
+
+open Silmaril.Elf.Staged.CorpusVariants.Sqlite.N3541.Default.X8664.O0.Unstripped.Libsqlite3So in
+/-- The get row's bytes are the code at its address in the pinned `-O0` shared object. -/
+theorem get4_in_file : Silmaril.Elf.CodeAt F getSlice.extent.address getSlice.bytes :=
+  codeAt_of_kbytes K.wf_true K.toByteArray_eq parses (ph := ph1) (by decide +kernel)
+    (by decide +kernel)
+
+open Silmaril.Elf.Staged.CorpusVariants.Sqlite.N3541.Default.X8664.O0.Unstripped.Libsqlite3So in
+/-- The put row's bytes are the code at its address in the pinned `-O0` shared object. -/
+theorem put4_in_file : Silmaril.Elf.CodeAt F putSlice.extent.address putSlice.bytes :=
   codeAt_of_kbytes K.wf_true K.toByteArray_eq parses (ph := ph1) (by decide +kernel)
     (by decide +kernel)
 
