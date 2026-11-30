@@ -745,6 +745,19 @@ public def localLetTypePrefix (fuel eofByte : Nat) (trees : List TokenTree) :
   let (ty, rest) ← parseTy fuel ⟨trees, eofByte⟩
   return (ty, rest.trees, rest.eofByte)
 
+/-- The existing atom step in expression context, at the exact child fuel.
+Keep atom internals outside the operational precedence relation. -/
+public def precedenceAtomPrefix (fuel eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (Expr × List TokenTree × Nat) := do
+  let (atom, rest) ← parseAtom fuel .expr ⟨trees, eofByte⟩
+  return (atom.val, rest.trees, rest.eofByte)
+
+/-- The existing postfix call argument list with its original child EOF. -/
+public def precedenceCallArguments (fuel eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (List Expr) :=
+  groupList (fun c => (parseExpr fuel .expr c).map fun (arg, rest) => (arg.val, rest))
+    fuel ⟨trees, eofByte⟩
+
 /-- The initializer delegate of an initialized local let, with the block's fuel. -/
 public def localLetInitPrefix (fuel eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (Expr × List TokenTree) := do
