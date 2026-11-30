@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+temp=$(mktemp -d)
+trap 'rm -rf "$temp"' EXIT
+compiler=(rustc +1.85.0 --edition=2024 --crate-name range_precedence_probe --crate-type lib -A unused_variables -A dead_code)
+version=$("${compiler[@]}" --version --verbose)
+[[ $version == *'commit-hash: 4d91de4e48198da2e33413efdcd9cd2cc0c46688'* ]]
+printf '%s\n' "$version"
+probe() {
+ local label=$1 source=$2 expected=$3 stage status results=()
+ printf '\n%s | %s\n' "$label" "$source"
+ printf '%s\n' "$source" >"$temp/probe.rs"
+ for stage in parse early metadata; do
+  status=0
+  case "$stage" in
+   parse) RUSTC_BOOTSTRAP=1 "${compiler[@]}" -Z parse-crate-root-only "$temp/probe.rs" >"$temp/log" 2>&1 || status=$?;;
+   early) RUSTC_BOOTSTRAP=1 "${compiler[@]}" -Z no-analysis "$temp/probe.rs" >"$temp/log" 2>&1 || status=$?;;
+   metadata) "${compiler[@]}" --emit=metadata "$temp/probe.rs" -o "$temp/probe.rmeta" >"$temp/log" 2>&1 || status=$?;;
+  esac
+  results+=("$status"); printf '  %-8s %s\n' "$stage" "$status"
+  awk '/^error/ && ++n <= 3 { print }' "$temp/log"
+ done
+ [[ "${results[*]}" == "$expected" ]]
+}
+probe borrow_binds_inside 'fn f(x: i32, y: i32) { let _: std::ops::Range<&i32> = &x..&y; }' '0 0 0'
+probe mutable_borrow 'fn f(mut x: i32, mut y: i32) { let _: std::ops::Range<&mut i32> = &mut x..&mut y; }' '0 0 0'
+probe borrow_grouped_range 'fn f() { let _: &std::ops::Range<i32> = &(1..2); }' '0 0 0'
+probe mismatch_borrow 'fn f() { let _ = &1..2; }' '0 0 1'
+probe raw_borrow 'fn f(x: i32, y: i32) { let _: std::ops::Range<*const i32> = &raw const x..&raw const y; }' '0 0 0'
+probe raw_temporary 'fn f() { let _ = &raw const (1..2); }' '0 0 1'
+probe deref_call 'fn p() -> &'"'"'static i32 { &1 } fn f() { let _: std::ops::Range<i32> = *p()..*p(); }' '0 0 0'
+probe field_binds_inside 'struct S { n: i32 } fn f(s: S) { let _: std::ops::Range<&i32> = &s.n..&s.n; }' '0 0 0'
+probe method_binds_inside 'fn f() { let _: std::ops::RangeInclusive<i32> = 1i32.abs()..=2i32.abs(); }' '0 0 0'
+probe field_call 'struct S { p: fn() -> i32 } fn f(s: S) { let _: std::ops::Range<i32> = (s.p)()..(s.p)(); }' '0 0 0'
+probe range_in_call 'fn take(_: std::ops::Range<i32>) {} fn f() { take(1..2); }' '0 0 0'
+probe method_on_grouped_range 'fn f() { let _: usize = (1..2).count(); }' '0 0 0'
+probe call_on_grouped_range 'fn f() { (1..2)(); }' '0 0 1'
+probe endpoints_bind_inside 'fn f() { let _: std::ops::RangeInclusive<i32> = 1 + 2..=3 * 4; }' '0 0 0'
+probe assignment_binds_outside 'fn f() { let mut x = 0..1; let _: () = x = 1..2; }' '0 0 0'
+probe range_as_assignment_lhs 'fn f() { let _ = 1..2 = 3; }' '1 1 1'
+probe grouped_nested_bound 'fn f() { let _ = (1..2)..3; }' '0 0 1'
+probe grouped_nested_matching_types 'fn f() { let _: std::ops::Range<std::ops::Range<i32>> = (1..2)..(3..4); }' '0 0 0'
+probe chain 'fn f() { let _ = 1..2..3; }' '1 1 1'
+probe inclusive_missing_end 'fn f() { let _ = 1..=; }' '1 1 1'
+probe split_dots 'fn f(x: i32, y: i32) { let _ = x. .y; }' '1 1 1'
+probe ellipsis 'fn f() { let _ = 1...2; }' '1 1 1'
+probe ellipsis_then_equal 'fn f() { let _ = 1...=2; }' '1 1 1'
+probe adjacent_distinct_deref 'fn f(p: &i32) { let _: std::ops::RangeTo<i32> = ..*p; }' '0 0 0'
