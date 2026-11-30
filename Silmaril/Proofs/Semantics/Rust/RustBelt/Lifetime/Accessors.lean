@@ -206,7 +206,7 @@ private theorem open_registered (γa γ : GName) (κ : Lft) (i : SliceName)
 
 /-- Compose the replacement's empty-mask obligation with the predecessor under
 its original borrow mask. The equality supplied by the box keeps its later. -/
-private theorem replace_death_payload (γa γ : GName) (κ : Lft) (n : IntersectionNames)
+theorem replace_death_payload (γa γ : GName) (κ : Lft) (n : IntersectionNames)
     (P Q Pb rest Pi : IProp GF) (count : Nat) :
     ⊢ ▷ (Pb ≡ iprop(P ∗ rest)) -∗
       recursive_death_shift γa γ κ n (fun k _ => recursive_entry_alive γa γ k) Pb Pi count -∗

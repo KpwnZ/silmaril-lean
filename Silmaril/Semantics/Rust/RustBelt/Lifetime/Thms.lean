@@ -5,6 +5,7 @@ import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Accessors
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.BorrowCreation
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Entries
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Inclusion
+import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Nested
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.OrderedDeath
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Rebor
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Reborrow
@@ -486,6 +487,35 @@ theorem raw_bor_shorten (γa γ : GName) (κ κ' : Lft) (P : IProp GF)
     ⊢ recursive_lifetime_ctx γa γ -∗ raw_bor γ κ P ={E}=∗ raw_bor γ κ' P :=
   Proofs.Semantics.Rust.RustBelt.Lifetime.raw_bor_shorten γa γ κ κ' P E hE hsub
 
+instance idx_bor_persistent (γa : GName) (κ backing : Lft) (i : SliceName) (P : IProp GF) :
+    Persistent (idx_bor γa κ backing i P) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.idx_bor_persistent γa κ backing i P
+
+omit [ElemG GF (constOF (Auth Nat))] [ElemG GF (constOF (Auth InheritanceGhost))] in
+/-- Factor an ordinary borrow into its persistent descriptor and exclusive
+stored index (`model/primitive.v:400–402`). -/
+theorem bor_unfold_idx (γa γ : GName) (κ : Lft) (P : IProp GF) :
+    bor γa γ κ P ⊣⊢ ∃ (backing : Lft) (i : SliceName),
+      idx_bor γa κ backing i P ∗ indexed_borrow_own γ backing i 1 .stored :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.bor_unfold_idx γa γ κ P
+
+/-- Unnest a borrow of an exclusive index at arbitrary backing keys
+(`model/reborrow.v:161–182`). -/
+theorem idx_bor_unnest (γa γ : GName) (κ κ' backing : Lft) (i : SliceName) (P : IProp GF)
+    (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ idx_bor γa κ backing i P -∗
+      bor γa γ κ' (indexed_borrow_own γ backing i 1 .stored) ={E}=∗
+      bor γa γ (lft_intersect κ κ') P :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.idx_bor_unnest γa γ κ κ' backing i P E hE
+
+/-- Unnest an ordinary borrow with one logical step at the caller's mask
+(`lifetime.v:169–180`). -/
+theorem bor_unnest (γa γ : GName) (κ κ' : Lft) (P : IProp GF)
+    (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ bor γa γ κ' (bor γa γ κ P) ={E}[E]▷=∗
+      bor γa γ (lft_intersect κ κ') P :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.bor_unnest γa γ κ κ' P E hE
+
 /-- Reborrow at an included lifetime and recover the original borrow upon
 the included lifetime's death (`lifetime.v:156–167`). -/
 theorem rebor (γa γ : GName) (κ κ' : Lft) (P : IProp GF) (E : CoPset) (hE : ↑lftN ⊆ E) :
@@ -555,6 +585,16 @@ theorem lft_incl_glb (γa : GName) (κ κ' κ'' : Lft) :
     ⊢ lft_incl (GF := GF) γa κ κ' -∗ lft_incl γa κ κ'' -∗
       lft_incl γa κ (lft_intersect κ' κ'') :=
   Proofs.Semantics.Rust.RustBelt.Lifetime.lft_incl_glb γa κ κ' κ''
+
+theorem lft_intersect_incl_r (γa : GName) (κ κ' : Lft) :
+    ⊢ lft_incl (GF := GF) γa (lft_intersect κ κ') κ' :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.lft_intersect_incl_r γa κ κ'
+
+/-- Apply both inclusions to the intersection (`model/primitive.v:376–382`). -/
+theorem lft_intersect_mono (γa : GName) (κ₁ κ₁' κ₂ κ₂' : Lft) :
+    ⊢ lft_incl (GF := GF) γa κ₁ κ₁' -∗ lft_incl γa κ₂ κ₂' -∗
+      lft_incl γa (lft_intersect κ₁ κ₂) (lft_intersect κ₁' κ₂') :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.lft_intersect_mono γa κ₁ κ₁' κ₂ κ₂'
 
 instance lft_incl_persistent (γa : GName) (κ κ' : Lft) :
     Persistent (lft_incl (GF := GF) γa κ κ') :=

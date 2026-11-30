@@ -377,6 +377,11 @@ noncomputable def recursive_lifetime_entry (γa γ : GName) (A : AtomicMapF Bool
 
 variable {hlc : HasLC} [InvGS_gen hlc GF]
 
+/-- The persistent description of the indexed borrow at `(backing, i)`.
+The full stored fragment is owned separately (`model/definitions.v:192–199`). -/
+noncomputable def idx_bor (γa : GName) (κ backing : Lft) (i : SliceName) (P : IProp GF) : IProp GF :=
+  iprop(lft_incl γa κ backing ∗ ∃ P' : IProp GF, ▷ □ (P' ↔ P) ∗ slice borN i P')
+
 /-- An exclusive stored slice at its registered lifetime
 (`model/definitions.v:198–199`). -/
 def raw_bor (γ : GName) (κ : Lft) (P : IProp GF) : IProp GF :=

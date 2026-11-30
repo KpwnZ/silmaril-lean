@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Semantics.Rust.RustBelt.Lifetime.Defs
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Tokens
+import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Accessors
 
 public section
 
@@ -108,5 +109,23 @@ theorem lft_incl_glb (γa : GName) (κ κ' κ'' : Lft) :
     icases (lft_dead_or γa κ' κ'').mpr $$ Hdead with (Hleft | Hright)
     · iapply Hdl $$ Hleft
     · iapply Hdr $$ Hright
+
+theorem lft_intersect_incl_r (γa : GName) (κ κ' : Lft) :
+    ⊢ lft_incl (GF := GF) γa (lft_intersect κ κ') κ' := by
+  unfold lft_intersect
+  rw [disjUnion_comm]
+  exact lft_intersect_incl_l γa κ' κ
+
+attribute [local instance] lft_incl_persistent
+
+theorem lft_intersect_mono (γa : GName) (κ₁ κ₁' κ₂ κ₂' : Lft) :
+    ⊢ lft_incl (GF := GF) γa κ₁ κ₁' -∗ lft_incl γa κ₂ κ₂' -∗
+      lft_incl γa (lft_intersect κ₁ κ₂) (lft_intersect κ₁' κ₂') := by
+  iintro #Hl #Hr
+  iapply lft_incl_glb γa (lft_intersect κ₁ κ₂) κ₁' κ₂' $$ [] []
+  · iapply lft_incl_trans γa (lft_intersect κ₁ κ₂) κ₁ κ₁' $$ [] Hl
+    iapply lft_intersect_incl_l (GF := GF) γa κ₁ κ₂
+  · iapply lft_incl_trans γa (lft_intersect κ₁ κ₂) κ₂ κ₂' $$ [] Hr
+    iapply lft_intersect_incl_r (GF := GF) γa κ₁ κ₂
 
 end Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime
