@@ -26,11 +26,9 @@ public inductive ExternAbiTokens : List TokenTree → Option ExternAbi → Prop 
       ExternAbiTokens [.leaf span (.literal .rawString spelling)] (some ⟨span, spelling⟩)
 
 /-- The shared productions used within a foreign member. Each relation carries
-the child EOF, exact result and remaining siblings. The associated-function
-production supplies its terminator or body along with its header. -/
+its region's EOF, exact result and remaining siblings. -/
 public structure ForeignMemberGrammar where
   outerAttrs : Nat → List TokenTree → List Attribute → List TokenTree → Prop
-  associatedFn : Nat → List TokenTree → AssociatedFn → List TokenTree → Prop
   ident : Nat → List TokenTree → Ident → List TokenTree → Prop
   ty : Nat → List TokenTree → Ty → List TokenTree → Prop
 
@@ -38,7 +36,6 @@ public structure ForeignMemberGrammar where
 internal syntax, budgets and successful consumption are opaque to this grammar. -/
 public def productionForeignMemberGrammar : ForeignMemberGrammar where
   outerAttrs eof trees attrs rest := ItemSequence.parseOuterAttrs eof trees = .ok (attrs, rest)
-  associatedFn eof trees fn rest := Parser.associatedFunctionPrefix eof true trees = .ok (fn, rest)
   ident eof trees name rest := Parser.identPrefix eof trees = .ok (name, rest)
   ty eof trees ty rest := Parser.typePrefix eof trees = .ok (ty, rest)
 
@@ -58,17 +55,86 @@ public inductive ForeignStaticMutPrefix : List TokenTree → Option Span → Lis
   | written {span : Span} {rest : List TokenTree} :
       ForeignStaticMutPrefix (.leaf span (.word "mut") :: rest) (some span) rest
 
+/-- An exact underscore leaf or a named parameter from the shared identifier
+production. Unraw `mut` cannot start a parameter in this profile. -/
+public inductive ForeignParamPatternPrefix (shared : ForeignMemberGrammar) (eofByte : Nat) :
+    List TokenTree → ForeignParamPattern → List TokenTree → Prop where
+  | wildcard {span : Span} {rest : List TokenTree} :
+      ForeignParamPatternPrefix shared eofByte (.leaf span (.word "_") :: rest) (.wildcard span) rest
+  | named {span : Span} {spelling : String} {trees rest : List TokenTree} {name : Ident}
+      (notWildcard : spelling ≠ "_") (notMut : spelling ≠ "mut")
+      (identifier : shared.ident eofByte (.leaf span (.word spelling) :: trees) name rest) :
+      ForeignParamPatternPrefix shared eofByte (.leaf span (.word spelling) :: trees) (.named name) rest
+
+/-- A parameter prefix consumes its pattern, single colon and type. The
+surrounding list supplies any following comma. -/
+public inductive ForeignParamPrefix (shared : ForeignMemberGrammar) (eofByte : Nat) :
+    List TokenTree → ForeignParam → List TokenTree → Prop where
+  | param {trees typeInput rest : List TokenTree} {pattern : ForeignParamPattern}
+      {colon : Span} {spacing : Spacing} {ty : Ty}
+      (written : ForeignParamPatternPrefix shared eofByte trees pattern
+        (.leaf colon (.punct ':' spacing) :: typeInput))
+      (singleColon : ¬ ∃ span suffix,
+        SimplePathSeparator (.leaf colon (.punct ':' spacing) :: typeInput) span suffix)
+      (type : shared.ty eofByte typeInput ty rest) :
+      ForeignParamPrefix shared eofByte trees
+        ⟨⟨pattern.span.startByte, ty.span.endByte⟩, pattern, colon, ty, none⟩ rest
+
+/-- Track distinct identifier texts throughout a signature. An underscore
+does not introduce a name and can be repeated. -/
+public inductive ForeignParamNames : List String → ForeignParamPattern → List String → Prop where
+  | wildcard {seen : List String} {span : Span} : ForeignParamNames seen (.wildcard span) seen
+  | named {seen : List String} {name : Ident} (fresh : name.text ∉ seen) :
+      ForeignParamNames seen (.named name) (name.text :: seen)
+
+/-- Consume all parameter-group children in order, including each written
+comma. A comma followed by the empty rule records a trailing comma. -/
+public inductive ForeignParams (shared : ForeignMemberGrammar) (eofByte : Nat) :
+    Nat → List String → List TokenTree → List ForeignParam → Prop where
+  | nil {budget : Nat} {seen : List String} : ForeignParams shared eofByte budget seen [] []
+  | last {budget : Nat} {seen next : List String} {first : TokenTree} {trees : List TokenTree}
+      {param : ForeignParam}
+      (head : ForeignParamPrefix shared eofByte (first :: trees) param [])
+      (fresh : ForeignParamNames seen param.pattern next) :
+      ForeignParams shared eofByte (budget + 1) seen (first :: trees) [param]
+  | comma {budget : Nat} {seen next : List String} {first : TokenTree}
+      {trees rest : List TokenTree} {param : ForeignParam} {params : List ForeignParam}
+      {commaSpan : Span} {spacing : Spacing}
+      (head : ForeignParamPrefix shared eofByte (first :: trees) param
+        (.leaf commaSpan (.punct ',' spacing) :: rest))
+      (fresh : ForeignParamNames seen param.pattern next)
+      (tail : ForeignParams shared eofByte budget next rest params) :
+      ForeignParams shared eofByte (budget + 1) seen (first :: trees)
+        ({param with commaSpan := some commaSpan} :: params)
+
+/-- Optional return type, with the full span of a joint arrow. A leading
+hyphen commits to a written return type. -/
+public inductive ForeignReturnTypePrefix (shared : ForeignMemberGrammar) (eofByte : Nat) :
+    List TokenTree → Option (Span × Ty) → List TokenTree → Prop where
+  | omitted {trees : List TokenTree}
+      (noArrow : ∀ span spacing rest, trees ≠ .leaf span (.punct '-' spacing) :: rest) :
+      ForeignReturnTypePrefix shared eofByte trees none trees
+  | written {left right : Span} {spacing : Spacing} {trees rest : List TokenTree} {ty : Ty}
+      (type : shared.ty eofByte trees ty rest) :
+      ForeignReturnTypePrefix shared eofByte
+        (.leaf left (.punct '-' .joint) :: .leaf right (.punct '>' spacing) :: trees)
+        (some (⟨left.startByte, right.endByte⟩, ty)) rest
+
 /-- An unraw declaration keyword, followed by the function or static syntax.
-Functions require a declaration body and immutable parameter binders. Statics
-have a single colon (a joint `::` is excluded) and a semicolon after the type. -/
+Functions have a parameter group and optional return type. Both declarations
+terminate at a semicolon. -/
 public inductive ForeignDeclarationPrefix (shared : ForeignMemberGrammar) (eofByte : Nat) :
     List TokenTree → ForeignDeclaration → Span → List TokenTree → Prop where
-  | function {keywordSpan semi : Span} {trees rest : List TokenTree} {fn : AssociatedFn}
-      (parsed : shared.associatedFn eofByte (.leaf keywordSpan (.word "fn") :: trees) fn rest)
-      (body : fn.body = .declaration semi)
-      (immutable : ∀ param ∈ fn.header.params, param.binder.mutability ≠ .mutable) :
+  | function {keywordSpan openParen closeParen semi : Span} {spacing : Spacing}
+      {trees children afterGroup rest : List TokenTree} {name : Ident}
+      {params : List ForeignParam} {returnType : Option (Span × Ty)}
+      (identifier : shared.ident eofByte trees name
+        (.group .paren openParen closeParen children :: afterGroup))
+      (parameters : ForeignParams shared closeParen.startByte children.length [] children params)
+      (result : ForeignReturnTypePrefix shared eofByte afterGroup returnType
+        (.leaf semi (.punct ';' spacing) :: rest)) :
       ForeignDeclarationPrefix shared eofByte (.leaf keywordSpan (.word "fn") :: trees)
-        (.function fn.header) semi rest
+        (.function ⟨keywordSpan, name, openParen, closeParen, params, returnType⟩) semi rest
   | static {keywordSpan colon semi : Span} {mutSpan : Option Span}
       {trees nameInput typeInput rest : List TokenTree} {name : Ident} {ty : Ty}
       {colonSpacing semiSpacing : Spacing}

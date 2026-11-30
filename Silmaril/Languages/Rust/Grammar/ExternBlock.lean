@@ -35,17 +35,71 @@ private def parseAbi (trees : List TokenTree) :
     throw (unsupported span "an extern ABI string cannot have a suffix")
   | _ => .ok (none, trees)
 
-private def parseForeignFunction (eofByte : Nat) (trees : List TokenTree) :
+private def parseForeignParamPattern (eofByte : Nat) :
+    List TokenTree → Except Diagnostic (ForeignParamPattern × List TokenTree)
+  | .leaf span (.word "_") :: rest => .ok (.wildcard span, rest)
+  | .leaf span (.word "mut") :: rest => do
+    let (name, _) ← Parser.identPrefix eofByte rest
+    throw (unsupported ⟨span.startByte, name.span.endByte⟩
+      "mutable bindings are not allowed in foreign function parameters")
+  | trees@(.leaf _ (.word _) :: _) => do
+    let (name, rest) ← Parser.identPrefix eofByte trees
+    return (.named name, rest)
+  | trees => .error (expected eofByte trees "foreign parameter name or _")
+
+private def parseForeignParam (eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (ForeignParam × List TokenTree) := do
+  let (pattern, rest) ← parseForeignParamPattern eofByte trees
+  if (splitSimplePathSeparator rest).isSome then
+    throw (expected eofByte rest ":")
+  let .leaf colonSpan (.punct ':' _) :: afterColon := rest
+    | throw (expected eofByte rest ":")
+  let (ty, rest) ← Parser.typePrefix eofByte afterColon
+  return (⟨⟨pattern.span.startByte, ty.span.endByte⟩, pattern, colonSpan, ty, none⟩, rest)
+
+private def addForeignParamName (seen : List String) :
+    ForeignParamPattern → Except Diagnostic (List String)
+  | .wildcard _ => .ok seen
+  | .named name =>
+    if name.text ∈ seen then
+      .error ⟨.parse, .expected, name.span, none, "duplicate parameter name"⟩
+    else .ok (name.text :: seen)
+
+private def parseForeignParams (eofByte : Nat) :
+    Nat → List String → List TokenTree → Except Diagnostic (List ForeignParam)
+  | _, _, [] => .ok []
+  | 0, _, tree :: _ => .error (unsupported tree.span "parser recursion budget exhausted")
+  | fuel + 1, seen, tree :: trees => do
+    let (param, rest) ← parseForeignParam eofByte (tree :: trees)
+    let seen ← addForeignParamName seen param.pattern
+    match rest with
+    | [] => return [param]
+    | .leaf span (.punct ',' _) :: rest => do
+      let params ← parseForeignParams eofByte fuel seen rest
+      return {param with commaSpan := some span} :: params
+    | _ => throw (expected eofByte rest ",")
+
+private def parseForeignReturnType (eofByte : Nat) :
+    List TokenTree → Except Diagnostic (Option (Span × Ty) × List TokenTree)
+  | .leaf left (.punct '-' .joint) :: .leaf right (.punct '>' _) :: rest => do
+    let (ty, rest) ← Parser.typePrefix eofByte rest
+    return (some (⟨left.startByte, right.endByte⟩, ty), rest)
+  | trees@(.leaf _ (.punct '-' _) :: _) => .error (expected eofByte trees "->")
+  | trees => .ok (none, trees)
+
+private def parseForeignFunction (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTree) :
     Except Diagnostic (ForeignDeclaration × Span × List TokenTree) := do
-  let (fn, rest) ← Parser.associatedFunctionPrefix eofByte true trees
-  match fn.body with
-  | .declaration semi =>
-    if let some param := fn.header.params.find? (fun p => p.binder.mutability == .mutable) then
-      throw (unsupported param.binder.span "patterns are unsupported in foreign parameters")
-    return (.function fn.header, semi, rest)
-  | .definition openBrace closeBrace _ =>
-    throw (unsupported ⟨openBrace.startByte, closeBrace.endByte⟩
-      "a foreign function declaration must end with a semicolon")
+  let (name, rest) ← Parser.identPrefix eofByte trees
+  let .group .paren openParen closeParen children :: rest := rest
+    | throw (expected eofByte rest "parameter group")
+  let params ← parseForeignParams closeParen.startByte children.length [] children
+  let (returnType, rest) ← parseForeignReturnType eofByte rest
+  match rest with
+  | .leaf semiSpan (.punct ';' _) :: suffix =>
+    return (.function ⟨keywordSpan, name, openParen, closeParen, params, returnType⟩, semiSpan, suffix)
+  | tree@(.group .brace ..) :: _ =>
+    throw (unsupported tree.span "a foreign function declaration must end with a semicolon")
+  | _ => throw (expected eofByte rest ";")
 
 private def splitForeignStaticMut : List TokenTree → Option Span × List TokenTree
   | .leaf span (.word "mut") :: rest => (some span, rest)
@@ -72,7 +126,7 @@ private def splitForeignSafety : List TokenTree → Option ForeignSafety × List
 private def parseForeignDeclaration (eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (ForeignDeclaration × Span × List TokenTree) :=
   match trees with
-  | .leaf _ (.word "fn") :: _ => parseForeignFunction eofByte trees
+  | .leaf span (.word "fn") :: afterFn => parseForeignFunction eofByte span afterFn
   | .leaf span (.word "static") :: afterStatic => parseForeignStatic eofByte span afterStatic
   | _ => throw (expected eofByte trees "a foreign fn or static declaration")
 

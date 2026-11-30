@@ -20,9 +20,38 @@ inductive ForeignSafety where
   | safe (keywordSpan : Span)
   | «unsafe» (keywordSpan : Span)
 
+/-- A written foreign parameter pattern. Named parameters keep raw spelling
+information through `Ident`, and wildcards keep the underscore span. -/
+inductive ForeignParamPattern where
+  | named (name : Ident)
+  | wildcard (underscoreSpan : Span)
+
+def ForeignParamPattern.span : ForeignParamPattern → Span
+  | .named name => name.span
+  | .wildcard span => span
+
+/-- One foreign parameter, from its pattern through its type. A following
+comma is recorded separately, including a trailing comma on the final entry. -/
+structure ForeignParam where
+  span : Span
+  pattern : ForeignParamPattern
+  colonSpan : Span
+  ty : Ty
+  commaSpan : Option Span
+
+/-- A nongeneric foreign function signature with its written delimiters and
+optional return arrow. Its semicolon is stored on `ForeignItem`. -/
+structure ForeignFnHeader where
+  keywordSpan : Span
+  name : Ident
+  openParen : Span
+  closeParen : Span
+  params : List ForeignParam
+  returnType : Option (Span × Ty)
+
 /-- The supported declaration heads, with the semicolon stored on `ForeignItem`. -/
 inductive ForeignDeclaration where
-  | function (header : AssociatedFnHeader)
+  | function (header : ForeignFnHeader)
   | static (keywordSpan : Span) (mutSpan : Option Span) (name : Ident) (colonSpan : Span) (ty : Ty)
 
 /-- A declaration from its safety qualifier or declaration keyword through its

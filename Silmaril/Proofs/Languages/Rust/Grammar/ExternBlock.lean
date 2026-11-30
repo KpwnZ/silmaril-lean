@@ -67,48 +67,196 @@ private theorem noSeparator_iff {trees : List TokenTree} :
       · rfl
     · rfl
 
-private theorem immutableParams_iff {header : AssociatedFnHeader} :
-    (header.params.find? (fun p => p.binder.mutability == .mutable)) = none ↔
-      ∀ param ∈ header.params, param.binder.mutability ≠ .mutable := by
-  simp [List.find?_eq_none]
+private theorem parseForeignParamPattern_sound {eofByte : Nat} {trees rest : List TokenTree}
+    {pattern : ForeignParamPattern} (h : parseForeignParamPattern eofByte trees = .ok (pattern, rest)) :
+    ForeignParamPatternPrefix productionForeignMemberGrammar eofByte trees pattern rest := by
+  unfold parseForeignParamPattern at h
+  split at h
+  · cases h
+    exact .wildcard
+  · rename_i span suffix
+    cases parsed : Parser.identPrefix eofByte suffix <;>
+      simp [parsed, bind, Except.bind, throw] at h
+  · rename_i span spelling suffix noWildcard noMut
+    cases parsed : Parser.identPrefix eofByte (.leaf span (.word spelling) :: suffix) with
+    | error => simp [parsed, bind, Except.bind] at h
+    | ok result =>
+      obtain ⟨name, remainder⟩ := result
+      simp only [parsed, bind, Except.bind] at h
+      cases h
+      exact .named noWildcard noMut parsed
+  · contradiction
+
+private theorem parseForeignParamPattern_complete {eofByte : Nat} {trees rest : List TokenTree}
+    {pattern : ForeignParamPattern}
+    (h : ForeignParamPatternPrefix productionForeignMemberGrammar eofByte trees pattern rest) :
+    parseForeignParamPattern eofByte trees = .ok (pattern, rest) := by
+  cases h with
+  | wildcard => rfl
+  | named _ _ parsed =>
+    simp only [productionForeignMemberGrammar] at parsed
+    simp [parseForeignParamPattern, parsed, bind, Except.bind, pure, Except.pure]
+
+private theorem parseForeignParam_sound {eofByte : Nat} {trees rest : List TokenTree}
+    {param : ForeignParam} (h : parseForeignParam eofByte trees = .ok (param, rest)) :
+    ForeignParamPrefix productionForeignMemberGrammar eofByte trees param rest := by
+  unfold parseForeignParam at h
+  cases parsed : parseForeignParamPattern eofByte trees with
+  | error => simp [parsed, bind, Except.bind] at h
+  | ok result =>
+    obtain ⟨pattern, afterPattern⟩ := result
+    simp only [parsed, bind, Except.bind] at h
+    split at h
+    · contradiction
+    · rename_i notJoint
+      split at h
+      · rename_i colon spacing afterColon
+        cases typed : Parser.typePrefix eofByte afterColon with
+        | error => simp [typed] at h
+        | ok result =>
+          obtain ⟨ty, suffix⟩ := result
+          simp only [typed] at h
+          cases h
+          exact .param (parseForeignParamPattern_sound parsed)
+            (noSeparator_iff.mp (by simpa using notJoint)) typed
+      · contradiction
+
+private theorem parseForeignParam_complete {eofByte : Nat} {trees rest : List TokenTree}
+    {param : ForeignParam} (h : ForeignParamPrefix productionForeignMemberGrammar eofByte trees param rest) :
+    parseForeignParam eofByte trees = .ok (param, rest) := by
+  cases h with
+  | param pattern singleColon typed =>
+    simp only [productionForeignMemberGrammar] at typed
+    simp [parseForeignParam, parseForeignParamPattern_complete pattern, noSeparator_iff.mpr singleColon,
+      typed, bind, Except.bind, pure, Except.pure]
+
+private theorem addForeignParamName_sound {seen next : List String} {pattern : ForeignParamPattern}
+    (h : addForeignParamName seen pattern = .ok next) : ForeignParamNames seen pattern next := by
+  cases pattern with
+  | wildcard => cases h; exact .wildcard
+  | named name =>
+    by_cases duplicate : name.text ∈ seen
+    · simp [addForeignParamName, duplicate] at h
+    · simp [addForeignParamName, duplicate] at h
+      cases h
+      exact .named duplicate
+
+private theorem addForeignParamName_complete {seen next : List String} {pattern : ForeignParamPattern}
+    (h : ForeignParamNames seen pattern next) : addForeignParamName seen pattern = .ok next := by
+  cases h with
+  | wildcard => rfl
+  | named fresh => simp [addForeignParamName, fresh]
+
+private theorem parseForeignParams_sound {eofByte fuel : Nat} {seen : List String}
+    {trees : List TokenTree} {params : List ForeignParam}
+    (h : parseForeignParams eofByte fuel seen trees = .ok params) :
+    ForeignParams productionForeignMemberGrammar eofByte fuel seen trees params := by
+  induction fuel generalizing seen trees params with
+  | zero =>
+    cases trees with
+    | nil => cases h; exact .nil
+    | cons => contradiction
+  | succ fuel ih =>
+    cases trees with
+    | nil => cases h; exact .nil
+    | cons first trees =>
+      simp only [parseForeignParams] at h
+      cases parsed : parseForeignParam eofByte (first :: trees) with
+      | error => simp [parsed, bind, Except.bind] at h
+      | ok result =>
+        obtain ⟨param, afterParam⟩ := result
+        simp only [parsed, bind, Except.bind] at h
+        cases fresh : addForeignParamName seen param.pattern with
+        | error => simp [fresh] at h
+        | ok next =>
+          simp only [fresh] at h
+          split at h
+          · cases h
+            exact .last (parseForeignParam_sound parsed) (addForeignParamName_sound fresh)
+          · rename_i span spacing suffix
+            cases tail : parseForeignParams eofByte fuel next suffix with
+            | error => simp [tail] at h
+            | ok params =>
+              simp only [tail] at h
+              cases h
+              exact .comma (parseForeignParam_sound parsed) (addForeignParamName_sound fresh) (ih tail)
+          · contradiction
+
+private theorem parseForeignParams_complete {eofByte fuel : Nat} {seen : List String}
+    {trees : List TokenTree} {params : List ForeignParam}
+    (h : ForeignParams productionForeignMemberGrammar eofByte fuel seen trees params) :
+    parseForeignParams eofByte fuel seen trees = .ok params := by
+  induction h with
+  | nil => simp [parseForeignParams]
+  | last head fresh =>
+    simp [parseForeignParams, parseForeignParam_complete head, addForeignParamName_complete fresh,
+      bind, Except.bind, pure, Except.pure]
+  | comma head fresh _ ih =>
+    simp [parseForeignParams, parseForeignParam_complete head, addForeignParamName_complete fresh,
+      ih, bind, Except.bind, pure, Except.pure]
+
+private theorem parseForeignReturnType_sound {eofByte : Nat} {trees rest : List TokenTree}
+    {returnType : Option (Span × Ty)}
+    (h : parseForeignReturnType eofByte trees = .ok (returnType, rest)) :
+    ForeignReturnTypePrefix productionForeignMemberGrammar eofByte trees returnType rest := by
+  unfold parseForeignReturnType at h
+  split at h
+  · rename_i left right spacing afterArrow
+    cases typed : Parser.typePrefix eofByte afterArrow with
+    | error => simp [typed, bind, Except.bind] at h
+    | ok result =>
+      obtain ⟨ty, suffix⟩ := result
+      simp only [typed, bind, Except.bind] at h
+      cases h
+      exact .written typed
+  · contradiction
+  · rename_i noArrow
+    cases h
+    exact .omitted (by intro span spacing suffix h; exact noArrow span spacing suffix h)
+
+private theorem parseForeignReturnType_complete {eofByte : Nat} {trees rest : List TokenTree}
+    {returnType : Option (Span × Ty)}
+    (h : ForeignReturnTypePrefix productionForeignMemberGrammar eofByte trees returnType rest) :
+    parseForeignReturnType eofByte trees = .ok (returnType, rest) := by
+  cases h with
+  | omitted noArrow =>
+    unfold parseForeignReturnType
+    split
+    · exact False.elim (noArrow _ _ _ rfl)
+    · exact False.elim (noArrow _ _ _ rfl)
+    · rfl
+  | written typed =>
+    simp only [productionForeignMemberGrammar] at typed
+    simp [parseForeignReturnType, typed, bind, Except.bind, pure, Except.pure]
 
 private theorem parseForeignFunction_sound {eofByte : Nat} {keywordSpan semi : Span}
     {trees rest : List TokenTree} {declaration : ForeignDeclaration}
-    (h : parseForeignFunction eofByte (.leaf keywordSpan (.word "fn") :: trees) =
-      .ok (declaration, semi, rest)) :
+    (h : parseForeignFunction eofByte keywordSpan trees = .ok (declaration, semi, rest)) :
     ForeignDeclarationPrefix productionForeignMemberGrammar eofByte
       (.leaf keywordSpan (.word "fn") :: trees) declaration semi rest := by
   unfold parseForeignFunction at h
-  cases parsed : Parser.associatedFunctionPrefix eofByte true
-      (.leaf keywordSpan (.word "fn") :: trees) with
+  cases parsed : Parser.identPrefix eofByte trees with
   | error => simp [parsed, bind, Except.bind] at h
   | ok result =>
-    obtain ⟨fn, suffix⟩ := result
+    obtain ⟨name, afterName⟩ := result
     simp only [parsed, bind, Except.bind] at h
-    cases body : fn.body with
-    | definition => simp [body, throw] at h
-    | declaration =>
-      simp only [body] at h
-      split at h
-      · contradiction
-      · rename_i noMutable
-        cases h
-        refine .function parsed body (immutableParams_iff.mp ?_)
-        cases found : fn.header.params.find? (fun p => p.binder.mutability == .mutable) with
-        | none => rfl
-        | some param => exact False.elim (noMutable param found)
-
-private theorem parseForeignFunction_complete {eofByte : Nat} {keywordSpan semi : Span}
-    {trees rest : List TokenTree} {fn : AssociatedFn}
-    (parsed : productionForeignMemberGrammar.associatedFn eofByte
-      (.leaf keywordSpan (.word "fn") :: trees) fn rest)
-    (body : fn.body = .declaration semi)
-    (immutable : ∀ p ∈ fn.header.params, p.binder.mutability ≠ .mutable) :
-    parseForeignFunction eofByte (.leaf keywordSpan (.word "fn") :: trees) =
-      .ok (.function fn.header, semi, rest) := by
-  simp only [productionForeignMemberGrammar] at parsed
-  simp [parseForeignFunction, parsed, body, bind, Except.bind, pure, Except.pure,
-    immutableParams_iff.mpr immutable]
+    split at h
+    · rename_i openParen closeParen children afterGroup
+      cases parameters : parseForeignParams closeParen.startByte children.length [] children with
+      | error => simp [parameters] at h
+      | ok params =>
+        simp only [parameters] at h
+        cases returned : parseForeignReturnType eofByte afterGroup with
+        | error => simp [returned] at h
+        | ok result =>
+          obtain ⟨returnType, afterReturn⟩ := result
+          simp only [returned] at h
+          split at h
+          · cases h
+            exact .function parsed (parseForeignParams_sound parameters) (parseForeignReturnType_sound returned)
+          · contradiction
+          · contradiction
+    · contradiction
 
 private theorem splitForeignStaticMut_sound {trees : List TokenTree} :
     ForeignStaticMutPrefix trees (splitForeignStaticMut trees).1 (splitForeignStaticMut trees).2 := by
@@ -192,7 +340,10 @@ private theorem parseForeignDeclaration_complete {eofByte : Nat} {trees rest : L
     (h : ForeignDeclarationPrefix productionForeignMemberGrammar eofByte trees declaration semi rest) :
     parseForeignDeclaration eofByte trees = .ok (declaration, semi, rest) := by
   cases h with
-  | function parsed body immutable => exact parseForeignFunction_complete parsed body immutable
+  | function identifier parameters result =>
+    simp only [productionForeignMemberGrammar] at identifier
+    simp [parseForeignDeclaration, parseForeignFunction, identifier, parseForeignParams_complete parameters,
+      parseForeignReturnType_complete result, bind, Except.bind, pure, Except.pure]
   | static mutability identifier singleColon type =>
     exact parseForeignStatic_complete mutability identifier singleColon type
 

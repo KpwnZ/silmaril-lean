@@ -22,14 +22,25 @@ visibility parser records `pub`, `pub(crate)`, `pub(self)`, `pub(super)` and
 `pub(in path)` with their exact token spans. In Edition 2024 the explicit path
 starts with `crate`, `self` or `super`. The shared
 identifier parser still accepts `safe` as a name and records raw names
-such as `r#safe`. Functions reuse the associated-function header parser
-for nongeneric signatures with named parameters and an optional return
-type. The inherited duplicate-parameter-name check still applies. Mutable
-parameter bindings, wildcard parameters, receivers, variadics, generics,
-and `where` clauses are outside the fragment. Function bodies and static
-initializers are rejected. Statics accept `static [mut] name: Ty;`, using
-the same type grammar as functions. Inner attributes, foreign macros and
-foreign types are deferred.
+such as `r#safe`. Nongeneric foreign functions accept named parameters and
+typed wildcards, with an optional return type. Repeated wildcards introduce
+no names. The existing duplicate-name restriction compares identifier texts,
+so `x` and `r#x` count as the same name. Mutable bindings produce an
+`.unsupported` diagnostic over the binding. Receivers, other patterns,
+parameter attributes, variadics, generics and `where` clauses are outside
+the fragment. Foreign function bodies are rejected at the brace group.
+Statics accept `static [mut] name: Ty;`, using the same type grammar as
+function parameters and returns. Inner attributes, foreign macros and foreign
+types are deferred.
+
+`ForeignDeclaration.function` now carries a `ForeignFnHeader`. It retains
+the keyword, name, parenthesis and return-type fields of the old
+`AssociatedFnHeader`, and its parameters are a list of `ForeignParam`.
+Each parameter has a `ForeignParamPattern.named Ident` or
+`ForeignParamPattern.wildcard Span`, with separate colon and optional comma
+spans. The parameter span ends at the type. A comma after the last parameter
+is recorded on that entry. The free and associated function APIs still
+use `Param` and its `Binder`.
 
 ## Grouped-token correspondence
 
@@ -55,17 +66,22 @@ and member span. `ForeignItemPrefix` requires a shared `VisibilityPrefix`
 derivation between the outer attributes and safety qualifier. That relation
 describes the exact visibility AST and suffix, including the full path for
 `pub(in …)`. Soundness and completeness use the shared visibility theorems.
-The member rules require bodyless functions with immutable binders
-and statics with optional unraw `mut`, a colon distinct from joint `::`,
-a type and a semicolon. The four shared contracts describe outer attributes
-(`ItemSequence.parseOuterAttrs`), the associated function including its
-terminator (`Parser.associatedFunctionPrefix` with declarations enabled),
-identifiers (`Parser.identPrefix`) and types (`Parser.typePrefix`). The
-production instantiation takes the successful result and remainder of each
-shared call at the child EOF. The proof treats those results, including the
-shared parsers’ internal fuel and consumption, as opaque. The member sequence
-has at most one step per initial child sibling and must end on an empty child
-list. The proof needs no strict-decrease premise for the shared calls.
+The function rule describes the parameter group, joint return arrow and
+terminating semicolon directly. `ForeignParamPatternPrefix` consumes one
+unraw underscore or delegates a named parameter to the identifier parser.
+`ForeignParamPrefix` requires a colon distinct from joint `::` and a type.
+`ForeignParams` preserves separator spans, consumes the whole group, and
+tracks distinct names in order. Like the member sequence, it has at most one
+step per initial child sibling. A trailing comma is a step followed by the
+empty rule. Static declarations keep their optional unraw `mut`, colon,
+type and semicolon rules.
+
+The opaque contracts in `ForeignMemberGrammar` are outer attributes
+(`ItemSequence.parseOuterAttrs`), identifiers (`Parser.identPrefix`) and
+types (`Parser.typePrefix`). They carry the parser output and its exact
+remainder. Parameter delegates use the closing parenthesis as EOF. Member
+delegates, including the function name and return type, use the closing brace.
+These bounds require no strict-decrease premise for the shared calls.
 
 The theorems concern successful grouped-token parsing. Lexing, grouping,
 item dispatch, decoration of the enclosing block, and diagnostic equality
@@ -73,8 +89,9 @@ are outside their scope. The parser's unsupported Rust syntax and the
 ABI, FFI, linking and lowering exclusions below still apply.
 
 `Grammar.ExternBlockChecks` instantiates soundness on a lexed and grouped
-block with a restricted member and applies completeness to an empty block and
-to a block with a public function, both with arbitrary sibling suffixes.
+block with a restricted wildcard declaration and applies completeness to an
+empty block and to a public function with a trailing wildcard comma, both
+with arbitrary sibling suffixes.
 It guards both theorems' axiom lists at `propext`,
 `Classical.choice` and `Quot.sound`. The standalone and
 `Frontend.ExternBlockChecks` fixtures exercise successful parses and
@@ -111,6 +128,7 @@ rustc +1.85.0 --edition=2024 --crate-type=lib --emit=metadata probe.rs
 | `extern "C" {}` | Accepts | Early checks require `unsafe` |
 | `unsafe extern { fn f() {} }` or `unsafe extern { static X: u8 = 0; }` | Accepts | Early checks reject the body or initializer |
 | `unsafe extern { fn f() }` | Rejects | Missing terminator |
+| `unsafe extern { fn f(_: u8, _: u16,); }` | Accepts | Accepts through metadata |
 | `unsafe extern { fn f(mut x: u8); }` | Accepts | Early checks reject a parameter pattern (E0130) |
 | `unsafe extern { fn f(x: Unknown); }` | Accepts | Name resolution reports the missing type (E0412) |
 | `#![deny(improper_ctypes)] unsafe extern { fn f(x: String); }` | Accepts | Metadata rejects the FFI type |
@@ -121,9 +139,17 @@ rustc +1.85.0 --edition=2024 --crate-type=lib --emit=metadata probe.rs
 | `fn outer() { unsafe extern { fn f(); } }` | Accepts | Accepts through metadata |
 | `trait T { unsafe extern {} }` or `struct T; impl T { unsafe extern {} }` | Rejects | Parser rejects trait/impl placement |
 
-Lean diagnostics describe the admitted fragment. In particular, the shared
-signature parser can report an error inside a function body before the extern
-parser rejects a recognized body at its brace span. Foreign safety, FFI type
+The probe also compares wildcard and mutable parameters inside file-scope,
+inline-module and function-local extern blocks. Wildcards pass through
+metadata in those three positions. Mutable identifiers pass root parsing and
+fail with E0130 at the early-check stage. The pinned AST validation admits
+unmodified identifier bindings and wildcards. rustc accepts duplicate names
+in foreign declarations, while the Lean profile retains its existing
+distinct-name restriction. The [pinned reproducer](rust-extern-blocks-probe.py)
+also covers excluded receiver, pattern, generic, variadic and attributed
+forms. [rustc foreign pattern validation](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_ast_passes/src/ast_validation.rs#L239-L252)
+
+Lean diagnostics describe the admitted fragment. Foreign safety, FFI type
 checks, visibility validation, symbol linkage and lowering are outside the
 standalone parser.
 
@@ -180,9 +206,9 @@ rustup toolchain install 1.85.0 --profile minimal
 python3 docs/projects/rust-extern-blocks-probe.py
 ```
 
-Block inner attributes, foreign macros and types, wildcard and pattern
-parameters, variadics, generic signatures and `where` clauses remain
-deferred. Extern functions, extern crate declarations and items in function
+Block inner attributes, foreign macros and types, variadics, generic
+signatures and `where` clauses remain deferred. Extern functions,
+extern crate declarations and items in function
 bodies are outside the shared item frontend. The integration is source syntax
 only. ABI decoding and validation, type and safety checks, linkage and semantic
 lowering are outside the contract. The legacy `File` and `AttributedFile`
