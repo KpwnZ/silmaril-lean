@@ -115,7 +115,7 @@ def record (name : String) (build : Build) : TranslationRecord.Record :=
 
 def Target : TranslationRecord.Kind → Type
   | .pure => RegisterBody
-  | .buffer => BufferLeaf.IR.Body
+  | .buffer => BufferBody
 
 def resolveBody : (kind : TranslationRecord.Kind) → (sig : Signature) →
     Outcome sig → Option (Target kind)

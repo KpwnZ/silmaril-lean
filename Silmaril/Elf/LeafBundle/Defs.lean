@@ -59,9 +59,28 @@ def spillRegisters : FramedLeaf.Spill.Rule → Bool
   | .setlkTimeout => true
   | .get4 | .put4 => false
 
+/-- A buffer body: the typed four-byte data path and the machine rule that
+realizes it. -/
+inductive BufferBody where
+  /-- The whole-function `BufferLeaf` recipe. -/
+  | recipe (ir : BufferLeaf.IR.Body)
+  deriving DecidableEq
+
+/-- The recipe form under the IR's constructor names, as the producer writes it. -/
+def BufferBody.result (value : BufferLeaf.IR.Expr) : BufferBody := .recipe (.result value)
+
+/-- The recipe form under the IR's constructor names, as the producer writes it. -/
+def BufferBody.storeLE (value : BufferLeaf.IR.Expr) : BufferBody := .recipe (.storeLE value)
+
 def Body : Signature → Type
   | .registers => RegisterBody
-  | .readBE32 | .writeBE32 => BufferLeaf.IR.Body
+  | .readBE32 | .writeBE32 => BufferBody
+
+/-- A bare IR body is the recipe form, also where a buffer signature's `Body`
+is expected. -/
+instance : Coe BufferLeaf.IR.Body BufferBody := ⟨.recipe⟩
+instance : Coe BufferLeaf.IR.Body (Body .readBE32) := ⟨BufferBody.recipe⟩
+instance : Coe BufferLeaf.IR.Body (Body .writeBE32) := ⟨BufferBody.recipe⟩
 
 abbrev Decl := Declaration Signature Conv Frame
 abbrev LeafInterface := Silmaril.Semantics.ModuleTranslation.Interface Unit Signature Conv Frame
@@ -166,8 +185,9 @@ def checkRegisterBody (f : PureLeaf.FunctionObject) : RegisterBody → Bool
   | .framed ops => FramedLeaf.check f ops
   | .spilled rule => spillRegisters rule && FramedLeaf.Spill.check rule f.body
 
-def checkBufferBody (slice : Slice) (rule : BufferLeaf.Rule) (body : BufferLeaf.IR.Body) : Bool :=
-  BufferLeaf.checkObject rule slice.bufferObject && decide (body = BufferLeaf.IR.recipe rule)
+def checkBufferBody (slice : Slice) (rule : BufferLeaf.Rule) : BufferBody → Bool
+  | .recipe ir =>
+    BufferLeaf.checkObject rule slice.bufferObject && decide (ir = BufferLeaf.IR.recipe rule)
 
 /-- Check the exact, relocation-free whole body against the proposed typed IR. -/
 def checkBody (signature : Signature) (slice : Slice) (body : Body signature) : Bool :=
@@ -252,15 +272,16 @@ def RegisterSyntax (f : PureLeaf.FunctionObject) : RegisterBody → Prop
       FramedLeaf.Relates code ops
   | .spilled rule => spillRegisters rule = true ∧ f.body = rule.bytes
 
+def BufferSyntax (slice : Slice) (rule : BufferLeaf.Rule) : BufferBody → Prop
+  | .recipe ir => slice.bytes = rule.bytes ∧ ir = BufferLeaf.IR.recipe rule
+
 /-- Syntactic correctness quantifies over no runtime state or placement. -/
 def BodySyntax (signature : Signature) (slice : Slice) (body : Body signature) : Prop :=
   slice.extent.size = slice.bytes.length ∧ slice.hasRelocation = false ∧
   match signature, body with
     | .registers, body => RegisterSyntax slice.functionObject body
-    | .readBE32, body => slice.bytes = BufferLeaf.Rule.get4.bytes ∧
-        body = BufferLeaf.IR.recipe .get4
-    | .writeBE32, body => slice.bytes = BufferLeaf.Rule.put4.bytes ∧
-        body = BufferLeaf.IR.recipe .put4
+    | .readBE32, body => BufferSyntax slice .get4 body
+    | .writeBE32, body => BufferSyntax slice .put4 body
 
 def translation : Source ⟶ Target :=
   fun signature => {pair | match pair.2 with
@@ -268,6 +289,9 @@ def translation : Source ⟶ Target :=
     | some body => match pair.1 with
       | some slice => BodySyntax signature slice body
       | none => False}
+
+def BufferRuntime (slice : Slice) (rule : BufferLeaf.Rule) : BufferBody → Prop
+  | .recipe ir => BufferLeaf.ObjectCorrect rule slice.bufferObject ∧ BufferLeaf.IR.Implements ir rule
 
 /-- The semantic contracts preserve their original entry and memory premises.
 For buffers the candidate IR also implements the endian data effect. -/
@@ -278,10 +302,8 @@ def BodyRuntime (signature : Signature) (slice : Slice) (body : Body signature) 
   | .registers, .framed ops => FramedLeaf.Correct slice.functionObject ops
   | .registers, .spilled rule =>
     slice.bytes = rule.bytes ∧ ∀ entry, FramedLeaf.Spill.Correct rule entry
-  | .readBE32, body => BufferLeaf.ObjectCorrect .get4 slice.bufferObject ∧
-      BufferLeaf.IR.Implements body .get4
-  | .writeBE32, body => BufferLeaf.ObjectCorrect .put4 slice.bufferObject ∧
-      BufferLeaf.IR.Implements body .put4
+  | .readBE32, body => BufferRuntime slice .get4 body
+  | .writeBE32, body => BufferRuntime slice .put4 body
 
 /-- Every build uses the shared interface and every translated slot is related
 pointwise. The inventory equality fixes the exact attempted row coverage. -/

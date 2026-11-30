@@ -22,11 +22,12 @@ private theorem cfg_syntax {f : PureLeaf.FunctionObject} {p : PureLeaf.CFG.Progr
     List.all_eq_true] at h
   exact ⟨h.1.1.2, h.1.2, fun node mem => and_assoc.mp (h.2 node mem)⟩
 
-private theorem buffer_syntax {slice : Slice} {rule : BufferLeaf.Rule} {body : BufferLeaf.IR.Body}
-    (h : checkBufferBody slice rule body = true) :
-    slice.bytes = rule.bytes ∧ body = BufferLeaf.IR.recipe rule := by
-  simpa [checkBufferBody, BufferLeaf.checkObject, Slice.bufferObject, BufferLeaf.Rule.encoding]
-    using h
+private theorem buffer_syntax {slice : Slice} {rule : BufferLeaf.Rule} {body : BufferBody}
+    (h : checkBufferBody slice rule body = true) : BufferSyntax slice rule body := by
+  cases body with
+  | recipe ir =>
+    simpa [checkBufferBody, BufferSyntax, BufferLeaf.checkObject, Slice.bufferObject,
+      BufferLeaf.Rule.encoding] using h
 
 theorem checkBody_sound {signature : Signature} {slice : Slice} {body : Body signature}
     (h : checkBody signature slice body = true) : BodySyntax signature slice body := by
@@ -44,12 +45,13 @@ theorem checkBody_sound {signature : Signature} {slice : Slice} {body : Body sig
   | readBE32 => exact buffer_syntax h.2
   | writeBE32 => exact buffer_syntax h.2
 
-private theorem buffer_runtime {slice : Slice} {rule : BufferLeaf.Rule} {body : BufferLeaf.IR.Body}
-    (h : checkBufferBody slice rule body = true) :
-    BufferLeaf.ObjectCorrect rule slice.bufferObject ∧ BufferLeaf.IR.Implements body rule := by
-  obtain ⟨object, recipe⟩ := Bool.and_eq_true_iff.mp h
-  rw [of_decide_eq_true recipe]
-  exact ⟨BufferLeaf.checkObject_sound object, BufferLeaf.IR.recipe_sound rule⟩
+private theorem buffer_runtime {slice : Slice} {rule : BufferLeaf.Rule} {body : BufferBody}
+    (h : checkBufferBody slice rule body = true) : BufferRuntime slice rule body := by
+  cases body with
+  | recipe ir =>
+    obtain ⟨object, recipe⟩ := Bool.and_eq_true_iff.mp h
+    rw [BufferRuntime, of_decide_eq_true recipe]
+    exact ⟨BufferLeaf.checkObject_sound object, BufferLeaf.IR.recipe_sound rule⟩
 
 theorem checkBody_runtime {signature : Signature} {slice : Slice} {body : Body signature}
     (h : checkBody signature slice body = true) : BodyRuntime signature slice body := by
