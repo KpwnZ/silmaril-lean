@@ -14,6 +14,11 @@ def SoundOn (P V R : SetRel A B) : Prop := P ⊓ R ≤ V
 /-- The syntax accepts every pair that meets the ceiling within the profile. -/
 def CompleteOn (P V R : SetRel A B) : Prop := P ⊓ V ≤ R
 
+/-- Some permitted syntactic relation is sound and contains a pair in the
+profile, for the fixed semantic ceiling. -/
+def Nontrivial (P V : SetRel A B) (Permitted : SetRel A B → Prop) : Prop :=
+  ∃ R, Permitted R ∧ SoundOn P V R ∧ P ⊓ R ≠ ⊥
+
 /-- Forward inclusion of finite observations for each admitted scenario. The
 caller chooses both the scenario and the common observation type, including
 any reduct of the underlying executions. -/

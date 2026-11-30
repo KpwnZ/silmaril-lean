@@ -9,7 +9,7 @@ namespace Silmaril.Elf.Corpus.SqliteLeaves.TranslationCeiling
 open Silmaril.Elf.Staged.Corpus.Sqlite.X8664.Libsqlite3So (F)
 open Silmaril.Machine.LittleEndian (encodeWords)
 open Silmaril.Process (Memory)
-open Silmaril.Semantics.TranslationCeiling (CompleteOn)
+open Silmaril.Semantics.TranslationCeiling (CompleteOn Nontrivial SoundOn)
 
 private def source : RoundupSource := ⟨⟨7, 0xfffffff8⟩, Entry.memRoundup.request⟩
 
@@ -51,10 +51,34 @@ theorem corpusRoundupReplay :
   have value : (16 : BitVec 32) ∈ sourceReturns source call := rfl
   exact ⟨corpus_fileEntry .memRoundup, joined, joint_soundOn 0 joined call ready value⟩
 
+/-- The class consisting of the implemented joint checker is nontrivial on
+the zero-bias call profile, witnessed by the corpus replay. -/
+theorem joint_nontrivial :
+    Nontrivial (callProfile 0) (returnCeiling 0) (fun R => R = bodyMatch ⊓ contractMatch) := by
+  refine ⟨_, rfl, joint_soundOn 0, ?_⟩
+  intro empty
+  have accepted := corpusRoundupReplay.2.1
+  rw [empty] at accepted
+  exact accepted
+
 private def six : RoundupSource := { source with expr := ⟨6, 0xfffffff8⟩ }
 
 -- The checker proposes the approved contract even when the offered IR differs.
 example : (six, corpusFunction) ∈ contractMatch ∧ (six, corpusFunction) ∉ bodyMatch := by decide +kernel
+
+/-- Accepting every pair admits a stale IR that returns 8 on the very call
+where the pinned machine code returns 16. -/
+theorem top_not_soundOn : ¬ SoundOn (callProfile 0) (returnCeiling 0) ⊤ := by
+  intro sound
+  have pair : (six, corpusFunction) ∈ callProfile 0 ⊓ (⊤ : SetRel RoundupSource FunctionObject) :=
+    ⟨⟨call, ready⟩, Set.mem_univ _⟩
+  have value : (8 : BitVec 32) ∈ sourceReturns six call := rfl
+  have bad : (8 : BitVec 32) ∈ machineReturns corpusFunction call := sound pair call ready value
+  obtain ⟨_, ⟨_, _, ran, returned⟩, goodValue⟩ := corpusRoundupReplay.2.2
+  obtain ⟨_, badReturns, badValue⟩ := bad
+  have eq := Silmaril.X86.Ext.Returns.eq_of_run ran returned badReturns
+  rw [eq, goodValue] at badValue
+  exact (by decide +kernel : (16 : BitVec 32) ≠ 8) badValue
 
 private def changed : FunctionObject :=
   { corpusFunction with region := ⟨0xff10, [0x8d, 0x47, 0x06, 0x83, 0xe0, 0xf8, 0xc3]⟩ }

@@ -145,6 +145,17 @@ a meet is complete exactly when each component is complete. Smaller
 relations preserve soundness and larger ones preserve completeness.
 [Lattice laws](../../Silmaril/Semantics/TranslationCeiling/Thms.lean)
 
+The top relation is always complete and is sound exactly when `P ≤ V`.
+The bottom relation is always sound and is complete exactly when
+`P ⊓ V = ⊥`. A class of permitted checkers is nontrivial for `P` and
+`V` when one permitted sound relation accepts a pair in `P`. With
+`P = ⊤` the witness relation itself must be nonempty. With unrestricted
+relations, nontriviality is equivalent to `P ⊓ V ≠ ⊥` because `V`
+is an available witness. For a restricted class, the witness must
+belong to that class. This property depends on the chosen interpretations,
+profile and checker class, including when `V` comes from a comorphism.
+[Extremal and nontriviality laws](../../Silmaril/Semantics/TranslationCeiling/Thms.lean)
+
 At a fixed signature, the body relations of the typed module translation
 carry this lattice pointwise. Inclusion is a 2-cell between parallel
 relations. Mathlib supplies the relational identities, associativity and
@@ -203,9 +214,12 @@ always evaluates. The ceiling's implication is vacuous when there is no
 admitted call, so `callProfile` requires at least one. The modular
 bitvector model makes no claim about calls outside those premises. The
 replay checks the pinned corpus symbol and span, installs its bytes and
-a return word, and witnesses the return of 16 from input 9. It also shows
-that the joint checker is incomplete on this profile because changing the
-contract identifier leaves the operational interpretation intact.
+a return word, and witnesses the return of 16 from input 9. This admitted
+call witnesses nontriviality for the class containing the implemented
+joint checker. Top is unsound on this same profile. The stale IR predicts
+8 for that call, and the machine return is uniquely 16. The joint checker
+is incomplete on the profile because changing the contract identifier
+leaves the operational interpretation intact.
 [Ceiling theorem](../../Silmaril/Elf/Corpus/SqliteLeaves/TranslationCeiling/Thms.lean) ·
 [Replay](../../Silmaril/Elf/Corpus/SqliteLeaves/TranslationCeiling/Checks.lean)
 

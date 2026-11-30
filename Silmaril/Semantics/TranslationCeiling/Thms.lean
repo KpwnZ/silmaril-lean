@@ -10,6 +10,31 @@ namespace Silmaril.Semantics.TranslationCeiling
 
 variable {A B C : Type*} {P V R S : SetRel A B}
 
+theorem completeOn_top : CompleteOn P V ⊤ := le_top
+
+theorem soundOn_top_iff : SoundOn P V ⊤ ↔ P ≤ V := by
+  simp only [SoundOn, inf_top_eq]
+
+theorem soundOn_bot : SoundOn P V ⊥ := by
+  simp only [SoundOn, inf_bot_eq, bot_le]
+
+theorem completeOn_bot_iff : CompleteOn P V ⊥ ↔ P ⊓ V = ⊥ := le_bot_iff
+
+theorem nontrivial_top_iff {Permitted : SetRel A B → Prop} :
+    Nontrivial ⊤ V Permitted ↔ ∃ R, Permitted R ∧ SoundOn ⊤ V R ∧ R ≠ ⊥ := by
+  simp only [Nontrivial, top_inf_eq]
+
+theorem Nontrivial.inf_ne_bot {Permitted : SetRel A B → Prop}
+    (h : Nontrivial P V Permitted) : P ⊓ V ≠ ⊥ := by
+  obtain ⟨_, _, sound, nonempty⟩ := h
+  intro empty
+  exact nonempty (le_bot_iff.mp ((le_inf inf_le_left sound).trans empty.le))
+
+/-- With unrestricted syntax, the ceiling itself can witness nontriviality. -/
+theorem nontrivial_unrestricted_iff :
+    Nontrivial P V (fun _ => True) ↔ P ⊓ V ≠ ⊥ :=
+  ⟨Nontrivial.inf_ne_bot, fun h => ⟨V, trivial, inf_le_right, h⟩⟩
+
 theorem SoundOn.of_le (h : SoundOn P V S) (le : R ≤ S) : SoundOn P V R :=
   (inf_le_inf_left P le).trans h
 
