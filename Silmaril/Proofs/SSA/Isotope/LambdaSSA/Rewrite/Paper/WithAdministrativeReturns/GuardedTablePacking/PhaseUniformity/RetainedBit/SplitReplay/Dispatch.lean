@@ -28,11 +28,14 @@ def newEdge : OrderedExits.Leaf K m × Bool → Edge (Units (count K)) m
   | (.jump j,b) => .next (SSA.FiniteSum.at_ofFn (fun _ => U) (residualIndex (j,b))) .unit
   | (.exit i,b) => .out i b
 
-def requestTree {A : Ty Empty} (t : Table K m)
+def fourReplyTree {A : Ty Empty} (opcode query : Bool) (arm : Bool → Bool → Edge L m) : Tree L m A :=
+  .ask opcode query
+    (.test (.leaf (arm false false)) (.leaf (arm false true)))
+    (.test (.leaf (arm true false)) (.leaf (arm true true)))
+
+abbrev requestTree {A : Ty Empty} (t : Table K m)
     (edge : OrderedExits.Leaf K m × Bool → Edge L m) (s : State K) : Tree L m A :=
-  .ask (t.label s.1) (t.query s.1 s.2)
-    (.test (.leaf (edge (t.action s.1 s.2 false false))) (.leaf (edge (t.action s.1 s.2 false true))))
-    (.test (.leaf (edge (t.action s.1 s.2 true false))) (.leaf (edge (t.action s.1 s.2 true true))))
+  fourReplyTree (t.label s.1) (t.query s.1 s.2) (fun tag pl => edge (t.action s.1 s.2 tag pl))
 
 def oldTree (t : Table K m) (i : Fin (K+1)) : Tree (Bits (K+1)) m Bit :=
   .test (requestTree t oldEdge (i,false)) (requestTree t oldEdge (i,true))
@@ -51,10 +54,10 @@ private theorem new_written (a : OrderedExits.Leaf K m × Bool) :
   cases a <;> simp [newEdge, Edge.written, splitTransfer, Payload.term, Units, count, Nat.add_assoc]
 
 theorem written_old (t : Table K m) (i : Fin (K+1)) : (oldTree t i).written = t.dispatch i := by
-  simp [Tree.written, oldTree, requestTree, Tree.render, old_written, Table.dispatch, Table.residual, payloadCase]
+  simp [Tree.written, oldTree, requestTree, fourReplyTree, Tree.render, old_written, Table.dispatch, Table.residual, payloadCase]
 
 theorem written_new (t : Table K m) (i : Fin (count K)) : (newTree t i).written = t.splitBlock (residualState i) := by
-  simp [Tree.written, newTree, requestTree, Tree.render, new_written, Table.splitBlock]
+  simp [Tree.written, newTree, requestTree, fourReplyTree, Tree.render, new_written, Table.splitBlock]
 
 noncomputable def rowArrow {A : Ty Empty} (t : Tree L m A) : Obj A ⟶ Obj Y ⨿ Obj P :=
   ofRegion (t.free_typed (Γ := [])) ≫ (sumIso Y P).hom
@@ -159,7 +162,7 @@ theorem ask_arrow {A : Ty Empty} (op q : Bool) (l r : Tree L m Bit) :
     ← coprod_desc_ofRegion (l.free_typed (Γ := [])) (r.free_typed (Γ := []))]
   simp only [Category.assoc, coprod.desc_comp]
 
-private theorem out_arrow {A : Ty Empty} (i : Fin m) (b : Bool) :
+theorem out_arrow {A : Ty Empty} (i : Fin m) (b : Bool) :
     rowArrow (.leaf (A := A) (Edge.out i b : Edge L m)) =
       choose b ≫ tag (fun _ : Fin m => Bit) i ≫ coprod.inl := by
   unfold rowArrow
@@ -171,7 +174,7 @@ private theorem out_arrow {A : Ty Empty} (i : Fin m) (b : Bool) :
   simp only [sumInl, Category.assoc, Iso.inv_hom_id, Category.comp_id]
   rfl
 
-private theorem next_arrow {A B : Ty Empty} {j : Nat} (h : At L j B) (a : Payload B) :
+theorem next_arrow {A B : Ty Empty} {j : Nat} (h : At L j B) (a : Payload B) :
     rowArrow (.leaf (A := A) (Edge.next h a : Edge L m)) =
       emit (a.value (Γ := [A])) ≫ ofRegion (tagAt_typed h) ≫ coprod.inr := by
   unfold rowArrow
@@ -201,7 +204,7 @@ private theorem edge_square {A : Ty Empty} (a : OrderedExits.Leaf K m × Bool) :
 theorem request_square {A : Ty Empty} (t : Table K m) (s : State K) :
     rowArrow (requestTree (A := A) t oldEdge s) ≫ coprod.map (𝟙 (Obj Y)) (regroup K) =
       rowArrow (requestTree (A := A) t newEdge s) := by
-  unfold requestTree
+  unfold requestTree fourReplyTree
   simp only [ask_arrow, test_arrow, sumDesc, Category.assoc, coprod.desc_comp, edge_square]
 
 def rowFin (R : Fin n → Ty Empty) {i A} (hi : At (List.ofFn R) i A) : Fin n :=
@@ -225,12 +228,17 @@ theorem free_at (R : Fin n → Ty Empty) (rows : ∀ i, Tree (List.ofFn R) m (R 
 noncomputable def oldStep (t : Table K m) : Obj (Old K) ⟶ Obj Y ⨿ Obj (Old K) :=
   freeDisp _ (freeRows (fun _ => Bit) (oldTree t))
 
-noncomputable def newStep (t : Table K m) : Obj (New K) ⟶ Obj Y ⨿ Obj (New K) :=
-  freeDisp _ (freeRows (fun _ => U) (newTree t))
+noncomputable def unitsStep (rows : Fin n → Tree (Units n) m U) :
+    Obj (packedExitType (Units n)) ⟶ Obj Y ⨿ Obj (packedExitType (Units n)) :=
+  freeDisp _ (freeRows (fun _ => U) rows)
+
+noncomputable abbrev newStep (t : Table K m) := unitsStep (newTree t)
 
 theorem newStep_at (t : Table K m) (s : State K) :
     unitTag s ≫ newStep t = rowArrow (requestTree (A := U) t newEdge s) := by
-  rw [newStep, free_at, newTree, residualState_index]
+  change tag (fun _ : Fin (count K) => U) (residualIndex s) ≫
+    freeDisp _ (freeRows (fun _ => U) (newTree t)) = _
+  rw [free_at, newTree, residualState_index]
 
 theorem dispatcher_square (t : Table K m) :
     oldStep t ≫ coprod.map (𝟙 (Obj Y)) (regroup K) = regroup K ≫ newStep t := by
@@ -252,11 +260,17 @@ theorem dispatcher_square (t : Table K m) :
     _ = unitTag (i,b) ≫ newStep t := (newStep_at t (i,b)).symm
     _ = _ := by simpa only [Category.assoc] using reach.symm
 
-theorem newStep_ignores_unit (t : Table K m) (s : State K) :
-    dropUnit ≫ unitTag s ≫ newStep t = unitTag s ≫ newStep t := by
-  rw [newStep_at, requestTree, ask_arrow]
-  have h : dropUnit ≫ choose (t.query s.1 s.2) = choose (A := U) (t.query s.1 s.2) :=
+theorem request_ignores_unit (op q : Bool) (arm : Bool → Bool → Edge L m) :
+    dropUnit ≫ rowArrow (fourReplyTree (A := U) op q arm) =
+      rowArrow (fourReplyTree (A := U) op q arm) := by
+  rw [fourReplyTree, ask_arrow]
+  have h : dropUnit ≫ choose q = choose (A := U) q :=
     const_comp .unit (literal_value _) (by rw [literal_rename, literal_subst]) (literal_value _)
   simp only [Category.assoc, ← Category.assoc dropUnit (choose _), h]
+
+theorem newStep_ignores_unit (t : Table K m) (s : State K) :
+    dropUnit ≫ unitTag s ≫ newStep t = unitTag s ≫ newStep t := by
+  rw [newStep_at]
+  exact request_ignores_unit _ _ _
 
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RetainedBit.SplitReplay

@@ -1,7 +1,7 @@
 module
 
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.MinimalRepair.Thms
-import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.SplitReplay.Thms
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.Complete.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.ReplyDispatch.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.DelimitedTree.Thms
@@ -659,6 +659,63 @@ private def cycle (keep : Bool) : Table 0 2 where
   action _ q tag pl :=
     if tag then (.exit (if pl then 0 else 1), if keep then q else pl)
     else (.jump 0, q != pl)
+
+/-- Header 1 complements the stored Bit. Header 2 is unreachable and
+has a different opcode. Both public constructors start at header 0. -/
+private def decode (i : Fin 3) (q : Bool) : Bool := if i = 0 then q else !q
+
+private def recoded : Table 2 2 where
+  start := 0
+  label i := i == 2
+  query i q := !(decode i q)
+  action i q tag pl :=
+    if tag then (.exit (if pl then 0 else 1), decode i q)
+    else (.jump 1, !(decode i q != pl))
+
+private def coding (s : RetainedBit.State 0) (v : RetainedBit.State 2) : Prop :=
+  v.1 ≠ 2 ∧ s.2 = decode v.1 v.2
+
+private theorem recoded_bisimulation : RetainedBit.Bisimulation (cycle true) recoded coding := by
+  constructor
+  · intro s v related
+    simp [cycle, recoded, related.1]
+  · intro s v related
+    simp [cycle, recoded, related.2]
+  · intro s v related tag pl
+    have same := related.2
+    cases tag
+    · simp only [cycle, recoded, Bool.false_eq_true, ite_false, RetainedBit.follow]
+      exact .inr (by simp [coding, decode, same])
+    · simp only [cycle, recoded, ite_true]
+      rw [← same]
+      exact .inl rfl
+
+private theorem recoded_common : Nonempty (RetainedBit.CommonResidual (cycle true) recoded) :=
+  RetainedBit.common_of_bisimulation recoded_bisimulation (fun _ => by simp [coding, recoded, decode])
+
+example : (cycle true).action 0 false false true = (.jump 0, true) := rfl
+example : recoded.action 0 false false true = (.jump 1, false) := rfl
+example : recoded.action 1 false true false = (.exit 1, true) := rfl
+
+-- A projection of a common graph cannot reach the extra opcode.
+example (c : RetainedBit.CommonResidual (cycle true) recoded) (j : Fin (c.size+1)) :
+    c.right j ≠ RetainedBit.residualIndex (2,false) := by
+  intro eq
+  have left := c.leftMap.opcode j
+  have right := c.rightMap.opcode j
+  simp [RetainedBit.Table.residualGraph, cycle] at left
+  rw [eq] at right
+  simp [RetainedBit.Table.residualGraph, RetainedBit.residualState_index, recoded, left] at right
+
+private theorem recoded_prefix :
+    ∀ q, prefixObserve (cycle true).source q = prefixObserve recoded.source q :=
+  RetainedBit.prefix_eq_iff_common.2 recoded_common
+
+example : WithPhaseUniformity.Eqv false [Bit] (cycle true).source recoded.source (Bits 2) :=
+  RetainedBit.prefix_eq_iff_replay.1 recoded_prefix
+
+example : Valid (cycle true).source_typed.hasType recoded.source_typed.hasType :=
+  RetainedBit.prefix_eq_iff_valid.1 recoded_prefix
 
 private def word : Word :=
   FreeMonoid.of (event false true (false,true)) *
