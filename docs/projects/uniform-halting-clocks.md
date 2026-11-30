@@ -75,13 +75,36 @@ that the compiled program's Boolean flag agrees with the measured-family
 bounded test, which returns true for either kind of source halt.
 [Contracts and theorems](../../Silmaril/Computability/UniformHaltingClock/FuelSimulation/Thms.lean)
 
-The transition bound starts at the prepared configuration. A TM2 initializer
-that constructs the tally while preserving the source input, and a checked
-composition with that initializer, are still needed for a general clock
-compiler. The checked examples cover accepting and rejecting halts on the last
-tick, a short deadline, and both live and terminal configurations at zero fuel.
+The simulator's transition bound starts at the prepared configuration. The
+checked examples cover accepting and rejecting halts on the last tick, a short
+deadline, and both live and terminal configurations at zero fuel.
 [Checked examples](../../Silmaril/Computability/UniformHaltingClock/FuelSimulation/Examples.lean)
 
 ```sh
 lake build --wfail +Silmaril.Computability.UniformHaltingClock.FuelSimulation.Examples
+```
+
+## Input-preserving linear initialization
+
+`linearSetup` moves the input to a scratch stack while adding one unary tick
+per symbol and one extra tick at the end of the pass. A second pass moves the
+symbols back. `linear_prepares` proves the handoff has exactly `size + 1` ticks,
+the original input order and source control, the original contents of every
+other source stack, and empty scratch. It takes exactly `2 * (size + 1)` TM2
+transitions, including the two boundary transitions on empty input.
+[Initializer](../../Silmaril/Computability/UniformHaltingClock/Initialization/Defs.lean) ·
+[Handoff and composition](../../Silmaril/Computability/UniformHaltingClock/Initialization/Thms.lean)
+
+`Setup.clockedSimulation` composes any initializer satisfying `Setup.Prepares`
+with the fuel-fed simulator. Its transition bound adds the preparation cost
+and `fuel + 1`; lifting the simulator into the combined program adds no
+transitions. `compileLinear` supplies a `ClockedSimulation` for the fixed
+deadline `size + 1`, for arbitrary fixed source code and either input encoding.
+The `ClockCompiler` interface requires a certificate for every clock of a
+given kind. Its other polynomial and exponential deadlines still require
+certified constructors.
+[Checked examples](../../Silmaril/Computability/UniformHaltingClock/Initialization/Examples.lean)
+
+```sh
+lake build --wfail +Silmaril.Computability.UniformHaltingClock.Initialization.Examples
 ```
