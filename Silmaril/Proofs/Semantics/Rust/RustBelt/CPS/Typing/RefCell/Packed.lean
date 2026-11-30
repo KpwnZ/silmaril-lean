@@ -315,6 +315,30 @@ theorem refcell_shared_acc (ty : PackedType GF) (κ : Lft) (tid : NaInvPoolName)
   imodintro
   iframe Htok Hpool
 
+theorem wp_refcell_acquire_shared_cases (ty : PackedType GF) (κ : Lft) (tid : NaInvPoolName)
+    (l : Location) (q : Qp) (F : CoPset) (hF : ↑refcellInvN ⊆ F)
+    (success busy : Expr) (successClosed : success.Closed []) (busyClosed : busy.Closed [])
+    (post : Value → IProp GF) :
+    ⊢ lftCtx -∗ refcellShared ty κ tid l -∗ lft_tok G.atomicName q κ -∗
+      NonAtomicInvariant.own tid F -∗
+      ((refmutOwnership κ ty tid [.lit (.loc (l.shift 1)), .lit (.loc l)] -∗
+        lft_tok G.atomicName q κ -∗ NonAtomicInvariant.own tid F -∗ WP success {{ post }}) ∧
+      (lft_tok G.atomicName q κ -∗ NonAtomicInvariant.own tid F -∗ WP busy {{ post }})) -∗
+      WP (acquireCountThen l success busy) {{ post }} := by
+  iintro #HLft #Hshared Htok Hpool Harms
+  iapply fupd_wp
+  imod refcell_shared_acc ty κ tid l q ⊤ F CoPset.subseteq_top CoPset.subseteq_top hF $$
+    HLft Hshared Htok Hpool with ⟨%β, %γ, #Hincl, #Hview, Hinv, Hpool, Hclose⟩
+  imodintro
+  iapply wp_refcell_acquire_count_open tid l γ κ β ty q F success busy successClosed busyClosed post $$
+    HLft Hinv Hpool Hclose [Harms]
+  isplit
+  · ihave Hyes := and_elim_l $$ Harms
+    iintro %ν Hloan Htok Hpool
+    ihave Hguard := refmut_from_exclusive_loan κ β ν tid l γ ty $$ Hincl Hview Hloan
+    iapply Hyes $$ Hguard Htok Hpool
+  · iapply and_elim_r $$ Harms
+
 theorem wp_refcell_acquire_shared (ty : PackedType GF) (κ : Lft) (tid : NaInvPoolName)
     (l : Location) (q : Qp) (F : CoPset) (hF : ↑refcellInvN ⊆ F)
     (success busy : Expr) (successClosed : success.Closed []) (busyClosed : busy.Closed [])
@@ -326,15 +350,11 @@ theorem wp_refcell_acquire_shared (ty : PackedType GF) (κ : Lft) (tid : NaInvPo
       (lft_tok G.atomicName q κ -∗ NonAtomicInvariant.own tid F -∗ WP busy {{ post }}) -∗
       WP (acquireCountThen l success busy) {{ post }} := by
   iintro #HLft #Hshared Htok Hpool Hyes Hno
-  iapply fupd_wp
-  imod refcell_shared_acc ty κ tid l q ⊤ F CoPset.subseteq_top CoPset.subseteq_top hF $$
-    HLft Hshared Htok Hpool with ⟨%β, %γ, #Hincl, #Hview, Hinv, Hpool, Hclose⟩
-  imodintro
-  iapply wp_refcell_acquire_count_open tid l γ κ β ty q F success busy successClosed busyClosed post $$
-    HLft Hinv Hpool Hclose [Hyes] Hno
-  iintro %ν Hloan Htok Hpool
-  ihave Hguard := refmut_from_exclusive_loan κ β ν tid l γ ty $$ Hincl Hview Hloan
-  iapply Hyes $$ Hguard Htok Hpool
+  iapply wp_refcell_acquire_shared_cases ty κ tid l q F hF success busy successClosed busyClosed post $$
+    HLft Hshared Htok Hpool [Hyes Hno]
+  isplit
+  · iexact Hyes
+  · iexact Hno
 
 theorem wp_refcell_acquire_release (ty : PackedType GF) (κ : Lft) (tid : NaInvPoolName)
     (l : Location) (q : Qp) (F : CoPset) (hF : ↑refcellInvN ⊆ F) :

@@ -81,17 +81,18 @@ private theorem wp_count_case (z : Int) (success busy : Expr) (post : Value → 
     isimp only [tag, Value.toExpr]
     iapply wp_case_literal (result := busy) (by decide : (0 : Int) ≤ 0) rfl post $$ H
 
-theorem wp_refcell_acquire_count_open (tid : NaInvPoolName) (l : Location)
-    (γ : GName) (α β : Lft) (ty : PackedType GF) (q : Qp) (F : CoPset)
+private theorem wp_refcell_acquire_count_state (tid : NaInvPoolName) (l : Location)
+    (γ : GName) (α β : Lft) (ty : PackedType GF) (s : RefCellState) (q : Qp) (F : CoPset)
     (success busy : Expr) (successClosed : success.Closed []) (busyClosed : busy.Closed [])
     (post : Value → IProp GF) :
-    ⊢ lftCtx -∗ ▷ refcellInvariant tid l γ β ty -∗
+    ⊢ lftCtx -∗ ▷ mapsto l 1 (.lit (.int (stateCount s))) -∗ ▷ countAuthority γ s -∗
+      ▷ refcellBranch tid l β ty s -∗
       NonAtomicInvariant.own tid (F \ ↑refcellInvN) -∗
       (▷ refcellInvariant tid l γ β ty -∗ NonAtomicInvariant.own tid (F \ ↑refcellInvN) ={⊤}=∗
         lft_tok G.atomicName q α ∗ NonAtomicInvariant.own tid F) -∗
-      (∀ ν, exclusiveLoan tid l γ β ν ty -∗ lft_tok G.atomicName q α -∗
-        NonAtomicInvariant.own tid F -∗ WP success {{ post }}) -∗
-      (lft_tok G.atomicName q α -∗ NonAtomicInvariant.own tid F -∗ WP busy {{ post }}) -∗
+      ((⌜stateCount s = 0⌝ -∗ ∀ ν, exclusiveLoan tid l γ β ν ty -∗ lft_tok G.atomicName q α -∗
+        NonAtomicInvariant.own tid F -∗ WP success {{ post }}) ∧
+      (lft_tok G.atomicName q α -∗ NonAtomicInvariant.own tid F -∗ WP busy {{ post }})) -∗
       WP (acquireCountThen l success busy) {{ post }} := by
   let yes := Expr.letIn .anon (acquireCountStore l) success
   let test := Expr.case (.binOp .eq (.var "n") (.lit (.int 0))) [busy, yes]
@@ -101,9 +102,7 @@ theorem wp_refcell_acquire_count_open (tid : NaInvPoolName) (l : Location)
     simp [test, yes, acquireCountStore, Expr.letIn, Expr.Closed, Expr.isClosed, Expr.areClosed,
       Binder.names, Binder.name?, List.filterMap] at s b ⊢
     exact ⟨b, s⟩
-  iintro #HLft Hinv Hpool Hclose Hyes Hno
-  iunfold refcellInvariant at Hinv
-  icases Hinv with ⟨%s, Hcount, Hauth, Hbranch⟩
+  iintro #HLft Hcount Hauth Hbranch Hpool Hclose Harms
   iunfold acquireCountThen
   iapply wp_spawn_let (.named "n") _ test testClosed
   ihave Hread := wp_read_na (GF := GF) ⊤ l 1 (.lit (.int (stateCount s))) $$ Hcount
@@ -144,7 +143,8 @@ theorem wp_refcell_acquire_count_open (tid : NaInvPoolName) (l : Location)
     imod Hclose $$ [Hinv] Hpool with ⟨Htok, Hpool⟩
     · iapply later_intro $$ Hinv
     imodintro
-    iapply Hyes $$ %ν Hloan Htok Hpool
+    ihave Hyes := and_elim_l $$ Harms
+    iapply Hyes $$ %(show stateCount none = 0 from rfl) %ν Hloan Htok Hpool
   · have branch : (if stateCount s = 0 then yes else busy) = busy := by simp [zero]
     isimp only [branch]
     iapply fupd_wp
@@ -154,7 +154,48 @@ theorem wp_refcell_acquire_count_open (tid : NaInvPoolName) (l : Location)
       iexists s
       iframe Hcount Hauth Hbranch
     imodintro
+    ihave Hno := and_elim_r $$ Harms
     iapply Hno $$ Htok Hpool
+
+theorem wp_refcell_acquire_count_open (tid : NaInvPoolName) (l : Location)
+    (γ : GName) (α β : Lft) (ty : PackedType GF) (q : Qp) (F : CoPset)
+    (success busy : Expr) (successClosed : success.Closed []) (busyClosed : busy.Closed [])
+    (post : Value → IProp GF) :
+    ⊢ lftCtx -∗ ▷ refcellInvariant tid l γ β ty -∗
+      NonAtomicInvariant.own tid (F \ ↑refcellInvN) -∗
+      (▷ refcellInvariant tid l γ β ty -∗ NonAtomicInvariant.own tid (F \ ↑refcellInvN) ={⊤}=∗
+        lft_tok G.atomicName q α ∗ NonAtomicInvariant.own tid F) -∗
+      ((∀ ν, exclusiveLoan tid l γ β ν ty -∗ lft_tok G.atomicName q α -∗
+        NonAtomicInvariant.own tid F -∗ WP success {{ post }}) ∧
+      (lft_tok G.atomicName q α -∗ NonAtomicInvariant.own tid F -∗ WP busy {{ post }})) -∗
+      WP (acquireCountThen l success busy) {{ post }} := by
+  iintro #HLft Hinv Hpool Hclose Harms
+  iunfold refcellInvariant at Hinv
+  icases Hinv with ⟨%s, Hcount, Hauth, Hbranch⟩
+  iapply wp_refcell_acquire_count_state tid l γ α β ty s q F success busy successClosed busyClosed post $$
+    HLft Hcount Hauth Hbranch Hpool Hclose [Harms]
+  isplit
+  · iintro _
+    iapply and_elim_l $$ Harms
+  · iapply and_elim_r $$ Harms
+
+theorem wp_refcell_acquire_count_busy_open (tid : NaInvPoolName) (l : Location)
+    (γ : GName) (α β : Lft) (ty : PackedType GF) (s : RefCellState) (nonzero : stateCount s ≠ 0)
+    (q : Qp) (F : CoPset) (success busy : Expr)
+    (successClosed : success.Closed []) (busyClosed : busy.Closed []) (post : Value → IProp GF) :
+    ⊢ lftCtx -∗ ▷ mapsto l 1 (.lit (.int (stateCount s))) -∗ ▷ countAuthority γ s -∗
+      ▷ refcellBranch tid l β ty s -∗ NonAtomicInvariant.own tid (F \ ↑refcellInvN) -∗
+      (▷ refcellInvariant tid l γ β ty -∗ NonAtomicInvariant.own tid (F \ ↑refcellInvN) ={⊤}=∗
+        lft_tok G.atomicName q α ∗ NonAtomicInvariant.own tid F) -∗
+      (lft_tok G.atomicName q α -∗ NonAtomicInvariant.own tid F -∗ WP busy {{ post }}) -∗
+      WP (acquireCountThen l success busy) {{ post }} := by
+  iintro #HLft Hcount Hauth Hbranch Hpool Hclose Hno
+  iapply wp_refcell_acquire_count_state tid l γ α β ty s q F success busy successClosed busyClosed post $$
+    HLft Hcount Hauth Hbranch Hpool Hclose [Hno]
+  isplit
+  · iintro %zero
+    exact (nonzero zero).elim
+  · iexact Hno
 
 theorem wp_refcell_acquire_count (tid : NaInvPoolName) (l : Location) (γ : GName) (β : Lft)
     (ty : PackedType GF) (q : Qp) (F : CoPset) (hF : ↑refcellInvN ⊆ F)
@@ -172,7 +213,10 @@ theorem wp_refcell_acquire_count (tid : NaInvPoolName) (l : Location) (γ : GNam
     CoPset.subseteq_top CoPset.subseteq_top hF $$ HLft Hview Htok Hpool with ⟨Hinv, Hpool, Hclose⟩
   imodintro
   iapply wp_refcell_acquire_count_open tid l γ β β ty q F success busy successClosed busyClosed post $$
-    HLft Hinv Hpool Hclose Hyes Hno
+    HLft Hinv Hpool Hclose [Hyes Hno]
+  isplit
+  · iexact Hyes
+  · iexact Hno
 
 theorem wp_refcell_release_count (tid : NaInvPoolName) (l : Location) (γ : GName) (β ν : Lft)
     (ty : PackedType GF) (q : Qp) (F : CoPset) (hF : ↑refcellInvN ⊆ F)
