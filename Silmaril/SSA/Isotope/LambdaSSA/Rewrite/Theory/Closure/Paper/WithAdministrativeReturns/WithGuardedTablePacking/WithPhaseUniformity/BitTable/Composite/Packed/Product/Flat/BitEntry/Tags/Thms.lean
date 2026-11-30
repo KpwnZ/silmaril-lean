@@ -105,6 +105,28 @@ section AnyList
 
 variable {X D P : Ty Empty}
 
+theorem branch_inl_arrow {X A B : Ty Empty} {t : Tm signature.Instr}
+    (ht : Tm.BranchValue [X] t A) :
+    ofRegion (r := .br 0 (.inl t)) (.br (L := [Silmaril.coprod A B]) rfl (.inl ht)) =
+      ofRegion (r := .br 0 t) (.br rfl ht) ≫ Paper.TypeCategory.sumInl A B :=
+  Tables.br_inl ht
+
+theorem branch_inr_arrow {X A B : Ty Empty} {t : Tm signature.Instr}
+    (ht : Tm.BranchValue [X] t B) :
+    ofRegion (r := .br 0 (.inr t)) (.br (L := [Silmaril.coprod A B]) rfl (.inr ht)) =
+      ofRegion (r := .br 0 t) (.br rfl ht) ≫ Paper.TypeCategory.sumInr A B :=
+  Tables.br_inr ht
+
+theorem tag_head {A : Ty Empty} {L : LCtx (Ty Empty)} :
+    ofRegion (tagAt_typed (L := A :: L) (i := 0) (A := A) rfl) =
+      Paper.TypeCategory.sumInl A (packedExitType L) :=
+  Tables.tag_zero
+
+theorem tag_tail {A B : Ty Empty} {L : LCtx (Ty Empty)} {i : Nat} (h : At L i B) :
+    ofRegion (tagAt_typed (L := A :: L) (i := i + 1) (A := B) h) =
+      ofRegion (tagAt_typed h) ≫ Paper.TypeCategory.sumInr A (packedExitType L) :=
+  Tables.tag_succ h
+
 /-- At the tag of a block, the step on the tags is the row of that block. -/
 theorem freeDisp_tag (L : LCtx (Ty Empty)) (β : FreeRows L (Silmaril.coprod D P)) {i : Nat} {A : Ty Empty}
     (h : At L i A) :

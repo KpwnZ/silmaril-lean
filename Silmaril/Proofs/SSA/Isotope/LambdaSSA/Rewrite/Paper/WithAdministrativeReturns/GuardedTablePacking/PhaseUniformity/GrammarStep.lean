@@ -91,7 +91,7 @@ def pairExits : Nat → Region signature.Instr
   | _ + 1 => .br 0 (.inr (.var 0))
 
 /-- The request with its reply as one sum. -/
-def askPair (l : Bool) : Region signature.Instr := (askExits l).lsubst pairExits
+abbrev askPair (l : Bool) : Region signature.Instr := requestReply l
 
 theorem askPair_typed (l : Bool) : ValueBranches [Bit] (askPair l) [Silmaril.coprod Bit Bit] :=
   .case (A := Bit) (B := Bit) (.op (.var (i := 0) rfl)) (.br rfl (.inl (.var (i := 0) rfl)))
@@ -103,8 +103,7 @@ def askConts (L R : Region signature.Instr) : Nat → Region signature.Instr
   | _ + 1 => R.renameVars (lift Nat.succ)
 
 /-- A request followed by a continuation for each reply. -/
-def askCase (l : Bool) (L R : Region signature.Instr) : Region signature.Instr :=
-  (askExits l).lsubst (askConts L R)
+abbrev askCase (l : Bool) (L R : Region signature.Instr) : Region signature.Instr := requestBranches l L R
 
 section Factor
 
