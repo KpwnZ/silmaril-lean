@@ -29,6 +29,24 @@ theorem of_scheduled {program : OpenCall.Program} {p q : Pool} {schedule : List 
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Finite.of_scheduled
     run
 
+theorem selected_lookup {program : OpenCall.Program} {p q : Pool} {i : Nat} {spawned : List Source.Expr}
+    (step : Step program p i spawned q) : ∃ e, p.threads[i]? = some (.inl e) :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Finite.selected_lookup step
+
+/-- An enabled ordinary step excludes a fork at the same evaluation focus. -/
+theorem empty_of_ready {program : OpenCall.Program} {p q : Pool} {i : Nat} {e : Source.Expr}
+    {spawned : List Source.Expr} (found : p.threads[i]? = some (.inl e))
+    (ready : Concurrent.Reducible (Scheduled.Step program) p.state e)
+    (step : Step program p i spawned q) : spawned = [] :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Finite.empty_of_ready found ready step
+
+/-- The admitted source continuation at the selected index excludes a spawn. -/
+theorem empty_of_grammar {m : Model} {s q : Pool} {i : Nat} {e : Source.Expr}
+    {spawned : List Source.Expr} (found : s.threads[i]? = some (.inl e))
+    (grammar : Scheduled.SourceContinuation m e) (edge : Step m.sourceProgram s i spawned q) :
+    spawned = [] :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Finite.empty_of_grammar found grammar edge
+
 /-- An actual nonselected edge preserves the fork code, split and every unselected frame.
 Its source match is replayed on the original physical pool. -/
 theorem pending_step {m : Model} {fs : List Footprint} {j i : Nat} {parent child : Footprint}
