@@ -248,6 +248,54 @@ example : (parseMacroRepetitionTail 4
 -- The fragment follow-set restriction is independent of separator syntax.
 example : ((checked (inBody "($($x:expr)'a*) => {}")).any Except.isOk) = true := by cbv
 
+private def compoundSource : String :=
+  inBody "([$($gen:ident)=>+ z] $($x:tt)+=*) => {($($gen)*=* q) $($x)=> +}"
+
+private def compoundArm : MacroRule :=
+  ⟨⟨.paren, ⟨16, 17⟩, ⟨49, 50⟩,
+    [.group .bracket ⟨17, 18⟩ ⟨36, 37⟩
+      [.repetition ⟨18, 19⟩ ⟨19, 20⟩ ⟨30, 31⟩
+        [.binding ⟨20, 21⟩ ⟨21, 24⟩ "gen" ⟨24, 25⟩ ⟨25, 30⟩ "ident"]
+        (some (.compound ⟨.fatArrow, ⟨31, 32⟩, ⟨32, 33⟩, .joint⟩)) .oneOrMore ⟨33, 34⟩,
+       .token ⟨⟨35, 36⟩, .word "z"⟩],
+     .repetition ⟨38, 39⟩ ⟨39, 40⟩ ⟨45, 46⟩
+       [.binding ⟨40, 41⟩ ⟨41, 42⟩ "x" ⟨42, 43⟩ ⟨43, 45⟩ "tt"]
+       (some (.compound ⟨.plusEq, ⟨46, 47⟩, ⟨47, 48⟩, .joint⟩)) .zeroOrMore ⟨48, 49⟩]⟩,
+   ⟨51, 52⟩, ⟨52, 53⟩,
+   ⟨.brace, ⟨54, 55⟩, ⟨79, 80⟩,
+    [.group .paren ⟨55, 56⟩ ⟨68, 69⟩
+      [.repetition ⟨56, 57⟩ ⟨57, 58⟩ ⟨62, 63⟩ [.reference ⟨58, 59⟩ ⟨59, 62⟩ "gen"]
+        (some (.compound ⟨.starEq, ⟨63, 64⟩, ⟨64, 65⟩, .joint⟩)) .zeroOrMore ⟨65, 66⟩,
+       .token ⟨⟨67, 68⟩, .word "q"⟩],
+     .repetition ⟨70, 71⟩ ⟨71, 72⟩ ⟨74, 75⟩ [.reference ⟨72, 73⟩ ⟨73, 74⟩ "x"]
+       (some (.compound ⟨.fatArrow, ⟨75, 76⟩, ⟨76, 77⟩, .alone⟩)) .oneOrMore ⟨78, 79⟩]⟩⟩
+
+set_option maxRecDepth 4096 in
+example :
+    (match opaqueDefinition compoundSource with
+    | some item => MacroRulesGrammar MacroRuleForest item ⟨item, compoundArm, [], none⟩
+    | none => False) := by
+  cbv
+  apply parseMacroRulesDefinition_iff.mp
+  cbv
+
+example : deepIssue "($($x:ident)=>?) => {}" =
+    some (.parse, .expected, ⟨28, 30⟩, some ⟨30, 31⟩, "`?` repetition takes no separator") := by cbv
+
+example : deepIssue "($($x:ident)*) => {$($x)+=?}" =
+    some (.parse, .expected, ⟨40, 42⟩, some ⟨42, 43⟩, "`?` repetition takes no separator") := by cbv
+
+-- The space before '=' leaves '*' as the operator and two ordinary siblings.
+example :
+    (match checked (inBody "($($x:ident)* =+) => {}") with
+    | some (.ok defn) => some defn.first.matcher.children
+    | _ => none) =
+    some [.repetition ⟨17, 18⟩ ⟨18, 19⟩ ⟨27, 28⟩
+      [.binding ⟨19, 20⟩ ⟨20, 21⟩ "x" ⟨21, 22⟩ ⟨22, 27⟩ "ident"] none .zeroOrMore ⟨28, 29⟩,
+      punct 30 '=' .joint, punct 31 '+'] := by cbv
+
+example : ((checked (inBody "($($x:expr)*=*) => {}")).any Except.isOk) = true := by cbv
+
 -- The missing fragment is reported at the repetition closer, before its
 -- malformed separator. The dangling dollar uses the inner bracket closer.
 example : deepIssue "([{ $($x:),? }]) => {}" =
@@ -296,8 +344,10 @@ example : [
     ("($x) => {}", ⟨19, 19⟩), ("($x::ident) => {}", ⟨19, 20⟩),
     ("($x:) => {}", ⟨20, 20⟩), ("() => {$}", ⟨24, 24⟩), ("() => {$1}", ⟨24, 25⟩),
     ("($[x]+) => {}", ⟨18, 21⟩), ("($()*) => {}", ⟨19, 19⟩),
-    ("($($x:ident),) => {}", ⟨29, 29⟩), ("($($x:ident)*=) => {}", ⟨29, 30⟩),
-    ("($($x:ident)+=) => {}", ⟨29, 30⟩),
+    ("($($x:ident),) => {}", ⟨29, 29⟩), ("($($x:ident)*=) => {}", ⟨30, 30⟩),
+    ("($($x:ident)+=) => {}", ⟨30, 30⟩),
+    ("($($x:ident)= >+) => {}", ⟨30, 31⟩), ("($($x:ident)=/*gap*/>+) => {}", ⟨36, 37⟩),
+    ("($($x:ident)=>>+) => {}", ⟨30, 31⟩), ("($($x:ident)=>+=) => {}", ⟨30, 31⟩),
     ("($($x:ident)::+) => {}", ⟨29, 30⟩)].all
       (fun (body, span) => issue body == some (.parse, .expected, span, none)) = true := by cbv
 

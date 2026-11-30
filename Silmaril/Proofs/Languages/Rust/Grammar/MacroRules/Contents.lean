@@ -78,6 +78,7 @@ private theorem separator_progress {trees rest : List TokenTree} {separator : Ma
   cases h with
   | leaf => simp [forestCount, treeCount]
   | lifetime written => cases written; simp only [forestCount, treeCount]; omega
+  | compound written => cases written <;> simp only [forestCount, treeCount] <;> omega
 
 private theorem repetitionTail_progress {trees rest : List TokenTree}
     {separator : Option MacroRepetitionSeparator}

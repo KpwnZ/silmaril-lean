@@ -76,14 +76,17 @@ private def repetitionOperatorDescription : String :=
 
 private def parseRepetitionSeparator (endByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (MacroRepetitionSeparator × List TokenTree) :=
-  match lifetimeSeparator trees with
-  | some parsed => .ok parsed
+  match parseCompoundPunctuationPrefix trees with
+  | some (punctuation, rest) => .ok (.compound punctuation, rest)
   | none =>
-    match trees with
-    | .leaf span (.punct '$' _) :: _ =>
-      .error (unsupported span "dollar separators are outside this rule grammar")
-    | .leaf span token :: rest => .ok (.leaf ⟨span, token⟩, rest)
-    | _ => .error (expected endByte trees repetitionOperatorDescription)
+    match lifetimeSeparator trees with
+    | some parsed => .ok parsed
+    | none =>
+      match trees with
+      | .leaf span (.punct '$' _) :: _ =>
+        .error (unsupported span "dollar separators are outside this rule grammar")
+      | .leaf span token :: rest => .ok (.leaf ⟨span, token⟩, rest)
+      | _ => .error (expected endByte trees repetitionOperatorDescription)
 
 /-- Read the operator and optional separator after a parenthesized repetition.
 Leave the following siblings in source order. -/
@@ -150,7 +153,7 @@ private def parseRuleGroup (side : MacroRuleSide) (endByte : Nat) (what : String
 private def parseRule (endByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (MacroRule × List TokenTree) := do
   let (matcher, afterMatcher) ← parseRuleGroup .matcher endByte "a grouped macro matcher" trees
-  let .leaf eqSpan (.punct '=' .joint) :: .leaf gtSpan (.punct '>' _) :: afterArrow := afterMatcher
+  let some (⟨.fatArrow, eqSpan, gtSpan, _⟩, afterArrow) := parseCompoundPunctuationPrefix afterMatcher
     | throw (expected endByte afterMatcher "joint `=>` after the macro matcher")
   let (transcriber, rest) ← parseRuleGroup .transcriber endByte "a grouped macro transcriber" afterArrow
   return (⟨matcher, eqSpan, gtSpan, transcriber⟩, rest)

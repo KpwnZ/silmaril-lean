@@ -31,12 +31,14 @@ surrounding item AST. [Entry point](../../Silmaril/Languages/Rust/Grammar/MacroR
   concern.
 - Both sides support nested groups and `$(...) sep? op` repetitions with
   `*`, `+` or `?`. A separator is a single grouped leaf such as `,`, `;`
-  or a word, or one lifetime token. `MacroRepetitionSeparator.leaf` carries
+  or a word, one lifetime token, or `=>`, `*=` or `+=`.
+  `MacroRepetitionSeparator.leaf` carries
   the original leaf and span. `.lifetime` carries the apostrophe and name
   spans and the written name, including any `r#` marker. This form requires
   a joint apostrophe, a following word and adjacent byte ranges. The optional
-  operator `?` takes no separator. Dollar and compound-punctuation separators
-  are outside this slice. Joint `*=` and `+=` are distinct from repetition
+  operator `?` takes no separator. `.compound` carries the kind, both leaf
+  spans and the second leaf's spacing. Dollar and other compound-punctuation
+  separators are outside this slice. Joint `*=` and `+=` are distinct from repetition
   operators. A matcher repetition requires a nonempty body. A transcriber
   repetition may have an empty body at this stage.
 - Ordinary leaves preserve spelling, punctuation spacing and UTF-8 byte
@@ -51,7 +53,7 @@ recursive step decreases that budget and either consumes a sibling or descends
 into children. Diagnostics refer to the offending token or group, or to a
 zero-width position at the current closer when a required token is missing.
 For a separator before `?`, the separator is the primary span and the operator
-is the related span. A lifetime's primary span covers the apostrophe and name.
+is the related span. A lifetime or compound's primary span covers both leaves.
 Lifetime leaves in ordinary positions and character literal separators retain
 their grouped representation. [Source-to-AST and diagnostic checks](../../Silmaril/Languages/Rust/Frontend/MacroRulesChecks.lean)
 
@@ -110,15 +112,41 @@ matcher fragments and dangling transcriber dollars inside nested groups.
 `MacroRepetitionTailPrefix` independently specifies the portion after a
 repetition's closing parenthesis. A leading operator consumes one leaf and
 leaves all later siblings. `MacroRepetitionSeparatorPrefix` specifies one
-non-dollar leaf or the two-leaf lifetime projection, followed by a `*` or
-`+` in the tail grammar. A joint `*=` or `+=` cannot supply the operator.
+non-dollar leaf, a lifetime projection, or a supported compound, followed by
+a `*` or `+` in the tail grammar. A joint `*=` or `+=` cannot supply the operator.
 `parseMacroRepetitionTail_iff` proves this correspondence for the production
 helper with exact separator and operator spans, separator spacing, and
-unchanged sibling suffix. Both separator forms consume a positive tree count,
+unchanged sibling suffix. Each separator form consumes a positive tree count,
 which composes with operator progress in the recursive fuel proof. The source
 fixtures exercise the opaque and checked frontends and print the axioms of the
 correspondence theorems.
 [Frontend fixtures](../../Silmaril/Languages/Rust/Frontend/MacroRulesChecks.lean)
+
+### Grouped compound punctuation
+
+`parseCompoundPunctuationPrefix` recognizes `=>`, `*=` and `+=` at the
+start of a sibling list. It inspects at most two leaves. The first must be
+`joint` and the second can have either spacing. Each recognized spelling is
+two glyphs with a distinct first glyph, so there is at most one longest
+recognized spelling at that boundary. The correspondence theorems preserve
+the exact kind, both original spans, the second leaf's spacing and the
+untouched suffix on success, and exclude all three written prefixes on
+failure. The checked arm boundary requires the `=>` kind from the same
+recognizer. [Grouped-punctuation theorem interface](../../Silmaril/Languages/Rust/Token/CompoundPunctuation/Thms.lean)
+
+The source grouper projects punctuation to individual leaves. Its joint flag
+typically records adjacent punctuation, as in the source-facing
+`proc_macro::Punct` interface, and grouping separately projects a lifetime
+as a joint apostrophe and a word. A joint flag alone does not establish a
+compound spelling. In `=>+`, the `>` is joint and the `+` remains a
+sibling. At the selected macro boundaries the pinned compiler glues `=`
+with `>` and a binary `*` or `+` with `=`. Its `FatArrow` and
+`BinOpEq` kinds have no further glue continuation. Other spellings, such
+as `::` and `>>=`, use different compiler glue rules. The recognizer
+specifies the three declared prefixes at the caller's boundary, with no
+general retokenization or Rust parity claim.
+[Pinned compiler glue](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_ast/src/token.rs#L971-L1030)
+[Pinned proc_macro spacing](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/library/proc_macro/src/lib.rs)
 
 ## Pinned compiler observations
 
@@ -168,6 +196,25 @@ The checked parser admits the lifetime token structurally even in the
 `expr` follow-set example. The compiler's follow-set and expansion results
 describe stages outside the checked grammar.
 
+### Compound separator probes
+
+Put each arm in `macro_rules! m { … }` and use the pinned commands below.
+Crate-root-only parsing collects the displayed balanced payloads, including
+those rejected during macro definition processing.
+
+| Arm | Crate-root only | Without analysis and with metadata |
+| --- | --- | --- |
+| `([$($gen:ident)=>+]) => {($($gen)*=*)}` | Pass | Pass |
+| `($($x:ident)+=*) => {$($x)=>+}` | Pass | Pass |
+| `($($x:ident)*= /* gap */ +) => {}` | Pass | Pass |
+| `($($x:ident)=>?) => {}` or `($($x:ident)*) => {$($x)+=?}` | Pass | Fail because `?` takes no separator |
+| `($($x:ident)= >+) => {}` or `($($x:ident)=/*gap*/>+) => {}` | Pass | Fail on the split separator |
+| `() = > {}` | Pass | Fail on the split arm arrow |
+| `($($x:ident)* =+) => {$($x)+ =*}` | Pass | Pass with bare repetition operators and following punctuation |
+| `($($x:ident)=>>+) => {}` or `($($x:ident)=>+=) => {}` | Pass | Fail because the following token is not an operator |
+| `($($x:ident)::+) => {}` | Pass | Pass. This compound is outside the checked separator slice |
+| `($($x:expr)*=*) => {}` | Pass | Fail the fragment follow set. The checked grammar captures the separator structurally |
+
 Reproduce the stage distinction by replacing the source in this script with
 the desired case. The shell prints the three exit statuses.
 
@@ -177,7 +224,7 @@ rustc +1.85.0 --version --verbose
 temp=$(mktemp -d)
 trap 'rm -rf "$temp"' EXIT
 cat > "$temp/probe.rs" <<'RS'
-macro_rules! m { ([$($x:ident)'r#é /* gap */ +]) => {($($x)'λ*)} }
+macro_rules! m { ([$($gen:ident)=>+]) => {($($gen)*=*)} }
 RS
 compiler=(rustc +1.85.0 --edition=2024 --crate-name macro_probe --crate-type=lib -A unused_macros)
 RUSTC_BOOTSTRAP=1 "${compiler[@]}" -Z parse-crate-root-only "$temp/probe.rs"
@@ -191,5 +238,6 @@ echo "$?"
 Run the Lean source fixtures with the repository's pinned toolchain.
 
 ```sh
-lake build --wfail +Silmaril.Languages.Rust.Frontend.MacroRulesChecks
+lake build --wfail +Silmaril.Languages.Rust.Token.CompoundPunctuation.Checks \
+  +Silmaril.Languages.Rust.Frontend.MacroRulesChecks
 ```

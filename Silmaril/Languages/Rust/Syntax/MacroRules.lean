@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Rust.Syntax.Items
+public import Silmaril.Languages.Rust.Token.CompoundPunctuation.Defs
 
 /-! # Written syntax of checked `macro_rules!` bodies -/
 
@@ -14,17 +15,19 @@ structure MacroRuleToken where
   leaf : Leaf
   deriving Repr
 
-/-- A separator is a single leaf or the two grouped leaves of one lifetime.
-The lifetime name retains its written spelling, including a raw marker. -/
+/-- A separator is a single leaf, a lifetime, or selected compound punctuation.
+Each form retains the original grouped leaf spans. -/
 inductive MacroRepetitionSeparator where
   | leaf (token : MacroRuleToken)
   | lifetime (apostropheSpan nameSpan : Span) (name : String)
+  | compound (punctuation : CompoundPunctuation)
   deriving Repr
 
 /-- The full written range, including the apostrophe of a lifetime. -/
 def MacroRepetitionSeparator.span : MacroRepetitionSeparator → Span
   | .leaf token => token.span
   | .lifetime apostropheSpan nameSpan _ => ⟨apostropheSpan.startByte, nameSpan.endByte⟩
+  | .compound punctuation => punctuation.span
 
 /-- The role of a group within a rule determines how it reads metavariables. -/
 inductive MacroRuleSide where

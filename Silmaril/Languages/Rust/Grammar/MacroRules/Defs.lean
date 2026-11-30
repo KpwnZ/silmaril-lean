@@ -82,15 +82,19 @@ inductive MacroLifetimeSeparatorPrefix :
         (.leaf apostropheSpan (.punct '\'' .joint) :: .leaf nameSpan (.word name) :: rest)
         (.lifetime apostropheSpan nameSpan name) rest
 
-/-- A lifetime takes precedence over the single-leaf form. -/
+/-- A whole lifetime or compound takes precedence over the single-leaf form. -/
 inductive MacroRepetitionSeparatorPrefix :
     List TokenTree → MacroRepetitionSeparator → List TokenTree → Prop where
   | lifetime {trees rest : List TokenTree} {separator : MacroRepetitionSeparator}
       (written : MacroLifetimeSeparatorPrefix trees separator rest) :
       MacroRepetitionSeparatorPrefix trees separator rest
+  | compound {trees rest : List TokenTree} {punctuation : CompoundPunctuation}
+      (written : CompoundPunctuationPrefix trees punctuation rest) :
+      MacroRepetitionSeparatorPrefix trees (.compound punctuation) rest
   | leaf {span : Span} {token : Leaf} {rest : List TokenTree}
       (notDollar : ∀ spacing, token ≠ .punct '$' spacing)
-      (noLifetime : ¬ ∃ separator suffix, MacroLifetimeSeparatorPrefix (.leaf span token :: rest) separator suffix) :
+      (noLifetime : ¬ ∃ separator suffix, MacroLifetimeSeparatorPrefix (.leaf span token :: rest) separator suffix)
+      (noCompound : ¬ ∃ punctuation suffix, CompoundPunctuationPrefix (.leaf span token :: rest) punctuation suffix) :
       MacroRepetitionSeparatorPrefix (.leaf span token :: rest) (.leaf ⟨span, token⟩) rest
 
 /-- Syntax after a repetition's closing parenthesis. A leading operator takes
