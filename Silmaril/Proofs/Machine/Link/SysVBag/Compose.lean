@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Machine.Link.SysVBag.Defs
 public import Silmaril.Machine.CBackend.Lir.Bag.Translation.Thms
+import Silmaril.Machine.CBackend.Lir.Bag.Thms
 public import Silmaril.Machine.Link.Total.Thms
 public import Silmaril.Machine.Link.Unit.Thms
 public import Silmaril.Machine.Link.Contract.Thms
@@ -60,6 +61,24 @@ theorem loaded {Request Hook : Type} {spec : Spec Request Hook}
 
 variable {Request Method R IRHook Hook Obs : Type} [DecidableEq R]
   {ir : Canonical Request Method R IRHook Obs}
+
+theorem ofRefinement {HighInput : Type}
+    {represents : Request → Lir.Memory → HighInput → Prop}
+    {post : Request → Lir.Memory → HighInput → List (Lir.Receipt IRHook) →
+      List Lir.Word → Lir.Memory → Prop}
+    (installed : ir.bag.Installed ir.installation)
+    (imports : ∀ req, ir.bag.Imports ir.installation (ir.watch req))
+    (entry : ∀ req mem, ir.pre req mem → ∃ input, represents req mem input)
+    (refined : ∀ req mem input, represents req mem input →
+      ∃ f, ir.bag.entry ir.method = some f ∧
+        ir.bag.MethodContract ir.installation (ir.watch req) f (ir.args req) mem (post req mem input))
+    (observes : ∀ req mem input calls values out, represents req mem input →
+      post req mem input calls values out → ir.guarantee req (ir.observe req mem calls values out)) :
+    ir.Contract := by
+  refine ⟨installed, imports, fun req mem ready => ?_⟩
+  obtain ⟨input, related⟩ := entry req mem ready
+  obtain ⟨f, publicEntry, returns⟩ := refined req mem input related
+  exact ⟨f, publicEntry, returns.mono fun calls values out => observes req mem input calls values out related⟩
 
 theorem sound {view : View Request Hook Obs} {address : Nat} {image : Image}
     (validation : Compiles ir view address image) (correct : ir.Contract) :

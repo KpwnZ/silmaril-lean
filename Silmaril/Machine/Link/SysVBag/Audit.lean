@@ -1,6 +1,7 @@
 module
 
 import Silmaril.Machine.Abi.SystemV.Execution.Thms
+import Silmaril.Machine.CBackend.Lir.Bag.Thms
 import Silmaril.Machine.CBackend.Lir.Bag.Translation.Thms
 import Silmaril.Machine.Lemon.Compilation.Validation.Thms
 import Silmaril.Machine.Link.SysVBag.Thms
@@ -13,9 +14,11 @@ open Silmaril.Machine.Link
 #print axioms SysVBag.Internalizes.imports
 #print axioms SysVBag.Spec.Total.invoke
 #print axioms SysVBag.Spec.Admitted.loaded_of_writesWithin
+#print axioms SysVBag.Canonical.Contract.of_refinement
 #print axioms SysVBag.Compiles.sound
 #print axioms SysVBag.compose_vs_link
 #print axioms SysVBag.Spec.observations_agree
+#print axioms Silmaril.Machine.Lir.Bag.MethodContract.mono
 #print axioms Silmaril.Machine.Lir.Bag.MethodContract.transfer
 #print axioms Silmaril.Machine.Lir.Bag.Run.internalize
 #print axioms Silmaril.Machine.Lir.Bag.ofInventory_flatten
