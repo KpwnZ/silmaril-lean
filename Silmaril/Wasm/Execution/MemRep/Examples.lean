@@ -41,4 +41,25 @@ example : (MemRep.store (MemRep.zeros 8 : KMem) 6 (count := 4) 0).isNone = true 
 example : ((MemRep.grow? (MemRep.zeros 0 : KMem) none 1).map MemRep.size) = some 65536 := by
   decide +kernel
 
+/-- A bulk read across two 4 KiB leaves observes exactly the bytes written there. -/
+example : (do
+    let memory ← MemRep.writeBytes (MemRep.zeros 8192 : KMem) 4095 ⟨#[17, 34]⟩
+    let bytes ← MemRep.readBytes memory 4094 4
+    pure bytes.data.toList) = some [0, 17, 34, 0] := by decide +kernel
+
+example : (MemRep.readBytes (MemRep.zeros 8192 : KMem) 8192 0).map ByteArray.size =
+    some 0 := by decide +kernel
+
+example : (MemRep.readBytes (MemRep.zeros 8192 : KMem) 8193 0).isNone = true := by
+  decide +kernel
+
+/-- The `ByteArray` instance exercises the existing Core operations through the public interface. -/
+example : (do
+    let memory ← MemRep.store (MemRep.zeros 2 : ByteArray) 0 (count := 2) 0x2211
+    let memory := MemRep.extend memory 1
+    let bytes ← MemRep.readBytes memory 0 3
+    pure bytes.data.toList) = some [17, 34, 0] := by decide +kernel
+
+example : (MemRep.grow? ByteArray.empty (some 0) 1).isNone = true := by decide +kernel
+
 end Silmaril.Wasm.Execution.MemRepExamples

@@ -17,6 +17,14 @@ documentation, image and module identities are in [reference.json](reference.jso
   implementation batches. `server`, `docs` and `modules` paths are relative to
   the repositories and commits in [reference.json](reference.json). The ledger
   gives the criteria for claiming coverage of a named profile.
+- The [experimental blocking-list scheduler](blocking-lists.md) covers a
+  scoped set of list-pop, producer, cancellation and timeout traces. Its
+  [coverage shard](blocking-lists.toml) records the admitted forms and exclusions.
+- [Standalone direct-channel Pub/Sub](pubsub.md) describes the experimental
+  decoded RESP2/RESP3 model, its proof boundary and pinned multi-client probe.
+  [Coverage shard](pubsub-coverage.toml)
+- [Experimental atomic EVAL effects](experimental/atomic-script.md) links the
+  decoded Lean model and the pinned standalone source and runtime checks.
 
 ## Inventory scope
 

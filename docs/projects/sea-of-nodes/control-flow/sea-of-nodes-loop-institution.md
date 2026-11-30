@@ -207,3 +207,36 @@ and reflects failure of universal termination for the unchanged nonzero latch.
 ```sh
 make check CHECK_TARGETS='+Silmaril.SSA.SeaOfNodes.Loop.MLIR.CF.Phi.Institution.Reindex.Thms +Silmaril.Proofs.SSA.SeaOfNodes.Loop.MLIR.CF.Phi.Institution.Regression'
 ```
+
+#### Institution and CF comorphism
+
+`Reindex.inst` gives each typed opcode signature a room of Φ equations and
+termination sentences and a discrete category of total primitive evaluators.
+`Signature.unrestricted` admits every evaluator, and `Signature.Hom.unrestricted`
+takes any width-preserving opcode map. The sentence functor applies the
+independent `Sentence.map`. The contravariant model functor precomposes the
+evaluator with the opcode map. `Sentence.satisfaction` uses `Program.run_map`
+at each input and block fuel, so it transports each finite return witness.
+[Institution interface](../../../../Silmaril/SSA/SeaOfNodes/Loop/MLIR/CF/Phi/Institution/Reindex/Category/Thms.lean)
+
+`Reindex.comorphism` pulls back the realized CF source institution along
+`Emission.sourceFunctor`. An `Emission` pairs a CF realization with its typed
+Φ opcode family and emission. Its arrows carry both opcode maps and require
+`Realizes` on individual primitives. `Emission.targetFunctor` takes each
+pair to the Φ signature whose evaluators satisfy `Interprets`. This condition
+fixes evaluation on the emitted primitives and leaves the others free.
+`Emission.interprets_reduct` follows from `Realizes` and commutation with CF
+realization. The source model map lands in CF's single matched primitive
+model. Sentence naturality uses `translate_map`, and comorphism satisfaction
+uses the finite-return comparison with that CF model.
+[Paired signatures and reduct](../../../../Silmaril/SSA/SeaOfNodes/Loop/MLIR/CF/Phi/Institution/Reindex/Category/Defs.lean)
+
+The public-API regression maps the i1 `addi` binding to tagged `subi` through
+the comorphism's signature functor and checks the mapped sentence and its
+four-block return. An unrestricted evaluator also gives tagged subtraction a
+distinct value at zero operands, making the direction of the reduct observable.
+[Regression](../../../../Silmaril/Proofs/SSA/SeaOfNodes/Loop/MLIR/CF/Phi/Institution/Regression.lean)
+
+```sh
+make check CHECK_TARGETS='+Silmaril.SSA.SeaOfNodes.Loop.MLIR.CF.Phi.Institution.Reindex.Category.Thms +Silmaril.Proofs.SSA.SeaOfNodes.Loop.MLIR.CF.Phi.Institution.Regression'
+```
