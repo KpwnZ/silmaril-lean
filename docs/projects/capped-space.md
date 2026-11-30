@@ -28,6 +28,43 @@ finite code at each cap. The run from a one-cell buffer accepts under cap two.
 Under cap one it overflows in the middle, even though its initial and final
 configurations fit.
 
+## Checked blank-tape window
+
+The tape adapter instantiates the decider for the native
+`BusyBeaver.Machine.step` on Mathlib's two-way tape. Fix an inclusive absolute
+window `[-left, right]` containing
+the initial head at zero. The rest of the native tape starts blank. Each
+defined instruction reads the symbol, writes at the old head and moves one
+cell. An undefined instruction halts at the current configuration, with
+acceptance determined by its control state. Fuel counts successful native
+instructions, including the instruction that reaches a halting configuration.
+The Busy Beaver first-halt count also includes the final undefined attempt.
+[`TapeWindow.Thms`](../../Silmaril/Computability/CappedSpace/TapeWindow/Thms.lean)
+
+The bounded state contains the control state, the head index and a fixed
+vector of tape symbols. The step correspondence checks the vector and the
+blank cells outside it against the native step. A move beyond either boundary
+produces an overflow marker, which the cap guard rejects even when the source
+state has an accepting label. The injection counts the complete in-window
+configurations, including halts, with bound `|Q| × width × |Γ|^width` for
+`width = left + right + 1`. The same bound codes full native configurations
+whose head is inside and whose tape is blank outside. The exactness theorem
+starts at the blank tape and uses native steps whose target heads stay inside
+the window. There is also a rejection theorem for an attempted departure
+after any such prefix.
+
+The checked two-symbol example marks the first two cells, turns back, and
+accepts after reading the original mark. Continuing right overflows on the
+second move. [Tape window examples](../../Silmaril/Computability/CappedSpace/TapeWindow/Examples.lean)
+
+This is a fixed positional window. Staying inside it visits at most `width`
+distinct cells. For example, visiting the two cells at `0` and `-1` violates
+the width-two window `[0, 1]`. The machine
+stores no dynamic visited-interval metadata. The formal results are the
+configuration count, simulation correspondence and exact decision. A TM
+implementation with a logarithmic fuel counter and a work-tape space bound
+would require a separate resource proof.
+
 ## Instantiating a deterministic Turing machine
 
 Fix a machine with finite control `Q`, a fixed work alphabet `Γ` with a blank,
