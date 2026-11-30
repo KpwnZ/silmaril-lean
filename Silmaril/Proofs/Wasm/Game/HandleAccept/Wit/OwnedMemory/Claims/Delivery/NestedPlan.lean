@@ -14000,7 +14000,7 @@ private theorem sharedDestructorTaskCode (result : InstId × DtorRequest (core3 
       sharedDestructorResourceRep result >>= fun rep =>
         allocObj ArenaField.callers (Caller.sub (.destructor result.2.rep)) >>= fun caller =>
           allocObj ArenaField.tasks (sharedDestructorTaskRecord impl rep caller).val >>= fun task =>
-            sharedDestructorStart ticket (some (sharedDestructorThread task result.2.dtor)) := by
+            sharedDestructorStart ticket (some (sharedDestructorThread (grow := grow) task result.2.dtor)) := by
   rw [sharedDestructorCode]
   simp [sharedDestructorWorker, implementation, sharedDestructorTask, sharedDestructorTaskDescription,
     bind, Prog.bind_assoc, Prog.bind]
@@ -14206,9 +14206,9 @@ private theorem DestructorSchedulerAlignment.observeResolved {left right : Confi
 
 private theorem sharedDestructorDispatchCode (task : TaskId) (callee : Option (core3 grow).FuncAddr)
     (host : HostImpl (core3 grow) (HostState sig)) (ready : HostReady (HostState sig)) :
-    specDispatch ready host (.threadBody (sharedDestructorThread task callee)) =
+    specDispatch ready host (.threadBody (sharedDestructorThread (grow := grow) task callee)) =
       .op .currentThread (sharedDestructorAfterThreadRead task callee) := by
-  have compiled : specDispatch ready host (.threadBody (sharedDestructorThread task callee)) =
+  have compiled : specDispatch ready host (.threadBody (sharedDestructorThread (grow := grow) task callee)) =
       Task.enterImplicitThread Quirks.none task >>= sharedDestructorAfterAdmission task callee := by
     cases callee
     case none =>
@@ -14254,7 +14254,7 @@ private theorem sharedDestructorEntryPath {impl : HostImpl (core3 grow) (HostSta
     (task : TaskId) (callee : Option (core3 grow).FuncAddr) (worker : ThreadId)
     (rest : List (Activation (core3 grow) (HostState sig)))
     (focus : start.ctl = (PayloadPrefix.Cursor.mk (some worker) [] rest).control
-      (specDispatch ready impl (.threadBody (sharedDestructorThread task callee)))) :
+      (specDispatch ready impl (.threadBody (sharedDestructorThread (grow := grow) task callee)))) :
     let cursor : PayloadPrefix.Cursor (E := core3 grow) (HostState sig) := ⟨some worker, [], rest⟩
     let store := CStore.setImplicitThread task worker start.store
     FramedQuietPath profile ready (specDispatch ready impl) cursor start [id, CStore.setImplicitThread task worker, id]
@@ -14754,6 +14754,7 @@ private theorem sharedDestructorFlatArgumentCode (cx : LiftLowerContext (core3 g
   generalize ptrTypeIn store cx = address
   have fits : ¬ ABI.maxFlatParams < (ABI.flattenTypes address (paramTypes (dtorType width))).length := by
     cases width <;> simp [dtorType, ptrPrim, paramTypes, ABI.flattenTypes, ABI.flatten, ABI.flattenPrimitive, ABI.maxFlatParams]
+  simp only [Prog.pure_eq, Prog.pure_bind', fits, ite_false]
   cases width <;> cases address <;> rfl
 
 private theorem sharedDestructorNoResultCode (cx : LiftLowerContext (core3 grow)) (words : List FlatValue) :
@@ -14768,6 +14769,7 @@ private theorem sharedDestructorNoResultCode (cx : LiftLowerContext (core3 grow)
   generalize ptrTypeIn store cx = address
   have fits : ¬ ABI.maxFlatResults < (ABI.flattenTypes (Resource := RtId) address []).length := by
     simp [ABI.flattenTypes]
+  simp only [Prog.pure_eq, Prog.pure_bind', fits, ite_false]
   cases address <;> rfl
 
 private def sharedDestructorScalars (task : TaskId) (callee : Option (core3 grow).FuncAddr)
@@ -15363,7 +15365,7 @@ private theorem crossSharedWorkerStateWith {Result : Type} {check canon : Payloa
               (ih (next allocation.2) (continuing allocation.2) (permitted _ initial) (Prod.ext rfl (coreStoreEq stores)) rfl rfl tail
                 (fun value shorter ok same atLeft atRight nextAlignment =>
                   returned value (Nat.le_trans shorter (Nat.le_succ _)) ok same atLeft atRight (nextAlignment ∘ savedAlignment)))
-          | _ => exact False.elim permitted
+          | _ => exact Bool.noConfusion permitted
         | trap reason =>
           obtain ⟨rfl, rfl⟩ := componentTrapUnique leftAt actual
           have path := sharedSchedulerTransport (profile := profile) (ready := ready) (base := base) (bindings := bindings)
@@ -15911,7 +15913,7 @@ private theorem compareDestructorParentJournal {thread frame frames peerFrames r
           change List.Forall₂ (ReturnFrame.Related.Active older)
             (⟨thread, .core ((core3 grow).resume start.core core (.values first.2)) resume, frames⟩ :: rest)
             (⟨thread, .core ((core3 grow).resume incoming.core core (.values second.2)) resume, peerFrames⟩ :: peerRest)
-          rw [← stores]
+          rw [← coreStoreEq stores]
           exact .cons (.mk framesPaired) restPaired)
 
 open ReturnFrame.Occurrence in
@@ -17285,7 +17287,7 @@ private theorem finishBlockedDestructorLoop {limit leftTicket rightTicket : Nat}
                   (scheduledReply rightTicket (.ok 0)) := by
               simp only [right, PayloadPrefix.Cursor.control, canonFramesAt, ← frame.thread, second, sharedDestructorParentReply]
             have journal := compareDestructorParentJournal (bindings := bindings) (start := left) (incoming := right)
-              leftTicket rightTicket frame.store related frame.rest checkedJournal rawJournal actual
+              leftTicket rightTicket (Prod.ext frame.store frame.core) related frame.rest checkedJournal rawJournal actual
             have scheduler : DestructorSchedulerAlignment older left right :=
               ⟨frame.blocked, frame.pending, frame.results, frame.cancels⟩
             have bound : remaining.length ≤ limit := by
@@ -19690,9 +19692,9 @@ private theorem crossSourceWorkerAdmission
     (entry : Task (core3 grow))
     (found : ArenaField.tasks.get? start.store task = some entry) (sync : entry.ft.async_ = false)
     (sameStore : PayloadPrefix.storePair start = PayloadPrefix.storePair incoming)
-    (checked : start.ctl = StepDefs.threadAct (specDispatch ready base) worker (sharedDestructorThread task callee) :: leftRest)
+    (checked : start.ctl = StepDefs.threadAct (specDispatch ready base) worker (sharedDestructorThread (grow := grow) task callee) :: leftRest)
     (canonical : incoming.ctl = StepDefs.threadAct (specDispatch ready (LiveDispatch.host bindings base))
-      worker (sharedDestructorThread task callee) :: rightRest)
+      worker (sharedDestructorThread (grow := grow) task callee) :: rightRest)
     (run : Steps profile ready (specDispatch ready base) start labels finish)
     (registered : ∀ {left right : Config (core3 grow) (HostState sig)} {suffix : Trace grow sig},
       left.store = CStore.registerThreadSt task worker (CStore.setImplicitThread task worker start.store) →
@@ -19736,7 +19738,7 @@ private theorem crossSourceWorkerAdmission
       (dispatch := specDispatch ready base) task worker check next entered leftTask leftAt
     have rightRegistration := sharedDestructorRegisterPath (profile := profile) (ready := ready)
       (dispatch := specDispatch ready (LiveDispatch.host bindings base)) task worker canon next entered rightTask rightAt
-    have sameDecision := congrArg (fun store => sharedDestructorRegisterResult store entered.inst worker) stores
+    have sameDecision := congrArg (fun store => sharedDestructorRegisterResult store entered.inst worker) (componentStoreEq stores)
     dsimp only at leftRegistration rightRegistration
     rw [← sameDecision] at rightRegistration
     obtain ⟨used, suffix, reached, peer, cut, moved, wrote, tail, registered⟩ :=
@@ -19768,7 +19770,7 @@ private theorem crossSourceWorkerAdmission
           simp only [afterCheck, result, sharedDestructorRegisterStore, readLeft, enter]
         have sameAfter : PayloadPrefix.storePair afterCheck = PayloadPrefix.storePair afterCanon := by
           simp only [afterCheck, afterCanon, result, sharedDestructorRegisterStore]
-          exact congrArg (CStore.registerThreadSt task worker) stores
+          exact Prod.ext (congrArg (CStore.registerThreadSt task worker) (componentStoreEq stores)) (coreStoreEq sameStore)
         have checkedAt : afterCheck.ctl = check.control next := by simp only [afterCheck, result, sharedDestructorRegisterTail]
         have canonicalAt : afterCanon.ctl = canon.control next := by simp only [afterCanon, result, sharedDestructorRegisterTail]
         exact registered applied sameAfter checkedAt canonicalAt (fun aligned => aligned) tail
@@ -19848,7 +19850,7 @@ private theorem crossSourceWorkerResume
   have install : Step profile ready (specDispatch ready base) start .tau left := .newThread checked rfl
   have peerInstall : Step profile ready (specDispatch ready (LiveDispatch.host bindings base)) incoming .tau right := by
     have allocation : ArenaField.threads.alloc incoming.store { task := body.task } = (allocated.1, worker) := by
-      rw [← stores]
+      rw [← componentStoreEq stores]
     have step := Step.newThread (prof := profile) (hr := ready)
       (dispatch := specDispatch ready (LiveDispatch.host bindings base)) canonical allocation
     rw [savedAgreement] at step
@@ -19856,7 +19858,7 @@ private theorem crossSourceWorkerResume
   rcases splitSilent (count := 1) (.cons install (.refl _)) run with ⟨afterInstall, used, residual⟩ | short
   · rw [used]
     have installed := sharedSchedulerTransport (bindings := bindings) (edit := .write worker.idx []) install peerInstall
-      (by rw [transitionEdit, checked]; rfl) (by rw [transitionEdit, canonical, ← stores]; rfl)
+      (by rw [transitionEdit, checked]; rfl) (by rw [transitionEdit, canonical, ← componentStoreEq stores]; rfl)
     have savedAlignment (aligned : DestructorSchedulerAlignment older start incoming) :
         DestructorSchedulerAlignment older left right :=
       ⟨relatedSetSlot .none aligned.1 worker.idx (.some (.mk .nil)), aligned.2⟩
@@ -19897,7 +19899,7 @@ private theorem crossSourceWorkerResume
           simp only [List.length_append, List.length_replicate]
           omega
         exact .destructorPrefix moved (frameCalloutStep moved rfl rfl) activeAlignment
-          (resumed worker rfl rfl (activeAlignment (savedAlignment scheduler)) rfl rfl leftFound
+          (resumed worker rfl (Prod.ext rfl (coreStoreEq (left := start) (right := incoming) stores)) (activeAlignment (savedAlignment scheduler)) rfl rfl leftFound
             (savedAgreement.symm ▸ rightFound) resume peerResume rfl
             (by simp only [peerActive, savedAgreement]) shorter actual)
       · have empty : remaining = [] := List.length_eq_zero_iff.mp (by omega)
@@ -20001,7 +20003,7 @@ private theorem crossSourceAllocatorSetup
   let continues (_ : Unit) := allocateTask caller
   refine crossSharedWorkerBodyWith (check := check) (canon := canon) thread confine continues continues
     (liftDestructorStoreEffects (sharedRecordAllocatorConfineEffects cx) preserved)
-    (ArenaField.callers.get?_alloc_self before.store callerEntry) rfl rfl rfl callerRun ?_
+    (ArenaField.callers.get?_alloc_self before.store callerEntry) (Prod.ext rfl (coreStoreEq same)) rfl rfl callerRun ?_
   intro taskStart taskPeer remaining _ shorterConfine callerFound same taskAt taskAtPeer afterConfine taskRun
   let entry := sharedRecordAllocatorTask cx width caller
   refine crossSharedRecordArenaAlloc ArenaField.tasks entry (installWorker caller) (installWorker caller) same taskAt taskAtPeer taskRun ?_
@@ -20011,7 +20013,7 @@ private theorem crossSourceAllocatorSetup
   let fresh := ArenaField.tasks.alloc taskStart.store entry
   have allocatorSource : SharedRecordAllocatorSource cx request width fresh.2 caller fresh.1 :=
     ⟨⟨entry, ArenaField.tasks.get?_alloc_self taskStart.store entry, rfl, rfl, rfl, rfl⟩, callerFound⟩
-  exact onWorker width callee fresh.2 caller allocatorSource rfl rfl rfl
+  exact onWorker width callee fresh.2 caller allocatorSource (Prod.ext rfl (coreStoreEq same)) rfl rfl
     (afterConfine (aligned scheduler)) afterTask
     (shorterTask.trans (shorterConfine.trans (shorterCaller.trans shorterSelection)))
 
@@ -20146,19 +20148,19 @@ private theorem sharedRecordAllocatorFlatArgumentCode (cx : LiftLowerContext (co
   generalize ptrTypeIn store cx = address
   have fits : ¬ ABI.maxFlatParams < (ABI.flattenTypes address (paramTypes (reallocType width))).length := by
     cases width <;> simp [reallocType, ptrPrim, paramTypes, ABI.flattenTypes, ABI.flatten, ABI.flattenPrimitive, ABI.maxFlatParams]
-  simp only [fits, ite_false]
+  simp only [Prog.pure_eq, Prog.pure_bind', fits, ite_false]
   cases width <;> cases address <;> rfl
 
 private theorem sharedRecordAllocatorArgumentCode (task : TaskId) (callee : (core3 grow).FuncAddr)
     (entry : Task (core3 grow)) (width : AddrType) (request : ABI.ReallocRequest)
     (typeAt : entry.ft = reallocType width) (optionsAt : entry.opts = {}) :
     (sharedDestructorArguments task (some callee) entry (sharedRecordAllocatorArgs width request) : Session grow sig (Ret (core3 grow))) =
-      .op .get (fun _ =>
+      .op .readCore (fun _ =>
         .op (.callCore callee (sharedRecordAllocatorFlatArgs width request)) (sharedDestructorCoreResult task entry)) := by
   let cx : LiftLowerContext (core3 grow) := { opts := entry.opts, inst := entry.inst, scope := .task task }
   have flat : (lowerFlatValues Limits.spec Quirks.none cx ABI.maxFlatParams (sharedRecordAllocatorArgs width request)
       (paramTypes entry.ft) none : Session grow sig (List FlatValue)) =
-      .op .get (fun _ => .pure (sharedRecordAllocatorFlatArgs width request)) := by
+      .op .readCore (fun _ => .pure (sharedRecordAllocatorFlatArgs width request)) := by
     rw [typeAt]
     exact sharedRecordAllocatorFlatArgumentCode cx width request
   unfold sharedDestructorArguments liftArgumentsBody
@@ -20194,7 +20196,7 @@ private theorem sharedRecordAllocatorFlatResultCode (cx : LiftLowerContext (core
   generalize ptrTypeIn store cx = address
   have fits : ¬ ABI.maxFlatResults < (ABI.flattenTypes address (resultTypes (reallocType width))).length := by
     cases width <;> simp [reallocType, ptrPrim, resultTypes, ABI.flattenTypes, ABI.flatten, ABI.flattenPrimitive, ABI.maxFlatResults]
-  simp only [fits, ite_false]
+  simp only [Prog.pure_eq, Prog.pure_bind', fits, ite_false]
   cases width <;> cases address <;> cases words <;> try rfl
   all_goals
     let reason := TrapReason.internal "CoreValueIter.next: no more flat values"
@@ -20368,7 +20370,7 @@ private theorem crossSourceRecordAllocatorEpilogue {limit : Nat}
         (failed : read left.store = trap reason) :
         CallbackSliceEnd profile ready base bindings older left right remaining finish :=
       compareSharedDestructorTrap reason (congrArg check.control failed)
-        (congrArg canon.control ((congrArg read same).symm.trans failed)) residual
+        (congrArg canon.control ((congrArg read (componentStoreEq same)).symm.trans failed)) residual
     cases found : ArenaField.callers.get? left.store caller with
     | none => exact rejected (.internal "dangling arena id") (by simp only [read, sharedArenaReader, found]; rfl)
     | some record =>
@@ -20389,7 +20391,7 @@ private theorem crossSourceRecordAllocatorEpilogue {limit : Nat}
             | int kind n =>
               have atLeft : left.ctl = check.control (.pure (.nat n.toNat)) := congrArg check.control readAt
               have atRight : right.ctl = canon.control (.pure (.nat n.toNat)) :=
-                congrArg canon.control ((congrArg read same).symm.trans readAt)
+                congrArg canon.control ((congrArg read (componentStoreEq same)).symm.trans readAt)
               exact .sharedDropRecordAllocatorReturning (check := check) (canon := canon)
                 parents thread same scheduler found atLeft atRight
                 (onPointer n.toNat same atLeft atRight scheduler residual (destructorSuffixBound split within))
@@ -21555,7 +21557,7 @@ private theorem crossSourceWorkerCoreImport
           have rightPop : Step profile ready (specDispatch ready (LiveDispatch.host bindings base)) r .tau rResume := by
             change Step profile ready (specDispatch ready (LiveDispatch.host bindings base)) r .tau
               { r with ctl := ⟨some worker, .core resumed ret, []⟩ :: rhs.rest }
-            rw [show resumed = (core3 grow).resume r.core core (.values words) by simp only [resumed, same]]
+            rw [show resumed = (core3 grow).resume r.core core (.values words) by simp only [resumed, coreStoreEq same]]
             exact .popCore (th := some worker) (ct := core) (k := ret) (vs := words) (segs := []) (rest := rhs.rest) rAt
           rcases splitSilent (count := 1) (.cons leftPop (.refl _)) actual with ⟨after, pop, continuation⟩ | short
           · rw [pop]
@@ -21683,9 +21685,9 @@ private theorem crossSourceRecordAllocatorCore {limit : Nat}
   let left := { start with ctl := leftWorker.control program }
   let right := { incoming with ctl := rightWorker.control program }
   have read : Step profile ready (specDispatch ready base) start .tau left :=
-    .get (th := leftWorker.thread) (segs := leftWorker.frames) (rest := leftWorker.rest) (k := fun _ => program) checked
+    .readCore (th := leftWorker.thread) (segs := leftWorker.frames) (rest := leftWorker.rest) (k := fun _ => program) checked
   have peerRead : Step profile ready (specDispatch ready (LiveDispatch.host bindings base)) incoming .tau right :=
-    .get (th := rightWorker.thread) (segs := rightWorker.frames) (rest := rightWorker.rest) (k := fun _ => program) canonical
+    .readCore (th := rightWorker.thread) (segs := rightWorker.frames) (rest := rightWorker.rest) (k := fun _ => program) canonical
   rcases splitSilent (count := 1) (.cons read (.refl _)) run with ⟨afterRead, used, residual⟩ | short
   · rw [used]
     have paths := sharedSchedulerTransport (bindings := bindings) (edit := .same) read peerRead
@@ -21784,8 +21786,9 @@ private theorem crossSourceRecordAllocatorOnStart {limit : Nat}
       have fresh : ArenaField.callers.get? leftEntered.store entry.caller = some (.sub (.realloc args none)) := by
         rw [callerAt]
         exact startedSource.callerEntry
-      have sameEntered : PayloadPrefix.storePair leftEntered = PayloadPrefix.storePair rightEntered := congrArg (CStore.setTaskState task .started) stores
-      have rawFresh : ArenaField.callers.get? rightEntered.store entry.caller = some (.sub (.realloc args none)) := sameEntered ▸ fresh
+      have sameEntered : PayloadPrefix.storePair leftEntered = PayloadPrefix.storePair rightEntered :=
+        Prod.ext (congrArg (CStore.setTaskState task .started) (componentStoreEq stores)) (coreStoreEq stores)
+      have rawFresh : ArenaField.callers.get? rightEntered.store entry.caller = some (.sub (.realloc args none)) := componentStoreEq sameEntered ▸ fresh
       let leftReturn := { leftEntered with ctl := leftCursor.control (.pure (.vals args)) }
       let rightReturn := { rightEntered with ctl := rightCursor.control (.pure (.vals args)) }
       have leftReads : FramedQuietPath profile ready (specDispatch ready base) leftCursor leftEntered [id, id] leftReturn :=
@@ -22133,9 +22136,9 @@ private theorem visitSourceOverlayHandle {check canon : Cursor (E := core3 grow)
   have canonicalLeaf : incoming.ctl = canon.control (CanonicalTree.leaf Limits.spec Quirks.none
       (destination.context inst) destination.width item output >>= canonNext) := by
     cases item <;> first | exact canonical | exact False.elim handle
-  have leaf := destination.compare_handle_leaf_between (profile := profile) (ready := ready)
+  have leaf := RecordDestination.compare_handle_leaf_between (profile := profile) (ready := ready)
     (dispatch := specDispatch ready base) (reference := specDispatch ready (LiveDispatch.host bindings base))
-    stores inst item handle index output checkNext canonNext
+    (componentStoreEq stores) (coreStoreEq stores) destination inst item handle index output checkNext canonNext
     (thread := check.thread) (checkFrames := check.frames) (checkRest := check.rest)
     (canonFrames := canon.frames) (canonRest := canon.rest) checkedLeaf
     (by simpa only [Cursor.control, thread] using canonicalLeaf)
@@ -22157,7 +22160,7 @@ private theorem visitSourceOverlayHandle {check canon : Cursor (E := core3 grow)
         (refusedGuardWriterPath guardRun (List.append_nil guard).symm steps) (refused issue rfl residual)
   | ok plan =>
     rw [decision] at leaf
-    obtain ⟨store, verdict, guard, checked, canonical, grew, silent, leftKind, _, steps, _, tracks, _, path, _⟩ := leaf
+    obtain ⟨store, core, verdict, guard, checked, canonical, grew, silent, leftKind, _, steps, _, tracks, _, path, _⟩ := leaf
     have quiet : visible guard = [] := silentVisible (List.all_eq_true.mpr (fun action member => by rw [silent action member]))
     have localOnly : ∀ action ∈ visible (guard ++ checked), ¬ workerBranchLabel action := by
       rw [visibleAppend, quiet, List.nil_append, CallbackPrefix.visibleLeaf leftKind]
@@ -22171,14 +22174,16 @@ private theorem visitSourceOverlayHandle {check canon : Cursor (E := core3 grow)
       have suffixBound := destructorSuffixBound split (Nat.le_refl _)
       rw [split]
       have movement := CallbackPrefix.localLeafTransport (bindings := bindings)
-        (check := check) (canon := { canon with thread := check.thread })
+        (store := (store, core)) (check := check) (canon := { canon with thread := check.thread })
         (checkNext := fun value => checkNext (.ok value)) (canonNext := canonNext) tracks
-      have writers := VisitorWriterPath.guarded (fullGuardedWriterPaths path)
+      have writers := VisitorWriterPath.guarded (fullGuardedWriterPaths
+        (left := localLeafEnd _ _ store core _ _ _ _ verdict)
+        (right := localLeafEnd _ _ store core _ _ _ _ verdict) path)
       cases verdict with
       | error reason => exact .coreAcceptTerminal movement writers residual (.inr (.inr (.inr ⟨rfl, rfl⟩)))
       | ok value =>
         exact .comparedPrefix movement writers
-          (returned value (stores.symm ▸ grew) rfl scheduler rfl (by simp only [localLeafEnd, Cursor.control, thread])
+          (returned value ((coreStoreEq stores).symm ▸ grew) rfl scheduler rfl (by simp only [localLeafEnd, Cursor.control, thread])
             residual suffixBound)
 
 open PayloadPrefix in
@@ -25259,7 +25264,7 @@ private theorem compareSourceCopyTransfer {limit : Nat}
       have writes := sharedSchedulerTransport (bindings := bindings) lhs.commit rhs.commit (by rfl) (by rfl)
       obtain ⟨_, paths, _⟩ := CallbackPrefix.transportAppend reads writes
       exact .destructorPrefix paths (.copyTransfer lhs rhs) (fun same => same)
-        (compareSourceCopyMove threads action allocate copy source compareProgram rfl rfl rfl scheduler residual
+        (compareSourceCopyMove threads action allocate copy source compareProgram (Prod.ext rfl (coreStoreEq stores)) rfl rfl scheduler residual
           ((Nat.le_succ _).trans ((Nat.le_succ _).trans bounded)))
 
 /-- Run the guest-side admission and selected bookkeeping before handing the
@@ -26425,13 +26430,13 @@ private theorem finishSourceSwitchTargetWith {limit : Nat}
                   · refine .destructorPrefix moved (frameCalloutStep moved rfl rfl) (fun aligned => aligned) ?_
                     refine crossSelectedEmbedderAdmission rfl rfl scheduler tail (Nat.le_refl trailing.length) ?_
                     intro reached peer remaining lhs rhs leftAt rightAt aligned run bounded
-                    exact finishAdmittedSourceLegacy embedder linked (lhs.symm ▸ context.1) (lhs.symm ▸ context.2)
+                    exact finishAdmittedSourceLegacy embedder linked ((componentStoreEq lhs).symm ▸ context.1) ((componentStoreEq lhs).symm ▸ context.2)
                       (lhs.trans (stores.trans rhs.symm)) leftAt rightAt run aligned bounded resume
                   · refine .destructorPrefix moved (frameCalloutStep moved rfl rfl) (fun aligned => aligned) ?_
                     refine crossSelectedEmbedderAdmission rfl rfl scheduler tail (Nat.le_refl trailing.length) ?_
                     intro reached peer remaining lhs rhs leftAt rightAt aligned run bounded
                     exact finishDeniedSourceImport embedder (coreAcceptRawEmbedder linked embedder) (coreAcceptRoute linked)
-                      (fun permitted => context ⟨lhs ▸ permitted.1, lhs ▸ permitted.2⟩)
+                      (fun permitted => context ⟨componentStoreEq lhs ▸ permitted.1, componentStoreEq lhs ▸ permitted.2⟩)
                       (lhs.trans (stores.trans rhs.symm)) leftAt rightAt run aligned bounded resume
                 · by_cases shared : ∃ (inst : InstId) (action : SharedGiveAction),
                       resolveBinding bindings name kind = .ok ⟨name, inst, action.bindingAction⟩
@@ -26442,13 +26447,13 @@ private theorem finishSourceSwitchTargetWith {limit : Nat}
                       refine crossSelectedEmbedderAdmission rfl rfl scheduler tail (Nat.le_refl trailing.length) ?_
                       intro reached peer remaining lhs rhs leftAt rightAt aligned run bounded
                       exact finishAdmittedSourceSharedGive (imports trailing.length (Nat.lt_succ_self _))
-                        (.prefixed resumers parents) segments embedder linked (lhs.symm ▸ context.1) (lhs.symm ▸ context.2)
+                        (.prefixed resumers parents) segments embedder linked ((componentStoreEq lhs).symm ▸ context.1) ((componentStoreEq lhs).symm ▸ context.2)
                         (lhs.trans (stores.trans rhs.symm)) leftAt rightAt run aligned bounded resume
                     · refine .destructorPrefix moved (frameCalloutStep moved rfl rfl) (fun aligned => aligned) ?_
                       refine crossSelectedEmbedderAdmission rfl rfl scheduler tail (Nat.le_refl trailing.length) ?_
                       intro reached peer remaining lhs rhs leftAt rightAt aligned run bounded
                       exact finishDeniedSourceImport embedder (sharedGiveRawEmbedder linked embedder) (sharedGiveRoute linked)
-                        (fun permitted => context ⟨lhs ▸ permitted.1, lhs ▸ permitted.2⟩)
+                        (fun permitted => context ⟨componentStoreEq lhs ▸ permitted.1, componentStoreEq lhs ▸ permitted.2⟩)
                         (lhs.trans (stores.trans rhs.symm)) leftAt rightAt run aligned bounded resume
                   · by_cases overlay : ∃ (inst : InstId) (destination : RecordDestination) (schema : Option Stored.TypeOf),
                         resolveBinding bindings name kind =
@@ -26662,7 +26667,7 @@ private theorem finishSourceSwitchTargetWith {limit : Nat}
           exact advance (.get leftAt) raw tail segments rfl
             (by change ⟨thread, .prog (read incoming.store), peerFrames⟩ :: (peerActive ++ peerRest) = _; rw [componentStoreEq stores])
             stores scheduler rfl rfl (by rw [transitionEdit, leftAt]) (by rw [transitionEdit, rightAt])
-        | @readCore _ _ read _ _ atRead =>
+        | @readCore _ read _ _ atRead =>
           rw [leftAt] at atRead
           cases atRead
           have raw := Step.readCore (prof := profile) (hr := ready)
@@ -26675,19 +26680,19 @@ private theorem finishSourceSwitchTargetWith {limit : Nat}
           rw [leftAt] at atWrite
           cases atWrite
           exact advance (.memWrite leftAt) (.memWrite rightAt) tail segments rfl rfl
-            (Prod.ext (componentStoreEq stores) (by rw [coreStoreEq stores])) scheduler rfl rfl
+            (Prod.ext (componentStoreEq stores) (by simp only [PayloadPrefix.storePair, coreStoreEq stores])) scheduler rfl rfl
             (by rw [transitionEdit, leftAt]) (by rw [transitionEdit, rightAt])
         | allocHost atAlloc =>
           rw [leftAt] at atAlloc
           cases atAlloc
           exact advance (.allocHost leftAt) (.allocHost rightAt) tail segments rfl rfl
-            (Prod.ext (componentStoreEq stores) (by rw [coreStoreEq stores])) scheduler rfl rfl
+            (Prod.ext (componentStoreEq stores) (by simp only [PayloadPrefix.storePair, coreStoreEq stores])) scheduler rfl rfl
             (by rw [transitionEdit, leftAt]) (by rw [transitionEdit, rightAt])
         | prepare atPrepare =>
           rw [leftAt] at atPrepare
           cases atPrepare
           exact advance (.prepare leftAt) (.prepare rightAt) tail segments rfl rfl
-            (Prod.ext (componentStoreEq stores) (by rw [coreStoreEq stores])) scheduler rfl rfl
+            (Prod.ext (componentStoreEq stores) (by simp only [PayloadPrefix.storePair, coreStoreEq stores])) scheduler rfl rfl
             (by rw [transitionEdit, leftAt]) (by rw [transitionEdit, rightAt])
         | @modify _ update _ _ _ atWrite =>
           rw [leftAt] at atWrite
@@ -26761,8 +26766,8 @@ private theorem finishSourceSwitchTargetWith {limit : Nat}
             cases head
             have raw := Step.popCore (prof := profile) (hr := ready)
               (dispatch := specDispatch ready (LiveDispatch.host bindings base)) rightAt
-            rw [(coreStoreEq stores).symm] at raw
-            exact advance (.popCore leftAt) raw tail tails rfl rfl stores scheduler rfl rfl
+            exact advance (.popCore leftAt) raw tail tails rfl (by rw [← coreStoreEq stores])
+              stores scheduler rfl rfl
               (by rw [transitionEdit, leftAt]) (by rw [transitionEdit, rightAt]; rfl)
         | @popProg _ result resume leftFrames _ atPop =>
           rw [leftAt] at atPop
@@ -26806,7 +26811,7 @@ private theorem finishSourceSwitchTargetWith {limit : Nat}
           have paths := sharedSchedulerTransport (bindings := bindings) (edit := .exit) (.threadExit leftAt) raw
             (by rw [transitionEdit, leftAt]; rfl) (by rw [transitionEdit, rightAt]; rfl)
           refine .destructorPrefix paths (frameCalloutStep paths rfl rfl) (fun same => same) ?_
-          exact leave (congrArg (StepDefs.threadStatusSt _ .exited) stores) scheduler rfl rfl tail
+          exact leave (Prod.ext (congrArg (StepDefs.threadStatusSt _ .exited) (componentStoreEq stores)) (coreStoreEq stores)) scheduler rfl rfl tail
         | @hostDone value _ atDone =>
           rw [leftAt] at atDone
           cases atDone
@@ -26847,7 +26852,7 @@ private theorem finishSourceSwitchTargetWith {limit : Nat}
               DestructorSchedulerAlignment older blockedLeft blockedRight :=
             ⟨relatedSetSlot .none before.1 worker.idx (.some (.mk segments)), before.2⟩
           refine .destructorPrefix paths (frameCalloutStep paths rfl rfl) save ?_
-          exact leave (congrArg (StepDefs.threadStatusSt _ .blocked) stores) (save scheduler) rfl rfl tail
+          exact leave (Prod.ext (congrArg (StepDefs.threadStatusSt _ .blocked) (componentStoreEq stores)) (coreStoreEq stores)) (save scheduler) rfl rfl tail
         | @blockSwitch worker switched reply _ _ next atSwitch found =>
           rw [leftAt] at atSwitch
           cases atSwitch
@@ -27001,7 +27006,7 @@ private theorem crossSourceSelectedResume {cap : Nat}
     worker check again leftAt
   have peerBody := sharedThreadResumePath (profile := profile) (ready := ready)
     (dispatch := specDispatch ready (LiveDispatch.host bindings base)) worker canon again rightAt
-  rw [← congrArg (destructorResumeEdits worker) stores] at peerBody
+  rw [← congrArg (destructorResumeEdits worker) (componentStoreEq stores)] at peerBody
   obtain ⟨used, remaining, reached, peer, split, paths, writers, tail, ending⟩ :=
     cutSharedQuietWorker body peerBody run
   rw [split]
@@ -27049,7 +27054,8 @@ private theorem crossSourceSelectedResume {cap : Nat}
           ⟨relatedSetSlot .none before.1 worker.idx .none, before.2⟩
         refine .destructorPrefix resumed (frameCalloutStep resumed rfl rfl) preserve ?_
         refine compare (.syncLift task threads frames parents) ⟨List.cons_ne_nil _ _, List.cons_ne_nil _ _⟩
-          active .nil (congrArg (advance ∘ destructorResumeStore worker) stores) (preserve scheduler)
+          active .nil (Prod.ext (congrArg (advance ∘ destructorResumeStore worker) (componentStoreEq stores))
+            (coreStoreEq (left := start) (right := incoming) stores)) (preserve scheduler)
           rfl rfl residual (Nat.le_of_succ_le bound) ((Nat.le_of_succ_le bound).trans withinCap) ?_
         intro reached peer trailing same aligned leftAt rightAt residual shorter
         exact restart same aligned leftAt rightAt residual shorter
@@ -27409,7 +27415,7 @@ private theorem finishSourceDestructorWorkerWith {limit : Nat} {task : TaskId} {
     let frame (l r : Config (core3 grow) (HostState sig)) :=
       DestructorSchedulerAlignment older l r ∧ SharedDestructorTaskSource task l.store
     have reachedSource : SharedDestructorTaskSource task executing.store := by
-      rw [bodyStore, startedStore]
+      rw [componentStoreEq bodyStore, startedStore]
       exact sharedDestructorStartedSource source.entry
     exact crossSharedDestructorCoreWith (frame := frame) task entry
       (fun aligned _ _ _ _ => aligned) same ⟨atBody, reachedSource⟩ checkBody canonBody actual bounded
@@ -27468,14 +27474,14 @@ private theorem finishSourceCanonicalDropStart {limit : Nat}
     (segments : List.Forall₂ (ReturnFrame.Related.Segment older) check.frames canon.frames)
     (source : SharedDestructorTaskSource task start.store)
     (stores : PayloadPrefix.storePair start = PayloadPrefix.storePair incoming)
-    (leftAt : start.ctl = check.control (canonicalResourceDropStart (some (sharedDestructorThread task request.2.dtor))))
-    (rightAt : incoming.ctl = canon.control (canonicalResourceDropStart (some (sharedDestructorThread task request.2.dtor))))
+    (leftAt : start.ctl = check.control (canonicalResourceDropStart (some (sharedDestructorThread (grow := grow) task request.2.dtor))))
+    (rightAt : incoming.ctl = canon.control (canonicalResourceDropStart (some (sharedDestructorThread (grow := grow) task request.2.dtor))))
     (run : Steps profile ready (specDispatch ready base) start labels finish)
     (scheduler : DestructorSchedulerAlignment older start incoming)
     (bounded : labels.length ≤ limit)
     (resume : SourceCoreReply profile ready base bindings older check canon limit finish) :
     CallbackSliceEnd profile ready base bindings older start incoming labels finish := by
-  let body := sharedDestructorThread task request.2.dtor
+  let body := sharedDestructorThread (grow := grow) task request.2.dtor
   have bodyTask : body.task = task := by unfold body sharedDestructorThread; split <;> rfl
   let parent : Session grow sig (Ret (core3 grow)) := do
     callUnit (.loop (.syncLiftLoop body.task))
@@ -27497,7 +27503,7 @@ private theorem finishSourceCanonicalDropStart {limit : Nat}
   refine crossSourceWorkerAdmission task request.2.dtor worker (check.control parent) (canon.control parent)
     entry found sync equal checked canonical tail ?_
   intro reached peer remaining applied same leftAt rightAt align residual admittedLength
-  let admitted := sharedDestructorSourceAtAdmission worker ⟨entry, width, rep, found, typeAt, optionsAt, callerAt⟩ applied same
+  let admitted := sharedDestructorSourceAtAdmission worker ⟨entry, width, rep, found, typeAt, optionsAt, callerAt⟩ applied (componentStoreEq same)
   refine finishSourceDestructorWorkerWith (worker := worker) compare reentry sourceParents
     ⟨List.cons_ne_nil _ _, List.cons_ne_nil _ _⟩ admitted (coreStoreEq same) (align aligned) leftAt rightAt residual
     (admittedLength.trans ((Nat.le_of_lt shorter).trans bounded)) ?_
@@ -27535,7 +27541,7 @@ private theorem finishSourceCanonicalDropSetup {limit : Nat}
       Prog.bind_eq, Prog.pure_bind', canonicalResourceDropStart] at checked canonical
     exact resume [] stores scheduler checked canonical run bounded
   | some impl =>
-    let next (task : TaskId) := canonicalResourceDropStart (sig := sig) (some (sharedDestructorThread task request.2.dtor))
+    let next (task : TaskId) := canonicalResourceDropStart (sig := sig) (some (sharedDestructorThread (grow := grow) task request.2.dtor))
     let callerEntry : Caller (core3 grow) := .sub (.destructor request.2.rep)
     let afterCaller (width : AddrType) (caller : CallerId) :=
       allocObj ArenaField.tasks (sharedDestructorTaskRecord impl width caller).val >>= next
@@ -27555,7 +27561,7 @@ private theorem finishSourceCanonicalDropSetup {limit : Nat}
     let caller := ArenaField.callers.alloc before.store callerEntry
     let entry := sharedDestructorTaskRecord (grow := grow) impl width caller.2
     refine crossSharedRecordArenaAlloc (check := check) (canon := canon) ArenaField.tasks entry.val
-      next next rfl rfl rfl callerRun ?_
+      next next (Prod.ext rfl (coreStoreEq same)) rfl rfl callerRun ?_
     intro afterTaskLabels
     dsimp only
     intro taskRun shorterTask
@@ -27564,7 +27570,7 @@ private theorem finishSourceCanonicalDropSetup {limit : Nat}
       ⟨entry.val, width, request.2.rep, ArenaField.tasks.get?_alloc_self caller.1 entry.val,
         rfl, rfl, ArenaField.callers.get?_alloc_self before.store callerEntry⟩
     exact finishSourceCanonicalDropStart (check := check) (canon := canon) request allocation.2 compare reentry parents thread segments
-      source rfl rfl rfl taskRun (aligned scheduler) (shorterTask.trans (shorterCaller.trans (shorter.trans bounded))) resume
+      source (Prod.ext rfl (coreStoreEq same)) rfl rfl taskRun (aligned scheduler) (shorterTask.trans (shorterCaller.trans (shorter.trans bounded))) resume
 
 private theorem finishSourceCanonicalDrop {limit : Nat}
     (compare : SourceSwitchAt profile ready base bindings older limit finish)
@@ -27593,15 +27599,15 @@ private theorem finishSourceNestedDestructorStart {limit : Nat}
     (implementation : request.2.impl = some impl)
     (source : SharedDestructorTaskSource task start.store)
     (stores : PayloadPrefix.storePair start = PayloadPrefix.storePair incoming)
-    (leftAt : start.ctl = check.control (sharedDestructorStart leftTicket (some (sharedDestructorThread task request.2.dtor))))
-    (rightAt : incoming.ctl = canon.control (sharedDestructorStart rightTicket (some (sharedDestructorThread task request.2.dtor))))
+    (leftAt : start.ctl = check.control (sharedDestructorStart leftTicket (some (sharedDestructorThread (grow := grow) task request.2.dtor))))
+    (rightAt : incoming.ctl = canon.control (sharedDestructorStart rightTicket (some (sharedDestructorThread (grow := grow) task request.2.dtor))))
     (run : Steps profile ready (specDispatch ready base) start labels finish)
     (scheduler : DestructorSchedulerAlignment older start incoming)
     (bounded : labels.length ≤ limit)
     (resume : SourceCoreReply profile ready base bindings older check canon limit finish) :
     CallbackSliceEnd profile ready base bindings older start incoming labels finish := by
   classical
-  let body := sharedDestructorThread task request.2.dtor
+  let body := sharedDestructorThread (grow := grow) task request.2.dtor
   refine crossSourceWorkerResume (check := check) (canon := canon) body
     (sharedDestructorAfterResume body leftTicket) (sharedDestructorAfterResume body rightTicket)
     stores leftAt rightAt scheduler run ?_
@@ -27629,7 +27635,7 @@ private theorem finishSourceNestedDestructorStart {limit : Nat}
   have sync : entry.ft.async_ = false := by rw [typeAt]; rfl
   refine crossSourceWorkerAdmission task request.2.dtor worker leftRest rightRest entry taskAt sync same checked canonical tail ?_
   intro reached peer trailing applied equal leftAt rightAt align residual admittedLength
-  let admitted := sharedDestructorSourceAtAdmission worker reachedSource applied equal
+  let admitted := sharedDestructorSourceAtAdmission worker reachedSource applied (componentStoreEq equal)
   have acceptedScheduler := align aligned
   refine .sharedDropNestedRegistered sourceParents admitted acceptedScheduler leftAt rightAt ?_
   refine finishSourceDestructorWorkerWith (worker := worker) compare reentry sourceParents
@@ -27671,8 +27677,8 @@ private theorem finishSourceDropSetup {limit : Nat}
     exact finishSourceScheduledReply stores (.ok 0) checked canonical scheduler run bounded resume
   | some impl =>
     rw [sharedDestructorTaskCode result impl implementation] at checked canonical
-    let checkedNext (task : TaskId) := sharedDestructorStart (sig := sig) leftTicket (some (sharedDestructorThread task result.2.dtor))
-    let canonicalNext (task : TaskId) := sharedDestructorStart (sig := sig) rightTicket (some (sharedDestructorThread task result.2.dtor))
+    let checkedNext (task : TaskId) := sharedDestructorStart (sig := sig) leftTicket (some (sharedDestructorThread (grow := grow) task result.2.dtor))
+    let canonicalNext (task : TaskId) := sharedDestructorStart (sig := sig) rightTicket (some (sharedDestructorThread (grow := grow) task result.2.dtor))
     let callerEntry : Caller (core3 grow) := .sub (.destructor result.2.rep)
     let setup (next : TaskId → Session grow sig (Ret (core3 grow))) (width : AddrType) := do
       let caller ← allocObj ArenaField.callers callerEntry
@@ -27697,7 +27703,7 @@ private theorem finishSourceDropSetup {limit : Nat}
     let caller := ArenaField.callers.alloc before.store callerEntry
     let entry := sharedDestructorTaskRecord (grow := grow) impl width caller.2
     refine crossSharedRecordArenaAlloc (check := check) (canon := canon) ArenaField.tasks entry.val
-      checkedNext canonicalNext rfl rfl rfl callerRun ?_
+      checkedNext canonicalNext (Prod.ext rfl (coreStoreEq same)) rfl rfl callerRun ?_
     intro afterTaskLabels
     dsimp only
     intro taskRun shorterTask
@@ -27706,7 +27712,7 @@ private theorem finishSourceDropSetup {limit : Nat}
       ⟨entry.val, width, result.2.rep, ArenaField.tasks.get?_alloc_self caller.1 entry.val,
         rfl, rfl, ArenaField.callers.get?_alloc_self before.store callerEntry⟩
     exact finishSourceNestedDestructorStart (request := result) (task := allocation.2) (check := check) (canon := canon)
-      compare reentry parents thread segments implementation source rfl rfl rfl taskRun (aligned scheduler)
+      compare reentry parents thread segments implementation source (Prod.ext rfl (coreStoreEq same)) rfl rfl taskRun (aligned scheduler)
         (shorterTask.trans (shorterCaller.trans (shorter.trans bounded))) resume
 
 
@@ -27755,7 +27761,7 @@ private theorem finishSourceOwnerDrop {limit : Nat}
       cutStoreBodyFramed (check := check) (canon := canon) (start := checked) (incoming := raw)
         (closed := True) (drop.prepare rep) (drop.spend leftTicket) (drop.spend rightTicket)
         (fun _ => sharedDropPrepareEffects drop rep) (trivialPreserves _) trivial rfl rfl
-        Frame (fun aligned => aligned.1) (fun aligned _ _ _ => ⟨rfl, aligned.2⟩)
+        Frame (fun aligned => aligned.1) (fun aligned _ _ _ _ => ⟨rfl, aligned.2⟩)
         thread ⟨stores, scheduler⟩ tail
     obtain ⟨_, through, _⟩ := CallbackPrefix.transportAppend guards paths
     have throughPrep : OccurrenceTransport profile ready base bindings start incoming
@@ -28372,7 +28378,7 @@ private theorem crossSharedDestructorWorker {left right : Config (core3 grow) (H
     {leftTicket rightTicket} {leading trailing : Trace grow sig}
     (embedder : base.embedder = (Scheduled.host (grow := grow) bindings).embedder)
     (task : TaskId) (callee : Option (core3 grow).FuncAddr)
-    (body : ThreadBody (core3 grow)) (source : body = sharedDestructorThread task callee)
+    (body : ThreadBody (core3 grow)) (source : body = sharedDestructorThread (grow := grow) task callee)
     {entry : Task (core3 grow)}
     (fresh : ArenaField.tasks.get? left.store task = some entry)
     (synchronous : entry.ft.async_ = false)
@@ -28525,11 +28531,11 @@ private theorem crossSharedDestructorWorker {left right : Config (core3 grow) (H
             have extracted := destructorSchedulerOfPair parents
             exact extracted
           have checkedEntry : activeLeft.ctl = (PayloadPrefix.Cursor.mk (some worker) [] checkRest).control
-              (specDispatch ready base (.threadBody (sharedDestructorThread task callee))) := by
+              (specDispatch ready base (.threadBody (sharedDestructorThread (grow := grow) task callee))) := by
             rw [← source]
             rfl
           have canonicalEntry : activeRight.ctl = (PayloadPrefix.Cursor.mk (some worker) [] canonRest).control
-              (specDispatch ready (LiveDispatch.host bindings base) (.threadBody (sharedDestructorThread task callee))) := by
+              (specDispatch ready (LiveDispatch.host bindings base) (.threadBody (sharedDestructorThread (grow := grow) task callee))) := by
             rw [← source]
             rfl
           obtain ⟨visited, following, reached, peer, split, moved, writer, remaining, ending⟩ :=
@@ -28818,8 +28824,8 @@ private theorem crossSharedDropDestructorSetup {left right : Config (core3 grow)
       split paired paths writers site leftFocus rightFocus run
   | some impl =>
     rw [sharedDestructorTaskCode result impl implementation] at leftFocus rightFocus
-    let checked (task : TaskId) := sharedDestructorStart (sig := sig) leftTicket (some (sharedDestructorThread task result.2.dtor))
-    let canonical (task : TaskId) := sharedDestructorStart (sig := sig) rightTicket (some (sharedDestructorThread task result.2.dtor))
+    let checked (task : TaskId) := sharedDestructorStart (sig := sig) leftTicket (some (sharedDestructorThread (grow := grow) task result.2.dtor))
+    let canonical (task : TaskId) := sharedDestructorStart (sig := sig) rightTicket (some (sharedDestructorThread (grow := grow) task result.2.dtor))
     let callerEntry := (Caller.sub (.destructor result.2.rep) : Caller (core3 grow))
     let allocateTask (rep : AddrType) (caller : CallerId) : Session grow sig TaskId :=
       allocObj ArenaField.tasks (sharedDestructorTaskRecord impl rep caller).val
@@ -29225,7 +29231,7 @@ private theorem cutSharedRecordPrepare {left right : Config (core3 grow) (HostSt
         exact ⟨[.tau, .tau], suffix, reached, peer, used, paths, readStore.append (.framed lhs rhs),
           continuation, .inr (.inl ⟨leftResult, rfl, canonAt, site⟩)⟩
       · have mismatch : SharedRecordPrepareMismatch leftRead rightRead reached peer plan check canon :=
-          ⟨checkedNext, canonicalNext, (HostFrame.Related.Paired.data site).1, rfl, rfl, rfl, rfl, same⟩
+          ⟨checkedNext, canonicalNext, Prod.ext site.data.1 site.core_eq, rfl, rfl, rfl, rfl, same⟩
         exact ⟨[.tau, .tau], suffix, reached, peer, used, paths,
           readStore.append (.sharedRecordPrepare mismatch lhs rhs), continuation, .inr (.inr ⟨_, _, ⟨mismatch⟩⟩)⟩
     · have empty : tail = [] := List.length_eq_zero_iff.mp (by omega)
@@ -30164,7 +30170,7 @@ private theorem crossSharedRecordMemory {left right : Config (core3 grow) (HostS
                   rw [consumed, ← List.cons_append]
                   exact .coreAcceptTerminal moved traced residual (.inl empty)))
           · have mismatch : SharedRecordEndpointMismatch profile ready base bindings endpoint left right leftPrepared rightPrepared :=
-              ⟨cx, index, ptr, check, canon, checkNext, canonNext, leftCaptured, rightCaptured, lhs, rhs, (HostFrame.Related.Paired.data site).1, agrees⟩
+              ⟨cx, index, ptr, check, canon, checkNext, canonNext, leftCaptured, rightCaptured, lhs, rhs, Prod.ext site.data.1 site.core_eq, agrees⟩
             have traced : VisitorWriterPath profile ready base bindings start incoming
                 (.tau :: (leading ++ [.tau, .tau])) (live ++ [.tau, .tau])
                 leftPrepared rightPrepared := by
@@ -30600,8 +30606,8 @@ private theorem pairOfSourceScheduler {left right : Config (core3 grow) (HostSta
     (active : List.Forall₂ (ReturnFrame.Related.Active older) left.ctl right.ctl)
     (scheduler : DestructorSchedulerAlignment older left right) :
     HostFrame.Related.Paired older left right := by
-  obtain ⟨leftStore, leftHost, leftSaved, leftCtl, leftPending, leftResults, leftCancels⟩ := left
-  obtain ⟨rightStore, rightHost, rightSaved, rightCtl, rightPending, rightResults, rightCancels⟩ := right
+  obtain ⟨leftStore, leftCore, leftHost, leftSaved, leftCtl, leftPending, leftResults, leftCancels⟩ := left
+  obtain ⟨rightStore, rightCore, rightHost, rightSaved, rightCtl, rightPending, rightResults, rightCancels⟩ := right
   obtain ⟨saved, pending, results, cancels⟩ := scheduler
   have component : leftStore = rightStore := congrArg Prod.fst stores
   have core : leftCore = rightCore := congrArg Prod.snd stores
@@ -30653,7 +30659,7 @@ private theorem classifiedHostResumeCrossing :
   apply callbackTerminalSlice paired
   refine .destructorPrefix moved (frameCalloutStep moved rfl rfl) aligned ?_
   refine finishSourceSwitchTarget (.paired parents) ⟨List.cons_ne_nil _ _, List.cons_ne_nil _ _⟩
-    selected .nil (Prod.ext (congrArg update (componentStoreEq stores)) (coreStoreEq stores)) (aligned initial) rfl rfl tail (Nat.le_refl _) ?_
+    selected .nil (Prod.ext (congrArg update stores) paired.core_eq) (aligned initial) rfl rfl tail (Nat.le_refl _) ?_
   intro lhs rhs remaining same sched leftAt rightAt residual bounded
   have controls : List.Forall₂ (ReturnFrame.Related.Active changes) lhs.ctl rhs.ctl := by
     rw [leftAt, rightAt]
@@ -30730,7 +30736,7 @@ private theorem compareSourceFuncLift {cap : Nat}
     CallbackSliceEnd profile ready base bindings older start incoming labels finish := by
   rw [sourceFuncLiftCode] at checked canonical
   let entry : Runtime.Task (core3 grow) := { ft, opts, inst, caller }
-  let workerBody (task : TaskId) := ThreadBody.liftImplicit task core
+  let workerBody (task : TaskId) := ThreadBody.liftImplicit (E := core3 grow) task core
   let afterTask (task : TaskId) : Session grow sig (Ret (core3 grow)) :=
     .op (.newThread (workerBody task)) (fun worker => Thread.resume worker >>= fun _ => sourceLiftParent ft.async_ task)
   refine crossSharedRecordArenaAlloc ArenaField.tasks entry afterTask afterTask stores checked canonical run ?_
@@ -30776,7 +30782,7 @@ private theorem compareSourceFuncLift {cap : Nat}
       (destructorSchedulerPair (update aligned) (leftStore.trans (same.trans rightStore.symm)) control)
     rw [split]
     exact .comparedPrefix compared.occurrences compared.writers ending
-  refine crossSourceWorkerResume (workerBody task) parent parent rfl rfl rfl scheduler allocationRun ?_
+  refine crossSourceWorkerResume (workerBody task) parent parent (Prod.ext rfl (coreStoreEq stores)) rfl rfl scheduler allocationRun ?_
   intro worker _ _ left right suffix _ same aligned _ _ _ _ _ _ leftAt rightAt ranWorker residual
   have savedPair : ReturnFrame.Related.Active older
       (StepDefs.threadAct (specDispatch ready base) worker (workerBody task))
@@ -30856,7 +30862,7 @@ private theorem classifiedFuncInstCrossing : CallbackFuncInstCrossing profile re
             cases active with
             | mk frames => exact ⟨frames, rest⟩
         exact compareSourceFuncLift (check := check) (canon := canon) rfl rfl rfl frames.1 frames.2 core ft opts inst caller
-          afterRead.data.1 (congrArg check.control lifted) (congrArg canon.control lifted)
+          (Prod.ext afterRead.data.1 afterRead.core_eq) (congrArg check.control lifted) (congrArg canon.control lifted)
           (destructorSchedulerOfPair afterRead) residual shorter compare
 
 private theorem foldMixedCallbacks {callees : List (ComponentCall.Callee sig)}

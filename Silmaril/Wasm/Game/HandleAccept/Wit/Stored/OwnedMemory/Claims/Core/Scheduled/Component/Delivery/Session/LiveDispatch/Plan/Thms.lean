@@ -3513,9 +3513,9 @@ theorem direct_give_placed_visit (request : GiveSelector bindings) (ticket : Nat
     {check canon : PayloadPrefix.Cursor (E := core3 grow) (HostState sig)}
     (site : PairedComponentSite older start incoming check canon)
     (compiled : request.preflight (grow := grow) selected = .ok (field, plan))
-    (linked : request.destination.check start.store = .ok ())
+    (linked : request.destination.check ((core3 grow).view start.core) = .ok ())
     (fit : request.selectedFits selected request.destination.width = true)
-    (placed : request.selectedPlacement selected start.store = .ok ())
+    (placed : request.selectedPlacement selected start.core = .ok ())
     (checkedAt : start.ctl = check.control (request.fieldContinuation ticket selected field))
     (canonAt : incoming.ctl = canon.control
       (referenceTail request.inst request.destination request.schema (.ok selected) >>= fun reply => pure (.flat reply)))
