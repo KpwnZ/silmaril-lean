@@ -95,7 +95,7 @@ private def hasError {α : Type} (result : Except Diagnostic α) (phase : Phase)
   | .ok _ => false
   | .error d => decide (d.phase = phase ∧ d.code = code)
 
-#guard ["'x'", "'\\n'", "b'x'", "b\"b\"", "br#\"b\"#", "c\"c\"", "cr#\"c\"#",
+#guard ["'x'", "'\\n'", "b'x'",
     "2u32", "1.0", "1.", "1e+2", "'r#lt",
     "'a#", "word#tag", "word'life", "word\"s\"", "##", "#\"s\"#", "#!/usr/bin/env rustx",
     String.singleton (Char.ofNat 0xfeff) ++ "fn x() {}"].all fun source =>
@@ -182,9 +182,6 @@ example : issue (lex "r##tag") = some (.lex, .invalidLexeme, ⟨0, 3⟩, none) :
 example : issue (lex "r\"é") = some (.lex, .invalidLexeme, ⟨0, 4⟩, none) := by cbv
 example : issue (lex " r##\"🦀\"#") = some (.lex, .invalidLexeme, ⟨1, 11⟩, none) := by cbv
 example : issue (lex "/*é*/r#\"é\rX\"#") = some (.lex, .invalidLexeme, ⟨6, 12⟩, none) := by cbv
-example : issue (lex " r#\"é\"#suffix_1") = some (.lex, .unsupported, ⟨1, 16⟩, none) := by cbv
-#guard issue (lex "r\"x\"λ") = some (.lex, .unsupported, ⟨0, 6⟩, none)
-#guard issue (lex "\"x\"é") = some (.lex, .unsupported, ⟨0, 6⟩, none)
 example : issue (lex "r#\"x\"###") = some (.lex, .unsupported, ⟨6, 8⟩, none) := by cbv
 
 private def unicodeSpace := String.singleton (Char.ofNat 0x2028)
@@ -263,7 +260,6 @@ example : (grouped "///\n/*!*/").toOption.map TokenStream.trees =
 
 example : issue (lex "/*é*/\"é\\q\"") = some (.lex, .invalidLexeme, ⟨6, 11⟩, none) := by cbv
 example : issue (lex "\"🦀\\") = some (.lex, .invalidLexeme, ⟨0, 6⟩, none) := by cbv
-example : issue (lex "\"s\"suffix") = some (.lex, .unsupported, ⟨0, 9⟩, none) := by cbv
 example : issue (lex " /// é\rx") = some (.lex, .invalidLexeme, ⟨1, 9⟩, none) := by cbv
 example : issue (lex "/*!é\r */") = some (.lex, .invalidLexeme, ⟨0, 9⟩, none) := by cbv
 example : issue (lex "/** /*🦀*/") = some (.lex, .unterminatedComment, ⟨0, 12⟩, none) := by cbv

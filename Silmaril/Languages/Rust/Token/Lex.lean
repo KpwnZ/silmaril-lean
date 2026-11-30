@@ -81,56 +81,80 @@ private inductive StringState where
   | body
   | escape
   | hexFirst
-  | hexLast
+  | hexLast (first : Nat)
   | unicodeBrace
   | unicodeDigits (count value : Nat)
 
 private def finishString (kind : LiteralKind) (rest : List Char) (width : Nat) : ScanStep :=
-  match rest with
-  | c :: _ =>
-    if isWordStart c then
-      .error (.unsupported, width + prefixWidth isWordContinue rest 0,
-        "string literal suffixes are outside the source profile")
-    else .ok (.literal kind, width)
-  | [] => .ok (.literal kind, width)
+  let suffixWidth := if rest.head?.any isWordStart then prefixWidth isWordContinue rest 0 else 0
+  if suffixWidth == 1 && rest.head? == some '_' then
+    .error (.invalidLexeme, width + 1, "a string literal suffix cannot be a lone underscore")
+  else .ok (.literal kind, width + suffixWidth)
+
+private def stringBodyError (kind : LiteralKind) (c : Char) : Option String :=
+  if (kind == .byteString || kind == .rawByteString) && c.toNat > 127 then
+    some "non-ASCII character in byte string literal"
+  else if (kind == .cString || kind == .rawCString) && c.toNat == 0 then
+    some "NUL in C string literal"
+  else none
 
 -- Validation counts source characters and leaves escape interpretation to consumers.
-private def stringStep : List Char → Nat → StringState → ScanStep
+private def stringStep (kind : LiteralKind) : List Char → Nat → StringState → ScanStep
   | [], width, _ => .error (.invalidLexeme, width, "unterminated string literal")
   | c :: rest, width, state =>
     let next := width + 1
     match state with
     | .body =>
       match c, rest with
-      | '"', _ => finishString .string rest next
-      | '\\', _ => stringStep rest next .escape
-      | '\r', '\n' :: _ => stringStep rest next .body
+      | '"', _ => finishString kind rest next
+      | '\\', _ => stringStep kind rest next .escape
+      | '\r', '\n' :: _ => stringStep kind rest next .body
       | '\r', _ => .error (.invalidLexeme, next, "isolated carriage return in string literal")
-      | _, _ => stringStep rest next .body
+      | _, _ =>
+        match stringBodyError kind c with
+        | some message => .error (.invalidLexeme, next, message)
+        | none => stringStep kind rest next .body
     | .escape =>
       match c, rest with
-      | 'x', _ => stringStep rest next .hexFirst
-      | 'u', _ => stringStep rest next .unicodeBrace
-      | '\r', '\n' :: _ => stringStep rest next .escape
-      | '"', _ | '\'', _ | '\\', _ | 'n', _ | 'r', _ | 't', _ | '0', _ | '\n', _ =>
-        stringStep rest next .body
+      | 'x', _ => stringStep kind rest next .hexFirst
+      | 'u', _ =>
+        if kind == .byteString then
+          .error (.invalidLexeme, next, "Unicode escapes are forbidden in byte string literals")
+        else stringStep kind rest next .unicodeBrace
+      | '0', _ =>
+        if kind == .cString then .error (.invalidLexeme, next, "NUL escape in C string literal")
+        else stringStep kind rest next .body
+      | '\r', '\n' :: _ => stringStep kind rest next .escape
+      | '"', _ | '\'', _ | '\\', _ | 'n', _ | 'r', _ | 't', _ | '\n', _ =>
+        stringStep kind rest next .body
       | _, _ => .error (.invalidLexeme, next, "invalid string escape")
     | .hexFirst =>
-      if '0' ≤ c && c ≤ '7' then stringStep rest next .hexLast
-      else .error (.invalidLexeme, next, "expected an octal digit in ASCII string escape")
-    | .hexLast =>
-      if (hexDigit c).isSome then stringStep rest next .body
-      else .error (.invalidLexeme, next, "expected a hexadecimal digit in ASCII string escape")
+      if kind == .string && !('0' ≤ c && c ≤ '7') then
+        .error (.invalidLexeme, next, "expected an octal digit in ASCII string escape")
+      else
+        match hexDigit c with
+        | some digit => stringStep kind rest next (.hexLast digit)
+        | none => .error (.invalidLexeme, next, "expected a hexadecimal digit in string escape")
+    | .hexLast first =>
+      if !(hexDigit c).isSome then
+        .error (.invalidLexeme, next, "expected a hexadecimal digit in string escape")
+      else if kind == .cString && first == 0 && c == '0' then
+        .error (.invalidLexeme, next, "NUL escape in C string literal")
+      else stringStep kind rest next .body
     | .unicodeBrace =>
-      if c == '{' then stringStep rest next (.unicodeDigits 0 0)
+      if c == '{' then stringStep kind rest next (.unicodeDigits 0 0)
       else .error (.invalidLexeme, next, "expected '{' in Unicode string escape")
     | .unicodeDigits count value =>
-      if c == '_' && count > 0 then stringStep rest next state
-      else if c == '}' && count > 0 && Char.isValidCharNat value then stringStep rest next .body
+      if c == '_' && count > 0 then stringStep kind rest next state
+      else if c == '}' && count > 0 && Char.isValidCharNat value then
+        if kind == .cString && value == 0 then
+          .error (.invalidLexeme, next, "NUL escape in C string literal")
+        else stringStep kind rest next .body
       else
         match hexDigit c with
         | some digit =>
-          if count < 6 then stringStep rest next (.unicodeDigits (count + 1) (value * 16 + digit))
+          if count < 6 then
+            stringStep kind rest next (.unicodeDigits (count + 1) (value * 16 + digit))
           else .error (.invalidLexeme, next, "too many digits in Unicode string escape")
         | none => .error (.invalidLexeme, next, "invalid Unicode string escape")
 
@@ -139,30 +163,35 @@ private def hasClosingHashes : Nat → List Char → Bool
   | n + 1, '#' :: rest => hasClosingHashes n rest
   | _, _ => false
 
-private def rawStringBody (hashes : Nat) : List Char → Nat → ScanStep
+private def rawStringBody (kind : LiteralKind) (hashes : Nat) : List Char → Nat → ScanStep
   | [], width => .error (.invalidLexeme, width, "unterminated raw string literal")
   | '"' :: rest, width =>
     if hasClosingHashes hashes rest then
-      finishString .rawString (rest.drop hashes) (width + 1 + hashes)
-    else rawStringBody hashes rest (width + 1)
-  | '\r' :: '\n' :: rest, width => rawStringBody hashes rest (width + 2)
+      finishString kind (rest.drop hashes) (width + 1 + hashes)
+    else rawStringBody kind hashes rest (width + 1)
+  | '\r' :: '\n' :: rest, width => rawStringBody kind hashes rest (width + 2)
   | '\r' :: _, width =>
     .error (.invalidLexeme, width + 1, "isolated carriage return in raw string literal")
-  | _ :: rest, width => rawStringBody hashes rest (width + 1)
+  | c :: rest, width =>
+    match stringBodyError kind c with
+    | some message => .error (.invalidLexeme, width + 1, message)
+    | none => rawStringBody kind hashes rest (width + 1)
 
-private def rawStringStep (rest : List Char) : ScanStep :=
+private def rawStringStep (kind : LiteralKind) (rest : List Char) (width : Nat) : ScanStep :=
   let hashes := prefixWidth (· == '#') rest 0
   match rest.drop hashes with
   | '"' :: body =>
-    if hashes ≤ 255 then rawStringBody hashes body (hashes + 1)
-    else .error (.invalidLexeme, hashes + 1, "raw string literals admit at most 255 opening hashes")
-  | _ => .error (.invalidLexeme, hashes, "expected a quote after raw string opening hashes")
+    let next := width + hashes + 1
+    if hashes ≤ 255 then rawStringBody kind hashes body next
+    else .error (.invalidLexeme, next, "raw string literals admit at most 255 opening hashes")
+  | _ => .error (.invalidLexeme, width + hashes, "expected a quote after raw string opening hashes")
 
 private def wordStep (first : Char) (rest : List Char) : ScanStep :=
   let width := prefixWidth isWordContinue rest 0
   let spelling := String.ofList (first :: rest.take width)
-  match spelling, rest.drop width with
-  | "r", '"' :: _ | "r", '#' :: '"' :: _ | "r", '#' :: '#' :: _ => rawStringStep rest
+  let tail := rest.drop width
+  match spelling, tail with
+  | "r", '"' :: _ | "r", '#' :: '"' :: _ | "r", '#' :: '#' :: _ => rawStringStep .rawString tail width
   | "r", '#' :: c :: tail =>
     if isWordStart c then
       let nameWidth := prefixWidth isWordContinue tail 0
@@ -174,8 +203,11 @@ private def wordStep (first : Char) (rest : List Char) : ScanStep :=
       .error (.unsupported, 2, "expected an identifier start after r#")
     else .error (.invalidLexeme, 1, "expected an identifier after r#")
   | "r", ['#'] => .error (.invalidLexeme, 1, "expected an identifier after r#")
-  | "b", '"' :: _ | "br", '"' :: _ | "c", '"' :: _ | "cr", '"' :: _
-  | "br", '#' :: _ | "cr", '#' :: _ | "b", '\'' :: _ =>
+  | "b", '"' :: body => stringStep .byteString body (width + 1) .body
+  | "c", '"' :: body => stringStep .cString body (width + 1) .body
+  | "br", '"' :: _ | "br", '#' :: _ => rawStringStep .rawByteString tail width
+  | "cr", '"' :: _ | "cr", '#' :: _ => rawStringStep .rawCString tail width
+  | "b", '\'' :: _ =>
     .error (.unsupported, width + 1, "prefixed literals are outside the source profile")
   | _, '#' :: _ | _, '"' :: _ | _, '\'' :: _ =>
     .error (.unsupported, width + 1, "reserved identifier prefix")
@@ -248,7 +280,7 @@ private def scanHead (first : Char) (rest : List Char) : ScanStep :=
   | '{', _ => .ok (.openDelim .brace, 0)
   | '}', _ => .ok (.closeDelim .brace, 0)
   | '\'', _ => lifetimeStep rest
-  | '"', _ => stringStep rest 0 .body
+  | '"', _ => stringStep .string rest 0 .body
   | '#', '#' :: _ | '#', '"' :: _ => .error (.unsupported, 1, "reserved Rust 2024 guard")
   | '0', 'b' :: body => baseIntegerStep 2 .binary body 1 false
   | '0', 'o' :: body => baseIntegerStep 8 .octal body 1 false
@@ -297,24 +329,45 @@ decreasing_by simp [List.length_drop]; omega
 byte spans. This profile admits Rust whitespace, comments, words and raw
 identifiers using Unicode 16.0.0 XID properties and the Rust Reference's
 underscore and joiner rules, ordinary ASCII lifetimes, unsuffixed decimal
-integers (including digit separators), unsuffixed ordinary and raw strings,
-punctuation, and physical delimiters. Ordinary strings admit direct Unicode and
-line breaks, quote and ASCII escapes, Unicode scalar escapes, and
-backslash-newline continuations. Raw strings
-admit 0–255 opening hashes and close at the first quote followed by that many
-hashes. Extra closing hashes are scanned as subsequent input. Raw bodies admit
-Unicode and controls other than isolated CR, and backslashes are literal.
-String spelling retains quotes, raw hash markers, escapes, and original CRLF
-(Rust normalizes CRLF before tokenization). Isolated CR is rejected in strings
-(including continuation whitespace) and doc comments. String suffixes, byte
-and C string forms, BOMs and shebangs are unsupported. An adjacent word
-is diagnosed as a suffix. Identifier spellings are retained verbatim, including
-raw markers and canonically equivalent spellings.
+integers (including digit separators), ordinary, byte and C strings in cooked
+and raw forms, punctuation, and physical delimiters. BOMs and shebangs are
+unsupported. Identifier spellings retain raw markers and canonically equivalent
+spellings verbatim.
+
+Cooked strings admit line breaks, simple escapes, and backslash-newline
+continuations. Hex escapes `\xNN` range from `00` to `7f` in ordinary strings
+and from `00` to `ff` in byte and C strings, subject to the C string NUL check.
+Both byte string forms require ASCII body characters, and cooked byte strings
+reject `\u{...}`. Ordinary and C strings admit direct Unicode, and their cooked
+forms also admit Unicode scalar escapes. Both C string forms reject direct NUL.
+Cooked C strings also reject `\0`, `\x00`, and any Unicode escape for U+0000.
+
+Raw strings admit 0–255 opening hashes and close at the first quote followed
+by that many hashes. Extra closing hashes are scanned as subsequent input.
+`r#identifier` starts a raw identifier, whereas `br#` and `cr#` commit to a
+raw string opener. Backslashes are literal in all raw bodies. Isolated CR is
+rejected in strings (including continuation whitespace) and doc comments.
+The input is a Lean `String` in UTF-8. Spelling retains prefixes, quotes, hash
+markers, escapes, and original CRLF without source normalization or transcoding.
+Rust normalizes CRLF before tokenization.
+
+All six forms accept an immediately adjacent identifier or keyword suffix
+under the same XID rules as words. A lone `_` is invalid, and U+200C and U+200D
+are excluded by the profile's Reference-based identifier rules. The literal
+kind identifies the string form and the spelling and span include the suffix.
+This is a lexical contract. Rust 1.85.0 Edition 2024 admits arbitrary identifier
+suffixes in macro payloads and rejects them in literal expressions. The scanner
+validates the body in either case and produces opaque literals without decoding
+values or interpreting suffixes.
 
 The lexical reference is the pinned Rust 1.85.0 Reference on
 [identifiers](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/identifiers.md),
 [strings](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#string-literals)
 including [raw strings](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#raw-string-literals),
+[byte strings](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#byte-string-literals),
+[C strings](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#c-string-literals),
+[suffixes](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#suffixes),
+[input format](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/input-format.md),
 and [comments](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/comments.md).
 
 The profile also admits unsuffixed `0b`, `0o`, and `0x` integers. These prefixes
