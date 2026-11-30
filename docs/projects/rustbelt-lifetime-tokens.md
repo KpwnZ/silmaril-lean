@@ -151,19 +151,34 @@ with the other half, and recombines them into the full token at `κ`.
 
 ## Reference typing seam
 
-- The source `uniq_bor` ownership at a singleton location `l` is a borrow
-  of a value vector at `l` paired with the pointee's `ty_own` for the same
-  thread and vector. `read_uniq` and `write_uniq` borrow a fraction from
-  `lctx_lft_alive`, open with `bor_acc`, and return the exact recovered
-  fraction to the local-context restoration wand. The read uses `Copy` and
-  `ty_size_eq` to return ownership and restore the original payload. The
-  write restores the same payload predicate with the new vector and its
-  ownership. Lean has `Ownership`, `OwnershipHasSize`, and the CPS heap WP
-  rules. The unique-reference ownership projection, the local-context
-  loan and restoration theorem, and the composition with the read/write
-  judgments remain to be checked. [Unique type][unique-type] ·
-  [Unique read and write][unique-access] · [Local token loan][local-loan] ·
-  [Lean ownership and judgments][lean-typing] · [Lean heap WP][lean-heap-wp]
+- `uniqOwnership κ own` interprets the source `ty_own` projection at a
+  singleton location. The ordinary borrow owns full points-to for a value
+  vector and the pointee's ownership for that same vector and thread.
+  `lctx_lft_alive_local` splits the local context at the caller's fraction,
+  loans a common fraction for the fresh component and all parents, and
+  restores each context fragment when that exact loan returns. The full
+  context agrees with the one used by the program judgments.
+  [Unique type][unique-type] · [Local token loan][local-loan] · [Lean declarations][unique-thms]
+- `write_uniq` proves the source's boxed `typed_write` contract at any
+  pointee size given `OwnershipHasSize own size` and `LocalLifetimeAlive E L κ`.
+  At a mask containing `↑lftN ∪ ↑lrustN`, it uses `bor_acc` to expose
+  the length-correct old vector. The close wand takes a delayed replacement
+  vector and its ownership, refills the registered borrow, and uses the
+  original token fraction to restore the local context.
+  [Source write][unique-access] · [Write judgment][source-write] · [Lean declarations][unique-thms]
+- `type_assign_uniq_instr` uses this accessor for the source's one-cell
+  non-atomic assignment with evaluated paths. The second heap phase
+  installs the new value before the borrow closes. `type_assign_uniq`
+  sequences the instruction with a closed body and frames the residual type
+  context. The checked integer client writes twice, then passes the
+  returned reference to a continuation that also requires the original
+  local context. Its lifetime has two occurrences of the same parent.
+  [Source assignment][source-assign] · [Heap WP][lean-heap-wp] · [Typed client][unique-checks]
+- Extending the assignment to arbitrary paths and context extraction
+  requires the hasty path evaluation and context inclusion rules at those
+  interfaces. `read_uniq` requires the source `Copy` ownership laws and
+  the read contract returning the pool token and the original payload.
+  [Source read][unique-access] · [Source assignment and dereference][source-assign]
 - `uniq_mono` uses `bor_shorten` for the ownership arm and `bor_iff` to
   change the pointee proof. The shared arm uses intersection monotonicity
   and `lft_incl_acc`. `shr_type_incl` uses `ty_shr_mono` on the shared
@@ -177,6 +192,17 @@ with the other half, and recombines them into the full token at `κ`.
   `bor_shorten` for the unnested borrow. It also needs `bor_exists`,
   `bor_sep`, `bor_persistent_tok`, `bor_unnest`, and `lft_incl_glb`.
   [Borrow and dereference typing][reference-typing] · [Unique reborrow][unique-reborrow]
+
+At the frozen revision, the checked unique-reference source files have these
+SHA-256 hashes.
+
+| File | SHA-256 |
+| --- | --- |
+| [`typing/uniq_bor.v`][unique-access] | `c38d5b37b6cea2ba9dba2a74affca46bb9c667d06e6c2540ab92d818cb84abea` |
+| [`typing/lft_contexts.v`][local-loan] | `4ef1eeb3df38b8e9b7666a9117adc39a7521cdc16e3189491052ef2cf947de09` |
+| [`typing/programs.v`][source-write] | `e777ceb80a277cd31ffbba8d9a1b5044ae54405a08c9a8e7c99717cfda60702b` |
+| [`typing/int.v`][source-int] | `86977d35df74dd39495935e928ac1970f857a16e8ad795ddfbfa7748daf13571` |
+| [`lang/notation.v`][source-notation] | `9ad36eb70c713d97a9f35b46439cc0e96cc76c9dc548050b00852a1abc6c8ed7` |
 
 ## Remaining lifetime rules and adequacy
 
@@ -203,7 +229,8 @@ with the other half, and recombines them into the full token at `κ`.
 ## Targeted build
 
 ```sh
-lake build --wfail +Silmaril.Semantics.Rust.RustBelt.Lifetime.Checks
+lake build --wfail +Silmaril.Semantics.Rust.RustBelt.Lifetime.Checks \
+  +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Checks
 scripts/check-layout.sh
 ```
 
@@ -256,7 +283,12 @@ scripts/check-layout.sh
 [unique-access]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/uniq_bor.v#L132-158
 [shared-mono]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/shr_bor.v#L10-28
 [local-loan]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lft_contexts.v#L183-185
-[lean-typing]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Defs.lean
+[unique-thms]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Unique/Thms.lean
+[unique-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Unique/Checks.lean
+[source-write]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L58-64
+[source-assign]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L192-242
+[source-int]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/int.v#L9-16
+[source-notation]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lang/notation.v#L44-46
 [lean-heap-wp]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Operational/Iris/Lifting/Thms.lean
 [lean-adequacy]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Operational/Iris/Adequacy/Thms.lean
 [lean-soundness]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Thms.lean
