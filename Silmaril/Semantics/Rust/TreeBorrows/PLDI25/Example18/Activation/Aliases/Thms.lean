@@ -171,4 +171,45 @@ theorem activate_after_f_of_safe {programT programS : Program} {scalarRel : Scal
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Aliases.activate_after_f_of_safe
     argGT argGS atAfterF safe reached framed wfT size cleanup targetTree sourceTree
 
+/-- Invert the actual source store and replay its borrow effect on the target. The source
+successor is fixed and both stores establish the Active frame. -/
+theorem cousin_store_of_step {programT programS : Program} {scalarRel : ScalarRel}
+    {view : HeapletView} {owners : CallMap} {call : CallId} {root via : Sparse.NumericTag}
+    {cell : Sparse.Place} {loc : Location} {t s s' : Sparse.State} {nextS : Thread} (restT restS : Source.Expr)
+    (framed : FramedState scalarRel view owners call [root, via] cell.location loc (.reserved false) t s)
+    (wfT : Source.StateWF t)
+    (cleanup : LocalCleanup t s loc cell.location cell.tag)
+    (targetTree : CousinAllocation t loc root via call) (sourceTree : CousinAllocation s loc root via call)
+    (stepS : Step programS s (seq (.write (.place ⟨loc, via, 1⟩) (.val [.integer 10])) restS) nextS s') :
+    let t' := activatedCousinState t loc root via 0
+    let expectedS := activatedCousinState s loc root via 10
+    nextS = .inl (seq (.val [.poison]) restS) ∧ s' = expectedS ∧
+    Step programT t (seq (.write (.place ⟨loc, via, 1⟩) (.val [.integer 0])) restT)
+      (.inl (seq (.val [.poison]) restT)) t' ∧
+    FramedState scalarRel (activeView view [root, via] loc) owners call [root, via] cell.location loc .active
+      (activatedCousinState t loc root via 0) (activatedCousinState s loc root via 10) ∧
+    Source.StateWF (activatedCousinState t loc root via 0) ∧
+    ProtectedScalar (activeView view [root, via] loc) owners (activatedCousinState s loc root via 10) call [root, via] loc ∧
+    LocalCleanup (activatedCousinState t loc root via 0) (activatedCousinState s loc root via 10)
+      loc cell.location cell.tag ∧
+    (activatedCousinState t loc root via 0).heap loc = some (.integer 0) :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Aliases.cousin_store_of_step
+    restT restS framed wfT cleanup targetTree sourceTree stepS
+
+/-- The literal copy and dereference steps expose the two store redexes without changing state. -/
+theorem cousin_load_steps {programT programS : Program} {scalarRel : ScalarRel} {view : HeapletView}
+    {owners : CallMap} {call : CallId} {root via : Sparse.NumericTag}
+    {cell : Sparse.Place} {loc : Location} {t s : Sparse.State} (restT restS : Source.Expr)
+    (framed : FramedState scalarRel view owners call [root, via] cell.location loc (.reserved false) t s)
+    (size : cell.size = 1) (cleanup : LocalCleanup t s loc cell.location cell.tag) :
+    let pointer : Source.Expr := .val [.pointer loc via]
+    let afterCopyT := seq (.write (.deref pointer 1) (.val [.integer 0])) restT
+    let afterCopyS := seq (.write (.deref pointer 1) (.val [.integer 10])) restS
+    Step programT t (seq (.write (.deref (.copy (.place cell)) 1) (.val [.integer 0])) restT) (.inl afterCopyT) t ∧
+    Step programS s (seq (.write (.deref (.copy (.place cell)) 1) (.val [.integer 10])) restS) (.inl afterCopyS) s ∧
+    Step programT t afterCopyT (.inl (seq (.write (.place ⟨loc, via, 1⟩) (.val [.integer 0])) restT)) t ∧
+    Step programS s afterCopyS (.inl (seq (.write (.place ⟨loc, via, 1⟩) (.val [.integer 10])) restS)) s :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Aliases.cousin_load_steps
+    restT restS framed size cleanup
+
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation

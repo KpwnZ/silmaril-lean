@@ -217,14 +217,22 @@ private theorem prefix_divergence {n : Nat} {a b : Slot} (p : Prefix program n a
   | advance first unique _ ih =>
     exact ⟨fun fair => ih.mp (remove_first unique fair), fun fair => prepend_first first (ih.mpr fair)⟩
 
-theorem prefix_adequacy {m : Model} {t s : Sparse.State} {target source : Slot} {n : Nat}
+theorem prefix_adequacy_of_post_entry {m : Model} {t s : Sparse.State} {target source : Slot} {n : Nat}
     (targetPrefix : Prefix m.targetProgram n target (entryT m t))
     (sourcePrefix : Prefix m.sourceProgram n source (entryS m s))
-    (reserved : Reserved m t s)
-    (sourceSafe : PoolSafe (Example18.Activation.Step m.sourceProgram) (runtimePool (entryS m s))) :
+    (sourceSafe : PoolSafe (Example18.Activation.Step m.sourceProgram) (runtimePool (entryS m s)))
+    (postEntry :
+      (FairDiverges (Example18.Activation.Step m.targetProgram) (runtimePool (entryT m t)) →
+        FairDiverges (Example18.Activation.Step m.sourceProgram) (runtimePool (entryS m s))) ∧
+      (∀ {schedule : List Nat} {last : Pool} {v : Source.Result},
+        PoolSteps (Example18.Activation.Step m.targetProgram) (runtimePool (entryT m t)) schedule last →
+        last.threads[0]? = some (.inr v) →
+        ∃ schedule' sourceLast,
+          PoolSteps (Example18.Activation.Step m.sourceProgram) (runtimePool (entryS m s)) schedule' sourceLast ∧
+          sourceLast.threads[0]? = some (.inr (.val [])) ∧ Observe m (v, last.state) (.val [], sourceLast.state)) ∧
+      PoolSafe (Example18.Activation.Step m.targetProgram) (runtimePool (entryT m t))) :
     Refinement m target source := by
-  obtain ⟨fair, returns, targetSafe⟩ :=
-    Example18.PhaseScheduler.scheduler_adequacy reserved.programs reserved.world reserved.site sourceSafe
+  obtain ⟨fair, returns, targetSafe⟩ := postEntry
   refine ⟨?_, ?_, prefix_safe targetPrefix (lift_safe targetSafe), prefix_safe sourcePrefix (lift_safe sourceSafe)⟩
   · intro fromInitial
     exact (prefix_divergence sourcePrefix).mpr
@@ -234,5 +242,14 @@ theorem prefix_adequacy {m : Model} {t s : Sparse.State} {target source : Slot} 
     obtain ⟨sourceSchedule, sourceLast, sourceRun, sourceReturned, obs⟩ :=
       returns (restrict_run targetSafe targetRun).1 returned
     exact ⟨_, sourceLast, append_steps (prefix_run sourcePrefix) (lift_run sourceRun), sourceReturned, obs⟩
+
+theorem prefix_adequacy {m : Model} {t s : Sparse.State} {target source : Slot} {n : Nat}
+    (targetPrefix : Prefix m.targetProgram n target (entryT m t))
+    (sourcePrefix : Prefix m.sourceProgram n source (entryS m s))
+    (reserved : Reserved m t s)
+    (sourceSafe : PoolSafe (Example18.Activation.Step m.sourceProgram) (runtimePool (entryS m s))) :
+    Refinement m target source :=
+  prefix_adequacy_of_post_entry targetPrefix sourcePrefix sourceSafe
+    (Example18.PhaseScheduler.scheduler_adequacy reserved.programs reserved.world reserved.site sourceSafe)
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Adequacy
