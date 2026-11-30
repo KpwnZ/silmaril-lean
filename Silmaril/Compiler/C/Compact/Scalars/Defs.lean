@@ -58,6 +58,20 @@ inductive Expr where
 def Expr.type : Expr → IntType
   | .literal ty _ | .slot ty _ | .cast ty _ => ty
 
+/-- The integer result family over the same tree used by the fixture reader. -/
+abbrev TypedExpr (ty : IntType) := {expr : Expr // expr.type = ty}
+
+def Expr.typed (expr : Expr) : TypedExpr expr.type := ⟨expr, rfl⟩
+
+def TypedExpr.cast (destination : IntType) {source : IntType} (operand : TypedExpr source) :
+    TypedExpr destination :=
+  ⟨.cast destination operand.val, rfl⟩
+
+/-- Check the result type for a signed-`int` consumer. Conversions are explicit
+cast nodes. Scope and dynamic definedness are checked separately. -/
+def Expr.asSignedInt (expr : Expr) : Option (TypedExpr .int) :=
+  if h : expr.type = .int then some ⟨expr, h⟩ else none
+
 def Expr.depth : Expr → Nat
   | .literal .. | .slot .. => 1
   | .cast _ operand => operand.depth + 1
@@ -78,6 +92,10 @@ def Expr.eval (read : Nat → Option Int) : Expr → Except C0.Stop Int
       if ty.inRange value then return value
       else throw (.unsupported "compact scalar slot outside its type range")
   | .cast destination operand => do destination.cast (← operand.eval read)
+
+def TypedExpr.eval {ty : IntType} (read : Nat → Option Int) (expr : TypedExpr ty) :
+    Except C0.Stop Int :=
+  expr.val.eval read
 
 /-- Candidate dynamic side condition for templates. Check scope separately. -/
 def Expr.defined (read : Nat → Option Int) (expr : Expr) : Prop :=

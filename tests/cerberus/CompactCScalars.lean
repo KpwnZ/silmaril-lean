@@ -84,6 +84,11 @@ private def expectCoreInt (name : String) (result : Option Outcome) (expected : 
       check s!"{name}: expected {expected}, observed {actual}" (actual == expected)
   | _ => throw (IO.userError s!"{name}: Core ended with {(observation result).json.compress}")
 
+private def primitiveInt (name : String) : Except Outcome Val → IO Int
+  | .ok (.object (.integer value)) => pure value
+  | .ok _ => throw (IO.userError s!"{name}: expected an integer primitive result")
+  | .error outcome => throw (IO.userError s!"{name}: {(observation (some outcome)).json.compress}")
+
 private def checkAilCore (ail : Ail.TypedProgram) (bindings : Codec.FileBindings)
     (name : String) (inputs : List (IntType × Int)) (expected : Int) : IO Unit := do
   let some (symbol, _) := ail.2.functionDefinitions.find? (fun (sym, _) => sym.description == .id name)
@@ -99,6 +104,16 @@ private def casts (runtime : Functions.RuntimeInputs) : IO Unit := do
   let (_, unsigned) ← decodeFixture (include_str "compact-c-scalars/cast-unsigned.sexp")
   let (_, signed) ← decodeFixture (include_str "compact-c-scalars/cast-signed.sexp")
   let (_, literal) ← decodeFixture (include_str "compact-c-scalars/literal.sexp")
+  let some projected := unsigned.asSignedInt
+    | throw (IO.userError "signed-int projection rejected an explicit int result")
+  check "signed-int projection changed the tree" (projected.val == unsigned)
+  check "projected evaluation did not preserve the result"
+    ((projected.eval (withInput 257)).toOption == some 1)
+  check "signed-int projection admitted a narrow or long result"
+    (literal.asSignedInt.isNone && signed.asSignedInt.isNone)
+  let casted := TypedExpr.cast .int literal.typed
+  check "explicit typed cast did not produce an int result"
+    (casted.val.asSignedInt.isSome && (casted.eval (fun _ => none)).toOption == some 1)
   expectValue literal 0 1
   let ail ← frontend (include_str "compact-c-scalars/cast.c")
   let bindings ← checked ((elaborate runtime ail).mapError reprStr)
@@ -144,6 +159,20 @@ private def casts (runtime : Functions.RuntimeInputs) : IO Unit := do
     (!(Expr.decode (String.ofList (List.replicate 16384 ' ') ++ literal.encode [])).isOk)
   IO.println "PASS integer fixtures: nine compact/Ail/Core agreements and two signed range rejections with C0/Core wrap"
 
+private def integerBounds : IO Unit := do
+  let ranges : List (IntType × Int × Int) := [
+    (.schar, -128, 127), (.uchar, 0, 255),
+    (.int, -2147483648, 2147483647), (.uint, 0, 4294967295),
+    (.long, -9223372036854775808, 9223372036854775807), (.ulong, 0, 18446744073709551615)]
+  for (ty, lo, hi) in ranges do
+    let minValue ← primitiveInt "ivmin" (primitive (.ctor .ivMin) [.ctype ty.ctype])
+    let maxValue ← primitiveInt "ivmax" (primitive (.ctor .ivMax) [.ctype ty.ctype])
+    check s!"{ty.tag}: wrong Core integer bounds" (minValue == lo && maxValue == hi)
+    check s!"{ty.tag}: compact and Core disagree at a boundary"
+      (ty.inRange minValue && ty.inRange maxValue &&
+        !ty.inRange (minValue - 1) && !ty.inRange (maxValue + 1))
+  IO.println "PASS Core ivmin/ivmax and adjacent compact range checks for all six LP64 integer types"
+
 private def floating (runtime : Functions.RuntimeInputs) : IO Unit := do
   let ail ← frontend (include_str "compact-c-scalars/float.c")
   let bindings ← checked ((elaborate runtime ail).mapError reprStr)
@@ -159,13 +188,53 @@ private def floating (runtime : Functions.RuntimeInputs) : IO Unit := do
     expectCoreInt "binary64 sum/equality" ending expected
   IO.println "PASS binary64: nearest-even tie, representable increment, signed zero, infinities and NaN"
 
+/-- Invoke the pinned Core primitives directly on binary64 bit patterns. -/
+private def floatingPrimitives : IO Unit := do
+  let floatValue (bits : UInt64) : Val := .object (.floating ⟨bits⟩)
+  let negativeZero : UInt64 := 0x8000000000000000
+  let maxFinite : UInt64 := 0x7fefffffffffffff
+  let positiveInfinity : UInt64 := 0x7ff0000000000000
+  for (bits, expected) in [(negativeZero, negativeZero), (maxFinite, positiveInfinity)] do
+    let op := primitive (.bin .add) [floatValue bits, floatValue bits]
+    let .ok (.object (.floating actual)) := op
+      | throw (IO.userError "binary64 addition did not produce a floating object")
+    check s!"unexpected binary64 sum bits for {bits}" (actual.bits == expected)
+  let negativeInfinity : UInt64 := 0xfff0000000000000
+  let .ok (.object (.floating nan)) :=
+    primitive (.bin .add) [floatValue positiveInfinity, floatValue negativeInfinity]
+    | throw (IO.userError "sum of opposite infinities did not produce a floating object")
+  check "sum of opposite infinities did not produce NaN" nan.isNaN
+  let convert := fun bits => primitive (.ctor .ivFromFloat)
+    [.ctype IntType.int.ctype, floatValue bits]
+  let conversions : List (UInt64 × Int × Bool) := [
+    (0, 0, true), (negativeZero, 0, true),
+    (0x41dffffffff00000, 2147483647, true), -- 2147483647.75
+    (0xc1e0000000180000, -2147483648, true), -- -2147483648.75
+    (0x41e0000000000000, 2147483648, false),
+    (0xc1e0000000200000, -2147483649, false)]
+  for (bits, expected, inRange) in conversions do
+    let actual ← primitiveInt "ivfromfloat" (convert bits)
+    check s!"unexpected binary64 truncation or int range for {bits}"
+      (actual == expected && IntType.int.inRange actual == inRange)
+  for bits in [positiveInfinity, negativeInfinity, 0x7ff8000000000001] do
+    match convert bits with
+    | .error (.unsupported "Cerberus Z.of_float overflow exception on NaN or infinity") => pure ()
+    | _ => throw (IO.userError "expected the Core nonfinite conversion stop")
+  IO.println "PASS direct Core binary64 primitives: signed-zero and overflow bits, signed-int range, NaN and infinity stops"
+
 private def namedArray (runtime : Functions.RuntimeInputs) : IO Unit := do
   let ail ← frontend (include_str "compact-c-scalars/string.c")
   let bindings ← checked ((elaborate runtime ail).mapError reprStr)
-  let [(symbol, .definition (_, .mk _ (.array (.mk _ (.basic (.integer .char))) (some 3))) initializer)]
-      := bindings.globs
+  let [(symbol, .definition (_, arrayType@(.mk _ (.array (.mk _ (.basic (.integer .char))) (some 3))))
+      initializer)] := bindings.globs
     | throw (IO.userError "expected one elaborated named char[3] definition")
   check "unexpected global initializer symbol" (symbol.description == .objectAddress "scalar_label")
+  let some (_, (_, _, pointerType@(.mk _ (.pointer _ (.mk _ (.basic (.integer .char))))), [], _, _)) :=
+    bindings.funInfo.find? (fun (sym, _) => sym.description == .id "scalar_decay")
+    | throw (IO.userError "expected char pointer return metadata from the decay getter")
+  let arraySize ← primitiveInt "array sizeof" (primitive (.ctor .ivSizeof) [.ctype arrayType])
+  let pointerSize ← primitiveInt "pointer sizeof" (primitive (.ctor .ivSizeof) [.ctype pointerType])
+  check "named array size including terminator or pointer size differs" (arraySize == 3 && pointerSize == 8)
   let initialized := run bindings.toFile ∅ 2000 ⟨.effectExpr initializer ∅, [], {}⟩
   let some (.defined (.object (.pointer pointer@(.allocated id address)))) := initialized.ending
     | throw (IO.userError "initializer did not yield an allocated pointer")
@@ -179,7 +248,7 @@ private def namedArray (runtime : Functions.RuntimeInputs) : IO Unit := do
     allocation.base == address && allocation.size == 3)
   let bytes := (List.range 3).map (fun offset => Mem.Concrete.readByte (address + offset) memory.bytes)
   check "named char array bytes or terminator differ" (bytes == [some 65, some 90, some 0])
-  IO.println "PASS named char array: actual initializer bytes [65, 90, 0], getter returns base with matching allocation ID"
+  IO.println "PASS named char array: bytes [65, 90, 0], matching base and allocation ID, Core sizeof array 3 and pointer 8"
 
 private def rejects (runtime : Functions.RuntimeInputs) : IO Unit := do
   for (source, expected) in [
@@ -187,6 +256,8 @@ private def rejects (runtime : Functions.RuntimeInputs) : IO Unit := do
         "unsupported: exact OCaml float_of_string translation is not ported"),
       ("int reject(double x) { return (int)x; }",
         "unsupported: integer cast source is not a direct integer"),
+      ("int reject(int x, double y) { return (double)x > y; }",
+        "unsupported: pointer-null cast destination is not a pointer"),
       ("double reject(double x) { return x; }",
         "defined-function variadics, noreturn or unsupported return types are not ported")] do
     let ail ← frontend source
@@ -196,7 +267,7 @@ private def rejects (runtime : Functions.RuntimeInputs) : IO Unit := do
     | _ => throw (IO.userError s!"expected elaboration rejection for {source}")
   let anonymous ← frontend "const char *reject(void) { return \"AZ\"; }"
   check "anonymous string literal unexpectedly elaborated" (!(elaborate runtime anonymous).isOk)
-  IO.println "PASS selected Ail elaborator rejects float literal, explicit float cast, float return and anonymous string object"
+  IO.println "PASS selected Ail elaborator rejects float literal, explicit float casts, float return and anonymous string object"
 
 def main : List String → IO Unit
   | ["--render", path] => do
@@ -205,7 +276,9 @@ def main : List String → IO Unit
   | [] => do
       let runtime ← runtimeFromCapture
       casts runtime
+      integerBounds
       floating runtime
+      floatingPrimitives
       namedArray runtime
       rejects runtime
   | _ => throw (IO.userError "expected no arguments or --render PATH")

@@ -34,6 +34,18 @@ theorem eval_inRange (read : Nat → Option Int) (expr : Expr) {value : Int}
     (evaluated : expr.eval read = .ok value) : expr.type.inRange value = true :=
   Proofs.Compiler.C.Compact.Scalars.eval_inRange read expr evaluated
 
+theorem TypedExpr.eval_inRange {ty : IntType} (read : Nat → Option Int) (expr : TypedExpr ty)
+    {value : Int} (evaluated : expr.eval read = .ok value) : ty.inRange value = true := by
+  simpa only [expr.property] using Scalars.eval_inRange read expr.val evaluated
+
+theorem asSignedInt_of_type {expr : Expr} (isInt : expr.type = .int) :
+    expr.asSignedInt = some ⟨expr, isInt⟩ := by
+  simp [Expr.asSignedInt, isInt]
+
+theorem asSignedInt_value {expr : Expr} {typed : TypedExpr .int}
+    (projected : expr.asSignedInt = some typed) : typed.val = expr :=
+  Proofs.Compiler.C.Compact.Scalars.asSignedInt_value projected
+
 /-- Successful scalar evaluation agrees with C0 on the canonical Ail
 expression. The corresponding reads, including object identities in the
 activation, are supplied by the caller. -/

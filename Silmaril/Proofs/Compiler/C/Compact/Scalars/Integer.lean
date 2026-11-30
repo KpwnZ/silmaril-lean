@@ -9,6 +9,14 @@ open Silmaril.Compiler.C.Compact.Scalars
 open Silmaril.Compile.C Silmaril.Compile.C.Sem
 open Silmaril.Cerberus
 
+theorem asSignedInt_value {expr : Expr} {typed : TypedExpr .int}
+    (projected : expr.asSignedInt = some typed) : typed.val = expr := by
+  unfold Expr.asSignedInt at projected
+  split at projected
+  · cases projected
+    rfl
+  · contradiction
+
 private theorem modulus_twice (ty : IntType) :
     (2 : Int) ^ (8 * ty.bytes) = 2 * (2 : Int) ^ (8 * ty.bytes - 1) := by
   cases ty <;> decide
