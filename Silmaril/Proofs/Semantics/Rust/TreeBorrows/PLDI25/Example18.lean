@@ -82,7 +82,7 @@ private theorem activated_shape {s : Sparse.State} {call : CallId} {tag : Tag} {
     (wf : Source.StateWF s) (retag : ActivatedRetag s call tag loc) :
     ∀ b tree, s.blocks b = some tree → ∀ off,
       ActivatedExit (tree.map (Sparse.Item.project off)) s.calls call (writerAt tag loc b off) := by
-  obtain ⟨writerTree, writer, hw, mw, tagEq, prot, act⟩ := retag.active
+  obtain ⟨writerTree, writer, hw, mw, tagEq, prot, writerActive⟩ := retag.active
   intro b tree hb off
   let event : Sparse.Item → Option (Tag × Access) := fun item =>
     if item.info.protector.map Protector.call == some call &&
@@ -111,15 +111,24 @@ private theorem activated_shape {s : Sparse.State} {call : CallId} {tag : Tag} {
     have sameTree := Option.some.inj (hb.symm.trans hw)
     subst tree
     have nd := unique_at wf hw
-    have writerInit : (writer.effective loc.2).init = .initialized := by simp [act]
-    have writerActive : (writer.effective loc.2).permission = .active := by simp [act]
+    have writerInit : (writer.effective loc.2).init = .initialized := by
+      have valid := wf.items _ _ hw writer mw
+      cases entry : writer.entries loc.2 with
+      | none =>
+        have defaultActive : writer.info.defaultPerm = .active := by
+          simpa [Sparse.Item.effective, entry] using writerActive
+        exact (valid.defaultValid defaultActive).elim
+      | some perm =>
+        have active : perm.permission = .active := by
+          simpa [Sparse.Item.effective, entry] using writerActive
+        simpa [Sparse.Item.effective, entry] using valid.initialized loc.2 perm entry active
     have one : writerAt tag loc loc.1 loc.2 = some tag := by simp [writerAt]
     rw [one]
     refine ⟨?_, ?_, ?_⟩
     · rw [snapshot]
       change writerTree.filterMap event = [(tag, .write)]
       apply filter_single nd mw
-      · simp [event, prot, act, tagEq]
+      · simp [event, prot, writerInit, writerActive, tagEq]
       · intro item mem hit
         exact eq_of_path nd mem mw ((scheduled item mem hit).2.trans tagEq.symm)
     · intro via hVia node hNode pref

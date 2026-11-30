@@ -51,9 +51,10 @@ private witness lost by this update was for that scalar. Cross-call tag
 disjointness keeps the other calls' private witnesses available. The runtime
 protector still participates in the next snapshot.
 
-`match_published_exit` uses the interpreted empty token to derive liveness and
-uses source well-formedness to derive initialized Active ancestors and exclude
-initialized cousins with live protectors. Unique tags and the runtime retag
+`match_published_exit` derives liveness from the interpreted empty token.
+Source well-formedness supplies initialization at the writer and Active,
+initialized ancestors. It rules out initialized cousins with live protectors.
+Unique tags and the runtime retag
 footprint give exactly one write at the scalar and an empty snapshot at every
 other block and signed offset. The singleton plan covers the snapshot.
 The forward relation transfers the scheduled access and its constraints to the
@@ -80,9 +81,10 @@ use the finite no-fork interface. [#5959](https://github.com/hiloopai/silmaril-l
 
 - The exact runtime premises at the site are `ActivatedRetag.active` and
   `ActivatedRetag.footprint`. The first gives the strong protector installed
-  by the one-scalar mutable retag and an initialized Active entry at the
-  published location. The second says every initialized operational entry for
-  that call is at that block and offset and has that tag. An empty logical
+  by the one-scalar mutable retag and Active permission at the published
+  location. Well-formedness supplies initialization. The second confines
+  every initialized operational entry for the call to that block, offset,
+  and tag. An empty logical
   payload gives liveness. The operational footprint needs a separate history
   or ownership argument through retag, activation, the unknown calls, the
   source-only write, and local deallocation. The forward state relation and

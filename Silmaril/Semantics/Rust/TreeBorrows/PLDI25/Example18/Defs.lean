@@ -142,7 +142,7 @@ after the unknown calls and the source-only write. -/
 structure ActivatedRetag (s : Sparse.State) (call : CallId) (tag : Tag) (loc : Location) : Prop where
   active : ∃ tree item, s.blocks loc.1 = some tree ∧ item ∈ tree ∧
     item.info.path = tag ∧ item.info.protector = some ⟨call, .strong⟩ ∧
-    item.effective loc.2 = ⟨.initialized, .active⟩
+    (item.effective loc.2).permission = .active
   footprint : ∀ b tree, s.blocks b = some tree → ∀ item ∈ tree, ∀ off,
     item.info.protector.map Protector.call = some call →
     (item.effective off).init = .initialized → b = loc.1 ∧ off = loc.2 ∧ item.info.path = tag
