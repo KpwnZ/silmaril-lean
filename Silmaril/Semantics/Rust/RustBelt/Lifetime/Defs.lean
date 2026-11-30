@@ -185,7 +185,8 @@ inductive BorrowState where
 
 abbrev SliceMap (V : Type) := Std.ExtTreeMap SliceName V compare
 abbrev BorrowMap := SliceMap BorrowState
-abbrev BorrowGhostMap := SliceMap (Qp × Agree (DiscreteO BorrowState))
+abbrev BorrowGhostState := Qp × Agree (DiscreteO BorrowState)
+abbrev BorrowGhostMap := SliceMap BorrowGhostState
 abbrev InheritanceSet := Std.ExtTreeSet SliceName compare
 abbrev InheritanceGhost := DisjointLeibnizSet InheritanceSet
 
@@ -193,10 +194,15 @@ def borrow_filled : BorrowState → Bool
   | .stored => true
   | _ => false
 
+/-- The fraction and agreed state at one slice of `borUR`
+(`model/definitions.v:41,80,194–195`). -/
+def borrow_ghost_state (q : Qp) (s : BorrowState) : BorrowGhostState :=
+  (q, toAgree (DiscreteO.mk s))
+
 /-- Borrow authority records the full fraction and agreed state at each slice
 (`to_borUR`, `model/definitions.v:80`). -/
 def to_borrow_map (B : BorrowMap) : BorrowGhostMap :=
-  Iris.Std.PartialMap.map (M := SliceMap) (fun s => (1, toAgree (DiscreteO.mk s))) B
+  Iris.Std.PartialMap.map (M := SliceMap) (borrow_ghost_state 1) B
 
 /-- Materialize the finite inheritance set as a box map with a uniform flag. -/
 def inheritance_flags (S : InheritanceSet) (filled : Bool) : SliceMap Bool :=
@@ -217,6 +223,15 @@ abbrev own_count (n : IntersectionNames) (x : Auth Nat) : IProp GF :=
 abbrev own_inheritance (n : IntersectionNames) (x : Auth InheritanceGhost) : IProp GF :=
   iOwn (F := constOF (Auth InheritanceGhost)) n.inheritance x
 
+/-- Indexed borrow ownership at the registered borrow name. The stored case
+is `idx_bor_own` (`model/definitions.v:96–100,192–195`). The reborrowed
+case is the fragment retained by `raw_bor_unnest` for restoration
+(`model/reborrow.v:41–44,77–83`). -/
+def indexed_borrow_own (γ : GName) (κ : Lft) (i : SliceName) (q : Qp)
+    (s : BorrowState) : IProp GF :=
+  iprop(∃ n, intersection_registered γ κ n ∗
+    own_borrow n (◯ (PartialMap.singleton i (borrow_ghost_state q s) : BorrowGhostMap)))
+
 /-- A reborrow ticket uses the count name registered for its target
 (`own_cnt`, `model/definitions.v:102–105`). -/
 def count_ticket (γ : GName) (κ : Lft) (count : Nat) : IProp GF :=
@@ -228,6 +243,14 @@ noncomputable def borrow_accounting (γa γ : GName) (κ : Lft) : BorrowState �
   | .stored => iprop(True)
   | .opened q => lft_tok γa q κ
   | .reborrowed κ' => iprop(⌜lft_strict κ κ'⌝ ∗ count_ticket γ κ' 1)
+
+/-- Live borrow storage at a known map, the body of `lft_bor_alive`
+(`model/definitions.v:119–123`). -/
+noncomputable def entry_borrow_alive (γa γ : GName) (κ : Lft) (n : IntersectionNames)
+    (B : BorrowMap) (Pb : IProp GF) : IProp GF :=
+  iprop(own_borrow n (● to_borrow_map B) ∗
+    box borN (Iris.Std.PartialMap.map (M := SliceMap) borrow_filled B) Pb ∗
+    ([∗map] _i ↦ s ∈ B, borrow_accounting γa γ κ s))
 
 /-- Dead borrow storage keeps the same slice keys, all in the stored state
 with empty box slots (`model/definitions.v:125–128`). -/
@@ -250,12 +273,27 @@ the alive strict subintersections (`model/definitions.v:135–158`). -/
 noncomputable def entry_alive (γa γ : GName) (κ : Lft) (n : IntersectionNames)
     (B : BorrowMap) : IProp GF :=
   iprop(∃ (Pb Pi : IProp GF) (count : Nat),
-    own_borrow n (● to_borrow_map B) ∗ box borN (Iris.Std.PartialMap.map (M := SliceMap) borrow_filled B) Pb ∗
-    ([∗map] _i ↦ s ∈ B, borrow_accounting γa γ κ s) ∗
+    entry_borrow_alive γa γ κ n B Pb ∗
     own_count n (● count) ∗
     (entry_borrow_dead n -∗ ▷ Pb -∗ lft_dead γa κ ={↑borN}=∗
       entry_borrow_dead n ∗ ▷ Pi ∗ own_count n (◯ count)) ∗
     entry_inheritance n false Pi)
+
+/-- The alive entries available to a death continuation. Coverage of the
+registered strict subintersections is a premise of the transition using them
+(`model/definitions.v:135–139`, `model/creation.v:17–19,40–50`). -/
+noncomputable def alive_intersection_entries (γa γ : GName) (K : IntersectionMap) : IProp GF :=
+  intersection_entries (fun κ n => iprop(∃ B, entry_alive γa γ κ n B)) K
+
+/-- A death continuation over a fixed registry and its supplied live
+subintersections (`model/definitions.v:135–148`). The count authority lives
+outside this wand, alongside the dying entry's borrow and inheritance storage. -/
+noncomputable def entry_death_shift (γa γ : GName) (κ : Lft) (n : IntersectionNames)
+    (I K : IntersectionMap) (Pb Pi : IProp GF) (count : Nat) : IProp GF :=
+  iprop(own_intersections γ I -∗ alive_intersection_entries γa γ K -∗
+    entry_borrow_dead n -∗ ▷ Pb -∗ lft_dead γa κ ={↑borN}=∗
+    own_intersections γ I ∗ alive_intersection_entries γa γ K ∗
+    entry_borrow_dead n ∗ ▷ Pi ∗ own_count n (◯ count))
 
 /-- The dead entry retains borrow and inheritance storage and holds a zero
 count authority (`model/definitions.v:164–168`). -/
