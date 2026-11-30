@@ -156,8 +156,9 @@ inductive At (file : Bytes) (header : Header) : BTree → Prop
       (∀ child ∈ children, At file header child) →
       At file header (.node number interior children)
 
-/-- Every leaf is at depth `height` below the root. Interior pages always
-have a child (the rightmost one), so no subtree is vacuously uniform. -/
+/-- Every leaf is at depth `height` below the root. `Uniform` alone accepts a
+node without children; together with `BTree.At` (children are the page's
+children, which include the rightmost one) no subtree is vacuously uniform. -/
 inductive Uniform : Nat → BTree → Prop
   | leaf {number : Nat} {contents : Leaf} : Uniform 0 (.leaf number contents)
   | node {height number : Nat} {interior : Interior.Node} {children : List BTree} :
@@ -204,7 +205,7 @@ def BTree.entries : BTree → List Entry
 starts each tree (`sqlite3.c` 84037). -/
 def largestInt64 : Int := 2 ^ 63 - 1
 
-/-- The rowid order of `checkTreePage` (`sqlite3.c` 83727–83806), stated over
+/-- The rowid order of `checkTreePage` (`sqlite3.c` 83722–83813), stated over
 the in-order sequence followed by the initial bound, which acts as a
 separator:
 
@@ -311,7 +312,7 @@ def buildAll (build : Nat → Nat → Option (BTree × Nat)) :
 /-- Build the tree of height `height` at `number`, reading at most `budget`
 pages, and return the unused budget. A leaf is accepted only at height 0 and
 an interior page only above it, so every leaf ends at the same depth. The
-budget bounds the work on any file, cyclic ones included. -/
+budget bounds the pages read on any file, cyclic ones included. -/
 def build (file : Bytes) (header : Header) : Nat → Nat → Nat → Option (BTree × Nat)
   | _, 0, _ => none
   | height, budget + 1, number =>

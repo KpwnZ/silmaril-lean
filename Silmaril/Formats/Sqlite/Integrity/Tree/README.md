@@ -57,7 +57,8 @@ page checks its **rightmost child first, against the bound it received**
 (83731), so the trailing child inherits its parent's bound. It then sets
 `keyCanBeEqual = 0` (83732). For each cell, from the last, it checks the cell's
 rowid against `maxKey` (83771), which is the smallest key reported by everything
-to its right (`*piMinKey`, 83813). The check is strict, since `keyCanBeEqual` is
+to its right (`*piMinKey`, 83813: the leftmost key checked there, or the
+bound if that part is empty). The check is strict, since `keyCanBeEqual` is
 0 for interior cells. It then checks the left child with the cell's rowid as
 bound (83801). Inside each call `keyCanBeEqual` starts at 1, so only the first key
 checked below a bound may equal it (83775). Each tree starts with
@@ -86,10 +87,12 @@ subtree, so the equality case occurs in practice (`Examples.lean`).
 2. finds the height along the leftmost path (`leftHeight?`, at most 20 levels);
 3. builds the tree at exactly that height (`build`): a leaf is accepted only at
    height 0 and an interior page only above it, so all leaves end at one depth.
-   A page budget of `pageCount` bounds the work on any file, cyclic ones
-   included;
+   A page budget of `pageCount` bounds the pages read on any file, cyclic
+   ones included;
 4. checks `nodup`, `range` and the per-page conditions, and runs
-   `sqliteOrderOk`.
+   `sqliteOrderOk`. The `nodup` check is core's pairwise `List.Nodup`
+   decision, quadratic in the number of pages; a sorted check would be
+   linear. Fine for fixtures, not tuned for large files.
 
 ### Unsupported is not invalid
 
@@ -105,6 +108,14 @@ trees that break a rule here. Outside the class:
 
 ### Where this is stricter or narrower than stock
 
+- Leaves inherit the landed leaf contract's strictness: a malformed record
+  header or an empty payload is rejected (`cellAt`, see the `Integrity`
+  README), where `checkTreePage` checks only "Bad cell header size" (83764).
+- Conversely, `TableTree` accepts non-root pages with no cells (an empty leaf,
+  or an interior page with only a rightmost child). `checkTreePage` accepts
+  them too, but SQLite's cursor treats a descent into them as corrupt
+  (`moveToChild`, 78231), so reading rows through a cursor fails on them.
+  "Well-shaped" here means the checks listed above, nothing more.
 - A child pointer of 0 leaves no tree here. `checkTreePage` returns early for
   page 0 without a message (83669).
 - `nodup` is per tree. Stock's `checkRef` bitmap spans all trees, the freelist
