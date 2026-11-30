@@ -42,6 +42,18 @@ theorem pending_step {m : Model} {fs : List Footprint} {j i : Nat} {parent child
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Finite.pending_step
     programs policy split pending safe apart actual
 
+/-- With the pending fork consumed, every actual edge stays in the same
+ordinary relation and has an empty spawn list. -/
+theorem match_settled_step {m : Model} {fs : List Footprint} {t s t' : Pool}
+    {i : Nat} {spawned : List Source.Expr}
+    (programs : RelatedPrograms m) (policy : Policy m fs)
+    (related : Aliases.Related m fs t s) (safe : Safe m.sourceProgram s)
+    (actual : Step m.targetProgram t i spawned t') :
+    spawned = [] ∧ ∃ n s', Steps m.sourceProgram s (List.replicate n i) s' ∧
+      Aliases.Related m fs t' s' ∧ (n = 0 → physicalRank t' i < physicalRank t i) :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Finite.match_settled_step
+    programs policy related safe actual
+
 /-- Each actual step matches at the same physical index. A birth takes one real source fork
 and grows the current footprint policy. -/
 theorem match_step {m : Model} {fs : List Footprint} {t s t' : Pool} {i : Nat} {spawned : List Source.Expr}
