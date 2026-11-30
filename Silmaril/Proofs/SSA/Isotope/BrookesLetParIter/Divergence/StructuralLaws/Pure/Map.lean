@@ -18,7 +18,7 @@ open Silmaril.Isotope.LetIter.ProofRelevant.Semantics
 open Silmaril.Semantics.Brookes.Divergence
 
 private def mapReturn {R S : Type} (p : Lowered R) (f : R → S) : Lowered S :=
-  ⟨p.Control, p.entry, p.machine.mapReturn f⟩
+  ⟨p.Control, p.entry, p.machine.mapReturnForStructuralLaws f⟩
 
 private theorem map_at_return {R S : Type} (p : Lowered R) (f : R → S) :
     (p.bind fun a => .returning (f a)).MutuallySimulates (mapReturn p f) :=

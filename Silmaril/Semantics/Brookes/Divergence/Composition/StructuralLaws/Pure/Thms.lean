@@ -34,12 +34,12 @@ theorem Machine.compare_return_controls {X : Type x} {V : Type y}
   Proofs.Semantics.Brookes.Divergence.Composition.StructuralLaws.Pure.compare_return_controls hp hq
 
 theorem Machine.map_return_iso {X : Type x} {C : Type c} (p : Machine Store X A) (f : A → C) :
-    p.ControlIso (p.mapReturn f) (Equiv.refl X) f :=
+    p.ControlIso (p.mapReturnForStructuralLaws f) (Equiv.refl X) f :=
   Proofs.Semantics.Brookes.Divergence.Composition.StructuralLaws.Pure.map_return_iso p f
 
 theorem Machine.parallel_map_return_iso {X : Type x} {V : Type y} {C : Type c} {D : Type d}
     (p : Machine Store X A) (q : Machine Store V B) (f : A → C) (g : B → D) :
-    (p.parallel q).ControlIso ((p.mapReturn f).parallel (q.mapReturn g))
+    (p.parallel q).ControlIso ((p.mapReturnForStructuralLaws f).parallel (q.mapReturnForStructuralLaws g))
       (Equiv.refl (X × V)) (Prod.map f g) :=
   Proofs.Semantics.Brookes.Divergence.Composition.StructuralLaws.Pure.parallel_map_return_iso p q f g
 
