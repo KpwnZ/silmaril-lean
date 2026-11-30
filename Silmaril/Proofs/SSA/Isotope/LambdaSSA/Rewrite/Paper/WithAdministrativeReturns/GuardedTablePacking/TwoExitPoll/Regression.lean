@@ -18,6 +18,8 @@ import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministr
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.RequestTrees.Thms
 meta import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.RequestTrees.Thms
 
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.Example.Thms
+
 namespace Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll.Tests
 
 open Paper.WithAdministrativeReturns.BitFragment.Recursive (Code)
@@ -512,5 +514,36 @@ example : WithGuardedTablePacking.Valid nested.withExit_typed.hasType
       (prefix_eq_of_valid (FiniteFibers.valid_withExit swap_simulation swap_onto exitRoute_typed) q))
 
 end RequestTreeOutlining
+
+namespace OrderedBitExits
+
+open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.OrderedExits
+  (Bits)
+open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.OrderedExits.Example
+  (cycle padded cycleWord reaches_each_exit changed_exit_no_replay padding_replay run_word)
+open Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.NTable.OrderedReflection
+  (prefixObserve)
+
+example (i : Fin 3) :
+    ∃ w, (.ok (i.val, encodeBit (bit true)), w) ∈ (prefixObserve (cycle 2).source false).outcomes :=
+  reaches_each_exit i
+
+example (i : Fin 3) :
+    (.ok (i.val, encodeBit (bit true)), cycleWord) ∈ (prefixObserve (cycle 2).source false).outcomes
+      ↔ i = 2 := by
+  rw [run_word]
+  constructor
+  · intro eq
+    exact Fin.ext (congrArg Prod.fst (Except.ok.inj eq))
+  · rintro rfl
+    rfl
+
+example : ¬ WithPhaseUniformity.Eqv false [Bit] (cycle 2).source (cycle 1).source (Bits 3) :=
+  changed_exit_no_replay
+
+example : WithPhaseUniformity.Eqv false [Bit] (cycle 2).source (padded 2).source (Bits 3) :=
+  padding_replay 2
+
+end OrderedBitExits
 
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll.Tests
