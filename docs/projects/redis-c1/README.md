@@ -30,6 +30,9 @@ documentation, image and module identities are in [reference.json](reference.jso
 - [Experimental stable-slot Cluster routing](experimental/stable-cluster.md)
   covers the decoded five-command core on a fixed owner map, with proofs
   and three-primary routing probes.
+- [Experimental single-slot migration](experimental/slot-migration.md)
+  extends that core with ASK, one-shot ASKING and TRYAGAIN during a legacy
+  slot migration.
 - [Experimental typed admissible histories](experimental/admissible-histories.md)
   connect completed client histories to exact serial replies and ending stores.
   [Evidence shard](experimental/admissible-histories.toml)
