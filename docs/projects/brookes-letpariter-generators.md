@@ -15,7 +15,7 @@ specified derivations and their direct machine presentations.
 
 | Constructors | Status for divergence-sensitive observations |
 | --- | --- |
-| `refl`, `symm`, `trans` | Machine-level structural properties of mutual observation inclusion. The typed interpretation beyond specific presentations is open. |
+| `refl`, `symm`, `trans` | Structural properties of mutual observation inclusion at the machine level. |
 | `native` | Open. The imported typed LetIter equations require a separate assessment. |
 | `rename`, `bsubst` | Open for typed renaming and simultaneous pure bound substitution. |
 | `op`, `let₁`, `pair`, `let₂`, `inl`, `inr`, `case`, `abort`, `iter` | Open for these typed congruence constructors. |
@@ -63,9 +63,11 @@ two visible seed accesses and the first acquire. From the same free store,
 a schedule can start with the writer's write edge. The phase marker allows
 all these schedules on both endpoints. This is the obstacle to using this
 instance as a counterexample. The scope is the direct case dispatch for
-a body whose syntax always constructs the continue summand. It leaves
-returning or mixed bodies and arbitrary syntax lowering open.
-[Schedule witnesses][schedules]
+a body whose syntax always constructs the continue summand. Transport
+of this positive comparison to canonical `lower` from #5727 remains open,
+as does a general quotient result for `LetParIter.Equiv` under these raw
+observations.
+[Schedule witnesses][schedules] · [Canonical lowering][5727]
 
 ## Dependencies and checks
 
@@ -89,3 +91,4 @@ lake env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/BrookesLetPar
 [5681]: https://github.com/hiloopai/silmaril-lean/pull/5681
 [5695]: https://github.com/hiloopai/silmaril-lean/pull/5695
 [5700]: https://github.com/hiloopai/silmaril-lean/pull/5700
+[5727]: https://github.com/hiloopai/silmaril-lean/pull/5727
