@@ -14,6 +14,10 @@ namespace Silmaril.Computability.BusyBeaver.TableCode
 @[simp] theorem decode_encode (p : Program) : (encode p).decode = p :=
   Proofs.decode_encode p
 
+/-- Canonical encoding preserves the blank-start halting predicate. -/
+theorem halts_encode (p : Program) : (encode p).Halts ↔ p.machine.haltTime.Dom :=
+  Iff.of_eq (congrArg (fun q : Program => q.machine.haltTime.Dom) (decode_encode p))
+
 /-- Canonicalizing redundant codes preserves the represented typed program. -/
 @[simp] theorem normalize_decode (p : TableCode) : p.normalize.decode = p.decode :=
   decode_encode p.decode
