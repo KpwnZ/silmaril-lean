@@ -10,11 +10,10 @@ the production byte-based budget and require EOF.
 
 The selected layer uses the existing production tight operand parser before
 looking for a range operator. Leading range punctuation can omit the lower
-operand. Each written endpoint is one legacy tight operand, so calls,
-methods, borrow and dereference bind inside endpoints. A range may be the
-right operand of plain assignment, and assignment still associates to the
-right. Both selections share the assignment continuation. Parenthesized
-legacy operands and calls keep their existing child grammar.
+operand. Legacy tight operands include calls, methods, borrow and
+dereference. A range may be the right operand of plain assignment, and
+assignment associates to the right. Both selections share the existing
+assignment continuation.
 [Production parser](../../Silmaril/Languages/Rust/Grammar/Parser.lean)
 
 The operator reuses #6502's longest match over #6462's grouped punctuation.
@@ -28,6 +27,34 @@ diagnostic. A second range operator commits to a chain diagnostic, including
 in the upper endpoint's first position. A following equals or other
 unsupported suffix gives an expected range end diagnostic at that sibling.
 Those commitments apply to `.ranges`.
+
+## Parenthesized composition
+
+A parenthesis at the head of a selected tight operand can start another
+selected expression. This applies to a bare operand, either range endpoint,
+or the start of a selected assignment right operand. The lookahead marks a
+group when it finds a longest dot compound in its children, walking sibling
+lists and only parenthesis child lists. It leaves other delimiter kinds opaque
+and descends on structurally smaller input. A marker chooses the selected
+group branch, so a malformed inner range reports its own error. Unmarked
+groups use the existing legacy tight parser.
+
+The selected child uses the closing delimiter's start byte as its EOF. Its
+result must consume all children. For example, an inclusive operator before
+the close reports an empty expected-end span at the closing byte, and a
+comma left by a range is trailing input inside the group. The parser then
+consumes the single parenthesis tree and resumes at its original outer
+siblings. An outer range still needs EOF, comma, or semicolon after its
+endpoint. A standalone group leaves any following nonassignment,
+nonrange siblings for the caller. The complete entry reports those siblings
+as trailing input. A plain assignment sign after a selected group is rejected
+as an unsupported target at the sign.
+
+`RangeEnabledExpr.group` records both original delimiter spans and the
+selected child. `rangeWithGroup` keeps either or both groups as endpoints
+and preserves the outer operator's individual leaf spans. Ranges with
+legacy endpoints continue to use the original range constructor.
+`(1..2)..=(3..4)` and `r=((1..2))` exercise the composition.
 
 ## Compatibility and proof scope
 
@@ -43,28 +70,37 @@ range result cannot enter them.
 
 The independent `SelectedExprPrefix` uses #6519's tighter spines and
 assignment-token relation, #6502's written operator and boundary relations,
-and #6462's compound witness for deciding range lookahead. The constructors
-record the exact range and its suffix and permit assignment above it.
+and #6462's compound witness for deciding range lookahead. `ParenRangeDot`
+specifies selection independently. `SelectedTightPrefix.paren` requires a
+complete independent child derivation at close-byte EOF and preserves the
+outer suffix. The constructors record exact ASTs and allow assignment above
+a range.
 `expressionPrefix_ranges_of_derivation` realizes every derivation.
 `expressionPrefix_ranges_iff` recovers the exact derivation for a successful
 production result on independently derivable inputs, using determinism
 on that scope. `expressionWith_ranges_of_derivation` adds the complete
 entry's EOF decision and first trailing-input span.
+`expressionPrefix_ranges_paren_of_child` exposes the focused group result
+when the outer suffix starts neither another range nor assignment.
 [Relations](../../Silmaril/Languages/Rust/Grammar/ExprPrecedence/SelectedRange/Defs.lean)
 [Theorems](../../Silmaril/Languages/Rust/Grammar/ExprPrecedence/SelectedRange/Thms.lean)
 
 Atom internals and grouped arguments are the #6519 production delegates.
 Methods with written type arguments on an outer spine remain outside its
 independent spine proof. The supplied fuel indexes each judgement. The
-expression layer spends one step before either tight endpoint or a recursive
-assignment right operand. The #6519 spines account for their recursive
-steps. Exhaustion uses the ordinary production diagnostic, with no universal
-fuel adequacy claim for the atom or argument delegates.
+expression layer spends one step before a tight endpoint, a selected
+parenthesis child, or a recursive assignment right operand. A selected
+child inherits the decremented fuel and does not receive a fresh byte
+budget. The proof inducts on that fuel, and the #6519 spines account for
+legacy tight recursion. With fuel 3 `((..))` succeeds. With fuel 2 it
+exhausts at the innermost first dot. There is no universal adequacy claim
+for the atom or argument delegates.
 
-Range selection covers one sibling level and its right assignment spine.
-Range operands inside parentheses, calls or blocks, range assignment targets,
-nested or chained ranges and richer operators are outside this slice. Type,
-place and other semantic validation and lowering are also outside it.
+Calls, unary operands and block bodies still use the legacy grammar within
+their own children. Postfix application to a selected group, tuples, range
+assignment targets, unparenthesized nested or chained ranges, and richer
+operators are outside this slice. Type, place and other semantic validation
+and lowering are also outside it.
 
 ## Rust 1.85.0 Edition 2024 probes
 
@@ -77,6 +113,11 @@ ending in a range pass all three phases. The split inclusive spelling,
 ellipsis, a longer joint dot run, unparenthesized chaining and an assignment
 to a range fail at root parsing in the reproduced cases. Rust parses
 `1..=..2` and reaches metadata, where the endpoint types disagree. The
-selected layer deliberately excludes that nested prefix endpoint.
+selected layer excludes that unparenthesized prefix endpoint. Parenthesized
+ranges at either endpoint and on the assignment right side pass all three
+phases. Inner or outer chaining, inner ellipsis and a missing inclusive end
+before the close fail during root parsing. Rust also admits borrowing or
+calling a method on a grouped range and tuple endpoints, which remain outside
+this selected composition.
 [Pinned precedence table](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/expressions.md#expression-precedence)
 [#6113 upstream pins](rust-syntax-coverage.md#pinned-upstream-references)

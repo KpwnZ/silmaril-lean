@@ -802,47 +802,72 @@ public def typePrefix (eofByte : Nat) (trees : List TokenTree) :
   let (ty, rest) ← parseTy (budget eofByte) ⟨trees, eofByte⟩
   return (ty, rest.trees)
 
-private def atRangeDot (c : Cursor) : Bool :=
-  (parseCompoundPunctuationPrefix c.trees).any fun (written, _) =>
+private def atRangeDot (trees : List TokenTree) : Bool :=
+  (parseCompoundPunctuationPrefix trees).any fun (written, _) =>
     match written.kind with
     | .dotDot | .dotDotEq | .dotDotDot => true
     | _ => false
 
+-- Only the selected tight head can enter a marked parenthesis group. Look
+-- through parenthesis trees for the marker, leaving other groups opaque here.
+private def hasParenRangeDot : List TokenTree → Bool
+  | [] => false
+  | .group .paren _ _ children :: rest => hasParenRangeDot children || hasParenRangeDot rest
+  | tree :: rest => atRangeDot (tree :: rest) || hasParenRangeDot rest
+termination_by trees => sizeOf trees
+decreasing_by all_goals simp_wf; omega
+
+private def selectedTight (parseChild : Cursor → Except Diagnostic (Parsed RangeEnabledExpr))
+    (fuel : Nat) (c : Cursor) : Except Diagnostic (Parsed SelectedRangeOperand) := do
+  if let some (opening, closing, inside, rest) := groupTokens .paren c then
+    if hasParenRangeDot inside.trees then
+      let (expr, childRest) ← parseChild inside
+      finish childRest
+      return (.inr (.paren opening closing expr), rest)
+  let (operand, rest) ← parsePrefix fuel .expr c
+  return (.inl operand.val, rest)
+
 private def rejectRangeContinuation (c : Cursor) : Except Diagnostic Unit := do
-  if atRangeDot c then
+  if atRangeDot c.trees then
     -- This retains the whole ellipsis diagnostic even in a second operator position.
     let (operator, _) ← parseRangeOperatorPrefix c.eofByte c.trees
     throw (diagnostic .unsupported operator.span "chained range expressions are outside this expression profile")
 
-private def rangeSlot (parseTight : Cursor → Except Diagnostic (Parsed Operand))
-    (start : Option Expr) (c : Cursor) : Except Diagnostic (Parsed RangeEnabledExpr) := do
+private def rangeSlot (parseTight : Cursor → Except Diagnostic (Parsed SelectedRangeOperand))
+    (start : Option SelectedRangeOperand) (c : Cursor) : Except Diagnostic (Parsed RangeEnabledExpr) := do
   let (operator, siblings) ← parseRangeOperatorPrefix c.eofByte c.trees
   let endInput := { c with trees := siblings }
   if rangeBoundary siblings then
     if operator.kind == .inclusive then throw (expected endInput "an inclusive range end")
-    return (.range ⟨start, operator, none⟩, endInput)
+    return (.fromRange start operator none, endInput)
   rejectRangeContinuation endInput
   let (stop, rest) ← parseTight endInput
   unless rangeBoundary rest.trees do
     rejectRangeContinuation rest
     throw (expected rest "end of range expression")
-  return (.range ⟨start, operator, some stop.val⟩, rest)
+  return (.fromRange start operator (some stop), rest)
 
 private def parseRangeEnabled : Nat → Cursor → Except Diagnostic (Parsed RangeEnabledExpr)
   | 0, c => .error (exhausted c)
   | fuel + 1, c => do
-    let parseTight := parsePrefix fuel .expr
-    if atRangeDot c then
+    let parseTight := selectedTight (parseRangeEnabled fuel) fuel
+    if atRangeDot c.trees then
       return ← rangeSlot parseTight none c
     let (lhs, rest) ← parseTight c
-    if atRangeDot rest then
-      return ← rangeSlot parseTight (some lhs.val) rest
-    finishAssignment (parseRangeEnabled fuel) (fun lhs => .operand lhs.val)
-      (fun lhs rhs => .assign ⟨lhs.val.span.startByte, rhs.span.endByte⟩ lhs.val rhs) lhs rest
+    if atRangeDot rest.trees then
+      return ← rangeSlot parseTight (some lhs) rest
+    match lhs with
+    | .inl operand =>
+      finishAssignment (parseRangeEnabled fuel) RangeEnabledExpr.operand
+        (fun lhs rhs => .assign ⟨lhs.span.startByte, rhs.span.endByte⟩ lhs rhs) operand rest
+    | .inr grouped =>
+      if let some (span, _) := equals rest then
+        throw (diagnostic .unsupported span "selected range group cannot be an assignment target")
+      return (.group grouped, rest)
 termination_by structural fuel _ => fuel
 
-/-- Choose the production expression prefix at one sibling level. The range
-selection keeps child contexts on their existing grammar. -/
+/-- Choose the production expression prefix. The range selection also enters
+marked parenthesis groups in tight operand position. -/
 public def expressionPrefix (selection : ExprSelection) (fuel eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (selection.Result × List TokenTree) :=
   match selection with

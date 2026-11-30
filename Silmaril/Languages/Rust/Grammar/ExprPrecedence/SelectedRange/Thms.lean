@@ -13,6 +13,18 @@ theorem expressionPrefix_ranges_of_derivation {fuel eofByte : Nat} {trees rest :
     Parser.expressionPrefix .ranges fuel eofByte trees = .ok (expr, rest) :=
   Proofs.Languages.Rust.Grammar.ExprPrecedence.SelectedRange.expressionPrefix_ranges_of_derivation derives
 
+/-- Enter a marked tight parenthesis group with one less expression step.
+The child must finish at the closing byte and the outer suffix is preserved. -/
+theorem expressionPrefix_ranges_paren_of_child {fuel eofByte : Nat} {opening closing : Span}
+    {children rest : List TokenTree} {inner : RangeEnabledExpr}
+    (marked : ParenRangeDot children)
+    (child : SelectedExprPrefix closing.startByte fuel children inner [])
+    (noDot : ¬ RangeDotPrefix rest) (noAssign : ¬ ∃ suffix, AssignmentToken rest suffix) :
+    Parser.expressionPrefix .ranges (fuel + 1) eofByte (.group .paren opening closing children :: rest) =
+      .ok (.group (.paren opening closing inner), rest) :=
+  Proofs.Languages.Rust.Grammar.ExprPrecedence.SelectedRange.expressionPrefix_ranges_paren_of_child
+    marked child noDot noAssign
+
 /-- For derivable inputs, the scoped grammar and the selected production
 prefix agree on the AST and the exact sibling suffix. -/
 theorem expressionPrefix_ranges_iff {fuel eofByte : Nat} {trees rest : List TokenTree}
