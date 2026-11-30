@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import struct
 import subprocess
 from tempfile import TemporaryDirectory
 import time
@@ -19,6 +20,14 @@ TEST = Path(__file__).resolve().parent
 def unsigned_reply(value):
     # Wide logical integers are decimal bulk replies under RESP2.
     return {"bulk": list(str(value).encode())} if value >= 2**63 else value
+
+
+def score_bits(reply):
+    value = float(bytes(reply["bulk"]))
+    if value == 0:
+        return {"binary64": 0}
+    bits, = struct.unpack(">Q", struct.pack(">d", value))
+    return {"binary64": bits}
 
 
 class Client:
@@ -71,12 +80,30 @@ class Client:
                 entries = self.request(b"HGETALL", key)
                 return {"hash": sorted([field["bulk"], value["bulk"]]
                                        for field, value in zip(entries[::2], entries[1::2], strict=True))}
+            case "set":
+                return {"set": sorted(item["bulk"] for item in self.request(b"SMEMBERS", key))}
+            case "zset":
+                entries = self.request(b"ZRANGE", key, b"0", b"-1", b"WITHSCORES")
+                pairs = [[member, score_bits(score)]
+                         for member, score in zip(entries[::2], entries[1::2], strict=True)]
+                return {"sortedSet": sorted(pairs, key=lambda pair: pair[0]["bulk"])}
+            case "array":
+                # Choice-based replays collect occupied slots before running the Lean fixture.
+                entries = self.request(b"ARSCAN", key, b"0", b"18446744073709551614")
+                return {"array": sorted([index if isinstance(index, int) else int(bytes(index["bulk"])),
+                                         value["bulk"]] for index, value in entries)}
             case _:
                 raise ValueError(f"unexpected value type for {key!r}: {kind!r}")
 
     def check_value(self, key, expected):
         if expected is None or "array" not in expected:
             actual = self.lookup(key)
+            if expected is not None:
+                for kind in ("hash", "set"):
+                    if kind in expected:
+                        expected = {kind: sorted(expected[kind])}
+                if "sortedSet" in expected:
+                    expected = {"sortedSet": sorted(expected["sortedSet"], key=lambda pair: pair[0]["bulk"])}
             assert actual == expected, (key, actual, expected)
             return
 

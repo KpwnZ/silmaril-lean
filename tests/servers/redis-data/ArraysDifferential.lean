@@ -2,7 +2,11 @@ module
 
 import Lean.Data.Json.FromToJson
 import Silmaril.Servers.Redis.Data.Arrays.Defs
+import Silmaril.Servers.Redis.Data.Sets.Defs
+import Silmaril.Servers.Redis.Data.SortedSets.Defs
 meta import Silmaril.Servers.Redis.Data.Arrays.Defs
+meta import Silmaril.Servers.Redis.Data.Sets.Defs
+meta import Silmaril.Servers.Redis.Data.SortedSets.Defs
 
 open Lean (Json toJson)
 open Silmaril.Servers.Redis (Bytes Key)
@@ -33,6 +37,7 @@ private def jsonReply : Reply → Json
   | .integer value => toJson value
   | .array items => toJson (items.attach.map fun ⟨item, _⟩ => jsonReply item)
   | .nullArray => Json.mkObj [("nullArray", .bool true)]
+  | .score value => Json.mkObj [("binary64", toJson value.bits.toNat)]
 
 private def wrongType : String := "WRONGTYPE Operation against a key holding the wrong kind of value"
 
@@ -57,6 +62,10 @@ private def jsonValue : Option Value → Json
       [jsonBytes field, jsonBytes value]))]
   | some (.array value) => Json.mkObj [("array", toJson (value.entries.map fun (index, slot) =>
       [toJson index, jsonBytes slot]))]
+  | some (.memberSet set) => Json.mkObj [("set", toJson (set.members.map jsonBytes))]
+  | some (.sortedSet zset) => Json.mkObj [("sortedSet", toJson (zset.entries.map fun entry =>
+      [Json.mkObj [("bulk", jsonBytes entry.member)],
+       Json.mkObj [("binary64", toJson entry.score.bits.toNat)]]))]
 
 private structure FixtureStep where
   args : List Bytes
@@ -76,9 +85,23 @@ private def a : Key := [0, 255]
 private def far : Key := bytes "far"
 private def str : Key := bytes "str"
 private def lst : Key := []
+private def setKey : Key := bytes "set"
+private def sortedSetKey : Key := bytes "zset"
 private def payload : Bytes := [0, 255, 13, 10]
 private def maxIndex : Int := 18446744073709551614
 private def signedMax : Int := 9223372036854775807
+
+private def seedSet : FixtureStep :=
+  ⟨[bytes "SADD", setKey, [], payload], fun store =>
+    match Sets.stepWith store (.sadd setKey [] [payload]) [] with
+    | some (reply, next) => (jsonResponse dataError reply, next)
+    | none => (.str "inadmissible set setup", store)⟩
+
+private def seedSortedSet : FixtureStep :=
+  ⟨[bytes "ZADD", sortedSetKey, bytes "1", payload, bytes "0", []], fun store =>
+    let (reply, next) := SortedSets.step store
+      (.zadd sortedSetKey {} (0x3ff0000000000000, payload) [(0, [])])
+    (jsonResponse dataError reply, next)⟩
 
 private def fixture : List FixtureStep :=
   arraySteps [
@@ -116,7 +139,9 @@ private def fixture : List FixtureStep :=
   [dataStep (.del a [a]) [bytes "DEL", a, a]] ++
   arraySteps [.arget a 100, .arset a 2 [] []] ++
   [dataStep (.set a []) [bytes "SET", a, []]] ++
-  arraySteps [.arlen a]
+  arraySteps [.arlen a] ++ [seedSet, seedSortedSet] ++
+  arraySteps [.arget setKey 0, .arset setKey 3 [] [],
+    .armget sortedSetKey 0 [7], .ardelrange sortedSetKey 0 8 []]
 
 public def main : IO Unit := do
   let mut store := Store.empty
@@ -126,6 +151,6 @@ public def main : IO Unit := do
     IO.println <| (Json.mkObj [
       ("argv", toJson (item.args.map jsonBytes)),
       ("reply", reply),
-      ("store", toJson ([a, far, str, lst].map fun key =>
+      ("store", toJson ([a, far, str, lst, setKey, sortedSetKey].map fun key =>
         Json.mkObj [("key", jsonBytes key), ("value", jsonValue (store key))]))
     ]).compress

@@ -54,6 +54,10 @@ private def jsonValue : Option Value → Json
       [jsonBytes field, jsonBytes value]))]
   | some (.array array) => Json.mkObj [("array", toJson (array.entries.map fun (index, slot) =>
       [toJson index, jsonBytes slot]))]
+  | some (.memberSet set) => Json.mkObj [("set", toJson (set.members.map jsonBytes))]
+  | some (.sortedSet zset) => Json.mkObj [("sortedSet", toJson (zset.entries.map fun entry =>
+      [Json.mkObj [("bulk", jsonBytes entry.member)],
+       Json.mkObj [("binary64", toJson entry.score.bits.toNat)]]))]
 
 private def k : Key := [0, 255]
 private def l : Key := []

@@ -87,7 +87,11 @@ private def jsonValue : Option Value → Json
     let entries := hash.entries.mergeSort (fun a b => compare a.1 b.1 != .gt)
     Json.mkObj [("hash", toJson (entries.map fun (field, value) => [jsonBytes field, jsonBytes value]))]
   | some (.memberSet value) => Json.mkObj [("set", toJson (value.members.map jsonBytes))]
-  | some value => Json.mkObj [("unexpectedValue", .str (reprStr value))]
+  | some (.sortedSet zset) => Json.mkObj [("sortedSet", toJson (zset.entries.map fun entry =>
+      [Json.mkObj [("bulk", jsonBytes entry.member)],
+       Json.mkObj [("binary64", toJson entry.score.bits.toNat)]]))]
+  | some (.array array) => Json.mkObj [("array", toJson (array.entries.map fun (index, slot) =>
+      [toJson index, jsonBytes slot]))]
 
 private def step (sparseMaxBytes : Nat) (store : Store) :
     FixtureRequest → Option (Response × Store)
