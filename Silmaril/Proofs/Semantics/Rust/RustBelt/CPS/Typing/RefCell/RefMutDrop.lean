@@ -66,27 +66,24 @@ private theorem guard_layout (α : Lft) (ty : PackedType GF) (tid : NaInvPoolNam
   · exact pure_intro ⟨_, _, rfl⟩
   · exact false_elim
 
-theorem wp_refmut_drop_body (E : ExternalCtx) (L : LocalCtx) (tid : NaInvPoolName)
-    (α : Lft) (ty : PackedType GF) (alive : LocalLifetimeAlive (GF := GF) E L α)
-    (k x : Value) (post : Value → IProp GF) :
-    ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗
-      packedBox (refmutType α ty) tid [x] -∗
-      (∀ r : Value, NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗
-        packedBox packedUnit tid [r] -∗ WP (Expr.app k.toExpr [r.toExpr]) {{ post }}) -∗
-      WP (refmutDropBody k.toExpr x.toExpr) {{ post }} := by
-  iintro #HLft #HE Hpool HL Hbox Hret
-  isimp only [show packedBox (refmutType α ty) =
-    boxOwnership 2 (refmutOwnership α ty) from rfl] at Hbox
+omit [ElemG GF (constOF RefCellGhost)] in
+theorem wp_refcell_guard_read_count (tid : NaInvPoolName) (own : Ownership GF)
+    (layout : ∀ vs, own tid vs ⊢ ⌜∃ value count : Location, vs = [.lit (.loc value), .lit (.loc count)]⌝)
+    (x : Value) (after : Expr) (closed : after.Closed ["rc"]) (post : Value → IProp GF) :
+    ⊢ boxOwnership 2 own tid [x] -∗
+      (∀ (value : Location) (count : Location), own tid [.lit (.loc value), .lit (.loc count)] -∗
+        boxOwnership 2 (uninitOwnership 2) tid [x] -∗
+        WP (after.subst "rc" (.lit (.loc count))) {{ post }}) -∗
+      WP (Expr.letIn (.named "rc") (.read .na1 (productOffsetPath x.toExpr 1)) after) {{ post }} := by
+  iintro Hbox Hnext
   cases x
   case' lit literal => cases literal
   case lit.loc l =>
     let x : Value := .lit (.loc l)
-    let after := refmutDropAfterRead k.toExpr x.toExpr (.var "rc")
-    have closed : after.Closed ["rc"] := by simp [after, x]
     iunfold boxOwnership at Hbox
     icases Hbox with ⟨⟨%vs, Hcells, Hguard⟩, Hfree⟩
     iapply fupd_wp
-    have keepGuard := (and_intro (guard_layout α ty tid vs) .rfl).trans persistent_and_sep_mp
+    have keepGuard := (and_intro (layout vs) .rfl).trans persistent_and_sep_mp
     icases (later_mono keepGuard).trans later_sep.mp $$ Hguard with ⟨Hvalid, Hguard⟩
     imod Hvalid with %valid
     obtain ⟨value, count, rfl⟩ := valid
@@ -96,7 +93,6 @@ theorem wp_refmut_drop_body (E : ExternalCtx) (L : LocalCtx) (tid : NaInvPoolNam
     isimp only [twoCells] at Hcells
     icases Hcells with ⟨Hvalue, Hcount, _⟩
     imodintro
-    iunfold refmutDropBody
     iapply wp_spawn_let (.named "rc") _ after closed
     let offset := productOffsetPath x.toExpr 1
     have address : evalPath offset = some (.lit (.loc (l.shift 1))) :=
@@ -118,52 +114,82 @@ theorem wp_refmut_drop_body (E : ExternalCtx) (L : LocalCtx) (tid : NaInvPoolNam
     subst v
     iunfold loaded
     inext
-    let cleanup := refmutDropCleanup k.toExpr x.toExpr
-    have reduced :
-        Expr.substBinder (.named "rc") (Value.lit (.loc count)).toExpr after =
-          releaseCountThen count cleanup := by
-      have countVal : (Value.lit (.loc count)).toExpr = .lit (.loc count) := rfl
-      simp [after, cleanup, x, releaseCountThen, countVal]
-    isimp only [reduced]
-    iapply fupd_wp
-    isimp only [← local_ctx_at_one L] at HL
-    imod alive ⊤ 1 CoPset.subseteq_top $$ HE HL with ⟨%q, Htok, Hrestore⟩
-    imodintro
-    have cleanupClosed : cleanup.Closed [] := by simp [cleanup, x]
-    iapply wp_refmut_release_count α ty tid value count q ⊤ CoPset.subseteq_top
-      cleanup cleanupClosed post $$ HLft Htok Hpool Hguard [Hvalue Hcount Hfree Hrestore Hret]
-    iintro Htok Hpool
-    iapply fupd_wp
-    imod Hrestore $$ Htok with HL
-    isimp only [local_ctx_at_one L] at HL
-    imodintro
-    let returnCode := refmutDropReturn k.toExpr
-    have returnClosed : returnCode.Closed [] := by simp [returnCode]
-    isimp only [show cleanup = .letIn .anon (deleteExpr 2 x.toExpr) returnCode from rfl]
-    iapply wp_delete_then E L tid 2 (uninitOwnership 2) (uninit_ownership_has_size 2)
-      x returnCode returnClosed post $$ HLft HE Hpool HL [Hvalue Hcount Hfree] [Hret]
-    · iunfold x, boxOwnership
-      isplitr [Hfree]
-      · inext
-        iexists [.lit (.loc value), .lit (.loc count)]
-        isimp only [twoCells]
-        iframe Hvalue Hcount
-        iunfold uninitOwnership
-        itrivial
-      · iexact Hfree
-    iintro Hpool HL
-    let jump := Expr.app k.toExpr [.var "r"]
-    have jumpClosed : jump.Closed ["r"] := by simp [jump]
-    isimp only [show returnCode = .letIn (.named "r") (newExpr 0) jump from rfl]
-    iapply wp_new_then E L tid 0 jump jumpClosed post $$ HLft HE Hpool HL [Hret]
-    iintro %r Hpool HL Hresult
-    have target : jump.subst "r" r.toExpr = .app k.toExpr [r.toExpr] := by simp [jump]
-    isimp only [target]
-    iapply Hret $$ %r Hpool HL [Hresult]
-    iapply uninit_zero_to_unit tid r $$ Hresult
+    have reduce : Expr.substBinder (.named "rc") (Value.lit (.loc count)).toExpr after =
+        after.subst "rc" (.lit (.loc count)) := rfl
+    isimp only [reduce]
+    iapply Hnext $$ %value %count Hguard [Hvalue Hcount Hfree]
+    iunfold boxOwnership
+    isplitr [Hfree]
+    · inext
+      iexists [.lit (.loc value), .lit (.loc count)]
+      isimp only [twoCells]
+      iframe Hvalue Hcount
+      iunfold uninitOwnership
+      itrivial
+    · iexact Hfree
   all_goals
     iunfold boxOwnership at Hbox
     icases Hbox with ⟨⟩
+
+omit [ElemG GF (constOF RefCellGhost)] in
+theorem wp_refcell_guard_cleanup (E : ExternalCtx) (L : LocalCtx) (tid : NaInvPoolName)
+    (k x : Value) (post : Value → IProp GF) :
+    ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗
+      boxOwnership 2 (uninitOwnership 2) tid [x] -∗
+      (∀ r : Value, NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗
+        packedBox packedUnit tid [r] -∗ WP (Expr.app k.toExpr [r.toExpr]) {{ post }}) -∗
+      WP (refmutDropCleanup k.toExpr x.toExpr) {{ post }} := by
+  iintro #HLft #HE Hpool HL Hbox Hret
+  let returnCode := refmutDropReturn k.toExpr
+  have returnClosed : returnCode.Closed [] := by simp [returnCode]
+  isimp only [show refmutDropCleanup k.toExpr x.toExpr = .letIn .anon (deleteExpr 2 x.toExpr) returnCode from rfl]
+  iapply wp_delete_then E L tid 2 (uninitOwnership 2) (uninit_ownership_has_size 2)
+    x returnCode returnClosed post $$ HLft HE Hpool HL Hbox [Hret]
+  iintro Hpool HL
+  let jump := Expr.app k.toExpr [.var "r"]
+  have jumpClosed : jump.Closed ["r"] := by simp [jump]
+  isimp only [show returnCode = .letIn (.named "r") (newExpr 0) jump from rfl]
+  iapply wp_new_then E L tid 0 jump jumpClosed post $$ HLft HE Hpool HL [Hret]
+  iintro %r Hpool HL Hresult
+  have target : jump.subst "r" r.toExpr = .app k.toExpr [r.toExpr] := by simp [jump]
+  isimp only [target]
+  iapply Hret $$ %r Hpool HL [Hresult]
+  iapply uninit_zero_to_unit tid r $$ Hresult
+
+theorem wp_refmut_drop_body (E : ExternalCtx) (L : LocalCtx) (tid : NaInvPoolName)
+    (α : Lft) (ty : PackedType GF) (alive : LocalLifetimeAlive (GF := GF) E L α)
+    (k x : Value) (post : Value → IProp GF) :
+    ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗
+      packedBox (refmutType α ty) tid [x] -∗
+      (∀ r : Value, NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗
+        packedBox packedUnit tid [r] -∗ WP (Expr.app k.toExpr [r.toExpr]) {{ post }}) -∗
+      WP (refmutDropBody k.toExpr x.toExpr) {{ post }} := by
+  let after := refmutDropAfterRead k.toExpr x.toExpr (.var "rc")
+  let cleanup := refmutDropCleanup k.toExpr x.toExpr
+  have closed : after.Closed ["rc"] := by simp [after]
+  have cleanupClosed : cleanup.Closed [] := by simp [cleanup]
+  iintro #HLft #HE Hpool HL Hbox Hret
+  isimp only [show packedBox (refmutType α ty) =
+    boxOwnership 2 (refmutOwnership α ty) from rfl] at Hbox
+  iunfold refmutDropBody
+  iapply wp_refcell_guard_read_count tid (refmutOwnership α ty) (guard_layout α ty tid)
+    x after closed post $$ Hbox [Hpool HL Hret]
+  iintro %value %count Hguard Hbox
+  have reduced : after.subst "rc" (.lit (.loc count)) = releaseCountThen count cleanup := by
+    simp [after, cleanup, releaseCountThen]
+  isimp only [reduced]
+  iapply fupd_wp
+  isimp only [← local_ctx_at_one L] at HL
+  imod alive ⊤ 1 CoPset.subseteq_top $$ HE HL with ⟨%q, Htok, Hrestore⟩
+  imodintro
+  iapply wp_refmut_release_count α ty tid value count q ⊤ CoPset.subseteq_top
+    cleanup cleanupClosed post $$ HLft Htok Hpool Hguard [Hbox Hrestore Hret]
+  iintro Htok Hpool
+  iapply fupd_wp
+  imod Hrestore $$ Htok with HL
+  isimp only [local_ctx_at_one L] at HL
+  imodintro
+  iapply wp_refcell_guard_cleanup E L tid k x post $$ HLft HE Hpool HL Hbox Hret
 
 private theorem drop_body_subst (k x : Value) :
     (refmutDropBody (.var "return") (.var "x")).substValues

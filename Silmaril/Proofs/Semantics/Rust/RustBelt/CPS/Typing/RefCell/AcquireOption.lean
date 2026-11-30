@@ -72,11 +72,12 @@ private theorem wp_write_paths (p rhs : Expr) (l : Location) (old v : Value)
   iunfold post
   iexact Hcell
 
-theorem wp_refmut_initialize (α : Lft) (ty : PackedType GF) (tid : NaInvPoolName)
+omit [ElemG GF (constOF RefCellGhost)] in
+theorem wp_refcell_guard_initialize (variant : PackedType GF) (width : variant.size = 2) (tid : NaInvPoolName)
     (base guard : Location) (tail : Expr) (closed : tail.Closed []) (post : Value → IProp GF) :
     ⊢ boxOwnership 2 (uninitOwnership 2) tid [.lit (.loc guard)] -∗
-      refmutOwnership α ty tid [.lit (.loc (base.shift 1)), .lit (.loc base)] -∗
-      (packedBox (refmutType α ty) tid [.lit (.loc guard)] -∗ WP tail {{ post }}) -∗
+      variant.own tid [.lit (.loc (base.shift 1)), .lit (.loc base)] -∗
+      (packedBox (variant) tid [.lit (.loc guard)] -∗ WP tail {{ post }}) -∗
       WP (refmutInitialize (.lit (.loc base)) (.lit (.loc guard)) tail) {{ post }} := by
   iintro Hbox Hloan Hnext
   iunfold boxOwnership at Hbox
@@ -117,7 +118,10 @@ theorem wp_refmut_initialize (α : Lft) (ty : PackedType GF) (tid : NaInvPoolNam
   inext
   iunfold Expr.substBinder
   iapply Hnext
-  isimp only [show packedBox (refmutType α ty) = boxOwnership 2 (refmutOwnership α ty) from rfl]
+  have shape : packedBox variant = boxOwnership 2 variant.own := by
+    change boxOwnership variant.size variant.own = _
+    rw [width]
+  isimp only [shape]
   iunfold boxOwnership
   isplitr [Hfree]
   · inext
@@ -125,6 +129,14 @@ theorem wp_refmut_initialize (α : Lft) (ty : PackedType GF) (tid : NaInvPoolNam
     isimp only [mapstoVec]
     iframe Hvalue Hcount Hloan
   · iapply later_intro $$ Hfree
+
+theorem wp_refmut_initialize (α : Lft) (ty : PackedType GF) (tid : NaInvPoolName)
+    (base guard : Location) (tail : Expr) (closed : tail.Closed []) (post : Value → IProp GF) :
+    ⊢ boxOwnership 2 (uninitOwnership 2) tid [.lit (.loc guard)] -∗
+      refmutOwnership α ty tid [.lit (.loc (base.shift 1)), .lit (.loc base)] -∗
+      (packedBox (refmutType α ty) tid [.lit (.loc guard)] -∗ WP tail {{ post }}) -∗
+      WP (refmutInitialize (.lit (.loc base)) (.lit (.loc guard)) tail) {{ post }} :=
+  wp_refcell_guard_initialize (refmutType α ty) rfl tid base guard tail closed post
 
 omit [ElemG GF (constOF RefCellGhost)] in
 theorem value_ctx_cons (tid : NaInvPoolName) (v : Value) (own : Ownership GF) (T : TypeCtx GF) :
@@ -137,32 +149,47 @@ theorem value_ctx_cons (tid : NaInvPoolName) (v : Value) (own : Ownership GF) (T
   iframe HT
   iapply (type_ctx_value tid v own).mpr $$ Hv
 
-theorem wp_refcell_some (E : ExternalCtx) (L : LocalCtx) (α : Lft) (ty : PackedType GF)
+omit [ElemG GF (constOF RefCellGhost)] in
+theorem wp_refcell_guard_some (E : ExternalCtx) (L : LocalCtx) (variant : PackedType GF) (width : variant.size = 2)
     (tid : NaInvPoolName) (k r guard : Value) (post : Value → IProp GF) :
     ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗
-      boxOwnership 3 (uninitOwnership 3) tid [r] -∗ packedBox (refmutType α ty) tid [guard] -∗
-      (NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗ packedBox (refmutOption α ty) tid [r] -∗
+      boxOwnership 3 (uninitOwnership 3) tid [r] -∗ packedBox (variant) tid [guard] -∗
+      (NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗ packedBox ((packedSum [packedUnit, variant])) tid [r] -∗
         WP (Expr.app k.toExpr []) {{ post }}) -∗
       WP (refcellAcquireSome k.toExpr r.toExpr guard.toExpr) {{ post }} := by
-  let result := refmutOption α ty
-  let variant := refmutType α ty
-  let types := refmutOptionVariants α ty
+  let result := (packedSum [packedUnit, variant])
+  let types := [packedUnit, variant]
   let uninit3 : Ownership GF := boxOwnership 3 (uninitOwnership 3)
   let uninit2 : Ownership GF := boxOwnership 2 (uninitOwnership 2)
   let tail := Expr.letIn .anon (deleteExpr 2 guard.toExpr) (.app k.toExpr [])
   have tailClosed : tail.Closed [] := by simp [tail]
   have jumpClosed : (Expr.app k.toExpr []).Closed [] := by simp
+  have sizeResult : result.size = 3 := by
+    change 1 + max 0 (max variant.size 0) = 3
+    rw [width]
+    decide
   have write : ⊢ typedWrite E L uninit3 (packedSum types).size (packedSum types).own
       (packedBox result) :=
-    write_box E L 3 _ _ (uninit_ownership_has_size 3) (owned_size result)
+    by
+      have sized : OwnershipHasSize result.own 3 := sizeResult ▸ owned_size result
+      have shape : packedBox result = boxOwnership 3 result.own := by
+        change boxOwnership result.size result.own = _
+        rw [sizeResult]
+      simpa only [show (packedSum types).size = 3 from sizeResult, shape] using
+        (write_box E L 3 (uninitOwnership 3) result.own (uninit_ownership_has_size 3) sized)
   have read : ⊢ typedRead E L (packedBox variant) variant.own uninit2 :=
-    read_box_move E L 2 variant.own (owned_size variant)
+    by
+      have sized : OwnershipHasSize variant.own 2 := width ▸ owned_size variant
+      have shape : packedBox variant = boxOwnership 2 variant.own := by
+        change boxOwnership variant.size variant.own = _
+        rw [width]
+      simpa only [shape] using (read_box_move E L 2 variant.own sized)
   have instr := type_sum_memcpy_instr E L 1 types variant uninit3 (packedBox result)
     (packedBox variant) uninit2 r.toExpr guard.toExpr rfl write read
   iintro #HLft #HE Hpool HL Hr Hguard Hnext
   iunfold refcellAcquireSome
-  have width : (variant.size : Int) = 2 := rfl
-  simp only [width] at instr
+  have intWidth : (variant.size : Int) = 2 := congrArg Int.ofNat width
+  simp only [intWidth] at instr
   iapply wp_spawn_let .anon _ tail tailClosed
   ihave Hcopy := instr
   iunfold typedInstruction at Hcopy
@@ -184,20 +211,40 @@ theorem wp_refcell_some (E : ExternalCtx) (L : LocalCtx) (α : Lft) (ty : Packed
   iintro Hpool HL
   iapply Hnext $$ Hpool HL Hr
 
-theorem wp_refcell_none (E : ExternalCtx) (L : LocalCtx) (α : Lft) (ty : PackedType GF)
+theorem wp_refcell_some (E : ExternalCtx) (L : LocalCtx) (α : Lft) (ty : PackedType GF)
+    (tid : NaInvPoolName) (k r guard : Value) (post : Value → IProp GF) :
+    ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗
+      boxOwnership 3 (uninitOwnership 3) tid [r] -∗ packedBox (refmutType α ty) tid [guard] -∗
+      (NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗ packedBox (refmutOption α ty) tid [r] -∗
+        WP (Expr.app k.toExpr []) {{ post }}) -∗
+      WP (refcellAcquireSome k.toExpr r.toExpr guard.toExpr) {{ post }} :=
+  wp_refcell_guard_some E L (refmutType α ty) rfl tid k r guard post
+
+omit [ElemG GF (constOF RefCellGhost)] in
+theorem wp_refcell_guard_none (E : ExternalCtx) (L : LocalCtx) (variant : PackedType GF) (width : variant.size = 2)
     (tid : NaInvPoolName) (k r : Value) (post : Value → IProp GF) :
     ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗
       boxOwnership 3 (uninitOwnership 3) tid [r] -∗
-      (NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗ packedBox (refmutOption α ty) tid [r] -∗
+      (NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗ packedBox ((packedSum [packedUnit, variant])) tid [r] -∗
         WP (Expr.app k.toExpr []) {{ post }}) -∗
       WP (refcellAcquireNone k.toExpr r.toExpr) {{ post }} := by
-  let result := refmutOption α ty
-  let types := refmutOptionVariants α ty
+  let result := (packedSum [packedUnit, variant])
+  let types := [packedUnit, variant]
   let uninit3 : Ownership GF := boxOwnership 3 (uninitOwnership 3)
   have jumpClosed : (Expr.app k.toExpr []).Closed [] := by simp
+  have sizeResult : result.size = 3 := by
+    change 1 + max 0 (max variant.size 0) = 3
+    rw [width]
+    decide
   have write : ⊢ typedWrite E L uninit3 (packedSum types).size (packedSum types).own
       (packedBox result) :=
-    write_box E L 3 _ _ (uninit_ownership_has_size 3) (owned_size result)
+    by
+      have sized : OwnershipHasSize result.own 3 := sizeResult ▸ owned_size result
+      have shape : packedBox result = boxOwnership 3 result.own := by
+        change boxOwnership result.size result.own = _
+        rw [sizeResult]
+      simpa only [show (packedSum types).size = 3 from sizeResult, shape] using
+        (write_box E L 3 (uninitOwnership 3) result.own (uninit_ownership_has_size 3) sized)
   have instr := type_sum_unit_instr E L 0 types uninit3 (packedBox result) r.toExpr rfl write
   iintro #HLft #HE Hpool HL Hr Hnext
   iunfold refcellAcquireNone
@@ -213,12 +260,22 @@ theorem wp_refcell_none (E : ExternalCtx) (L : LocalCtx) (α : Lft) (ty : Packed
   iapply Hnext $$ Hpool HL
   iapply (type_ctx_value tid r (packedBox result)).mp $$ Hr
 
-theorem wp_refcell_success (E : ExternalCtx) (L : LocalCtx) (α : Lft) (ty : PackedType GF)
+theorem wp_refcell_none (E : ExternalCtx) (L : LocalCtx) (α : Lft) (ty : PackedType GF)
+    (tid : NaInvPoolName) (k r : Value) (post : Value → IProp GF) :
+    ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗
+      boxOwnership 3 (uninitOwnership 3) tid [r] -∗
+      (NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗ packedBox (refmutOption α ty) tid [r] -∗
+        WP (Expr.app k.toExpr []) {{ post }}) -∗
+      WP (refcellAcquireNone k.toExpr r.toExpr) {{ post }} :=
+  wp_refcell_guard_none E L (refmutType α ty) rfl tid k r post
+
+omit [ElemG GF (constOF RefCellGhost)] in
+theorem wp_refcell_guard_success (E : ExternalCtx) (L : LocalCtx) (variant : PackedType GF) (width : variant.size = 2)
     (tid : NaInvPoolName) (k r : Value) (base : Location) (post : Value → IProp GF) :
     ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗
       boxOwnership 3 (uninitOwnership 3) tid [r] -∗
-      refmutOwnership α ty tid [.lit (.loc (base.shift 1)), .lit (.loc base)] -∗
-      (NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗ packedBox (refmutOption α ty) tid [r] -∗
+      variant.own tid [.lit (.loc (base.shift 1)), .lit (.loc base)] -∗
+      (NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗ packedBox ((packedSum [packedUnit, variant])) tid [r] -∗
         WP (Expr.app k.toExpr []) {{ post }}) -∗
       WP (refcellAcquireSuccess k.toExpr r.toExpr (.lit (.loc base))) {{ post }} := by
   let bp := Expr.lit (.loc base)
@@ -250,11 +307,21 @@ theorem wp_refcell_success (E : ExternalCtx) (L : LocalCtx) (α : Lft) (ty : Pac
     isimp only [show (Value.lit (.loc loc)).toExpr = guard.toExpr from rfl, reduced]
     inext
     have closed : someCode.Closed [] := by simp [someCode, guard]
-    iapply wp_refmut_initialize α ty tid base loc someCode closed post $$ Hguard Hloan [Hpool HL Hr Hnext]
+    iapply wp_refcell_guard_initialize variant width tid base loc someCode closed post $$ Hguard Hloan [Hpool HL Hr Hnext]
     iintro Hguard
-    iapply wp_refcell_some E L α ty tid k r guard post $$ HLft HE Hpool HL Hr Hguard Hnext
+    iapply wp_refcell_guard_some E L variant width tid k r guard post $$ HLft HE Hpool HL Hr Hguard Hnext
   all_goals
     iunfold boxOwnership at Hguard
     icases Hguard with ⟨⟩
+
+theorem wp_refcell_success (E : ExternalCtx) (L : LocalCtx) (α : Lft) (ty : PackedType GF)
+    (tid : NaInvPoolName) (k r : Value) (base : Location) (post : Value → IProp GF) :
+    ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗
+      boxOwnership 3 (uninitOwnership 3) tid [r] -∗
+      refmutOwnership α ty tid [.lit (.loc (base.shift 1)), .lit (.loc base)] -∗
+      (NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗ packedBox (refmutOption α ty) tid [r] -∗
+        WP (Expr.app k.toExpr []) {{ post }}) -∗
+      WP (refcellAcquireSuccess k.toExpr r.toExpr (.lit (.loc base))) {{ post }} :=
+  wp_refcell_guard_success E L (refmutType α ty) rfl tid k r base post
 
 end Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.RefCell
