@@ -8,7 +8,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import tomllib
 
-from check import C1, ROOT, Client, connect, lean_cases
+from check import C1, ROOT, Client, connect, lean_cases, unsigned_reply
 
 
 def check_bindings(cases, reference):
@@ -47,28 +47,10 @@ def check_bindings(cases, reference):
     return set(rows)
 
 
-def unsigned_reply(value):
-    # Wide logical integers are decimal bulk replies under RESP2.
-    return {"bulk": list(str(value).encode())} if value >= 2**63 else value
-
-
 def check_store(client, entries):
     assert client.request(b"DBSIZE") == sum(item["value"] is not None for item in entries)
     for item in entries:
-        key, expected = bytes(item["key"]), item["value"]
-        if expected is None or "array" not in expected:
-            assert client.lookup(key) == expected, (key, expected)
-            continue
-
-        slots = expected["array"]
-        indices = [index for index, _ in slots]
-        assert indices and indices == sorted(set(indices)), (key, slots)
-        assert client.request(b"TYPE", key) == "array", key
-        assert client.request(b"ARLEN", key) == unsigned_reply(indices[-1] + 1), (key, slots)
-        # Matching occupancy and every expected slot also rules out extra occupied slots.
-        assert client.request(b"ARCOUNT", key) == len(slots), (key, slots)
-        read = client.request(b"ARMGET", key, *(str(index).encode() for index in indices))
-        assert read == [{"bulk": value} for _, value in slots], (key, slots)
+        client.check_value(bytes(item["key"]), item["value"])
 
 
 def check_model(cases, reference, path, roots):

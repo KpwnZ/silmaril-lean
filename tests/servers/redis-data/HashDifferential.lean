@@ -1,6 +1,8 @@
 module
 
 import Lean.Data.Json.FromToJson
+import Silmaril.Servers.Redis.Data.Arrays.Defs
+meta import Silmaril.Servers.Redis.Data.Arrays.Defs
 import Silmaril.Servers.Redis.Data.Hash.Defs
 meta import Silmaril.Servers.Redis.Data.Hash.Defs
 import Silmaril.Servers.Redis.Data.Lists.Defs
@@ -80,24 +82,34 @@ private def jsonValue : Option Value → Json
   | some (.string value) => Json.mkObj [("string", jsonBytes value)]
   | some (.list head tail) => Json.mkObj [("list", toJson ((head :: tail).map jsonBytes))]
   | some (.hash hash) => Json.mkObj [("hash", jsonFields hash.entries)]
-  | some value => Json.mkObj [("unexpectedValue", .str (reprStr value))]
+  | some (.array array) => Json.mkObj [("array", toJson (array.entries.map fun (index, slot) =>
+      [toJson index, jsonBytes slot]))]
 
 private structure Case where
   args : List Bytes
-  run : Store → Except Error ReplySpec × Store
+  run : Store → Json × Store
   hashForm : Bool
 
 private def hashCase (command : Command) : Case :=
   ⟨argv command, fun store =>
     match execute store command with
-    | .ok (spec, next) => (.ok spec, next)
-    | .error error => (.error error, store), true⟩
+    | .ok (spec, next) => (jsonSpec (.ok spec), next)
+    | .error error => (jsonSpec (.error error), store), true⟩
 
 private def listRequest (args : List Bytes)
     (request : Silmaril.Servers.Redis.Data.Lists.Request) : Case :=
   ⟨args, fun store =>
     let (reply, next) := Silmaril.Servers.Redis.Data.Lists.step Limits.default store request
-    (reply.map ReplySpec.exact, next), false⟩
+    (jsonSpec (reply.map ReplySpec.exact), next), false⟩
+
+private def arrayCase (args : List Bytes) (command : Silmaril.Servers.Redis.Data.Arrays.Command) : Case :=
+  ⟨args, fun store =>
+    let (reply, next) := Silmaril.Servers.Redis.Data.Arrays.step store command
+    let result := match reply with
+      | .ok value => jsonReply value
+      | .error .wrongType => jsonError .wrongType
+      | .error reason => Json.mkObj [("error", .str s!"unexpected array fixture error: {repr reason}")]
+    (Json.mkObj [("exact", result)], next), false⟩
 
 private def dataCase (args : List Bytes) (command : Silmaril.Servers.Redis.Data.Command) : Case :=
   listRequest args (.inl command)
@@ -177,7 +189,14 @@ private def cases : List Case :=
    dataCase [bytes "MGET", k, l, s] (.mget k [l, s]),
    listCase [bytes "LLEN", l] (.llen l), hashCase (.hget k c),
    dataCase [bytes "DEL", k, k, l] (.del k [k, l]), hashCase (.hget k c),
-   hashCase (.hset k (c, []) []), dataCase [bytes "DEL", k, k] (.del k [k])]
+   hashCase (.hset k (c, []) []), dataCase [bytes "DEL", k, k] (.del k [k]),
+   arrayCase [bytes "ARMSET", missingKey, bytes "2", [], bytes "8", c]
+     (.armset missingKey 2 [] [(8, c)]),
+   hashCase (.hget missingKey a), hashCase (.hset missingKey (a, c) []),
+   hashCase (.hincrby missingKey a (bytes "1")),
+   hashCase (.hset k (c, []) []),
+   arrayCase [bytes "ARMSET", k, bytes "2", c] (.armset k 2 c []),
+   dataCase [bytes "DEL", missingKey, k] (.del missingKey [k])]
 
 public def main : IO Unit := do
   let mut store := Store.empty
@@ -186,7 +205,7 @@ public def main : IO Unit := do
     store := next
     IO.println <| (Json.mkObj [
       ("argv", toJson (check.args.map jsonBytes)), ("hashForm", toJson check.hashForm),
-      ("reply", jsonSpec reply),
+      ("reply", reply),
       ("store", toJson ([k, s, l, missingKey].map fun key =>
         Json.mkObj [("key", jsonBytes key), ("value", jsonValue (store key))]))
     ]).compress

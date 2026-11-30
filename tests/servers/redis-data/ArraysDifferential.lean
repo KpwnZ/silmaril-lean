@@ -53,6 +53,8 @@ private def jsonValue : Option Value → Json
   | none => .null
   | some (.string value) => Json.mkObj [("string", jsonBytes value)]
   | some (.list head tail) => Json.mkObj [("list", toJson ((head :: tail).map jsonBytes))]
+  | some (.hash hash) => Json.mkObj [("hash", toJson (hash.entries.map fun (field, value) =>
+      [jsonBytes field, jsonBytes value]))]
   | some (.array value) => Json.mkObj [("array", toJson (value.entries.map fun (index, slot) =>
       [toJson index, jsonBytes slot]))]
 
