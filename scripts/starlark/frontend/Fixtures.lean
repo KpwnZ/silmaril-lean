@@ -61,7 +61,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
     subscriptReadControls subscriptReadProfileControls
     sliceReadControls sliceReadProfileControls sliceTargetControls
     comparisonControls comparisonProfileControls comparisonSyntaxControls
-    stringRangeMembershipControls
+    stringRangeMembershipControls sequenceOrderingControls
     frozenStoreLabel frozenStoreSource
     subscriptAssignmentSyntax)
 
@@ -234,6 +234,9 @@ private def storeExpected : StoreResult → String × String
   | .sliceStrideType => ("runtime", "invalid slice step: got bool, want int")
   | .zeroSliceStride => ("runtime", "zero is not a valid slice step")
   | .mixedOrder => ("runtime", "int < bool not implemented")
+  | .listTupleOrder => ("runtime", "list < tuple not implemented")
+  | .dictionaryOrder => ("runtime", "dict < dict not implemented")
+  | .comparisonDepth => ("runtime", "comparison exceeded maximum recursion depth")
   | .scalarMembershipTarget => ("runtime", "unknown binary op: int in int")
   | .stringMembershipNeedle => ("runtime", "'in <string>' requires string as left operand, not int")
   | .rangeMembershipNeedle => ("runtime", "'in <range>' requires integer as left operand, not bool")
@@ -299,7 +302,7 @@ public def main (args : List String) : IO Unit := do
       ("accepts", toJson true), ("module", moduleObservation control.expected)]
   let stores := subscriptControls ++ addIndexControls ++ indexedArithmeticControls ++ nameAugmentControls ++
     moduleIndexedControls ++ subscriptReadControls ++ sliceReadControls ++ comparisonControls ++
-    stringRangeMembershipControls
+    stringRangeMembershipControls ++ sequenceOrderingControls
   let profiles := subscriptReadProfileControls ++ sliceReadProfileControls ++ comparisonProfileControls
   let profileFixtures := profiles.toArray.map fun (name, source, phase, want) =>
     Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson true),

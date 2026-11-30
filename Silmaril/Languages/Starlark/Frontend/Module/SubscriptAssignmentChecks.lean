@@ -16,6 +16,7 @@ public inductive StoreResult where
   | bounds (index : Int) (length : Nat)
   | sliceTarget | sliceStartType | sliceStopType | sliceStrideType | zeroSliceStride
   | mixedOrder | scalarMembershipTarget
+  | listTupleOrder | dictionaryOrder | comparisonDepth
   | stringMembershipNeedle | rangeMembershipNeedle
   | missingKey (key : String)
   | additionFailure (previous : Int)
@@ -413,7 +414,6 @@ public def comparisonControls : List StoreControl := [
     .scalarMembershipTarget, listContents, [1,2], true⟩]
 
 private def unhashableMembership := "out=7 if [] not in {} else 0"
-private def orderedLists := "out=7 if [1] < [2] else 0"
 private def wideRangeMembership := "out=7 if 2147483648 in range(2147483647,2147483649) else 0"
 private def byteFragmentMembership := "out=7 if 'é'[1:] in 'é' else 0"
 
@@ -448,10 +448,40 @@ public def stringRangeMembershipControls : List StoreControl := [
     "out=7 if note(1,True) not in rhs() else 0\nalias[1]=99",
     .rangeMembershipNeedle, .list [77,8], [1,2], true⟩]
 
+public def sequenceOrderingControls : List StoreControl := [
+  ⟨"ordering-sequence-length-after-prefix", setup listTarget ++
+    "out=7 if [] < [None] and [None] > [] and [None] <= [None] and (None,) >= (None,) " ++
+    "and (None,) < (None,3) and (1,) > (0,9) else 0",
+    .published 7, listContents, [], false⟩,
+  ⟨"ordering-equal-dict-prefix-and-skipped-tail", setup listTarget ++
+    "out=7 if [{'a':[1]},2,[]] < [{'a':[1]},3,{}] else 0",
+    .published 7, listContents, [], false⟩,
+  ⟨"ordering-nested-live-list-after-rhs", setup listTarget ++
+    "def rhs():\n  alias[0]=2\n  return note(2,[(1,[3,8]),None])\n" ++
+    "def pick():\n  return 7 if [(1,note(1,alias)),{}] < rhs() else 0\nout=pick()",
+    .published 7, .list [2,8], [1,2], false⟩,
+  ⟨"ordering-nested-selected-error-after-rhs", setup listTarget ++
+    "def rhs():\n  alias[0]=77\n  return note(2,[(0,True),9])\n" ++
+    "out=note(3,7) if note(1,[(0,1),{}]) < rhs() else note(4,0)\nalias[1]=99",
+    .mixedOrder, .list [77,8], [1,2], true⟩,
+  ⟨"ordering-different-sequence-carriers", setup listTarget ++
+    "out=7 if note(1,[1]) < note(2,(1,)) else 0\nalias[0]=99",
+    .listTupleOrder, listContents, [1,2], true⟩,
+  ⟨"ordering-selected-unequal-dictionaries", setup listTarget ++
+    "out=7 if note(1,({'a':0},)) < note(2,({'a':1},)) else 0\nalias[0]=99",
+    .dictionaryOrder, listContents, [1,2], true⟩,
+  ⟨"ordering-decisive-prefix-skips-cycle", setup listTarget ++
+    "def pick():\n  ring=[None]\n  ring[0]=(ring,)\n" ++
+    "  return 7 if [0,ring] < [1,ring] and [] < [ring] else 0\nout=pick()",
+    .published 7, listContents, [], false⟩,
+  ⟨"ordering-reached-cycle-before-length-tie-break", setup listTarget ++
+    "def pick():\n  ring=[None]\n  ring[0]=ring\n" ++
+    "  return note(1,[[ring]]) < note(2,[[ring,0]])\nout=pick()\nalias[0]=99",
+    .comparisonDepth, listContents, [1,2], true⟩]
+
 /-- Pinned Go observations for the source-level differences checked below. -/
 public def comparisonProfileControls : List (String × String × String × String) := [
   ("comparison-go-dict-error-is-miss", unhashableMembership, "publication", "7"),
-  ("comparison-go-list-order", orderedLists, "publication", "7"),
   ("membership-go-range-needle-width", wideRangeMembership, "publication", "0"),
   ("membership-go-raw-byte-fragment", byteFragmentMembership, "publication", "7")]
 
@@ -507,6 +537,9 @@ private def errorMatches (target : Lists.Value) (value : Option Lists.Value)
   | .sliceStopType, .sliceStopType (.scalar (.bool true))
   | .sliceStrideType, .sliceStrideType (.scalar (.bool true)) => true
   | .mixedOrder, .comparisonType (.scalar (.int 1)) (.scalar (.bool true)) => true
+  | .listTupleOrder, .comparisonType (.list _) (.tuple _) => true
+  | .dictionaryOrder, .comparisonType (.dict _) (.dict _) => true
+  | .comparisonDepth, .comparisonDepth => true
   | .scalarMembershipTarget, .membershipTarget (.scalar (.int 2)) => true
   | .stringMembershipNeedle, .stringMembershipNeedle (.scalar (.int 1)) => true
   | .rangeMembershipNeedle, .rangeMembershipNeedle (.scalar (.bool true)) => true
@@ -611,13 +644,13 @@ private def runLoadedModuleIndex (control : StoreControl) (preload : Bool) : Boo
 #guard sliceReadControls.all runPlain
 #guard comparisonControls.all runPlain
 #guard stringRangeMembershipControls.all runPlain
+#guard sequenceOrderingControls.all runPlain
 #guard match runUtf8 unhashableMembership.toUTF8 with
   | .ok (.error (.runtime (.unhashableKey (.list _))) _) => true
   | _ => false
-#guard match runUtf8 orderedLists.toUTF8, runUtf8 byteFragmentMembership.toUTF8 with
-  | .ok (.error (.runtime (.comparisonType (.list _) (.list _))) _),
-    .ok (.error (.runtime .invalidSliceUTF8) _) => true
-  | _, _ => false
+#guard match runUtf8 byteFragmentMembership.toUTF8 with
+  | .ok (.error (.runtime .invalidSliceUTF8) _) => true
+  | _ => false
 #guard match runUtf8 wideSubscript.toUTF8 with
   | .ok (.ok published _) => published.exports.lookup "out" == some (int 0)
   | _ => false
