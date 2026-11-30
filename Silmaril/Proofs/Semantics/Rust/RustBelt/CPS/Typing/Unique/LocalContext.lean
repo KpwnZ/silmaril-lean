@@ -62,7 +62,7 @@ private instance local_ctx_fractional (L : LocalCtx) :
     obtain ⟨κ, parents⟩ := a
     exact inferInstanceAs (Fractional (fun q => iprop(localLifetimeAt q κ parents ∗ localCtxAt q L)))
 
-private theorem local_ctx_half (q : Qp) (L : LocalCtx) :
+theorem local_ctx_half (q : Qp) (L : LocalCtx) :
     localCtxAt (GF := GF) q L ⊣⊢ localCtxAt q.half L ∗ localCtxAt q.half L := by
   have split := (local_ctx_fractional (GF := GF) L).fractional q.half q.half
   rwa [Qp.half_add_half] at split

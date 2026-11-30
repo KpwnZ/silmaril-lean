@@ -16,6 +16,11 @@ open Iris Iris.BI Lifetime
 variable {GF : BundledGFunctors} [TypeG GF]
 local bi (IProp GF)
 
+/-- Split and rejoin the source local lifetime context at an exact fraction. -/
+theorem local_ctx_half (q : Qp) (L : LocalCtx) :
+    localCtxAt (GF := GF) q L ⊣⊢ localCtxAt q.half L ∗ localCtxAt q.half L :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.local_ctx_half q L
+
 /-- Source [`lctx_lft_alive_local`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lft_contexts.v#L226-252).
 Split the caller's context between the fresh component and the parents, then
 recombine both parts on recovery. -/
