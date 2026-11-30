@@ -144,13 +144,13 @@ private theorem inputs_rule (callee : Operand layout) (arguments : List (Operand
 variable {table : CodeTable} {args : List Value} {callee : Value} {failure : Dispatch.Failure}
   {caller : Call.Saved Continuation} {stack : Stack}
 
-private theorem dispatch_not_stock
+private theorem dispatch_not_native
     {active : Dispatch.Active Body Continuation}
     (entered : Dispatch.Dispatches table args heap caller stack callee active) :
-    callee.isStockObjectClass = false := by cases entered; rfl
+    callee.nativeCallable? = none := by cases entered; rfl
 
-private theorem reject_not_stock (rejected : Rejects table args heap callee failure) :
-    callee.isStockObjectClass = false := by cases rejected <;> rfl
+private theorem reject_not_native (rejected : Rejects table args heap callee failure) :
+    callee.nativeCallable? = none := by cases rejected <;> rfl
 
 private theorem rejected_eq (rejected : Rejects table args heap callee failure) :
     Dispatch.dispatch table callee args heap caller stack = .error failure := by
@@ -176,7 +176,7 @@ private theorem captures_live {fn : Function} (valid : Call.firstDangling fn hea
   have answer := List.find?_eq_none.mp valid identity captured
   simpa [Nat.not_le] using answer
 
-private theorem rejected_rule (stock : callee.isStockObjectClass = false)
+private theorem rejected_rule (native : callee.nativeCallable? = none)
     (rejected : Dispatch.dispatch table callee args heap caller stack = .error failure) :
     Rejects table args heap callee failure := by
   cases callee with
@@ -220,7 +220,7 @@ private theorem rejected_rule (stock : callee.isStockObjectClass = false)
     simp [Dispatch.dispatch] at rejected
     subst failure
     exact .dictionaryData entries
-  | stockObjectClass => simp [Value.isStockObjectClass] at stock
+  | stockObjectClass | assertEqualHelper => simp [Value.nativeCallable?] at native
   | stockObject identity =>
     simp [Dispatch.dispatch] at rejected
     subst failure
@@ -297,13 +297,14 @@ theorem advance_of_step {source target : State} {label : Option Event}
   | assertCodeNamesFalse eval => simp [advanceIn, eval]
   | assertCodeNamesError eval => simp [advanceIn, eval]
   | call evaluated entered =>
-    have stock := dispatch_not_stock entered
-    simp [advanceIn, inputs_eq evaluated, stock, Dispatch.dispatch_iff.mpr entered]
-  | stockObjectCall evaluated => simp [advanceIn, inputs_eq evaluated, Value.isStockObjectClass]
+    have native := dispatch_not_native entered
+    simp [advanceIn, inputs_eq evaluated, native, Dispatch.dispatch_iff.mpr entered]
+  | @nativeCall _ _ _ _ _ _ _ _ native evaluated =>
+    cases native <;> simp [advanceIn, inputs_eq evaluated, NativeCallable.value, Value.nativeCallable?]
   | callError evaluated => simp [advanceIn, inputs_eq evaluated]
   | rejected evaluated reject =>
-    have stock := reject_not_stock reject
-    simp [advanceIn, inputs_eq evaluated, stock, rejected_eq reject]
+    have native := reject_not_native reject
+    simp [advanceIn, inputs_eq evaluated, native, rejected_eq reject]
   | complete heap result => rfl
   | resume heap caller stack result => rfl
   | receive destination wrote => simp [advanceIn, destination, store_eq wrote]
@@ -394,21 +395,22 @@ theorem step_of_advance {source : State} {transition : Transition}
         exact .callError (evaluated ▸ inputs_rule callee arguments)
       | ok inputs =>
         obtain ⟨value, values⟩ := inputs
-        cases stock : value.isStockObjectClass with
-        | true =>
-          have same : value = .stockObjectClass := by cases value <;> simp_all [Value.isStockObjectClass]
+        cases native : value.nativeCallable? with
+        | some call =>
+          have same : value = call.value := by
+            cases call <;> cases value <;> simp_all [Value.nativeCallable?, NativeCallable.value]
           subst value
-          simp only [advanceIn, evaluated, Value.isStockObjectClass, ite_true, Option.some.injEq] at advanced
+          simp only [advanceIn, evaluated, native, Option.some.injEq] at advanced
           subst transition
-          exact .stockObjectCall (evaluated ▸ inputs_rule callee arguments)
-        | false =>
+          exact .nativeCall (evaluated ▸ inputs_rule callee arguments)
+        | none =>
           cases dispatched : Dispatch.dispatch table value values heap ⟨_, frame, continuation⟩ stack with
           | error failure =>
-            simp only [advanceIn, evaluated, stock, Bool.false_eq_true, ite_false, dispatched, Option.some.injEq] at advanced
+            simp only [advanceIn, evaluated, native, dispatched, Option.some.injEq] at advanced
             subst transition
-            exact .rejected (evaluated ▸ inputs_rule callee arguments) (rejected_rule stock dispatched)
+            exact .rejected (evaluated ▸ inputs_rule callee arguments) (rejected_rule native dispatched)
           | ok active =>
-            simp only [advanceIn, evaluated, stock, Bool.false_eq_true, ite_false, dispatched, Option.some.injEq] at advanced
+            simp only [advanceIn, evaluated, native, dispatched, Option.some.injEq] at advanced
             subst transition
             exact .call (evaluated ▸ inputs_rule callee arguments) (Dispatch.dispatch_iff.mp dispatched)
   | delivering heap stack result =>

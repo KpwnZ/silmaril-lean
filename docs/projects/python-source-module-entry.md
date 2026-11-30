@@ -785,8 +785,18 @@ same reference. For a name receiver in a linked ordinary function,
 when the reached heap verifies that reference. This ordinary operand
 also runs through the Finite executor and through the seeded runner's
 existing published-call path. Other receivers are outside this attribute
-profile. The fixed seeds and the seeded equality helper's closure bridge
-are unchanged.
+profile.
+
+The existing seeded equality helper can be resolved inside a linked
+function. Its projected callable reads from the live module-first
+namespace and uses the ordinary executor's argument preparation.
+The same checked equality rule covers exact integers and the exact stock
+`object` class pair. An integer mismatch retains the ordered pair in the
+assertion payload. The enclosing published call settles its own receipt.
+Fixed seed entries are unchanged. With the supplemental stock `object`
+and either pinned helper placement, the unchanged `test_object_class.py`
+prefix through line 4 completes. The next prefix needs linked nested
+`type(a)` on line 5.
 
 The adjacent keyword discard profile checks a bare call immediately
 after its undecorated function definition. The definition has one required
