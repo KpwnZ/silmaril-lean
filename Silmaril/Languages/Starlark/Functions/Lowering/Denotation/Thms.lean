@@ -42,6 +42,18 @@ theorem execExpr_index_iff_denoteExpr (program : Program) (available : List Decl
   change denoteExpr program available (.index receiver subscript) state = out ↔ _
   simp only [denoteExpr, denoteExprWith]
 
+/-- All slice operands run in order before the primitive checks the carrier
+and the bound values. Operand failure bypasses the primitive. -/
+theorem execExpr_slice_iff_denoteExpr (program : Program) (available : List DeclarationId)
+    (receiver start stop stride : Expr) (state : State) (out : Outcome Lists.Value) :
+    ExecExpr program available state (.slice receiver start stop stride) out ↔
+      Outcome.resume (([receiver, start, stop, stride].mapM (denoteExpr program available)) state)
+        Lists.readSliceOperands = out := by
+  rw [Functions.execExpr_iff_denoteExpr]
+  change denoteExpr program available (.slice receiver start stop stride) state = out ↔ _
+  simp only [denoteExpr, denoteExprWith]
+  rw [List.mapM_subtype (g := denoteExpr program available) (fun _ _ => rfl), List.unattach_attach]
+
 /-- Native return delivers the direct expression result or error with its exact residual state. -/
 theorem exec_returnExpr_iff_denoteExpr (program : Program) (available : List DeclarationId)
     (expression : Expr) (state : State) (out : Outcome Flow) :

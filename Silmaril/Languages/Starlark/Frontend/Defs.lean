@@ -67,13 +67,14 @@ inductive CallOperand where
   | tuple (span : Span) (elements : List CallOperand)
   | string (span : Span) (value : String)
   | index (span : Span) (receiver subscript : CallOperand)
+  | slice (span : Span) (receiver : CallOperand) (start stop stride : Option CallOperand)
 
 abbrev LocatedCallArguments := CallArguments CallOperand
 
 def CallOperand.span : CallOperand → Span
   | .scalar value => value.span
   | .display span _ | .call span .. | .logical span .. | .group span _ | .conditional span ..
-  | .list span _ | .tuple span _ | .string span _ | .index span .. => span
+  | .list span _ | .tuple span _ | .string span _ | .index span .. | .slice span .. => span
 
 structure LocatedParameter where
   span : Span
@@ -686,10 +687,18 @@ private def moduleExpressionGrammar : ExprGrammar CallOperand where
     | _, _, _ => .conditional span test yes no
   tuple := some .tuple
 
-private def indexedHead : CallOperand → Bool
-  | .index .. => true
-  | .group _ body => indexedHead body
+private def subscriptHead : CallOperand → Bool
+  | .index .. | .slice .. => true
+  | .group _ body => subscriptHead body
   | _ => false
+
+private def parseSliceBound (operand : Stream → Except Diagnostic (CallOperand × Stream))
+    (s : Stream) : Except Diagnostic (Option CallOperand × Stream) := do
+  match s.peek.kind with
+  | .symbol ":" | .symbol "]" => return (none, s)
+  | _ =>
+    let (value, rest) ← operand s
+    return (some value, rest)
 
 -- Each suffix wraps the accumulated expression as its receiver or callee.
 mutual
@@ -704,11 +713,16 @@ private def parsePostfix (exprFuel : Nat) :
       let (arguments, rest) ← parseCallArguments exprFuel fuel s.pop {}
       parsePostfix exprFuel fuel true (.call ⟨head.span.start, rest.lastEnd⟩ head arguments) rest
     | .symbol "[" => do
-      if s.pop.peek.kind = .symbol ":" then return ← failAt (.unsupported .subscript) s.pop
-      let (subscript, close) ← parseModuleOperand exprFuel fuel s.pop
-      if close.peek.kind = .symbol ":" then return ← failAt (.unsupported .subscript) close
+      let bound := parseSliceBound (parseModuleOperand exprFuel fuel)
+      let (start, tail) ← bound s.pop
+      if tail.peek.kind = .symbol "]" then
+        let some subscript := start | return ← expect "an expression" tail
+        let rest := tail.pop
+        return ← parsePostfix exprFuel fuel true (.index ⟨head.span.start, rest.lastEnd⟩ head subscript) rest
+      let (stop, tail) ← bound (← consumeSymbol ":" tail)
+      let (stride, close) ← if tail.peek.kind = .symbol ":" then bound tail.pop else pure (none, tail)
       let rest ← consumeSymbol "]" close
-      parsePostfix exprFuel fuel true (.index ⟨head.span.start, rest.lastEnd⟩ head subscript) rest
+      parsePostfix exprFuel fuel true (.slice ⟨head.span.start, rest.lastEnd⟩ head start stop stride) rest
     | _ => return (head, s)
 termination_by structural fuel _ _ _ => fuel
 
@@ -736,7 +750,7 @@ private def parseModuleOperand (exprFuel : Nat) :
         suffix := fun start head rest =>
           let canCall := match start.peek.kind, head with
             | .name _, .scalar _ | .symbol "(", .scalar _ => true
-            | _, _ => indexedHead head
+            | _, _ => subscriptHead head
           parsePostfix exprFuel fuel canCall head rest } exprFuel 0 s
 termination_by structural fuel _ => fuel
 
