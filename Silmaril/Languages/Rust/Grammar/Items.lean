@@ -198,7 +198,8 @@ private def parseMacroItem (eofByte : Nat) (visibility : Option Visibility)
   if let some visibility := visibility then
     let span := match visibility with
       | .pub span => span
-      | .restricted pubSpan _ _ _ closeSpan => ⟨pubSpan.startByte, closeSpan.endByte⟩
+      | .restricted pubSpan _ _ _ closeSpan | .restrictedIn pubSpan _ _ _ closeSpan =>
+        ⟨pubSpan.startByte, closeSpan.endByte⟩
     throw ⟨.parse, .unsupported, span, none, "visibility is not allowed on macro invocation items"⟩
   match invocation.payload.delimiter, rest with
   | .brace, _ => return (⟨invocation, none⟩, rest)
