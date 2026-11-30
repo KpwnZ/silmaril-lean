@@ -54,6 +54,14 @@ private def failedBody :=
 private def failedIterable :=
   "def f():\n  for x in len([70]):\n    pass\n  return 99\nout=f()"
 
+private def nestedPattern :=
+  "def f():\n  for [x, (x, [x, y,]),] in [[1, (2, range(7, 9))]]:\n" ++
+  "    if y:\n      break\n  return x\nout=f()"
+
+private def failedPattern (item : String) :=
+  "def f():\n  for (a, [b, c], d) in [[1, [2, 3], 4], " ++ item ++
+  ", [8, [9, 10], 11]]:\n    seen=[a]\n  tail=[99]\n  return d\nout=f()"
+
 public def forControls : List Control := [
   ⟨"for-list-order", listLoop, .exportedInt 7⟩,
   ⟨"for-tuple-order", tupleLoop, .exportedInt 7⟩,
@@ -68,7 +76,23 @@ public def forControls : List Control := [
   ⟨"for-reached-suite-error", failedBody, .integerHasNoLength⟩,
   ⟨"for-reached-noniterable", failedIterable, .notIterable⟩,
   ⟨"for-reject-break-outside-loop", "def f():\n  if 0:\n    break\n  return 1", .loopControlOutside "break"⟩,
-  ⟨"for-reject-continue-outside-loop", "def f():\n  continue\n  return 1", .loopControlOutside "continue"⟩]
+  ⟨"for-reject-continue-outside-loop", "def f():\n  continue\n  return 1", .loopControlOutside "continue"⟩,
+  ⟨"for-bare-tuple", "def f():\n  for a, b in [(4, 7), [5, 8]]:\n    pass\n  return b\nout=f()", .exportedInt 8⟩,
+  ⟨"for-grouped-name", "def f():\n  for (x) in [7]:\n    return x\nout=f()", .exportedInt 7⟩,
+  ⟨"for-singleton-tuple", "def f():\n  for (x,) in [[7]]:\n    return x\nout=f()", .exportedInt 7⟩,
+  ⟨"for-singleton-list", "def f():\n  for [x,] in [(7,)]:\n    return x\nout=f()", .exportedInt 7⟩,
+  ⟨"for-empty-tuple-target", "def f():\n  for () in [[], ()]:\n    return 7\nout=f()", .exportedInt 7⟩,
+  ⟨"for-empty-list-target", "def f():\n  for [] in [range(0)]:\n    return 7\nout=f()", .exportedInt 7⟩,
+  ⟨"for-empty-target-arity", "def f():\n  for [] in [[7]]:\n    pass\n  return 0\nout=f()", .unpackArity 0 1⟩,
+  ⟨"for-nested-repeated-names", nestedPattern, .exportedInt 7⟩,
+  ⟨"for-unpack-dictionary-keys",
+    "def f(**kw):\n  for [a,b] in [kw]:\n    return len(a)\nout=f(z=1, aa=2)", .exportedInt 1⟩,
+  ⟨"for-pattern-shadows-iterable", "b=[[1,2]]\ndef f():\n  for a,b in b:\n    pass\n    return a\nout=f()",
+    .uninitializedLocal "b"⟩,
+  ⟨"for-outer-short-unpack", failedPattern "[5, [6, 7]]", .unpackArity 3 2⟩,
+  ⟨"for-inner-short-unpack", failedPattern "[5, [6], 7]", .unpackArity 2 1⟩,
+  ⟨"for-inner-long-unpack", failedPattern "[5, range(1000000000), 7]", .unpackArity 2 1000000000⟩,
+  ⟨"for-inner-noniterable-unpack", failedPattern "[5, 6, 7]", .unpackInteger⟩]
 
 #guard forControls.all fun control => decide (observe control.source = some control.expected)
 
@@ -76,8 +100,8 @@ private def headerSpans : Option (String × Span × Span) := do
   let .ok [definition, _] := parseFileUtf8 returningLoop.toUTF8 | none
   let .define fn := definition.command | none
   let first :: _ := fn.body | none
-  let .forIn target span iterable _ := first.stmt | none
-  return (target, span, iterable.span)
+  let .forIn (.name span name) iterable _ := first.stmt | none
+  return (name, span, iterable.span)
 
 example : headerSpans = some
     ("item", ⟨⟨23, 3, 7⟩, ⟨27, 3, 11⟩⟩, ⟨⟨31, 3, 15⟩, ⟨39, 3, 23⟩⟩) := by decide +kernel
@@ -86,12 +110,14 @@ private def normalizedLoop : Bool :=
   match parseUtf8 returningLoop.toUTF8 with
   | .ok parsed =>
     match parsed.toCommands with
-    | [.define "f" _ (.seq (.forIn "item" (.call (.scalar (.read "range")) [.scalar (.int 3)] [] none none)
-        (.ret (some (.scalar (.read "item"))))) (.ret _)), .assign "out" _] => true
+    | [.define "f" _ (.seq (.forInTarget (.scalar (.read "item"))
+        (.call (.scalar (.read "range")) [.scalar (.int 3)] [] none none) (.ret (some (.scalar (.read "item")))))
+        (.ret _)), .assign "out" _] => true
     | _ => false
   | .error _ => false
 
-example : normalizedLoop = true := by decide +kernel
+set_option maxRecDepth 6000 in
+example : normalizedLoop = true := by cbv
 
 private def int (n : Int) : Lists.Value := .scalar (.int n)
 
@@ -129,11 +155,41 @@ private def observesOrder (text : String) (value : Int) (order : List Int) : Boo
       body.heap[3]? == some ⟨.list [int 5, int 7], false⟩
   | _, _ => false
 
-#guard match parseUtf8 "for x in [1]:\n  pass".toUTF8,
-    parseUtf8 "def f():\n  for (x, y) in [(1, 2)]:\n    pass".toUTF8,
-    parseUtf8 "def f():\n  for x in [1]: pass".toUTF8 with
-  | .error ⟨.unsupported .compoundStatement, _⟩, .error ⟨.expected "a loop target name", _⟩,
-      .error ⟨.unsupported .inlineSuite, _⟩ => true
-  | _, _, _ => false
+private def failedBindings (item : String) (error : Lists.Error) (a : Int) (singletonLists : List Int) : Bool :=
+  match runBody (failedPattern item) with
+  | some (.error actual final) =>
+    actual == error && final.iterators == activeCaller.iterators &&
+      (["a", "b", "c", "d"].map fun name => (final.bindingValue (Modules.fileSlot name)).toOption) ==
+        [some (int a), some (int 2), some (int 3), some (int 4)] &&
+      seen final == singletonLists
+  | _ => false
+
+#guard failedBindings "[5, [6, 7]]" (.unpackArity 3 2) 1 [63, 1] &&
+  failedBindings "[5, [6], 7]" (.unpackArity 2 1) 5 [63, 6, 1] &&
+  failedBindings "[5, range(1000000000), 7]" (.unpackArity 2 1000000000) 5 [63, 1] &&
+  failedBindings "[5, 6, 7]" (.unpackTarget (int 6)) 5 [63, 1]
+
+#guard match runBody "def f():\n  shared=[7]\n  for left,right in [(shared,shared)]:\n    return len(left)" with
+  | some (.ok (.returned result) final) =>
+    match final.bindingValue (Modules.fileSlot "shared") with
+    | .ok (.list address) =>
+      result == int 1 && final.iterators == activeCaller.iterators &&
+        (final.bindingValue (Modules.fileSlot "left")).toOption == some (.list address) &&
+        (final.bindingValue (Modules.fileSlot "right")).toOption == some (.list address)
+    | _ => false
+  | _ => false
+
+/-- The last field records pinned Go parse acceptance. -/
+public def forSyntaxControls : List (String × String × DiagnosticKind × Bool) := [
+  ("for-bare-trailing-comma", "def f():\n  for a,b, in []:\n    pass", .expected "a loop target pattern", false),
+  ("for-pattern-double-comma", "def f():\n  for [a,,b] in []:\n    pass", .expected "a loop target pattern", false),
+  ("for-literal-leaf", "def f():\n  for [a,1] in []:\n    pass", .expected "a loop target pattern", true),
+  ("for-index-store-outside-profile", "def f(xs):\n  for [a,xs[0]] in []:\n    pass", .unsupported .subscript, true),
+  ("for-field-store-outside-profile", "def f(xs):\n  for xs.field in []:\n    pass", .unsupported .attribute, true),
+  ("for-inline-outside-profile", "def f():\n  for x in [1]: pass", .unsupported .inlineSuite, true),
+  ("for-top-level-outside-profile", "for x in [1]:\n  pass", .unsupported .compoundStatement, true)]
+
+#guard forSyntaxControls.all fun (_, source, expected, _) =>
+  (frontendDiagnostic source).map Diagnostic.kind == some expected
 
 end Silmaril.Languages.Starlark.Frontend.Module

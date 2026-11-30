@@ -27,6 +27,8 @@ public inductive Observation where
   | uninitializedLocal (name : String)
   | invalidStar | invalidStarStar
   | notIterable | integerHasNoLength
+  | unpackArity (expected supplied : Nat)
+  | unpackInteger
   | loopControlOutside (keyword : String)
   deriving DecidableEq
 
@@ -82,6 +84,8 @@ private def observe (source : String) : Option Observation :=
   | .ok (.error (.runtime .invalidStar) _) => some .invalidStar
   | .ok (.error (.runtime .invalidStarStar) _) => some .invalidStarStar
   | .ok (.error (.runtime .notIterable) _) => some .notIterable
+  | .ok (.error (.runtime (.unpackArity expected supplied)) _) => some (.unpackArity expected supplied)
+  | .ok (.error (.runtime (.unpackTarget (.scalar (.int _)))) _) => some .unpackInteger
   | .ok (.error (.runtime (.builtinType .len (.scalar (.int _)))) _) => some .integerHasNoLength
   | .ok (.error (.runtime (.multipleArgumentValues name)) _) => some (.multipleValues name)
   | .ok (.error (.runtime (.duplicateKey (.string key))) _) => some (.duplicateKey key)
