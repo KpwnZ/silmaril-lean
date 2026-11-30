@@ -7,6 +7,11 @@ public section
 
 namespace Silmaril.Servers.Redis.HashArgv
 
+/-- Lookup recognizes exactly the uppercase byte token for the name. -/
+theorem lookup_name_iff (word : Bytes) (name : Name) :
+    name? word = some name ↔ word = ListArgv.ascii name.spelling :=
+  Proofs.Servers.Redis.HashArgv.lookup_name_iff word name
+
 /-- Count conversion accepts exactly the bounded positive decimal grammar. -/
 theorem readCount_iff (name : Name) (max : Int) (word : Bytes) (n : Nat) :
     readCount name max word = .ok n ↔ Grammar.Count max word n :=

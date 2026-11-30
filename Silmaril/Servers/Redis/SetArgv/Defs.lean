@@ -176,13 +176,19 @@ def decodeArgs : Name → List Bytes → Except Error Data.Sets.Command
 
 end Internal
 
+/-- Look up an already ASCII-folded command name. -/
+abbrev name? := Internal.name?
+
+/-- Decode the argument tail for a previously recognized name. -/
+abbrev decodeArgs := Internal.decodeArgs
+
 /-- Decode framed argv without consulting the store. -/
 def decode : List Bytes → Except Error Data.Sets.Command
   | [] => .error .missingCommand
   | word :: args =>
-    match Internal.name? (foldName word) with
+    match name? (foldName word) with
     | none => .error .unsupportedCommand
-    | some name => Internal.decodeArgs name args
+    | some name => decodeArgs name args
 
 inductive Event where
   | executed (request : Data.Sets.Command) (response : Data.Response)
