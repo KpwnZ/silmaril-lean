@@ -116,6 +116,14 @@ private theorem unique {arity : Nat} {request : Request arity} {first second : R
       calc
         _ = _ := (delivers_iff.mpr handled).symm
         _ = _ := equal ▸ delivers_iff.mpr delivered
+  | textContained _ _ contained =>
+    cases right with
+    | textContained => rfl
+    | textNotContained _ _ absent => exact (absent contained).elim
+  | textNotContained _ _ absent =>
+    cases right with
+    | textContained _ _ contained => exact (absent contained).elim
+    | textNotContained => rfl
   | failAsserted | emptyTuple => cases right; rfl
   | nonCallable => cases right; rfl
   | unsupported => cases right; rfl
@@ -138,6 +146,13 @@ private theorem computed (callee : Value) (arguments : List Value) :
     | assertFail message =>
       rw [invoke, decoded]
       exact .failAsserted message
+    | assertIn needle haystack =>
+      rw [invoke, decoded]
+      by_cases contained : needle.points <:+: haystack.points
+      · simpa [Silmaril.Languages.Python.Core.Closure.assertTextContains, contained, Except.map, Except.mapError] using
+          (Executes.textContained (arity := arguments.length) needle haystack contained)
+      · simpa [Silmaril.Languages.Python.Core.Closure.assertTextContains, contained, Except.map, Except.mapError] using
+          (Executes.textNotContained (arity := arguments.length) needle haystack contained)
     | assertTuple nonempty =>
       rw [invoke, decoded]
       cases nonempty

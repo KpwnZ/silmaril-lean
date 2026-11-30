@@ -252,8 +252,10 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .helper .assertTrue => some .assertTrueHelper
   | .helper .assertFalse => some .assertFalseHelper
   | .helper .assertFail => some .assertFailHelper
+  | .helper .assertIn => some .assertInHelper
   | .builtin .hasattr => some .stockHasattr
   | .builtin .isinstance => some .stockIsinstance
+  | .builtin .str => some .stockStrClass
   | .helper _ | .builtin _ | .listObject _ => none
 
 def seededValue : Core.Closure.Value → Value
@@ -280,8 +282,10 @@ def seededValue : Core.Closure.Value → Value
   | .assertTrueHelper => .helper .assertTrue
   | .assertFalseHelper => .helper .assertFalse
   | .assertFailHelper => .helper .assertFail
+  | .assertInHelper => .helper .assertIn
   | .stockHasattr => .builtin .hasattr
   | .stockIsinstance => .builtin .isinstance
+  | .stockStrClass => .builtin .str
 
 /-- Project only the builtin table entry used by LOAD_BUILD_CLASS. -/
 def classBuilder (space : Namespace) : Core.Closure.Class.Builder :=
@@ -416,7 +420,8 @@ def invokeDescriptor (heap : Heap) (callee : Value) (arguments : List Value) : C
     (⟨result, none⟩, heap)
   | .builtin .isinstance, [_, .builtin _] =>
     (Core.Module.SeededCall.invokeObserved callee arguments, heap)
-  | .builtin .isinstance, .linkedInstance _ :: _ =>
+  | .builtin .isinstance, .linkedInstance _ :: _
+  | .builtin .isinstance, .exceptionInstance _ :: _ =>
     let result : Result :=
       match arguments.mapM ordinaryValue? with
       | none => .error .unsupported
@@ -489,6 +494,7 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok .stockTypeClass) | .finished heap (.ok .stockHasattr) | .finished heap (.ok .stockIsinstance)
   | .finished heap (.ok .assertFalseHelper) | .finished heap (.ok .assertFailHelper)
   | .finished heap (.ok (.linkedClass _)) | .finished heap (.ok (.linkedInstance _))
+  | .finished heap (.ok .stockStrClass) | .finished heap (.ok .assertInHelper)
   | .finished heap (.ok (.boundMethod _)) =>
     (.ok ⟨.error .unsupported, none⟩, heap)
   | _ => observeDirectCall space state

@@ -119,6 +119,15 @@ theorem invoke_stockBool {value : Value} {result : Bool} (checked : value.stockB
   apply invoke_iff.mpr
   simpa [Request.decode, checked] using (Executes.truthConversion (arity := 1) result)
 
+theorem invoke_assertIn_text {needle haystack : Core.Text} (contained : needle.points <:+: haystack.points) :
+    invoke (.helper .assertIn) [.text needle, .text haystack] = .ok .none :=
+  invoke_iff.mpr (.textContained needle haystack contained)
+
+theorem invoke_assertIn_missing {needle haystack : Core.Text} (absent : ¬ needle.points <:+: haystack.points) :
+    invoke (.helper .assertIn) [.text needle, .text haystack] =
+      .error (.raised (.runtime (.raisedInstance (.assertionTextPair needle haystack)))) :=
+  invoke_iff.mpr (.textNotContained needle haystack absent)
+
 theorem invoke_assertEqual_text (left right : Core.Text) :
     invoke (.helper .assertEqual) [.text left, .text right] =
       if left = right then .ok .none else .error (.raised (.assertionError (.textPair left right))) := by

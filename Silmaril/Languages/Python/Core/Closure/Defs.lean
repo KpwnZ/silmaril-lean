@@ -90,12 +90,23 @@ inductive ExceptionInstance where
   | empty (kind : ExceptionClass)
   | text (message : Core.Text)
   | message (kind : ExceptionClass) (value : Core.Text)
+  /-- An AssertionError whose sole argument is a pair of exact strings. -/
+  | assertionTextPair (left right : Core.Text)
   deriving DecidableEq, Repr
 
 def ExceptionInstance.classify : ExceptionInstance → ExceptionClass
   | .empty kind => kind
   | .text _ => .exception
   | .message kind _ => kind
+  | .assertionTextPair .. => .assertionError
+
+/-- Exact BaseException string conversion for empty payloads and a single
+string argument. KeyError and tuple arguments require Python repr. -/
+def ExceptionInstance.stockStr? : ExceptionInstance → Option Core.Text
+  | .empty _ => some (Core.Text.ofString "")
+  | .text payload => some payload
+  | .message .keyError _ | .assertionTextPair .. => none
+  | .message _ payload => some payload
 
 /-- Immutable class data for the ordinary linked class profile. The heap
 contains the same value at its identity while references can be copied. -/
@@ -148,6 +159,8 @@ inductive Value where
   | assertFailHelper
   | stockHasattr
   | stockIsinstance
+  | stockStrClass
+  | assertInHelper
   deriving Repr
 
 inductive NativeCallable where
@@ -162,6 +175,8 @@ inductive NativeCallable where
   | assertFail
   | stockHasattr
   | stockIsinstance
+  | stockStr
+  | assertIn
 
 def NativeCallable.value : NativeCallable → Value
   | .linkedClass value => .linkedClass value
@@ -175,6 +190,8 @@ def NativeCallable.value : NativeCallable → Value
   | .assertFail => .assertFailHelper
   | .stockHasattr => .stockHasattr
   | .stockIsinstance => .stockIsinstance
+  | .stockStr => .stockStrClass
+  | .assertIn => .assertInHelper
 
 def Value.nativeCallable? : Value → Option NativeCallable
   | .linkedClass value => some (.linkedClass value)
@@ -188,6 +205,8 @@ def Value.nativeCallable? : Value → Option NativeCallable
   | .assertFailHelper => some .assertFail
   | .stockHasattr => some .stockHasattr
   | .stockIsinstance => some .stockIsinstance
+  | .stockStrClass => some .stockStr
+  | .assertInHelper => some .assertIn
   | _ => Option.none
 
 @[match_pattern] abbrev Value.stockException : Value := .exceptionClass .exception
@@ -197,7 +216,7 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .bool value => some (.bool value)
   | .none => some .none
   | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
-  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance => Option.none
+  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper => Option.none
 
 def Value.ofScalar : Core.Module.Value → Value
   | .int value => .int value
@@ -298,11 +317,11 @@ inductive RuntimeError where
   | .raisedInstance instanceValue => instanceValue.classify
   | .noActiveException => .runtimeError
 
-/-- The target binding can retain an explicit instance or an empty assertion.
-Other runtime errors require their exception object payload to be modeled. -/
+/-- Materialize a handler target when the exact stock payload is known. -/
 def RuntimeError.handlerInstance? : RuntimeError → Option ExceptionInstance
   | .raisedInstance value => some value
   | .assertionError => some (.empty .assertionError)
+  | .noActiveException => some (.message .runtimeError (Core.Text.ofString "No active exception to reraise"))
   | .nameError name => some (.message .nameError (Core.Text.ofString s!"name '{name}' is not defined"))
   | _ => none
 
@@ -330,7 +349,7 @@ def Value.asInt? : Value → Option Int
   | .bool false => some 0
   | .bool true => some 1
   | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
-  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance => Option.none
+  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper => Option.none
 
 /-- Integer equality is checked before a comparison can consume a float. -/
 def Value.equalInt : Value → Int → Except Failure Value
@@ -341,7 +360,7 @@ def Value.equalInt : Value → Int → Except Failure Value
   | .none, _ | .text _, _ | .exceptionClass _, _ | .exceptionInstance _, _ | .function _, _ | .tuple _, _ | .tupleObject _, _
   | .dictionary _, _ | .dictionaryData _, _ | .stockObjectClass, _ | .stockTypeClass, _
   | .stockObject _, _ | .linkedClass _, _ | .linkedInstance _, _ | .boundMethod _, _ | .linkedInstanceData .., _
-  | .assertEqualHelper, _ | .assertTrueHelper, _ | .assertFalseHelper, _ | .assertFailHelper, _ | .stockHasattr, _ | .stockIsinstance, _ => .ok (.bool false)
+  | .assertEqualHelper, _ | .assertTrueHelper, _ | .assertFalseHelper, _ | .assertFailHelper, _ | .stockHasattr, _ | .stockIsinstance, _ | .stockStrClass, _ | .assertInHelper, _ => .ok (.bool false)
 
 inductive IntegerOp where
   | add
@@ -578,6 +597,19 @@ def invokeStockHasattr (heap : Heap) (arguments : List Value) : Except Failure V
 def assertFailError (message : Core.Text) : RuntimeError :=
   .raisedInstance (.message .assertionError message)
 
+/-- The checked stock string conversion is shared by the closure and seeded paths. -/
+def Value.stockStr? : Value → Option Core.Text
+  | .int value => Core.Text.decimal? value
+  | .bool value => some (Core.Text.ofString (if value then "True" else "False"))
+  | .text value => some value
+  | .none => some (Core.Text.ofString "None")
+  | .exceptionInstance value => value.stockStr?
+  | _ => Option.none
+
+def assertTextContains (needle haystack : Core.Text) : Except RuntimeError Unit :=
+  if needle.points <:+: haystack.points then .ok ()
+  else .error (.raisedInstance (.assertionTextPair needle haystack))
+
 /-- Native callable operations that read the heap without changing it. -/
 def NativeCallable.invokePure (heap : Heap) (arguments : List Value) : NativeCallable → Except Failure Value
   | .stockType =>
@@ -591,6 +623,16 @@ def NativeCallable.invokePure (heap : Heap) (arguments : List Value) : NativeCal
     | [.text message] => .error (.defined (assertFailError message))
     | _ => .error .unsupportedPreparedCall
   | .stockHasattr => invokeStockHasattr heap arguments
+  | .stockStr =>
+    match arguments with
+    | [] => .ok (.text (Core.Text.ofString ""))
+    | [value] => value.stockStr?.elim (.error .unsupportedPreparedCall) (fun text => .ok (.text text))
+    | _ => .error .unsupportedPreparedCall
+  | .assertIn =>
+    match arguments with
+    | [.text needle, .text haystack] =>
+      (assertTextContains needle haystack).map (fun _ => Value.none) |>.mapError .defined
+    | _ => .error .unsupportedPreparedCall
   | .stockObject | .stockIsinstance | .linkedClass _ | .linkedInstance _ | .boundMethod _ => .error .unsupportedPreparedCall
 
 def Value.truth (value : Value) (heap : Heap) : Bool :=
@@ -601,7 +643,7 @@ def Value.truth (value : Value) (heap : Heap) : Bool :=
   | .float64 value => !value.val.isZero
   | .text value => value.truth
   | .exceptionClass _ | .exceptionInstance _ | .function _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _
-  | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance => true
+  | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper => true
   | .tuple items => !items.isEmpty
   | .tupleObject object => !object.contents.isEmpty
   | .dictionary object => (heap.dictionaryEntries? object).any (!·.isEmpty)

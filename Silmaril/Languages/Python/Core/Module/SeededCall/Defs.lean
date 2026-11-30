@@ -52,6 +52,7 @@ inductive Helper where
   | assertTrue
   | assertFalse
   | assertFail
+  | assertIn
   | assertIs
   | assertIsNot
   | assertRaises (onReturn : AssertionArgument)
@@ -123,11 +124,9 @@ def Value.ofTupleElement : Core.Module.TupleDispatch.Element → Value
   | .text value => .text value
 
 def Value.stockStr? : Value → Option Core.Text
-  | .int value => Core.Text.decimal? value
-  | .bool value => some (Core.Text.ofString (if value then "True" else "False"))
   | .text value => some value
-  | .none => some (Core.Text.ofString "None")
-  | _ => Option.none
+  | .exceptionInstance value => value.stockStr?
+  | value => value.scalar?.bind (Core.Closure.Value.stockStr? ∘ Core.Closure.Value.ofScalar)
 
 def Value.stockBool? : Value → Option Bool
   | .text value => some value.truth
@@ -271,7 +270,7 @@ def CallableProbe.result : CallableProbe → Bool
   | .len => true
   | .integer => false
 
-/-- Exact Boolean, integer, and finite float values against the stock numeric classes. -/
+/-- Closed instance probes against stock builtin types. -/
 inductive InstanceProbe where
   | boolAgainstBool
   | boolAgainstInt
@@ -280,10 +279,11 @@ inductive InstanceProbe where
   | floatAgainstFloat
   | floatAgainstBoolOrInt
   | boolOrIntAgainstFloat
+  | exceptionAgainstStr
 
 def InstanceProbe.result : InstanceProbe → Bool
   | .boolAgainstBool | .boolAgainstInt | .intAgainstInt | .floatAgainstFloat => true
-  | .intAgainstBool | .floatAgainstBoolOrInt | .boolOrIntAgainstFloat => false
+  | .intAgainstBool | .floatAgainstBoolOrInt | .boolOrIntAgainstFloat | .exceptionAgainstStr => false
 
 /-- Decoding identifies the admitted typed call shapes. In particular,
 calling an exception class would construct an object outside this profile. -/
@@ -291,6 +291,7 @@ inductive Request (arity : Nat) where
   | assertBoolean (value : Bool)
   | assertFalseBoolean (value : Bool)
   | assertFail (message : Core.Text)
+  | assertIn (needle haystack : Core.Text)
   | assertTuple (nonempty : Bool)
   | assertList (object : Core.Module.ListObject)
   | compare (left right : Int)
@@ -332,6 +333,7 @@ def Request.decode (callee : Value) (arguments : List Value) : Request arguments
   | .helper .assertEqual, [.tupleObject left, .returnedTuple right] => .compareTuple left.contents right
   | .helper .assertEqual, [.returnedTuple left, .tupleObject right] => .compareTuple left right.contents
   | .helper .assertEqual, [.tupleObject left, .tupleObject right] => .compareTuple left.contents right.contents
+  | .helper .assertIn, [.text needle, .text haystack] => .assertIn needle haystack
   | .builtin .str, [] => .textConversion (Core.Text.ofString "")
   | .builtin .str, [value] => (value.stockStr?).elim .unsupported .textConversion
   | .builtin .bool, [] => .truthConversion false
@@ -349,6 +351,7 @@ def Request.decode (callee : Value) (arguments : List Value) : Request arguments
   | .builtin .isinstance, [.float64 _, .builtin .int] => .isinstance .floatAgainstBoolOrInt
   | .builtin .isinstance, [.bool _, .builtin .float]
   | .builtin .isinstance, [.int _, .builtin .float] => .isinstance .boolOrIntAgainstFloat
+  | .builtin .isinstance, [.exceptionInstance _, .builtin .str] => .isinstance .exceptionAgainstStr
   | .helper .assertIs, [.bool left, .bool right] => .boolIdentity left right
   | .helper .assertIs, [.none, .none] => .assertBoolean true
   | .helper .assertIsNot, [.int _, .bool _] | .helper .assertIsNot, [.bool _, .int _] => .distinctIntBool
@@ -372,6 +375,8 @@ def invoke (callee : Value) (arguments : List Value) : Result :=
     (Core.Closure.assertBoolean false value).map (fun _ => Value.none) |>.mapError
       (fun _ => .raised (.assertionError (.boolean value)))
   | .assertFail message => .error (.raised (.runtime (Core.Closure.assertFailError message)))
+  | .assertIn needle haystack =>
+    (Core.Closure.assertTextContains needle haystack).map (fun _ => Value.none) |>.mapError (.raised ∘ .runtime)
   | .assertTuple true => .ok .none
   | .assertTuple false => .error (.raised (.assertionError .emptyTuple))
   | .assertList object =>
@@ -416,6 +421,11 @@ inductive Executes : {arity : Nat} → Request arity → Result → Prop where
   | failAsserted {arity : Nat} (message : Core.Text) :
       Executes (arity := arity) (.assertFail message)
         (.error (.raised (.runtime (Core.Closure.assertFailError message))))
+  | textContained {arity : Nat} (needle haystack : Core.Text) (contained : needle.points <:+: haystack.points) :
+      Executes (arity := arity) (.assertIn needle haystack) (.ok .none)
+  | textNotContained {arity : Nat} (needle haystack : Core.Text) (absent : ¬ needle.points <:+: haystack.points) :
+      Executes (arity := arity) (.assertIn needle haystack)
+        (.error (.raised (.runtime (.raisedInstance (.assertionTextPair needle haystack)))))
   | tupleAsserted {arity : Nat} : Executes (arity := arity) (.assertTuple true) (.ok .none)
   | tupleAssertionFailed {arity : Nat} :
       Executes (arity := arity) (.assertTuple false) (.error (.raised (.assertionError .emptyTuple)))
