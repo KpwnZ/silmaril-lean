@@ -30,6 +30,11 @@ instance (priority := 100) unblock_tctx_cons (κ : Lft) (x : TypeCtxEntry GF) {T
 theorem unblock_tctx_entries (κ : Lft) (T : TypeCtx GF) : UnblockTctx κ T (unblockEntries κ T) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.unblock_tctx_entries κ T
 
+/-- The actual end-lifetime marker pays one step at the empty mask. -/
+theorem wp_end_lifetime (post : Value → IProp GF) :
+    (▷ post (.lit .poison)) ⊢ WP endLifetimeExpr @ (∅ : CoPset) {{ post }} :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.wp_end_lifetime post
+
 /-- Frozen [`programs.v:type_endlft`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L164-175).
 Consume the head local lifetime's full fresh token and ending wand across
 the marker's step. The tail lifetime context, pool and continuation context

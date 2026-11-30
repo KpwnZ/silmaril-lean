@@ -871,14 +871,41 @@ The client passes the original local context and static fraction
 to the result continuation. The WP gives safety and partial correctness.
 [Lean typed integer client][spawn-typed-spawn-checks]
 
+## Calls that borrow the caller's lifetimes
+
+`type_call` implements the frozen call rule. It copies the function's
+persistent ownership, extracts the argument context, and keeps the
+residual context for the caller's continuation. Function and argument
+paths run in CPS evaluation order using `wp_hasty`, including the
+offset paths represented by `evalPath`.
+[Frozen `type_call` and `type_call'`][source-type-call] · [Lean call rules][borrowed-call-thms]
+
+The call lends a token on the intersection of the caller's local
+lifetime list. The retained local context and the intersection token
+may have independent positive fractions. The call registers the token
+as a borrow under its new lifetime, fractures that borrow, and applies
+`frac_bor_lft_incl` to derive the fresh lifetime's inclusion in every
+lent lifetime. The list loan's close restores the original caller
+fraction after the call's real `Endlft` step recovers the token. The
+original pool, boxed result, and residual type context pass through
+the caller's continuation inclusion.
+[Frozen list loan][source-call-list-loan] · [Frozen fractional inclusion][source-frac-lft-incl] ·
+[Frozen Iris call][source-spawn-call-iris] · [Lean call rules][borrowed-call-thms]
+
+`type_call_two_lifetimes_then_end` calls a represented unary function
+whose external context requires both call-to-caller inclusions. The
+client evaluates an offset argument and ends both original local
+lifetimes after the call using their recovered full context.
+[Lean client][borrowed-call-checks]
+
 ## Remaining lifetime rules and adequacy
 
 - The source's recursive `Copy` instance remains open. Its limit step
   must preserve both persistent ownership and shared access with the
   layout-dependent masks, pool, and lifetime token.
   [Frozen Copy record][source-recursive-copy-judgment] · [Frozen Copy induction][source-fixpoint-traits]
-- General call typing still needs path evaluation and loans for a
-  nonempty borrowed-lifetime list. [Frozen call rule][source-spawn-call-iris]
+- The source's derived `type_letcall` extraction rule remains open.
+  [Frozen `type_letcall`][source-type-letcall]
 - The CPS model has a WP adequacy bridge and closed soundness from semantic
   typing of `main`. Semantic typing proofs for the remaining language rules,
   including lifetime creation and ending, are needed to cover the source
@@ -907,6 +934,7 @@ lake build --wfail +Silmaril.Semantics.Rust.RustBelt.Lifetime.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Spawn.Boxed.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Spawn.TypedJoin.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Spawn.TypedSpawn.Checks \
+  +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Function.Borrowed.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Checks
 scripts/check-layout.sh
@@ -1001,6 +1029,12 @@ scripts/check-layout.sh
 [spawn-typing-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/Checks.lean
 [source-spawn-function-own]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L11-48
 [source-spawn-call-iris]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L245-322
+[source-type-call]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L324-362
+[source-type-letcall]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L364-388
+[source-call-list-loan]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lft_contexts.v#L181-219
+[source-frac-lft-incl]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/frac_borrow.v#L137-148
+[borrowed-call-thms]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Function/Borrowed/Thms.lean
+[borrowed-call-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Function/Borrowed/Checks.lean
 [source-spawn-call-syntax]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lang/notation.v#L90-94
 [spawn-call-rule]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Function/Thms.lean
 [spawn-call-handoff]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/CallOnce/Thms.lean

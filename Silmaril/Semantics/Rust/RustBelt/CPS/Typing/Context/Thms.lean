@@ -44,6 +44,11 @@ theorem wp_hasty (E : CoPset) (tid : NaInvPoolName) (p : Expr) (own : Ownership 
       WP p @ E {{ post }} :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.wp_hasty E tid p own post
 
+/-- Split an interpreted context at a concrete list boundary. -/
+theorem type_ctx_append (tid : NaInvPoolName) (T U : TypeCtx GF) :
+    typeCtx tid (T ++ U) ⊣⊢ typeCtx tid T ∗ typeCtx tid U :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.type_ctx_append tid T U
+
 /-- Exact rearrangement is a semantic context inclusion. -/
 theorem tctx_incl_perm (E : ExternalCtx) (L : LocalCtx) {T U : TypeCtx GF}
     (perm : T.Perm U) : TypeCtxIncl E L T U :=

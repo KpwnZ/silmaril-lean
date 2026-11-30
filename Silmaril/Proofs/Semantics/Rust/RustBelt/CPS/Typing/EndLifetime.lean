@@ -57,7 +57,7 @@ theorem unblock_tctx_entries (κ : Lft) (T : TypeCtx GF) : UnblockTctx κ T (unb
       · simp only [unblockEntries, ite_eq_right h]
         exact unblock_tctx_cons κ (.blocked p κ' own) tail
 
-private theorem wp_end_lifetime (post : Value → IProp GF) :
+theorem wp_end_lifetime (post : Value → IProp GF) :
     (▷ post (.lit .poison)) ⊢ WP endLifetimeExpr @ (∅ : CoPset) {{ post }} := by
   letI : Inhabited Heap := ⟨Heap.empty⟩
   have base (heap : Heap) : BaseStep.Reducible (endLifetimeExpr, heap) :=
