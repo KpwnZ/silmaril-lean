@@ -69,5 +69,7 @@ The checker requires the exact prologue, epilogue and body forms above, with
 a complete canonical decode and no trailing instruction. It rejects `leave`,
 stack adjustments, argument or local spills such as `mov [rbp-4], edi`, any
 other data access, branches and calls. Body operations that read RSP or RBP
-see the slot address. The `sqlite-pure-propose` producer and the
-[leaf bundle](sqlite-leaf-bundle.md) do not use this checker yet.
+see the slot address. The [leaf bundle](sqlite-leaf-bundle.md#framed--o0-bodies)
+accepts framed register bodies, and its Lean checks translate the gcc `-O0`
+`sqlite3_threadsafe` row. The `sqlite-pure-propose` producer does not emit
+framed bodies, and the replayed bundle fixture still abstains on that row.

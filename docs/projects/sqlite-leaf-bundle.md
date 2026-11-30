@@ -31,6 +31,24 @@ conditional branch with two distinct return sites. The `-O2` and ET_REL
 versions use CMOV. The `-Og` threadsafe body exercises the straight-line
 register checker. [Exact artifact pins](../../tools/sqlite-leaf-bundle/profile.json)
 
+### Framed `-O0` bodies
+
+The Lean checker also accepts `RegisterBody.framed`: register operations
+inside the `push rbp; mov rbp, rsp` prologue and the `pop rbp; ret` epilogue,
+checked by the [standard-frame checker](x86-framed-leaf.md).
+`Silmaril.Elf.LeafBundle.Framed.Checks` rebuilds the gcc `-O0` build from the
+host reader's inventory, offers `sqlite3_threadsafe` as `mov eax, 1` in a
+framed body and keeps the producer's abstentions on the other rows. Lean
+checks the bundle, derives the row's contract and its result 1, and binds the
+row's bytes to the pinned shared object. The other three `-O0` bodies spill
+arguments to the frame, read or write a buffer, or branch.
+
+The replayed fixture still reports every `-O0` row as unsupported. Its
+producer, profile and expected statuses are inputs of the
+[SQLite replay ledger](../../tools/sqlite-replay-ledger/README.md), so
+translating the row there needs a new ledger baseline.
+[Framed row checks](../../Silmaril/Elf/LeafBundle/Framed/Checks.lean)
+
 ## Producer and replay
 
 ```sh
@@ -123,6 +141,10 @@ entry, SysV stack alignment, and a readable backed return slot with a
 bounded RSP increment and exit address. They terminate at the first RET,
 make no pre-return data accesses, and preserve memory while accounting for
 the register and flag effects. [Register contracts](sqlite-pure-translation.md)
+Framed runs additionally require a readable and writable frame slot below the
+entry RSP, apart from the code. Their only pre-return data accesses are the
+store and reload of the caller's RBP in that slot, they restore RBP, and they
+change memory only in the slot. [Standard-frame contract](x86-framed-leaf.md)
 
 The buffer data-path IR implements the endian result or store bytes. Machine
 execution additionally requires an entry and runtime binding of the exact
