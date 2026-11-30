@@ -3,6 +3,7 @@ module
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Defs
 
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Context
+import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Nested
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Reborrow
 
 /-!
@@ -52,5 +53,27 @@ theorem tctx_reborrow_uniq (E : ExternalCtx) (L : LocalCtx) (p : Expr)
     TypeCtxIncl E L [.hasty p (uniqOwnership κ own)]
       [.hasty p (uniqOwnership κ' own), .blocked p κ' (uniqOwnership κ own)] :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.Borrow.tctx_reborrow_uniq E L p own κ κ' incl
+
+/-- Frozen `type_deref_uniq_uniq_instr` (`typing/borrow.v:142–164`).
+The non-atomic load provides the step for unnesting. Closing the outer
+pointer cell returns the lifetime fraction to the local context. -/
+theorem type_deref_uniq_uniq_instr (E : ExternalCtx) (L : LocalCtx) (κ κ' : Lft)
+    (p : Expr) (own : Ownership GF) (alive : LocalLifetimeAlive (GF := GF) E L κ)
+    (incl : LocalLifetimeIncl (GF := GF) E L κ κ') :
+    ⊢ typedInstruction E L [.hasty p (uniqOwnership κ (uniqOwnership κ' own))]
+      (.read .na1 p) (fun v => [.hasty v.toExpr (uniqOwnership κ own)]) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.Borrow.type_deref_uniq_uniq_instr E L κ κ' p own alive incl
+
+/-- Frozen `type_deref_uniq_uniq` (`typing/borrow.v:166–172`). The extracted
+outer reference is consumed and the context tail goes to the continuation. -/
+theorem type_deref_uniq_uniq (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
+    (T rest : TypeCtx GF) (κ κ' : Lft) (p : Expr) (own : Ownership GF)
+    (alive : LocalLifetimeAlive (GF := GF) E L κ) (incl : LocalLifetimeIncl (GF := GF) E L κ κ')
+    (x : Binder) (e : Expr) (closed : e.Closed (Binder.names [x]))
+    (extract : TypeCtxExtractHasty E L p (uniqOwnership κ (uniqOwnership κ' own)) T rest) :
+    (∀ v : Value, typedBody E L C (.hasty v.toExpr (uniqOwnership κ own) :: rest)
+      (Expr.substBinder x v.toExpr e)) ⊢ typedBody E L C T (Expr.letIn x (.read .na1 p) e) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.Borrow.type_deref_uniq_uniq
+    E L C T rest κ κ' p own alive incl x e closed extract
 
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow

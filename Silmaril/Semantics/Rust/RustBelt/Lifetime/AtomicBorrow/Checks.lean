@@ -98,4 +98,42 @@ theorem atomic_disjoint_namespace_after_death (P : IProp GF) (N : Namespace)
     iexists γa, γ, κ
     iframe Hat HdPublic Hrecovered
 
+/-- Replace the first slice with a stronger payload, read it and its neighbor,
+then recover each original payload through its creation receipt. -/
+theorem atomic_replace_and_recover (P Q R : IProp GF) :
+    ⊢ ▷ P -∗ ▷ Q -∗ ▷ R ={↑lftN}[∅]▷=∗ ▷ P ∗ ▷ R := by
+  iintro HP HQ HR
+  imod recursive_lifetime_ctx_init (GF := GF) (↑lftN) with ⟨%γa, %γ, #Hctx⟩
+  imod recursive_lifetime_create γa γ (↑lftN) LawfulSet.subset_refl $$ Hctx with
+    ⟨%a, Htok, #Hend⟩
+  let κ : Lft := {a}
+  imod bor_create γa γ κ P _ LawfulSet.subset_refl $$ Hctx HP with ⟨Hbor, HreturnP⟩
+  imod bor_create γa γ κ R _ LawfulSet.subset_refl $$ Hctx HR with ⟨Hneighbor, HreturnR⟩
+  imod bor_acc_atomic_cons γa γ κ P _ LawfulSet.subset_refl $$ Hctx Hbor with
+    (⟨HP, Hreplace⟩ | ⟨Hd, _⟩)
+  · ihave HPQ := later_sep.mpr $$ [$HP $HQ]
+    imod Hreplace $$ %iprop(P ∗ Q) [] HPQ with Hbor
+    · inext
+      iintro HPQ
+      icases later_sep.mp $$ HPQ with ⟨HP, _⟩
+      imodintro
+      iexact HP
+    imod bor_acc_atomic γa γ κ iprop(P ∗ Q) _ LawfulSet.subset_refl $$ Hctx Hbor with
+      (⟨HPQ, Hclose⟩ | ⟨Hd, _⟩)
+    · imod Hclose $$ HPQ with _
+      imod bor_acc γa γ κ R 1 _ LawfulSet.subset_refl $$ Hctx Hneighbor Htok with ⟨HR, HcloseR⟩
+      imod HcloseR $$ HR with ⟨_, Htok⟩
+      imod Hend $$ Htok with Hnext
+      imodintro
+      inext
+      imod Hnext with #Hd
+      imod HreturnP $$ Hd with HP
+      imod HreturnR $$ Hd with HR
+      imodintro
+      iframe HP HR
+    · iexfalso
+      iapply lft_tok_dead γa 1 κ $$ Htok Hd
+  · iexfalso
+    iapply lft_tok_dead γa 1 κ $$ Htok Hd
+
 end Silmaril.Semantics.Rust.RustBelt.Lifetime

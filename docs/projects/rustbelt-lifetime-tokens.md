@@ -242,12 +242,15 @@ with the other half, and recombines them into the full token at `κ`.
   and blocks the original longer reference at the same path. The blocked
   entry recovers the longer reference upon shorter-lifetime death.
   [Lean declaration][borrow-thms] · [Unique reborrow][unique-reborrow]
-- `type_deref_uniq_uniq_instr` uses `bor_acc` for the pointer cell and
-  `bor_unnest`, `lft_incl_glb`, and `bor_shorten` for the nested borrow.
-  The checked `bor_exists` and `bor_sep` rules extract and split the borrowed
-  payload. The checked `bor_persistent_tok` rule handles impossible vector
-  shapes in the source proof.
-  [Borrow and dereference typing][reference-typing] · [Unique reborrow][unique-reborrow]
+- `type_deref_uniq_uniq_instr` extracts and splits the borrowed vector
+  using `bor_exists` and `bor_sep`. It rejects impossible payload shapes
+  using `bor_persistent_tok`, opens the pointer cell using `bor_acc`, and
+  uses the non-atomic load step to unnest the inner borrow. After closing
+  the pointer cell and returning the token to the local context, the
+  lifetime inclusion shortens the result from the intersection to the
+  caller's lifetime. `type_deref_uniq_uniq` lifts the instruction into a
+  `let` while preserving the extracted context tail.
+  [Frozen nested dereference][source-nested-deref] · [Lean declarations][borrow-thms]
 
 At the frozen revision, the checked unique-reference source files have these
 SHA-256 hashes.
@@ -255,6 +258,7 @@ SHA-256 hashes.
 | File | SHA-256 |
 | --- | --- |
 | [`typing/uniq_bor.v`][unique-access] | `c38d5b37b6cea2ba9dba2a74affca46bb9c667d06e6c2540ab92d818cb84abea` |
+| [`typing/borrow.v`][source-nested-deref] | `ccb48ed2fe9afdac94a34a0d52aaae0b821690ce32be3c69d82e3f5413e0f41f` |
 | [`typing/lft_contexts.v`][local-loan] | `4ef1eeb3df38b8e9b7666a9117adc39a7521cdc16e3189491052ef2cf947de09` |
 | [`typing/type.v`][source-copy] | `044011bd867cb15e58b7cbf2a2e24876e198858d70010ede2f2e4b0b4f800110` |
 | [`typing/type_context.v`][source-path] | `6b460831ab51b183ab61862e9842276015ee5c2cb2927d5fe15336f57237158b` |
@@ -448,6 +452,32 @@ disjoint namespace with a smaller public lifetime.
 | [`lifetime/at_borrow.v`][source-at-atomic] | `87760a92f5accfb55e20b0db74b34c42023aee723910aa2f400b63c973c02f5f` |
 | [`lifetime/model/accessors.v`][source-idx-atomic] | `0045e7e6825b252309f8b41f4367b2b693c8692e52c2bee5d19ad63e0056ef15` |
 
+## Derived ordinary atomic access
+
+`bor_acc_atomic_cons` closes the strong accessor with a replacement
+and a delayed, empty-mask conversion from the replacement to the
+original payload. It uses the original inclusion to return the
+replacement at the caller's lifetime. The backing death shift runs the
+conversion before invoking the original recovery continuation. Its
+registry update replaces the exclusive slice and preserves the remaining
+box aggregate. The dead branch restores the mask without a payload.
+The client replaces `P` with `P ∗ Q`, reads the replacement and a neighbor
+at the same backing key, and recovers both original payloads after death.
+[Frozen replacement and same-payload access][source-derived-atomic] ·
+[Lean declarations][atomic-access] · [Lean client][atomic-checks]
+
+`bor_acc_atomic` uses the identity conversion for the same payload.
+`bor_later` uses one logical step with `lftN` masked out, then stores the
+payload with one fewer later. In the dead phase it closes and allocates
+an empty borrow. `bor_persistent` requires a persistent payload, stores
+one delayed copy on close, and returns the other or a death witness at
+the caller's original mask.
+[Frozen later rule][source-bor-later] · [Frozen persistent rule][source-bor-persistent]
+
+| Frozen source | SHA-256 |
+| --- | --- |
+| [`lifetime/lifetime.v`][source-derived-atomic] | `7f814e0f4580ddd7ba164d9a54eaebba71a6d2537bf898d30fee88db71f2e0d7` |
+
 ## Token-free fracture
 
 `bor_fracture` consumes an ordinary borrow of the full payload `φ 1`
@@ -479,9 +509,6 @@ before ending the lifetime and recovering the original creation receipt.
 
 ## Remaining lifetime rules and adequacy
 
-- Ordinary `bor_acc_atomic_cons`, `bor_acc_atomic`, and `bor_persistent`
-  remain open.
-  [Lifetime signatures][borrow-sig]
 - The CPS model has a WP adequacy bridge and closed soundness from semantic
   typing of `main`. Semantic typing proofs for the remaining language rules,
   including lifetime creation and ending, are needed to cover the source
@@ -550,6 +577,7 @@ scripts/check-layout.sh
 [derived-accessors]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L55-74
 [reference-typing]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/borrow.v#L15-195
 [source-tctx-borrow]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/borrow.v#L15-24
+[source-nested-deref]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/borrow.v#L142-172
 [source-rebor]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L156-167
 [source-bor-unnest]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L169-180
 [source-bor-sep]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/borrow_sep.v#L13-73
@@ -561,6 +589,9 @@ scripts/check-layout.sh
 [indexed-access]: ../../Silmaril/Semantics/Rust/RustBelt/Lifetime/IndexedAccess.lean
 [atomic-access]: ../../Silmaril/Semantics/Rust/RustBelt/Lifetime/AtomicBorrow/Thms.lean
 [atomic-checks]: ../../Silmaril/Semantics/Rust/RustBelt/Lifetime/AtomicBorrow/Checks.lean
+[source-derived-atomic]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L29-53
+[source-bor-later]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L102-111
+[source-bor-persistent]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L122-130
 [source-bor-fracture]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/frac_borrow.v#L39-54
 [source-frac-atomic]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/frac_borrow.v#L56-67
 [source-ordinary-atomic]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/accessors.v#L215-264
