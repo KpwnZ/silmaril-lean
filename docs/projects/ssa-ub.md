@@ -1684,13 +1684,33 @@ carrier. The regression swaps states 0 and 1 on both sides of the third-field
 mismatch and checks satisfaction with the target exit selected and
 non-satisfaction with both exits ordinary.
 
-The coded overlay model has no installed instruction-signature reduct.
-Extending the square to opcode or reply-code maps requires checked typed
-translations for both entries, compatible arguments and reply routing under
-the handler reduct, and an order-preserving and order-reflecting decoder
-for the decorated observations, including designated exits, faults and
-divergence.
 [State transport for named refinement sentences][ssa-ub-named-dispatch-state]
+
+`Profile.renameOpcode` translates the uniform constructor-Bit dispatcher
+along a bijection of opcode alphabets. The renamed table uses the existing
+`CFG.mapOp` and flat instruction relabelling. The inverse bijection transports
+the named compiler signature and its literal interpreter. The model reduct interprets
+each source request at its image, with the same Bit operand, typed reply,
+ordered routing and machine state. Primitive fault and divergence are
+preserved as well.
+
+`Checked.rebindOpcode?` takes a separate admission of the relabelled
+named table and checks its exact numbered readback against the translated
+profile. `refinementSentence_rebindOpcode_iff` proves preservation and
+reflection for these two checked endpoints through the original named and
+packed observations. The ordered result tuple and the selected UB exits
+retain their original decoding. Rejection at the original cutoff yields
+a refuting coded model on that cutoff by the inverse model rebind.
+The regression swaps the polling opcode with the other request opcode.
+Both named executions still return at the same ordered exit and final
+state and differ only at the third Bit. The renamed handler faults on
+the old opcode and replies on its image. Selecting the target exit as UB
+yields satisfaction in the same renamed model.
+
+The square concerns satisfaction after successful admission and exact
+readback. It leaves executable verdict naturality and maps that change
+reply codes or identify opcodes outside the proved profile.
+[Opcode rebinding for named refinement sentences][ssa-ub-named-dispatch-opcode]
 
 ## Coverage and gaps
 
@@ -1869,6 +1889,7 @@ lake build --wfail +Silmaril.SSA.Isotope.Institution.UndefinedBehaviour.LambdaSS
 [ssa-ub-named-ordered-liveout-silent]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Thms.lean
 [ssa-ub-named-ordered-identity]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Identity/Thms.lean
 [ssa-ub-open-guarded-silent]: ../../Silmaril/SSA/Isotope/Institution/UndefinedBehaviour/LambdaSSA/Overlay/Shape/Separation/DependentRequestTree/Native/OpenOperands/Step/Silent/Thms.lean
+[ssa-ub-named-dispatch-opcode]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Opcode/Thms.lean
 [ssa-ub-named-dispatch-state]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/State/Thms.lean
 [ssa-ub-named-dispatch-sentence]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Thms.lean
 [ssa-ub-named-dispatch-callers]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Thms.lean
