@@ -27,12 +27,6 @@ theorem overwrite_read {view : HeapletView} {owners : CallMap} {loc : Location} 
     allocatedS := (overwrite_domain oldSource w read.location).trans ready.store.allocatedS },
     ready.separate⟩
 
-inductive ReaderNext (rel : ScalarRel) (name : String) (p : Sparse.Place) (argT argS : Source.Result)
-    (restT restS : Source.Expr) : Thread → Thread → Prop where
-  | same {et es} : ReaderAt rel name p argT argS et es →
-      ReaderNext rel name p argT argS restT restS (.inl (seq et restT)) (.inl (seq es restS))
-  | done : ReaderNext rel name p argT argS restT restS (.inl restT) (.inl restS)
-
 private theorem prefix_edge {program : Program} {s : Sparse.State} {e out : Source.Expr}
     (pre : Prefix program 1 (.inl e, s) (.inl out, s)) (code : FiniteCode e) :
     Activation.Step program s e (.inl out) s ∧
@@ -68,13 +62,6 @@ private theorem reader_edges {programT programS : Program} {name : String} {p : 
   exact ⟨target, unique, (prefix_edge (Scheduled.Aliases.Read.named_reader_step_of_copy installedS rank runningS copyS)
     (Scheduled.Aliases.Read.Termination.reader_code known codeS (n + 1))).1⟩
 
-abbrev ReaderAdvance (programT programS : Program) (rel : ScalarRel) (name : String) (p : Sparse.Place)
-    (argT argS : Source.Result) (restT restS eT eS : Source.Expr) (t s : Sparse.State) : Prop :=
-    ∃ nextT nextS, Activation.Step programT t (seq eT restT) nextT t ∧
-      (∀ {peer after}, Activation.Step programT t (seq eT restT) peer after → peer = nextT ∧ after = t) ∧
-      Activation.Step programS s (seq eS restS) nextS s ∧
-      ReaderNext rel name p argT argS restT restS nextT nextS
-
 theorem reader_next {programT programS : Program} {name : String} {p : Sparse.Place}
     {argT argS : Source.Result} {restT restS eT eS : Source.Expr} {t s : Sparse.State}
     {rel : ScalarRel} {view : HeapletView} {owners : CallMap} {loc : Location}
@@ -85,7 +72,7 @@ theorem reader_next {programT programS : Program} {name : String} {p : Sparse.Pl
     (runningT : restT.toResult = none) (runningS : restS.toResult = none)
     (before : StateRel rel view owners t s) (read : PublicRead view owners loc t s p)
     (current : ReaderAt rel name p argT argS eT eS) :
-    ReaderAdvance programT programS rel name p argT argS restT restS eT eS t s := by
+    ReaderAdvance programT programS (ReaderAt rel name p argT argS) restT restS eT eS t s := by
   have edges {n : Nat} (rank : n < 4) {v w : Sparse.Scalar}
       (copyT : n = 2 → p.size = 1 ∧ t.heap p.location = some v ∧ t.blocks.read t.calls p = some t.blocks)
       (copyS : n = 2 → p.size = 1 ∧ s.heap p.location = some w ∧ s.blocks.read s.calls p = some s.blocks) :=

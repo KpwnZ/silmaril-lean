@@ -11,6 +11,10 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Fi
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Aliases.Init.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Bodies.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Thms
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Steps
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Basic
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Frames
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Adapter.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.Read.Termination.Thms
@@ -997,6 +1001,117 @@ example (safe : PoolSafe (Scheduled.Step loopProgram) (loopPool false)) :
       · cases i <;> cases found)
   obtain ⟨sourceRun, sourceFair, _⟩ := Loop.match_fair_rounds readers spin policy related safe targetRun fair
   exact ⟨⟨targetRun, fair⟩, ⟨sourceRun, sourceFair⟩⟩
+
+private def bodiesProgram : OpenCall.Program := fun name =>
+  if name = "f" then some (Callee.Read.readFunction [p] p)
+  else if name = "g" then some (Callee.Read.readFunction [q] q)
+  else Loop.install program p (.integer 20) name
+
+private theorem bodies_f :
+    Callee.Read.CallCertificate bodiesProgram bodiesProgram "f" (· = p) Eq :=
+  Callee.Read.read_body_certificate (by rfl) (by rfl) (fun _ mem => List.mem_singleton.mp mem) rfl
+
+private theorem bodies_g :
+    Callee.Read.CallCertificate bodiesProgram bodiesProgram "g" (· = q) Eq :=
+  Callee.Read.read_body_certificate (by rfl) (by rfl) (fun _ mem => List.mem_singleton.mp mem) rfl
+
+private theorem bodies_ready :
+    ∃ block,
+      let m := Scheduled.model bodiesProgram bodiesProgram (fun _ => False) Eq Eq view owners aliased (1, 0) 1 block
+        (.val []) (.val []) (.val []) (.val [])
+      Policy m [[p]] ∧ Loop.Bodies.Programs m (· = p) (· = q) ∧
+        Loop.Tables m p (.integer 20) (.integer 20) ∧
+        Loop.Bodies.Related m (· = p) (· = q) p (.integer 20) (.integer 20) [[p]] (loopPool true) (loopPool false) := by
+  obtain ⟨block, policy, programs, related⟩ := Loop.Bodies.literal_related
+    aliased_related aliased_wf aliased_wf incoming incoming (byte (1, 0))
+    (fun _ _ _ _ impossible => nomatch impossible) bodies_f bodies_g
+    (fun _ eq => eq.symm ▸ initial_read loop_permit (by decide))
+    (fun _ eq => eq.symm ▸ initial_read (aliased_permit (permit (b := 3) (by decide)) (by decide)) (by decide))
+    rfl loop_frames loop_visible loop_disjoint
+  exact ⟨block, policy, programs, ⟨rfl, rfl, rfl⟩, related⟩
+
+open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body in
+private theorem two_copy_schedule {side : Bool} {block : Block} {atF : Sparse.State} {rest : Source.Expr}
+    (entry : Prefix bodiesProgram 1 block 12 (Scheduled.initial aliased (1, 0) 1 (.val []) (.val []) side)
+      (.inl (seq (OpenCall.callExpr "f" (.val [])) rest), atF))
+    (away : p.location.1 ≠ block) (code : Scheduled.Read.FiniteCode rest) :
+    PoolSteps (Scheduled.Step bodiesProgram) (loopPool side) (List.replicate 12 0 ++ [0, 0, 1, 1, 1, 0, 0, 0])
+      (pool (.inl (seq (.val [.integer 20]) rest), overwrite atF p.location (.integer 20)) [.inl Loop.call]) := by
+  have keeps := (transport (v := .integer 20) (by decide : p.location.1 ≠ 1) away
+    (show aliased.heap p.location = some (.integer 2) from rfl) entry).2
+  have permitF := Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve keeps loop_permit
+  let written := overwrite atF p.location (.integer 20)
+  have codeCall : Scheduled.Read.FiniteCode (OpenCall.callExpr "f" (.val [])) := ⟨Or.inl rfl, rfl⟩
+  have dispatched := (checked (dispatch (program := bodiesProgram) (name := "f")
+    (arg := .val []) (rest := rest) (s := atF) (fn := Callee.Read.readFunction [p] p) rfl) ⟨codeCall, code⟩).1
+  rw [applied] at dispatched
+  obtain ⟨_, found, fixed⟩ := permitF.fixedTree
+  have access : atF.blocks.read atF.calls p = some atF.blocks :=
+    Callee.Read.blocks_read_of_fixed_write permitF.size found fixed
+  have current : atF.heap p.location = some (.integer 2) := keeps.heap.trans rfl
+  have firstHeap : Source.readMem atF.heap p.location.1 p.location.2 p.size = some [.integer 2] := by
+    simp [Source.readMem, permitF.size, current]
+  have copied := (checked (copy (program := bodiesProgram) (binder := none) (body := Callee.Read.body p)
+    (rest := rest) permitF.size firstHeap access) ⟨⟨trivial, ⟨trivial, rfl⟩⟩, code⟩).1
+  have discarded := (checked (bind (program := bodiesProgram) (v := .integer 2) (s := written)
+    (binder := none) (body := Callee.Read.body p) (rest := rest)) ⟨⟨trivial, ⟨trivial, rfl⟩⟩, code⟩).1
+  have lastHeap : Source.readMem written.heap p.location.1 p.location.2 p.size = some [.integer 20] := by
+    simp [Source.readMem, permitF.size, written, overwrite]
+  have last := (checked (copy (program := bodiesProgram) (binder := some "loaded") (body := .var "loaded")
+    (rest := rest) permitF.size lastHeap access) ⟨⟨trivial, rfl⟩, code⟩).1
+  have consumed : Scheduled.Step bodiesProgram written (seq (Callee.Read.loaded (.integer 20)) rest)
+      (.inl (seq (.val [.integer 20]) rest)) written := by
+    have consume := (checked (bind (program := bodiesProgram) (s := written)
+      (v := .integer 20) (binder := some "loaded") (body := .var "loaded") (rest := rest))
+        ⟨⟨trivial, rfl⟩, code⟩).1
+    rw [bound_thread] at consume
+    exact consume
+  apply Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Adequacy.append_steps (prefix_pool entry _)
+  apply PoolSteps.cons (.run rfl dispatched)
+  apply PoolSteps.cons (.run rfl copied)
+  exact Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Adequacy.append_steps
+    (Loop.cycle_at (by rfl) permitF) (.cons (.run rfl discarded) (.cons (.run rfl last) (.cons (.run rfl consumed) .refl)))
+
+-- The unoptimized source executes the real entry. The peer overwrites the
+-- byte while the first load still appears as 2 in the body; the final copy reads and returns 20.
+example :
+    ∃ block atF,
+      let rest := OpenCall.afterF (Allocation.cell aliased block) aliased.nextCall (.val []) false
+      PoolSteps (Scheduled.Step bodiesProgram) (loopPool false) (List.replicate 12 0 ++ [0, 0, 1, 1, 1, 0, 0, 0])
+        (pool (.inl (seq (.val [.integer 20]) rest), overwrite atF p.location (.integer 20)) [.inl Loop.call]) := by
+  obtain ⟨block, _, atF, fresh, _, entry, _, _⟩ :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Init.literal_alias_prefixes
+      (programT := bodiesProgram) (programS := bodiesProgram) (allowed := fun _ => False) (resultRel := Eq)
+      (argFT := .val []) (argFS := .val []) (argGT := .val []) (argGS := .val [])
+      aliased_related aliased_wf aliased_wf incoming incoming (byte (1, 0))
+      (fun _ _ _ _ impossible => nomatch impossible) (fun _ no => no.elim) (fun _ no => no.elim)
+  exact ⟨block, atF, two_copy_schedule entry (Nat.ne_of_lt (fresh.above p.location (by decide)))
+    (Scheduled.Read.after_f_code _ _ _ false)⟩
+
+-- The same physical interleaving is covered by the ranked pool simulation
+-- from literal entry, including the write between the two copy steps.
+example (safe : PoolSafe (Scheduled.Step bodiesProgram) (loopPool false)) :
+    ∃ block atF matched sourceAfter,
+      let rest := OpenCall.afterF (Allocation.cell aliased block) aliased.nextCall (.val []) true
+      let targetAfter := pool (.inl (seq (.val [.integer 20]) rest),
+        overwrite atF p.location (.integer 20)) [.inl Loop.call]
+      let schedule := List.replicate 12 0 ++ [0, 0, 1, 1, 1, 0, 0, 0]
+      PoolSteps (Scheduled.Step bodiesProgram) (loopPool true) schedule targetAfter ∧
+      MatchesSchedule schedule matched ∧ PoolSteps (Scheduled.Step bodiesProgram) (loopPool false) matched sourceAfter := by
+  obtain ⟨modelBlock, policy, programs, loop, related⟩ := bodies_ready
+  let m := Scheduled.model bodiesProgram bodiesProgram (fun _ => False) Eq Eq view owners aliased (1, 0) 1 modelBlock
+    (.val []) (.val []) (.val []) (.val [])
+  let sim := Loop.Bodies.simulation m (· = p) (· = q) p (.integer 20) (.integer 20) [[p]] programs loop policy
+  obtain ⟨block, atF, _, fresh, entry, _, _, _⟩ :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Init.literal_alias_prefixes
+      (programT := bodiesProgram) (programS := bodiesProgram) (allowed := fun _ => False) (resultRel := Eq)
+      (argFT := .val []) (argFS := .val []) (argGT := .val []) (argGS := .val [])
+      aliased_related aliased_wf aliased_wf incoming incoming (byte (1, 0))
+      (fun _ _ _ _ impossible => nomatch impossible) (fun _ no => no.elim) (fun _ no => no.elim)
+  have physical := two_copy_schedule entry (Nat.ne_of_lt (fresh.above p.location (by decide)))
+    (Scheduled.Read.after_f_code _ _ _ true)
+  obtain ⟨matched, after, source, _, aligned, _⟩ := sim.matchSteps related safe physical
+  exact ⟨block, atF, matched, after, physical, aligned, source⟩
 
 end LoopChecks
 

@@ -9,7 +9,7 @@ namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved
 open PhaseScheduler (Model Slot Active CleanupPhase)
 open PhaseScheduler.Aliases (Reserved afterCopy atStore afterStore)
 open Scheduled.Read (PublicRead ReaderTables FinitePoolCode)
-open OpenCall (callExpr seq)
+open OpenCall (Program callExpr seq)
 
 /-- The values already loaded at a named binding or return are part of the
 expression pair. A peer overwrite can change the heap without changing them. -/
@@ -28,31 +28,73 @@ structure Programs (m : Model) (pF pG : Sparse.Place) : Prop where
   otherBlock : ∀ p, m.allowed p → p.location.1 ≠ m.loc.1
   zero : m.scalarRel (.integer 0) (.integer 0)
 
-structure ReservedReaders (m : Model) (pF pG : Sparse.Place) (t s : Sparse.State) : Prop where
+/-- Read permissions for all sites of a certified body remain live between
+its selected reductions. An earlier loaded value belongs to the syntax. -/
+abbrev ReadSites (allowed : Sparse.Place → Prop) (view : HeapletView) (owners : CallMap)
+    (loc : Location) (t s : Sparse.State) :=
+  ∀ p, allowed p → PublicRead view owners loc t s p
+
+structure ReservedReadersUsing (m : Model) (sitesF sitesG : Sparse.Place → Prop) (t s : Sparse.State) : Prop where
   held : Reserved m t s
-  f : PublicRead m.view m.owners m.loc t s pF
-  g : PublicRead m.view m.owners m.loc t s pG
+  f : ReadSites sitesF m.view m.owners m.loc t s
+  g : ReadSites sitesG m.view m.owners m.loc t s
 
-structure ActiveReader (m : Model) (pG : Sparse.Place) (t s : Sparse.State) : Prop where
+structure ActiveReaderUsing (m : Model) (sitesG : Sparse.Place → Prop) (t s : Sparse.State) : Prop where
   held : Active m t s
-  g : PublicRead m.activeView m.owners m.loc t s pG
+  g : ReadSites sitesG m.activeView m.owners m.loc t s
 
-inductive Phase (m : Model) (pF pG : Sparse.Place) : Slot → Slot → Prop where
+inductive PhaseUsing (m : Model) (atF atG : Source.Expr → Source.Expr → Prop)
+    (sitesF sitesG : Sparse.Place → Prop) : Slot → Slot → Prop where
   | f {eT eS : Source.Expr} {t s : Sparse.State} :
-      ReaderAt m.scalarRel "f" pF m.argFT m.argFS eT eS →
-      ReservedReaders m pF pG t s → Phase m pF pG (.inl (seq eT m.restFT), t) (.inl (seq eS m.restFS), s)
+      atF eT eS → ReservedReadersUsing m sitesF sitesG t s →
+      PhaseUsing m atF atG sitesF sitesG (.inl (seq eT m.restFT), t) (.inl (seq eS m.restFS), s)
   | copy {t s : Sparse.State} :
-      ReservedReaders m pF pG t s → Phase m pF pG (.inl m.restFT, t) (.inl m.restFS, s)
+      ReservedReadersUsing m sitesF sitesG t s →
+      PhaseUsing m atF atG sitesF sitesG (.inl m.restFT, t) (.inl m.restFS, s)
   | deref {t s : Sparse.State} :
-      ReservedReaders m pF pG t s → Phase m pF pG (.inl (afterCopy m true), t) (.inl (afterCopy m false), s)
+      ReservedReadersUsing m sitesF sitesG t s →
+      PhaseUsing m atF atG sitesF sitesG (.inl (afterCopy m true), t) (.inl (afterCopy m false), s)
   | write {t s : Sparse.State} :
-      ReservedReaders m pF pG t s → Phase m pF pG (.inl (atStore m true), t) (.inl (atStore m false), s)
+      ReservedReadersUsing m sitesF sitesG t s →
+      PhaseUsing m atF atG sitesF sitesG (.inl (atStore m true), t) (.inl (atStore m false), s)
   | discard {t s : Sparse.State} :
-      ActiveReader m pG t s → Phase m pF pG (.inl (afterStore m true), t) (.inl (afterStore m false), s)
+      ActiveReaderUsing m sitesG t s →
+      PhaseUsing m atF atG sitesF sitesG (.inl (afterStore m true), t) (.inl (afterStore m false), s)
   | g {eT eS : Source.Expr} {t s : Sparse.State} :
-      ReaderAt m.scalarRel "g" pG m.argGT m.argGS eT eS →
-      ActiveReader m pG t s → Phase m pF pG (.inl (seq eT m.restGT), t) (.inl (seq eS m.restGS), s)
-  | cleanup {t s : Slot} : CleanupPhase m t s → Phase m pF pG t s
+      atG eT eS → ActiveReaderUsing m sitesG t s →
+      PhaseUsing m atF atG sitesF sitesG (.inl (seq eT m.restGT), t) (.inl (seq eS m.restGS), s)
+  | cleanup {t s : Slot} : CleanupPhase m t s → PhaseUsing m atF atG sitesF sitesG t s
+
+abbrev Phase (m : Model) (pF pG : Sparse.Place) :=
+  PhaseUsing m (ReaderAt m.scalarRel "f" pF m.argFT m.argFS) (ReaderAt m.scalarRel "g" pG m.argGT m.argGS)
+    (· = pF) (· = pG)
+
+inductive ReaderNext (pending : Source.Expr → Source.Expr → Prop)
+    (restT restS : Source.Expr) : Thread → Thread → Prop where
+  | same {et es} : pending et es →
+      ReaderNext pending restT restS (.inl (seq et restT)) (.inl (seq es restS))
+  | done : ReaderNext pending restT restS (.inl restT) (.inl restS)
+
+abbrev ReaderAdvance (programT programS : Program) (pending : Source.Expr → Source.Expr → Prop)
+    (restT restS eT eS : Source.Expr) (t s : Sparse.State) : Prop :=
+  ∃ nextT nextS, Activation.Step programT t (seq eT restT) nextT t ∧
+      (∀ {peer after}, Activation.Step programT t (seq eT restT) peer after → peer = nextT ∧ after = t) ∧
+      Activation.Step programS s (seq eS restS) nextS s ∧
+      ReaderNext pending restT restS nextT nextS
+
+/-- The call-only interface of the shared reader caller proof. The
+implementations provide the exact reductions under the caller's two lets. -/
+structure CallSteps (m : Model) (f g : Source.Expr → Source.Expr → Prop)
+    (sitesF sitesG : Sparse.Place → Prop) : Prop where
+  otherBlock : ∀ p, m.allowed p → p.location.1 ≠ m.loc.1
+  zero : m.scalarRel (.integer 0) (.integer 0)
+  dispatchG : g (OpenCall.callExpr "g" m.argGT) (OpenCall.callExpr "g" m.argGS)
+  nextF : ∀ {eT eS : Source.Expr} {t s : Sparse.State},
+    ReservedReadersUsing m sitesF sitesG t s → f eT eS →
+    ReaderAdvance m.targetProgram m.sourceProgram f m.restFT m.restFS eT eS t s
+  nextG : ∀ {eT eS : Source.Expr} {t s : Sparse.State},
+    ActiveReaderUsing m sitesG t s → g eT eS →
+    ReaderAdvance m.targetProgram m.sourceProgram g m.restGT m.restGS eT eS t s
 
 abbrev Related (m : Model) (pF pG : Sparse.Place) :=
   RelatedWith m (Phase m pF pG) FinitePoolCode
