@@ -25,10 +25,11 @@ unless main is `:memory:` or the journal mode is WAL).
 
 ## Proven (`Thms.lean`)
 
-* `super_atomic`: once the super-journal protocol runs, and every participant
-  is an on-disk file in `DELETE`, `PERSIST` or `TRUNCATE` mode with sync on
-  (`Writer.superSupported`), every reachable crash state recovers all
-  participants `old` or all `new`. `super_outside`: other files stay `old`.
+* `super_atomic`: every reachable crash state of the abstract `SuperStep`
+  protocol recovers all participants `old` or all `new`. The protocol
+  represents SQLite only when every participant is an on-disk file in
+  `DELETE`, `PERSIST` or `TRUNCATE` mode with sync on (`Writer.superSupported`).
+  That is a scope statement about the model, not a premise of the theorem. `super_outside`: other files stay `old`.
 * `file_atomic`, `wal_atomic`: when each file commits on its own, each file
   recovers `old` or `new`. For rollback files this assumes ordered
   durability, with the journal synced before the database is written; nothing

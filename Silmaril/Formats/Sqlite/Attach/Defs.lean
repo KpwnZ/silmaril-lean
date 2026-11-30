@@ -174,7 +174,10 @@ def Slot.sameFile (s t : Slot) : Bool :=
 
 /-- A committed write through slot `i`: the file now holds `f` of the
 contents slot `i` read, and every slot on the same physical file reads the
-new contents (at its next read transaction). -/
+new contents (at its next read transaction). This models only a write that
+succeeded: there is no guard on the aliases' `txn`, and stock SQLite (without
+shared cache) refuses the writer's `EXCLUSIVE` lock with `SQLITE_BUSY` while
+another connection or alias holds a read lock on the file. -/
 def Conn.commit (c : Conn) (i : Nat) (f : Schema → Schema) : Conn :=
   match c.slots[i]? with
   | none => c

@@ -4,10 +4,12 @@ import Silmaril.Proofs.Formats.Sqlite.Commit
 
 /-! # What survives a crash
 
-* `super_atomic`: when the super-journal protocol runs and every participant
-  is an on-disk file in `DELETE`, `PERSIST` or `TRUNCATE` mode with sync on
-  (`Writer.superSupported`), in every crash state all participants recover
-  `old` or all recover `new`; `super_outside`: other files are untouched.
+* `super_atomic`: in every crash state of the abstract `SuperStep` protocol,
+  all participants recover `old` or all recover `new`. The protocol stands
+  for SQLite only when every participant is an on-disk file in `DELETE`,
+  `PERSIST` or `TRUNCATE` mode with sync on (`Writer.superSupported`); that is
+  a statement about which configurations the model represents, not a
+  hypothesis of the theorem; `super_outside`: other files are untouched.
   Mixed-mode transactions (a WAL, `MEMORY` or `OFF` participant beside them)
   are unsupported: nothing is claimed.
 * `file_atomic` and `file_mixed`: when each rollback file commits on its own
@@ -25,7 +27,6 @@ public section
 namespace Silmaril.Formats.Sqlite.Commit
 
 theorem super_atomic {ι : Type} [DecidableEq ι] {p : ι → Bool} {s : RState ι}
-    (writers : ι → Writer) (_supported : ∀ i, p i = true → (writers i).superSupported = true)
     (h : SuperReachable p s) :
     (∀ i, p i = true → s.recover i = .old) ∨ (∀ i, p i = true → s.recover i = .new) :=
   Proofs.Formats.Sqlite.Commit.super_atomic h

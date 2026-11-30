@@ -49,10 +49,15 @@ atomicity).
 * Committed writes: `Conn.commit` writes through one slot and propagates to
   every slot on the same physical file. `commit_alias`, `commit_other`;
   `eval_commit`: a qualified join is unchanged by a committed write to a file
-  neither of its slots is on. In the fixtures, `commit_shared` shows a write
-  through `aux` seen through `again` (same file), `commit_separate` applies
-  `eval_commit`, and `replace_local` shows that `setSchema` does not
-  propagate.
+  neither of its slots is on. `commit` models a write that succeeded; it does
+  not check for readers that would make SQLite return `SQLITE_BUSY`.
+  Model-only fixtures (the write `addU` is not part of the native script):
+  `commit_shared` shows a write through `aux` seen through `again` (same
+  file), `commit_separate` applies `eval_commit`, and `replace_local` shows
+  that `setSchema` does not propagate.
+* Alias coherence is not an invariant: `attach` takes each slot's contents
+  as given and `setSchema` changes one slot, so two slots with the same
+  `ident` can hold different contents. No theorem claims otherwise.
 * Slot replacement: `locateQualified_setSchema` and `eval_setSchema` cover
   abstract replacement of one slot's contents (an already-captured snapshot)
   only. They are not committed-write theorems.

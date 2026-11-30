@@ -96,10 +96,10 @@ deriving DecidableEq, Repr
 def nTrans (ws : List Writer) : Nat :=
   (ws.filter fun w => !w.syncOff && w.mode.superCandidate && !w.memdb).length
 
-/-- The configurations `super_atomic` covers: an on-disk database in
-`DELETE`, `PERSIST` or `TRUNCATE` journal mode with `synchronous` on. Other
-modes in the same transaction (mixed-mode commits) are not supported by the
-theorem. -/
+/-- The configurations `SuperStep` represents: an on-disk database in
+`DELETE`, `PERSIST` or `TRUNCATE` journal mode with `synchronous` on. For
+other modes in the same transaction (mixed-mode commits) the model says
+nothing. This is documentation of scope; no theorem takes it as a premise. -/
 def Writer.superSupported (w : Writer) : Bool :=
   w.mode.superCandidate && !w.syncOff && !w.memdb
 
