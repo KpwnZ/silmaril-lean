@@ -14,7 +14,7 @@ namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation
 open Iris Iris.BI Iris.ProgramLogic Lifetime
 
 /-- Every derived body is closed under its declared CPS variable scope. -/
-theorem body_closed {ret returnL scope T e localCont L} (derivation : Body ret returnL scope T e localCont L) : e.Closed scope :=
+theorem body_closed {ret returnL scope T e localCont L returnTy} (derivation : Body ret returnL scope T e localCont L returnTy) : e.Closed scope :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.body_closed derivation
 
 section
@@ -42,6 +42,13 @@ theorem extract_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
     {p : Expr} {owner : Slot} {T rest : Context} (extract : Extract p owner T rest) :
     TypeCtxExtractHasty E L (env.close p) (owner.own (GF := GF)) (Context.interp env T) (Context.interp env rest) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.extract_interp E L env extract
+
+/-- Extract in declared argument order and retain the linear result frame. -/
+theorem extract_inputs_frame_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
+    {T inputs frame : Context} (take : ExtractInputs T inputs frame) :
+    TypeCtxExtractCtx E L (Context.interp (GF := GF) env inputs)
+      (Context.interp env T) (Context.interp env frame) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.extract_inputs_frame_interp E L env take
 
 /-- Transfer the exact declared inputs, preserving blocked entries at their original paths. -/
 theorem extract_inputs_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
@@ -113,9 +120,9 @@ theorem typed_body_lifetime_incl (E : ExternalCtx) {L U : LocalCtx} (incl : Loca
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.typed_body_lifetime_incl E incl C T e
 
 /-- Interpret a body under its ordered lexical continuation context. -/
-theorem body_typed_with_locals {ret returnL scope T e localCont L} (derivation : Body ret returnL scope T e localCont L)
+theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy} (derivation : Body ret returnL scope T e localCont L returnTy)
     (E : ExternalCtx) (C : ContCtx GF) (env : Environment) (names : env.names.Perm scope)
-    (matching : ContinuationsInterp returnL ret env localCont C) (pathsBound : ∀ a ∈ T, PathBound scope a.1) :
+    (matching : ContinuationsInterp returnL ret env localCont C returnTy) (pathsBound : ∀ a ∈ T, PathBound scope a.1) :
     ⊢ typedBody E L C (Context.interp env T) (env.close e) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.body_typed_with_locals derivation E C env
     names matching pathsBound

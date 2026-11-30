@@ -1,0 +1,23 @@
+module
+
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.CallClient.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.Thms
+
+import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivationCallClient
+
+public section
+
+namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation
+
+open Iris.ProgramLogic
+
+/-- The ordinary CPS call transfers the owned input, then hands the result
+and the disjoint caller allocation to its installed continuation. -/
+theorem ordinary_call_derived : MainDerivation "return" ordinaryCallBody :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.ordinary_call_derived
+
+theorem ordinary_call_adequate :
+    adequate .NotStuck (entry (mainValue ordinary_call_derived)) Heap.empty (fun _ _ => True) :=
+  main_adequate ordinary_call_derived
+
+end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation
