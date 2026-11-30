@@ -165,6 +165,17 @@ theorem tctx_incl_trans (E : ExternalCtx) (L : LocalCtx) {T U V : TypeCtx GF}
   imod first tid q $$ HLft HE HL HT with ⟨HL, HU⟩
   iapply second tid q $$ HLft HE HL HU
 
+theorem tctx_incl_frame_r (E : ExternalCtx) (L : LocalCtx) (frame : TypeCtx GF) {T U : TypeCtx GF}
+    (incl : TypeCtxIncl E L T U) : TypeCtxIncl E L (T ++ frame) (U ++ frame) := by
+  intro tid q
+  iintro #HLft #HE HL HT
+  icases (type_ctx_append tid T frame).mp $$ HT with ⟨HT, Hframe⟩
+  imod incl tid q $$ HLft HE HL HT with ⟨HL, HU⟩
+  imodintro
+  iframe HL
+  iapply (type_ctx_append tid U frame).mpr
+  iframe HU Hframe
+
 theorem tctx_incl_cons (E : ExternalCtx) (L : LocalCtx) (x : TypeCtxEntry GF) {T U : TypeCtx GF}
     (incl : TypeCtxIncl E L T U) : TypeCtxIncl E L (x :: T) (x :: U) := by
   intro tid q
