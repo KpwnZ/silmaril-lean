@@ -86,7 +86,6 @@ private def isParseError (source : String) : Bool :=
   "impl S { fn f() {} #![a] }", "trait T { #[a] #![b] fn f(); }",
   "trait T { fn f(&self); }", "impl S { fn f(self: S) {} }",
   "trait T { fn f<T>(); }", "trait T: Super {}",
-  "impl S<> {}", "impl a::S<T> {}", "impl Tr<> for S {}", "impl Tr for a<A>::S {}",
   "impl &S {}", "impl () {}", "impl ::S {}", "impl crate::S {}", "impl Tr for {}",
   "unsafe impl T for S {}", "unsafe trait T {}", "impl !T for S {}",
   "trait T { const fn f(); }", "impl S { const C: u8 = 0; }", "trait T { type A; }",

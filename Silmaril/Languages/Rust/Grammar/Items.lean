@@ -265,12 +265,17 @@ private def parseAssociatedBody (eofByte : Nat) (allowDeclaration : Bool) (trees
     return (⟨decoration, fn⟩, rest)
   return (⟨openBrace, closeBrace, attrs, functions⟩, rest)
 
+private def hasImplPathArguments : Ty → Bool
+  -- The single-segment AST stores the full path span even for empty angles.
+  | .path span name _ => span != name.span
+  | .multiPath _ path => path.first.arguments.isSome || path.second.segment.arguments.isSome ||
+      path.rest.any (·.segment.arguments.isSome)
+  | .sourcePath path => path.first.arguments.isSome || path.rest.any (·.segment.arguments.isSome)
+  | _ => false
+
 private def requirePlainImplPath (ty : Ty) : Except Diagnostic Unit := do
   let isPlain := match ty with
-    -- The single-segment AST stores the full path span even for empty angles.
-    | .path span name _ => span == name.span
-    | .multiPath _ path => path.first.arguments.isNone && path.second.segment.arguments.isNone &&
-        path.rest.all (·.segment.arguments.isNone)
+    | .path .. | .multiPath .. => !hasImplPathArguments ty
     | _ => false
   unless isPlain do
     throw ⟨.parse, .unsupported, ty.span, none, "expected an identifier path without type arguments"⟩
@@ -281,6 +286,14 @@ private def isUnqualifiedImplPath : Ty → Bool
 
 private def implPathSpelling (ty : Ty) (trees : List TokenTree) : GenericSpelling Ty :=
   ⟨ty, trees.takeWhile (·.span.endByte ≤ ty.span.endByte)⟩
+
+private def parseParameterizedImplPath (eofByte : Nat) (ty : Ty) (trees : List TokenTree) :
+    Except Diagnostic (GenericSpelling (SourcePath Ty)) := do
+  -- The header uses Ty for the existing carriers. Recover the full segment
+  -- arguments of this already parsed path with the shared path entry point.
+  let spelling := implPathSpelling ty trees
+  let (path, _) ← parsePathPrefix .ty eofByte spelling.trees
+  return ⟨path, spelling.trees⟩
 
 private def expectedImplTraitPath (span : Span) : Diagnostic :=
   ⟨.parse, .unsupported, span, none, "expected an unqualified type path for impl trait reference"⟩
@@ -306,7 +319,9 @@ private def parseImpl (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTr
     | _ => pure (none, firstTy, firstStart, rest)
   let (whereClause, rest) ← parseWhereClausePrefix eofByte rest
   let hasClauses := generics.isSome || whereClause.isSome
-  if hasClauses then
+  let hasPathArguments := hasImplPathArguments firstTy ||
+    (traitRef.isSome && hasImplPathArguments selfTy)
+  if hasClauses || hasPathArguments then
     if let some traitRef := traitRef then
       unless isUnqualifiedImplPath traitRef.path do
         throw (expectedImplTraitPath traitRef.path.span)
@@ -328,6 +343,12 @@ private def parseImpl (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTr
       return (.genericTraitImplItem
         ⟨span, keywordSpan, generics, traitPath, traitRef.forSpan, selfTy, whereClause, body⟩, rest)
     return (.genericImplItem ⟨span, keywordSpan, generics, selfTy, whereClause, body⟩, rest)
+  if hasPathArguments then
+    let selfTy ← parseParameterizedImplPath eofByte selfTy selfStart
+    let traitRef ← traitRef.mapM fun traitRef => do
+      let path ← parseParameterizedImplPath eofByte traitRef.path firstStart
+      pure (⟨path, traitRef.forSpan⟩ : ParameterizedImplTrait)
+    return (.parameterizedImplItem ⟨span, keywordSpan, traitRef, selfTy, body⟩, rest)
   return (.implItem ⟨span, keywordSpan, traitRef, selfTy, body⟩, rest)
 
 private def parseTrait (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTree) :

@@ -325,10 +325,9 @@ generic parameters. The shared item fragment requires an unambiguous header,
 such as a trailing comma in `impl<T,> ::pkg::S<T>`.
 
 `Item.implItem` still carries plain inherent and positive trait impls with
-identifier paths and zero written header clauses or path arguments. A
-clause-free `impl S<T> {}` stays outside the fragment. Unsafe and negative
-impls, associated-function generics and receivers, and associated constants and
-types remain deferred. The syntax retains unresolved names and bounds.
+identifier paths and zero written header clauses or path arguments. Unsafe and
+negative impls, associated-function generics and receivers, and associated
+constants and types remain deferred. The syntax retains unresolved names and bounds.
 Coherence, resolution, and lowering belong to later stages.
 [Rust Reference, implementations](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/implementations.md)
 · [Rust 1.85.0 item parser](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_parse/src/parser/item.rs#L562)
@@ -364,8 +363,6 @@ while IFS= read -r source; do probe "$source" >/dev/null; done <<'RS'
 impl<T> ::pkg::S<T> {}
 impl <T>::A {}
 impl<T> <T as Tr>::A {}
-impl Tr<T> for S {} impl Tr for S<T> {}
-impl S<> {} impl a::S<T> {}
 unsafe impl<T> Tr for S<T> {} impl<T> !Tr for S<T> {}
 impl<T> &T {} impl () where {}
 impl<T> (T,) {} impl<T> [T; 1] {} impl<T> *const T {}
@@ -417,8 +414,8 @@ continues to reserve that spelling for qualification. For example,
 `impl<T> ::pkg::Tr<T> for S {}` is deferred, and a trailing comma makes the
 parameter list unambiguous in `impl<T,> ::pkg::Tr<T> for S {}`.
 
-Without a written clause, `Item.implItem` preserves the plain positive trait
-and plain inherent forms with identifier paths and no angle arguments.
+Plain positive trait and inherent impls with identifier paths, no angle
+arguments, and no header clauses use `Item.implItem`.
 `Item.genericImplItem` continues to model only clause-bearing inherent impls.
 Unsafe and negative impls, lifetime or explicit const path arguments,
 associated type bindings, and additional associated body forms remain
@@ -453,7 +450,7 @@ RS
 
 # Rustc parses these forms. The shared Lean item grammar defers them.
 while IFS= read -r source; do probe "$source" >/dev/null; done <<'RS'
-impl Tr<T> for S {} impl Tr for S<> {} impl ::pkg::Tr for S {} impl Tr for crate::S {}
+impl ::pkg::Tr for S {} impl Tr for crate::S {}
 impl<T> ::pkg::Tr<T> for S {}
 impl<T> Tr for <T as Has>::A {}
 impl<T> Tr for &S {} impl<T> Tr for () {} impl<T> Tr for (S,) {}
@@ -486,6 +483,106 @@ impl<T> Tr for S
 impl<T> Tr for S {};
 impl<T> Tr for S {
 RS
+```
+
+## Clause-free impls with path arguments
+
+`Item.parameterizedImplItem` carries brace-bodied inherent and positive
+trait impls at file scope and in inline modules when at least one segment
+of an outer path has written angle arguments and the header has no
+parameter list or `where` clause. This includes `impl S<u8> {}`,
+`impl Tr<u8> for S {}`, `impl Tr for S<u8> {}`, and angles on both paths.
+An explicit `<>` counts as an angle argument group. The other operand of
+a trait impl can be any unqualified path accepted by the shared path
+grammar. A nested argument alone cannot make a non-path outer type eligible.
+
+Each operand carries `GenericSpelling (SourcePath Ty)` from the shared path
+production. The source path retains roots, segment separators, written
+angle delimiters, turbofish, argument types and commas, including for a
+single identifier segment. The grouped trees retain raw identifiers and
+punctuation spacing. Trivia between tokens is reflected in source byte
+offsets and is omitted from the trees. `ParameterizedImplItem.headerSpan`
+ends at the last token of the self type. The optional trait reference keeps
+the exact `for` span. The item decoration and associated body preserve
+attributes, visibility, and braces, and the prefix result leaves the
+original sibling trees after the closing brace.
+
+Plain identifier paths with neither angles nor header clauses use
+`Item.implItem`. Clause-bearing inherent and positive trait impls use
+`Item.genericImplItem` and `Item.genericTraitImplItem`, respectively.
+Rooted and keyword paths without any written angle group or header clause
+remain outside the plain form. The outer types exclude qualified and
+non-path types. An initial `<T>::Assoc` keeps its existing treatment.
+The shared argument parser permits nested type arguments and defers lifetime
+arguments, explicit const arguments, associated bindings, and parenthesized
+path arguments. The scope also excludes unsafe and negative impls, additional
+associated body forms, resolution, coherence, and lowering.
+[Rust Reference, implementations](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/implementations.md)
+· [Rust 1.85.0 item parser](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_parse/src/parser/item.rs#L562)
+
+`Silmaril.Languages.Rust.Frontend.ParameterizedImplChecks` checks exact ASTs,
+spans, suffixes, and diagnostics. The following Edition 2024 probes use the
+pinned parser before expansion. A separate metadata run checks the semantic
+diagnostic for an admitted inherent impl on a foreign type.
+
+```sh
+set -eu
+rustup toolchain install 1.85.0 --profile minimal
+rustup run 1.85.0 rustc -vV |
+  grep -qx 'commit-hash: 4d91de4e48198da2e33413efdcd9cd2cc0c46688'
+probe() {
+  printf '%s\n' "$1" | RUSTC_BOOTSTRAP=1 rustup run 1.85.0 rustc \
+    --edition=2024 --crate-type=lib -Zunpretty=ast-tree -
+}
+
+# Both parsers admit these item files.
+while IFS= read -r source; do probe "$source" >/dev/null; done <<'RS'
+impl S<u8> {} mod m { impl Tr<u8> for S {} impl Tr for S<u8> {} impl Tr<u8> for S<u8> {} impl Tr for S {} }
+/*é*/ #[o] pub(crate) impl ::api::r#type::<Box<β,>,> for crate::Node /*gap*/ <> { #![i] #[a] pub fn f() {} } struct Tail;
+impl S<> {} impl Tr<> for S {} impl Tr for a<A>::S {} impl a::S<T> {}
+impl ::pkg::S<u8> {} impl crate::Tr<> for ::pkg::S {} impl a::b::S<u8> {}
+impl S<Box<<T as Has>::A>> {}
+impl S {} impl<T> S<T> {} impl<T> Tr<T> for S<T> {} impl S<u8> where {} impl Tr<u8> for S<u8> where {}
+impl Vec<u8> {}
+RS
+
+# Rustc parses these forms. The shared Lean item grammar defers them.
+while IFS= read -r source; do probe "$source" >/dev/null; done <<'RS'
+impl ::S {} impl crate::S {} impl ::pkg::Tr for S {} impl Tr for ::pkg::S {} impl Tr for crate::S {}
+impl <T>::A<u8> {} impl<T> ::pkg::S<T> {} impl Tr<u8> for <S as Has>::A {}
+impl &S<u8> {} impl (S<u8>,) {} impl Tr<u8> for &S {} impl Tr<u8> for () {}
+impl S<'static> {} impl S<1> {} impl S<{1}> {} impl Tr<Item = u8> for S {}
+impl Fn(u8) for S<u8> {}
+unsafe impl Tr<u8> for S {} impl !Tr<u8> for S {}
+impl S<u8> { fn f(); }
+impl S<u8> { fn f<T>() {} fn g(&self) {} } impl Tr<u8> for S { type A = u8; }
+RS
+
+# Both parsers reject these item files.
+while IFS= read -r source; do
+  if probe "$source" >/dev/null 2>&1; then
+    printf 'unexpected rustc parser success: %s\n' "$source" >&2
+    exit 1
+  fi
+done <<'RS'
+impl &Tr for S<u8> {}
+impl S<u8,,u16> {}
+impl Tr<u8> for {}
+mod m { impl Tr for S<u8> }
+impl S<u8>> {}
+impl S<u8>;
+impl S<u8> {};
+impl S<u8> {
+RS
+
+# Metadata emission checks the foreign inherent impl after parsing.
+diagnostics=$(mktemp)
+trap 'rm -f "$diagnostics"' EXIT
+if printf '%s\n' 'impl Vec<u8> {}' | rustup run 1.85.0 rustc \
+    --edition=2024 --crate-type=lib --emit=metadata -o /dev/null - 2>"$diagnostics"; then
+  exit 1
+fi
+grep '^error\[E0116\]:' "$diagnostics"
 ```
 
 ## Pinned grammar and parser evidence

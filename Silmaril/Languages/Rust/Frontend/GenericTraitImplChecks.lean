@@ -161,7 +161,7 @@ example : issue "impl<T> Tr for S { fn f(); }" =
 example : (parseItemFile "impl<T> Tr for S {").mapError (fun d => (d.phase, d.code, d.span, d.relatedSpan)) =
     .error (.group, .unclosedGroup, ⟨18, 18⟩, some ⟨17, 18⟩) := by cbv
 
-#guard (["impl Tr<T> for S {}", "impl Tr for S<> {}", "impl ::pkg::Tr for S {}", "impl Tr for crate::S {}",
+#guard (["impl ::pkg::Tr for S {}", "impl Tr for crate::S {}",
   "impl<T> Tr for () {}", "impl<T> Tr for (S,) {}", "impl<T> Tr for [S; 1] {}", "impl<T> Tr for *const S {}",
   "unsafe impl<T> Tr for S<T> {}", "impl<T> !Tr for S<T> {}", "impl<'a> Tr<'a> for S {}",
   "impl<T> Tr<Item = u8> for S {}", "impl<T> Tr for S<1> {}", "impl<T = u8> Tr for S {}",

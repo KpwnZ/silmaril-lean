@@ -95,6 +95,9 @@ retain their existing contracts.
   Their self type uses the shared unqualified type paths with angle arguments.
   Positive trait impls with either clause use `Item.genericTraitImplItem`
   and retain the same shared path syntax on both sides of `for`.
+  Clause-free inherent and positive trait impls with an angle argument group
+  on at least one outer path use `Item.parameterizedImplItem`. It retains the
+  full source paths, including each written group even when empty.
   `Item.traitItem` represents plain `trait Name { … }`
   declarations. Traits with a written angle list, `where` clause, or both
   use `Item.genericTraitItem` at file scope and in inline modules. They retain
@@ -103,6 +106,7 @@ retain their existing contracts.
   attributes and an ordered, possibly empty list of decorated functions.
   [Inherent impl contract and probes](rust-generics.md#inherent-impl-integration)
   [Trait impl contract and probes](rust-generics.md#positive-trait-impl-integration)
+  [Clause-free impl path arguments](rust-generics.md#clause-free-impls-with-path-arguments)
   [Generic trait contract and probes](rust-generics.md#trait-integration)
   [Rust Reference, implementations](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/implementations.md)
   [Rust Reference, traits](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/traits.md)
@@ -308,8 +312,8 @@ path. [Exact AST, sibling and diagnostic fixtures](../../Silmaril/Languages/Rust
 
 The legacy `File` still admits free functions, whose signatures and bodies use
 this shared syntax. General item fields and associated function signatures and
-bodies also use it. Clause-bearing impls can use qualified paths inside
-type arguments. The outer self type and trait reference must be unqualified paths.
+bodies also use it. Impl path arguments can contain qualified types.
+The outer self type and trait reference must be unqualified paths.
 Borrow and Cell lowering reject qualified expression paths at their closed
 admissions, and their type checks retain their original accepted shapes.
 `$crate`, parenthesized type path arguments, lifetime arguments, and explicit
@@ -405,6 +409,7 @@ lake build --wfail \
   +Silmaril.Languages.Rust.Frontend.AssociatedItemChecks \
   +Silmaril.Languages.Rust.Frontend.GenericImplChecks \
   +Silmaril.Languages.Rust.Frontend.GenericTraitImplChecks \
+  +Silmaril.Languages.Rust.Frontend.ParameterizedImplChecks \
   +Silmaril.Languages.Rust.Frontend.MacroChecks \
   +Silmaril.Languages.Rust.Frontend.ProfileChecks \
   +Silmaril.Languages.Rust.Frontend.AttributeChecks \
