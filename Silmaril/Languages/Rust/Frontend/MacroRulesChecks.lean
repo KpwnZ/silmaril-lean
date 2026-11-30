@@ -1,0 +1,140 @@
+module
+
+meta import Lean.Elab.Tactic.Cbv
+import all Init.Data.Array.BinSearch
+import all Silmaril.Languages.Rust.Frontend.Items
+import all Silmaril.Languages.Rust.Grammar.Attribute
+import all Silmaril.Languages.Rust.Grammar.Defs
+import all Silmaril.Languages.Rust.Grammar.Generics
+import all Silmaril.Languages.Rust.Grammar.Items
+import all Silmaril.Languages.Rust.Grammar.ItemSequence
+import all Silmaril.Languages.Rust.Grammar.MacroInvocation
+import all Silmaril.Languages.Rust.Grammar.MacroRules
+import all Silmaril.Languages.Rust.Grammar.ModuleBody.Defs
+import all Silmaril.Languages.Rust.Grammar.Parser
+import all Silmaril.Languages.Rust.Grammar.SimplePath
+import all Silmaril.Languages.Rust.Grammar.Visibility.Defs
+import all Silmaril.Languages.Rust.Token.Group
+import all Silmaril.Languages.Rust.Token.Lex
+import all Silmaril.Languages.Rust.Token.UnicodeXid
+
+namespace Silmaril.Languages.Rust.Frontend.MacroRulesChecks
+
+open Grammar (parseMacroRulesDefinition)
+
+private def nestedSource : String :=
+  "mod outer { #[a] macro_rules! r#m [([$($( $r#é:ident ),+);*] $($gen:expr_2021)?;$_:tt) => " ++
+  "{ [$([$($r#é),+]);*] $($gen)? $_ b'x' :: }; {} => [fn];]; struct Tail; } struct After;"
+
+private def punct (start : Nat) (c : Char) (spacing : Spacing := .alone) : MacroRuleTree :=
+  .token ⟨⟨start, start + 1⟩, .punct c spacing⟩
+
+private def firstRule : MacroRule :=
+  ⟨⟨.paren, ⟨35, 36⟩, ⟨86, 87⟩,
+     [.group .bracket ⟨36, 37⟩ ⟨60, 61⟩
+        [.repetition ⟨37, 38⟩ ⟨38, 39⟩ ⟨57, 58⟩
+           [.repetition ⟨39, 40⟩ ⟨40, 41⟩ ⟨54, 55⟩
+              [.binding ⟨42, 43⟩ ⟨43, 47⟩ "r#é" ⟨47, 48⟩ ⟨48, 53⟩ "ident"]
+              (some ⟨⟨55, 56⟩, .punct ',' .joint⟩) .oneOrMore ⟨56, 57⟩]
+           (some ⟨⟨58, 59⟩, .punct ';' .joint⟩) .zeroOrMore ⟨59, 60⟩],
+      .repetition ⟨62, 63⟩ ⟨63, 64⟩ ⟨78, 79⟩
+        [.binding ⟨64, 65⟩ ⟨65, 68⟩ "gen" ⟨68, 69⟩ ⟨69, 78⟩ "expr_2021"]
+        none .zeroOrOne ⟨79, 80⟩,
+      punct 80 ';' .joint,
+      .binding ⟨81, 82⟩ ⟨82, 83⟩ "_" ⟨83, 84⟩ ⟨84, 86⟩ "tt"]⟩,
+    ⟨88, 89⟩, ⟨89, 90⟩,
+    ⟨.brace, ⟨91, 92⟩, ⟨133, 134⟩,
+     [.group .bracket ⟨93, 94⟩ ⟨111, 112⟩
+        [.repetition ⟨94, 95⟩ ⟨95, 96⟩ ⟨108, 109⟩
+           [.group .bracket ⟨96, 97⟩ ⟨107, 108⟩
+              [.repetition ⟨97, 98⟩ ⟨98, 99⟩ ⟨104, 105⟩
+                 [.reference ⟨99, 100⟩ ⟨100, 104⟩ "r#é"]
+                 (some ⟨⟨105, 106⟩, .punct ',' .joint⟩) .oneOrMore ⟨106, 107⟩]]
+           (some ⟨⟨109, 110⟩, .punct ';' .joint⟩) .zeroOrMore ⟨110, 111⟩],
+      .repetition ⟨113, 114⟩ ⟨114, 115⟩ ⟨119, 120⟩
+        [.reference ⟨115, 116⟩ ⟨116, 119⟩ "gen"] none .zeroOrOne ⟨120, 121⟩,
+      .reference ⟨122, 123⟩ ⟨123, 124⟩ "_",
+      .token ⟨⟨125, 129⟩, .literal .byteChar "b'x'"⟩, punct 130 ':' .joint, punct 131 ':']⟩⟩
+
+private def secondRule : MacroRule :=
+  ⟨⟨.brace, ⟨136, 137⟩, ⟨137, 138⟩, []⟩, ⟨139, 140⟩, ⟨140, 141⟩,
+    ⟨.bracket, ⟨142, 143⟩, ⟨145, 146⟩, [.token ⟨⟨143, 145⟩, .word "fn"⟩]⟩⟩
+
+set_option maxRecDepth 4096 in
+example :
+    (match parseItemFile nestedSource with
+    | .ok ⟨_, [], [⟨_, .modItem ⟨_, _, _, .inline _ _ []
+        [⟨⟨[_], none⟩, .macroRulesItem item⟩, ⟨_, .structItem tail⟩]⟩⟩, ⟨_, .structItem after⟩]⟩ =>
+      (parseMacroRulesDefinition item).toOption.map fun defn =>
+        (defn.item.span, defn.item.keywordSpan, defn.item.bangSpan, defn.item.name,
+         defn.item.payload.delimiter, defn.item.payload.openSpan, defn.item.payload.closeSpan,
+         defn.item.semiSpan, defn.first, defn.rest, defn.trailingSemiSpan, tail.name.text, after.name.text)
+    | _ => none) =
+    some (⟨17, 149⟩, ⟨17, 28⟩, ⟨28, 29⟩, ⟨⟨30, 33⟩, "m", true⟩,
+      .bracket, ⟨34, 35⟩, ⟨147, 148⟩, some ⟨148, 149⟩, firstRule,
+      [(⟨134, 135⟩, secondRule)], some ⟨146, 147⟩, "Tail", "After") := by cbv
+
+private def checked (source : String) : Option (Except Diagnostic MacroRulesDefinition) :=
+  match parseItemFile source with
+  | .ok ⟨_, _, [⟨_, .macroRulesItem item⟩]⟩ => some (parseMacroRulesDefinition item)
+  | _ => none
+
+-- A strict keyword can be a metavariable name. Raw fragment spellings are
+-- retained, and a colon after a transcriber reference is an ordinary leaf.
+example :
+    (match checked "macro_rules! m(($ /*c*/ fn : r#ident) => {$ fn:ident});" with
+    | some (.ok defn) =>
+      some (defn.item.payload.delimiter, defn.first.matcher.children,
+        defn.first.transcriber.children, defn.rest, defn.trailingSemiSpan)
+    | _ => none) =
+    some (.paren, [.binding ⟨16, 17⟩ ⟨24, 26⟩ "fn" ⟨27, 28⟩ ⟨29, 36⟩ "r#ident"],
+      [.reference ⟨42, 43⟩ ⟨44, 46⟩ "fn", punct 46 ':', .token ⟨⟨47, 52⟩, .word "ident"⟩],
+      [], none) := by cbv
+
+private def inBody (body : String) : String :=
+  "macro_rules! m {" ++ body ++ "}"
+
+private def issue (body : String) : Option (Phase × ErrorCode × Span × Option Span) :=
+  match checked (inBody body) with
+  | some (.error d) => some (d.phase, d.code, d.span, d.relatedSpan)
+  | _ => none
+
+-- Each error below first requires successful opaque item parsing.
+example : [
+    ("", ⟨16, 16⟩), ("hello [x]", ⟨16, 21⟩),
+    ("() = > {}", ⟨19, 20⟩), ("() =/*é*/> {}", ⟨19, 20⟩),
+    ("() => token", ⟨22, 27⟩), ("() =>", ⟨21, 21⟩),
+    ("() => {} [] => []", ⟨25, 27⟩), ("() => {} ;;", ⟨26, 27⟩),
+    ("($x) => {}", ⟨19, 19⟩), ("($x::ident) => {}", ⟨19, 20⟩),
+    ("($x:) => {}", ⟨20, 20⟩), ("() => {$}", ⟨24, 24⟩), ("() => {$1}", ⟨24, 25⟩),
+    ("($[x]+) => {}", ⟨18, 21⟩), ("($()*) => {}", ⟨19, 19⟩),
+    ("($($x:ident),) => {}", ⟨29, 29⟩), ("($($x:ident)*=) => {}", ⟨29, 30⟩),
+    ("($($x:ident)::+) => {}", ⟨29, 30⟩)].all
+      (fun (body, span) => issue body == some (.parse, .expected, span, none)) = true := by cbv
+
+example : issue "($($x:ident),?) => {}" = some (.parse, .expected, ⟨28, 29⟩, some ⟨29, 30⟩) := by cbv
+
+example : [
+    ("($x:made_up) => {}", ⟨20, 27⟩), ("() => {$$}", ⟨23, 25⟩),
+    ("() => {$crate}", ⟨23, 29⟩), ("() => {${count($x)}}", ⟨23, 35⟩),
+    ("($($x:ident)$*) => {}", ⟨28, 29⟩)].all
+      (fun (body, span) => issue body == some (.parse, .unsupported, span, none)) = true := by cbv
+
+-- The checked body ends at its own closer, with both the item semicolon and
+-- the following item already accounted for by the general item parser.
+example :
+    (match parseItemFile "mod m { macro_rules! bad [()=>]; struct Tail; }" with
+    | .ok ⟨_, [], [⟨_, .modItem ⟨_, _, _, .inline _ _ []
+        [⟨_, .macroRulesItem item⟩, ⟨_, .structItem tail⟩]⟩⟩]⟩ =>
+      match parseMacroRulesDefinition item with
+      | .error d => some (d.phase, d.code, d.span, item.semiSpan, tail.name.text)
+      | _ => none
+    | _ => none) = some (.parse, .expected, ⟨30, 30⟩, some ⟨31, 32⟩, "Tail") := by cbv
+
+-- Follow sets, binding identity, and repetition validity belong to later stages.
+example : [
+    "($x:expr [a]) => {}", "($x:ident $x:ident) => {}", "() => {$unknown}",
+    "($($x:ident)*) => {$x}", "() => {$()*}"].all
+      (fun body => (checked (inBody body)).any Except.isOk) = true := by cbv
+
+end Silmaril.Languages.Rust.Frontend.MacroRulesChecks

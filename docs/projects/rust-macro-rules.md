@@ -1,0 +1,114 @@
+# Checked Rust 2024 macro rules
+
+Import `Silmaril.Languages.Rust.Grammar.MacroRules` for
+`Grammar.parseMacroRulesDefinition : MacroRulesItem → Except Diagnostic MacroRulesDefinition`.
+Pass it the item from the `Item.macroRulesItem` branch of `Frontend.parseItemFile`.
+The same entry works for items inside inline modules. The file frontend still
+accepts any balanced, lexer-admitted definition payload and returns its opaque
+token trees. The optional second parse reads just that item's payload. It
+carries the original item, including its header spans, payload and any item
+terminator, into the result. Attributes and other decorations belong to the
+surrounding item AST. [Entry point](../../Silmaril/Languages/Rust/Grammar/MacroRules.lean)
+
+## Admitted syntax
+
+- One or more arms separated by `;` with one optional final `;`. The body
+  may use any of the three delimiters admitted by the item parser. Each arm
+  has one matcher group and one transcriber group, each with its written
+  delimiter, joined by adjacent `=` and `>` punctuation. The result records
+  both arrow spans and each arm semicolon separately from the item terminator.
+- In a matcher, `$name:fragment` records a binding. In a transcriber,
+  `$name` records an unresolved reference. Names include keywords, raw
+  identifiers and `_`, except for the special `$crate` form. The dollar,
+  name, colon and fragment have individual spans. Whitespace and ordinary
+  comments may separate these tokens. A joint `::` is distinct from the binding
+  colon.
+- The fragment inventory is `block`, `expr`, `expr_2021`, `ident`, `item`,
+  `lifetime`, `literal`, `meta`, `pat`, `pat_param`, `path`, `stmt`,
+  `tt`, `ty` and `vis`. Raw spellings such as `r#ident` are accepted
+  and retained as written, following the pinned compiler. These are tags
+  on captured syntax. Edition-specific matching of fragments is an expansion
+  concern.
+- Both sides support nested groups and `$(...) sep? op` repetitions with
+  `*`, `+` or `?`. A separator is one grouped leaf other than `$` or an
+  operator, such as `,`, `;` or a word. The optional operator `?` takes
+  no separator. Compound punctuation and split lifetimes as separators are
+  outside this slice. Joint `*=` and `+=` are distinct from repetition
+  operators. A matcher repetition requires a nonempty body. A transcriber
+  repetition may have an empty body at this stage.
+- Ordinary leaves preserve spelling, punctuation spacing and UTF-8 byte
+  spans. Ordinary groups and repetitions preserve both delimiter spans.
+  Repetitions also carry the dollar, separator and operator spans as
+  applicable. As in the opaque payload, grouping removes ordinary trivia
+  and projects doc comments to attribute tokens with the comment's span.
+
+The arm parser is bounded by the number of payload siblings. Within a rule
+group the parser counts every leaf and group in its input forest. Each
+recursive step decreases that budget and either consumes a sibling or descends
+into children. Diagnostics refer to the offending token or group, or to a
+zero-width position at the current closer when a required token is missing.
+For a separator before `?`, the separator is the primary span and the operator
+is the related span. [Source-to-AST and diagnostic checks](../../Silmaril/Languages/Rust/Frontend/MacroRulesChecks.lean)
+
+The grammar records tokens and unresolved metavariable occurrences. Follow-set
+and ambiguity checks, binding uniqueness, reference resolution, repetition
+depth and count agreement, and checks for repetitions that can match empty
+input are deferred. Matcher input parsing, fragment evaluation, transcription,
+expansion, hygiene and scoping are outside this API. `$$`, `$crate`,
+`${...}` metavariable expressions, and bare `$` are outside the admitted syntax.
+The pinned Reference gives the rule syntax, repetition and follow-set rules.
+[Rust Reference snapshot](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/macros-by-example.md)
+
+## Pinned compiler observations
+
+Rust 1.85.0 (`4d91de4e48198da2e33413efdcd9cd2cc0c46688`), Edition 2024, was
+probed in three modes. `-Z parse-crate-root-only` checks the crate root and
+collects balanced macro payloads. `-Z no-analysis` parses and expands without
+running crate analysis, so it exercises macro definition checks and expands
+any invocations in the input file. `--emit=metadata` runs the compiler through
+metadata emission. Each macro definition and call below was supplied in the
+same root file. [Pinned item parser](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_parse/src/parser/item.rs#L2182-L2260)
+[Pinned macro token parser](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_expand/src/mbe/quoted.rs)
+
+| Source case | Crate-root only | Without analysis and with metadata |
+| --- | --- | --- |
+| Nested repetitions, keyword names, raw names and raw fragment spelling | Pass | Pass |
+| Empty definition, ungrouped arm, spaced arrow, missing or duplicate arm semicolon | Pass | Fail during definition processing |
+| Missing or unknown fragment tag | Pass | Fail during definition processing |
+| `($x:expr [a]) => {}` and `($x:ident $x:ident) => {}` | Pass | Fail on follow set and duplicate binding respectively |
+| `() => {$x}` with no binding for `x` | Pass | Pass as an unused definition. An item-position `m!();` fails when parsing the expansion |
+| `($($x:ident)*) => {$x}` | Pass | Pass unused. `m!(a);` fails for repetition depth |
+| `($($x:ident),*; $($y:ident),*) => {$(struct $x { $y: () })*}` | Pass | Pass unused. `m!(A, B; field);` fails for unequal counts |
+| Empty matcher repetition, missing quantifier or separator before `?` | Pass | Fail during definition processing |
+| Empty transcriber repetition | Pass | Pass unused. `m!();` fails for lack of a repeating variable |
+| `=>`, `*=` or `$` as a separator before `+` or `*` | Pass | Pass for the probed definitions |
+| `$crate`, and bare `$` at the end of a group | Pass | Pass for the probed unused definitions |
+| `$$` and `${count($x)}` in transcribers | Pass | Fail the stable feature gate |
+| Mismatched physical delimiters | Fail | Fail before definition processing |
+
+Reproduce the stage distinction by replacing the source in this script with
+the desired case. The shell prints the three exit statuses.
+
+```bash
+rustup toolchain install 1.85.0 --profile minimal
+rustc +1.85.0 --version --verbose
+temp=$(mktemp -d)
+trap 'rm -rf "$temp"' EXIT
+cat > "$temp/probe.rs" <<'RS'
+macro_rules! m { ($($x:ident)*) => {$x} }
+m!(a);
+RS
+compiler=(rustc +1.85.0 --edition=2024 --crate-name macro_probe --crate-type=lib -A unused_macros)
+RUSTC_BOOTSTRAP=1 "${compiler[@]}" -Z parse-crate-root-only "$temp/probe.rs"
+echo "$?"
+RUSTC_BOOTSTRAP=1 "${compiler[@]}" -Z no-analysis "$temp/probe.rs"
+echo "$?"
+"${compiler[@]}" --emit=metadata "$temp/probe.rs" -o "$temp/probe.rmeta"
+echo "$?"
+```
+
+Run the Lean source fixtures with the repository's pinned toolchain.
+
+```sh
+lake build --wfail +Silmaril.Languages.Rust.Frontend.MacroRulesChecks
+```
