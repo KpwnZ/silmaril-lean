@@ -70,10 +70,12 @@ inductive Frame where
 @[expose] def fill (frames : List Frame) (e : Expr) : Expr :=
   frames.foldl (fun expr frame => frame.fill expr) e
 
-/-- Source patterns of every pure/memory head rule other than `LetPS` and
-`CopyBS`. Semantic premises such as a function lookup, a defined index, or
-a successful write are erased. -/
+/-- Input shapes of the other constructors of `expr_semantics.v:pure_expr_step`
+and `mem_expr_step`. `CallPS` and `EndCallBS` are written after inverting their
+`to_result` and `to_value` premises. Each shape records only the input expression
+needed for constructor exclusion. -/
 inductive RemainingHead : Expr → Prop where
+  -- BinOpPS, ProjPS, ConcPS, RefPS, DerefPS, CasePS, CallPS, WhilePS, ForkPS.
   | binOp (op : BinOp) (a b : Sparse.Scalar) : RemainingHead (.binOp op (.val [a]) (.val [b]))
   | proj (v : Sparse.Value) (i : Int) : RemainingHead (.proj (.val v) (.val [.integer i]))
   | conc (a b : Sparse.Value) : RemainingHead (.conc (.val a) (.val b))
@@ -84,6 +86,7 @@ inductive RemainingHead : Expr → Prop where
   | call (fn : String) (arg : Result) : RemainingHead (.call (.val [.function fn]) arg.toExpr)
   | whileE (test body : Expr) : RemainingHead (.whileE test body)
   | fork (body : Expr) : RemainingHead (.fork body)
+  -- InitCallBS, EndCallBS, WriteBS, AllocBS, DeallocBS, RetagBS.
   | initCall : RemainingHead .initCall
   | endCall (call : CallId) : RemainingHead (.endCall (.val [.callId call]))
   | write (p : Sparse.Place) (v : Sparse.Value) : RemainingHead (.write (.place p) (.val v))
@@ -93,7 +96,8 @@ inductive RemainingHead : Expr → Prop where
       (kind : PointerKind) (im : Bool) (size : Nat) (rk : RetagKind) :
       RemainingHead (.retag (.val [.pointer loc tag]) (.val [.callId call]) kind im size rk)
 
-abbrev HeadRelation := Expr → Sparse.State → Expr → Sparse.State → List Expr → Prop
+abbrev HeadRelationOn (σ : Type) := Expr → σ → Expr → σ → List Expr → Prop
+abbrev HeadRelation := HeadRelationOn Sparse.State
 
 /-- The recursive heap read of `expr_semantics.v:read_mem`. The recursion reads
 the suffix first and still returns scalars in increasing address order. -/
@@ -130,19 +134,19 @@ structure HeadBounds (head : HeadRelation) : Prop where
 
 /-- A single head step under one common evaluation context. The context does
 not wrap the spawned threads. -/
-@[expose] def PrimStep (head : HeadRelation) : HeadRelation :=
+@[expose] def PrimStep {σ : Type} (head : HeadRelationOn σ) : HeadRelationOn σ :=
   fun e s e' next spawned =>
     ∃ frames redex reduct, e = fill frames redex ∧ e' = fill frames reduct ∧
       head redex s reduct next spawned
 
 /-- `equivalence_def.v:nsteps` counts exact steps and requires an empty spawned
 thread list at each step. -/
-@[expose] def Steps (head : HeadRelation) : Nat → Expr → Sparse.State → Expr → Sparse.State → Prop
+@[expose] def Steps {σ : Type} (head : HeadRelationOn σ) : Nat → Expr → σ → Expr → σ → Prop
   | 0, e, s, last, final => e = last ∧ s = final
   | n + 1, e, s, last, final =>
     ∃ e' next, PrimStep head e s e' next [] ∧ Steps head n e' next last final
 
-inductive NoTerminationWithin (head : HeadRelation) : Expr → Sparse.State → Nat → Prop where
+inductive NoTerminationWithin {σ : Type} (head : HeadRelationOn σ) : Expr → σ → Nat → Prop where
   | zero {e s} : NoTerminationWithin head e s 0
   | succ {e s n} : e.toResult = none →
       (∀ e' next, PrimStep head e s e' next [] → NoTerminationWithin head e' next n) →
