@@ -60,14 +60,20 @@ retain their existing contracts.
   only the written syntax. The parser reads no module files and interprets no
   `path` attributes. The `unsafe mod` forms are outside this fragment.
   [Rust Reference, modules](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/modules.md)
-- Simple `use` declarations preserve the path, optional `as` alias and
-  semicolon. They use the same `SimplePath` grammar as attributes and macro
-  paths, with an optional initial `::`, one or more identifier or
-  `crate`/`self`/`super` segments, and joint `::` separators. Segments retain
-  their written spelling, including `r#`, and their span. An alias can be an
-  identifier with its raw-name flag or `_`.
-  Braced and glob imports and the macro-only `$crate` segment are outside this
-  fragment.
+- Simple `use` declarations produce `Item.useItem` with the path, optional
+  `as` alias and required semicolon. A top-level brace group or glob produces
+  `Item.useTreeItem`. Groups preserve both braces, the ordered recursive
+  branches, and each written comma, including a trailing comma. Empty groups
+  are allowed. A group or glob can be bare, preceded by root-only `::`, or
+  preceded by a simple path and a final `::`. Each prefix and terminal retains
+  its own spans. Only simple paths may have an alias, which can be an identifier
+  with its raw-name flag or `_`. Both forms require the item semicolon.
+  All paths use the same `SimplePath` segment rules as attributes and macros,
+  including an optional leading `::`, joint separators, and verbatim `r#`
+  spelling. Generic arguments, `Self`, and macro-only `$crate` are outside
+  this path grammar. The parser admits syntactic forms such as `use *;`,
+  `use ::*;`, and `use {self};` that Rust 1.85.0 rejects during import resolution.
+  The tree records each local prefix as written.
   [Rust Reference, use declarations](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/use-declarations.md)
   [Rust Reference, simple paths](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/paths.md#simple-paths)
 - Macro invocation items use `Item.macroItem : MacroItem → Item`. Its
