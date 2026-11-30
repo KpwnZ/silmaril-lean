@@ -64,6 +64,13 @@ example : family.clocked countdown.simulator (fun _ => 4) (some 4, true) = true 
 example : family.clocked countdown.simulator (fun _ => 3) (some 4, true) = false := rfl
 example : family.clocked countdown.simulator linear.budget (none, true) = false := rfl
 
+example : linear.exponentialBudget 2 = 8 := rfl
+
+example : ∃ exponent : PolynomialClock, ∀ x,
+    family.clocked countdown.simulator exponent.exponentialBudget x = true ↔ family.truth x :=
+  (exponentiallyBounded_iff_exists_clocked_correct countdown.simulator recognizes).mp
+    (PolynomiallyBounded.exponentiallyBounded ⟨linear, linear_bound⟩)
+
 -- Every positive size still occurs, but the size-zero fiber now contains
 -- countdowns of every length.
 private def collapsed : MeasuredFamily (Option Nat × Bool) (Option Nat) :=

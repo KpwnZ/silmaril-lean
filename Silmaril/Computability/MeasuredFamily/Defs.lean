@@ -47,6 +47,11 @@ structure PolynomialClock where
 def PolynomialClock.budget (clock : PolynomialClock) (n : Nat) : Nat :=
   clock.coefficient * (n + 1) ^ clock.degree
 
+/-- The budget `2 ^ (coefficient * (size + 1)^degree)` uses the same
+explicit constants as its polynomial exponent. -/
+def PolynomialClock.exponentialBudget (exponent : PolynomialClock) (n : Nat) : Nat :=
+  2 ^ exponent.budget n
+
 namespace MeasuredFamily
 
 variable {Problem Program : Type*} (family : MeasuredFamily Problem Program)
@@ -78,6 +83,9 @@ def LocallyBounded : Prop :=
 
 def PolynomiallyBounded : Prop :=
   ∃ clock : PolynomialClock, family.BoundedBy cost clock.budget
+
+def ExponentiallyBounded : Prop :=
+  ∃ exponent : PolynomialClock, family.BoundedBy cost exponent.exponentialBudget
 
 variable {cost} in
 /-- Run the simulator up to the supplied budget and reject on timeout. -/

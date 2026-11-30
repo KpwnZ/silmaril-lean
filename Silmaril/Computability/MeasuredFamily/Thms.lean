@@ -47,6 +47,20 @@ theorem polynomiallyBounded_iff_exists_clocked_correct (sim : BoundedSimulator c
       ∃ clock : PolynomialClock, ∀ x, family.clocked sim clock.budget x = true ↔ family.truth x :=
   exists_congr fun _ => (clocked_correct_iff sim recognizes).symm
 
+theorem PolynomiallyBounded.exponentiallyBounded (bound : family.PolynomiallyBounded cost) :
+    family.ExponentiallyBounded cost :=
+  let ⟨clock, covers⟩ := bound
+  ⟨clock, covers.mono fun _ => Nat.le_of_lt Nat.lt_two_pow_self⟩
+
+/-- Exponential deadlines give the same exact decision criterion for a
+recognizer with a certified simulator. -/
+theorem exponentiallyBounded_iff_exists_clocked_correct (sim : BoundedSimulator cost)
+    (recognizes : family.Recognizes cost) :
+    family.ExponentiallyBounded cost ↔
+      ∃ exponent : PolynomialClock,
+        ∀ x, family.clocked sim exponent.exponentialBudget x = true ↔ family.truth x :=
+  exists_congr fun _ => (clocked_correct_iff sim recognizes).symm
+
 /-- Polynomial bounds survive a size translation and a simulation with
 polynomial step overhead on true instances. The shifts cover size zero
 and immediate source halts. -/
