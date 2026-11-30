@@ -2426,16 +2426,44 @@ The continuation cannot jump back to its own label.
   signature action on sentences and models. The weak-tree regression checks
   this square and satisfaction in its concrete target model and reduct.
 
-  The biconditional is for finite-exit sentences in the image of ranked
-  lowering. A natural reverse translation for arbitrary finite-exit
-  equations, reflection of arbitrary target typing along signature maps,
-  and completeness for general CFGs are separate questions. The packing
-  comparison to exact SSA (`encodeFiniteExitNatural`), the validated LetCase
-  and grammar comparisons, and `rankedSemanticInstitution` still use the
-  small specialization.
+  The exact image of `rankedFiniteExit` consists of equations whose two
+  native sides are literal `Program.toFiniteExit` renderings of the captured
+  packet grammar. Numbering these witnesses gives checked ranked entries,
+  and type-former-preserving signature maps preserve membership in the
+  image. Every ranked lowering begins with a join, so a direct branch
+  equation rules out a section of the exact sentence map even at one
+  signature with an available sort.
+
+  `readbackFiniteExit` gives checked ranked entries for every admitted
+  `FiniteExitEquation`. Each finite-exit side has an outward label. The
+  compiler evaluates its packed result once and dispatches that result to
+  the original ordered exits. The reverse corridor preserves each native
+  arrow and gives a satisfaction biconditional in every coherent model with
+  central unit. Its signature square commutes at both native arrows in
+  every coherent target model, including the visible weak-tree regression
+  for direct branches outside the exact image. Strict commutation of the
+  numbered tables with signature change remains open. This readback
+  concerns the structured `FiniteExit` datatype. Reflection of arbitrary
+  target typing and completeness for general CFGs remain open here. The
+  exact SSA packing comparison (`encodeFiniteExitNatural`), validated
+  LetCase and grammar comparisons still use the small specialization.
+
+  `rankedFiniteExitSemanticNaturalIso` gives inverse natural corridors
+  between the ranked and native finite-exit semantic institutions,
+  including at weak-tree universes. The existing `semSetoid` identifies
+  sentences when they agree on satisfaction in every coherent model at
+  their signature. This relation concerns truth of equations and permits
+  different interfaces. A signature map preserves it by evaluating in
+  each target model's coherent reduct. With central unit, both round
+  trips preserve the individual arrows and therefore give inverse maps
+  on classes. The direct branch obstruction still rules out a section
+  on exact sentences. These are model-relative sentence quotients and
+  give no completeness theorem for a rewrite system.
   [Weak-tree arrow of a table](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Capture/Categorical/WeakTree/Thms.lean) ·
   [From the φ source to the arrow](../../Silmaril/SSA/Isotope/Bridge/NamedFlat/Phi/SourceCategorical/Thms.lean) ·
   [Both diamonds](../../Silmaril/Proofs/SSA/Isotope/Bridge/NamedFlat/Phi/SourceSemanticsRegression.lean) ·
+  [Exact image and native readback](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Capture/Institution/Readback/Thms.lean) ·
+  [Semantic quotient comparison](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Capture/Institution/Semantic/FiniteExit/Thms.lean) ·
   [Ranked weak-tree institution regression](../../Silmaril/Proofs/SSA/Isotope/Bridge/Acyclic/Positional/Capture/Institution/WeakTreeRegression.lean)
 - At fixed source syntax, value context, and exits, lifting all target
   denotation witnesses up to equality of transported arrows is equivalent

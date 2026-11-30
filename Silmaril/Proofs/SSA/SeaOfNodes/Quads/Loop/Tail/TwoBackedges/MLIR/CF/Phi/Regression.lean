@@ -1,6 +1,6 @@
 module
 
-import Silmaril.SSA.SeaOfNodes.Quads.Loop.Tail.TwoBackedges.MLIR.CF.Phi.Thms
+import Silmaril.SSA.SeaOfNodes.Quads.Loop.Tail.TwoBackedges.MLIR.CF.Phi.Numbered.Thms
 
 namespace Silmaril.SSA.SeaOfNodes.Quads.Loop.Tail.TwoBackedges.MLIR.CF.Phi
 
@@ -52,11 +52,36 @@ example : rows.frame (.feedback true) ((encodeValues (input true)).append (encod
 example : rows.frame (.feedback false) ((encodeValues (input false)).append (encodeValues (input false))) =
     siteFrame 1 (bank false false 4 33) := rows.feedback_bank false _ _
 
-private def run (side : Bool) : Option (Env [i16]) :=
-  (lower program).run evalOp 6 (encodeValues (input side))
+private def runCF (side : Bool) (fuel : Nat) : Option (Env [i16]) :=
+  (lower program).run evalOp fuel (encodeValues (input side))
 
-example : run true = some (.cons (19 : Word i16) .nil) := rfl
-example : run false = some (.cons (33 : Word i16) .nil) := rfl
+example : runCF true 6 = some (.cons (19 : Word i16) .nil) := rfl
+example : runCF false 6 = some (.cons (33 : Word i16) .nil) := rfl
+
+private def runPhi (side : Bool) (fuel : Nat) : Option (Env [i16]) :=
+  rows.run (encodeValues (input side)) fuel
+
+private theorem trueRoute :
+    runPhi true 6 = some (.cons (19 : Word i16) .nil) ∧
+      (Numbered.lower program).run (Join.model model) 1 (input true) =
+        some (.cons (19 : Word i16) .nil) := ⟨rfl, rfl⟩
+
+private theorem falseRoute :
+    runPhi false 6 = some (.cons (33 : Word i16) .nil) ∧
+      (Numbered.lower program).run (Join.model model) 1 (input false) =
+        some (.cons (33 : Word i16) .nil) := ⟨rfl, rfl⟩
+
+private theorem numberedZero (side : Bool) :
+    (Numbered.lower program).run (Join.model model) 0 (input side) = none := rfl
+
+example (side : Bool) : runPhi side 0 = none ∧ runCF side 0 = none := ⟨rfl, rfl⟩
+
+-- Five visits reach the return block with no remaining fuel to execute it.
+example (side : Bool) : runPhi side 5 = none ∧ runCF side 5 = none := by
+  cases side <;> exact ⟨rfl, rfl⟩
+
+example (side : Bool) (fuel : Nat) : runPhi side fuel = runCF side fuel :=
+  rows.run_eq _ fuel
 
 -- Substitute the other edge's packet at the common header in the same run.
 private def resume (side : Bool) : Option (Env [i16]) :=

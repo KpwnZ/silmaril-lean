@@ -139,8 +139,29 @@ ordered register widths. `rows.feedback_bank` relates each decoded
 column to its side's native post-assignment bank.
 [Two-backedge API](../../Silmaril/SSA/SeaOfNodes/Quads/Loop/Tail/TwoBackedges/MLIR/CF/Phi/Thms.lean)
 
+`rows.run` evaluates the entry and selected feedback columns after the
+respective predecessor's producers. The emitted header, dispatch and
+return blocks execute directly. Each visit consumes one unit of CF block
+fuel. `rows.run_eq` proves equality with `(lower p).run` for every typed
+input and budget, including exhaustion. `rows.runFrom_dispatch` accounts
+for the two visits from dispatch to the next header and identifies the
+bank supplied by the selected column.
+[Execution laws](../../Silmaril/SSA/SeaOfNodes/Quads/Loop/Tail/TwoBackedges/MLIR/CF/Phi/Execution/Thms.lean)
+
+`rows.returns_iff_numbered input value` compares the Φ runner with the
+existing `TwoBackedges.Numbered.lower p` on the same original program.
+CF receives `encodeValues input`, and the numbered graph receives `input`
+in the RVSDG model induced by the same word operations. A finite CF block
+budget returns the singleton word `value` if and only if some finite θ
+bound returns that word. The proof uses both lowerings' finite-return laws
+for the same native run.
+[Finite-return bridge](../../Silmaril/SSA/SeaOfNodes/Quads/Loop/Tail/TwoBackedges/MLIR/CF/Phi/Numbered/Thms.lean)
+
 The fixture carries two predicate bits, an `i8` byte, and an `i16`
-halfword. The two actual dispatch paths return `19` and `33`.
+halfword. The Φ runner and emitted CF return `19` and `33` along the two
+dispatch paths at six visits. Zero and five visits exhaust their block
+budgets. The numbered graph returns the same words at θ bound one and
+exhausts bound zero on both inputs.
 Substituting the other feedback packet at the common header changes
 the return from `19` to `33` at the same continuation budget.
 [Runnable regression](../../Silmaril/Proofs/SSA/SeaOfNodes/Quads/Loop/Tail/TwoBackedges/MLIR/CF/Phi/Regression.lean)
