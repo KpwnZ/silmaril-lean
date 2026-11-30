@@ -41,18 +41,22 @@ attribute [local simp] closed_value_at fixed_value
   Expr.letIn Expr.Closed Expr.isClosed Expr.areClosed Expr.substBinder Expr.subst Expr.substEach
   Binder.names Binder.name? List.filterMap
 
-private theorem option_layout (α : Lft) (ty : PackedType GF) (tid : NaInvPoolName)
+omit [ElemG GF (constOF RefCellGhost)] in
+private theorem option_layout (guard : PackedType GF) (width : guard.size = 2) (tid : NaInvPoolName)
     (vs : List Value) :
-    (refmutOption α ty).own tid vs ⊢
+    (packedSum [packedUnit, guard]).own tid vs ⊢
       (∃ pad : List Value, ⌜vs = .lit (.int 0) :: pad ∧ pad.length = 2⌝) ∨
       (∃ fields : List Value, ⌜vs = .lit (.int 1) :: fields ∧ fields.length = 2⌝ ∗
-        refmutOwnership α ty tid fields) := by
-  change sumOwnership (refmutOptionVariants α ty) tid vs ⊢ _
+        guard.own tid fields) := by
+  let variants := [packedUnit, guard]
+  have lenSum : 1 + sumPayloadSize variants = 3 := by
+    simp [variants, sumPayloadSize, show (packedUnit (GF := GF)).size = 0 from rfl, width]
+  change sumOwnership variants tid vs ⊢ _
   iunfold sumOwnership
   iintro ⟨%i, Hown⟩
   cases i with
   | zero =>
-    have lookup : (refmutOptionVariants α ty)[0]? = some packedUnit := rfl
+    have lookup : variants[0]? = some packedUnit := rfl
     isimp only [lookup] at Hown
     icases Hown with ⟨%payload, %pad, %eq, %len, Hunit⟩
     isimp only [show (packedUnit (GF := GF)).own = unitOwnership from rfl, unitOwnership] at Hunit
@@ -62,18 +66,20 @@ private theorem option_layout (α : Lft) (ty : PackedType GF) (tid : NaInvPoolNa
     ileft
     iexists pad
     ipureintro
+    rw [lenSum] at len
     change (Value.lit (.int 0) :: [] ++ pad).length = 3 at len
     exact ⟨rfl, by simpa using len⟩
   | succ i =>
     cases i with
     | zero =>
-      have lookup : (refmutOptionVariants α ty)[1]? = some (refmutType α ty) := rfl
+      have lookup : variants[1]? = some guard := rfl
       isimp only [lookup] at Hown
       icases Hown with ⟨%payload, %pad, %eq, %len, Hguard⟩
-      isimp only [show (refmutType α ty).own = refmutOwnership α ty from rfl] at Hguard
-      have sized := refmut_own_size α ty tid payload
+      have sized := owned_size guard tid payload
       icases persistent_entails_right sized $$ Hguard with ⟨%payloadLen, Hguard⟩
       subst vs
+      rw [width] at payloadLen
+      rw [lenSum] at len
       change (Value.lit (.int 1) :: payload ++ pad).length = 3 at len
       simp only [List.length_cons, List.length_append] at len
       have empty : pad = [] := List.length_eq_zero_iff.mp (by omega)
@@ -84,7 +90,7 @@ private theorem option_layout (α : Lft) (ty : PackedType GF) (tid : NaInvPoolNa
       ipureintro
       exact ⟨by simp, payloadLen⟩
     | succ i =>
-      have lookup : (refmutOptionVariants α ty)[i.succ.succ]? = none := rfl
+      have lookup : variants[i.succ.succ]? = none := rfl
       isimp only [lookup] at Hown
       icases Hown with ⟨⟩
 
@@ -116,14 +122,16 @@ private theorem wp_read_option_tag (l : Location) (tag : Int) (tail : List Value
   isimp only [unfoldVec]
   iframe Htag Htail
 
-private theorem wp_option_some_guard (α : Lft) (ty : PackedType GF) (tid : NaInvPoolName)
+omit [ElemG GF (constOF RefCellGhost)] in
+private theorem wp_option_some_guard (α : Lft) (variant : PackedType GF) (width : variant.size = 2)
+    (tid : NaInvPoolName)
     (l : Location) (fields : List Value) (sized : fields.length = 2)
     (onGuard : Option Value) (post : Value → IProp GF) :
     ⊢ lftCtx -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx [(α, [])] -∗
       mapstoVec l 1 (.lit (.int 1) :: fields) -∗ freeable l 1 3 -∗
-      refmutOwnership α ty tid fields -∗
+      variant.own tid fields -∗
       (∀ g : Value, NonAtomicInvariant.own tid ⊤ -∗ localCtx [(α, [])] -∗
-        packedBox (refmutType α ty) tid [g] -∗ WP (optionGuardCall onGuard g.toExpr) {{ post }}) -∗
+        packedBox variant tid [g] -∗ WP (optionGuardCall onGuard g.toExpr) {{ post }}) -∗
       WP (optionSomeGuard onGuard (.lit (.loc l))) {{ post }} := by
   let L : LocalCtx := [(α, [])]
   let option : Value := .lit (.loc l)
@@ -195,8 +203,10 @@ private theorem wp_option_some_guard (α : Lft) (ty : PackedType GF) (tid : NaIn
     iintro Hpool HL
     isimp only [drop]
     iapply Hnext $$ %gv Hpool HL [Hdst HdstFree Hloan]
-    isimp only [show packedBox (refmutType α ty) = boxOwnership 2 (refmutOwnership α ty) from rfl,
-      gv, boxOwnership]
+    have guardBox : packedBox variant = boxOwnership 2 variant.own := by
+      unfold packedBox
+      rw [width]
+    isimp only [guardBox, gv, boxOwnership]
     isplitr [HdstFree]
     · inext
       iexists fields
@@ -206,17 +216,25 @@ private theorem wp_option_some_guard (α : Lft) (ty : PackedType GF) (tid : NaIn
     iunfold boxOwnership at Hbox
     icases Hbox with ⟨⟩
 
-theorem wp_option_case_guard (α : Lft) (ty : PackedType GF) (tid : NaInvPoolName) (r : Value)
+omit [ElemG GF (constOF RefCellGhost)] in
+theorem wp_option_case_sized_guard (α : Lft) (variant : PackedType GF) (width : variant.size = 2)
+    (tid : NaInvPoolName) (r : Value)
     (onGuard : Option Value) (post : Value → IProp GF) :
     ⊢ lftCtx -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx [(α, [])] -∗
-      packedBox (refmutOption α ty) tid [r] -∗
+      packedBox (packedSum [packedUnit, variant]) tid [r] -∗
       (NonAtomicInvariant.own tid ⊤ -∗ localCtx [(α, [])] -∗ post (.lit (.int 0))) -∗
       (∀ g : Value, NonAtomicInvariant.own tid ⊤ -∗ localCtx [(α, [])] -∗
-        packedBox (refmutType α ty) tid [g] -∗ WP (optionGuardCall onGuard g.toExpr) {{ post }}) -∗
+        packedBox variant tid [g] -∗ WP (optionGuardCall onGuard g.toExpr) {{ post }}) -∗
       WP (optionCaseGuard onGuard r.toExpr) {{ post }} := by
   let L : LocalCtx := [(α, [])]
   iintro #HLft Hpool HL Hbox HnonePost Hnext
-  have box : packedBox (refmutOption α ty) = boxOwnership 3 (refmutOption α ty).own := rfl
+  let opt := packedSum [packedUnit, variant]
+  have optWidth : opt.size = 3 := by
+    change 1 + sumPayloadSize [packedUnit, variant] = 3
+    simp [sumPayloadSize, show (packedUnit (GF := GF)).size = 0 from rfl, width]
+  have box : packedBox (packedSum [packedUnit, variant]) = boxOwnership 3 opt.own := by
+    change boxOwnership opt.size opt.own = _
+    rw [optWidth]
   isimp only [box] at Hbox
   cases r
   case' lit literal => cases literal
@@ -228,7 +246,7 @@ theorem wp_option_case_guard (α : Lft) (ty : PackedType GF) (tid : NaInvPoolNam
     isimp only [code]
     iunfold boxOwnership at Hbox
     icases Hbox with ⟨⟨%vs, Hcells, Hown⟩, Hfree⟩
-    ihave Hlayout := later_mono (option_layout α ty tid vs) $$ Hown
+    ihave Hlayout := later_mono (option_layout variant width tid vs) $$ Hown
     icases Hlayout with (Hnone | Hsome)
     · icases Hnone with ⟨%pad, Hfacts⟩
       iapply fupd_wp
@@ -269,10 +287,20 @@ theorem wp_option_case_guard (α : Lft) (ty : PackedType GF) (tid : NaInvPoolNam
         Hcells [Hfree Hloan Hpool HL Hnext]
       inext
       iintro Hcells
-      iapply wp_option_some_guard α ty tid l fields len onGuard post $$ HLft Hpool HL Hcells Hfree Hloan Hnext
+      iapply wp_option_some_guard α variant width tid l fields len onGuard post $$ HLft Hpool HL Hcells Hfree Hloan Hnext
   all_goals
     iunfold boxOwnership at Hbox
     icases Hbox with ⟨⟩
+
+theorem wp_option_case_guard (α : Lft) (ty : PackedType GF) (tid : NaInvPoolName) (r : Value)
+    (onGuard : Option Value) (post : Value → IProp GF) :
+    ⊢ lftCtx -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx [(α, [])] -∗
+      packedBox (refmutOption α ty) tid [r] -∗
+      (NonAtomicInvariant.own tid ⊤ -∗ localCtx [(α, [])] -∗ post (.lit (.int 0))) -∗
+      (∀ g : Value, NonAtomicInvariant.own tid ⊤ -∗ localCtx [(α, [])] -∗
+        packedBox (refmutType α ty) tid [g] -∗ WP (optionGuardCall onGuard g.toExpr) {{ post }}) -∗
+      WP (optionCaseGuard onGuard r.toExpr) {{ post }} :=
+  wp_option_case_sized_guard α (refmutType α ty) rfl tid r onGuard post
 
 theorem wp_refcell_acquire_case_drop (α : Lft) (ty : PackedType GF) (tid : NaInvPoolName) (x : Value) :
     ⊢ lftCtx -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx [(α, [])] -∗
