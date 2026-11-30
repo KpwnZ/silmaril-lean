@@ -88,10 +88,10 @@ each count as a written clause. Rust 1.85.0 also parses a populated `where`
 clause without angle parameters.
 
 `Item.structItem` still represents the existing named and unit forms without
-either clause. Tuple and generic unit structs, generic unions, and new
-generic forms on functions and other items are outside this integration. The
-existing free-function productions still accept their bare type parameter
-lists. The legacy `Frontend.parseFile` remains a free-function parser, and
+either clause. Tuple and generic unit structs and generic unions are outside
+the shared item fragment. The existing free-function productions still accept
+their bare type parameter lists. The legacy `Frontend.parseFile` remains a
+free-function parser, and
 the Cell and Borrow lowering adapters still consume their existing function
 AST fragment. Validation and name resolution remain separate from parsing.
 [General file items](rust-general-items.md#accepted-syntax)
@@ -131,7 +131,6 @@ union U<T> { f: T }
 fn f<T: Tr>() {}
 fn f<T>() where T: Tr {}
 impl<T> S<T> {}
-trait Tr<T> {}
 fn f() { struct S<T> { f: T } }
 struct S<T = u8> {}
 struct S<T> where for<'a> T: Tr {}
@@ -223,6 +222,81 @@ mod m { enum E<T> where T: Tr }
 enum E<T>> {}
 enum E<T> { A B }
 enum E<T> {
+RS
+```
+
+## Trait integration
+
+After the identifier in an ordinary brace-bodied trait, the item parser calls
+`parseGenericParamsPrefix` and then `parseWhereClausePrefix`. At file scope and
+in inline modules, `Item.genericTraitItem` carries either or both written
+clauses, including an explicit `<>` or a `where` with no predicates.
+`Item.traitItem` continues to carry the plain form. Both forms preserve the
+keyword, identifier, and `AssociatedBody`. The body carries both brace spans,
+leading inner attributes, and the ordered decorated associated functions,
+including declarations and definitions. The item decoration carries its
+outer attributes, doc comments, and visibility. `Item.span` runs from `trait`
+through the closing brace, and the prefix returns the original siblings after
+that brace. [General file items](rust-general-items.md#accepted-syntax)
+
+Supertrait colon bounds, unsafe and auto traits, trait aliases, and generic
+defaults and higher-ranked predicates are outside this fragment. The associated
+function grammar still admits nongeneric named typed parameters, and the impl
+grammar keeps its existing header and body rules. Receivers and generics on
+associated functions are deferred. Trait validation, resolution, and lowering
+are outside this parser. [Rust Reference, traits](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/traits.md)
+
+`Silmaril.Languages.Rust.Frontend.GenericTraitChecks` checks exact ASTs,
+half-open UTF-8 spans, sibling suffixes, and diagnostics. The probes below use
+Edition 2024 and the pinned compiler's pre-expansion parse-only mode.
+[Rust 1.85.0 item parser](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_parse/src/parser/item.rs)
+
+```sh
+set -eu
+rustup toolchain install 1.85.0 --profile minimal
+rustup run 1.85.0 rustc -vV |
+  grep -qx 'commit-hash: 4d91de4e48198da2e33413efdcd9cd2cc0c46688'
+probe() {
+  printf '%s\n' "$1" | RUSTC_BOOTSTRAP=1 rustup run 1.85.0 rustc \
+    --edition=2024 --crate-type=lib -Zunpretty=ast-tree -
+}
+
+# Both parsers admit these item files.
+while IFS= read -r source; do probe "$source" >/dev/null; done <<'RS'
+#[o] pub(crate) trait r#gen<β, const N: usize,> where β: Copy, { #![i] #[a] fn r#type(x: β) -> β; fn get(x: β) -> β { x } } struct Tail;
+trait E<> {} mod m { trait W where u8: Copy, {} trait Plain {} } trait Z where {}
+mod m { #[doc = "Trait docs"] pub(super) trait T<'a, X> where X: 'a { fn f(x: &'a X); } }
+RS
+
+# Rustc parses these forms. The Lean item grammar defers them.
+while IFS= read -r source; do probe "$source" >/dev/null; done <<'RS'
+trait T<X>: Super where X: Copy {}
+unsafe trait T<X> {}
+auto trait T where {}
+trait Alias<X> = Copy;
+trait Alias<X> = Copy where X: Copy;
+trait T<X> { fn f<Y>(); }
+trait T<X> { fn f(&self); }
+trait T<X = u8> {}
+trait T<X> where for<'a> X: Bound<'a> {}
+RS
+
+# Both parsers reject these item files.
+while IFS= read -r source; do
+  if probe "$source" >/dev/null 2>&1; then
+    printf 'unexpected rustc parser success: %s\n' "$source" >&2
+    exit 1
+  fi
+done <<'RS'
+trait T<X,,Y> {}
+trait T<X> where , {}
+trait T<X> where X: Copy Next: Copy {}
+trait T<X>> {}
+trait T<X> where X: Copy
+trait T<X> where X: Copy;
+mod m { trait T<X> where X: Copy }
+trait T<X> {fn f()} mod m {}
+trait T<X> {
 RS
 ```
 

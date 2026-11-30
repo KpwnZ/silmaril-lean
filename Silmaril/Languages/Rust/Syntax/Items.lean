@@ -268,6 +268,16 @@ structure TraitItem where
   name : Ident
   body : AssociatedBody
 
+/-- A brace-bodied trait with a written generic parameter list, `where` clause,
+or both. Explicitly empty clauses retain their spans. -/
+structure GenericTraitItem where
+  span : Span
+  keywordSpan : Span
+  name : Ident
+  generics : Option GenericParams
+  whereClause : Option WhereClause
+  body : AssociatedBody
+
 /-- Items admitted at file scope and inside inline modules. -/
 inductive Item where
   | fnItem (item : FnItem)
@@ -284,6 +294,7 @@ inductive Item where
   | genericStructItem (item : GenericStructItem)
   | genericEnumItem (item : GenericEnumItem)
   | externBlock (item : ExternBlock)
+  | genericTraitItem (item : GenericTraitItem)
 
 def Item.span : Item → Span
   | .fnItem item => item.span
@@ -300,6 +311,7 @@ def Item.span : Item → Span
   | .genericStructItem item => item.span
   | .genericEnumItem item => item.span
   | .externBlock item => item.span
+  | .genericTraitItem item => item.span
 
 /-- A complete source file. Its span includes trivia. Inner attributes precede
 every item and all lists retain source order. -/

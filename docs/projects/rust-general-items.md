@@ -91,9 +91,13 @@ retain their existing contracts.
   `impl TraitPath for TypePath { … }`. Both paths use the existing signature
   type parser, restricted here to identifier segments without angle arguments.
   The AST retains the keyword spans, the path syntax and, in trait impls, the
-  span of `for`. Ordinary `trait Name { … }` declarations retain their keyword
+  span of `for`. `Item.traitItem` represents plain `trait Name { … }`
+  declarations. Traits with a written angle list, `where` clause, or both
+  use `Item.genericTraitItem` at file scope and in inline modules. They retain
+  both optional clauses in the shared ASTs. Both trait forms retain the keyword
   and name. Impl and trait bodies retain both braces, any leading inner
   attributes and an ordered, possibly empty list of decorated functions.
+  [Generic trait contract and probes](rust-generics.md#trait-integration)
   [Rust Reference, implementations](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/implementations.md)
   [Rust Reference, traits](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/traits.md)
 - Associated functions share the legacy productions for named typed parameters,
@@ -104,7 +108,9 @@ retain their existing contracts.
   semicolon there before rejecting the missing body during validation. The
   fragment excludes receivers, associated constants, associated types,
   associated macro invocations, qualifiers such as `const fn` and `unsafe fn`,
-  generic parameters, bounds, `where` clauses, and unsafe and negative impls.
+  associated-function generic parameters and `where` clauses, and unsafe and
+  negative impls. Supertrait colon bounds, unsafe and auto traits, and trait
+  aliases are outside the trait header fragment.
   [Rust Reference, associated items](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/associated-items.md)
   [Rust Reference, functions](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/functions.md)
 - Impl items and associated functions retain visibility through the shared

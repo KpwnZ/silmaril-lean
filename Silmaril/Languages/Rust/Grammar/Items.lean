@@ -290,10 +290,17 @@ private def parseImpl (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTr
   return (⟨⟨keywordSpan.startByte, body.closeBrace.endByte⟩, keywordSpan, traitRef, selfTy, body⟩, rest)
 
 private def parseTrait (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTree) :
-    Except Diagnostic (TraitItem × List TokenTree) := do
+    Except Diagnostic (Item × List TokenTree) := do
   let (name, rest) ← parseIdentPrefix eofByte trees
+  let (generics, rest) ← parseGenericParamsPrefix eofByte rest
+  let (whereClause, rest) ← parseWhereClausePrefix eofByte rest
   let (body, rest) ← parseAssociatedBody eofByte true rest
-  return (⟨⟨keywordSpan.startByte, body.closeBrace.endByte⟩, keywordSpan, name, body⟩, rest)
+  let span : Span := ⟨keywordSpan.startByte, body.closeBrace.endByte⟩
+  let item := if generics.isSome || whereClause.isSome then
+    Item.genericTraitItem ⟨span, keywordSpan, name, generics, whereClause, body⟩
+  else
+    Item.traitItem ⟨span, keywordSpan, name, body⟩
+  return (item, rest)
 
 private def parseItemBody (eofByte : Nat)
     (parseContents : Nat → List TokenTree → Except Diagnostic (List Attribute × List (Decorated Item)))
@@ -313,7 +320,7 @@ private def parseItemBody (eofByte : Nat)
   | .leaf span (.word "impl") :: rest =>
     (parseImpl eofByte span rest).map fun (item, rest) => (.implItem item, rest)
   | .leaf span (.word "trait") :: rest =>
-    (parseTrait eofByte span rest).map fun (item, rest) => (.traitItem item, rest)
+    parseTrait eofByte span rest
   | .leaf span (.word "unsafe") :: .leaf _ (.word "mod") :: _ =>
     .error ⟨.parse, .unsupported, span, none, "unsafe modules are outside this fragment"⟩
   -- The exact header also introduces function definitions. Distinguish those
