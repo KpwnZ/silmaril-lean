@@ -111,6 +111,7 @@ inductive ErrorCode where
   | literalOutOfRange
   | wrongArgumentType
   | wrongResultType
+  | unsupportedRawBorrow
   deriving DecidableEq, Repr
 
 structure SourceError where
@@ -164,9 +165,11 @@ def callParts (expr : Expr) : Except SourceError (Ident × List Expr) :=
     | .path span _ (_ :: _) => .error ⟨span, .unexpectedTypeArguments⟩
     | .sourcePath path => .error ⟨path.span, .unsupportedPath⟩
     | .qualifiedPath path => .error ⟨path.span, .unsupportedPath⟩
+    | .rawBorrow span .. => .error ⟨span, .unsupportedRawBorrow⟩
     | _ => .error ⟨callee.span, .expectedDirectCall⟩
   | .sourcePath path => .error ⟨path.span, .unsupportedPath⟩
   | .qualifiedPath path => .error ⟨path.span, .unsupportedPath⟩
+  | .rawBorrow span .. => .error ⟨span, .unsupportedRawBorrow⟩
   | _ => .error ⟨expr.span, .expectedDirectCall⟩
 
 /-- Operands are bare parameter paths, unit, or nonnegative decimal `i32`
@@ -180,6 +183,7 @@ def readOperand (locals : Locals) (expr : Expr) : Except SourceError Value :=
   | .unit _ => .ok .unit
   | .sourcePath path => .error ⟨path.span, .unsupportedPath⟩
   | .qualifiedPath path => .error ⟨path.span, .unsupportedPath⟩
+  | .rawBorrow span .. => .error ⟨span, .unsupportedRawBorrow⟩
   | .natLit span digits =>
     let decimal := if digits.toList.head?.any Char.isDigit then
         (String.ofList (digits.toList.filter (· != '_'))).toNat?

@@ -138,10 +138,6 @@ example : parseExpr "/*λ*/ &raw" =
     .ok (.borrow ⟨7, 11⟩ .immutable (.path ⟨8, 11⟩ ⟨⟨8, 11⟩, "raw", false⟩ [])) := by cbv
 example : parseExpr "/*λ*/ &r#raw" =
     .ok (.borrow ⟨7, 13⟩ .immutable (.path ⟨8, 13⟩ ⟨⟨8, 13⟩, "raw", true⟩ [])) := by cbv
-example : issue (parseExpr "/*λ*/ &raw const x") =
-    some (.parse, .trailingInput, ⟨12, 17⟩, none) := by cbv
-example : issue (parseExpr "/*λ*/ &raw mut x") =
-    some (.parse, .trailingInput, ⟨12, 15⟩, none) := by cbv
 
 -- Special source spellings can survive inside opaque macro input. In the
 -- Reference, 'static is a lifetime keyword, '_ a placeholder lifetime, _

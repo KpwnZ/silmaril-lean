@@ -117,6 +117,14 @@ private def mutability (c : Cursor) : Mutability × Cursor :=
   | some (_, rest) => (.mutable, rest)
   | none => (.immutable, c)
 
+-- Commit only on the two unraw words. Otherwise `raw` is an ordinary identifier.
+private def rawBorrowModifiers (c : Cursor) : Option (Span × Span × Mutability × Cursor) := do
+  let (raw, rest) ← word "raw" c
+  if let some (qualifier, rest) := word "const" rest then
+    return (raw, qualifier, .immutable, rest)
+  let (qualifier, rest) ← word "mut" rest
+  return (raw, qualifier, .mutable, rest)
+
 private def binder (c : Cursor) : Except Diagnostic (Parsed Binder) := do
   let (mutability, rest) := mutability c
   let (name, rest) ← identifier rest
@@ -329,6 +337,10 @@ private def parsePrefix : Nat → Cursor → Except Diagnostic (Parsed Operand)
   | 0, c => .error (exhausted c)
   | fuel + 1, c => do
     if let some (amp, rest) := punct '&' c then
+      if let some (raw, qualifier, mutability, rest) := rawBorrowModifiers rest then
+        let (operand, rest) ← parsePrefix fuel rest
+        let span := ⟨amp.startByte, operand.val.span.endByte⟩
+        return (⟨.rawBorrow span amp raw qualifier mutability operand.val, trivial⟩, rest)
       let (mutability, rest) := mutability rest
       let (operand, rest) ← parsePrefix fuel rest
       return (⟨.borrow ⟨amp.startByte, operand.val.span.endByte⟩ mutability operand.val,
