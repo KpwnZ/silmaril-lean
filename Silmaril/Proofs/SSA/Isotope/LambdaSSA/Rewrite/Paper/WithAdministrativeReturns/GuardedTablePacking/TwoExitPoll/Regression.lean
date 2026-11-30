@@ -928,6 +928,80 @@ example : WithGuardedTablePacking.Eqv false [Bit] loop.source (loop.normalized 0
 example (b : Bool) : prefixObserve loop.source b = prefixObserve (loop.normalized 0) b :=
   loop.prefix_normalized 0 b
 
+/-- The alternate literal path sends the public true input to a
+request as well. The reachable Bit-flipping cycle is shared. -/
+private def alwaysRequests : RetainedBit.FiniteTrees.Silent.Table 0 1 3 where
+  layout := loop.layout
+  start := loop.start
+  opcode := loop.opcode
+  query := loop.query
+  left := loop.left
+  right := loop.right
+  silent i b := if i = 0 then .jump 2 false else .jump 1 (!b)
+  rank := loop.rank
+  falls := by decide
+
+private theorem request_seed_true :
+    alwaysRequests.seed 0 true = .jump (rootEntry alwaysRequests.visible 0 true) := by
+  have resolved : alwaysRequests.resolve (.jump 0 true) = .jump 0 true := by
+    rw [Table.resolve, show alwaysRequests.layout.symm 0 = .inr 0 from entry_pos]
+    change alwaysRequests.chase (0,true) = _
+    rw [Table.chase.eq_def]
+    change alwaysRequests.chase (1,false) = _
+    rw [Table.chase.eq_def]
+    rfl
+  simp only [Table.seed, resolved]
+
+open RetainedBit.FiniteTrees.Silent (selectedCFG selected_empty_success selected_pending selected_prefix_at_seed)
+
+private theorem mixed_branch_ne :
+    prefixObserve loop.source true ≠ prefixObserve alwaysRequests.source true := by
+  intro eq
+  have selected := (loop.prefix_normalized 0 true).symm.trans
+    (eq.trans (alwaysRequests.prefix_normalized 0 true))
+  change prefixObserve (selectedCFG loop.visible.residual (loop.seed 0)) true =
+    prefixObserve (selectedCFG alwaysRequests.visible.residual (alwaysRequests.seed 0)) true at selected
+  have got := (selected_empty_success loop.visible.residual (loop.seed 0) true (2, encodeBit (bit false))).2
+    ⟨2, false, by simp only [Table.seed, first_true], rfl⟩
+  rw [selected] at got
+  obtain ⟨_,_,contradiction,_⟩ := (selected_empty_success alwaysRequests.visible.residual
+    (alwaysRequests.seed 0) true _).1 got
+  rw [request_seed_true] at contradiction
+  cases contradiction
+
+example : ¬ WithPhaseUniformity.Eqv false [Bit] loop.source alwaysRequests.source (Bits 3) :=
+  fun e => mixed_branch_ne ((RetainedBit.FiniteTrees.Silent.prefix_eq_iff_replay.2 e) true)
+
+example : ¬ Valid loop.source_typed.hasType alwaysRequests.source_typed.hasType :=
+  fun h => mixed_branch_ne ((RetainedBit.FiniteTrees.Silent.prefix_eq_iff_valid.2 h) true)
+
+private def twoOpcodes (n : Nat) : RetainedBit.ResidualGraph (n+1) 3 where
+  opcode j := j.val == 1
+  query _ := false
+  action j tag pl := if tag then .exit 1 pl else .jump j
+
+private def index (b : Bool) : Fin 2 := if b then 1 else 0
+
+private def twoEntries (b : Bool) : RetainedBit.ResidualAction 1 3 := .jump (index b)
+private def extendedEntries (b : Bool) : RetainedBit.ResidualAction 2 3 := .jump (index b).castSucc
+
+example (b : Bool) : (.error b, (1 : Word)) ∈ (prefixObserve (selectedCFG (twoOpcodes 0) twoEntries) b).outcomes :=
+  (selected_pending _ _ _ _).2 ⟨index b, rfl, by cases b <;> rfl⟩
+
+-- Adding an unreachable row preserves each selected request. The two
+-- checked branches start with different opcodes within each CFG.
+example : WithPhaseUniformity.Eqv false [Bit] (selectedCFG (twoOpcodes 0) twoEntries)
+    (selectedCFG (twoOpcodes 1) extendedEntries) (Bits 3) := by
+  apply RetainedBit.FiniteTrees.Silent.selected_prefix_eq_iff_replay.1
+  intro b
+  have sim : RetainedBit.ResidualMap (twoOpcodes 0) (twoOpcodes 1) Fin.castSucc :=
+    ⟨fun _ => rfl, fun _ => rfl, fun _ tag _ => by cases tag <;> rfl⟩
+  have replay := sim.replay (fun _ => index b) (fun _ => (index b).castSucc) (fun _ => rfl)
+  have eq := prefix_eq_of_valid (WithPhaseUniformity.valid_of_eqv false replay
+    ((twoOpcodes 0).enter_typed _).hasType ((twoOpcodes 1).enter_typed _).hasType) b
+  exact (selected_prefix_at_seed (twoOpcodes 0) twoEntries b b).trans
+    (eq.trans (selected_prefix_at_seed (twoOpcodes 1) extendedEntries b b).symm)
+
 end RankedSilent
 
 end RetainedBitSpecialization

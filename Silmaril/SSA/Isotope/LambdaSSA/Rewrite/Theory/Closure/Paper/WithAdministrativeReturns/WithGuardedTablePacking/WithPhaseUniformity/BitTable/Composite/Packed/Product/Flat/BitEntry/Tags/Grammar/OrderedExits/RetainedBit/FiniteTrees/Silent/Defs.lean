@@ -85,11 +85,20 @@ theorem selectedEntry_typed (seeds : Bool → ResidualAction N m) :
     ValueBranches [Bit] (selectedEntry seeds) (Units (N+1) ++ Bits m) :=
   .case (.var (i := 0) rfl) (seeds false).typed (seeds true).typed
 
+/-- A literal Unit-row CFG whose two public selectors can each jump
+to an internal row or return directly. -/
+def selectedCFG (g : ResidualGraph N m) (seeds : Bool → ResidualAction N m) : Region Instr :=
+  .cfg (selectedEntry seeds) (N+1) g.block
+
+theorem selectedCFG_typed (g : ResidualGraph N m) (seeds : Bool → ResidualAction N m) :
+    ValueBranches [Bit] (selectedCFG g seeds) (Bits m) :=
+  .cfg (fun _ => Ty.unit) (selectedEntry_typed seeds) g.block_typed
+
 def Table.normalized (t : Table V S m) (i : Fin (lastHeader V S+1)) : Region Instr :=
-  .cfg (selectedEntry (t.seed i)) (size t.visible+1) t.visible.residual.block
+  selectedCFG t.visible.residual (t.seed i)
 
 theorem Table.normalized_typed (t : Table V S m) (i : Fin (lastHeader V S+1)) :
     ValueBranches [Bit] (t.normalized i) (Bits m) :=
-  .cfg (fun _ => Ty.unit) (selectedEntry_typed (t.seed i)) t.visible.residual.block_typed
+  selectedCFG_typed t.visible.residual (t.seed i)
 
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RetainedBit.FiniteTrees.Silent

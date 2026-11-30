@@ -19,7 +19,7 @@ open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Kleisli (value
 
 variable {K L m : Nat} {t : Table K m} {u : Table L m}
 
-private theorem pending_or_bind (l q : Bool) (k : value Answer → Trace Result)
+theorem pending_or_bind (l q : Bool) (k : value Answer → Trace Result)
     (r : Except Bool Result) (w : Word) :
     (r,w) ∈ (prefixRequest l (bit q) >>= k).outcomes ↔
       (r = .error l ∧ w = 1) ∨ (r,w) ∈ (request l (bit q) >>= k).outcomes := by
@@ -61,7 +61,7 @@ theorem observation_proof (t : Table K m) (s : State K) (r : Except Bool Result)
   · rintro ⟨tag,pl,v,h,e⟩
     exact ⟨(tag,pl), v, (reply tag pl v).2 h, e⟩
 
-private theorem one_ne_exchange {l q tag pl : Bool} {v : Word} :
+theorem one_ne_exchange {l q tag pl : Bool} {v : Word} :
     (1 : Word) ≠ FreeMonoid.of (event l q (tag,pl)) * v :=
   fun e => by
     have eq := congrArg FreeMonoid.toList e
