@@ -233,7 +233,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
       | none => .error (field.unavailable fn.code definition)
   | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .tuple _ | .tupleObject _
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
-  | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => .error .nonFunction
+  | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr | .stockIsinstance => .error .nonFunction
 
 abbrev readFreevars := readMetadata .freevars
 abbrev readCellvars := readMetadata .cellvars
@@ -368,6 +368,7 @@ def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : Lis
     match linkedHasattrOperands? arguments with
     | some (instanceValue, name) => linkedHasattrWith ops heap instanceValue name
     | none => withHeap heap (invokeStockHasattr (ops.project heap) arguments)
+  | .stockIsinstance => withHeap heap (Class.invokeStockIsinstance (ops.project heap) arguments)
   | native => withHeap heap (native.invokePure (ops.project heap) arguments)
 
 def invokePrepared {H : Type} (ops : Preparation H) (heap : H) (callee : Value)
