@@ -70,10 +70,13 @@ The row ID is the typed bundle's logical ID, and the target reference is
 `<logical-id>/body/v1` in that artifact's typed catalog. Source bytes are
 inline. V1 uses `pure` with `register-straight/v1`,
 `register-acyclic/v1`, `register-framed/v1` or `register-spilled/v1` for the
-register layouts and `buffer` for the read and write recipes. A framed row's
-effect is `eax-flags-saved-rbp-ret-slot/v1`, and it adds the
-`writable-frame-slot` assumption. A spilled row's effect is
-`eax-flags-frame-ret-slot/v1`, and it adds the `writable-frame` assumption.
+register layouts. It uses `buffer` with `buffer-recipe/v1` or
+`buffer-spilled/v1` for the read and write bodies. A framed row's effect is
+`eax-flags-saved-rbp-ret-slot/v1`, and it adds the `writable-frame-slot`
+assumption. A spilled register row's effect is `eax-flags-frame-ret-slot/v1`.
+A spilled buffer row's effect is `read4-frame-ret-slot/v1` or
+`write4-frame-ret-slot/v1`. Both spilled layouts add the `writable-frame`
+assumption. A buffer entry's layout must match its body's form.
 In ET_REL, the address field holds the symbol's
 section-relative value and the source profile says so. The defining ELF
 section and relocation flag remain in the full typed receipt checked by

@@ -120,7 +120,6 @@ other data access, branches and calls. Body operations that read RSP or RBP
 see the slot address. The spill rules cover only their three pinned
 encodings, not spill layouts in general. The
 [leaf bundle](sqlite-leaf-bundle.md#framed--o0-bodies) accepts framed register
-bodies and the register-profile spill rule. Its Lean checks translate the gcc
-`-O0` `sqlite3_threadsafe` and `sqlite3_setlk_timeout` rows. The
-`sqlite-pure-propose` producer emits neither form, and the replayed bundle
-fixture still abstains on those rows.
+bodies and each spill rule under its signature. Its Lean checks translate all
+four gcc `-O0` rows. The `sqlite-pure-propose` producer emits neither form,
+and the replayed bundle fixture still abstains on those rows.
