@@ -17,7 +17,8 @@ open Silmaril.Languages.Python.Core.Closure
 open Silmaril.Languages.Python.Core.Closure.Finite
 open Silmaril.Languages.Python.Core.Closure.Finite.Executor
 open Silmaril.Languages.Python.Core.Closure.Executor
-  (Continuation Event GlobalLookup MetadataFailure MetadataField Stack evalCallIn)
+  (Continuation Event GlobalLookup MetadataFailure MetadataField Stack Operand PreparedArgument Preparation
+    evalCallIn evalCallWith evalPreparedCall prepareArguments prepareCall invokePrepared withHeap readHeap)
 open Silmaril.Languages.Python.Core.Closure.Executor renaming advanceIn → coreAdvance,
   fail → coreFail, failDispatch → coreFailDispatch, failMetadata → coreFailMetadata, resumeStore → coreResumeStore,
   enter → coreEnter, runPrefixIn → coreRunPrefix, stepIn_iff → coreStepIff,
@@ -70,9 +71,9 @@ private theorem dictionary_heap_project (table : HeapTable) (display : List Core
   rw [same] at projected
   simpa [HeapTable.write, HeapTable.reserve, Nat.lt_succ_self] using projected
 
-private theorem callStockObject_project (heap : HeapTable) (caller : Call.Saved Continuation)
-    (stack : Stack) (arity : Nat) :
-    (callStockObject heap caller stack arity).project = coreCallStockObject heap.project caller stack arity := by
+private theorem stockObject_project (heap : HeapTable) (arity : Nat) :
+    Try.mapReached HeapTable.project (preparation.callStockObject heap arity) =
+      Preparation.ordinary.callStockObject heap.project arity := by
   cases arity with
   | succ _ => rfl
   | zero =>
@@ -85,9 +86,127 @@ private theorem callStockObject_project (heap : HeapTable) (caller : Call.Saved 
     have heaps : ((heap.reserve 1).bind ⟨heap.next⟩ value (Nat.lt_succ_self heap.next)).project =
         (heap.project.materializeStockObject).2 := by
       simpa [HeapTable.write, HeapTable.reserve, Nat.lt_succ_self] using projected
-    change (none, CoreState.receiving _ caller stack (.ok value)) =
-      (none, CoreState.receiving (heap.project.materializeStockObject).2 caller stack (.ok value))
+    change EStateM.Result.ok value _ = EStateM.Result.ok value (heap.project.materializeStockObject).2
     rw [heaps]
+
+private theorem callStockObject_project (heap : HeapTable) (caller : Call.Saved Continuation)
+    (stack : Stack) (arity : Nat) :
+    (callStockObject heap caller stack arity).project = coreCallStockObject heap.project caller stack arity := by
+  rw [callStockObject, coreCallStockObject, ← stockObject_project]
+  cases preparation.callStockObject heap arity with
+  | ok => rfl
+  | error error reached => exact fail_project reached stack error
+
+private theorem withHeap_project {α : Type} (heap : HeapTable) (result : Except Failure α) :
+    Try.mapReached HeapTable.project (withHeap heap result) = withHeap heap.project result := by
+  cases result <;> rfl
+
+private theorem invokePrepared_project (heap : HeapTable) (callee : Value) (arguments : List Value) :
+    Try.mapReached HeapTable.project (invokePrepared preparation heap callee arguments) =
+      invokePrepared Preparation.ordinary heap.project callee arguments := by
+  unfold invokePrepared
+  cases h : callee.nativeCallable? with
+  | none => cases callee <;> rfl
+  | some native => cases native <;> first | exact stockObject_project heap _ | exact withHeap_project heap _
+
+private theorem prepareArguments_project {α : Type}
+    {finite : α → EStateM Failure HeapTable Value} {ordinary : α → EStateM Failure Heap Value}
+    (agrees : ∀ input heap, Try.mapReached HeapTable.project (finite input heap) = ordinary input heap.project)
+    (inputs : List α) (heap : HeapTable) :
+    Try.mapReached HeapTable.project (prepareArguments finite inputs heap) =
+      prepareArguments ordinary inputs heap.project := by
+  induction inputs generalizing heap with
+  | nil => rfl
+  | cons input inputs ih =>
+    simp only [prepareArguments, ← agrees]
+    cases finite input heap with
+    | error => rfl
+    | ok value reached =>
+      have rest := ih reached
+      simp only [Try.mapReached]
+      rw [← rest]
+      cases prepareArguments finite inputs reached <;> rfl
+
+private theorem prepareCall_project
+    {finiteCallee : EStateM Failure HeapTable Value} {ordinaryCallee : EStateM Failure Heap Value}
+    {finiteArgs : EStateM Failure HeapTable (List Value)} {ordinaryArgs : EStateM Failure Heap (List Value)}
+    (callee : ∀ heap, Try.mapReached HeapTable.project (finiteCallee heap) = ordinaryCallee heap.project)
+    (args : ∀ heap, Try.mapReached HeapTable.project (finiteArgs heap) = ordinaryArgs heap.project)
+    (heap : HeapTable) :
+    Try.mapReached HeapTable.project (prepareCall finiteCallee finiteArgs heap) =
+      prepareCall ordinaryCallee ordinaryArgs heap.project := by
+  simp only [prepareCall, ← callee]
+  cases finiteCallee heap with
+  | error => rfl
+  | ok value reached =>
+    have rest := args reached
+    simp only [Try.mapReached]
+    rw [← rest]
+    cases finiteArgs reached <;> rfl
+
+private theorem preparedArgument_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
+    (input : PreparedArgument layout) (heap : HeapTable) :
+    Try.mapReached HeapTable.project (input.evalWith preparation globals frame heap) =
+      input.evalWith Preparation.ordinary globals frame heap.project := by
+  cases input with
+  | name => exact withHeap_project heap _
+  | text => rfl
+  | nullaryCall callee =>
+    change Try.mapReached HeapTable.project (match callee.evalIn globals heap.project frame with
+      | .ok saved => invokePrepared preparation heap saved []
+      | .error failure => .error failure heap) = _
+    simp only [PreparedArgument.evalWith, Preparation.ordinary, id_eq]
+    cases callee.evalIn globals heap.project frame with
+    | ok saved => exact invokePrepared_project heap saved []
+    | error => rfl
+
+private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
+    (operand : Operand layout) (heap : HeapTable) :
+    Try.mapReached HeapTable.project (operand.evalWith preparation globals frame heap) =
+      operand.evalIn globals heap.project frame := by
+  induction operand generalizing heap with
+  | preparedCall callee arguments =>
+    simp only [Operand.evalIn, Operand.evalWith, evalPreparedCall]
+    let read := (callee.evalIn globals · frame)
+    have readProject (before : HeapTable) :
+        Try.mapReached HeapTable.project (readHeap preparation read before) =
+          readHeap Preparation.ordinary read before.project :=
+      withHeap_project before (read before.project)
+    rw [← prepareCall_project readProject
+      (prepareArguments_project (preparedArgument_project globals frame) arguments) heap]
+    cases prepareCall (readHeap preparation read)
+        (prepareArguments (PreparedArgument.evalWith preparation globals frame) arguments) heap with
+    | error => rfl
+    | ok inputs reached =>
+      obtain ⟨saved, values⟩ := inputs
+      exact invokePrepared_project reached saved values
+  | binaryInt op left right ihLeft ihRight =>
+    simp only [Operand.evalIn, Operand.evalWith, bind, EStateM.bind] at ihLeft ihRight ⊢
+    rw [← ihLeft]
+    cases left.evalWith preparation globals frame heap with
+    | error => rfl
+    | ok lhs reached =>
+      simp only [Try.mapReached]
+      rw [← ihRight]
+      cases right.evalWith preparation globals frame reached with
+      | error => rfl
+      | ok rhs after => exact withHeap_project after _
+  | _ => first | rfl | exact withHeap_project heap _
+
+private theorem evalCallWith_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
+    (callee : Operand layout) (arguments : List (Operand layout)) (heap : HeapTable) :
+    Try.mapReached HeapTable.project (evalCallWith preparation globals frame callee arguments heap) =
+      evalCallIn globals heap.project frame callee arguments :=
+  prepareCall_project (evalWith_project globals frame callee)
+    (prepareArguments_project (evalWith_project globals frame) arguments) heap
+
+private theorem try_eval_project {layout : Layout} (globals : GlobalLookup)
+    (environment : Snapshot layout) (operand : Operand layout) :
+    Try.mapReached Snapshot.project ((tryOperations globals).eval environment operand) =
+      (coreTryOperations globals).eval environment.project operand := by
+  simp only [tryOperations, coreTryOperations, Snapshot.project]
+  rw [← evalWith_project]
+  cases operand.evalWith preparation globals environment.frame environment.heap <;> rfl
 
 private theorem invokeNative_project (heap : HeapTable) (caller : Call.Saved Continuation)
     (stack : Stack) (arguments : List Value) (native : NativeCallable) :
@@ -139,24 +258,25 @@ theorem advanceIn_project (rows : CodeRows) (globals : GlobalLookup) (source : S
   | running environment body stack =>
     cases body with
     | ret operand =>
-      simp only [advanceIn, coreAdvance, State.project, Option.map_some]
-      cases operand.evalIn globals environment.heap.project environment.frame with
-      | ok value => rfl
-      | error failure => exact congrArg some (fail_project environment.heap stack failure)
+      simp only [advanceIn, coreAdvance, State.project, Option.map_some, ← evalWith_project]
+      cases operand.evalWith preparation globals environment.frame environment.heap with
+      | ok value reached => rfl
+      | error failure reached => exact congrArg some (fail_project reached stack failure)
     | store destination operand next =>
-      simp only [advanceIn, coreAdvance, State.project, Option.map_some]
-      cases operand.evalIn globals environment.heap.project environment.frame with
-      | ok value => exact congrArg some (resumeStore_project environment destination value next stack)
-      | error failure => exact congrArg some (fail_project environment.heap stack failure)
+      simp only [advanceIn, coreAdvance, State.project, Option.map_some, ← evalWith_project]
+      cases operand.evalWith preparation globals environment.frame environment.heap with
+      | ok value reached => exact congrArg some (resumeStore_project ⟨reached, environment.frame⟩ destination value next stack)
+      | error failure reached => exact congrArg some (fail_project reached stack failure)
     | storeDictionary destination entries next =>
       simp only [advanceIn, coreAdvance, State.project, Option.map_some]
       rw [resumeStore_project, dictionary_heap_project]
       rfl
     | assert test next =>
-      simp only [advanceIn, coreAdvance, State.project, Option.map_some]
-      cases test.evalIn globals environment.heap.project environment.frame with
-      | ok value => cases truth : value.truth environment.heap.project <;> simp [truth, Transition.project, State.project]
-      | error failure => exact congrArg some (fail_project environment.heap stack failure)
+      simp only [advanceIn, coreAdvance, State.project, Option.map_some, ← evalWith_project]
+      cases test.evalWith preparation globals environment.frame environment.heap with
+      | ok value reached => cases truth : value.truth reached.project <;>
+          simp [Try.mapReached, truth, Transition.project, State.project]
+      | error failure reached => exact congrArg some (fail_project reached stack failure)
     | assertFreevars test next =>
       simp only [advanceIn, coreAdvance, State.project, Option.map_some]
       cases test.evalIn rows.project globals environment.heap.project environment.frame with
@@ -176,25 +296,25 @@ theorem advanceIn_project (rows : CodeRows) (globals : GlobalLookup) (source : S
       simp only [advanceIn, coreAdvance, State.project, Option.map_some]
       rw [afterTry_project, Try.run_project (left := tryOperations globals)
         (right := coreTryOperations globals)
-        (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) Snapshot.write_project]
+        (try_eval_project globals) (fun _ => rfl) (fun _ => rfl) Snapshot.write_project]
       rfl
     | invoke callee arguments continuation =>
-      simp only [advanceIn, coreAdvance, State.project, Option.map_some]
-      cases evalCallIn globals environment.heap.project environment.frame callee arguments with
-      | error failure => exact congrArg some (fail_project environment.heap stack failure)
-      | ok inputs =>
+      simp only [advanceIn, coreAdvance, State.project, Option.map_some, ← evalCallWith_project]
+      cases evalCallWith preparation globals environment.frame callee arguments environment.heap with
+      | error failure reached => exact congrArg some (fail_project reached stack failure)
+      | ok inputs reached =>
         obtain ⟨value, values⟩ := inputs
         let caller : Call.Saved Continuation := ⟨_, environment.frame, continuation⟩
         cases native : value.nativeCallable? with
         | some call =>
-          simpa [native] using congrArg some (invokeNative_project environment.heap caller stack values call)
+          simpa [Try.mapReached, native] using congrArg some (invokeNative_project reached caller stack values call)
         | none =>
-          simp only [native]
-          have agrees := Dispatch.dispatch_project rows value values environment.heap caller stack
+          simp only [Try.mapReached, native]
+          have agrees := Dispatch.dispatch_project rows value values reached caller stack
           rw [← agrees]
-          cases Dispatch.dispatch rows value values environment.heap caller stack with
+          cases Dispatch.dispatch rows value values reached caller stack with
           | ok active => exact congrArg (fun state => some (some (Event.enter value), state)) (enter_project active)
-          | error failure => exact congrArg some (failDispatch_project environment.heap stack failure)
+          | error failure => exact congrArg some (failDispatch_project reached stack failure)
   | delivering heap stack result => cases stack <;> rfl
   | receiving heap caller stack result =>
     cases result with

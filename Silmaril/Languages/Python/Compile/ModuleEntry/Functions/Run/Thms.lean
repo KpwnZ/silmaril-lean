@@ -118,7 +118,8 @@ theorem prepareNestedCall_missing {session : Core.Module.Functions.Session}
     Core.Closure.Executor.advanceIn table invocation.globals invocation.state =
       some (none, .delivering session.heap [] (.error (.nameError name))) := by
   simp [prepareNestedCall, Core.Closure.Executor.advanceIn, Core.Closure.Executor.Operand.evalIn,
-    Core.Closure.Executor.NameRead.evalIn, Core.Closure.Executor.fail, missing]
+    Core.Closure.Executor.Operand.evalWith, Core.Closure.Executor.readHeap,
+    Core.Closure.Executor.NameRead.evalIn, Core.Closure.Executor.withHeap, Core.Closure.Executor.fail, missing]
 
 theorem advance_clearDictionary_ok {scope : Source.Scope} (table : Core.Closure.Executor.CodeTable)
     {session : Core.Module.Functions.Session} {target : Option String} {call : Core.Module.Dictionary.Clear}
