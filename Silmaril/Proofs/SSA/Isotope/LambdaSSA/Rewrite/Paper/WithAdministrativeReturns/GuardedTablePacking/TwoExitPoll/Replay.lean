@@ -53,8 +53,8 @@ private theorem compatible (f : signature.Instr) (x : value (instrSrc f)) :
   rcases x with x | x <;> cases x <;> rfl
 
 set_option backward.isDefEq.respectTransparency false in
-theorem observe_eq_of_valid_proof {r s : Region signature.Instr}
-    {hr : HasType [Bit] r Exits} {hs : HasType [Bit] s Exits} (h : Valid hr hs) (g : Bool) :
+theorem observe_eq_of_valid_proof {r s : Region signature.Instr} {L : LCtx (Ty Empty)}
+    {hr : HasType [Bit] r L} {hs : HasType [Bit] s L} (h : Valid hr hs) (g : Bool) :
     observe r g = observe s g := by
   let typed := Semantics.Categorical.ofMonadicInstructionModel
     (τ := Ty Empty) (Φ := signature.Instr) (ε := Bool) (m := Trace)

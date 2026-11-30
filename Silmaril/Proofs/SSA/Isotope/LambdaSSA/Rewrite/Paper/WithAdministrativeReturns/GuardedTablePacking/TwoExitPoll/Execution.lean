@@ -24,7 +24,7 @@ private theorem raw_bit (label : Bool) (g : value Bit) :
     raw (.ask label) (encodeBit g) = call label g >>= pure ∘ encodeAnswer := by
   rcases g with v | v <;> cases v <;> rfl
 
-private theorem request_region (label : Bool) (g : value Bit) (env : Env (Sigma Atoms))
+theorem request_region (label : Bool) (g : value Bit) (env : Env (Sigma Atoms))
     (l r : Region signature.Instr) :
     eval (extend env (encodeBit g)) (.case (.op (.ask label) (.var 0)) l r) =
       (call label g >>= fun
