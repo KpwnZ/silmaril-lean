@@ -31,6 +31,10 @@ documentation, image and module identities are in [reference.json](reference.jso
 - [Experimental typed admissible histories](experimental/admissible-histories.md)
   connect completed client histories to exact serial replies and ending stores.
   [Evidence shard](experimental/admissible-histories.toml)
+- [Experimental architecture, composition, and coverage guide](experimental/architecture-and-coverage.md)
+  traces binary framing through typed handlers to client histories, compares
+  consistency and composition boundaries, and records a reproducible coverage
+  snapshot.
 
 ## Inventory scope
 
