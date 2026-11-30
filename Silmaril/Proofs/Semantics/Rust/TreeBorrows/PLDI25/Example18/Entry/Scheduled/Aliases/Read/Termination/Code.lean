@@ -24,26 +24,26 @@ private theorem result_expr {r : Source.Result} {e : Source.Expr} (result : e.to
 private theorem fill_rank {a b : Source.Expr} (frames : List Source.Frame)
     (running : a.toResult = none) (code : FiniteCode (Source.fill frames a)) :
     FiniteCode a ∧ (FiniteCode b → FiniteCode (Source.fill frames b) ∧
-      (codeRank b + 1 = codeRank a → codeRank (Source.fill frames b) + 1 = codeRank (Source.fill frames a))) := by
+      (∀ {n : Nat}, codeRank b + n = codeRank a → codeRank (Source.fill frames b) + n = codeRank (Source.fill frames a))) := by
   induction frames generalizing a b with
-  | nil => exact ⟨code, fun h => ⟨h, id⟩⟩
+  | nil => exact ⟨code, fun h => ⟨h, fun eq => eq⟩⟩
   | cons frame outer ih =>
     have frameRunning : (frame.fill a).toResult = none := by cases frame <;> rfl
     obtain ⟨inside, restore⟩ := ih (b := frame.fill b) frameRunning code
     have subframe : FiniteCode a ∧ (FiniteCode b → FiniteCode (frame.fill b) ∧
-        (codeRank b + 1 = codeRank a → codeRank (frame.fill b) + 1 = codeRank (frame.fill a))) := by
+        (∀ {n : Nat}, codeRank b + n = codeRank a → codeRank (frame.fill b) + n = codeRank (frame.fill a))) := by
       cases frame <;> simp only [Source.Frame.fill, FiniteCode, codeRank] at inside ⊢
       case callL => rcases inside.1 with rfl | rfl <;> cases running
       case callR => simp [running] at inside
-      case writeL => exact ⟨inside.1, fun h => ⟨⟨h, inside.2⟩, by omega⟩⟩
-      case writeR => exact ⟨inside.2, fun h => ⟨⟨inside.1, h⟩, by omega⟩⟩
+      case writeL => exact ⟨inside.1, fun h => ⟨⟨h, inside.2⟩, by intro _ eq; omega⟩⟩
+      case writeR => exact ⟨inside.2, fun h => ⟨⟨inside.1, h⟩, by intro _ eq; omega⟩⟩
       case letRhs binder body =>
         cases binder <;> simp only [FiniteCode] at inside ⊢ <;>
-          exact ⟨inside.1, fun h => ⟨⟨h, inside.2⟩, by omega⟩⟩
-      all_goals exact ⟨inside, fun h => ⟨h, by omega⟩⟩
+          exact ⟨inside.1, fun h => ⟨⟨h, inside.2⟩, by intro _ eq; omega⟩⟩
+      all_goals exact ⟨inside, fun h => ⟨h, by intro _ eq; omega⟩⟩
     refine ⟨subframe.1, fun h => ?_⟩
     obtain ⟨admitted, drop⟩ := subframe.2 h
-    exact ⟨(restore admitted).1, fun dec => (restore admitted).2 (drop dec)⟩
+    exact ⟨(restore admitted).1, fun {_} dec => (restore admitted).2 (drop dec)⟩
 
 private theorem bind_rank {binder : Option String} {rhs rest : Source.Expr} {r : Source.Result}
     (result : rhs.toResult = some r) (code : FiniteCode (.letE binder rhs rest)) :
@@ -148,6 +148,31 @@ theorem finite_step {program : OpenCall.Program} {pF pG : Sparse.Place}
   obtain ⟨after, drops⟩ := head_rank tables rule before
   obtain ⟨code', decreases⟩ := close after
   have rank := decreases drops
+  cases result : (Source.fill k reduct).toResult with
+  | none => simpa [asThread, result, threadRank] using And.intro code' rank
+  | some r =>
+    have zero : codeRank (Source.fill k reduct) = 0 := by rw [result_expr result]; exact (result_code r).2
+    simp [asThread, result, threadRank, zero] at rank ⊢
+    exact rank
+
+theorem finite_step_of_dispatch {program : OpenCall.Program}
+    (dispatch : ∀ name fn arg, program name = some fn → FiniteCode (callExpr name arg) →
+      FiniteCode (fn.apply arg) ∧ codeRank (fn.apply arg) < codeRank (callExpr name arg))
+    {e : Source.Expr} {s s' : Sparse.State} {next : Thread}
+    (code : FiniteCode e) (actual : Step program s e next s') :
+    (∀ out, next = .inl out → FiniteCode out) ∧ threadRank next < codeRank e := by
+  obtain ⟨_, ⟨k, redex, reduct, rfl, rfl, rule⟩, rfl⟩ := actual
+  have running : redex.toResult = none := Source.prim_step_result_stuck (bounds program) ⟨[], _, _, rfl, rfl, rule⟩
+  obtain ⟨before, close⟩ := fill_rank (b := reduct) k running code
+  have step : FiniteCode reduct ∧ codeRank reduct < codeRank redex := by
+    rcases head_cases rule before with ⟨after, drop⟩ | ⟨name, arg, fn, lookup, rfl, rfl⟩
+    · exact ⟨after, by omega⟩
+    · exact dispatch name fn arg lookup before
+  obtain ⟨code', transport⟩ := close step.1
+  have drop := transport (n := codeRank redex - codeRank reduct) (by have := step.2; omega)
+  have rank : codeRank (Source.fill k reduct) < codeRank (Source.fill k redex) := by
+    have := step.2
+    omega
   cases result : (Source.fill k reduct).toResult with
   | none => simpa [asThread, result, threadRank] using And.intro code' rank
   | some r =>

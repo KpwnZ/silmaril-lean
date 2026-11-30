@@ -40,6 +40,13 @@ theorem empty_of_ready {program : OpenCall.Program} {p q : Pool} {i : Nat} {e : 
     (step : Step program p i spawned q) : spawned = [] :=
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Finite.empty_of_ready found ready step
 
+/-- The continuation syntax excludes a spawn independently of the program table. -/
+theorem empty_of_continuation {m : Model} {program : OpenCall.Program} {s q : Pool}
+    {i : Nat} {e : Source.Expr} {spawned : List Source.Expr}
+    (found : s.threads[i]? = some (.inl e)) (grammar : Scheduled.SourceContinuation m e)
+    (edge : Step program s i spawned q) : spawned = [] :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Finite.empty_of_continuation found grammar edge
+
 /-- The admitted source continuation at the selected index excludes a spawn. -/
 theorem empty_of_grammar {m : Model} {s q : Pool} {i : Nat} {e : Source.Expr}
     {spawned : List Source.Expr} (found : s.threads[i]? = some (.inl e))

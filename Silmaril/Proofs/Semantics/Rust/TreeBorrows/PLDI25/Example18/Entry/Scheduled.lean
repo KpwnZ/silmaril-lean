@@ -113,6 +113,12 @@ private theorem same_focus {s : Sparse.State}
       exact ⟨List.concat_eq_append.symm, rfl⟩
 
 
+theorem focus_unique {program other : OpenCall.Program} {s : Sparse.State}
+    {k l : List Source.Frame} {a b a' b' : Source.Expr} {s₁ s₂ : Sparse.State}
+    (first : Head program a s a' s₁ []) (second : Head other b s b' s₂ [])
+    (eq : Source.fill k a = Source.fill l b) : k = l ∧ a = b :=
+  same_focus (summarize first) (summarize second) eq
+
 theorem no_fork_focus {program : OpenCall.Program} {s next : Sparse.State} {e child : Source.Expr}
     {thread : Thread} {frames : List Source.Frame}
     (step : Step program s e thread next) : e ≠ Source.fill frames (.fork child) := by

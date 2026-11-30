@@ -10,6 +10,12 @@ namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled
 open PhaseScheduler (Model Slot runtimePool entryS RelatedPrograms)
 open Concurrent (PoolSafe PoolSteps)
 
+/-- The admitted caller grammar contains the current evaluation focus. -/
+theorem continuation_focus {m : Model} {a : Source.Expr} (k : List Source.Frame)
+    (running : a.toResult = none) (input : SourceContinuation m (Source.fill k a)) :
+    SourceContinuation m a :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Safety.continuation_focus k running input
+
 /-- Under the admitted source syntax, each combined step is an Activation
 step and its running successor remains in the same syntax. -/
 theorem continuation_step {m : Model} {e : Source.Expr} {s next : Sparse.State} {thread : Thread}

@@ -23,6 +23,13 @@ theorem step_coverage {program : OpenCall.Program} {e : Source.Expr} {s next : S
         ¬ Concurrent.Reducible (Activation.Step program) s e) :=
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.step_coverage step
 
+/-- Enabled no-fork heads have the same focus even when the tables differ. -/
+theorem focus_unique {program other : OpenCall.Program} {s : Sparse.State}
+    {k l : List Source.Frame} {a b a' b' : Source.Expr} {s₁ s₂ : Sparse.State}
+    (first : Head program a s a' s₁ []) (second : Head other b s b' s₂ [])
+    (eq : Source.fill k a = Source.fill l b) : k = l ∧ a = b :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.focus_unique first second eq
+
 /-- A checked no-fork primitive step excludes a fork at the evaluation focus. -/
 theorem no_fork_focus {program : OpenCall.Program} {s next : Sparse.State} {e child : Source.Expr}
     {thread : Thread} {frames : List Source.Frame}

@@ -97,7 +97,7 @@ private theorem script_grammar {m : Model} {footprint : Footprint} {eT eS : Sour
   | done => trivial
   | write _ _ _ ih => exact ⟨rfl, ⟨trivial, trivial⟩, ih⟩
 
-private theorem peer_grammar {m : Model} {footprint : Footprint} {peerT : Thread}
+theorem peer_grammar {m : Model} {footprint : Footprint} {peerT : Thread}
     {e : Source.Expr} (script : PeerRelated m.scalarRel footprint peerT (.inl e)) :
     Scheduled.SourceContinuation m e := by
   cases script with

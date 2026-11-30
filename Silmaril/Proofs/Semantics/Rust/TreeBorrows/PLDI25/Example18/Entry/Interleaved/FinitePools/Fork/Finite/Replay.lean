@@ -3,7 +3,7 @@ module
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Finite.Defs
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Thms
-import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Safety.Thms
 
 public section
 namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Finite
@@ -78,31 +78,22 @@ theorem empty_of_ready {program : OpenCall.Program} {p q : Pool} {i : Nat} {e : 
   · obtain ⟨_, _, edge⟩ := ready
     exact (Scheduled.no_fork_focus edge (Sum.inl.inj (Option.some.inj (found.symm.trans fork)))).elim
 
-private theorem grammar_hole {m : Model} (f : Source.Frame) (e : Source.Expr)
-    (whole : Scheduled.SourceContinuation m (f.fill e)) : Scheduled.SourceContinuation m e := by
-  cases f <;> simp only [Source.Frame.fill, Scheduled.SourceContinuation] at whole
-  case callL =>
-    rcases whole with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> trivial
-  case callR =>
-    rcases whole with ⟨_, rfl⟩ | ⟨_, rfl⟩
-    · cases m.argFS <;> trivial
-    · cases m.argGS <;> trivial
-  all_goals first | exact whole | exact whole.1 | exact whole.2 | exact whole.2.1 | contradiction
-
-private theorem grammar_fill {m : Model} (frames : List Source.Frame) (redex : Source.Expr)
-    (whole : Scheduled.SourceContinuation m (Source.fill frames redex)) : Scheduled.SourceContinuation m redex := by
-  induction frames generalizing redex with
-  | nil => exact whole
-  | cons frame rest ih => exact grammar_hole frame redex (ih (frame.fill redex) whole)
+theorem empty_of_continuation {m : Model} {program : OpenCall.Program} {s q : Pool}
+    {i : Nat} {e : Source.Expr} {spawned : List Source.Expr}
+    (found : s.threads[i]? = some (.inl e)) (grammar : Scheduled.SourceContinuation m e)
+    (edge : Step program s i spawned q) : spawned = [] := by
+  rcases empty_or_focus edge with empty | ⟨frames, child, located⟩
+  · exact empty
+  · have eq := Sum.inl.inj (Option.some.inj (found.symm.trans located))
+    have impossible : Scheduled.SourceContinuation m (.fork child) :=
+      Scheduled.continuation_focus frames rfl (eq ▸ grammar)
+    exact False.elim impossible
 
 theorem empty_of_grammar {m : Model} {s q : Pool} {i : Nat} {e : Source.Expr}
     {spawned : List Source.Expr} (found : s.threads[i]? = some (.inl e))
     (grammar : Scheduled.SourceContinuation m e) (edge : Step m.sourceProgram s i spawned q) :
-    spawned = [] := by
-  rcases empty_or_focus edge with empty | ⟨frames, child, located⟩
-  · exact empty
-  · have eq := Sum.inl.inj (Option.some.inj (found.symm.trans located))
-    exact (grammar_fill frames (.fork child) (eq ▸ grammar)).elim
+    spawned = [] :=
+  empty_of_continuation found grammar edge
 
 theorem scheduled_safe {m : Model} (programs : RelatedPrograms m) {s : Pool}
     (safe : Safe m.sourceProgram s) (grammar : SourceGrammar m s) :

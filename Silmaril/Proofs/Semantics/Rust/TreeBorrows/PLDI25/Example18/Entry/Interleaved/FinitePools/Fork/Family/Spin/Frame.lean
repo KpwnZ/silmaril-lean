@@ -23,6 +23,9 @@ theorem park_length (site : Site) (p : Pool) :
 theorem park_other (site : Site) (p : Pool) {i : Nat} (other : i ≠ site.peer + 1) :
     (park site p).threads[i]? = p.threads[i]? := List.getElem?_set_ne other.symm
 
+theorem park_self (site : Site) {p : Pool} (bound : site.peer + 1 < p.threads.length) :
+    (park site p).threads[site.peer + 1]? = some (.inr (.val [])) := List.getElem?_set_self bound
+
 theorem park_replace (site : Site) (p : Pool) (i : Nat) (next : Thread) (s : Sparse.State) :
     park site (p.replace i next s) =
       (park site p).replace i (if i = site.peer + 1 then .inr (.val []) else next) s := by
@@ -39,12 +42,17 @@ theorem park_append (site : Site) (p : Pool) {i : Nat} (other : i ≠ site.peer 
   simp only [park, replaceAndAppend, Concurrent.Pool.replace, List.map_singleton, List.set_append_left _ _ inSet,
     List.set_comm _ _ other]
 
-theorem pool_lengths {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s : Pool}
-    (related : Related m site fs plans t s) :
+theorem parked_family_lengths {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s : Pool}
+    (related : Family.Related m fs plans (park site t) (park site s)) :
     t.threads.length = fs.length + 1 ∧ s.threads.length = fs.length + 1 := by
-  obtain ⟨_, _, _, _, frames, _⟩ := related.family.framed
+  obtain ⟨_, _, _, _, frames, _⟩ := related.framed
   exact ⟨by simpa only [Family.mask_length, park_length] using frames.targetLength,
     by simpa only [Family.mask_length, park_length] using frames.sourceLength⟩
+
+theorem pool_lengths {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s : Pool}
+    (related : Related m site fs plans t s) :
+    t.threads.length = fs.length + 1 ∧ s.threads.length = fs.length + 1 :=
+  parked_family_lengths related.family
 
 theorem frames_returned {m : Model} {fs : List Footprint} {t s : Pool}
     (frames : Frames m.scalarRel fs t s) (mainT : t.threads[0]? = some (.inr (.val [])))
