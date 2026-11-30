@@ -102,6 +102,55 @@ retained register IR interface for this row. Provenance for the GCC
 retention build and the Clang source profile is recorded independently.
 [Typed SQLite bundle #5734][bundle] · [DASL replay #5801][dasl]
 
+## Canonical timeout across GCC and Clang
+
+The separate timeout profile generates the signed i32 result of
+`sqlite3_setlk_timeout` from the SQLite 3.54.1 amalgamation. Its full
+source prototype is `int (sqlite3 *, int, int)` with named `db`, `ms`
+and `flags` formals in that order. The scalar result is 25 for
+`ms < -1` and 0 otherwise. `db` is an abstract initialized C pointer
+value, and both integer formals range over all signed i32 values.
+The typed tree permits the two void casts of direct initialized,
+unqualified formal reads. A typed slot witness justifies removing
+those reads before running the scalar interpreter. The tree has no
+pointer operations or memory reads or writes. [Generated contract][timeout-generated] ·
+[Source theorem][timeout-thms]
+
+Both compiler profiles must leave `SQLITE_ENABLE_SETLK_TIMEOUT` and
+`SQLITE_ENABLE_API_ARMOR` undefined. The host rejects a definition even
+with value zero. It checks the GNU C17 x86-64 SysV LP64 profiles, hashes
+the original source, drivers, transitive headers and complete
+preprocessed TUs, and verifies the existing separate matrix macro
+digests. It then compares the preprocessed timeout definition and opaque
+SQLite typedef from both compilers and checks that the typed Clang
+projection matches the one extracted at the pinned original byte span.
+The proof starts at that typed tree. The compiler, preprocessing,
+AST extraction, hashes and ELF inventory reader supply host evidence.
+[Timeout pins][timeout-pins] · [Canonical receipt guide][canonical]
+
+`SqliteSourceSpec.Timeout.canonical_agrees` uses the signed interpretation
+of low RSI and relates the exact common canonical expression directly
+to the generated result. `returns_generated` applies this one proof
+after separate exact receipt acceptance for GCC and Clang.
+`returns_with_source` relates the result and memory frame of each
+first-return run to the complete typed C invocation. The caller supplies
+an admitted initialized `db`; the proof needs no mapping from the bits
+in RDI to a C pointer. Low RDX supplies the initial `flags` value. The
+machine theorem keeps the existing `EntryMapped` and `CallReady`
+premises, the eight-byte RET-slot read, and the canonical memory and
+register frame. [End-to-end usage][timeout-example]
+
+Use the pinned [matrix build recipe][timeout-matrix] for the GCC and
+Clang 3.54.1 `-O2` libraries. Timeout source replay uses Debian amd64
+GCC 14.2.0-19, Clang 19.1.7-3+b1, and the pinned headers recorded below.
+This command checks both source profiles and macro-zero rejection
+probes, freshly checks the exact ELF symbol slices and replays the
+receipt and source-composition proof roots in the kernel.
+
+```sh
+bash examples/sqlite-source-spec/check-timeout.sh --matrix /path/to/build --out /path/to/evidence
+```
+
 ## Reproduction
 
 For byte-for-byte frontend replay use Debian trixie amd64 Clang 19.1.7
@@ -135,3 +184,9 @@ make check CHECK_TARGETS='+Silmaril.Compiler.C.PureSpec.Sqlite.Thms +Silmaril.Se
 [c-rung]: https://github.com/hiloopai/silmaril-lean/pull/5718
 [bundle]: https://github.com/hiloopai/silmaril-lean/pull/5734
 [dasl]: https://github.com/hiloopai/silmaril-lean/pull/5801
+[timeout-generated]: ../../Silmaril/Compiler/C/PureSpec/Sqlite/Timeout/Generated.lean
+[timeout-thms]: ../../Silmaril/Compiler/C/PureSpec/Sqlite/Timeout/Thms.lean
+[timeout-pins]: ../../examples/sqlite-source-spec/timeout-source.json
+[timeout-example]: ../../examples/sqlite-source-spec/SqliteSourceSpec/Timeout.lean
+[canonical]: sqlite-canonical-pure.md#pinned-timeout-replay
+[timeout-matrix]: sqlite-pure-translation.md#signed-timeout

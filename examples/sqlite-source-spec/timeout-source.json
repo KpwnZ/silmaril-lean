@@ -1,0 +1,48 @@
+{
+  "source": "corpus/sqlite/upstream/sqlite-amalgamation-3540100/sqlite3.c",
+  "sourceFiles": {
+    "sqlite3.c": "0c657666d819f261cc4007526ad57e1669de9949df7a8ea847aa284a2bf0ee52",
+    "sqlite3.h": "d6c84557261893439b341d2e6c35187ae3ea24fbfd843ad94616f72d89242b8c"
+  },
+  "bytes": [
+    6976897,
+    6977824
+  ],
+  "flags": [
+    "-O2",
+    "-m64",
+    "-march=x86-64",
+    "-mtune=generic",
+    "-fPIC",
+    "-fno-builtin",
+    "-fno-lto",
+    "-pthread",
+    "-g",
+    "-gdwarf-4",
+    "-ffile-prefix-map={root}=.",
+    "-fdebug-prefix-map={root}=.",
+    "-DSQLITE_THREADSAFE=1",
+    "-DSQLITE_OMIT_LOAD_EXTENSION=1",
+    "-DSQLITE_MAX_MMAP_SIZE=0",
+    "-DSQLITE_DEFAULT_MMAP_SIZE=0"
+  ],
+  "profiles": {
+    "gcc": {
+      "driverSha256": "a23ecab8ff08f09ad8c80602c2c5df7f49e09c25905cb8975902e101bf72635f",
+      "version": "x86_64-linux-gnu-gcc-14 (Debian 14.2.0-19) 14.2.0",
+      "target": "x86_64-linux-gnu",
+      "headerCount": 148,
+      "headerInventorySha256": "812177c264282a47cbee1307b11976462cbc3a16f8a868391315488a9bc24a0f",
+      "preprocessedSha256": "b9a199a3f445bd46ee0ef00043924f3e5b42c51bf62a95e723099dbd6dee00b4"
+    },
+    "clang": {
+      "driverSha256": "0a3c55936ac43954fbe4914e6e73b577ca9e35e75d89ef13d3e28c187f41ca1a",
+      "version": "Debian clang version 19.1.7 (3+b1)",
+      "target": "x86_64-pc-linux-gnu",
+      "headerCount": 161,
+      "headerInventorySha256": "374545758527d64d38ab5ec509429e4b680e3114a54deeba332302a298d800b2",
+      "preprocessedSha256": "8b5cc213ba62df41004dfee80ee3a222507fa65659d68a50e2aed89b17228862"
+    }
+  },
+  "sharedDefinitionSha256": "6882dea943f7c603acc9bda1f5c006efbeb00a3373f08558459592557e21a1c8"
+}

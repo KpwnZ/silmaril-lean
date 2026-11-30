@@ -21,7 +21,7 @@ OUTPUT = ROOT / "Silmaril/Compiler/C/PureSpec/Sqlite/Generated.lean"
 IDENT = re.compile(r"[A-Za-z_][A-Za-z_0-9]*\Z")
 TYPES = {"int": "i32", "unsigned int": "u32", "long long": "i64"}
 WIDTH = {"i32": 32, "u32": 32, "i64": 64}
-COMPARISONS = {"==": "eq", "<=": "le", ">=": "ge"}
+COMPARISONS = {"==": "eq", "<": "lt", "<=": "le", ">=": "ge"}
 ENV = {"PATH": os.environ["PATH"], "LC_ALL": "C", "TZ": "UTC", "SOURCE_DATE_EPOCH": "0"}
 
 
@@ -140,7 +140,8 @@ class Expr:
             op = self.op.removeprefix("compare .")
             if op == "ge":
                 return f"{right} ≤ {left}"
-            return f"{left} {'≤' if op == 'le' else '='} {right}"
+            symbol = {"eq": "=", "lt": "<", "le": "≤"}[op]
+            return f"{left} {symbol} {right}"
         return f"{self.spec(names)} ≠ 0"
 
     def spec(self, names):
@@ -247,7 +248,7 @@ def body(stmts, formals):
     raise Rejected(f"unsupported statement: {first['kind']}")
 
 
-def extract(nodes, symbol):
+def declaration(nodes, symbol):
     definitions = [
         node for node in nodes if node.get("name") == symbol
         and node["kind"] == "FunctionDecl"
@@ -261,14 +262,19 @@ def extract(nodes, symbol):
             "unsupported function declaration")
     require(all(p["kind"] == "ParmVarDecl" and not children(p) for p in params),
             "unsupported formal or function attribute")
-    types = [scalar(p) for p in params]
     names = [p.get("name", "") for p in params]
     require(all(IDENT.fullmatch(n) for n in names) and len(set(names)) == len(names)
             and "_" not in names, "unsupported formal name")
     param_c = ", ".join(p["type"]["qualType"] for p in params) or "void"
     require(ctype(node) == f"int ({param_c})", "unsupported C function signature")
+    return node, params, names, children(code)
+
+
+def extract(nodes, symbol):
+    node, params, names, stmts = declaration(nodes, symbol)
+    types = [scalar(p) for p in params]
     formals = {p["id"]: (i, name, ty) for i, (p, name, ty) in enumerate(zip(params, names, types))}
-    return node, names, types, body(children(code), formals)
+    return node, names, types, body(stmts, formals)
 
 
 def source_span(node, source, filename, symbol):
