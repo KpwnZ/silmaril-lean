@@ -195,6 +195,12 @@ instance (E : ExternalCtx) : Persistent (externalCtx (GF := GF) E) := by
 The program judgments below only inspect this projection. -/
 abbrev Ownership (GF : BundledGFunctors) := NaInvPoolName → List Value → IProp GF
 
+/-- The `copy_persistent` field of the source
+[`Copy` class](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L392-402).
+The same persistent ownership supports hasty context extraction and unique reads. -/
+def OwnershipCopy (own : Ownership GF) : Prop :=
+  ∀ tid vs, Persistent (own tid vs)
+
 inductive TypeCtxEntry (GF : BundledGFunctors) where
   | hasty (path : Expr) (own : Ownership GF)
   | blocked (path : Expr) (κ : Lft) (own : Ownership GF)

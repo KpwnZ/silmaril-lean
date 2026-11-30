@@ -52,12 +52,6 @@ noncomputable def typedWrite (E : ExternalCtx) (L : LocalCtx)
       ∃ (l : Location) (vs : List Value), ⌜vs.length = size ∧ v = .lit (.loc l)⌝ ∗
         mapstoVec l 1 vs ∗ (▷ ownedCells l own tid ={F}=∗ localCtxAt qL L ∗ output tid [v]))
 
-/-- The `copy_persistent` field of the source
-[`Copy` class](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L392-402).
-This ownership projection suffices to copy the delayed pointee ownership. -/
-def OwnershipCopy (own : Ownership GF) : Prop :=
-  ∀ tid vs, Persistent (own tid vs)
-
 /-- The ownership interpretation of
 [`programs.v:71–78`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L71-78).
 The close wand takes back the points-to fraction for the same vector and
