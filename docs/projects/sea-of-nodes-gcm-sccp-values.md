@@ -1,4 +1,4 @@
-# Width-indexed SCCP facts for typed CFG bindings
+# Width-indexed SCCP facts for typed CFG bindings and edges
 
 Diamond.SCCP uses `Semantics.Dataflow.Flat` for native producer facts and
 gathers their operands with `Flat.map₂`. Loop.SCCP reuses that producer
@@ -41,6 +41,44 @@ the nullary gate and a concrete CF return. [Regression][regression]
 lake build --wfail +Silmaril.Proofs.SSA.SeaOfNodes.GCM.SCCP.Values.Regression
 ```
 
+## Successor packets and block arguments
+
+`transferBlock` extends the source fact environment through each typed
+binding with the shared `transfer`, then queries an occurrence of the
+terminator. An unmarked source has no admitted occurrences. An unseen
+conditional guard defers both arms, an exact guard admits its concrete bit's
+arm, and an overdefined guard admits both arms. An admitted packet tracks
+each block argument independently in operand order.
+[Successor definitions][successor-defs] · [Pure CF evaluator][cf]
+
+`evalWithSlot` runs `Code.eval` and the existing terminator evaluator with
+slot tags on edge labels. `evalWithSlot_projects` erases the tags and
+recovers the ordinary evaluation result. This keeps parallel occurrences
+distinct even when both target the same label. For a marked source with
+covered inputs, `transferBlock_of_eval_branch` admits the exact slot selected
+by the evaluator and covers the typed frame it produces. [Successor theorems][successors]
+
+`joinIncoming` joins argument facts coordinate by coordinate for the exact
+typed destination. Absent packets and packets for other labels contribute
+bottom. `joinIncoming_covers` passes coverage from each contributing packet
+to the join. `joinIncoming_of_eval_branch` applies this directly to an
+ordinary block evaluation when its source occurrences are included in the
+join. The transfer is monotone in source marks and facts, and the join is
+monotone as packets grow at the same target or new packets are admitted.
+[Successor theorems][successors]
+
+In the CFG regression, the two entry slots carry `(3, 1)` and `(9, 1)` to the
+same `[i8, i1]` destination. Concrete evaluation selects each packet on a
+different input. The admitted join gives overdefined for `i8` and retains
+`1` for `i1`. The regression also checks an unseen guard, an unmarked source,
+and a different label with the same argument types. Using the source's local
+literal as the guard rules out the false slot on every concrete input.
+[Successor regression][successor-regression]
+
+```sh
+lake build --wfail +Silmaril.Proofs.SSA.SeaOfNodes.GCM.SCCP.Values.Successors.Regression
+```
+
 [flat]: ../../Silmaril/Semantics/Dataflow/Flat/Defs.lean
 [flat-thms]: ../../Silmaril/Semantics/Dataflow/Flat/Thms.lean
 [diamond]: ../../Silmaril/SSA/SeaOfNodes/Diamond/SCCP/Defs.lean
@@ -51,3 +89,7 @@ lake build --wfail +Silmaril.Proofs.SSA.SeaOfNodes.GCM.SCCP.Values.Regression
 [values]: ../../Silmaril/SSA/SeaOfNodes/GCM/SCCP/Values/Thms.lean
 [execution]: ../../Silmaril/SSA/SeaOfNodes/GCM/SCCP/Reachability/Execution/Thms.lean
 [regression]: ../../Silmaril/Proofs/SSA/SeaOfNodes/GCM/SCCP/Values/Regression.lean
+[cf]: ../../Silmaril/SSA/MLIR/CF/Basic/Defs.lean
+[successor-defs]: ../../Silmaril/SSA/SeaOfNodes/GCM/SCCP/Values/Successors/Defs.lean
+[successors]: ../../Silmaril/SSA/SeaOfNodes/GCM/SCCP/Values/Successors/Thms.lean
+[successor-regression]: ../../Silmaril/Proofs/SSA/SeaOfNodes/GCM/SCCP/Values/Successors/Regression.lean
