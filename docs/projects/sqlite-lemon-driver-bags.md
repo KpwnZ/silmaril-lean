@@ -55,6 +55,60 @@ cannot progress. Lean proves that this provider admits a finite driver return
 and fails `Program.Total`.
 [Regression](../../Silmaril/Machine/DriverBag/Checks.lean)
 
+## Typed action linking and selective inlining
+
+`LinkedImports` keeps linked actions and residual imports in separate request
+namespaces and retains their dependent reply types. An `ActionProvider` supplies
+the linked interpretation, residual environment, and candidate body for each
+action. The group map assigns a stable identity to each typed request. A plan
+refers to groups at that fixed provider installation. All occurrences of a
+selected group use the typed body for their request, including occurrences
+behind reply-dependent continuations.
+[Linking and selection definitions](../../Silmaril/Machine/DriverBag/Inlining/Certified/Defs.lean)
+
+Certification checks every typed request of a selected group against its
+linked interpretation. It requires agreement on all complete returns,
+including the exact event list, result and post-world, and separate agreement
+on `Program.Total`. Splicing runs the provider body over residual imports and
+passes each possible reply and its actual post-world to the caller's
+continuation. Administrative dispatch is silent in this observation model.
+A visible call event must appear in the provider body's observations in the
+same order. `Inlines.returns` and `Inlines.total` give equivalence at every
+entry. The private return state and all represented world components, including
+frames and ownership, are carried through that equivalence. Frame validity and
+ownership obligations themselves come from the linked provider's contracts.
+`Inlines.refines` connects the result to `Contract.Correct.of_refines`.
+[Preservation theorems](../../Silmaril/Machine/DriverBag/Inlining/Certified/Thms.lean)
+
+`ActionProvider.Plan` is a lattice ordered by inclusion of selected groups.
+A selection must consist of certified groups and be closed under the
+provider's fixed prerequisites. The meet uses intersection and the join uses
+union, with both operations preserving certification and prerequisite closure.
+Each such plan determines a bag rewrite through `ActionProvider.Inlines`.
+`ActionProvider.inline_sup` proves that two passes at the same installation
+produce exactly the bag given by the join. As a result the passes commute and
+each pass is idempotent.
+The source and plan retain selection provenance even when different plans
+produce equal code. For example, a group can be absent from the source, or
+the original driver can already contain the same residual code that would be
+spliced into another driver. Ordinary inlining has no general inverse on
+driver bodies.
+
+The pass traverses the original driver and its continuations once. The inserted
+bodies have a residual-only signature. Recursive action expansion, changes
+of provider, and observations of divergence or intermediate machine states
+are outside this model. An installed Lir implementation still needs its own
+`LirValidation` evidence for whichever high-level behavior it implements.
+
+The regression replaces a scan with two ordered effects and leaves a finish
+action imported. The scan can take either reply, and the true reply reaches the
+finish. The positive case checks the typed result, updated private cursor,
+shared counter and caller-owned frame. The blocked finish case still admits
+the early return, while progress fails. The regression also excludes a
+provider body that would drop a visible event and checks that selecting the
+finish requires selecting the scan.
+[Inlining regression](../../Silmaril/Machine/DriverBag/Inlining/Certified/Checks.lean)
+
 ## Handoff to Lir and assembly
 
 `LirInterface` assigns typed requests to actual exports and encoded arguments.
@@ -86,5 +140,6 @@ and framing proofs.
 
 ```sh
 lake build --wfail +Silmaril.Machine.DriverBag.Checks
-make check CHECK_TARGETS=+Silmaril.Machine.DriverBag.Checks
+lake build --wfail +Silmaril.Machine.DriverBag.Inlining.Certified.Checks
+make check CHECK_TARGETS='+Silmaril.Machine.DriverBag.Checks +Silmaril.Machine.DriverBag.Inlining.Certified.Checks'
 ```
