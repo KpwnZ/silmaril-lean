@@ -1,55 +1,14 @@
 module
 
-public import Mathlib.Data.Multiset.Basic
-public import Mathlib.Order.CompleteLatticeIntervals
 public import Silmaril.Semantics.FunctionBag.Defs
+public import Silmaril.Semantics.Linking.Relational.Defs
 
-/-! Collection linking over a fixed object type. Lists specify a right-associated
-schedule. Multisets and sets existentially hide the choice of schedule. -/
+/-! The FunctionBag adapter for the generic relational link algebra. -/
 
 @[expose] public section
 namespace Silmaril.Semantics.FunctionBag.LinkCollection
 
-universe u
-
-/-- Two inputs and one output, ordered by inclusion of admitted triples. -/
-abbrev BinaryLink (A : Type u) := SetRel (A × A) A
-
-variable {A : Type u}
-
-/-- Relational reassociation compares the possible outcomes of two schedules. -/
-def Associative (link : BinaryLink A) : Prop :=
-  ∀ a b c out,
-    (∃ ab, ((a, b), ab) ∈ link ∧ ((ab, c), out) ∈ link) ↔
-    (∃ bc, ((b, c), bc) ∈ link ∧ ((a, bc), out) ∈ link)
-
-def Commutative (link : BinaryLink A) : Prop :=
-  ∀ a b out, ((a, b), out) ∈ link ↔ ((b, a), out) ∈ link
-
-/-- Linking two copies admits exactly the unchanged object. -/
-def Idempotent (link : BinaryLink A) : Prop :=
-  ∀ a out, ((a, a), out) ∈ link ↔ out = a
-
-/-- Right-associated fold with a singleton as its own result. The empty list
-admits no outcome, so the fold requires no choice of link unit. -/
-def listFold (link : BinaryLink A) : List A → Set A
-  | [] => ∅
-  | [a] => {a}
-  | a :: b :: rest => {out | ∃ tail ∈ listFold link (b :: rest), ((a, tail), out) ∈ link}
-
-abbrev listLink (link : BinaryLink A) : SetRel (List A) A :=
-  {p | p.2 ∈ listFold link p.1}
-
-/-- Hide order by accepting an outcome from any representative of the multiset. -/
-def multisetLink (link : BinaryLink A) : SetRel (Multiset A) A :=
-  {p | ∃ xs : List A, (xs : Multiset A) = p.1 ∧ (xs, p.2) ∈ listLink link}
-
-/-- Hide multiplicity as well as order by accepting any multiset of the given
-support. Infinite supports and the empty support admit no finite link outcome. -/
-def supportLink (link : BinaryLink A) : SetRel (Set A) A :=
-  {p | ∃ bag : Multiset A, {a | a ∈ bag} = p.1 ∧ (bag, p.2) ∈ multisetLink link}
-
-section FunctionBag
+open Linking.Relational (BinaryLink)
 
 variable {ABI Effect Place Body Residual : Type}
 
@@ -69,17 +28,18 @@ def appendBags {s t : Shape ABI Effect} (left : Bag s Body Residual)
 
 /-- Witness proposals at the appended cut of each ordered pair of inputs. -/
 abbrev Proposals (policy : LinkPolicy ABI Effect Place) (Body Residual : Type) :=
-  ∀ left right : PackedBag ABI Effect Body Residual, LinkRel (left.1.append right.1) policy
+  Linking.Relational.WitnessProposals fun (left right : PackedBag ABI Effect Body Residual) =>
+    LinkWitness (left.1.append right.1) policy
 
 /-- Project admitted witnessed links to their input/output graph. The combined
 cut must be valid. Outputs use the landed `LinkWitness.flattenBag` operation. -/
 def binaryLinkOf [DecidableEq ABI] [DecidableEq Effect] {policy : LinkPolicy ABI Effect Place}
     (proposals : Proposals policy Body Residual) : BinaryLink (PackedBag ABI Effect Body Residual) :=
   {p |
-    let ((left, right), out) := p
-    (left.1.append right.1).Valid ∧
-      ∃ w ∈ proposals left right,
-        out = ⟨w.flatten, w.flattenBag (appendBags left.2 right.2)⟩}
+    let (left, right) := p.1
+    (left.1.append right.1).Valid} ⊓
+    Linking.Relational.ofWitnesses proposals fun left right w =>
+      ⟨w.flatten, w.flattenBag (appendBags left.2 right.2)⟩
 
 /-- Admit every witness at a valid combined cut. -/
 def binaryLink [DecidableEq ABI] [DecidableEq Effect] (policy : LinkPolicy ABI Effect Place) :
@@ -92,5 +52,4 @@ abbrev AdmissibleLinks [DecidableEq ABI] [DecidableEq Effect]
     (policy : LinkPolicy ABI Effect Place) (Body Residual : Type) :=
   Set.Iic (binaryLink policy : BinaryLink (PackedBag ABI Effect Body Residual))
 
-end FunctionBag
 end Silmaril.Semantics.FunctionBag.LinkCollection

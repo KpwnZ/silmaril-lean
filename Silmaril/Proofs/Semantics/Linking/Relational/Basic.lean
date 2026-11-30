@@ -1,12 +1,23 @@
 module
 
-public import Silmaril.Semantics.FunctionBag.LinkCollection.Defs
+public import Silmaril.Semantics.Linking.Relational.Defs
 public import Mathlib.Data.List.Dedup
 
 public section
-namespace Silmaril.Semantics.FunctionBag.LinkCollection.Proofs
+namespace Silmaril.Semantics.Linking.Relational.Proofs
 
-universe u
+universe u v
+
+variable {Item : Type u} {State : Type v} {step nextStep : LinkRel Item State State}
+
+theorem foldFrom_mono (seed : State) (items : List Item) (hle : step ≤ nextStep) :
+    foldFrom step seed items ≤ foldFrom nextStep seed items := by
+  induction items with
+  | nil => exact le_rfl
+  | cons item rest ih =>
+    rintro out ⟨tail, htail, hout⟩
+    exact ⟨tail, ih htail, hle hout⟩
+
 variable {A : Type u} {link next : BinaryLink A}
 
 private theorem cons_congr (a : A) {xs ys : List A} (empty : xs = [] ↔ ys = [])
@@ -167,4 +178,4 @@ theorem supportLink_multiset_iff (assoc : Associative link) (comm : Commutative 
   rw [← Multiset.coe_toList bag, multisetLink_coe_iff assoc comm]
   simpa only [Multiset.mem_coe] using supportLink_setOf_iff assoc comm idem bag.toList out
 
-end Silmaril.Semantics.FunctionBag.LinkCollection.Proofs
+end Silmaril.Semantics.Linking.Relational.Proofs
