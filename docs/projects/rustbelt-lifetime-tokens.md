@@ -131,11 +131,58 @@ the count and inheritance storage. Closing restores `E` and returns
 only under `E ∖ ↑mgmtN`; the borrow namespace remains available there.
 [Coq close][accessors-close] · [Pinned Iris Boxes][boxes]
 
+## Ordinary access and shortening
+
+| Lean declaration in [Thms.lean][thms] | Frozen source and contract |
+| --- | --- |
+| `lft_incl_dead`, `lft_incl_trans` | Transport death from the included lifetime to the caller's lifetime. Compose live-token loans in inclusion order and their recovery wands in reverse order. The death updates compose in reverse order as well. [Death transport][inclusion-dead] · [Transitivity][inclusion-trans] |
+| `bor_shorten` | Given `κ ⊑ κ'` and `bor γa γ κ' P`, compose with the borrow's stored inclusion to its existential backing lifetime and reuse the raw slice there. This is an entailment on the existing resources. [Shortening signature][shorten-sig] · [Coq proof][shorten] |
+| `bor_acc_cons` | Use `bor_acc_strong` and supply its delayed death obligation from the delayed empty-mask update `▷ (▷ Q ={∅}=∗ ▷ P)`. Shorten the returned borrow back to `κ`. [Derived accessor][derived-accessors] |
+| `bor_acc` | Specialize `bor_acc_cons` to the identity update. At any `E` containing `↑lftN`, consume the borrow and `lft_tok γa q κ` to expose `▷ P`. The close wand consumes `▷ P` and returns the borrow of `P` at `κ` and the token at the exact same `q` and `κ`. Both updates start and end at `E`. [Ordinary accessor][derived-accessors] |
+
+The frozen `lifetime.v` has SHA-256
+`7f814e0f4580ddd7ba164d9a54eaebba71a6d2537bf898d30fee88db71f2e0d7` and
+`lifetime_sig.v` has SHA-256
+`2e324d03e5b173516d61d0e17361a10368d703321de559656e689de6c35ae809`.
+The [fractional client][checks] imports `Thms.lean`, constructs `κ ⊑ κ ⊓ κ`
+by splitting and recombining actual token fragments, and shortens a borrow at
+`κ ⊓ κ` to `κ`. It frames one half of a full token, opens and closes twice
+with the other half, and recombines them into the full token at `κ`.
+
+## Reference typing seam
+
+- The source `uniq_bor` ownership at a singleton location `l` is a borrow
+  of a value vector at `l` paired with the pointee's `ty_own` for the same
+  thread and vector. `read_uniq` and `write_uniq` borrow a fraction from
+  `lctx_lft_alive`, open with `bor_acc`, and return the exact recovered
+  fraction to the local-context restoration wand. The read uses `Copy` and
+  `ty_size_eq` to return ownership and restore the original payload. The
+  write restores the same payload predicate with the new vector and its
+  ownership. Lean has `Ownership`, `OwnershipHasSize`, and the CPS heap WP
+  rules. The unique-reference ownership projection, the local-context
+  loan and restoration theorem, and the composition with the read/write
+  judgments remain to be checked. [Unique type][unique-type] ·
+  [Unique read and write][unique-access] · [Local token loan][local-loan] ·
+  [Lean ownership and judgments][lean-typing] · [Lean heap WP][lean-heap-wp]
+- `uniq_mono` uses `bor_shorten` for the ownership arm and `bor_iff` to
+  change the pointee proof. The shared arm uses intersection monotonicity
+  and `lft_incl_acc`. `shr_type_incl` uses `ty_shr_mono` on the shared
+  projection. These semantic type proofs, the shared projection, and the
+  fractured/shared accessor rules remain open. [Unique monotonicity][unique-mono] ·
+  [Shared type and shortening][shared-mono]
+- The source `tctx_borrow` constructs the unique reference with `bor_create`
+  and uses its death continuation for the blocked owner. `tctx_reborrow_uniq`
+  needs `rebor` to restore the blocked longer reference on death.
+  `type_deref_uniq_uniq_instr` uses `bor_acc` for the pointer cell and
+  `bor_shorten` for the unnested borrow. It also needs `bor_exists`,
+  `bor_sep`, `bor_persistent_tok`, `bor_unnest`, and `lft_incl_glb`.
+  [Borrow and dereference typing][reference-typing] · [Unique reborrow][unique-reborrow]
+
 ## Remaining lifetime rules and adequacy
 
-- The strong accessor uses persistent inclusion, its token accessor and
-  reflexivity. The remaining inclusion algebra and the token accessor for
-  intersections with unequal fractions still need proofs.
+- The remaining inclusion algebra includes intersection projections, greatest
+  lower bound and monotonicity. The token accessor for intersections with
+  unequal fractions still needs a proof.
   [Inclusion and intersection signatures][inclusion]
 - Source registration (`ilft_create`) still needs atomic-authority phase
   selection for arbitrary intersections, including inserting a dead atomic
@@ -146,12 +193,7 @@ only under `E ∖ ↑mgmtN`; the borrow namespace remains available there.
   furnished by the low-level rules. [Registration and faking][phase] ·
   [Source reborrow creation][reborrow-creation]
 - Section 5 also needs general borrow creation and the atomic and shared
-  accessor rules. The source derives `bor_acc_cons` and `bor_acc` from
-  `bor_acc_strong` using borrow shortening. Their Lean proofs and the rules
-  that use them for unique/shared reads and writes still need to connect the
-  lifetime resources to semantic types and WP.
-  [Lifetime signatures][borrow-sig] · [Derived accessors][derived-accessors] ·
-  [Reference typing][reference-typing]
+  accessor rules. [Lifetime signatures][borrow-sig]
 - The CPS model has a WP adequacy bridge and closed soundness from semantic
   typing of `main`. Semantic typing proofs for the remaining language rules,
   including lifetime creation and ending, are needed to cover the source
@@ -161,7 +203,7 @@ only under `E ∖ ↑mgmtN`; the borrow namespace remains available there.
 ## Targeted build
 
 ```sh
-lake build --wfail +Silmaril.Semantics.Rust.RustBelt.Lifetime.Thms
+lake build --wfail +Silmaril.Semantics.Rust.RustBelt.Lifetime.Checks
 scripts/check-layout.sh
 ```
 
@@ -169,6 +211,7 @@ scripts/check-layout.sh
 [iris]: https://github.com/hiloopai/iris-lean/tree/8b7e85ded4d5a9c560c042362cefdc2f1fb6d18d
 [defs]: ../../Silmaril/Semantics/Rust/RustBelt/Lifetime/Defs.lean
 [thms]: ../../Silmaril/Semantics/Rust/RustBelt/Lifetime/Thms.lean
+[checks]: ../../Silmaril/Semantics/Rust/RustBelt/Lifetime/Checks.lean
 [definitions]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/definitions.v#L12-92
 [invariant]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/definitions.v#L112-185
 [alloc]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/creation.v#L109-127
@@ -196,13 +239,25 @@ scripts/check-layout.sh
 [borrow-insert]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/borrow.v#L25-47
 [borrow-definitions]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/definitions.v#L187-201
 [inclusion-acc]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/primitive.v#L308-316
+[inclusion-dead]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/primitive.v#L318-322
+[inclusion-trans]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/primitive.v#L343-352
 [borrow-sig]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime_sig.v#L95-133
 [strong-sig]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime_sig.v#L125-128
 [accessors-open]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/accessors.v#L13-34
 [accessors-close]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/accessors.v#L149-213
 [boxes]: https://github.com/hiloopai/iris-lean/blob/8b7e85ded4d5a9c560c042362cefdc2f1fb6d18d/Iris/Iris/Instances/Lib/Boxes.lean
-[derived-accessors]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L55-73
-[reference-typing]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/borrow.v#L68-191
+[shorten-sig]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime_sig.v#L102-104
+[shorten]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/primitive.v#L415-419
+[derived-accessors]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L55-74
+[reference-typing]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/borrow.v#L15-195
+[unique-type]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/uniq_bor.v#L11-22
+[unique-mono]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/uniq_bor.v#L48-67
+[unique-reborrow]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/uniq_bor.v#L112-121
+[unique-access]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/uniq_bor.v#L132-158
+[shared-mono]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/shr_bor.v#L10-28
+[local-loan]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lft_contexts.v#L183-185
+[lean-typing]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Defs.lean
+[lean-heap-wp]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Operational/Iris/Lifting/Thms.lean
 [lean-adequacy]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Operational/Iris/Adequacy/Thms.lean
 [lean-soundness]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Thms.lean
 [soundness]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/soundness.v#L63-70

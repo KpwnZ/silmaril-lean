@@ -407,6 +407,30 @@ theorem bor_acc_strong (γa γ : GName) (κ : Lft) (P : IProp GF) (q : Qp)
           ▷ Q ={E}=∗ bor γa γ κ' Q ∗ lft_tok γa q κ) :=
   Proofs.Semantics.Rust.RustBelt.Lifetime.bor_acc_strong γa γ κ P q E hE
 
+omit [ElemG GF (constOF (Auth Nat))] [ElemG GF (constOF (Auth InheritanceGhost))] in
+/-- Shorten a borrow by composing the inclusion to its existing raw slice
+(`lifetime_sig.v:103`). -/
+theorem bor_shorten (γa γ : GName) (κ κ' : Lft) (P : IProp GF) :
+    ⊢ lft_incl γa κ κ' -∗ bor γa γ κ' P -∗ bor γa γ κ P :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.bor_shorten γa γ κ κ' P
+
+/-- Replace the payload using a delayed empty-mask update back to the original
+payload. Close at the caller's lifetime, fraction and mask (`lifetime.v:55–65`). -/
+theorem bor_acc_cons (γa γ : GName) (κ : Lft) (P : IProp GF) (q : Qp)
+    (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ bor γa γ κ P -∗ lft_tok γa q κ ={E}=∗
+      ▷ P ∗ (∀ Q : IProp GF, ▷ (▷ Q ={∅}=∗ ▷ P) -∗
+        ▷ Q ={E}=∗ bor γa γ κ Q ∗ lft_tok γa q κ) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.bor_acc_cons γa γ κ P q E hE
+
+/-- Open and close an ordinary borrow with the same delayed payload,
+recovering the caller's original token and mask (`lifetime.v:67–74`). -/
+theorem bor_acc (γa γ : GName) (κ : Lft) (P : IProp GF) (q : Qp)
+    (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ bor γa γ κ P -∗ lft_tok γa q κ ={E}=∗
+      ▷ P ∗ (▷ P ={E}=∗ bor γa γ κ P ∗ lft_tok γa q κ) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.bor_acc γa γ κ P q E hE
+
 end Entry
 
 variable {GF : BundledGFunctors} [ElemG GF (constOF (Auth AtomicMap))]
@@ -465,6 +489,18 @@ theorem lft_incl_acc (γa : GName) (κ κ' : Lft) (q : Qp) (E : CoPset)
     ⊢ lft_incl γa κ κ' -∗ lft_tok γa q κ ={E}=∗ ∃ q' : Qp,
       lft_tok γa q' κ' ∗ (lft_tok γa q' κ' ={E}=∗ lft_tok γa q κ) :=
   Proofs.Semantics.Rust.RustBelt.Lifetime.lft_incl_acc γa κ κ' q E hE
+
+/-- Transport a dead witness against the direction of lifetime inclusion
+(`lifetime_sig.v:147`). -/
+theorem lft_incl_dead (γa : GName) (κ κ' : Lft) (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ lft_incl γa κ κ' -∗ lft_dead γa κ' ={E}=∗ lft_dead γa κ :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.lft_incl_dead γa κ κ' E hE
+
+/-- Compose the token loans and recoveries and the reverse transport of
+death witnesses (`lifetime_sig.v:141`). -/
+theorem lft_incl_trans (γa : GName) (κ κ' κ'' : Lft) :
+    ⊢ lft_incl (GF := GF) γa κ κ' -∗ lft_incl γa κ' κ'' -∗ lft_incl γa κ κ'' :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.lft_incl_trans γa κ κ' κ''
 
 instance atomic_ctx_persistent (γ : GName) : Persistent (atomic_ctx (GF := GF) γ) :=
   Proofs.Semantics.Rust.RustBelt.Lifetime.atomic_ctx_persistent γ
