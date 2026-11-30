@@ -83,6 +83,45 @@ theorem index_agrees (span : Span) (receiver subscript : CallOperand)
     by simp [Resolve.resolveExpr, bind, StateT.bind, Except.bind, targetRead, keyRead, pure, StateT.pure, Except.pure],
     execExpr_index_iff_denoteExpr _ _ _ _ _ _⟩
 
+/-- Slice elaboration preserves omission and threads lexical reads in
+operand order. The reached outcome is the exact checked slice denotation. -/
+theorem slice_agrees (span : Span) (receiver : CallOperand) (start stop stride : Option CallOperand)
+    (target : LoweredOperand) (lo hi step : Option LoweredOperand)
+    (targetLowered : lowerOperand receiver = .ok target)
+    (startLowered : start.mapM lowerOperand = .ok lo)
+    (stopLowered : stop.mapM lowerOperand = .ok hi)
+    (strideLowered : stride.mapM lowerOperand = .ok step)
+    (context : Resolve.Context) (targetCode : Functions.Lowering.Expr)
+    (loCode hiCode stepCode : Option Functions.Lowering.Expr)
+    (before targetReads loReads hiReads stepReads : List Binding)
+    (targetRead : Resolve.resolveExpr context target.expression before = .ok (targetCode, targetReads))
+    (startRead : ((lo.map LoweredOperand.expression).mapM (Resolve.resolveExpr context)) targetReads =
+      .ok (loCode, loReads))
+    (stopRead : ((hi.map LoweredOperand.expression).mapM (Resolve.resolveExpr context)) loReads =
+      .ok (hiCode, hiReads))
+    (strideRead : ((step.map LoweredOperand.expression).mapM (Resolve.resolveExpr context)) hiReads =
+      .ok (stepCode, stepReads))
+    (program : Functions.Program) (available : List Functions.DeclarationId)
+    (state : Lists.State) (out : Lists.Outcome Lists.Value) :
+    let source := Resolve.SourceExpr.slice target.expression (lo.map LoweredOperand.expression)
+      (hi.map LoweredOperand.expression) (step.map LoweredOperand.expression)
+    let omitted : Functions.Lowering.Expr := .atom (.scalar .none)
+    let beginCode := loCode.getD omitted
+    let endCode := hiCode.getD omitted
+    let strideCode := stepCode.getD omitted
+    let code := Functions.Lowering.Expr.slice targetCode beginCode endCode strideCode
+    lowerOperand (.slice span receiver start stop stride) = .ok ⟨source, target.applications ++
+      (lo.toList ++ hi.toList ++ step.toList).flatMap LoweredOperand.applications⟩ ∧
+      Resolve.resolveExpr context source before = .ok (code, stepReads) ∧
+      (Functions.ExecExpr program available state code out ↔
+        Lists.Outcome.resume (([targetCode, beginCode, endCode, strideCode].mapM
+          (denoteExpr program available)) state) Lists.readSliceOperands = out) := by
+  refine ⟨by simp [lowerOperand_slice, targetLowered, startLowered, stopLowered, strideLowered,
+      bind, Except.bind, pure, Except.pure],
+    by simp [Resolve.resolveExpr, bind, StateT.bind, Except.bind, targetRead, startRead, stopRead, strideRead,
+      pure, StateT.pure, Except.pure],
+    execExpr_slice_iff_denoteExpr _ _ _ _ _ _ _ _⟩
+
 /-- Resolving a lowered name pattern recovers its ordered lexical writes,
 including repeated names. Tuple and list spellings have the same binder. -/
 theorem resolveTarget_lowerTarget (slot : String → Binding) (unsupported : Modules.Resolve.Error)

@@ -547,9 +547,48 @@ without that width restriction. Go also returns a single byte of a string
 even when that byte cannot stand alone as UTF-8. The checked string profile
 reports `invalidIndexUTF8` in that case. Same-source controls cover both
 differences alongside the shared success and first-error cases.
-Slice syntax, module parameter defaults with subscript expressions, and
-host indexing protocols remain outside this grammar.
+Module parameter defaults with subscript expressions and host indexing
+protocols remain outside this grammar.
 [Exact agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Pinned Go index dispatch](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L681-L710)
+
+### Slice reads
+
+The module operand grammar accepts `value[start:stop]` and
+`value[start:stop:step]`, including omitted endpoints and omitted
+stride. Slices can precede or follow other postfix suffixes. Function
+returns, tests, assignments, and call arguments use the same grammar.
+The parser retains omissions in the syntax, and resolution supplies
+`None` for each absent operand. An explicit `None` has the same runtime
+meaning. The shared slice primitive defaults the stride to 1, offsets
+negative endpoints from the length and clamps the results. With negative
+stride an omitted stop permits reading through index 0. An explicit
+`-1` addresses the last element and remains exclusive.
+
+`slice_agrees` connects lowering and ordered lexical resolution to the
+exact outcome of the native slice rule. The receiver and present start,
+stop and stride evaluate once, in that order. An operand failure retains
+its state and skips all later operands and validation. After successful
+evaluation, the reached receiver and its carrier are checked before the
+stride, start and stop. A zero stride takes precedence over endpoint
+type errors.
+
+| Receiver | Result |
+| --- | --- |
+| List | Fresh, mutable outer list with the original element references |
+| Tuple | Fresh tuple cell in the Lean heap with the original element references |
+| Range | Lazy range descriptor, without enumerating or allocating a heap cell |
+| String | Selected UTF-8 bytes decoded as an immutable string |
+
+Pinned Go accepts the same carriers plus bytes and host `Sliceable`
+values. Go can reuse the backing array of an immutable tuple at unit
+stride. For explicit bounds and strides, Go uses signed 32-bit
+conversion and composes range descriptors with host `int` arithmetic.
+Lean uses exact integers. Go permits byte fragments in string results,
+while Lean raises `invalidSliceUTF8` if the selected bytes cannot be
+decoded. The shared source tests exercise the width and UTF-8 differences,
+with separate checks for result aliasing and the reached heap. A slice
+itself cannot be used as an assignment target.
+[Exact agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Core slice semantics](starlark-functions.md#list-and-tuple-slice-reads) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Pinned Go slice compilation](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/internal/compile/compile.go#L1340-L1358) · [Pinned Go validation](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1266-L1323)
 
 ### Simple indexed stores in function suites
 

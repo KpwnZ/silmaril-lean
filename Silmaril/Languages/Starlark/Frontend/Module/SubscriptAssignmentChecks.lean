@@ -14,6 +14,7 @@ public inductive StoreResult where
   | published (value : Int)
   | operandFailure | invalidReceiver | indexType | unhashableKey
   | bounds (index : Int) (length : Nat)
+  | sliceTarget | sliceStartType | sliceStopType | sliceStrideType | zeroSliceStride
   | missingKey (key : String)
   | additionFailure (previous : Int)
   | unboundLocal (name : String)
@@ -299,6 +300,71 @@ public def subscriptReadProfileControls : List (String × String × String × St
   ("subscript-read-exact-range-offset", wideSubscript, "runtime", "range index: 2147483648 out of range"),
   ("subscript-read-incomplete-utf8-byte", incompleteUTF8Subscript, "publication", "1")]
 
+private def sliceFreshness : StoreControl :=
+  ⟨"slice-read-fresh-outer-shared-elements", boxedSetup "[value]" ++
+    "copy=alias[:]; empty=alias[:0]; empty2=empty[:]\nwhole=(value,); part=whole[::]\n" ++
+    "copy[0][0]=9; seen=target[0][0]\ncopy[0]=[11]; part[0][0]=10\nout=seen",
+    .published 9, .listValue [.inl 10], [], false⟩
+
+public def sliceReadControls : List StoreControl := [
+  ⟨"slice-read-reached-heap-and-operand-order", setup listTarget ++
+    "def end():\n  alias[0]=77\n  return note(3,2)\n" ++
+    "out=note(1,alias)[note(2,0):end():note(4,1)][0]",
+    .published 77, .list [77,8], [1,2,3,4], false⟩,
+  ⟨"slice-read-function-contexts", setup "[7,8,9,10]" ++
+    "def pick(xs):\n  saved=xs[-4:-1:2]\n  if saved[::-1]:\n    return saved[::-1][0]\n" ++
+    "  return 0\nout=pick(alias)",
+    .published 9, .list [7,8,9,10], [], false⟩,
+  ⟨"slice-read-chain-with-calls-and-indices", setup listTarget ++
+    "def carry(x):\n  return x\ndef functions():\n  return (carry,)\n" ++
+    "out=(functions()[::][0])(note(1,alias)[::-1])[note(2,0)]",
+    .published 8, listContents, [1,2], false⟩,
+  ⟨"slice-read-none-and-explicit-reverse-stop", setup listTarget ++
+    "out=len(alias[None:None:None][:-1:-1])",
+    .published 0, listContents, [], false⟩,
+  ⟨"slice-read-string-byte-endpoints", setup listTarget ++ "out=len('aé🙂z'[1:-1])",
+    .published 6, listContents, [], false⟩,
+  ⟨"slice-read-string-stride", setup listTarget ++ "out={'za':7}['aéz'[::-3]]",
+    .published 7, listContents, [], false⟩,
+  ⟨"slice-read-lazy-range", setup listTarget ++ "out=range(2,20,3)[1:-1:2][::-1][-1]",
+    .published 5, listContents, [], false⟩,
+  sliceFreshness,
+  ⟨"slice-read-receiver-error-skips-bounds", setup listTarget ++
+    "out=len(note(1,9))[note(2,0):note(3,1):note(4,0)]\nalias[0]=99",
+    .operandFailure, listContents, [1], true⟩,
+  ⟨"slice-read-start-error-skips-later-bounds", setup listTarget ++
+    "out=note(1,alias)[len(note(2,9)):note(3,1):note(4,0)]\nalias[0]=99",
+    .operandFailure, listContents, [1,2], true⟩,
+  ⟨"slice-read-stop-failure-preempts-bound-validation", setup listTarget ++
+    "def end():\n  alias[0]=99\n  return len(note(3,9))\n" ++
+    "out=note(1,alias)[note(2,True):end():note(4,0)][note(5,0)]\nalias[1]=99",
+    .operandFailure, .list [99,8], [1,2,3], true⟩,
+  ⟨"slice-read-target-check-follows-all-operands", setup dictTarget ++
+    "out=note(1,alias)[note(2,True):note(3,True):note(4,0)]\nnote(5,0)",
+    .sliceTarget, dictContents, [1,2,3,4], true⟩,
+  ⟨"slice-read-zero-stride-preempts-bound-types", setup listTarget ++
+    "out=note(1,alias)[note(2,True):note(3,True):note(4,0)]\nnote(5,0)",
+    .zeroSliceStride, listContents, [1,2,3,4], true⟩,
+  ⟨"slice-read-stride-type-before-start-type", setup listTarget ++
+    "out=note(1,alias)[note(2,True):note(3,True):note(4,True)]",
+    .sliceStrideType, listContents, [1,2,3,4], true⟩,
+  ⟨"slice-read-start-type-before-stop-type", setup listTarget ++
+    "out=note(1,alias)[note(2,True):note(3,True):note(4,None)]",
+    .sliceStartType, listContents, [1,2,3,4], true⟩,
+  ⟨"slice-read-stop-type-with-reverse-stride", setup listTarget ++
+    "out=note(1,alias)[:note(2,True):note(3,-1)]",
+    .sliceStopType, listContents, [1,2,3], true⟩]
+
+private def wideSliceStart := "out=len([1,2,3][2147483648:])"
+private def wideSliceStride := "out=len(range(9)[::2147483648])"
+private def incompleteUTF8Slice := "out=len('é'[:1])"
+
+/-- The Go side of profile differences on sources checked in Lean below. -/
+public def sliceReadProfileControls : List (String × String × String × String) := [
+  ("slice-read-exact-start", wideSliceStart, "runtime", "invalid start index: 2147483648 out of range"),
+  ("slice-read-exact-stride", wideSliceStride, "runtime", "invalid slice step: 2147483648 out of range"),
+  ("slice-read-incomplete-utf8", incompleteUTF8Slice, "publication", "1")]
+
 private def int (n : Int) : Lists.Value := .scalar (.int n)
 
 -- Each event stores the previous event chain alongside the new marker.
@@ -346,6 +412,10 @@ private def errorMatches (target : Lists.Value) (value : Option Lists.Value)
   | .operandFailure, .builtinType .len (.scalar (.int 9)) => true
   | .invalidReceiver, .assignmentTarget | .indexType, .indexType | .unhashableKey, .unhashableKey (.list _) => true
   | .bounds want size, .indexRange actual length => actual == want && length == size
+  | .sliceTarget, .sliceTarget | .zeroSliceStride, .zeroSliceStride => true
+  | .sliceStartType, .sliceStartType (.scalar (.bool true))
+  | .sliceStopType, .sliceStopType (.scalar (.bool true))
+  | .sliceStrideType, .sliceStrideType (.scalar (.bool true)) => true
   | .missingKey want, .missingKey (.string actual) => actual == want
   | .additionFailure want, .integerAddType (.scalar (.int old)) (.scalar (.bool true)) => old == want
   | .unboundLocal name, .uninitialized slot => slot == Modules.fileSlot name
@@ -444,12 +514,40 @@ private def runLoadedModuleIndex (control : StoreControl) (preload : Bool) : Boo
 #guard loadedModuleIndexedControls.all fun control =>
   runLoadedModuleIndex control false && runLoadedModuleIndex control true
 #guard subscriptReadControls.all runPlain
+#guard sliceReadControls.all runPlain
 #guard match runUtf8 wideSubscript.toUTF8 with
   | .ok (.ok published _) => published.exports.lookup "out" == some (int 0)
   | _ => false
 #guard match runUtf8 incompleteUTF8Subscript.toUTF8 with
   | .ok (.error (.runtime .invalidIndexUTF8) _) => true
   | _ => false
+
+private def publishesInt (source : String) (result : Int) : Bool :=
+  match runUtf8 source.toUTF8 with
+  | .ok (.ok published _) => published.exports.lookup "out" == some (int result)
+  | _ => false
+
+#guard publishesInt wideSliceStart 0 && publishesInt wideSliceStride 1
+#guard match runUtf8 incompleteUTF8Slice.toUTF8 with
+  | .ok (.error (.runtime .invalidSliceUTF8) _) => true
+  | _ => false
+
+private def sliceHeapIdentity : Bool := Id.run do
+  let .ok (.ok published state) := runUtf8 sliceFreshness.source.toUTF8 | return false
+  let some (.list target) := published.exports.lookup "target" | return false
+  let some (.list copy) := published.exports.lookup "copy" | return false
+  let some (.list empty) := published.exports.lookup "empty" | return false
+  let some (.list empty2) := published.exports.lookup "empty2" | return false
+  let some (.list value) := published.exports.lookup "value" | return false
+  let some (.tuple whole) := published.exports.lookup "whole" | return false
+  let some (.tuple part) := published.exports.lookup "part" | return false
+  let some ⟨.tuple [.list original] _, true⟩ := state.heap[whole]? | return false
+  let some ⟨.tuple [.list selected] _, true⟩ := state.heap[part]? | return false
+  return target != copy && empty != empty2 && whole != part &&
+    original == value && selected == value &&
+    listMatches state empty [] true && listMatches state empty2 [] true
+
+#guard sliceHeapIdentity
 
 private def normalizedPostfixRead : Bool := Id.run do
   let .ok parsed := parseUtf8 "# 雪\r\nout=f()[g()](h())[i()]".toUTF8 | return false
@@ -464,6 +562,21 @@ private def normalizedPostfixRead : Bool := Id.run do
   | _ => return false
 
 #guard normalizedPostfixRead
+
+private def normalizedPostfixSlice : Bool := Id.run do
+  let .ok parsed := parseUtf8 "# 雪\r\nout=f()[g():][::-1][h():i():j()]".toUTF8 | return false
+  let [command] := parsed.commands | return false
+  match command.command with
+  | .assign "out" (.slice (.slice (.slice (.call (.scalar (.read "f")) [] [] none none)
+      (some (.call (.scalar (.read "g")) [] [] none none)) none none)
+      none none (some (.scalar (.int (-1)))))
+      (some (.call (.scalar (.read "h")) [] [] none none))
+      (some (.call (.scalar (.read "i")) [] [] none none))
+      (some (.call (.scalar (.read "j")) [] [] none none))) =>
+    return command.application.isNone && command.nestedCalls.length == 5
+  | _ => return false
+
+#guard normalizedPostfixSlice
 
 private def normalizedStore : Bool := Id.run do
   let .ok parsed := parseUtf8 "def f():\n  receive()[key()] = rhs()".toUTF8 | return false
@@ -488,10 +601,17 @@ public def subscriptAssignmentSyntax : List (String × String × Bool) := [
   ("name-true-division-outside-profile", "def f(n):\n  n/=2", true),
   ("subscript-mixed-pattern-outside-profile", "def f(xs):\n  a,xs[0]=(1,2)", true),
   ("subscript-field-outside-profile", "def f(xs):\n  xs.field=2", true),
-  ("subscript-slice-target-outside-profile", "def f(xs):\n  xs[:1]=2", true),
-  ("subscript-slice-read-outside-profile", "def f(xs):\n  return xs[1:]", true),
+  ("slice-too-many-colons", "out=xs[:::]", false),
   ("subscript-missing-key-expression", "def f(xs):\n  xs[]=2", false)]
 
 #guard subscriptAssignmentSyntax.all fun (_, source, _) => (frontendDiagnostic source).isSome
+
+/-- Go parses these targets and rejects them in resolution. Lean rejects them at intake. -/
+public def sliceTargetControls : List (String × String) := [
+  ("slice-function-target-rejected", "def f(xs):\n  xs[:1]=2"),
+  ("slice-module-target-rejected", "xs=[1]\nxs[:]=[2]"),
+  ("slice-augmented-target-rejected", "def f(xs):\n  (xs[:]) += [2]")]
+
+#guard sliceTargetControls.all fun (_, source) => (frontendDiagnostic source).isSome
 
 end Silmaril.Languages.Starlark.Frontend.Module

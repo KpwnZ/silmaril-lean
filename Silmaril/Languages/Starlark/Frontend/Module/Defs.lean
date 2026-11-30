@@ -32,6 +32,7 @@ def LocatedCommand.application (command : LocatedCommand) : Option ApplicationSp
   match command.command with
   | .assign _ (.list _) | .eval (.list _) | .assign _ (.tuple _) | .eval (.tuple _)
   | .assign _ (.dict _) | .eval (.dict _) | .assign _ (.index ..) | .eval (.index ..) => none
+  | .assign _ (.slice ..) | .eval (.slice ..) => none
   | .assignTarget _ (.call ..) => command.applications.head?
   | .assign .. | .eval .. => command.applications.head?
   | _ => none
@@ -157,6 +158,14 @@ def lowerOperand : CallOperand → Except Diagnostic LoweredOperand
     let receiver ← lowerOperand receiver
     let subscript ← lowerOperand subscript
     return ⟨.index receiver.expression subscript.expression, receiver.applications ++ subscript.applications⟩
+  | .slice _ receiver start stop stride => do
+    let receiver ← lowerOperand receiver
+    let start ← start.mapM lowerOperand
+    let stop ← stop.mapM lowerOperand
+    let stride ← stride.mapM lowerOperand
+    return ⟨.slice receiver.expression (start.map LoweredOperand.expression)
+        (stop.map LoweredOperand.expression) (stride.map LoweredOperand.expression),
+      receiver.applications ++ (start.toList ++ stop.toList ++ stride.toList).flatMap LoweredOperand.applications⟩
 termination_by operand => sizeOf operand
 decreasing_by all_goals (simp_all <;> omega)
 
@@ -227,6 +236,19 @@ theorem lowerOperand_index (span : Span) (receiver subscript : CallOperand) :
       let subscript ← lowerOperand subscript
       return ⟨.index receiver.expression subscript.expression, receiver.applications ++ subscript.applications⟩) :=
   lowerOperand.eq_11 span receiver subscript
+
+/-- Lower the receiver and present bounds in source order, preserving omissions. -/
+theorem lowerOperand_slice (span : Span) (receiver : CallOperand) (start stop stride : Option CallOperand) :
+    lowerOperand (.slice span receiver start stop stride) = (do
+      let receiver ← lowerOperand receiver
+      let start ← start.mapM lowerOperand
+      let stop ← stop.mapM lowerOperand
+      let stride ← stride.mapM lowerOperand
+      return ⟨.slice receiver.expression (start.map LoweredOperand.expression)
+          (stop.map LoweredOperand.expression) (stride.map LoweredOperand.expression),
+        receiver.applications ++
+          (start.toList ++ stop.toList ++ stride.toList).flatMap LoweredOperand.applications⟩) :=
+  lowerOperand.eq_12 span receiver start stop stride
 
 /-- Normalize name-only targets without lowering any of their leaves as reads. -/
 @[expose] def lowerTarget : TargetPattern → Functions.Lowering.Resolve.SourceExpr
