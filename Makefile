@@ -38,6 +38,7 @@ CHECK_TARGETS += +Silmaril.X86.PureLeaf.Thms +Silmaril.X86.PureLeaf.CFG.Thms sql
 CHECK_TARGETS += +Silmaril.Elf.Corpus.SqliteJulianDay.Thms
 CHECK_TARGETS += +Silmaril.Elf.Corpus.SqliteJulianDay.Bag.Thms +Silmaril.Elf.Corpus.SqliteJulianDay.Bag.Call.Thms
 SQLITE_LEMON_TARGETS := sqlite-lemon-tables +Silmaril.Formats.Lemon.Runtime.Tests \
+	+Silmaril.Formats.Sqlite.Sql.Transactions.Lemon.Pinned.Thms \
 	+Silmaril.Formats.Lemon.Runtime.Execution.Thms +Silmaril.Formats.Lemon.Table.Thms \
 	+Silmaril.Formats.Lemon.Table.Runtime.Thms +Silmaril.Formats.Lemon.Table.Runtime.Push.Thms
 CHECK_TARGETS += $(SQLITE_LEMON_TARGETS)
