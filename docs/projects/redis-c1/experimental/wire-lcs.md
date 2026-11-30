@@ -155,4 +155,4 @@ The [runtime digest](../reference.json) identifies the linux/amd64 fixture.
 | [`src/util.c`, `string2ll`](https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/util.c#L487-L552) | `6d86a19f0311ce76e07f30ef6d683132d9aa11e74a40e68542649ed39bc365c4` |
 | [`src/networking.c`, bulk request reader](https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/networking.c#L3509-L3522) | `e73f1a34accc75529526d7287d2877ed7c2f71d4d14fede6adc0261144201f9c` |
 | [`src/config.c`, bulk cap](https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/config.c#L4385) | `bf63952777c693589acb43897bf2ed35f3c652acb1012ae815b804fef3246dff` |
-| [`src/server.c`, command table](https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/server.c#L662-L673) | `7f30ba83792e79bbb7d76a493cb33e8b4fcaa60b20add9ae5b23d9cb074fdd9e` |
+| [`src/server.c`, command table](https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/server.c#L662-L673) | `7f30ba83792e79bbb7d76a493cb33e8b4fcaa60b20add9ae5b23d7cb074fdd9e` |
