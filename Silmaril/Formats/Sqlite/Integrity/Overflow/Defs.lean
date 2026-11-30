@@ -311,10 +311,19 @@ def payloadSite? (page : File.View) (form : CellForm) (offset : Nat) : Option (N
   | .indexLeaf => Varint.readNat? page offset
   | .indexInterior => Varint.readNat? page (offset + 4)
 
-/-- Read the payload of the cell at `offset`. -/
+/-- Read the payload of the cell at `offset`, ungated. `readCell?_eq_some_iff`
+relates it to `PayloadAt` when `0 < usable - 4`. Judging a cell goes through
+`classifyCell`, which applies the support gate. -/
 def readCell? (file : File.View) (g : Geometry) (page : File.View) (form : CellForm)
     (offset : Nat) : Option Payload := do
   let (length, payloadAt) ← payloadSite? page form offset
   readPayload? file g page form.kind payloadAt length
+
+/-- Judge the cell at `offset`: `none` when its payload site cannot be read
+(`payloadSite?`), otherwise `classify` on that site, with the support gate. -/
+def classifyCell (file : File.View) (g : Geometry) (page : File.View) (form : CellForm)
+    (offset : Nat) : Option Verdict :=
+  (payloadSite? page form offset).map fun site =>
+    classify file g page form.kind site.2 site.1
 
 end Silmaril.Formats.Sqlite.Integrity.Overflow

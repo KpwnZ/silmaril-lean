@@ -14,7 +14,8 @@ verdicts in `data/README.md`). Neither file is edited, and no mutated file is
 used anywhere.
 
 For each b-tree cell that carries a payload, an untrusted page walker below
-finds where the payload starts (`payloadSite?`), and `classify` judges it. The
+finds each cell's offset, and `classifyCell` (`payloadSite?`, then `classify`)
+judges it. The
 checks are:
 
 - every cell is `admitted` (no `invalid`, no `unsupported`);
@@ -70,8 +71,7 @@ def sites (bytes : Bytes) : List (Nat × CellForm × Option Verdict) :=
       let usable := (page.sub? 0 g.usable).getD page
       (List.range count).map fun i => (number, form, do
         let offset ← page.be? (hdr + 8 + interior + 2 * i) 2
-        let (length, payloadAt) ← payloadSite? usable form offset
-        pure (classify file g page form.kind payloadAt length))
+        classifyCell file g usable form offset)
     | _, _ => []
 
 def cells (bytes : Bytes) : List (Nat × CellForm × Verdict) :=

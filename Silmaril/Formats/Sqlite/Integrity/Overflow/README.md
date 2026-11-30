@@ -62,9 +62,11 @@ describes the main slice, where spilled cells are `unsupported`. The
 - **Readers.** `readChain?` has explicit fuel. `readPayload?` passes
   `overflowPages` as the fuel. `payloadSite?` reads the payload length and
   offset for the three cell forms with `Varint.readNat?`. `readCell?`
-  composes the two. `payloadSite?` and `readCell?` have no theorem: they are
-  trusted glue, checked only by the fixtures. The proved boundary starts at
-  `(payloadAt, length)`.
+  composes the two, ungated. `classifyCell` is the gated cell-level entry
+  point: `payloadSite?`, then `classify`. `payloadSite?` itself has no
+  theorem. It is trusted glue, checked only by the fixtures.
+  `readCell?_eq_some_iff` and `classifyCell_*_iff` relate the composition to
+  `PayloadAt` and the gate.
 - **Verdicts.** `classify` returns:
   - `admitted payload` when the input is supported and meets `PayloadAt`;
   - `invalid` when the input is supported and no payload meets it;
@@ -103,6 +105,11 @@ describes the main slice, where spilled cells are `unsupported`. The
   - otherwise it keeps exactly `minLocal`.
 - `payloadAt_stop`: the cell's on-page bytes end inside `[0, usable)`.
 - `classify_admitted_iff`, `classify_invalid_iff`, `classify_unsupported_iff`.
+- Per cell: `classifyCell_admitted_iff`, `classifyCell_invalid_iff`,
+  `classifyCell_unsupported_iff` and `classifyCell_eq_none_iff`. A verdict is
+  given exactly when `payloadSite?` reads a site, and it is that site's
+  `classify` verdict. `readCell?_eq_some_iff` covers the ungated reader when
+  `0 < usable - 4`.
 - `maxLocal_ofLeafKind`: the bounds agree with the main slice's
   `LeafKind.maxLocal`.
 
@@ -155,7 +162,7 @@ geometry SQLite does not open. No claim of pragma equivalence is made.
 - **Payload-length varint.** `payloadSite?` uses the shared
   `Varint.readNat?`, the same trusted record boundary as `Integrity/Layout`.
   Stock's cell parsers (`btreeParseCellPtr`, `btreeParseCellPtrIndex`,
-  74031–74037 and 74112–74117) shift every one of up to nine bytes in by 7
+  74034–74041 and 74113–74120) shift every one of up to nine bytes in by 7
   bits, into a `u32`. The varint reader takes all 8 bits of a ninth byte and
   does not wrap.
   - Up to eight bytes, the two agree below `2^32`. Above that, stock wraps
@@ -181,7 +188,8 @@ The inputs a caller supplies:
 - `page`: the b-tree page (or its usable prefix);
 - the form and kind from the page-type byte (13 → `tableLeaf`,
   10 → `indexLeaf`, 2 → `indexInterior`);
-- `(length, payloadAt)` from `payloadSite?` on the usable prefix.
+- `(length, payloadAt)` from `payloadSite?` on the usable prefix, or simply
+  `classifyCell` on the cell offset.
 
 The outputs, and what consumes them:
 
@@ -191,8 +199,18 @@ The outputs, and what consumes them:
    layout's extent, overlap and fragment checks. The main slice's
    `Layout.cellAt` now gives spilled cells size 0.
 3. `payload.pages` from every cell, together with the b-tree pages (and
-   freelist pages, once supported), must be a permutation of
-   `1..pageCount`. That is the global "2nd reference" and "never used" rule.
+   freelist pages, once supported), must be a permutation of `1..pageCount`
+   minus the lock-byte page. That is the global "2nd reference" and "never
+   used" rule.
+   - Stock pre-marks `PENDING_BYTE_PAGE` as referenced when it is at most
+     the page count (`sqlite3.c` 83989–83990). So nothing may own it: a
+     chain through it is a "2nd reference". It is also never reported as
+     unused (84045–84060).
+   - The rule therefore removes `PENDING_BYTE_PAGE` (page
+     `2^30 / pageSize + 1` by default) whenever it is `≤ pageCount`, so files
+     of `2^30` bytes or more are covered.
+   - Auto-vacuum pointer-map pages, which "never used" also skips, are
+     outside the rule because the caller's gate excludes auto-vacuum.
    Each list is already duplicate-free and in range (`payloadAt_pages`), so
    the rule needs only cross-list disjointness and coverage. The fixtures
    evaluate exactly this rule on stock files.

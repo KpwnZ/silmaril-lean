@@ -433,4 +433,61 @@ theorem classify_unsupported_iff :
 
 end Verdict
 
+/-! ## Cells -/
+
+section Cell
+variable {file : File.View} {g : Geometry} {page : File.View} {form : CellForm} {offset : Nat}
+
+theorem readCell?_eq_some_iff {payload : Payload} (hc : 0 < g.content) :
+    readCell? file g page form offset = some payload ↔
+      ∃ length payloadAt, payloadSite? page form offset = some (length, payloadAt) ∧
+        PayloadAt file g page form.kind payloadAt length payload := by
+  unfold readCell?
+  cases hs : payloadSite? page form offset with
+  | none => simp
+  | some site =>
+    obtain ⟨length, payloadAt⟩ := site
+    simp [readPayload?_eq_some_iff hc]
+
+theorem classifyCell_eq_some_iff {verdict : Verdict} :
+    classifyCell file g page form offset = some verdict ↔
+      ∃ length payloadAt, payloadSite? page form offset = some (length, payloadAt) ∧
+        classify file g page form.kind payloadAt length = verdict := by
+  unfold classifyCell
+  cases payloadSite? page form offset with
+  | none => simp
+  | some site => obtain ⟨length, payloadAt⟩ := site; simp
+
+theorem classifyCell_eq_none_iff :
+    classifyCell file g page form offset = none ↔ payloadSite? page form offset = none := by
+  unfold classifyCell
+  simp
+
+theorem classifyCell_admitted_iff {payload : Payload} :
+    classifyCell file g page form offset = some (.admitted payload) ↔
+      ∃ length payloadAt, payloadSite? page form offset = some (length, payloadAt) ∧
+        Supported g length ∧ PayloadAt file g page form.kind payloadAt length payload := by
+  simp only [classifyCell_eq_some_iff, classify_admitted_iff]
+
+theorem classifyCell_invalid_iff :
+    classifyCell file g page form offset = some .invalid ↔
+      ∃ length payloadAt, payloadSite? page form offset = some (length, payloadAt) ∧
+        Supported g length ∧
+          ∀ payload, ¬ PayloadAt file g page form.kind payloadAt length payload := by
+  simp only [classifyCell_eq_some_iff, classify_invalid_iff]
+
+theorem classifyCell_unsupported_iff :
+    (∃ gap, classifyCell file g page form offset = some (.unsupported gap)) ↔
+      ∃ length payloadAt, payloadSite? page form offset = some (length, payloadAt) ∧
+        ¬ Supported g length := by
+  simp only [classifyCell_eq_some_iff]
+  constructor
+  · rintro ⟨gap, length, payloadAt, hs, hc⟩
+    exact ⟨length, payloadAt, hs, classify_unsupported_iff.mp ⟨gap, hc⟩⟩
+  · rintro ⟨length, payloadAt, hs, hn⟩
+    obtain ⟨gap, hc⟩ := classify_unsupported_iff.mpr hn
+    exact ⟨gap, length, payloadAt, hs, hc⟩
+
+end Cell
+
 end Silmaril.Proofs.Formats.Sqlite.Integrity.Overflow

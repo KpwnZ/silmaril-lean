@@ -14,7 +14,8 @@ import Silmaril.Proofs.Formats.Sqlite.Integrity.Overflow
   remainder modulo `usable - 4` decides the split: `localSize_cases`.
 - `classify` gives `admitted`, `invalid` or `unsupported` exactly as stated:
   `classify_admitted_iff`, `classify_invalid_iff` and
-  `classify_unsupported_iff`. -/
+  `classify_unsupported_iff`; per cell, `classifyCell_*_iff`, and
+  `readCell?_eq_some_iff` for the ungated reader. -/
 public section
 namespace Silmaril.Formats.Sqlite.Integrity.Overflow
 
@@ -162,6 +163,41 @@ theorem classify_unsupported_iff :
   Proofs.Formats.Sqlite.Integrity.Overflow.classify_unsupported_iff
 
 end Verdict
+
+section Cell
+variable {file : File.View} {g : Geometry} {page : File.View} {form : CellForm} {offset : Nat}
+
+/-- The ungated cell reader is `payloadSite?` followed by `PayloadAt`. -/
+theorem readCell?_eq_some_iff {payload : Payload} (hc : 0 < g.content) :
+    readCell? file g page form offset = some payload ↔
+      ∃ length payloadAt, payloadSite? page form offset = some (length, payloadAt) ∧
+        PayloadAt file g page form.kind payloadAt length payload :=
+  Proofs.Formats.Sqlite.Integrity.Overflow.readCell?_eq_some_iff hc
+
+theorem classifyCell_eq_none_iff :
+    classifyCell file g page form offset = none ↔ payloadSite? page form offset = none :=
+  Proofs.Formats.Sqlite.Integrity.Overflow.classifyCell_eq_none_iff
+
+theorem classifyCell_admitted_iff {payload : Payload} :
+    classifyCell file g page form offset = some (.admitted payload) ↔
+      ∃ length payloadAt, payloadSite? page form offset = some (length, payloadAt) ∧
+        Supported g length ∧ PayloadAt file g page form.kind payloadAt length payload :=
+  Proofs.Formats.Sqlite.Integrity.Overflow.classifyCell_admitted_iff
+
+theorem classifyCell_invalid_iff :
+    classifyCell file g page form offset = some .invalid ↔
+      ∃ length payloadAt, payloadSite? page form offset = some (length, payloadAt) ∧
+        Supported g length ∧
+          ∀ payload, ¬ PayloadAt file g page form.kind payloadAt length payload :=
+  Proofs.Formats.Sqlite.Integrity.Overflow.classifyCell_invalid_iff
+
+theorem classifyCell_unsupported_iff :
+    (∃ gap, classifyCell file g page form offset = some (.unsupported gap)) ↔
+      ∃ length payloadAt, payloadSite? page form offset = some (length, payloadAt) ∧
+        ¬ Supported g length :=
+  Proofs.Formats.Sqlite.Integrity.Overflow.classifyCell_unsupported_iff
+
+end Cell
 
 /-- The local bounds agree with the `Integrity` model's `LeafKind.maxLocal`. -/
 theorem maxLocal_ofLeafKind (kind : LeafKind) (usable : Nat) :
