@@ -289,21 +289,58 @@ case the ambient join is their least common refinement. A separate map
 collapses every inconsistent sandwich to one greatest element.
 [Bounds and laws](../../Silmaril/Semantics/RelationSandwich/Thms.lean)
 
-Intersecting both endpoints with `P` retains the information on the profile.
-A validity relation `V` coexists with the sandwich there when the lower bound
-is sound for `V` and the upper bound is complete for `V` under the original
-profiled judgments. Soundness under an additional premise `H` uses the
-profile `P ⊓ H`. The positive and negative presentation uses
+| Representation | Endpoints | Compatibility with `V` on profile `P` |
+| --- | --- | --- |
+| `lowerEmbedding R` | `(R, ⊤)` | `SoundOn P V R` |
+| `upperEmbedding (OrderDual.toDual R)` | `(⊥, R)` | `CompleteOn P V R` |
+| `exactly R` | `(R, R)` | `P ⊓ R = P ⊓ V` |
+| `ConsistentBounds A B` | `(L, U)` with `L ≤ U` | `SoundOn P V L` and `CompleteOn P V U` |
+| `RelationSandwich A B` | Any `(L, U)` | The same two judgments, which rule out conflicts inside `P` |
+
+`LowerOnly`, `UpperOnly`, and `Exact` describe endpoint shape. The semantic
+judgments in the table depend on both `P` and `V`. On the full profile
+`⊤`, a compatible candidate contains each required pair and every one of
+its pairs lies in the allowed relation. Restriction to `P` intersects both
+endpoints with `P`, so the scoped lower-only form has upper endpoint `P`.
+`ExactOn` says the endpoints agree inside `P`, so any compatible `V`
+shares those memberships. Relative soundness and completeness under a side relation
+`H` use `P ⊓ H` in place of `P`. The positive and negative presentation uses
 `E = L` and `D = Uᶜ`, or the relative complement inside `P` on a profile.
 Consistency corresponds to disjointness, and refinement to inclusion in
 both evidence relations. [Evidence laws](../../Silmaril/Semantics/RelationSandwich/Evidence.lean)
+
+Precision compares sandwiches of the same type `A → B`. The lower
+projection is monotone and the upper projection is antitone in ordinary
+inclusion. The one-sided embeddings recover inclusion and reversed
+inclusion, respectively. Ordinary relations carry inclusion order.
+`exactEmbedding` preserves membership at both endpoints, and
+`exactly R ≤ exactly V` holds only when `R = V`.
+[Preorder category at fixed endpoints](../../Silmaril/Semantics/RelationSandwich/Category.lean)
+
+Composition takes an `A → B` sandwich and a `B → C` sandwich. At each
+endpoint a single `b : B` witnesses both legs. Composition is monotone in
+precision and preserves consistency and compatibility with the composed ordinary
+relations. For profiled compatibility, restrict each leg first so its
+profile and relation share the same witness. Composition is associative
+and has the exact relational identity `(id, id)`. The exact embedding
+preserves composition and identity. The lower embedding preserves
+composition through a nonempty intermediate carrier. Through an empty
+carrier the composite upper relation is empty, which loses the lower-only
+shape if the outer pair type is inhabited. The upper embedding preserves
+composition for all carriers. On `Bool` it sends `id` to `(⊥, id)`,
+which lacks the required diagonal pairs of the exact identity.
+[Composition laws](../../Silmaril/Semantics/RelationSandwich/Thms.lean) ·
+[Counterexamples](../../Silmaril/Semantics/RelationSandwich/Checks.lean)
 
 The Boolean example marks an equal pair and a distinct pair while leaving
 another equal pair unknown. The positive evidence is sound for equality
 even though it lacks reflexivity. The union of two equivalence predicates
 on three elements can fail transitivity. The SQLite example uses the pinned
 rounding function and checks its good and stale proposals against the pure
-bitvector denotation from #5719.
+bitvector denotation from #5719. The good pair is required and the stale
+pair is excluded. The resulting bounds strictly refine each one-sided
+bound. A third invalid proposal is still allowed, so the bounds are
+strictly below the exact denotation in precision.
 [Equivalence checks](../../Silmaril/Semantics/RelationSandwich/Checks.lean) ·
 [SQLite checks](../../Silmaril/Elf/Corpus/SqliteLeaves/TranslationCeiling/SandwichChecks.lean)
 

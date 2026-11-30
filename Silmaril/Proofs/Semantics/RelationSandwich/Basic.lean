@@ -8,7 +8,7 @@ namespace Silmaril.Proofs.Semantics.RelationSandwich
 
 open Silmaril.Semantics RelationSandwich TranslationCeiling
 
-variable {A B : Type*} {S : RelationSandwich A B} {P R V H : SetRel A B}
+variable {A B C : Type*} {S : RelationSandwich A B} {P R V H : SetRel A B}
 
 theorem compatibleOn_iff : S.CompatibleOn P R ↔ (S.restrict P).Compatible (P ⊓ R) := by
   constructor
@@ -35,6 +35,15 @@ theorem compatibleOn_sound_exists :
     exact ⟨h.1.trans h.2, fun _ hp => sound (h.1 hp)⟩
   · rintro ⟨consistent, sound⟩
     exact ⟨S.lower, ⟨inf_le_right, consistent.trans inf_le_right⟩, sound⟩
+
+theorem lowerEmbedding_comp [Nonempty B] (R : SetRel A B) (Q : SetRel B C) :
+    (lowerEmbedding R).comp (lowerEmbedding Q) = lowerEmbedding (R.comp Q) := by
+  refine Prod.ext rfl ?_
+  change (⊤ : SetRel A B).comp (⊤ : SetRel B C) = (⊤ : SetRel A C)
+  apply le_antisymm le_top
+  obtain ⟨b⟩ := ‹Nonempty B›
+  rintro ⟨a, c⟩ _
+  exact ⟨b, Set.mem_univ (a, b), Set.mem_univ (b, c)⟩
 
 theorem collapseConflict_mono : Monotone (collapseConflict : RelationSandwich A B → _) := by
   classical
