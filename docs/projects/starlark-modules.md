@@ -1448,6 +1448,10 @@ controls compare observable outcomes and reached operand effects.
 
 The UTF-8 frontend also accepts `*rest` and uses this normalized collector
 path. [Frontend coverage](starlark-frontend.md#named-positional-collectors)
+The general checked UTF-8 loader also supports direct-call defaults through
+the ordinary normalized definition rule. The specialized wrapper trace in
+this section continues to use lexical defaults.
+[Direct-call defaults](starlark-frontend.md#direct-calls-in-defaults)
 Arbitrary incoming caches, calls in defaults, `**kwargs` collectors,
 untracked exports and calls through parameter values remain outside the
 checked wrapper profile.
