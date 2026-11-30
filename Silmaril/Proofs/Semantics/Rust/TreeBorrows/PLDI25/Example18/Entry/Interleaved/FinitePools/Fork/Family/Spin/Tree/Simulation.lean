@@ -85,19 +85,20 @@ theorem match_caller_for {m : Model} {framedRel : List Footprint → Pool → Po
   intro j f found _ p member
   exact keeps found member
 
-theorem ranked_match_step_for {m : Model} {framedRel : List Footprint → Pool → Pool → Prop} {site : Site} {fs : List Footprint} {plans : Plans} {t s t' : Pool}
+theorem ranked_match_step_for_keeps {m : Model} {framedRel : List Footprint → Pool → Pool → Prop} {site : Site} {fs : List Footprint} {plans : Plans} {t s t' : Pool}
     {i : Nat} {spawned : List Source.Expr} (ops : Operations m site framedRel) (policy : Policy m fs)
     (rel : RelatedUsing m framedRel site fs plans t s) (safe : Finite.Safe (installed m site).sourceProgram s)
     (actual : Step (installed m site).targetProgram t i spawned t') :
     ∃ n fs' plans' s', Finite.Steps (installed m site).sourceProgram s (List.replicate n i) s' ∧
       Policy m fs' ∧ RelatedUsing m framedRel site fs' plans' t' s' ∧
       t'.threads.length + remaining plans' = t.threads.length + remaining plans ∧
-      (n = 0 → i = 0 ∧ spawned = [] ∧ physicalRank t' i < physicalRank t i) := by
+      (n = 0 → i = 0 ∧ spawned = [] ∧ physicalRank t' i < physicalRank t i) ∧
+      ∀ {k : Nat}, k + 1 ≠ i → k < fs.length → fs'[k]? = fs[k]? ∧ plans'[k]? = plans[k]? := by
   cases i with
   | zero =>
     obtain ⟨empty, length, n, s', run, next, rank, _⟩ := match_caller_for ops policy rel safe actual
     exact ⟨n, fs, plans, s', run, policy, next, congrArg (· + remaining plans) length,
-      fun h => ⟨rfl, empty, rank h⟩⟩
+      fun h => ⟨rfl, empty, rank h⟩, fun _ _ => ⟨rfl, rfl⟩⟩
   | succ j =>
     cases atPlan : plans[j]?.join with
     | none =>
@@ -106,17 +107,34 @@ theorem ranked_match_step_for {m : Model} {framedRel : List Footprint → Pool �
         match_peer_for ops.transport ops.loopTables policy rel.framed rel.loopPlace rel.loop visible actual
       have run : Finite.Steps (installed m site).sourceProgram s (List.replicate 1 (j + 1)) s' := .cons edge .refl
       exact ⟨1, fs, plans, s', run, policy, after_ordinary_for rel visible framed cycle actual run keeps.2,
-        congrArg (· + remaining plans) length, nofun⟩
+        congrArg (· + remaining plans) length, nofun, fun _ _ => ⟨rfl, rfl⟩⟩
     | some plan =>
       have found := lookup_pending atPlan
       by_cases ordinary : spawned = []
       · subst spawned
         obtain ⟨length, s', edge, next, _, _⟩ := match_prefix_for ops.transport policy rel found actual
-        exact ⟨1, fs, plans, s', .cons edge .refl, policy, next, congrArg (· + remaining plans) length, nofun⟩
+        exact ⟨1, fs, plans, s', .cons edge .refl, policy, next, congrArg (· + remaining plans) length, nofun, fun _ _ => ⟨rfl, rfl⟩⟩
       · obtain ⟨_, policy', s', birth, next, spent⟩ := match_birth_for ops.transport.frames ops.transport.append policy rel found actual ordinary
-        refine ⟨1, _, _, s', .cons birth.sourceStep .refl, policy', next, ?_, nofun⟩
-        rw [birth.lengths.1]
-        omega
+        refine ⟨1, _, _, s', .cons birth.sourceStep .refl, policy', next, ?_, nofun, ?_⟩
+        · rw [birth.lengths.1]
+          omega
+        · intro k apart bound
+          have different : k ≠ j := fun same => apart (congrArg Nat.succ same)
+          refine ⟨?_, consume_other plan (rel.length.symm ▸ bound) different⟩
+          rw [splitFootprints, List.getElem?_append_left (by simpa using bound),
+            List.getElem?_set_ne different.symm]
+
+theorem ranked_match_step_for {m : Model} {framedRel : List Footprint → Pool → Pool → Prop} {site : Site} {fs : List Footprint} {plans : Plans} {t s t' : Pool}
+    {i : Nat} {spawned : List Source.Expr} (ops : Operations m site framedRel) (policy : Policy m fs)
+    (rel : RelatedUsing m framedRel site fs plans t s) (safe : Finite.Safe (installed m site).sourceProgram s)
+    (actual : Step (installed m site).targetProgram t i spawned t') :
+    ∃ n fs' plans' s', Finite.Steps (installed m site).sourceProgram s (List.replicate n i) s' ∧
+      Policy m fs' ∧ RelatedUsing m framedRel site fs' plans' t' s' ∧
+      t'.threads.length + remaining plans' = t.threads.length + remaining plans ∧
+      (n = 0 → i = 0 ∧ spawned = [] ∧ physicalRank t' i < physicalRank t i) := by
+  obtain ⟨n, newFs, newPlans, next, run, newPolicy, related, count, rank, _⟩ :=
+    ranked_match_step_for_keeps ops policy rel safe actual
+  exact ⟨n, newFs, newPlans, next, run, newPolicy, related, count, rank⟩
 
 theorem match_steps_for {m : Model} {framedRel : List Footprint → Pool → Pool → Prop} {site : Site} {fs : List Footprint} {plans : Plans} {t s t' : Pool}
     {schedule : List Nat} (ops : Operations m site framedRel) (policy : Policy m fs) (rel : RelatedUsing m framedRel site fs plans t s)

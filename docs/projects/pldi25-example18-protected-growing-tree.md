@@ -62,3 +62,38 @@ gives the broader fair-transfer boundary. The more general open-call
 closure is `simulation/closed_sim.v:679–693`.
 
 [Theorem header](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/FinitePools/Fork/Family/Spin/Tree/ProtectedBridge/Thms.lean) · [Caller replay and handoff](pldi25-example18-protected-replay.md) · [Finite tree adequacy](pldi25-example18-fork-tree.md)
+
+## Several persistent store loops
+
+The multi-loop interface retains the existing `spin` slot and certifies a
+finite layout of additional indices in the incoming peer suffix. Each
+additional slot has a named dispatch, a public singleton footprint, paired
+store values, and one of the three physical cycling phases. Disjointness
+comes from the existing footprint policy, including separation from the
+protected child block and caller writes.
+
+`MultiLoop.ranked_match_step` inverts an actual physical selection. A
+selected additional loop matches one source edge at the same index and
+transports the protected position, the other peer permits, and the pending
+plans' public bytes. For any other selection, the existing tree matcher
+parks just the additional loop code. Projection and replay keep the same
+program, shared state, selected indices and spawn events. Every reachable
+projected source edge can be replayed on the original source pool, which
+derives the projected safety used by the tree matcher. The old plan and
+footprint lookups survive a birth at every unselected index. A newborn
+index is beyond the incoming loop layout. Only caller selections can
+stutter, and their rank decreases in the actual target pool.
+
+`MultiLoop.protected_literal_adequacy` initializes the caller with the
+checked literal-entry proof. Under reachable physical source
+`Finite.Safe`, it gives target safety, per-slot return observations, exact
+birth accounting, and the existing `Fair.RankedSimulation` reblocking on
+the original pools. Every live loop counts toward fair coverage. The
+checked pointer-mode, empty-`g` example forks while the child protector is
+live and writes 20 and 41 on two separate blocks. Under the same physical
+source safety premise, both actual infinite runs select both persistent
+loops in every fair round.
+
+The scope is a finite nonempty family of initially present store loops,
+the supported single-protector caller, and the existing certified finite
+fork trees. See the [multi-loop theorem header](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/FinitePools/Fork/Family/Spin/Tree/MultiLoop/Thms.lean).

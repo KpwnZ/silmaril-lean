@@ -342,6 +342,17 @@ theorem literal_adequacy {programT programS : OpenCall.Program} {allowed : Spars
     targetFree sourceFree values argsF argsG writes otherBlocks zeroRel peers publicPeers pairwise safe
 
 /-- Match any actual selection using the shared tree transitions and the supplied physical caller. -/
+theorem ranked_match_step_for_keeps {m : Model} {framedRel : List Footprint → Pool → Pool → Prop} {site : Site} {fs : List Footprint} {plans : Plans} {t s t' : Pool}
+    {i : Nat} {spawned : List Source.Expr} (ops : Operations m site framedRel) (policy : Policy m fs)
+    (rel : RelatedUsing m framedRel site fs plans t s) (safe : Finite.Safe (installed m site).sourceProgram s)
+    (actual : Step (installed m site).targetProgram t i spawned t') :
+    ∃ n fs' plans' s', Finite.Steps (installed m site).sourceProgram s (List.replicate n i) s' ∧
+      Policy m fs' ∧ RelatedUsing m framedRel site fs' plans' t' s' ∧
+      t'.threads.length + remaining plans' = t.threads.length + remaining plans ∧
+      (n = 0 → i = 0 ∧ spawned = [] ∧ physicalRank t' i < physicalRank t i) ∧
+      ∀ {k : Nat}, k + 1 ≠ i → k < fs.length → fs'[k]? = fs[k]? ∧ plans'[k]? = plans[k]? :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ranked_match_step_for_keeps ops policy rel safe actual
+
 theorem ranked_match_step_for {m : Model} {framedRel : List Footprint → Pool → Pool → Prop} {site : Site} {fs : List Footprint} {plans : Plans} {t s t' : Pool}
     {i : Nat} {spawned : List Source.Expr} (ops : Operations m site framedRel) (policy : Policy m fs)
     (rel : RelatedUsing m framedRel site fs plans t s) (safe : Finite.Safe (installed m site).sourceProgram s)
@@ -375,6 +386,12 @@ theorem returns_for {m : Model} {framedRel : List Footprint → Pool → Pool �
     (found : t.threads[i]? = some (.inr v)) :
     ∃ w, s.threads[i]? = some (.inr w) ∧ Observes (installed m site) i t v s w :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.returns_for ops rel found
+
+/-- A return stays observable at the same index in each later physical round. -/
+theorem round_return {program : OpenCall.Program} {start : Pool} (run : Fair.Run program start)
+    {k n i : Nat} {v : Source.Result} (before : k ≤ n) (returned : (run.pool k).threads[i]? = some (.inr v)) :
+    (run.pool n).threads[i]? = some (.inr v) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.round_return run before returned
 
 /-- Apply the existing growing-tree adequacy and fair-round proof to the supplied caller. -/
 theorem adequacy_using {m : Model} {framedRel : List Footprint → Pool → Pool → Prop} {site : Site} {fs : List Footprint} {plans : Plans} {t s : Pool}
