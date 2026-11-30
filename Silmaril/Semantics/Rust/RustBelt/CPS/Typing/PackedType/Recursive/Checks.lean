@@ -13,7 +13,7 @@ variable {GF : BundledGFunctors} [G : TypeG GF]
 local bi (IProp GF)
 
 /-- The frozen fixpoint instantiated with the shared-reference constructor. -/
-noncomputable def sharedRecursive (κ : Lft) : PackedType GF :=
+@[expose] noncomputable def sharedRecursive (κ : Lft) : PackedType GF :=
   type_fixpoint (sharedRef κ) (shr_type_contractive κ)
 
 theorem sharedRecursive_unfold (κ : Lft) :
