@@ -95,20 +95,83 @@ emitted by the executable `main` are Powerset, Union and the combined
 Infinity–Collection–Separation schema. Derivations are searched by enumerating
 natural-number encodings of commands. Formulas and candidate command lists use
 Cantor pairing. The stack persists between candidates, with code 0 for
-`v₀ = v₀` available for padding and underflow. The program exits on formula
-code 1, `v₀ ∈ v₀`. The executable dispatch in `main` and `select` specifies
-the command order, including cases where older prose comments describe a
-different ordering. Wade argues that this theory and ZFC interpret one
-another.
+`v₀ = v₀` available for padding and underflow. The executable test compares
+the top with code 1. The prose identifies this code with `v₀ ∈ v₀`, but the
+formula helpers give a different encoding, detailed below. Wade argues
+that the intended theory and ZFC interpret one another.
 [Exact source, including executable main](https://github.com/andrew-j-wade/metamath-turing-machines/blob/5d676aec074a94f598959cb3b7733a8f7781762f/zf2.nql)
 
-A Lean bridge would define that exact calculus and falsity convention,
-prove formula/command decoding and capture/freshness invariants, and prove
-the persistent stack search sound and complete for finite refutations.
-It would relate arbitrary source command runs to the exact table through
-its register encoding, initialization, dispatch and terminal simulation.
-Finally it would prove the theory transports needed to relate the search
-to a chosen scoped ZFC derivability predicate. Silmaril’s set-theory syntax,
+### Checked source fragment
+
+`ZFC549.Checker` uses natural-number registers and ordinary source assignment
+semantics. Four consecutive unpair operations recover an opcode and three
+parameters, leaving a raw continuation. A positive continuation is
+decremented before its first unpair. A zero continuation ends the candidate.
+`decode_pack` and `pack_decode` check both round trips. The checker takes an
+incoming stack and is total on every natural payload. It runs the covered
+final clause or reports the first unsupported opcode (0 through 15).
+`checkCandidate_hit_iff` proves soundness and completeness for the covered
+finite hit relation, including its continuation steps. It also checks the
+source's code-1 test before attempting the continuation.
+[Source load and dispatch](https://github.com/andrew-j-wade/metamath-turing-machines/blob/5d676aec074a94f598959cb3b7733a8f7781762f/zf2.nql#L400-L423)
+
+The source's `cons` uses the top as the first pairing coordinate. In
+`wim` the two calls to `cons` therefore produce
+`pair 2 (pair consequent antecedent)`. With this constructor order
+`v₁ = v₀` has code 1 and `v₀ ∈ v₀` has code 2, as the Lean examples
+check. These values concern the source helpers under Cantor pairing.
+The opcode for detachment is 16 in the executable selector sequence.
+It pops its minor and major operands from below the provisional top.
+The earlier `safety` calls can change the conclusion parameter before
+this match. On a successful match, `native_detachment` reconstructs
+Silmaril's scoped implication elimination from derivations of those two
+well-formed premises. The theorem applies with any choice of nonlogical
+axioms, including ZFC, for this single rule.
+[Constructors and selector](https://github.com/andrew-j-wade/metamath-turing-machines/blob/5d676aec074a94f598959cb3b7733a8f7781762f/zf2.nql#L327-L398) ·
+[Final clause](https://github.com/andrew-j-wade/metamath-turing-machines/blob/5d676aec074a94f598959cb3b7733a8f7781762f/zf2.nql#L576-L606)
+
+When the initial opcode exceeds 16, both final `cparam` calls leave the
+parameters in place and the final `select` keeps the result. The Lean
+theorem `overflow_candidate_hit` checks a concrete payload
+`35201709282492`, which decodes to `(17, 1, 0, 12)` with no continuation.
+From an empty proof stack this payload reaches the source's code-1 test
+using supplied operands. It shows why that test alone cannot certify that
+the source has reconstructed a refutation. The example is one candidate
+from the supplied stack. It makes no reachability assertion about the
+search from the blank tape.
+[Final clause and exit test](https://github.com/andrew-j-wade/metamath-turing-machines/blob/5d676aec074a94f598959cb3b7733a8f7781762f/zf2.nql#L584-L606)
+
+```sh
+lake build --wfail +Silmaril.Computability.BusyBeaver.ZFC549.Checker.Examples
+```
+
+### Boundaries for subsequent work
+
+The source-clause correspondence is proved for the numeric register
+model. The preceding selectors supply the preserved incoming operand
+stack and the counter at the clause boundary. Completing the checker
+requires proofs of those prefix invariants, validation of the other
+clauses against a stated calculus, and coverage of the outer candidate
+enumeration. Any claim of refutations needs a corrected code-1
+interpretation and a justification of the over-range behavior.
+
+Table compilation requires a separate exact simulation. In particular the
+pinned emitter's register-expression assignment path issues an additive
+transfer without clearing the destination. Its use at
+`topwff = param1` follows an implication construction that can leave
+`topwff` nonzero. The source model uses replacement at that assignment.
+A bridge needs to settle this at the register/tape boundary before
+transporting any source outcome to the literal table. A standalone compiler
+probe with `a = 1; b = 2; a = b; if (a == 3) { return; }` in `main` reaches
+`HALT` in 4,337 tape steps with the pinned compiler. It exercises the
+assignment behavior independently of the 549-state fixture.
+[Register expression and assignment emission](https://github.com/andrew-j-wade/metamath-turing-machines/blob/5d676aec074a94f598959cb3b7733a8f7781762f/nqlast.py#L120-L127) ·
+[Assignment dispatch](https://github.com/andrew-j-wade/metamath-turing-machines/blob/5d676aec074a94f598959cb3b7733a8f7781762f/nqlast.py#L440-L455) ·
+[Additive transfer](https://github.com/andrew-j-wade/metamath-turing-machines/blob/5d676aec074a94f598959cb3b7733a8f7781762f/framework.py#L515-L530)
+
+An end-to-end ZFC claim would also require proof transports between the
+checked source calculus and a chosen scoped ZFC derivability predicate.
+Silmaril’s set-theory syntax,
 soundness and model theorems supply a target for that transport. The
 Metamath text checker supplies an example of executable checker soundness.
 Its existing set.mm common-fragment correspondence leaves the larger
@@ -117,5 +180,6 @@ predicate/equality transport as separate work.
 [Metamath checker](../../Silmaril/Logic/Metamath/Verify/Thms.lean) ·
 [Common fragment](logic-arithmetic.md)
 
-The Lean results here concern table identity and bounded execution. The
-published ZFC inconsistency argument is external to these results.
+The Lean results concern table identity, bounded execution, and the
+covered source checker. The full-table halting or nonhalting question
+and its connection to ZFC consistency remain outside these proofs.
