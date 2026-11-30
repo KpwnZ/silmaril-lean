@@ -27,6 +27,17 @@ theorem sum_ownership_has_size (types : List (PackedType GF)) :
     OwnershipHasSize (sumOwnership types) (1 + sumPayloadSize types) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.Packed.sum_ownership_has_size types
 
+/-- Split a fractional vector into its selected payload, tag, and exact padding.
+The reverse direction reconstructs the same sum vector at the same fraction. -/
+theorem split_sum_copy_cells (types : List (PackedType GF)) (tid : NaInvPoolName) (l : Location)
+    (q : Qp) :
+    copyCellsAt (sumOwnership types) l q tid ⊣⊢
+      ∃ i : Nat, match types[i]? with
+        | none => False
+        | some ty => sumHeader l i ty.size (sumPayloadSize types) q ∗
+            copyCellsAt ty.own (l.shift 1) q tid :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.Packed.split_sum_copy_cells types tid l q
+
 theorem split_sum_mt (types : List (PackedType GF)) (tid : NaInvPoolName) (l : Location) :
     ownedCells l (sumOwnership types) tid ⊣⊢ ∃ i : Nat, sumSplitPayload types tid l i :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.Packed.split_sum_mt types tid l
