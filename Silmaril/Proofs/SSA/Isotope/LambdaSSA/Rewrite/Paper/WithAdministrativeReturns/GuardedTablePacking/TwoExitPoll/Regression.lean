@@ -6,6 +6,8 @@ import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministr
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.Regrouping.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.ClosedTail.Example.Thms
 
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.PhaseFold.Example.Thms
+
 namespace Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll.Tests
 
 open Paper.WithAdministrativeReturns.BitFragment.Recursive (Code)
@@ -240,5 +242,22 @@ example (out : Bool) :
   exact cycle_mem out
 
 end ClosedTail
+
+namespace PhaseFold
+
+open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.NTable.PhaseFold.Example
+  (alternating folded cycleWord same_ordered_traces cycle_mem)
+
+example : alternating ≠ folded := by
+  intro equal
+  change Region.cfg _ 2 _ = Region.cfg _ 1 _ at equal
+  cases equal
+
+example (out : Bool) :
+    (.ok ((if out then 1 else 0), .unit), cycleWord out) ∈ (observe folded false).outcomes := by
+  rw [← same_ordered_traces]
+  exact cycle_mem out
+
+end PhaseFold
 
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll.Tests
