@@ -4,10 +4,10 @@ The optimized program is the target. After the calls to `f` and `g`, the
 unoptimized source alone writes zero through the already activated mutable
 tag. Cleanup frees the local pointer cell, publishes the external scalar, and
 discharges the singleton logical protection. Both sides then evaluate
-`EndCall c;; #[]`. The checked result is
-`Example18.match_published_exit` and its selected-thread lift
-`Example18.match_published_exit_in_pool`.
-[Lean theorem header](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Thms.lean)
+`EndCall c;; #[]`. `Example18.post_g_suffix` matches the whole literal
+suffix through the return of the empty value. `post_g_suffix_in_pool` lifts
+it to one selected slot.
+[Lean suffix theorem header](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Suffix/Thms.lean)
 
 ## Frozen sources
 
@@ -126,6 +126,40 @@ use the finite no-fork interface. [#5959](https://github.com/hiloopai/silmaril-l
 [#6023](https://github.com/hiloopai/silmaril-lean/pull/6023)
 [#5911](https://github.com/hiloopai/silmaril-lean/pull/5911)
 
+## Checked post-g suffix
+
+`SuffixStep` uses the prefix and exit heads under the same concrete primitive
+context, with an empty fork list. `prefix_steps_to_suffix` embeds the checked
+store and local cleanup trace. `suffix_step_exit_iff` gives exactly the
+`Step` reductions at the literal `EndCall` continuation, so the permission
+fold and call removal are handled by `match_published_exit`. Both fragments
+use the same pure `LetPS` rule.
+
+`post_g_suffix` proves target progress at each site and matches every
+concrete target reduction. Any free reduces to the pending let of poison
+and deletes the same pointer cell and block. Any step of that let reaches
+`EndCall` in the resulting state. The source uses three steps for the
+target free, then one each for the free let, protected exit and final let.
+Any final let returns the empty value in the same state. The final
+relation retains the public scalar and erases the empty logical call token.
+
+The pool theorem quantifies over every four-selection target run of the
+chosen slot. It returns a six-selection source run of the same slot,
+an empty value in each selected slot, and the new `PoolRel`. Other slots
+retain their evidence. The caller supplies the chosen thread relation's
+evidence for the two empty values.
+[Lean exit theorem header](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Thms.lean)
+
+## Scheduler premises
+
+The selected-pool result schedules a single slot throughout. To apply the
+separate `LocalSimulation.schedulerAdequacy` theorem to interleaved
+executions, a caller needs a `LocalSimulation` for all slots with an
+interpretation preserved by their steps, its `Related` and source
+`PoolSafe` premises, a decreasing rank on target steps matched with zero
+source steps, and `FramedFinish` for source-only completion after a target
+return. [Scheduler theorem header](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Scheduler/Thms.lean)
+
 ## Remaining path to contextual refinement
 
 - The prefix starts at the literal source store after the copy and
@@ -136,8 +170,7 @@ use the finite no-fork interface. [#5959](https://github.com/hiloopai/silmaril-l
   exact initialized operational footprint), `ProtectedScalar` (the pure
   ownership and shape facts), the matching numeric tag, the separate
   `LocalCleanup` heaplets, and the actual target heap lookup of integer zero.
-  The abstract scalar relation needs its integer-zero instance. The pool
-  lemma also takes the selected continuation's thread evidence.
+  The abstract scalar relation needs its integer-zero instance.
 - The general `trees_equal_remove_call` still needs preservation for implicit
   reads and multiple ending tags at one byte. The ownership bridge still
   needs the Iris ghost deletion, public call IDs, taint, tag/location control,
