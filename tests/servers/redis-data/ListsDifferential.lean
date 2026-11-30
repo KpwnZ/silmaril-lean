@@ -90,6 +90,7 @@ private def jsonValue : Option Value → Json
   | none => .null
   | some (.string value) => Json.mkObj [("string", jsonBytes value)]
   | some (.list head tail) => Json.mkObj [("list", toJson ((head :: tail).map jsonBytes))]
+  | some (.stream _) => .str "unexpected stream value in the list differential"
 
 private def a : Key := [0, 255]
 private def b : Key := []

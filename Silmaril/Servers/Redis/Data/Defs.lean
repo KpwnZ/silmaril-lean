@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Servers.Redis.Defs
+public import Silmaril.Servers.Redis.Data.Stream.Value
 
 @[expose] public section
 
@@ -10,6 +11,7 @@ namespace Silmaril.Servers.Redis.Data
 inductive Value where
   | string (bytes : Bytes)
   | list (head : Bytes) (tail : List Bytes)
+  | stream (value : Stream.Value)
   deriving DecidableEq, Repr
 
 abbrev Store := Key → Option Value
@@ -51,6 +53,11 @@ inductive Error where
   | zeroRank
   | invalidPositionCount
   | invalidMaxLen
+  | streamZeroID
+  | streamIDExhausted
+  | streamIDNotIncreasing
+  | streamInvalidStart
+  | streamInvalidEnd
   deriving DecidableEq, Repr
 
 /-- Logical reply, distinguishing a null scalar, a null array, and empty values. -/
@@ -80,7 +87,7 @@ def Store.getString (store : Store) (key : Key) : Except Error (Option Bytes) :=
   match store key with
   | none => .ok none
   | some (.string bytes) => .ok (some bytes)
-  | some (.list ..) => .error .wrongType
+  | some _ => .error .wrongType
 
 /-- Count successful logical removals in argument order. -/
 def deleteKeys (store : Store) (keys : List Key) : Nat × Store :=
@@ -130,14 +137,14 @@ def execute (limits : Limits) (store : Store) : Command → Except Error (Reply 
     match store key with
     | none => push []
     | some (.list head tail) => push (head :: tail)
-    | some (.string _) => .error .wrongType
+    | some _ => .error .wrongType
   | .lpop key =>
     match store key with
     | none => .ok (.null, store)
-    | some (.string _) => .error .wrongType
     | some (.list head []) => .ok (.bulk head, store.write key none)
     | some (.list head (next :: tail)) =>
       .ok (.bulk head, store.write key (some (.list next tail)))
+    | some _ => .error .wrongType
   | .append key suffix => do
     let old ← store.getString key
     let value ← match old with

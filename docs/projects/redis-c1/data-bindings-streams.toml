@@ -1,0 +1,114 @@
+schema = 1
+status = "experimental"
+upstream_refinement = "unproved"
+reference = "reference.json"
+inventory = "inventory.json"
+coverage_ledger = "coverage.toml"
+queue = "experimental/sequential-queue.toml#stream-data"
+
+[pin]
+server_commit = "215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2"
+docs_commit = "6a3fc1a8cfd79f58a63859f1823da66946b8b74f"
+
+[source_sha256]
+"src/stream.h" = "166fa8e79cac4a54868da43bdf6d135032ce2f4bc6028aec574d0e71f419c5a0"
+"src/t_stream.c" = "d3d669c39a13a8914ab97ad60e850fb4f279314e4acb09573f13712ce2d3f453"
+"src/networking.c" = "e73f1a34accc75529526d7287d2877ed7c2f71d4d14fede6adc0261144201f9c"
+"tests/unit/type/stream.tcl" = "a9596c515214054846d130c3ff8d93bdcd0702eaab2d7b70bb43a0b83376b316"
+"src/commands/xadd.json" = "9a99c1f02383669f289d687d4024973e91e10f626c0771c62fc46b47f7397f8c"
+"src/commands/xlen.json" = "92fe42dfcdcf2293efcb53e55174707b5aa5f09a7b19aeb81db1762822b56aaa"
+"src/commands/xrange.json" = "36eca38d76e7edef5b5575dc80c485acd1e5609ea8b984c343b2a8175584c295"
+"src/commands/xrevrange.json" = "40a785655e3d6496a6c97c15689cdeccc46d50bc2b0054196bda3cb61047544a"
+"src/commands/xdel.json" = "d7e482d562347db7fab9aab64b58b5a8d21a0784e81b5480792aa2595f8ac26b"
+
+[docs_sha256]
+"content/commands/xadd.md" = "e089d86e0ba4408a18e158f7ec8bf36930787d2268a194a9711c99c8df1dd8b2"
+"content/commands/xlen.md" = "c5ff72781d6453fb64921b79d7a750809a39e0118252615443973d5eb82a99b1"
+"content/commands/xrange.md" = "b531bd65b3ff5ed37ac745bbb35d83db12120ef646e05f9a8d326201a397a5c7"
+"content/commands/xrevrange.md" = "39872236735f32878db1f87f631f39004556443bc72ac25ba0a9a95a8b3161ad"
+"content/commands/xdel.md" = "897293eaa729d535a39c845b05a03dd7a9eb97bb41c61e6fb2b806c73bbfe9df"
+
+[profile]
+release = "8.12.0"
+inventory_profile = "standalone-core"
+mode = "standalone-primary"
+platform = "linux/amd64 (LP64)"
+observations = ["logical reply or handler error", "key presence and type", "ascending live entries and last-generated ID"]
+assumptions = [
+  "A finite logical database with valid streams, no expiry, evictions, resource failures or concurrent external mutation.",
+  "Requests reach the handler after dispatch, arity and byte admission. Operands are decoded to the modeled types. Malformed byte tokens and option syntax are outside the fragment.",
+  "Argument counts and reply lengths fit the upstream representations. XADD field and value bytes total at most 1 GiB per entry. Above that guard Redis may create an empty key before reporting an error.",
+]
+excluded_observations = [
+  "Wire and session behavior, ACL and dispatch, notifications, layout and accounting, tombstones and consumer reference state",
+  "Persistence, replication, clustering, transactions and background mutation",
+]
+
+[model]
+value = "Silmaril/Servers/Redis/Data/Stream/Value.lean"
+defs = "Silmaril/Servers/Redis/Data/Stream/Defs.lean"
+theorems = "Silmaril/Servers/Redis/Data/Stream/Thms.lean"
+kernel_examples = "Silmaril/Servers/Redis/Data/Stream/Checks.lean"
+
+[empirical]
+kind = "sample differential check"
+runtime_pin = "reference.json#runtime.image"
+fixture = "tests/servers/redis-data/StreamDifferential.lean"
+runner = "tests/servers/redis-data/check_stream.py"
+commands = [
+  "lake build --wfail +Silmaril.Servers.Redis.Data.Stream.Checks +Silmaril.Servers.Redis.Data.Checks +Silmaril.Servers.Redis.Checks",
+  "python3 -B tests/servers/redis-data/check_stream.py",
+]
+stream_node_max_entries = [100, 1]
+observations = ["RESP2 replies including error text and null kind", "key presence and contents", "last-generated ID via XINFO STREAM", "total key count"]
+
+[[forms]]
+inventory_entry = "xadd"
+constructor = "xadd"
+form = "XADD key [NOMKSTREAM] explicit-id field value [field value ...]"
+coverage = "partial"
+excluded_forms = ["Automatic IDs including ms-*", "Trim, reference-policy and idempotency options"]
+redis_source = ["src/commands/xadd.json", "src/t_stream.c", "src/stream.h", "tests/unit/type/stream.tcl"]
+docs = "content/commands/xadd.md"
+
+[[forms]]
+inventory_entry = "xlen"
+constructor = "xlen"
+form = "XLEN key"
+coverage = "full"
+redis_source = ["src/commands/xlen.json", "src/t_stream.c", "tests/unit/type/stream.tcl"]
+docs = "content/commands/xlen.md"
+
+[[forms]]
+inventory_entry = "xrange"
+constructor = "xrange"
+form = "XRANGE key start end [COUNT count]"
+coverage = "partial"
+excluded_forms = ["Repeated COUNT options"]
+redis_source = ["src/commands/xrange.json", "src/t_stream.c", "src/networking.c", "tests/unit/type/stream.tcl"]
+docs = "content/commands/xrange.md"
+
+[[forms]]
+inventory_entry = "xrevrange"
+constructor = "xrevrange"
+form = "XREVRANGE key end start [COUNT count]"
+coverage = "partial"
+excluded_forms = ["Repeated COUNT options"]
+redis_source = ["src/commands/xrevrange.json", "src/t_stream.c", "src/networking.c", "tests/unit/type/stream.tcl"]
+docs = "content/commands/xrevrange.md"
+
+[[forms]]
+inventory_entry = "xdel"
+constructor = "xdel"
+form = "XDEL key id [id ...]"
+coverage = "full"
+redis_source = ["src/commands/xdel.json", "src/t_stream.c", "src/stream.h", "tests/unit/type/stream.tcl"]
+docs = "content/commands/xdel.md"
+
+[follow_on_interfaces]
+id_generation = "Wall-clock snapshot for *, automatic sequence for ms-* and overflow rules. Byte parsing and dispatch preserve operand error precedence."
+read = "Per-stream cursors, multi-key results and budgets for XREAD. BLOCK adds wait, wake, retry and timeout behavior."
+retention = "Exact XTRIM, group/reference policies, then layout and configuration for approximate trimming."
+metadata = "Entry counters, tombstone high-water mark, group cursors, PEL and consumer references for dependent observations and commands."
+resources = "Reply size and layout accounting and XADD oversized-entry failure after key creation."
+idempotency = "Producer state and configured retention settings, with history and time for deduplication."
