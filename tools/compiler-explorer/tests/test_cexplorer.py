@@ -934,6 +934,8 @@ class Server(Base):
 class ReplayTests(unittest.TestCase):
     """Exercise scheduling and failure propagation without substituting for kernel replay."""
 
+    EXPECTED_REPLAY_ROOTS = 23
+
     def run_replay(self, jobs="4", fail=""):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = pathlib.Path(tmp)
@@ -979,7 +981,15 @@ sys.exit(1 if module == os.environ["REPLAY_FAIL"] else 0)
                 else:
                     stops.append(module)
                     active -= 1
-            self.assertEqual(len(set(starts)), 18)
+            self.assertEqual(len(starts), self.EXPECTED_REPLAY_ROOTS)
+            self.assertEqual(len(set(starts)), self.EXPECTED_REPLAY_ROOTS)
+            self.assertTrue({
+                "Silmaril.Proofs.Compiler.C.Compact",
+                "Silmaril.Proofs.Compiler.C.CompactBody",
+                "Silmaril.Compiler.C.Compact.Thms",
+                "CompilesToExamples.Explorer.Compact.Checks",
+                "CompilesToExamples.Explorer.Compact.Core",
+            }.issubset(starts))
             self.assertCountEqual(starts, stops)
             self.assertEqual(active, 0)
             self.assertLessEqual(peak, int(jobs))
@@ -990,8 +1000,9 @@ sys.exit(1 if module == os.environ["REPLAY_FAIL"] else 0)
         failed = "Silmaril.Proofs.Compiler.Explorer.Basic"
         result, lines = self.run_replay(fail=failed)
         self.assertNotEqual(result.returncode, 0)
-        self.assertNotIn("leanchecker " + failed + ": ok", result.stdout)
-        self.assertEqual(sum(line.startswith("stop ") for line in lines), 18)
+        self.assertNotIn(f"kernel replay {failed}:", result.stdout)
+        self.assertIn(f"stop {failed}", lines)
+        self.assertEqual(sum(line.startswith("stop ") for line in lines), self.EXPECTED_REPLAY_ROOTS)
 
     def test_replay_rejects_invalid_concurrency(self):
         for jobs in ("0", "-1", "oops"):
