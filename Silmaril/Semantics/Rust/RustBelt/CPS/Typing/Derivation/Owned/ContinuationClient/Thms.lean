@@ -46,4 +46,12 @@ theorem lexical_jump_adequate :
     adequate .NotStuck (entry (mainValue lexical_jump_derived)) Heap.empty (fun _ _ => True) :=
   main_adequate lexical_jump_derived
 
+/-- The retry forwards the two-cell allocation through self, and the exit frees it. -/
+theorem recursive_jump_derived : Body "return" ["return"] [] recursiveJumpBody :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.recursive_jump_derived
+
+theorem recursive_jump_adequate :
+    adequate .NotStuck (entry (mainValue recursive_jump_derived)) Heap.empty (fun _ _ => True) :=
+  main_adequate recursive_jump_derived
+
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation

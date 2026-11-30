@@ -56,4 +56,28 @@ def lexicalJumpBody : Expr :=
   .letIn (.named "wide") (newExpr 2) <|
   .app (.var "relay") [.var "small", .var "wide"]
 
+/-- Replace the control box with a tag-1 box and jump with the same data owner. -/
+def recursiveJumpRetry : Expr :=
+  .letIn .anon (deleteExpr 1 (.var "flag")) <|
+  .letIn (.named "ready") (newExpr 1) <|
+  .letIn .anon (sumUnitExpr 1 (.var "ready")) <|
+  .app (.var "loop") [.var "data", .var "ready"]
+
+/-- Release both owners on tag 1 and return boxed unit. -/
+def recursiveJumpExit : Expr :=
+  .letIn .anon (deleteExpr 1 (.var "flag")) <|
+  .letIn .anon (deleteExpr 2 (.var "data")) <|
+  .letIn (.named "result") (newExpr 0) <|
+  .app (.var "return") [.var "result"]
+
+/-- Enter the recursive continuation with a tag-0 control box and a two-cell
+allocation. The retry threads that allocation to the cleanup arm. -/
+def recursiveJumpBody : Expr :=
+  .letCont (.named "loop") [.named "data", .named "flag"]
+    (.case (.read .na1 (.var "flag")) [recursiveJumpRetry, recursiveJumpExit]) <|
+  .letIn (.named "saved") (newExpr 2) <|
+  .letIn (.named "start") (newExpr 1) <|
+  .letIn .anon (sumUnitExpr 0 (.var "start")) <|
+  .app (.var "loop") [.var "saved", .var "start"]
+
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation
