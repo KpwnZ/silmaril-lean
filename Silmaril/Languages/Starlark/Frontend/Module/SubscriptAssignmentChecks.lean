@@ -28,6 +28,7 @@ public inductive StoreResult where
   | repeatCountOutOfRange (count : Int)
   | sequenceSizeLimit (size : Nat)
   | listSubtraction
+  | dictionaryUnionType
   | immutableTuple
   | guarded (frozen : Bool)
   | guardedValue (frozen : Bool)
@@ -344,12 +345,86 @@ public def loadedNumericAugmentControls : List StoreControl := [
     .augmentedArithmetic (.zeroDivisor .div) "floating-point division by zero", dictContents, [1,2], false⟩]
 
 private def moduleNameDivision := "n=1\nn/=2"
-private def dictInPlaceUnion := "def f():\n  d={'x':1}; alias=d; d|={'y':7}\n  return alias['y']\nout=f()"
-
 public def numericAugmentProfileControls : List (String × String × String × String) := [
   ("numeric-augment-go-rejects-module-name-rebinding", moduleNameDivision,
-    "validation", "cannot reassign global n"),
-  ("numeric-augment-go-dict-in-place-union", dictInPlaceUnion, "publication", "7")]
+    "validation", "cannot reassign global n")]
+
+public def dictionaryUnionControls : List StoreControl := [
+  ⟨"dictionary-union-ordered-overlap-and-fresh-slots", setup dictTarget ++
+    "right={'a':2,'c':9,'d':13}\njoined=note(1,alias)|note(2,right)\njoined['b']=20\n" ++
+    "out=joined['a'] if list(joined)==['b','a','c','d'] and right['a']==2 else 0",
+    .published 2, dictContents, [1,2], false⟩,
+  ⟨"dictionary-union-shares-child-values-with-fresh-outer-table", boxedSetup "{'a':value}" ++
+    "def f():\n  joined=note(1,alias)|note(2,{'a':[99],'b':value})\n" ++
+    "  joined['b'][0]=10\n  joined['b']=[11]\n  return joined['a'][0]+alias['a'][0]\nout=f()",
+    .published 109, .dictValue "a" [.inl 10], [1,2], false⟩,
+  ⟨"dictionary-union-uses-live-left-after-rhs-mutation", setup dictTarget ++
+    "def rhs():\n  alias['b']=12\n  alias['late']=4\n  return note(2,{'a':99,'new':5})\n" ++
+    "joined=note(1,alias)|rhs()\nout=joined['b']+joined['a']+joined['new']",
+    .published 116, .dict [("b",12),("a",8),("late",4)], [1,2], false⟩,
+  ⟨"dictionary-union-retains-original-tuple-and-float-key", setup listTarget ++
+    "left={}\nleft[(-0.0,'k')]=7\nleft['end']=8\nright={}\nright[(0,'k')]=9\n" ++
+    "right['next']=2\njoined=left|right\nks=list(joined)\n" ++
+    "out=ks[0][0] if len(ks)==3 and joined[(0,'k')]==9 and ks[1]=='end' and ks[2]=='next' else 99",
+    .publishedFloat 0x8000000000000000, listContents, [], false⟩,
+  ⟨"dictionary-union-distinguishes-unequal-colliding-keys", setup listTarget ++
+    "left={}\nleft[0]=7\nright={}\nright[4294967296]=9\njoined=left|right\n" ++
+    "out=joined[0]+joined[4294967296] if list(joined)==[0,4294967296] else 0",
+    .published 16, listContents, [], false⟩,
+  ⟨"dictionary-union-reads-an-active-dictionary", setup dictTarget ++
+    "def f():\n  for key in alias:\n    joined=alias|note(1,{'c':9})\n    return len(joined)\nout=f()",
+    .published 3, dictContents, [1], false⟩,
+  ⟨"dictionary-union-rhs-error-preserves-mutation", setup dictTarget ++
+    "def rhs():\n  alias['a']=99\n  return len(note(2,9))\n" ++
+    "out=note(1,alias)|rhs()\nalias['b']=100",
+    .operandFailure, .dict [("b",7),("a",99)], [1,2], true⟩,
+  ⟨"dictionary-union-mixed-carriers-fail-after-both-operands", setup dictTarget ++
+    "out=note(1,alias)|note(2,3)\nalias['a']=99",
+    .expressionArithmetic (.binaryType .bitOr) "unknown binary op: dict | int", dictContents, [1,2], true⟩,
+  ⟨"dictionary-in-place-union-keeps-lexical-alias-and-self-union", setup dictTarget ++
+    "def f(d):\n  (d)|=note(1,{'a':20,'c':9})\n  d|=note(2,d)\n  d['b']=100\n  return len(d)\nout=f(alias)",
+    .published 3, .dict [("b",100),("a",20),("c",9)], [1,2], false⟩,
+  ⟨"module-indexed-dictionary-in-place-union-keeps-old-inner-reference", setup dictTarget ++
+    "outer={'d':alias}\ndef rhs():\n  outer['d']={}\n  return note(3,{'a':99,'c':10})\n" ++
+    "note(1,outer)[note(2,'d')]|=rhs()\nout=outer['d']['c']",
+    .published 10, .dict [("b",7),("a",99),("c",10)], [1,2,3], false⟩,
+  ⟨"dictionary-in-place-union-retains-change-before-immutable-outer-store", setup dictTarget ++
+    runStore "note(1,(alias,))[note(2,0)]|=note(3,{'a':11,'c':10})",
+    .immutableTuple, .dict [("b",7),("a",11),("c",10)], [1,2,3], true⟩,
+  ⟨"dictionary-in-place-union-active-guard-even-for-empty-right", setup dictTarget ++
+    runStore "d=alias\n  for key in alias:\n    d|=note(1,{})",
+    .guarded false, dictContents, [1], true⟩]
+
+public def loadedDictionaryUnionControls : List StoreControl := [
+  ⟨"dictionary-union-of-frozen-operands-produces-editable-result",
+    "load('pkg:frozen-store', imported='table')\n" ++ setup "imported|imported" ++
+    "alias['b']=note(1,100)\nout=len(alias)",
+    .published 2, .dict [("b",100),("a",8)], [1], false⟩,
+  ⟨"dictionary-in-place-union-admits-frozen-right",
+    "load('pkg:frozen-store', imported='table')\n" ++ setup "{'b':100,'c':9}" ++
+    "outer=[alias]\nouter[0]|=note(1,imported)\nout=len(alias)",
+    .published 3, .dict [("b",7),("c",9),("a",8)], [1], false⟩,
+  ⟨"dictionary-in-place-union-frozen-guard-even-for-empty-right", loadedSetup "table" ++
+    runStore "d=alias; d|=note(1,{}); note(2,0)",
+    .guarded true, dictContents, [1], false⟩,
+  ⟨"dictionary-in-place-union-type-error-precedes-frozen-guard", loadedSetup "table" ++
+    runStore "d=alias; d|=note(1,3); note(2,0)",
+    .dictionaryUnionType, dictContents, [1], false⟩]
+
+private def deepUnionInputs :=
+  "def deep(x):\n  for i in range(10):\n    x=(x,)\n  return x\n" ++
+  "key=deep(0)\nleft={'x':1}\nleft[key]=5\nright={'before':2}\nright[key]=9\nright['after']=3\n"
+
+private def deepOrdinaryUnion := deepUnionInputs ++
+  "joined=left|right\nout=len(joined)*100+(joined['after'] if 'after' in joined else 0)"
+
+private def deepInPlaceUnion := deepUnionInputs ++
+  "def f(d):\n  d|=right\n  return len(d)*100+(d['after'] if 'after' in d else 0)\nout=f(left)"
+
+public def dictionaryUnionProfileControls : List (String × String × String × String) := [
+  ("dictionary-go-union-suppresses-deep-key-error-and-retains-prefix", deepOrdinaryUnion, "publication", "300"),
+  ("dictionary-go-in-place-union-suppresses-deep-key-error-and-retains-prefix", deepInPlaceUnion, "publication", "300")]
+
 
 public def subscriptReadControls : List StoreControl := [
   ⟨"subscript-read-function-contexts", setup listTarget ++ "def id(x):\n  return x\n" ++
@@ -761,11 +836,6 @@ public def bitwiseExpressionControls : List StoreControl := [
     "out=len(note(1,9)) << note(2,-1)\nalias[0]=99",
     .operandFailure, listContents, [1], true⟩]
 
-private def dictUnionExpression := "out=7 if {'a':0} | {} == {'a':0} else 0"
-
-public def bitwiseExpressionProfileControls : List (String × String × String × String) := [
-  ("bitwise-go-dict-union", dictUnionExpression, "publication", "7")]
-
 private def assignmentExpression (text : String) : Option Functions.Lowering.Resolve.SourceExpr := do
   let parsed ← (parseUtf8 text.toUTF8).toOption
   match parsed.toCommands with
@@ -961,6 +1031,7 @@ private def errorMatches (target : Lists.Value) (value : Option Lists.Value)
   | .repeatCountOutOfRange want, .repeatCountOutOfRange actual => actual == want
   | .sequenceSizeLimit want, .sequenceSizeLimit actual => actual == want
   | .listSubtraction, .augmentedType .sub (.list address) (.scalar (.int 9)) => value == some (.list address)
+  | .dictionaryUnionType, .augmentedType .bitOr (.dict address) (.scalar (.int 3)) => target == .dict address
   | .immutableTuple, .assignmentTarget => true
   | .guarded true, .frozen address | .guarded false, .activeIteration address => target.address? == some address
   | .guardedValue true, .frozen address | .guardedValue false, .activeIteration address =>
@@ -1053,7 +1124,9 @@ private def runLoadedModuleIndex (control : StoreControl) (preload : Bool) : Boo
 #guard nameAugmentControls.all runPlain && frozenNameAugmentControls.all runFrozen
 #guard moduleIndexedControls.all runPlain
 #guard numericAugmentControls.all runPlain
-#guard (loadedModuleIndexedControls ++ loadedNumericAugmentControls ++ loadedSequenceArithmeticControls).all fun control =>
+#guard dictionaryUnionControls.all runPlain
+#guard (loadedModuleIndexedControls ++ loadedNumericAugmentControls ++ loadedSequenceArithmeticControls ++
+    loadedDictionaryUnionControls).all fun control =>
   runLoadedModuleIndex control false && runLoadedModuleIndex control true
 #guard subscriptReadControls.all runPlain
 #guard sliceReadControls.all runPlain
@@ -1080,9 +1153,11 @@ private def runLoadedModuleIndex (control : StoreControl) (preload : Bool) : Boo
 
 #guard floatExpressionControls.all runPlain
 #guard bitwiseExpressionControls.all runPlain
-#guard match runUtf8 dictUnionExpression.toUTF8 with
-  | .ok (.error (.runtime (.scalarOperation (.binaryType .bitOr))) _) => true
+#guard [deepOrdinaryUnion, deepInPlaceUnion].all fun text =>
+  match runUtf8 text.toUTF8 with
+  | .ok (.ok published _) => published.exports.lookup "out" == some (int 403)
   | _ => false
+
 #guard match runUtf8 "out=1e-5000".toUTF8 with
   | .error (.frontend ⟨.invalidFloat, _⟩) => true
   | _ => false
@@ -1194,10 +1269,6 @@ public def subscriptAssignmentSyntax : List (String × String × Bool) := [
 
 #guard subscriptAssignmentSyntax.all fun (_, source, _) => (frontendDiagnostic source).isSome
 #guard (frontendDiagnostic moduleNameDivision).isSome
-#guard match runUtf8 dictInPlaceUnion.toUTF8 with
-  | .ok (.error (.runtime (.augmentedType .bitOr (.dict _) (.dict _))) _) => true
-  | _ => false
-
 /-- Go parses these targets and rejects them in resolution. Lean rejects them at intake. -/
 public def sliceTargetControls : List (String × String) := [
   ("slice-function-target-rejected", "def f(xs):\n  xs[:1]=2"),

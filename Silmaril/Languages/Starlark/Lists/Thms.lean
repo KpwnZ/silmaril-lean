@@ -9,6 +9,7 @@ import Silmaril.Proofs.Languages.Starlark.Lists.Eval
 import Silmaril.Proofs.Languages.Starlark.Lists.Freeze
 import Silmaril.Proofs.Languages.Starlark.Lists.Range
 import Silmaril.Proofs.Languages.Starlark.Lists.Sequence
+import Silmaril.Proofs.Languages.Starlark.Lists.Union
 
 public section
 
@@ -97,5 +98,41 @@ theorem repeatContainer_of_fields {elements : Address → Meaning (List Value)}
       | .ok copies => pack (repeatFields fields copies) state
       | .error error => .error error state :=
   Proofs.Languages.Starlark.Lists.repeatContainer_of_fields pack address count state fields read
+
+theorem unionEntries_unique (left right : List Entry) (unique : Comparison.UniqueKeyCodes left) :
+    Comparison.UniqueKeyCodes (unionEntries left right) :=
+  Proofs.Languages.Starlark.Lists.unionEntries_unique left right unique
+
+/-- Union retains every left key in order, then appends right keys absent from the left. -/
+theorem unionEntries_keys (left right : List Entry) (unique : Comparison.UniqueKeyCodes right) :
+    (unionEntries left right).map Entry.key =
+      left.map Entry.key ++ (right.filter fun entry => (findEntry entry.keyCode left).isNone).map Entry.key :=
+  Proofs.Languages.Starlark.Lists.unionEntries_keys left right unique
+
+/-- A right hit supplies the value. An overlapping left entry supplies the stored key and code. -/
+theorem findEntry_unionEntries (code : Key) (left right : List Entry)
+    (unique : Comparison.UniqueKeyCodes right) :
+    findEntry code (unionEntries left right) =
+      match findEntry code right with
+      | none => findEntry code left
+      | some entry => some ((findEntry code left).elim entry fun old => { old with value := entry.value }) :=
+  Proofs.Languages.Starlark.Lists.findEntry_unionEntries code left right unique
+
+/-- Ordinary union appends a mutable dictionary cell and retains the old heap. -/
+theorem unionDict_of_entries (state : State) (left right : Address) (lhs rhs : List Entry)
+    (leftRead : dictEntries left state = .ok lhs state) (rightRead : dictEntries right state = .ok rhs state) :
+    unionDict left right state =
+      .ok (.dict state.heap.size) { state with heap := state.heap.push ⟨.dict (unionEntries lhs rhs), false⟩ } :=
+  Proofs.Languages.Starlark.Lists.unionDict_of_entries state left right lhs rhs leftRead rightRead
+
+/-- In-place union checks the left guards and only edits that cell on success. -/
+theorem unionDictInPlace_of_entries (state : State) (left right : Address) (lhs rhs : List Entry)
+    (frozen : Bool) (leftCell : state.heap[left]? = some ⟨.dict lhs, frozen⟩)
+    (rightRead : dictEntries right state = .ok rhs state) :
+    unionDictInPlace left right state =
+      if frozen then .error (.frozen left) state
+      else if state.iterators.contains left then .error (.activeIteration left) state
+      else .ok (.dict left) { state with heap := state.heap.setIfInBounds left ⟨.dict (unionEntries lhs rhs), false⟩ } :=
+  Proofs.Languages.Starlark.Lists.unionDictInPlace_of_entries state left right lhs rhs frozen leftCell rightRead
 
 end Silmaril.Languages.Starlark.Lists

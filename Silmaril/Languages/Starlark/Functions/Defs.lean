@@ -231,9 +231,11 @@ def applyIndexedAdd : Lists.Value → Lists.Value → Meaning Lists.Value
   | left, right => applyScalarAugmented .add left right
 
 /-- The shared operation for direct name and indexed augmentation. Numeric
-operations reuse the scalar expressions, and list addition can edit the heap. -/
+operations reuse the scalar expressions. List addition and dictionary union
+have their own in-place cases. -/
 def applyAugmented : AugmentedOp → Lists.Value → Lists.Value → Meaning Lists.Value
   | .add, left, right => applyIndexedAdd left right
+  | .bitOr, .dict left, .dict right => unionDictInPlace left right
   | op, left, right => applyScalarAugmented op left right
 
 abbrev applyIndexedAugment := applyAugmented
