@@ -1,4 +1,5 @@
 module
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Thms
 
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Fair.Thms
@@ -2519,6 +2520,206 @@ private theorem spin_literal_birth_fair (safe : Fork.Finite.Safe spinProgram (en
   refine ⟨run, fair, firstEnd ▸ rfl, ?_, secondEnd ▸ mainReturned, eqS ▸ ⟨source, sourceFair⟩⟩
   rw [firstEnd]
   exact ⟨e, congrArg some mainAt⟩
+
+private def childPlan : Fork.Family.Spin.Tree.Plan :=
+  .last [] [additional] (.val []) (.val []) forkChild forkChild
+
+private def rootPlan : Fork.Family.Spin.Tree.Plan :=
+  .spawn [] (.val []) (.val []) childPlan
+
+private def nestedPlans : Fork.Family.Spin.Tree.Plans := [some rootPlan, none, none]
+
+private def nestedChild : Source.Expr := seq (.fork forkChild) (.val [])
+
+private def nestedStart (side : Bool) : Example18.Pool :=
+  pool (Scheduled.initial aliased (1, 0) 1 (.val []) (.val []) side)
+    [.inl (seq (.fork nestedChild) (.val [])), .inr (.val []), .inl Readers.Loop.call]
+
+private theorem nested_entry : ∃ block, Policy (entrySpinModel block) spinFootprints ∧
+    Fork.Family.Spin.Entry.Programs (entrySpinModel block) spinSite ∧
+    Fork.Family.Spin.Tree.Related (entrySpinModel block) spinSite spinFootprints nestedPlans
+      (nestedStart true) (nestedStart false) := by
+  have peers : Fork.Family.Spin.Tree.InitialPeers Eq spinSite spinFootprints nestedPlans
+      (nestedStart true) (nestedStart false) := by
+    refine ⟨rfl, ⟨rfl, rfl, ?_⟩, rfl, rfl, .call, ?_⟩
+    · intro j f found
+      have ready := spin_permit_at found
+      rcases spin_footprint found with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+        exact ⟨_, _, rfl, rfl, .done, ready, ready⟩
+    · intro j plan found
+      rcases j with _ | (_ | (_ | j))
+      · cases Option.some.inj (Option.some.inj found)
+        refine ⟨⟨.done, by simp, .done, by simp, .write ?_ rfl .done⟩, rfl, rfl, rfl⟩
+        simp
+      · cases Option.some.inj found
+      · cases Option.some.inj found
+      · simp [nestedPlans] at found
+  exact Fork.Family.Spin.Tree.literal_related aliased_related aliased_wf aliased_wf incoming incoming
+    (byte (1, 0)) (fun _ _ _ _ impossible => nomatch impossible) entryBase_tables rfl rfl rfl
+    rfl rfl (fun _ impossible => impossible.elim) (fun _ impossible => impossible.elim) rfl peers
+    (fun {_ _} atPlace {_} member =>
+      let separate := spin_policy.permit atPlace member
+      ⟨separate.protectedBlock, separate.publicByte, fun _ impossible => impossible.elim⟩)
+    spin_policy.disjoint
+
+private def nestedMid (main : PhaseScheduler.Slot) : Example18.Pool :=
+  pool main [afterOldPeer, .inr (.val []), .inl Readers.Loop.discard, .inl nestedChild]
+
+private def nestedFirstSchedule : List Nat := [3, 1, 3] ++ List.replicate 12 0
+
+/-- The child gets a physical slot during the first round, and still
+owes its nested birth at the beginning of the next round. -/
+private theorem nested_first_round :
+    ∃ main : PhaseScheduler.Slot, Fork.Finite.Steps spinProgram (nestedStart true) nestedFirstSchedule (nestedMid main) ∧
+      Fork.Fair.Covers (nestedStart true) nestedFirstSchedule ∧
+      (∃ e, main.1 = .inl e ∧ FiniteCode e) ∧ StablePermit additional main.2 := by
+  obtain ⟨block, atFT, _, fresh, entry, _, _, _⟩ :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Init.literal_alias_prefixes
+      (programT := spinProgram) (programS := spinProgram) (allowed := fun _ => False) (resultRel := Eq)
+      (argFT := .val []) (argFS := .val []) (argGT := .val []) (argGS := .val [])
+      aliased_related aliased_wf aliased_wf incoming incoming (byte (1, 0))
+      (fun _ _ _ _ impossible => nomatch impossible) (fun _ no => no.elim) (fun _ no => no.elim)
+  have moved := (transport (p := p) (v := .integer 20) (by decide)
+    (Nat.ne_of_lt (fresh.above p.location (by decide))) (by rfl) entry).1
+  have kept := (transport (p := additional) (v := .integer 40) (by decide)
+    (Nat.ne_of_lt (fresh.above additional.location (by decide))) (by rfl) moved).2
+  have ready := Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve kept
+    (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
+      (before := aliased) ⟨rfl, rfl⟩ (family_permit (b := 4) (by decide) (by decide)))
+  refine ⟨_, ?_, ?_, ⟨_, rfl, ?_⟩, ready⟩
+  · refine .cons (spin_dispatch rfl) (.cons (Fork.fork_selected (i := 1) rfl) ?_)
+    exact .cons (spin_write rfl (family_permit (b := 2) (by decide) (by decide)))
+      (Fork.Finite.of_scheduled (prefix_pool moved _))
+  · intro i ⟨e, found⟩
+    have bound : i < 4 := (List.getElem?_eq_some_iff.mp found).1
+    have indexes : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
+    rcases indexes with rfl | rfl | rfl | rfl <;> first | decide | cases found
+  · exact ⟨⟨.inl rfl, rfl⟩, Scheduled.Read.after_f_code _ _ _ true⟩
+
+private def nestedGrandchild (main : PhaseScheduler.Slot) : Example18.Pool :=
+  bornPeer (spinDiscard (returnChild (nestedMid main) 1)) 4 (.val []) forkChild
+
+private def nestedPeersDone (main : PhaseScheduler.Slot) : Example18.Pool :=
+  returnChild (writeChild (returnChild (nestedGrandchild main) 4) 5 additional 40) 5
+
+private theorem nested_finish_peers (main : PhaseScheduler.Slot) (ready : StablePermit additional main.2) :
+    Fork.Finite.Steps spinProgram (nestedMid main) [1, 3, 4] (nestedGrandchild main) ∧
+    Fork.Finite.Steps spinProgram (nestedGrandchild main) [4, 5, 5] (nestedPeersDone main) := by
+  exact ⟨.cons (live_child_return (i := 1) rfl)
+      (.cons (spin_discard rfl) (.cons (Fork.fork_selected (i := 4) rfl) .refl)),
+    .cons (live_child_return (i := 4) rfl)
+      (.cons (live_child_store (i := 5) rfl ready) (.cons (live_child_return (i := 5) rfl) .refl))⟩
+
+/-- On the literal pools, a birth transfers the next certificate to slot
+four. Selecting four then spends the last birth and appends the grandchild
+at slot five. The two fork matches need no source safety assumption. -/
+private theorem nested_birth_pair :
+    ∃ block firstT firstS lastT lastS,
+      let m := entrySpinModel block
+      Fork.Step (installed m spinSite).targetProgram (nestedStart true) 1 [nestedChild] firstT ∧
+      Fork.Step (installed m spinSite).sourceProgram (nestedStart false) 1 [nestedChild] firstS ∧
+      Fork.Step (installed m spinSite).targetProgram firstT 4 [forkChild] lastT ∧
+      Fork.Step (installed m spinSite).sourceProgram firstS 4 [forkChild] lastS ∧
+      firstT.threads[4]? = some (.inl nestedChild) ∧
+      lastT.threads[5]? = some (.inl forkChild) ∧ lastS.threads[5]? = some (.inl forkChild) ∧
+      Fork.Family.Spin.Tree.remaining (Fork.Family.Spin.Tree.consume
+        (Fork.Family.Spin.Tree.consume nestedPlans 0 rootPlan) 3 childPlan) = 0 := by
+  obtain ⟨block, policy, _, related⟩ := nested_entry
+  let m := entrySpinModel block
+  let firstT := bornPeer (nestedStart true) 1 (.val []) nestedChild
+  have first : Fork.Step (installed m spinSite).targetProgram (nestedStart true) 1 [nestedChild] firstT :=
+    Fork.fork_selected (i := 1) rfl
+  obtain ⟨_, policy', firstS, paired, after, spent⟩ :=
+    Fork.Family.Spin.Tree.match_birth (j := 0) (plan := rootPlan) policy related rfl first
+  let lastT := bornPeer firstT 4 (.val []) forkChild
+  have second : Fork.Step (installed m spinSite).targetProgram firstT 4 [forkChild] lastT :=
+    Fork.fork_selected (i := 4) rfl
+  obtain ⟨_, _, lastS, paired', _, spent'⟩ :=
+    Fork.Family.Spin.Tree.match_birth (j := 3) (plan := childPlan) policy' after rfl second
+  have zero : Fork.Family.Spin.Tree.remaining (Fork.Family.Spin.Tree.consume
+      (Fork.Family.Spin.Tree.consume nestedPlans 0 rootPlan) 3 childPlan) = 0 := by
+    change Fork.Family.Spin.Tree.remaining (Fork.Family.Spin.Tree.consume
+      (Fork.Family.Spin.Tree.consume nestedPlans 0 rootPlan) 3 childPlan) + 1 =
+      Fork.Family.Spin.Tree.remaining (Fork.Family.Spin.Tree.consume nestedPlans 0 rootPlan) at spent'
+    change Fork.Family.Spin.Tree.remaining (Fork.Family.Spin.Tree.consume nestedPlans 0 rootPlan) + 1 = 2 at spent
+    omega
+  exact ⟨block, _, _, _, _, first, paired.sourceStep, second, paired'.sourceStep, rfl, rfl,
+    paired'.childSlots.2, zero⟩
+
+/-- The child selected in round two really forks. The grandchild stores
+and returns, and only the physical spin slot runs in the infinite tail. -/
+private theorem nested_literal_fair (safe : Fork.Finite.Safe spinProgram (nestedStart false)) :
+    ∃ target : Fork.Fair.Run spinProgram (nestedStart true),
+      target.Fair ∧ (target.pool 1).threads.length = 5 ∧ Fork.activeAt (target.pool 1) 4 ∧
+      (target.pool 2).threads.length = 6 ∧ (target.pool 2).threads[5]? = some (.inr (.val [])) ∧
+      (target.pool 2).threads[0]? = some (.inr (.val [])) ∧
+      (∃ source : Fork.Fair.Run spinProgram (nestedStart false), source.Fair) := by
+  obtain ⟨block, policy, programs, related⟩ := nested_entry
+  let m := entrySpinModel block
+  have eqT : (installed m spinSite).targetProgram = spinProgram := entrySpin_program block
+  have eqS : (installed m spinSite).sourceProgram = spinProgram := eqT
+  have realSafe : Fork.Finite.Safe (installed m spinSite).sourceProgram (nestedStart false) := eqS.symm ▸ safe
+  have adequacy := Fork.Family.Spin.Tree.adequacy programs policy related realSafe
+  have targetSafe : Fork.Finite.Safe spinProgram (nestedStart true) := eqT ▸ adequacy.targetSafe
+  have noFork {xs a b spawned} (run : Fork.Finite.Steps spinProgram (nestedStart true) xs a)
+      (edge : Fork.Step spinProgram a 0 spawned b) : spawned = [] := by
+    obtain ⟨_, _, _, _, _, sourceRun, policy', after, _⟩ :=
+      Fork.Family.Spin.Tree.match_steps programs policy related realSafe (eqT.symm ▸ run)
+    exact (Fork.Family.Spin.Tree.match_caller programs policy' after
+      (Fork.Finite.reachable_safe realSafe sourceRun) (eqT.symm ▸ edge)).1
+  obtain ⟨main, first, firstFair, ⟨e, mainAt, code⟩, ready⟩ := nested_first_round
+  obtain ⟨two, three⟩ := nested_finish_peers main ready
+  let middle := nestedMid main
+  let peersDone := nestedPeersDone main
+  have churn := Fork.Finite.append two three
+  have reached := Fork.Finite.append first churn
+  have callerAt : peersDone.threads[0]? = some (.inl e) := congrArg some mainAt
+  obtain ⟨n, last, v, tail, mainReturned, length, other⟩ :=
+    finish_spin_caller targetSafe (fun run step => noFork run step) reached callerAt
+      (fun e' h => (Sum.inl.inj h) ▸ code)
+  have round := Fork.Finite.append churn tail
+  have overall := Fork.Finite.append first round
+  obtain ⟨_, _, _, _, _, _, empty, _⟩ := adequacy.returns (eqT.symm ▸ overall) mainReturned
+  rw [empty] at mainReturned
+  obtain ⟨_, _, _, _, _, _, _, final, _⟩ :=
+    Fork.Family.Spin.Tree.match_steps programs policy related realSafe (eqT.symm ▸ overall)
+  obtain ⟨_, _, _, _, frames, _⟩ := final.framed
+  obtain ⟨_, _, _, _, _, permitT, _⟩ := frames.atPeer final.loopPlace
+  have looping : last.threads[3]? = some (.inl Readers.Loop.call) := other 3 (by decide)
+  have childDone : last.threads[5]? = some (.inr (.val [])) := other 5 (by decide)
+  have onlyLoop (i : Nat) (live : Fork.activeAt last i) : i = 3 := by
+    obtain ⟨expr, found⟩ := live
+    have bound := (List.getElem?_eq_some_iff.mp found).1
+    rw [length] at bound
+    change i < 6 at bound
+    have indexes : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 := by omega
+    rcases indexes with rfl | rfl | rfl | rfl | rfl | rfl
+    · rw [mainReturned] at found
+      cases found
+    · rw [other 1 (by decide)] at found; cases found
+    · rw [other 2 (by decide)] at found; cases found
+    · rfl
+    · rw [other 4 (by decide)] at found; cases found
+    · rw [childDone] at found; cases found
+  have nextFair : Fork.Fair.Covers middle (([1, 3, 4] ++ [4, 5, 5]) ++ List.replicate n 0) := by
+    intro i ⟨expr, found⟩
+    have bound : i < 5 := (List.getElem?_eq_some_iff.mp found).1
+    have indexes : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 := by omega
+    rcases indexes with rfl | rfl | rfl | rfl | rfl
+    · have positive : n ≠ 0 := by
+        intro eq
+        subst n
+        cases tail
+        rw [callerAt] at mainReturned
+        cases mainReturned
+      exact List.mem_append_right _ (List.mem_replicate.mpr ⟨positive, rfl⟩)
+    all_goals first | exact List.mem_append_left _ (of_decide_eq_true rfl) | cases found
+  obtain ⟨run, fair, firstEnd, secondEnd⟩ := repeated_spin_rounds first firstFair (by decide) round
+    nextFair (by simp) onlyLoop looping (permitT p (by simp [spinSite]))
+  obtain ⟨source, sourceFair, _⟩ := Fork.Family.Spin.Tree.match_rounds programs policy related realSafe
+    (eqT.symm ▸ run) (change_fair_program eqT.symm run fair)
+  exact ⟨run, fair, firstEnd ▸ rfl, firstEnd ▸ ⟨_, rfl⟩, secondEnd ▸ length,
+    secondEnd ▸ childDone, secondEnd ▸ mainReturned, eqS ▸ ⟨source, sourceFair⟩⟩
 
 end GrowingSpin
 
