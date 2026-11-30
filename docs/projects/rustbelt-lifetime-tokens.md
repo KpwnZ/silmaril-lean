@@ -205,9 +205,15 @@ with the other half, and recombines them into the full token at `κ`.
   projection. These semantic type proofs, the shared projection, and the
   fractured/shared accessor rules remain open. [Unique monotonicity][unique-mono] ·
   [Shared type and shortening][shared-mono]
-- The source `tctx_borrow` constructs the unique reference with `bor_create`
-  and uses its death continuation for the blocked owner. `tctx_reborrow_uniq`
-  needs `rebor` to restore the blocked longer reference on death.
+- `tctx_borrow` uses `bor_create` to change a hasty owned pointer into a
+  unique reference and a blocked owner at the same path. Freeability stays
+  with the blocked owner, and `unblock_tctx_head` returns the original
+  ownership after death while preserving the context tail. The clients
+  check a typed write from a one-cell box and restoration after ending a
+  fresh singleton lifetime. [Lean declarations][borrow-thms] ·
+  [Clients][borrow-checks] · [Frozen rule][source-tctx-borrow]
+- `tctx_reborrow_uniq` needs `rebor` to restore the blocked longer reference
+  on death.
   `type_deref_uniq_uniq_instr` uses `bor_acc` for the pointer cell and
   `bor_shorten` for the unnested borrow. It also needs `bor_exists`,
   `bor_sep`, `bor_persistent_tok`, `bor_unnest`, and `lft_incl_glb`.
@@ -269,9 +275,6 @@ restore the caller's mask `E` containing `↑lftN`.
   The recursive predecessor construction operates on the indexed resources
   furnished by the low-level rules.
   [Source reborrow creation][reborrow-creation] · [Lifetime signatures][borrow-sig]
-- The source `tctx_borrow` still needs to connect `bor_create` and its death
-  continuation to the unique-reference ownership and blocked context.
-  [Source reference creation][reference-typing]
 - The CPS model has a WP adequacy bridge and closed soundness from semantic
   typing of `main`. Semantic typing proofs for the remaining language rules,
   including lifetime creation and ending, are needed to cover the source
@@ -282,7 +285,8 @@ restore the caller's mask `E` containing `↑lftN`.
 
 ```sh
 lake build --wfail +Silmaril.Semantics.Rust.RustBelt.Lifetime.Checks \
-  +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Checks
+  +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Checks \
+  +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Checks
 scripts/check-layout.sh
 ```
 
@@ -333,6 +337,9 @@ scripts/check-layout.sh
 [shorten]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/primitive.v#L415-419
 [derived-accessors]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L55-74
 [reference-typing]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/borrow.v#L15-195
+[source-tctx-borrow]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/borrow.v#L15-24
+[borrow-thms]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Borrow/Thms.lean
+[borrow-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Borrow/Checks.lean
 [unique-type]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/uniq_bor.v#L11-22
 [unique-mono]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/uniq_bor.v#L48-67
 [unique-reborrow]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/uniq_bor.v#L112-121
