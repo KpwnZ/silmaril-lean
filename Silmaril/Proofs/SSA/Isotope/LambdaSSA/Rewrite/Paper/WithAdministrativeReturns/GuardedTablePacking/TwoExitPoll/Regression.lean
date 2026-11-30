@@ -1,5 +1,7 @@
 module
 
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Refinement.Ordered.Source.Institution.Compile.Thms
+
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Refinement.Ordered.Source.Institution.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Refinement.Ordered.Source.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Refinement.Ordered.Thms
@@ -1746,6 +1748,51 @@ example : check (sentence.map (fun _ => false)) = true := by decide
 
 example : check ((⟨3, 1, 1, spinningArm, nestedProbe false⟩ : Sentence).map Bool.not) = true :=
   check_map (by decide) Bool.not
+
+/-- Both nested workers make the same transfers. Collapsing their opcodes
+changes which of the two allocated workers is selected by the right arm. -/
+private def duplicateWorkers : RetainedBit.FiniteTrees.Silent.Cycles.Table 1 3 where
+  start := 1
+  program i :=
+    let worker := fun op => RetainedBit.FiniteTrees.Program.ask op (fun h => h 0)
+      (.stop fun h => .jump 1 (!(h 0))) (.stop fun h => .exit 2 (h 0))
+    if i = 1 then .ask true (fun h => h 0) (worker false) (worker true)
+    else .stop fun h => .jump 0 (!(h 0))
+
+private def workerTarget (p : Pending.Outline.Compiled 3) : Option Nat :=
+  match p.select false with
+  | .exit .. => none
+  | .jump j => Fin.cases none (fun i =>
+      match p.table.reply i true false with
+      | .jump k => some k.val
+      | .exit .. => none) j
+
+private theorem constant_map_changes_worker :
+    Pending.Outline.compile (mapTable (fun _ => false) duplicateWorkers) duplicateWorkers.start ≠
+      Unit.mapPresentation (fun _ => false)
+        (Pending.Outline.compile duplicateWorkers duplicateWorkers.start) := by
+  intro equal
+  have different :
+      workerTarget (Pending.Outline.compile (mapTable (fun _ => false) duplicateWorkers) duplicateWorkers.start) ≠
+        workerTarget (Unit.mapPresentation (fun _ => false)
+          (Pending.Outline.compile duplicateWorkers duplicateWorkers.start)) := by decide
+  exact different (congrArg workerTarget equal)
+
+private def workerSentence : Sentence := ⟨3, 1, 1, duplicateWorkers, opcodeCycle true⟩
+
+example : Compile.translate (workerSentence.map Bool.not) =
+    (Compile.translate workerSentence).map Bool.not :=
+  Compile.translate_map _ _
+
+example : Compile.translate (workerSentence.map (fun _ => false)) =
+    (Compile.translate workerSentence).map (fun _ => false) :=
+  Compile.translate_map _ _
+
+example : Unit.Satisfies taggedModel (Compile.translate (workerSentence.map Bool.not)) ↔
+    Satisfies (taggedModel.reduct Bool.not) workerSentence :=
+  (Compile.satisfaction _ _).trans (satisfaction _ _ _)
+
+example : (Compile.literal (sentence.map (fun _ => false))).check = true := by decide
 
 end RefinementInstitution
 

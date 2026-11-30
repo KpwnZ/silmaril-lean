@@ -77,7 +77,7 @@ theorem check_map {s : Sentence} (h : check s = true) (f : Bool → Bool) : chec
 
 /-- The existing tagged observer, with the same pointed iteration used in
 the source checker theorem. -/
-noncomputable def taggedModel : Model where
+@[expose] noncomputable def taggedModel : Model where
   carrier := Trace
   monad := inferInstance
   lawful := inferInstance
