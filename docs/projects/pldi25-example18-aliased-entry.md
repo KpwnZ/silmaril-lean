@@ -68,6 +68,38 @@ to the source activation store, source safety rules it out there.
 The selected runs use related program tables, an installed source
 `f`, related arguments, and the disjoint public-store policy. The proof
 ends at the Active `g` dispatch. Its endpoint can use the existing
-Active-phase rules for `g` and the suffix. A ranked observation theorem
-from aliased InitCall still needs an alias-aware replacement for the
-singleton Reserved phase and its universally matched activation steps.
+Active-phase rules for `g` and the suffix.
+
+## Universal one-slot matching
+
+`PhaseScheduler.Aliases.Phase` relates the actual `f` dispatch and body
+steps, then the four literal activation redexes. For each actual target
+callee step, the existing finite callee matcher preserves the ordered
+cousin allocation and caller frame. A callee match with zero source
+steps strictly decreases the existing syntax rank.
+
+At activation the target copy and dereference are inverted against the
+checked one-step loads. At the store the reachable source pool is safe,
+so its running slot has an actual store step. `Activation.cousin_store_of_step`
+inverts that step, computes the exact source sparse successor, and
+transports the write to the target. Inversion and determinism of the
+target store fix its actual successor. The poison let is also inverted.
+Each of the four target microsteps has one source step. After the let,
+the relation enters the existing Active `g` phase and uses its
+publication, call exit, and return rules.
+[Phase statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/PhaseScheduler/Aliases/Thms.lean)
+
+`Entry.Scheduled.init_call_refines_with_aliases` feeds the literal
+twelve-step prefix and the two ordered retag replays into that ranked
+relation. It derives dispatch readiness from reachable source safety, so
+the finite call phase needs no separate installed-`f` premise. The
+existing one-slot scheduler adequacy and prefix transport give target
+safety, a source match for every observed target return, and transfer of
+target fair divergence to source fair divergence. The return observation records
+both empty results, the related public byte, and the erased call token. The result covers one no-fork slot with stable-entry aliases
+and the admitted disjoint-store callee model. Aliases changed by the
+implicit retag read and general peer schedules require separate proofs.
+[InitCall theorem](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Scheduled/Aliases/Simulation/Thms.lean)
+
+The frozen `simulation/adequacy.v:191–231,261–286` supplies the finite
+schedule, safety, fair-divergence and observed-return clauses used here.

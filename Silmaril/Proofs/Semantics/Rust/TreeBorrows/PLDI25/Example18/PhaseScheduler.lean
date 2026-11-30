@@ -281,7 +281,7 @@ theorem return_inv {m : Model} {t s : Slot} {value : Source.Result}
     exact ⟨rfl, rfl, post⟩
   | _ => cases returned
 
-private theorem source_ready {program : Program} {source : PackedPool} {i : Nat} {peer : PackedThread}
+theorem source_ready {program : Program} {source : PackedPool} {i : Nat} {peer : PackedThread}
     (safe : Concurrent.PoolSafe (PackedStep program) source)
     (lookup : source.threads[i]? = some peer) {e : Source.Expr} (running : (unpack peer).1 = .inl e) :
     Concurrent.Reducible (Activation.Step program) (unpack peer).2 e := by

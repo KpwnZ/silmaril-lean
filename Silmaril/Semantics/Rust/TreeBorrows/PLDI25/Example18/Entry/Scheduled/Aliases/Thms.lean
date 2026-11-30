@@ -24,6 +24,15 @@ theorem preserve_alias_caller {program : OpenCall.Program} {view : HeapletView} 
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.preserve_alias_caller
     wf run kept cleanup targetCousins sourceCousins
 
+/-- Carry a permitted disjoint public store across the exact paired cousin updates. -/
+theorem preserve_public_store {m : PhaseScheduler.Model} {t s : Sparse.State} {p : Sparse.Place}
+    (store : Callee.PublicStore m.view m.owners m.loc t s p)
+    (outside : p.location.1 ≠ m.loc.1) :
+    Callee.PublicStore m.activeView m.owners m.loc
+      (Activation.activatedCousinState t m.loc m.root m.via 0)
+      (Activation.activatedCousinState s m.loc m.root m.via 10) p :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Aliases.preserve_public_store store outside
+
 /-- Run the literal one-slot InitCall prefix with a genuinely nonempty old alias forest,
 return from the related finite call to `f`, and reach Active before `g`. The source
 safety premise is at InitCall in the combined runtime. -/

@@ -101,6 +101,22 @@ private theorem singleton_read {s : Sparse.State} {cell : Sparse.Place} {item : 
     by_cases h : b = cell.location.1 <;> simp [h, tree]
   simp [Sparse.Blocks.read, tree, Sparse.tagPath, tag, offsets, List.mapM_cons, unchanged, replace]
 
+theorem framed_load_steps {program : Program} {s : Sparse.State} {cell : Sparse.Place}
+    {loc : Location} {via : Sparse.NumericTag} {rest : Source.Expr} {v : Int}
+    (size : cell.size = 1) (pointer : s.heap cell.location = some (.pointer loc via))
+    (read : s.blocks.read s.calls cell = some s.blocks) :
+    let afterCopy := seq (.write (.deref (.val [.pointer loc via]) 1) (.val [.integer v])) rest
+    let atWrite := seq (.write (.place ⟨loc, via, 1⟩) (.val [.integer v])) rest
+    TraceStep program cell loc s (seq (.write (.deref (.copy (.place cell)) 1) (.val [.integer v])) rest)
+      (.inl afterCopy) s ∧ TraceStep program cell loc s afterCopy (.inl atWrite) s := by
+  let value : Source.Result := .val [.integer v]
+  have heap : Source.readMem s.heap cell.location.1 cell.location.2 cell.size =
+      some [.pointer loc via] := by simp [size, Source.readMem, pointer]
+  have copy : TraceHead program cell loc (.copy (.place cell)) s (.val [.pointer loc via]) s [] :=
+    .copy (.copyPositive (by simp [size]) heap read)
+  exact ⟨⟨_, ⟨[.deref 1, .writeL value, .letRhs none rest], _, _, rfl, rfl, copy⟩, rfl⟩,
+    ⟨_, ⟨[.writeL value, .letRhs none rest], _, _, rfl, rfl, .deref⟩, rfl⟩⟩
+
 theorem framed_load {program : Program} {s : Sparse.State} {cell : Sparse.Place}
     {loc : Location} {via : Sparse.NumericTag} {rest : Source.Expr} {v : Int}
     {n : Nat} {next : Thread} {final : Sparse.State}
@@ -110,17 +126,8 @@ theorem framed_load {program : Program} {s : Sparse.State} {cell : Sparse.Place}
       (.inl (seq (.write (.place ⟨loc, via, 1⟩) (.val [.integer v])) rest)) s next final) :
     Concurrent.LocalSteps (TraceStep program cell loc) (n + 2)
       (.inl (seq (.write (.deref (.copy (.place cell)) 1) (.val [.integer v])) rest)) s next final := by
-  let p : Source.Expr := .val [.pointer loc via]
-  let value : Source.Result := .val [.integer v]
-  have heap : Source.readMem s.heap cell.location.1 cell.location.2 cell.size =
-      some [.pointer loc via] := by simp [size, Source.readMem, pointer]
-  have copy : TraceHead program cell loc (.copy (.place cell)) s p s [] :=
-    .copy (.copyPositive (by simp [size]) heap read)
-  let mid := seq (.write (.deref p 1) value.toExpr) rest
-  let last := seq (.write (.place ⟨loc, via, 1⟩) value.toExpr) rest
-  refine .cons (next := .inl mid) (s' := s)
-    ⟨mid, ⟨[.deref 1, .writeL value, .letRhs none rest], _, _, rfl, rfl, copy⟩, rfl⟩ ?_
-  exact .cons ⟨last, ⟨[.writeL value, .letRhs none rest], _, _, rfl, rfl, .deref⟩, rfl⟩ tail
+  obtain ⟨copy, deref⟩ := framed_load_steps (program := program) (rest := rest) (v := v) size pointer read
+  exact .cons copy (.cons deref tail)
 
 theorem local_reads {t s : Sparse.State} {cell : Sparse.Place} {loc : Location}
     {scalarRel : ScalarRel} {view : HeapletView} {owners : CallMap}
@@ -294,6 +301,25 @@ theorem write_activation {s : Sparse.State} {loc : Location} {root via : Sparse.
   change write [r, w] s.calls ⟨loc, via, 1⟩ = some ([r, w].map (activateItem via loc.2))
   simp [write, found, one_offsets, List.mapM_cons, rStay, wChange, rSame]
 
+theorem trace_write_of_access {program : Program} {s : Sparse.State} {loc : Location}
+    {via : Sparse.NumericTag} {items rewritten : Sparse.Tree}
+    {v : Int} {rest : Source.Expr} {cell : Sparse.Place}
+    (tree : s.blocks loc.1 = some items)
+    (access : write items s.calls ⟨loc, via, 1⟩ = some rewritten)
+    (allocated : (s.heap loc).isSome = true) :
+    TraceStep program cell loc s (seq (.write (.place ⟨loc, via, 1⟩) (.val [.integer v])) rest)
+      (.inl (seq (.val [.poison]) rest))
+      { OpenCall.overwrite s loc (.integer v) with blocks := replaceBlock s.blocks loc.1 rewritten } := by
+  obtain ⟨old, heap⟩ := Option.isSome_iff_exists.mp allocated
+  have head := OpenCall.Head.write (program := program) (p := ⟨loc, via, 1⟩)
+    (value := .integer v) rfl heap tree access
+  exact ⟨_, ⟨[.letRhs none rest], _, _, rfl, rfl, .write rfl head⟩, rfl⟩
+
+theorem trace_discard_write {program : Program} {s : Sparse.State} {loc : Location}
+    {rest : Source.Expr} {cell : Sparse.Place} :
+    TraceStep program cell loc s (seq (.val [.poison]) rest) (asThread rest) s :=
+  ⟨rest, ⟨[], _, rest, rfl, rfl, .bind (result := .val [.poison]) rfl⟩, rfl⟩
+
 theorem write_then_let_of_access {program : Program} {s : Sparse.State} {loc : Location}
     {via : Sparse.NumericTag} {items rewritten : Sparse.Tree}
     {v : Int} {rest : Source.Expr} {cell : Sparse.Place}
@@ -303,13 +329,8 @@ theorem write_then_let_of_access {program : Program} {s : Sparse.State} {loc : L
     Concurrent.LocalSteps (TraceStep program cell loc) 2
       (.inl (seq (.write (.place ⟨loc, via, 1⟩) (.val [.integer v])) rest)) s
       (asThread rest)
-      { OpenCall.overwrite s loc (.integer v) with blocks := replaceBlock s.blocks loc.1 rewritten } := by
-  obtain ⟨old, heap⟩ := Option.isSome_iff_exists.mp allocated
-  have head := OpenCall.Head.write (program := program) (p := ⟨loc, via, 1⟩)
-    (value := .integer v) rfl heap tree access
-  let mid := seq (.val [.poison]) rest
-  refine .cons (next := .inl mid) ⟨mid, ⟨[.letRhs none rest], _, _, rfl, rfl, .write rfl head⟩, rfl⟩ ?_
-  exact .cons ⟨rest, ⟨[], mid, rest, rfl, rfl, .bind (result := .val [.poison]) rfl⟩, rfl⟩ .refl
+      { OpenCall.overwrite s loc (.integer v) with blocks := replaceBlock s.blocks loc.1 rewritten } :=
+  .cons (trace_write_of_access tree access allocated) (.cons trace_discard_write .refl)
 
 theorem checked_write_then_let {program : Program} {s : Sparse.State} {loc : Location}
     {via : Sparse.NumericTag} {items : Sparse.Tree}

@@ -1101,20 +1101,20 @@ private theorem cousin_state_eq {s : Sparse.State} {loc : Location} {root via : 
   rw [blocks]
   rfl
 
-private theorem paired_cousin_activation {programT programS : Program} {scalarRel : ScalarRel}
+private theorem paired_cousin_writes {programT programS : Program} {scalarRel : ScalarRel}
     {view : HeapletView} {owners : CallMap} {call : CallId} {root via : Sparse.NumericTag}
-    {cell : Sparse.Place} {loc : Location} {t s : Sparse.State} (argGT argGS : Source.Result)
+    {cell : Sparse.Place} {loc : Location} {t s : Sparse.State} (restT restS : Source.Expr)
     (framed : FramedState scalarRel view owners call [root, via] cell.location loc (.reserved false) t s)
     (wfT : Source.StateWF t)
-    (size : cell.size = 1) (cleanup : LocalCleanup t s loc cell.location cell.tag)
+    (cleanup : LocalCleanup t s loc cell.location cell.tag)
     (targetTree : CousinAllocation t loc root via call) (sourceTree : CousinAllocation s loc root via call)
     (allocated : (s.heap loc).isSome = true)
     (sourceAccess : ∃ old new, s.blocks loc.1 = some old ∧
       ProtectedWrite.write old s.calls ⟨loc, via, 1⟩ = some new) :
-    Concurrent.LocalSteps (TraceStep programT cell loc) 4 (asThread (OpenCall.afterF cell call argGT true)) t
-      (.inl (seq (OpenCall.callExpr "g" argGT) (OpenCall.afterG cell call true))) (activatedCousinState t loc root via 0) ∧
-    Concurrent.LocalSteps (TraceStep programS cell loc) 4 (asThread (OpenCall.afterF cell call argGS false)) s
-      (.inl (seq (OpenCall.callExpr "g" argGS) (OpenCall.afterG cell call false))) (activatedCousinState s loc root via 10) ∧
+    TraceStep programT cell loc t (seq (.write (.place ⟨loc, via, 1⟩) (.val [.integer 0])) restT)
+      (.inl (seq (.val [.poison]) restT)) (activatedCousinState t loc root via 0) ∧
+    TraceStep programS cell loc s (seq (.write (.place ⟨loc, via, 1⟩) (.val [.integer 10])) restS)
+      (.inl (seq (.val [.poison]) restS)) (activatedCousinState s loc root via 10) ∧
     FramedState scalarRel (activeView view [root, via] loc) owners call [root, via] cell.location loc .active
       (activatedCousinState t loc root via 0) (activatedCousinState s loc root via 10) ∧
     Source.StateWF (activatedCousinState t loc root via 0) ∧
@@ -1142,18 +1142,15 @@ private theorem paired_cousin_activation {programT programS : Program} {scalarRe
     no_blocker_transport framed.related.blocks framed.related.calls st tt clearS (by simp [member]) (cousinsT i member)
   obtain ⟨rS, wS, rT, wT⟩ := reserved_entries framed wfT allocated st tt cousinsS clearS
   have tAllocated := (framed.related.heapDomain loc).symm.trans allocated
-  obtain ⟨readT, readS⟩ := local_reads framed.related framed.wf size cleanup
   have accessT := cousin_write wfT tt rT wT cousinsT clearT
   have accessS := cousin_write framed.wf st rS wS cousinsS clearS
-  have tailT := write_then_let_of_access (program := programT) (cell := cell) (v := 0)
-    (rest := seq (OpenCall.callExpr "g" argGT) (OpenCall.afterG cell call true)) tt accessT tAllocated
-  have tailS := write_then_let_of_access (program := programS) (cell := cell) (v := 10)
-    (rest := seq (OpenCall.callExpr "g" argGS) (OpenCall.afterG cell call false)) st access allocated
+  have tailT := trace_write_of_access (program := programT) (cell := cell) (v := 0)
+    (rest := restT) tt accessT tAllocated
+  have tailS := trace_write_of_access (program := programS) (cell := cell) (v := 10)
+    (rest := restS) st access allocated
   rw [Option.some.inj (access.symm.trans accessS)] at tailS
   rw [cousin_state_eq tt] at tailT
   rw [cousin_state_eq st] at tailS
-  have loadT := framed_load size framed.frame.targetPointer readT tailT
-  have loadS := framed_load size framed.frame.sourcePointer readS tailS
   have relation := activation_related_with_blocks framed.related allocated framed.frame.token
     (cousin_active_blocks framed.related.blocks st tt rS wS rT wT tagsS tagsT cousinsS cousinsT)
   have frame := cousin_frame framed.frame st ne neqS wS cleanup.separate
@@ -1162,8 +1159,82 @@ private theorem paired_cousin_activation {programT programS : Program} {scalarRe
     (s' := activatedCousinState s loc root via 10) cleanup (overwrite_domain t loc 0 tAllocated)
     (overwrite_domain s loc 10 allocated) (cousin_other_block t loc root via 0 cleanup.separate)
     (cousin_other_block s loc root via 10 cleanup.separate)
-  exact ⟨loadT, loadS, ⟨relation, cousin_wf framed.wf allocated st rS wS clearS, frame⟩,
+  exact ⟨tailT, tailS, ⟨relation, cousin_wf framed.wf allocated st rS wS clearS, frame⟩,
     cousin_wf wfT tAllocated tt rT wT clearT, owned, cleaned, by simp [activatedCousinState, OpenCall.overwrite]⟩
+
+theorem cousin_store_of_step {programT programS : Program} {scalarRel : ScalarRel}
+    {view : HeapletView} {owners : CallMap} {call : CallId} {root via : Sparse.NumericTag}
+    {cell : Sparse.Place} {loc : Location} {t s s' : Sparse.State} {nextS : Thread} (restT restS : Source.Expr)
+    (framed : FramedState scalarRel view owners call [root, via] cell.location loc (.reserved false) t s)
+    (wfT : Source.StateWF t)
+    (cleanup : LocalCleanup t s loc cell.location cell.tag)
+    (targetTree : CousinAllocation t loc root via call) (sourceTree : CousinAllocation s loc root via call)
+    (stepS : Step programS s (seq (.write (.place ⟨loc, via, 1⟩) (.val [.integer 10])) restS) nextS s') :
+    let t' := activatedCousinState t loc root via 0
+    let expectedS := activatedCousinState s loc root via 10
+    nextS = .inl (seq (.val [.poison]) restS) ∧ s' = expectedS ∧
+    Step programT t (seq (.write (.place ⟨loc, via, 1⟩) (.val [.integer 0])) restT)
+      (.inl (seq (.val [.poison]) restT)) t' ∧
+    FramedState scalarRel (activeView view [root, via] loc) owners call [root, via] cell.location loc .active
+      (activatedCousinState t loc root via 0) (activatedCousinState s loc root via 10) ∧
+    Source.StateWF (activatedCousinState t loc root via 0) ∧
+    ProtectedScalar (activeView view [root, via] loc) owners (activatedCousinState s loc root via 10) call [root, via] loc ∧
+    LocalCleanup (activatedCousinState t loc root via 0) (activatedCousinState s loc root via 10)
+      loc cell.location cell.tag ∧
+    (activatedCousinState t loc root via 0).heap loc = some (.integer 0) := by
+  obtain ⟨_, allocated, old, new, lookup, access, _⟩ := literal_store_step_iff.mp stepS
+  obtain ⟨target, source, facts⟩ := paired_cousin_writes (programT := programT) (programS := programS)
+    restT restS framed wfT cleanup targetTree sourceTree allocated ⟨old, new, lookup, access⟩
+  have ⟨thread, state⟩ := literal_store_deterministic stepS (trace_step source)
+  exact ⟨thread, state, trace_step target, facts⟩
+
+theorem cousin_load_steps {programT programS : Program} {scalarRel : ScalarRel} {view : HeapletView}
+    {owners : CallMap} {call : CallId} {root via : Sparse.NumericTag}
+    {cell : Sparse.Place} {loc : Location} {t s : Sparse.State} (restT restS : Source.Expr)
+    (framed : FramedState scalarRel view owners call [root, via] cell.location loc (.reserved false) t s)
+    (size : cell.size = 1) (cleanup : LocalCleanup t s loc cell.location cell.tag) :
+    let pointer : Source.Expr := .val [.pointer loc via]
+    let afterCopyT := seq (.write (.deref pointer 1) (.val [.integer 0])) restT
+    let afterCopyS := seq (.write (.deref pointer 1) (.val [.integer 10])) restS
+    Step programT t (seq (.write (.deref (.copy (.place cell)) 1) (.val [.integer 0])) restT) (.inl afterCopyT) t ∧
+    Step programS s (seq (.write (.deref (.copy (.place cell)) 1) (.val [.integer 10])) restS) (.inl afterCopyS) s ∧
+    Step programT t afterCopyT (.inl (seq (.write (.place ⟨loc, via, 1⟩) (.val [.integer 0])) restT)) t ∧
+    Step programS s afterCopyS (.inl (seq (.write (.place ⟨loc, via, 1⟩) (.val [.integer 10])) restS)) s := by
+  obtain ⟨readT, readS⟩ := local_reads framed.related framed.wf size cleanup
+  obtain ⟨tCopy, tDeref⟩ := framed_load_steps (v := 0) (rest := restT) (program := programT)
+    size framed.frame.targetPointer readT
+  obtain ⟨sCopy, sDeref⟩ := framed_load_steps (v := 10) (rest := restS) (program := programS)
+    size framed.frame.sourcePointer readS
+  exact ⟨trace_step tCopy, trace_step sCopy, trace_step tDeref, trace_step sDeref⟩
+
+private theorem paired_cousin_activation {programT programS : Program} {scalarRel : ScalarRel}
+    {view : HeapletView} {owners : CallMap} {call : CallId} {root via : Sparse.NumericTag}
+    {cell : Sparse.Place} {loc : Location} {t s : Sparse.State} (argGT argGS : Source.Result)
+    (framed : FramedState scalarRel view owners call [root, via] cell.location loc (.reserved false) t s)
+    (wfT : Source.StateWF t)
+    (size : cell.size = 1) (cleanup : LocalCleanup t s loc cell.location cell.tag)
+    (targetTree : CousinAllocation t loc root via call) (sourceTree : CousinAllocation s loc root via call)
+    (allocated : (s.heap loc).isSome = true)
+    (sourceAccess : ∃ old new, s.blocks loc.1 = some old ∧
+      ProtectedWrite.write old s.calls ⟨loc, via, 1⟩ = some new) :
+    Concurrent.LocalSteps (TraceStep programT cell loc) 4 (asThread (OpenCall.afterF cell call argGT true)) t
+      (.inl (seq (OpenCall.callExpr "g" argGT) (OpenCall.afterG cell call true))) (activatedCousinState t loc root via 0) ∧
+    Concurrent.LocalSteps (TraceStep programS cell loc) 4 (asThread (OpenCall.afterF cell call argGS false)) s
+      (.inl (seq (OpenCall.callExpr "g" argGS) (OpenCall.afterG cell call false))) (activatedCousinState s loc root via 10) ∧
+    FramedState scalarRel (activeView view [root, via] loc) owners call [root, via] cell.location loc .active
+      (activatedCousinState t loc root via 0) (activatedCousinState s loc root via 10) ∧
+    Source.StateWF (activatedCousinState t loc root via 0) ∧
+    ProtectedScalar (activeView view [root, via] loc) owners (activatedCousinState s loc root via 10) call [root, via] loc ∧
+    LocalCleanup (activatedCousinState t loc root via 0) (activatedCousinState s loc root via 10)
+      loc cell.location cell.tag ∧
+    (activatedCousinState t loc root via 0).heap loc = some (.integer 0) := by
+  obtain ⟨writeT, writeS, facts⟩ := paired_cousin_writes (programT := programT) (programS := programS)
+    (seq (OpenCall.callExpr "g" argGT) (OpenCall.afterG cell call true))
+    (seq (OpenCall.callExpr "g" argGS) (OpenCall.afterG cell call false))
+    framed wfT cleanup targetTree sourceTree allocated sourceAccess
+  obtain ⟨readT, readS⟩ := local_reads framed.related framed.wf size cleanup
+  exact ⟨framed_load size framed.frame.targetPointer readT (.cons writeT (.cons trace_discard_write .refl)),
+    framed_load size framed.frame.sourcePointer readS (.cons writeS (.cons trace_discard_write .refl)), facts⟩
 
 private theorem prefix_safe {program : Program} {initial current : Pool} {history : List Nat}
     (safe : Concurrent.PoolSafe (Step program) initial)

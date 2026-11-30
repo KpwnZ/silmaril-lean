@@ -126,7 +126,7 @@ private theorem singleton_run {step : OpenCall.LeafStep} {s s' : Sparse.State} {
     PoolSteps step (runtimePool (first, s)) (List.replicate n 0) (runtimePool (last, s')) :=
   run.toPool (i := 0) rfl
 
-private theorem keep_public_store {m : Model} {t s : Sparse.State} {p : Sparse.Place}
+theorem preserve_public_store {m : Model} {t s : Sparse.State} {p : Sparse.Place}
     (store : Callee.PublicStore m.view m.owners m.loc t s p)
     (outside : p.location.1 ≠ m.loc.1) :
     Callee.PublicStore m.activeView m.owners m.loc
@@ -226,7 +226,7 @@ theorem init_call_to_active_with_aliases {programT programS : OpenCall.Program} 
     intro schedule last run i e lookup
     exact safeAfterF (Adequacy.append_steps activation run) lookup
   have active : Active m activeT activeS :=
-    ⟨⟨activeFrame, fun p allowed => keep_public_store (afterWorld.writes p allowed) (otherBlocks p allowed)⟩,
+    ⟨⟨activeFrame, fun p allowed => preserve_public_store (afterWorld.writes p allowed) (otherBlocks p allowed)⟩,
       owned, activeCleanup, zero, rfl⟩
   refine ⟨block, atFT, atFS, afterFT, afterFS, activeT, activeS, entryRunT, entryRunS,
     replayT, replayS, afterShapeT, afterShapeS, afterWorld.framed, wfAfterT, keptCleanup,
