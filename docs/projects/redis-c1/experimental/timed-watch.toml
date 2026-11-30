@@ -10,7 +10,8 @@ observations = ["Identified abstract replies and EXEC entry reply order", "DB se
 clock = "Advance clamps against the current global snapshot and retains all entries. WATCH and EXEC's preflight use the same strict lookup test as ordinary commands. A successful EXEC uses one fixed snapshot for every FIFO entry, including relative deadlines."
 outside = [
   "Other command forms including SET options and counted LPOP, and bulk DB operations such as FLUSHDB and SWAPDB",
-  "ACL changes, memory errors, loading, client lifecycle, clock rollback and other causes of command rejection outside the inherited decoded rejection types",
+  "Wrong arity at command-table admission for expiry setters, expiry queries and PERSIST. The inherited rejection types lack those command names. Decoded setter argument and option errors are modeled at execution.",
+  "ACL changes, memory errors, loading, client lifecycle and clock rollback",
   "Signals injected against a stale-but-still-retained key without the preceding lookup/removal, as may occur with extensions or other expiry policies",
   "Active expiry scheduling and budgeting, inter-key DEL signal interleaving, keyspace Pub/Sub and per-key module jobs, client tracking, statistics and propagation",
   "Wire encoding, scripts, modules, eviction, replication, hash-field and set-member expiry",
@@ -31,6 +32,10 @@ setter = "Successful future assignment signals even if the same deadline was alr
 persist = "Successful deadline removal signals. A persistent key gives zero without a signal. An already expired retained key gives zero with a passive-removal signal."
 db_key = "WATCH captures the selected DB. Each queued entry uses the DB selected at its execution. Expiry checks and signals use both DB and key."
 fifo = "Admitted data and session commands and UNWATCH share the FIFO. The issuer is unwatched before executing the entries, while peers receive entry signals. Valid commands queued after watch or queue invalidation still return QUEUED."
+
+[projections]
+watch = "Lift a WATCH request schedule from an embedded deadline-free WATCH state and erase effect observations. Separate laws erase clock updates and sampled cleanup attempts in that fragment."
+timed_session = "Lift a TimedSession schedule from empty queues and registrations and erase effect observations. Requests, clock advances and sampled cleanup attempts preserve the timed state and identified replies."
 
 [source]
 "src/multi.c" = ["watchForKey", "isWatchedKeyExpired", "touchWatchedKey", "execCommand", "queueMultiCommand", "watchCommand", "unwatchCommand"]
