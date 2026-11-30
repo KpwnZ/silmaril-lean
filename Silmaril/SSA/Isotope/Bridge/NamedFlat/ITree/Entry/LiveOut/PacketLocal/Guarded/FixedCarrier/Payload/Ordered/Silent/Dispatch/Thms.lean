@@ -16,7 +16,7 @@ open LambdaSSA.Semantics.Interaction.Typed.Ordered
 open LambdaSSA.UB.Overlay
 open LambdaSSA.UB.Overlay.Shape.Category.FiniteIteration hiding Row Table
 open LambdaSSA.UB.Overlay.Shape.Category.FiniteIteration.CFG.Dependent (Packet unpack)
-open LambdaSSA.UB.Overlay.Shape.DependentRequestTree.NativeExtraction.OpenOperands (ConfigurationEnumeration)
+open LambdaSSA.UB.Overlay.Shape.DependentRequestTree.NativeExtraction.OpenOperands (ConfigurationEnumeration Head)
 open LambdaSSA.UB.Overlay.Shape.TwoRequest (Tag)
 open Recognize (Bit numberedInterface requestTypes encodeValue)
 open Identity (layout observeNamedNumbered)
@@ -31,6 +31,21 @@ variable {Φ : Type} {slots : List Bool}
 
 section Machine
 variable {A : Syntax.Ty} (m : Machine Φ slots A)
+
+/-- A successful scan retains the exact typed configuration that exposes the head. -/
+theorem Machine.scan_path {fuel : Nat} {q origin : Packet (layout slots)}
+    {head : Head (Recognize.signature Φ) (layout slots)}
+    (found : m.scan caller fuel q = some (origin, head)) :
+    Relation.ReflTransGen (fun a b => (m.control (fun _ => false)).step caller a = .inl b) q origin ∧
+      (m.control (fun _ => false)).step caller origin = .inr head :=
+  Silmaril.Proofs.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.OrderedLiveOut.PacketDispatch.scan_path
+    m caller found
+
+/-- Erasing the productive origin gives the existing control-table scan. -/
+theorem Machine.scan_head (fuel : Nat) (q : Packet (layout slots)) :
+    (m.scan caller fuel q).map Prod.snd = (m.control (fun _ => false)).scan caller fuel q :=
+  Silmaril.Proofs.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.OrderedLiveOut.PacketDispatch.scan_head
+    m caller fuel q
 
 /-- Expose the first request, ordered return or divergence after traversing
 silent edges between full typed configurations. -/
