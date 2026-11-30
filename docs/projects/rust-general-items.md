@@ -53,6 +53,17 @@ retain their existing contracts.
   on any variant form are outside this fragment. Inner attributes are excluded
   on variants, fields, and inside the enum or variant delimiters.
   [Rust Reference, enumerations](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/enumerations.md)
+- Unions produce `Item.unionItem` with the keyword, name, both braces, and
+  ordered decorated `StructField` values. They use the named struct field grammar
+  for types, attributes, visibility, and optional trailing commas. The unraw
+  word `union` followed by an identifier selects a declaration. Invocations
+  such as `union!{}`, `r#union!{}`, and `union::m!{}` still use the macro grammar.
+  Declarations require braces. Union generics and `where` clauses produce an
+  unsupported diagnostic. Rust 1.85.0 Edition 2024 accepts empty unions in
+  parse-only mode and rejects them later. This syntax fragment preserves empty
+  lists and leaves field validation, layout, and lowering to later stages.
+  [Rust Reference, unions](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/unions.md)
+  · [Rust 1.85.0 item parser](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_parse/src/parser/item.rs#L1719-L1750)
 - Modules preserve the name and either a declaration semicolon or the inline
   braces. An inline body may be empty and uses the same item grammar as
   the file. Its leading inner attributes belong to that body, and its items

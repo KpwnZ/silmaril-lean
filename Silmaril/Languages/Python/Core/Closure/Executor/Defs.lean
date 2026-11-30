@@ -233,7 +233,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
       | none => .error (field.unavailable fn.code definition)
   | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .tuple _ | .tupleObject _
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
-  | .linkedClass _ | .linkedInstance _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => .error .nonFunction
+  | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => .error .nonFunction
 
 abbrev readFreevars := readMetadata .freevars
 abbrev readCellvars := readMetadata .cellvars
@@ -377,6 +377,7 @@ def invokePrepared {H : Type} (ops : Preparation H) (heap : H) (callee : Value)
   | some (.linkedClass definition) => callLinkedClass ops heap definition arguments.length
   | some (.linkedInstance instanceValue) =>
     withHeap heap ((Class.instanceCall (ops.project heap) instanceValue).bind fun _ => .error .unsupportedPreparedCall)
+  | some (.boundMethod _) => .error .unsupportedPreparedCall heap
   | some native => invokeImmediate ops heap arguments native
   | none =>
     match callee with
@@ -618,6 +619,14 @@ def invokeNative (table : CodeTable) (heap : Heap) (caller : Call.Saved Continua
     | .ok fn =>
       let callee := Value.function fn
       match Dispatch.dispatch table callee (.linkedInstance instanceValue :: arguments) heap caller stack with
+      | .ok active => (some (.enter callee), enter active)
+      | .error failure => failDispatch heap stack failure
+  | .boundMethod method =>
+    match Class.instanceParts heap method.receiver with
+    | .error failure => fail heap stack failure
+    | .ok _ =>
+      let callee := Value.function method.function
+      match Dispatch.dispatch table callee (.linkedInstance method.receiver :: arguments) heap caller stack with
       | .ok active => (some (.enter callee), enter active)
       | .error failure => failDispatch heap stack failure
   | native =>

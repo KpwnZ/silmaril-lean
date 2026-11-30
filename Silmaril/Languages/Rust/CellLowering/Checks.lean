@@ -49,11 +49,24 @@ private def outcome (source : String) (inputs : List Value) (state : RustBelt.St
   | .error fault => return .inl fault
   | .ok replay => return .inr replay
 
+private def sourceDiagnostic (source : String) (inputs : List Value) (imports : List Binding) :
+    Option SourceError :=
+  match checked source inputs imports with
+  | some (.error diagnostic) => some diagnostic
+  | _ => none
+
 private def rejected (source : String) (inputs : List Value) (imports : List Binding := bindings) :
     Option ErrorCode :=
-  match checked source inputs imports with
-  | some (.error diagnostic) => some diagnostic.code
-  | _ => none
+  (sourceDiagnostic source inputs imports).map SourceError.code
+
+#guard sourceDiagnostic "fn f(x:&i32){&raw const x}" [.sharedRef 0] [] =
+  some ⟨⟨13, 25⟩, .unsupportedRawBorrow⟩
+
+#guard sourceDiagnostic "fn f(x:&i32){(&raw mut x)();}" [.sharedRef 0] [] =
+  some ⟨⟨14, 24⟩, .unsupportedRawBorrow⟩
+
+#guard sourceDiagnostic (wrappers ++ "fn f(x:&i32){read_word(&raw const x);}") [.sharedRef 0] bindings =
+  some ⟨⟨154, 166⟩, .unsupportedRawBorrow⟩
 
 #guard actions aliasSource aliasInputs =
     some [⟨2, .get⟩, ⟨0, .set 20⟩, ⟨1, .read⟩, ⟨2, .get⟩]
