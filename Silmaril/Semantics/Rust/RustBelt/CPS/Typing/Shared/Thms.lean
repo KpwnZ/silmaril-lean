@@ -7,6 +7,7 @@ import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Shared.FracAccess
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Shared.Fractured
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Shared.Integer
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Shared.IntegerAccess
+import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Shared.Read
 
 /-!
 The integer ownership and sharing laws follow
@@ -24,6 +25,10 @@ The live token required by `ty_share` supports fracture introduction and
 atomic access at `lftN`. The integer Copy accessor combines fractured
 access with the non-atomic pool accessor, and the CPS read uses both
 phases of the size-one non-atomic load.
+
+The shared integer reference typing rules specialize frozen
+[`shr_bor.v:10–17,85–97`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/shr_bor.v#L85-97)
+(SHA-256 `c8fc37ba42c25ec9b7827467b3e64830eb9fa85ebe7fbaac60b3c3f339df5074`).
 -/
 
 public section
@@ -135,5 +140,45 @@ theorem wp_integer_shared_read (κ : Lft) (tid : NaInvPoolName) (l : Location) (
         WP (Expr.read .na1 (.lit (.loc l))) @ E {{ v,
           integerOwnership tid [v] ∗ NonAtomicInvariant.own tid F ∗ lft_tok G.atomicName q κ }} :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.wp_integer_shared_read κ tid l q E F hE hF
+
+instance shrIntOwnership_persistent (κ : Lft) (tid : NaInvPoolName) (vs : List Value) :
+    Persistent (shrIntOwnership (GF := GF) κ tid vs) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.shrIntOwnership_persistent κ tid vs
+
+theorem shr_int_ownership_has_size (κ : Lft) :
+    OwnershipHasSize (shrIntOwnership (GF := GF) κ) 1 :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.shr_int_ownership_has_size κ
+
+/-- Frozen [`read_shr`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/shr_bor.v#L85-97)
+for primitive integers. The read close restores the original local lifetime
+fraction and pool mask, and retains the same shared reference ownership. -/
+theorem read_shr_int (E : ExternalCtx) (L : LocalCtx) (κ : Lft)
+    (alive : LocalLifetimeAlive (GF := GF) E L κ) :
+    ⊢ typedRead E L (shrIntOwnership κ) integerOwnership (shrIntOwnership κ) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.read_shr_int E L κ alive
+
+/-- The shared integer instance of frozen
+[`type_deref_instr`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L218-233).
+The hasty entry supplies the path evaluation, then the CPS read restores the
+reference at its original path and returns the integer at the result path. -/
+theorem type_deref_shr_int_path_instr (E : ExternalCtx) (L : LocalCtx) (κ : Lft)
+    (alive : LocalLifetimeAlive (GF := GF) E L κ) (p : Expr) :
+    ⊢ typedInstruction E L [.hasty p (shrIntOwnership κ)]
+      (.read .na1 p) (fun v => [.hasty p (shrIntOwnership κ), .hasty v.toExpr integerOwnership]) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.type_deref_shr_int_path_instr E L κ alive p
+
+/-- The shared integer instance of frozen
+[`type_deref`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L235-242).
+Extract the reference from the context, then type the substituted body with
+the retained reference, the loaded integer and all residual entries. -/
+theorem type_deref_shr_int_extract (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
+    (T rest : TypeCtx GF) (κ : Lft) (alive : LocalLifetimeAlive (GF := GF) E L κ)
+    (p : Expr) (x : Binder) (e : Expr) (closed : e.Closed (Binder.names [x]))
+    (extract : TypeCtxExtractHasty E L p (shrIntOwnership κ) T rest) :
+    (∀ v : Value, typedBody E L C (.hasty p (shrIntOwnership κ) ::
+        .hasty v.toExpr integerOwnership :: rest) (Expr.substBinder x v.toExpr e)) ⊢
+      typedBody E L C T (Expr.letIn x (.read .na1 p) e) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.type_deref_shr_int_extract E L C T rest κ alive
+    p x e closed extract
 
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing

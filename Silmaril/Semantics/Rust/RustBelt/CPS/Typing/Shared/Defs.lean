@@ -53,6 +53,13 @@ outside the fractured borrow. -/
 noncomputable def integerShared (κ : Lft) (tid : NaInvPoolName) (l : Location) : IProp GF :=
   iprop(∃ vs, fracturedBorrow κ (fun q => mapstoVec l q vs) ∗ ▷ integerOwnership tid vs)
 
+/-- The ownership of `&shr{κ} int` from frozen
+[`shr_bor.v:10–17`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/shr_bor.v#L10-17).
+The owned singleton location carries the pointee's actual sharing predicate. -/
+noncomputable def shrIntOwnership (κ : Lft) : Ownership GF
+  | tid, [.lit (.loc l)] => integerShared κ tid l
+  | _, _ => iprop(False)
+
 /-- The source's shared-location namespace and its per-location children. -/
 def shrN : Namespace := lrustN .@ "shr"
 
