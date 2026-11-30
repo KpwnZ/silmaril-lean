@@ -98,7 +98,7 @@ private def rejectsImplHeaderType (before ty after : String) : Bool :=
       d.span == ⟨before.utf8ByteSize, before.utf8ByteSize + ty.utf8ByteSize⟩
   | .ok _ => false
 
-#guard ["(T)", "(T,)", "[T]", "[T; 1]", "*const T", "*mut T"].all fun ty =>
+#guard ["(T)", "(T,)", "[T]", "[T; 1]", "*const T", "*mut T", "<T>::A", "<T as Tr>::A"].all fun ty =>
   rejectsImplHeaderType "impl " ty " {}" &&
   rejectsImplHeaderType "impl " ty " for T {}" &&
   rejectsImplHeaderType "impl Tr for " ty " {}"
