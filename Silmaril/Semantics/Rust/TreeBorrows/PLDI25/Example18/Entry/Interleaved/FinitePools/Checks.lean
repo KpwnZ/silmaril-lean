@@ -1,5 +1,7 @@
 module
 
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Fair.Thms
+
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Finite.Thms
 
@@ -844,5 +846,158 @@ private theorem mixed_fork_returns (safe : Fork.Finite.Safe program (beforeFork 
   obtain ⟨_, fresh, _, rfl, _⟩ := Fork.Finite.returns programs after (i := 3) (v := .val []) rfl
   exact ⟨(Fork.Finite.adequacy programs policy related safe).targetSafe,
     matched, last, aligned, sourceRun, parent, oldPeer, fresh⟩
+
+private def afterOldPeer : Thread := .inl (seq (.val [.poison]) (.val []))
+
+private def beforeBirth (side : Bool) : Example18.Pool :=
+  pool (.inl (afterCall side), peerWritten (Entry.initCall aliased))
+    [.inl (seq (.fork forkChild) forkParent), afterOldPeer]
+
+private def birthBoundary (side : Bool) : Example18.Pool :=
+  Fork.replaceAndAppend (beforeBirth side) 1 (.inl (seq (.val [.poison]) forkParent))
+    (beforeBirth side).state [forkChild]
+
+private theorem open_alias (side : Bool) :
+    Scheduled.Step program aliased (Allocation.entryExpr (.pointer (1, 0) 1) (.val []) (.val []) side)
+      (.inl (afterCall side)) (Entry.initCall aliased) :=
+  ⟨_, ⟨[.letRhs (some "c") (callBody side)], _, _, rfl, rfl, .inl (.entry (.initCallIS _))⟩, rfl⟩
+
+private theorem old_peer_store :
+    Scheduled.Step program (Entry.initCall aliased) (seq (Callee.store q (.integer 30)) (.val []))
+      afterOldPeer (peerWritten (Entry.initCall aliased)) := by
+  have ready : StablePermit q (Entry.initCall aliased) :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
+      (before := initial) ⟨rfl, rfl⟩ (permit (b := 3) (by decide))
+  have store := PhaseScheduler.Peer.store_step (program := program) (.integer 30) (.val []) ready.toPermit
+  exact (Scheduled.activation_step_iff ⟨_, _, store⟩).mpr store
+
+private theorem omits_fork (side : Bool) :
+    Fork.Finite.Steps program (beforeFork side) [0, 2] (beforeBirth side) :=
+  .cons (Fork.empty_step_iff.mpr (.run (i := 0) rfl (open_alias side)))
+    (.cons (Fork.empty_step_iff.mpr (.run (i := 2) rfl old_peer_store)) .refl)
+
+example (safe : Fork.Finite.Safe program (beforeFork false)) :
+    ∃ matched last, MatchesSchedule [0, 2] matched ∧
+      Fork.Finite.Steps program (beforeFork false) matched last ∧
+      last.threads[1]? = some (.inl (seq (.fork forkChild) forkParent)) ∧ last.threads[3]? = none := by
+  obtain ⟨_, _, _, policy, programs, split, pending, _, _, _⟩ := fork_initial
+  obtain ⟨matched, last, aligned, steps, held, _⟩ :=
+    Fork.Fair.pending_without_selection programs policy split pending safe (omits_fork true) (by decide)
+  have length : last.threads.length = 3 := held.sourceLength
+  exact ⟨matched, last, aligned, steps, held.forkS, List.getElem?_eq_none (Nat.le_of_eq length)⟩
+
+private theorem begins_with_birth (side : Bool) :
+    Fork.Finite.Steps program (beforeFork side) [1, 0, 2] (birthBoundary side) := by
+  refine .cons (Fork.fork_selected (i := 1) rfl) ?_
+  exact .cons (Fork.empty_step_iff.mpr (.run (i := 0) rfl (open_alias side)))
+    (.cons (Fork.empty_step_iff.mpr (.run (i := 2) rfl old_peer_store)) .refl)
+
+private theorem ends_with_birth (side : Bool) :
+    Fork.Finite.Steps program (beforeFork side) [0, 2, 1] (birthBoundary side) :=
+  Fork.Finite.append (omits_fork side) (.cons (Fork.fork_selected (i := 1) rfl) .refl)
+
+private theorem covers_original {schedule : List Nat} (main : 0 ∈ schedule) (parent : 1 ∈ schedule)
+    (peer : 2 ∈ schedule) : Fork.Fair.Covers (beforeFork true) schedule := by
+  rintro i ⟨e, found⟩
+  have bound : i < 3 := (List.getElem?_eq_some_iff.mp found).1
+  have cases : i = 0 ∨ i = 1 ∨ i = 2 := by omega
+  rcases cases with rfl | rfl | rfl
+  · exact main
+  · exact parent
+  · exact peer
+
+private theorem matched_boundary {schedule : List Nat}
+    (safe : Fork.Finite.Safe program (beforeFork false))
+    (actual : Fork.Finite.Steps program (beforeFork true) schedule (birthBoundary true))
+    (coverage : Fork.Fair.Covers (beforeFork true) schedule) (omitted : 3 ∉ schedule) :
+    (beforeFork false).threads[3]? = none ∧
+    ∃ matched sourceLast, MatchesSchedule schedule matched ∧
+      Fork.Finite.Steps program (beforeFork false) matched sourceLast ∧
+      sourceLast.threads[3]? = some (.inl forkChild) ∧
+      ∀ next, Fork.Fair.Covers sourceLast next → 3 ∈ next := by
+  obtain ⟨_, _, _, policy, programs, split, pending, _, _, _⟩ := fork_initial
+  obtain ⟨round⟩ := Fork.Fair.match_birth_round programs policy split pending safe actual coverage
+  have omittedAfter : 3 ∉ round.after := by
+    intro chosen
+    apply omitted
+    rw [round.order]
+    exact List.mem_append_right _ (List.mem_cons_of_mem _ chosen)
+  have birthIndex : (beforeFork true).threads.length = 3 := rfl
+  have noEarlier : (beforeFork false).threads[3]? = none :=
+    birthIndex ▸ (Fork.Fair.child_absent_at_start round).2
+  have child : round.lastS.threads[3]? = some (.inl forkChild) :=
+    birthIndex ▸ (Fork.Fair.child_at_boundary round (birthIndex.symm ▸ omittedAfter)).2
+  obtain ⟨aligned, sourceRun⟩ := round.source_match
+  exact ⟨noEarlier, _, round.lastS, aligned, sourceRun, child, fun next fair => fair 3 ⟨_, child⟩⟩
+
+/-- The child is absent at the start of either round and live at the
+next boundary. Both placements of birth are admitted by the exact pool
+rules and require the child's selection in the next covering round. -/
+example (safe : Fork.Finite.Safe program (beforeFork false)) :
+    ∀ schedule ∈ [[1, 0, 2], [0, 2, 1]], (beforeFork false).threads[3]? = none ∧
+    ∃ matched last, MatchesSchedule schedule matched ∧
+      Fork.Finite.Steps program (beforeFork false) matched last ∧
+      last.threads[3]? = some (.inl forkChild) ∧
+      ∀ next, Fork.Fair.Covers last next → 3 ∈ next := by
+  intro schedule which
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at which
+  rcases which with rfl | rfl
+  · exact matched_boundary safe (begins_with_birth true) (covers_original (by decide) (by decide) (by decide))
+      (by decide)
+  · exact matched_boundary safe (ends_with_birth true) (covers_original (by decide) (by decide) (by decide))
+      (by decide)
+
+private def nextBoundary (side : Bool) : Example18.Pool :=
+  let prior := birthBoundary side
+  let state := overwrite prior.state additional.location (.integer 40)
+  pool (afterMain side, state) [.inl forkParent, .inr (.val []), afterOldPeer]
+
+private theorem covers_child_next (side : Bool) :
+    Fork.Finite.Steps program (birthBoundary side) [0, 1, 2, 3] (nextBoundary side) ∧
+      Fork.Fair.Covers (birthBoundary side) [0, 1, 2, 3] := by
+  let st := (birthBoundary side).state
+  have binder : Scheduled.Step program st (afterCall side) (afterMain side) st :=
+    ⟨_, ⟨[], _, _, rfl, rfl, .inl (.entry (.copyBind (.bind rfl)))⟩, rfl⟩
+  have discard (rest : Source.Expr) :
+      Scheduled.Step program st (seq (.val [.poison]) rest) (asThread rest) st :=
+    ⟨_, ⟨[], _, _, rfl, rfl, .inl (.entry (.copyBind (.bind rfl)))⟩, rfl⟩
+  have ready : StablePermit additional st :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
+      (before := initial) ⟨rfl, rfl⟩ (permit (b := 4) (by decide))
+  constructor
+  · refine .cons (Fork.empty_step_iff.mpr (.run (i := 0) rfl binder)) ?_
+    refine .cons (Fork.empty_step_iff.mpr (.run (i := 1) rfl (discard forkParent))) ?_
+    refine .cons (Fork.empty_step_iff.mpr (.run (i := 2) rfl (discard (.val [])))) ?_
+    exact .cons (child_store rfl ready) .refl
+  · rintro i ⟨e, found⟩
+    have bound : i < 4 := (List.getElem?_eq_some_iff.mp found).1
+    have cases : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
+    rcases cases with rfl | rfl | rfl | rfl <;> decide
+
+private def childReturned (side : Bool) : Example18.Pool :=
+  let p := afterChildStore (birthBoundary side)
+  p.replace 3 (.inr (.val [])) p.state
+
+private theorem child_finishes_in_round (side : Bool) :
+    Fork.Finite.Steps program (beforeFork side) [0, 2, 1, 3, 3] (childReturned side) := by
+  have ready : StablePermit additional (birthBoundary side).state :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
+      (before := initial) ⟨rfl, rfl⟩ (permit (b := 4) (by decide))
+  let after := afterChildStore (birthBoundary side)
+  have discard : Scheduled.Step program after.state (seq (.val [.poison]) (.val []))
+      (.inr (.val [])) after.state :=
+    ⟨_, ⟨[], _, _, rfl, rfl, .inl (.entry (.copyBind (.bind rfl)))⟩, rfl⟩
+  exact Fork.Finite.append (ends_with_birth side)
+    (.cons (child_store rfl ready) (.cons (Fork.empty_step_iff.mpr (.run (i := 3) rfl discard)) .refl))
+
+example (safe : Fork.Finite.Safe program (beforeFork false)) :
+    ∃ matched last, MatchesSchedule [0, 2, 1, 3, 3] matched ∧
+      Fork.Finite.Steps program (beforeFork false) matched last ∧
+      last.threads[3]? = some (.inr (.val [])) ∧ ¬ Fork.activeAt last 3 := by
+  obtain ⟨_, _, _, policy, programs, split, pending, _, _, _⟩ := fork_initial
+  obtain ⟨matched, _, last, aligned, steps, _, after⟩ := Fork.Finite.match_steps programs policy
+    (.pending split pending) safe (child_finishes_in_round true)
+  obtain ⟨_, child, _, rfl, _⟩ := Fork.Finite.returns programs after (i := 3) (v := .val []) rfl
+  exact ⟨matched, last, aligned, steps, child, by rintro ⟨e, active⟩; rw [child] at active; cases active⟩
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools

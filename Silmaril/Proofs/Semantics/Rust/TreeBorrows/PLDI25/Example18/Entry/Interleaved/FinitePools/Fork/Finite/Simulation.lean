@@ -27,6 +27,22 @@ theorem progress {m : Model} {fs : List Footprint} {t s : Pool} {i : Nat} {e : S
     exact ⟨[], _, empty_step_iff.mpr (.run found edge)⟩
   | pending split pending => exact pending_progress programs split pending safe found
 
+theorem match_settled_step {m : Model} {fs : List Footprint} {t s t' : Pool}
+    {i : Nat} {spawned : List Source.Expr}
+    (programs : RelatedPrograms m) (policy : Policy m fs)
+    (related : Example18.Entry.Interleaved.FinitePools.Aliases.Related m fs t s)
+    (safe : Safe m.sourceProgram s) (actual : Step m.targetProgram t i spawned t') :
+    spawned = [] ∧ ∃ n s', Steps m.sourceProgram s (List.replicate n i) s' ∧
+      Example18.Entry.Interleaved.FinitePools.Aliases.Related m fs t' s' ∧
+      (n = 0 → physicalRank t' i < physicalRank t i) := by
+  obtain ⟨_, found⟩ := selected_lookup actual
+  have safeOrdinary := scheduled_safe programs safe
+  have empty := empty_of_ready found (progress_of_grammar programs related safeOrdinary found) actual
+  subst spawned
+  obtain ⟨n, s', run, related', _, rank⟩ :=
+    match_step_of_grammar programs policy related safeOrdinary (empty_step_iff.mp actual)
+  exact ⟨rfl, n, s', of_scheduled run, related', rank⟩
+
 theorem match_step {m : Model} {fs : List Footprint} {t s t' : Pool} {i : Nat} {spawned : List Source.Expr}
     (programs : RelatedPrograms m) (policy : Policy m fs)
     (related : Related m fs t s) (safe : Safe m.sourceProgram s)
@@ -38,13 +54,8 @@ theorem match_step {m : Model} {fs : List Footprint} {t s t' : Pool} {i : Nat} {
           Step m.sourceProgram s i [childS] s')) := by
   cases related with
   | settled settled =>
-    obtain ⟨_, found⟩ := selected_lookup actual
-    have safeOrdinary := scheduled_safe programs safe
-    have empty := empty_of_ready found (progress_of_grammar programs settled safeOrdinary found) actual
-    subst spawned
-    obtain ⟨n, s', run, related', _, rank⟩ :=
-      match_step_of_grammar programs policy settled safeOrdinary (empty_step_iff.mp actual)
-    exact ⟨n, fs, s', of_scheduled run, policy, .settled related', rank, .inl ⟨rfl, rfl⟩⟩
+    obtain ⟨empty, n, s', run, related', rank⟩ := match_settled_step programs policy settled safe actual
+    exact ⟨n, fs, s', run, policy, .settled related', rank, .inl ⟨empty, rfl⟩⟩
   | @pending j parent child parentT parentS childT childS _ _ split pending =>
     by_cases selected : i = j + 1
     · subst i
