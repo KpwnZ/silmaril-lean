@@ -115,6 +115,10 @@ private def rejected (source : String) (inputs : List Value) (imports : List Bin
 #guard rejected (wrappers ++ "fn test(c: &Cell<i32>) { put(c, 20); }") [.sharedRef 1] =
     some .wrongEntryType
 
+-- Every written lifetime remains outside the closed Cell type interpretation.
+#guard ["'a", "'_", "'static", "'λ", "'r#gen", "'r#static"].all fun lifetime =>
+  rejected ("fn test(c: &" ++ lifetime ++ " Cell<i32>) {}") [.cellRef 0] == some .wrongEntryType
+
 #guard rejected (wrappers ++ "fn test(c: &Cell<i32>) { put(c, 20); }") [] =
     some .wrongEntryArity
 

@@ -24,8 +24,9 @@ structure Ident where
   raw : Bool
   deriving DecidableEq, Repr
 
-/-- A lifetime occurrence. `text` excludes the leading apostrophe,
-which is included in `span`. -/
+/-- An unresolved reference lifetime occurrence. `text` is verbatim after the
+leading apostrophe, including any `r#` marker. `span` covers the full occurrence
+including the apostrophe. Loop labels are outside the source AST fragment. -/
 structure Lifetime where
   span : Span
   text : String

@@ -8,8 +8,10 @@ import Silmaril.Languages.Rust.Syntax.Fixtures
 import all Silmaril.Languages.Rust.Token.Group
 import all Silmaril.Languages.Rust.Token.Lex
 meta import Silmaril.Languages.Rust.Frontend.Defs
+meta import Silmaril.Languages.Rust.Grammar.Defs
 meta import Silmaril.Languages.Rust.Source.Defs
 meta import Silmaril.Languages.Rust.Syntax.Defs
+meta import Silmaril.Languages.Rust.Token.Defs
 
 /-! Kernel-checked reductions from source strings to ASTs and diagnostics.
 `cbv` uses the scanner's recursion equations to reduce concrete inputs. -/
@@ -119,10 +121,52 @@ private def issue {α : Type} (result : Except Diagnostic α) :
     | _ => false
   | _ => false
 
--- The lexer admits these spellings as tokens. The reference grammar stays ASCII.
-#guard ["'λ", "'aλ", "'é", "'r#a", "'r#λ", "'r#static", "'gen", "'Self"].all fun lifetime =>
+-- Preserve source spelling across nested references and retain the raw marker.
+#guard match parseFile "fn f(x: &'é&'r#東京9 mut (), y: &'é ()) -> &'r#gen&'r#static () {}" with
+  | .ok ⟨_, [item]⟩ =>
+    match item.params.map Param.ty, item.returnTy with
+    | [.ref ⟨8, 30⟩ (some ⟨⟨9, 12⟩, "é"⟩) .immutable
+        (.ref ⟨12, 30⟩ (some ⟨⟨13, 23⟩, "r#東京9"⟩) .mutable (.unit ⟨28, 30⟩)),
+       .ref ⟨35, 43⟩ (some ⟨⟨36, 40⟩, "é"⟩) .immutable (.unit ⟨41, 43⟩)],
+      some (.ref ⟨48, 68⟩ (some ⟨⟨49, 55⟩, "r#gen"⟩) .immutable
+        (.ref ⟨55, 68⟩ (some ⟨⟨56, 65⟩, "r#static"⟩) .immutable (.unit ⟨66, 68⟩))) => true
+    | _, _ => false
+  | _ => false
+
+-- Inspect the actual lexer/group output as well as the type-prefix parser's suffix.
+#guard match (tokenize "&'r#λ (), next").bind (fun stream =>
+    Grammar.parseTyPrefix stream.eofByte stream.trees) with
+  | .ok (.ref ⟨0, 9⟩ (some ⟨⟨1, 6⟩, "r#λ"⟩) .immutable (.unit ⟨7, 9⟩),
+      [.leaf ⟨9, 10⟩ (.punct ',' .alone), .leaf ⟨11, 15⟩ (.word "next")]) => true
+  | _ => false
+
+#guard match (tokenize "&'r#λ").map (fun stream : TokenStream => stream.trees) with
+  | .ok [.leaf ⟨0, 1⟩ (.punct '&' .alone), .leaf ⟨1, 2⟩ (.punct '\'' .joint),
+      .leaf ⟨2, 6⟩ (.word "r#λ")] => true
+  | _ => false
+
+-- Ordinary keywords are lifetime tokens, and the reference grammar rejects them.
+#guard ["'gen", "'Self"].all fun lifetime =>
   issue (parseFile ("fn f(x: &" ++ lifetime ++ " ()) {}")) ==
     some (.parse, .expected, ⟨9, 10⟩, none)
+
+-- A double quote starts a separate token. A closing apostrophe belongs to the
+-- character literal path, including the malformed multi-character candidates.
+#guard issue (parseFile "fn f(x: &'λ\"q\") {}") = some (.parse, .expected, ⟨12, 15⟩, none)
+example : issue (parseFile "fn f(x: &'λ' ()) {}") =
+    some (.parse, .expected, ⟨9, 13⟩, none) := by cbv
+#guard issue (parseFile "fn f(x: &'λx' ()) {}") = some (.lex, .invalidLexeme, ⟨9, 14⟩, none)
+#guard issue (parseFile "fn f(x: &'r#λ' ()) {}") = some (.lex, .invalidLexeme, ⟨9, 15⟩, none)
+
+#guard ["'r#", "'r##λ"].all fun spelling =>
+  issue (parseFile ("fn f(x: &" ++ spelling ++ " ()) {}")) ==
+    some (.lex, .unsupported, ⟨9, 12⟩, none)
+#guard issue (parseFile "fn f(x: &'λ#tail ()) {}") = some (.lex, .unsupported, ⟨9, 13⟩, none)
+example : issue (parseFile "fn f(x: &'r#_ ()) {}") =
+    some (.lex, .invalidLexeme, ⟨9, 13⟩, none) := by cbv
+
+-- The shared token spelling also occurs in labels. The source AST has no loop labels.
+#guard issue (parseFile "fn f() { 'r#λ: loop {} }") = some (.parse, .expected, ⟨9, 10⟩, none)
 
 -- Lexing reports its error before the unmatched delimiter reaches grouping.
 example : issue (parseExpr ") /*🦀") =
