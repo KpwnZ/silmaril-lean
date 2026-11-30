@@ -177,9 +177,9 @@ references independently of claims about RH or GRH.
 | Fermat primes | 16 × 2 | Wiki `fermatPrimes16` marks P. [Source](https://github.com/calr3/tinycryptids/tree/3450861bde630a0be941a7f2789e78f0d58f6c82/fermatprimesinf) |
 | Twin primes (Reams) | 18 × 2 | Wiki `twinPrimes18` marks N reading 0. [Source](https://github.com/calr3/tinycryptids/tree/3450861bde630a0be941a7f2789e78f0d58f6c82/twinprimes) |
 | Collatz | 17 × 2 | Wiki `collatz17`; `collatzBeeper` uses the author's exits from O. All 34 actions match the author file. [Table](https://github.com/Mira-Cult/math/blob/6fddf84c6226bd97000bea7c78d4a815349c88b9/turing-machines/collatz/beeping17/collatz_beeping17.tm) |
-| P = NP (Mira-Cult) | 285 / 286 × 2 | External marked table (121 reading 1) and state-1 exit companion; no redistribution license granted. [Package](https://github.com/Mira-Cult/math/tree/6fddf84c6226bd97000bea7c78d4a815349c88b9/turing-machines/p-equals-np-285) |
-| NP = coNP (Mira-Cult) | 284 / 285 × 2 | External marked table (99 reading 1) and state-1 exit companion; no repository license. [Package](https://github.com/Mira-Cult/math/tree/6fddf84c6226bd97000bea7c78d4a815349c88b9/turing-machines/np-equals-conp/beeper284) |
-| NP = coNP (Mira-Cult) | 266 / 267 × 2 | External marked table (104 reading 1) and state-1 exit companion; no repository license. [Package](https://github.com/Mira-Cult/math/tree/6fddf84c6226bd97000bea7c78d4a815349c88b9/turing-machines/np-equals-conp/beeper266) |
+| P = NP (Mira-Cult) | 285 / 286 × 2 | External marked table (121 reading 1) and state-1 exit companion; no redistribution license granted. [Package](https://github.com/Mira-Cult/math/tree/8f62b15deefa2694b1faf40d1be175dc1830e75e/turing-machines/p-equals-np-285) |
+| NP = coNP (Mira-Cult) | 284 / 285 × 2 | External marked table (99 reading 1) and state-1 exit companion; no repository license. [Package](https://github.com/Mira-Cult/math/tree/8f62b15deefa2694b1faf40d1be175dc1830e75e/turing-machines/np-equals-conp/beeper284) |
+| NP = coNP (Mira-Cult) | 266 / 267 × 2 | External marked table (104 reading 1) and state-1 exit companion; no repository license. [Package](https://github.com/Mira-Cult/math/tree/8f62b15deefa2694b1faf40d1be175dc1830e75e/turing-machines/np-equals-conp/beeper266) |
 | P = NP (Morse) | 278 × 2 | Published `pEqualsNp278`, state 10. |
 | P = PSPACE | 291 × 2 | Published `pEqualsPspace291`, state 10. |
 | P = PP | 295 × 2 | Published `pEqualsPp295`, state 15. |
@@ -310,12 +310,12 @@ Additional exact source bytes inspected in the sandbox:
 | [Riesel68](https://github.com/loader3229/tinycryptids/blob/ec7fe147f0f7619c339b66aa96fe5bc226b2d5f9/riesel/machines/riesel_min.txt) | `a1fe5080c217189dffb434c81d69031a14c2cbe1c5145470aeaef36a1b7bf13d` |
 | [Laver table q(5)](https://github.com/hzyhhzy/laver-table-atlas/blob/6f3f86779f7d17b6530598e7ea1a52e9c62f6a55/busy-beaver/q5-27/machine.tm) | `7e1af8c05492434e3aa2be36f89cb329e5584b29fd449d83c67b9b94c7778a28` |
 | [Collatz17 author file](https://github.com/Mira-Cult/math/blob/6fddf84c6226bd97000bea7c78d4a815349c88b9/turing-machines/collatz/beeping17/collatz_beeping17.tm) | `88f60c6fcbd05cd3ce1dd1f821c4f07133b18b1cbf5a5e44bdad245be99215f0` |
-| [P = NP marked](https://github.com/Mira-Cult/math/blob/6fddf84c6226bd97000bea7c78d4a815349c88b9/turing-machines/p-equals-np-285/events.tm) | `1aeafb43c7a9a8f599476ea23bbb5723506d33ca26e5186771fb942a88ad19d7` |
-| [P = NP companion](https://github.com/Mira-Cult/math/blob/6fddf84c6226bd97000bea7c78d4a815349c88b9/turing-machines/p-equals-np-285/companion.tm) | `12fba54d7e9c51ca6e149ae4103a3753378a7cff7cfb3e66bcda19804bfeb880` |
-| [NP = coNP (284) marked](https://github.com/Mira-Cult/math/blob/6fddf84c6226bd97000bea7c78d4a815349c88b9/turing-machines/np-equals-conp/beeper284/events.tm) | `0c924f63d3cdd89f97078aef409010fa868b189466ab186a17e105f81e9279aa` |
-| [NP = coNP (284) companion](https://github.com/Mira-Cult/math/blob/6fddf84c6226bd97000bea7c78d4a815349c88b9/turing-machines/np-equals-conp/beeper284/companion.tm) | `5b2e39f9df0b872c0854273df7f2b7f050fdce525363538dea5c9dfabdcad868` |
-| [NP = coNP (266) marked](https://github.com/Mira-Cult/math/blob/6fddf84c6226bd97000bea7c78d4a815349c88b9/turing-machines/np-equals-conp/beeper266/events.tm) | `c5b0a16ce6edba5df3372ab9d6290db8d7ca747a6660a9d10f3a9d1fc8e5331c` |
-| [NP = coNP (266) companion](https://github.com/Mira-Cult/math/blob/6fddf84c6226bd97000bea7c78d4a815349c88b9/turing-machines/np-equals-conp/beeper266/machine.tm) | `668c5c91d2510aadc0fac6342f80fc3f4d248d6a2fd828d375a45b57e780e712` |
+| [P = NP marked](https://github.com/Mira-Cult/math/blob/8f62b15deefa2694b1faf40d1be175dc1830e75e/turing-machines/p-equals-np-285/events.tm) | `1aeafb43c7a9a8f599476ea23bbb5723506d33ca26e5186771fb942a88ad19d7` |
+| [P = NP companion](https://github.com/Mira-Cult/math/blob/8f62b15deefa2694b1faf40d1be175dc1830e75e/turing-machines/p-equals-np-285/companion.tm) | `12fba54d7e9c51ca6e149ae4103a3753378a7cff7cfb3e66bcda19804bfeb880` |
+| [NP = coNP (284) marked](https://github.com/Mira-Cult/math/blob/8f62b15deefa2694b1faf40d1be175dc1830e75e/turing-machines/np-equals-conp/beeper284/events.tm) | `0c924f63d3cdd89f97078aef409010fa868b189466ab186a17e105f81e9279aa` |
+| [NP = coNP (284) companion](https://github.com/Mira-Cult/math/blob/8f62b15deefa2694b1faf40d1be175dc1830e75e/turing-machines/np-equals-conp/beeper284/companion.tm) | `5b2e39f9df0b872c0854273df7f2b7f050fdce525363538dea5c9dfabdcad868` |
+| [NP = coNP (266) marked](https://github.com/Mira-Cult/math/blob/8f62b15deefa2694b1faf40d1be175dc1830e75e/turing-machines/np-equals-conp/beeper266/events.tm) | `c5b0a16ce6edba5df3372ab9d6290db8d7ca747a6660a9d10f3a9d1fc8e5331c` |
+| [NP = coNP (266) companion](https://github.com/Mira-Cult/math/blob/8f62b15deefa2694b1faf40d1be175dc1830e75e/turing-machines/np-equals-conp/beeper266/machine.tm) | `668c5c91d2510aadc0fac6342f80fc3f4d248d6a2fd828d375a45b57e780e712` |
 | [Riemann120 Appendix I listing](https://arxiv.org/html/2609.30306v1#A9) | `a2afe57e06747c212016ebfc5b2d9ac20a0c527f9a97bf4040581885257acb75` |
 
 The bundled files carry the applicable notices. The Chang, O'Rear and
