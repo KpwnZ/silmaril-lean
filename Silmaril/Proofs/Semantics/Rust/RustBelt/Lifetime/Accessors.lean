@@ -53,6 +53,34 @@ theorem lft_incl_acc (γa : GName) (κ κ' : Lft) (q : Qp) (E : CoPset)
   iintro Htok
   iapply fupd_mask_mono hE $$ (Hclose $$ Htok)
 
+theorem lft_incl_dead (γa : GName) (κ κ' : Lft) (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ lft_incl γa κ κ' -∗ lft_dead γa κ' ={E}=∗ lft_dead γa κ := by
+  unfold lft_incl
+  iintro ⟨_, #Hdead⟩ Hd
+  iapply fupd_mask_mono hE $$ (Hdead $$ Hd)
+
+attribute [local instance] lft_incl_persistent
+
+theorem lft_incl_trans (γa : GName) (κ κ' κ'' : Lft) :
+    ⊢ lft_incl (GF := GF) γa κ κ' -∗ lft_incl γa κ' κ'' -∗ lft_incl γa κ κ'' := by
+  iintro #Hincl #Hincl'
+  iunfold lft_incl
+  iintro !>
+  isplitl []
+  · iintro %q Htok
+    imod lft_incl_acc γa κ κ' q _ LawfulSet.subset_refl $$ Hincl Htok with ⟨%q', Htok, Hrecover⟩
+    imod lft_incl_acc γa κ' κ'' q' _ LawfulSet.subset_refl $$ Hincl' Htok with
+      ⟨%q'', Htok, Hrecover'⟩
+    imodintro
+    iexists q''
+    iframe Htok
+    iintro Htok
+    imod Hrecover' $$ Htok with Htok
+    iapply Hrecover $$ Htok
+  · iintro Hd
+    imod lft_incl_dead γa κ' κ'' _ LawfulSet.subset_refl $$ Hincl' Hd with Hd
+    iapply lft_incl_dead γa κ κ' _ LawfulSet.subset_refl $$ Hincl Hd
+
 private theorem token_excludes_dead_phase (γa : GName) (A : AtomicMapF Bool)
     (κ : Lft) (q : Qp) (hd : lft_dead_in A κ) :
     ⊢ own_atomic (GF := GF) γa (● to_atomic_map A) -∗ lft_tok γa q κ -∗ False := by
@@ -76,7 +104,7 @@ variable [ElemG GF (constOF (Auth IntersectionGhostMap))]
   [ElemG GF (constOF (Auth InheritanceGhost))] [BoxG GF]
 
 attribute [local instance] intersection_registered_persistent recursive_lifetime_ctx_persistent
-  lft_incl_persistent lft_tok_timeless lft_dead_persistent
+  lft_tok_timeless lft_dead_persistent
 
 private abbrev borrow_fragment (n : IntersectionNames) (i : SliceName) (s : BorrowState) :
     IProp GF :=
@@ -351,5 +379,48 @@ theorem bor_acc_strong (γa γ : GName) (κ : Lft) (P : IProp GF) (q : Qp)
   iexists κ'
   iframe Hraw
   iapply lft_incl_refl (GF := GF) γa κ'
+
+omit [ElemG GF (constOF (Auth Nat))] [ElemG GF (constOF (Auth InheritanceGhost))] in
+theorem bor_shorten (γa γ : GName) (κ κ' : Lft) (P : IProp GF) :
+    ⊢ lft_incl γa κ κ' -∗ bor γa γ κ' P -∗ bor γa γ κ P := by
+  unfold bor
+  iintro Hincl ⟨%κ'', Hincl', Hraw⟩
+  iexists κ''
+  iframe Hraw
+  iapply lft_incl_trans γa κ κ' κ'' $$ Hincl Hincl'
+
+theorem bor_acc_cons (γa γ : GName) (κ : Lft) (P : IProp GF) (q : Qp)
+    (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ bor γa γ κ P -∗ lft_tok γa q κ ={E}=∗
+      ▷ P ∗ (∀ Q : IProp GF, ▷ (▷ Q ={∅}=∗ ▷ P) -∗
+        ▷ Q ={E}=∗ bor γa γ κ Q ∗ lft_tok γa q κ) := by
+  iintro Hctx Hbor Htok
+  imod bor_acc_strong γa γ κ P q E hE $$ Hctx Hbor Htok with ⟨%κ', #Hincl, HP, Hclose⟩
+  imodintro
+  iframe HP
+  iintro %Q Hreplace HQ
+  ihave Hreplace : ▷ (▷ Q -∗ lft_dead γa κ' ={∅}=∗ ▷ P) $$ [Hreplace]
+  · inext
+    iintro HQ _
+    iapply Hreplace $$ HQ
+  imod Hclose $$ %Q Hreplace HQ with ⟨Hbor, Htok⟩
+  imodintro
+  iframe Htok
+  iapply bor_shorten γa γ κ κ' Q $$ Hincl Hbor
+
+theorem bor_acc (γa γ : GName) (κ : Lft) (P : IProp GF) (q : Qp)
+    (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ bor γa γ κ P -∗ lft_tok γa q κ ={E}=∗
+      ▷ P ∗ (▷ P ={E}=∗ bor γa γ κ P ∗ lft_tok γa q κ) := by
+  iintro Hctx Hbor Htok
+  imod bor_acc_cons γa γ κ P q E hE $$ Hctx Hbor Htok with ⟨HP, Hclose⟩
+  imodintro
+  iframe HP
+  iintro HP
+  iapply Hclose $$ %P [] HP
+  inext
+  iintro HP
+  imodintro
+  iexact HP
 
 end Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime
