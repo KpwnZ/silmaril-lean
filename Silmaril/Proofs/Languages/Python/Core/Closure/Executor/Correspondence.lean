@@ -296,7 +296,7 @@ private theorem rejected_rule (native : callee.nativeCallable? = none)
     subst failure
     exact .linkedInstanceData instanceValue dictionary
   | linkedClass _ | stockObjectClass | stockTypeClass | assertEqualHelper | assertTrueHelper | assertFalseHelper | stockHasattr => simp [Value.nativeCallable?] at native
-  | linkedInstance _ => simp [Value.nativeCallable?] at native
+  | linkedInstance _ | boundMethod _ => simp [Value.nativeCallable?] at native
   | stockObject identity =>
     simp [Dispatch.dispatch] at rejected
     subst failure

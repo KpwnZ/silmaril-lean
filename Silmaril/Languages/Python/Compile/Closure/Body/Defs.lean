@@ -93,7 +93,7 @@ mutual
     | instanceDictionary {name receiver} (read : ExprTranslation scope (.name name) receiver) :
         ExprTranslation scope (.attribute (.name name) "__dict__") (.instanceDictionary receiver)
     | readAttribute {name receiver field} (read : ExprTranslation scope (.name name) receiver)
-        (ordinary : Class.reserved field = false) :
+        (ordinary : Class.readable field = true) :
         ExprTranslation scope (.attribute (.name name) field) (.readAttribute receiver field)
     | stockObjectNe {left right lhs rhs} (first : ExprTranslation scope (.name left) lhs)
         (second : ExprTranslation scope (.name right) rhs) :
@@ -172,7 +172,7 @@ mutual
       let receiver ← lowerExprWith scope allowGlobals (.name name)
       return ⟨.instanceDictionary receiver.val, .instanceDictionary receiver.property⟩
     | .attribute (.name name) field => do
-      if ordinary : Class.reserved field = false then
+      if ordinary : Class.readable field = true then
         let receiver ← lowerExprWith scope allowGlobals (.name name)
         return ⟨.readAttribute receiver.val field, .readAttribute receiver.property ordinary⟩
       else throw .expressionShape

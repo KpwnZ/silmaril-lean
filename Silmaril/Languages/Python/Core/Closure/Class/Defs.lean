@@ -38,6 +38,8 @@ structure Plan (layout : Layout) (operand : Type) where
 
 def reserved (name : String) : Bool := name.startsWith "__"
 
+def readable (name : String) : Bool := !reserved name || name == "__call__"
+
 def unboundFreeName (name : String) : RuntimeError :=
   .raisedInstance (.message .nameError (Core.Text.ofString
     s!"cannot access free variable '{name}' where it is not associated with a value in enclosing scope"))
@@ -171,16 +173,14 @@ def lookupMember {α : Type} (heap : Heap) (select : LinkedClass → Option α) 
         throw .unsupportedClass
       lookupMember heap select fuel parent
 
-def lookupField (heap : Heap) (field : Core.Text) (definition : LinkedClass) :
-    Except Failure (Option Core.Module.Dictionary.Atom) := do
-  let member ← lookupMember heap (fun cls =>
+def lookupAttribute (heap : Heap) (receiver : LinkedInstance) (field : Core.Text)
+    (definition : LinkedClass) : Except Failure (Option Value) :=
+  lookupMember heap (fun cls =>
     match cls.attributes.find? (fun (name, _) => Core.Text.ofString name == field) with
-    | some (_, value) => some (some value)
-    | none => (cls.method.filter (fun entry => Core.Text.ofString entry.1 == field)).map fun _ => none)
+    | some (_, value) => some (Value.ofTupleElement value)
+    | none => (cls.method.filter (fun entry => Core.Text.ofString entry.1 == field)).map fun (_, fn) =>
+        .boundMethod ⟨receiver, fn⟩)
     heap.next definition
-  match member with
-  | some none => throw .unsupportedClass
-  | _ => return member.join
 
 def lookupMethod (heap : Heap) (definition : LinkedClass) (name : String) :
     Except Failure (Option Function) :=
@@ -218,6 +218,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .text _ => some "str"
   | .none => some "NoneType"
   | .function _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper => some "function"
+  | .boundMethod _ => some "method"
   | .tuple _ | .tupleObject _ => some "tuple"
   | .dictionary _ => some "dict"
   | .stockHasattr => some "builtin_function_or_method"
@@ -237,22 +238,22 @@ def finishInitializer (heap : Heap) (instanceValue : LinkedInstance) :
     throw (.defined (typeError s!"__init__() should return None, not '{typeName}'"))
 
 def instanceAttribute (heap : Heap) (instanceValue : LinkedInstance) (field : Core.Text) :
-    Except Failure (LinkedClass × Option Core.Module.Dictionary.Atom) := do
-  if [95, 95].isPrefixOf field.points then throw .unsupportedClass
+    Except Failure (LinkedClass × Option Value) := do
+  if [95, 95].isPrefixOf field.points && field != Core.Text.ofString "__call__" then throw .unsupportedClass
   let (definition, _, entries) ← instanceParts heap instanceValue
   let value ← match Core.Module.Dictionary.lookup entries (.text field) with
-    | some value => pure (some value)
-    | none => lookupField heap field definition
+    | some value => pure (some (Value.ofTupleElement value))
+    | none => lookupAttribute heap instanceValue field definition
   return (definition, value)
 
 def readAttribute (heap : Heap) (receiver : Value) (field : String) : Except Failure Value := do
   match receiver with
   | .stockObject identity =>
-    if !reserved field && heap.hasStockObject identity then throw (missingAttribute "object" field)
+    if readable field && heap.hasStockObject identity then throw (missingAttribute "object" field)
     else throw .unsupportedClass
   | .linkedInstance instanceValue =>
     let (definition, value) ← instanceAttribute heap instanceValue (Core.Text.ofString field)
-    (value.map Value.ofTupleElement).elim (.error (missingAttribute definition.name field)) .ok
+    value.elim (.error (missingAttribute definition.name field)) .ok
   | _ => throw .unsupportedClass
 
 /-- The source expression of a store precedes target evaluation. For item

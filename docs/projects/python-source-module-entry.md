@@ -964,6 +964,34 @@ pinned helper placements with explicit stock `__build_class__` and module
 four fixed profiles admit the pin and stop at missing `__build_class__`
 on line 2.
 
+A module call can use the result of a named factory as its callee. The
+ordinary executor finishes the factory in a private slot before preparing
+the outer operands. A checked linked class uses the existing construction
+and initializer continuation. Factory failure leaves the reached heap and
+skips the outer operands. The seeded runner uses the recorded publication
+and the existing integer factory operands, then passes the saved result to
+the outer call. It publishes the destination only after that call settles.
+
+An ordinary attribute read validates the named instance and consults its
+dictionary before searching its class and linked bases. A class scalar
+shadows an inherited method of the same name. A linked function found in
+the class namespace binds the original receiver and retains its lexical
+cells. Reading the bound method into an alias fixes that receiver even if
+the source name or instance field is changed later. A method call uses the
+ordinary positional binder with the saved receiver prepended. Attribute
+lookup resolves before call operands. An instance call uses the type slot
+directly. Explicit `instance.__call__` reads use ordinary attribute
+precedence, including an instance dictionary entry with that name.
+
+The module attribute forms cover names introduced by chained construction
+and their aliases. They include an attribute binding, a named receiver’s
+attribute call, and an attribute read or call as a module call argument. General descriptor protocols, class-object attribute reads,
+bound method identity, and user frame entry during operand-only preparation
+are outside this profile. The byte-exact `bound-and-free.py` fixture
+completes under either pinned helper placement with the explicit stock
+class builder and module name. The four fixed profiles admit it and stop at
+missing `__build_class__` on line 4.
+
 The adjacent keyword discard profile checks a bare call immediately
 after its undecorated function definition. The definition has one required
 positional-or-keyword parameter without an annotation. The call has one
