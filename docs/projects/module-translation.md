@@ -134,9 +134,95 @@ and error observations.
 [Datetime bag and call cut](https://github.com/hiloopai/silmaril-lean/pull/5673) ·
 [Ordered datetime observations](https://github.com/hiloopai/silmaril-lean/pull/5620)
 
+## Profiled syntax and semantic ceilings
+
+Fix the artifact types, a profile `P` on pairs, and a semantic ceiling `V`
+on the same pairs. A syntactic relation `R` is sound on `P` when
+`P ⊓ R ≤ V` and complete on `P` when `P ⊓ V ≤ R`. Both together give
+equality after restriction to `P`. These are inclusions in Mathlib's
+`SetRel` lattice. A join is sound exactly when each branch is sound, and
+a meet is complete exactly when each component is complete. Smaller
+relations preserve soundness and larger ones preserve completeness.
+[Lattice laws](../../Silmaril/Semantics/TranslationCeiling/Thms.lean)
+
+At a fixed signature, the body relations of the typed module translation
+carry this lattice pointwise. Inclusion is a 2-cell between parallel
+relations. Mathlib supplies the relational identities, associativity and
+monotonicity of horizontal composition. A profiled composition needs one
+middle artifact witnessing both syntactic legs and their profiles. For
+`ObservationRefines`, the outer run premise must give both leg premises,
+and the observations produced by the first middle interpretation must be
+included in those consumed by the second, at that artifact and scenario.
+To include memory effects or ordered events in the guarantee, the
+interpretations and the middle comparison must carry those observations.
+[Typed module translation](../../Silmaril/Semantics/ModuleTranslation/Thms.lean) ·
+[Profiled composition](../../Silmaril/Semantics/TranslationCeiling/Thms.lean)
+
+When rules depend on a placement or resolution witness `w`, intersect the
+relations at `w` before projecting that witness away. The intersection
+of the separate projections can accept a pair using two different
+placements. A conversion is sufficient when it transports the checks and
+their semantic premises to a common witness.
+[Witness projection law](../../Silmaril/Semantics/TranslationCeiling/Thms.lean)
+
+An institution comorphism transports sentences forward and reduces models
+backward. With fixed artifact-to-sentence and artifact-to-model
+interpretations, `satisfactionCeiling` expresses the target model
+satisfying the translated source sentence. Under composition, the first
+leg interprets the second leg's reduct of the same target model. An
+independently interpreted middle artifact can serve as the witness when
+its model agrees with that reduct on the second leg. Under a signature
+morphism, the sentence map and model reduct commute with the
+comorphism by `sen_map` and `mod_reduct`. Artifact interpretations used
+across signatures must respect those maps. Satisfaction transport yields
+a logical guarantee. To obtain an operational guarantee, an adapter must
+prove that satisfaction by the interpreted reduct entails the chosen
+observation inclusion for each admitted run. The relational inclusions
+above and the institution comorphisms have their own composition laws.
+[Satisfaction ceilings](../../Silmaril/Logic/Inst/TranslationCeiling/Thms.lean) ·
+[Institution API](../../Silmaril/Logic/Inst/Core/Thms.lean)
+
+### SQLite rounding leaf
+
+`bodyMatch` compares the decoded LEA/AND/RET expression to the proposed
+register IR. `contractMatch` runs the existing checker with the proposed
+request, including its ABI, relocation and byte-template checks. Both
+operate on the same source proposal and function object. A changed LEA
+displacement still decodes with the corresponding IR but fails the
+contract check. A stale IR fails the body check even when the contract
+check passes.
+[Syntactic relations](../../Silmaril/Elf/Corpus/SqliteLeaves/TranslationCeiling/Defs.lean) ·
+[Existing checker](../../tools/sqlite-leaf-check/README.md)
+
+The source evaluates the bitvector expression on the low 32 bits of RDI.
+At a fixed load bias, each admitted call has executable body bytes at
+the entry, RIP at that entry, and a valid SysV return slot. Its target
+observation is EAX from a finite machine return to the supplied exit.
+This gives a return for each admitted call because the source expression
+always evaluates. The ceiling's implication is vacuous when there is no
+admitted call, so `callProfile` requires at least one. The modular
+bitvector model makes no claim about calls outside those premises. The
+replay checks the pinned corpus symbol and span, installs its bytes and
+a return word, and witnesses the return of 16 from input 9. It also shows
+that the joint checker is incomplete on this profile because changing the
+contract identifier leaves the operational interpretation intact.
+[Ceiling theorem](../../Silmaril/Elf/Corpus/SqliteLeaves/TranslationCeiling/Thms.lean) ·
+[Replay](../../Silmaril/Elf/Corpus/SqliteLeaves/TranslationCeiling/Checks.lean)
+
+An external DASL tactic can supply a candidate body and contract over a
+resolved artifact and use the reflected predicates to check the pair.
+Connecting it requires decoding its evidence, resolving the artifact
+identity and any shared placement, and connecting its success verdict
+to the predicates. The executable checks and the operational theorem
+are available as separate imports.
+
 ## Checks
 
 ```sh
 lake build --wfail +Silmaril.SSA.LambdaRTL.ModuleTranslation.Checks
 make check CHECK_TARGETS='+Silmaril.SSA.LambdaRTL.ModuleTranslation.Checks'
+lake build --wfail +Silmaril.Semantics.TranslationCeiling.Thms \
+  +Silmaril.Logic.Inst.TranslationCeiling.Thms +Silmaril.Elf.Corpus.SqliteLeaves.TranslationCeiling.Checks
+SILMARIL_REPLAY_MODULE=Silmaril.Elf.Corpus.SqliteLeaves.TranslationCeiling.Checks \
+  lake env lean -DwarningAsError=true tools/compiler-explorer/Replay.lean
 ```
