@@ -21,6 +21,8 @@ import Silmaril.Languages.Starlark.Frontend.Module.ConditionalCallChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.ConditionalCallChecks
 import Silmaril.Languages.Starlark.Frontend.Module.BranchCallChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.BranchCallChecks
+import Silmaril.Languages.Starlark.Frontend.Module.ForChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.ForChecks
 import Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks
 import Silmaril.Languages.Starlark.Frontend.Module.TupleDisplayChecks
@@ -43,7 +45,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
   (Observation controls spreadControls computedCallControls returnCallControls assignmentCallControls callStatementControls logicalCallControls
     conditionalCallControls branchCallControls branchSyntaxControls branchSpanSource branchTestSpans
     listDisplayControls listSyntaxControls listSpanSource listDisplaySpans
-    tupleDisplayControls tupleSyntaxControls tupleSpanSource tupleDisplaySpans)
+    tupleDisplayControls tupleSyntaxControls tupleSpanSource tupleDisplaySpans forControls)
 
 private def moduleObservation (expected : Observation) : Json :=
   let (phase, want) := match expected with
@@ -56,6 +58,9 @@ private def moduleObservation (expected : Observation) : Json :=
     | .requiredAfterDefault _ => ("validation", "required parameter may not follow optional")
     | .invalidStar => ("runtime", "argument after * must be iterable")
     | .invalidStarStar => ("runtime", "argument after ** must be a mapping")
+    | .notIterable => ("runtime", "int value is not iterable")
+    | .integerHasNoLength => ("runtime", "len: value of type int has no len")
+    | .loopControlOutside keyword => ("validation", s!"{keyword} not in a loop")
     | .uninitializedGlobal name => ("runtime", s!"global variable {name} referenced before assignment")
     | .uninitializedLocal name => ("runtime", s!"local variable {name} referenced before assignment")
   Json.mkObj [("phase", toJson phase), ("want", toJson want)]
@@ -192,7 +197,7 @@ public def main (args : List String) : IO Unit := do
      ("accepts", toJson fixture.goAccepts)]
   let moduleControls := controls ++ spreadControls ++ computedCallControls ++
     returnCallControls ++ assignmentCallControls ++ callStatementControls ++ logicalCallControls ++
-      conditionalCallControls ++ branchCallControls ++ listDisplayControls ++ tupleDisplayControls ++
+      conditionalCallControls ++ branchCallControls ++ forControls ++ listDisplayControls ++ tupleDisplayControls ++
       collectorModuleControls ++ kwargsModuleControls
   let modules := moduleControls.toArray.map fun control =>
     Json.mkObj [("name", toJson control.name), ("source", toJson control.source),
