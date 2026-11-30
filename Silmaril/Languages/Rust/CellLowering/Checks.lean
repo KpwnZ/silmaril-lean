@@ -68,6 +68,18 @@ private def rejected (source : String) (inputs : List Value) (imports : List Bin
 #guard sourceDiagnostic (wrappers ++ "fn f(x:&i32){read_word(&raw const x);}") [.sharedRef 0] bindings =
   some ⟨⟨154, 166⟩, .unsupportedRawBorrow⟩
 
+#guard (["0b1", "0o7", "0xF", "1e2"] : List String).all fun spelling =>
+  let beforeLiteral := wrappers ++ "fn f(c:&Cell<i32>){put(c,("
+  let start := beforeLiteral.utf8ByteSize
+  sourceDiagnostic (beforeLiteral ++ spelling ++ "));}") [.cellRef 0] bindings ==
+    some ⟨⟨start, start + spelling.utf8ByteSize⟩, .unsupportedNumericLiteral⟩
+
+#guard sourceDiagnostic "fn f(){(0o7)();}" [] [] =
+  some ⟨⟨8, 11⟩, .unsupportedNumericLiteral⟩
+
+#guard sourceDiagnostic "fn f(){1e2}" [] [] =
+  some ⟨⟨7, 10⟩, .unsupportedNumericLiteral⟩
+
 #guard actions aliasSource aliasInputs =
     some [⟨2, .get⟩, ⟨0, .set 20⟩, ⟨1, .read⟩, ⟨2, .get⟩]
 

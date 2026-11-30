@@ -145,6 +145,14 @@ def Ty.span : Ty → Span
   | .qualifiedPath qualified => qualified.span
   | .paren span .. | .tuple span .. | .slice span .. | .array span .. | .rawPtr span .. => span
 
+/-- The numeric literal forms represented by `Expr.numericLit`. -/
+inductive NumericLiteralKind where
+  | binary
+  | octal
+  | hexadecimal
+  | decimalFloat
+  deriving DecidableEq, Repr
+
 mutual
 
 /-- An unresolved source expression. Paths carry explicit type arguments in
@@ -171,6 +179,9 @@ inductive Expr where
   The whole span runs from the ampersand through the end of the operand. -/
   | rawBorrow (span ampSpan rawSpan qualifierSpan : Span) (mutability : Mutability)
       (operand : Expr)
+  /-- An unsuffixed base-prefixed integer or decimal float with its exact
+  token spelling and byte range. Decimal integer tokens use `natLit`. -/
+  | numericLit (span : Span) (kind : NumericLiteralKind) (spelling : String)
 
 /-- A statement with a written semicolon. A `let` may omit its type annotation
 and has an initializer in this fragment. -/
@@ -202,7 +213,7 @@ def Block.tail : Block → Option Expr
 def Expr.span : Expr → Span
   | .path span .. | .unit span | .natLit span .. | .paren span .. | .borrow span ..
   | .deref span .. | .assign span .. | .call span .. | .methodCall span .. | .multiPath span ..
-  | .rawBorrow span .. => span
+  | .rawBorrow span .. | .numericLit span .. => span
   | .sourcePath source => source.span
   | .qualifiedPath qualified => qualified.span
   | .block body => body.span

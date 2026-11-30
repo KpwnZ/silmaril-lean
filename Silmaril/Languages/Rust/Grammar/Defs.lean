@@ -25,8 +25,10 @@ clause. Unrooted identifier-only paths retain their original single- or
 multi-segment AST. `QualifiedPath` preserves `<Ty>` or `<Ty as TraitPath>` and
 one or more following `::` steps. The trait path uses type argument syntax,
 and the steps use the surrounding type or expression context. Calls retain the
-unresolved callee. Other expressions
-include decimal leaves, unit and parentheses,
+unresolved callee. Other expressions include unsuffixed decimal integer leaves
+and unsuffixed base-prefixed integers and decimal floats. The latter preserve
+their token kind, spelling and span without value decoding. Expressions also
+include unit and parentheses,
 postfix calls and method calls (with optional `::<...>` type arguments),
 blocks, ordinary borrows, raw borrows with a written `const` or `mut`,
 dereferences, and plain right-associative assignment. A block admits empty
