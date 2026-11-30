@@ -2233,23 +2233,6 @@ private theorem resumed_client (path : Resumed.Path) :
     simp [closed, childAfterPeer, overwrite]⟩
 
 
-private theorem resumed_related (path : Resumed.Path) :
-    ∃ block,
-      let m := Scheduled.model (resumedProgram path) (resumedProgram path) (fun _ => False) Eq Eq view owners aliased
-        (1, 0) 1 block (.val []) (.val []) (.val []) (.val [])
-      Policy m [[p]] ∧ Resumed.Programs m path reborrowSite (fun _ => False) ∧
-        Loop.Tables m p (.integer 20) (.integer 20) ∧
-        Resumed.Related m path reborrowSite (fun _ => False) p (.integer 20) (.integer 20) [[p]]
-          (loopPool true) (loopPool false) := by
-  obtain ⟨block, policy, programs, linked⟩ :=
-    Resumed.literal_related aliased_related aliased_wf aliased_wf incoming incoming (byte (1, 0))
-      (fun _ _ _ _ impossible => nomatch impossible) resumed_site
-      (resumedF_cert path) (resumedH_cert path) (resumedG_cert path)
-      (fun _ impossible => impossible.elim) (fun _ impossible => impossible.elim)
-      (fun _ impossible => impossible.elim) (fun _ impossible => impossible.elim)
-      rfl loop_frames loop_visible (by intro _ _ _ _ _ _ impossible; exact impossible.elim) loop_disjoint
-  exact ⟨block, policy, programs, ⟨rfl, rfl, rfl⟩, linked⟩
-
 private theorem resumed_suffix {final : Sparse.State → Sparse.State → Prop} {steps : List Nat}
     {first peer : Thread} {t s : Sparse.State} (plan : SuffixRefines final steps first t peer s) :
     ∃ after, Concurrent.LocalSteps SuffixStep steps.length first t (.inr (.val [])) after := by
@@ -2338,19 +2321,30 @@ private theorem resumed_full_return (path : Resumed.Path)
   exact ⟨result, run, rfl⟩
 
 -- Both choices select the close, the peer's real write, the resumed copy and
--- the outer return. Feed each actual target trace to the universal matcher.
+-- the outer return. Feed each actual target trace to literal-entry adequacy.
 example (path : Resumed.Path) (safe : PoolSafe (Scheduled.Step (resumedProgram path)) (loopPool false)) :
-    ∃ last source schedule,
+    ∃ block last source schedule,
+      let m := Scheduled.model (resumedProgram path) (resumedProgram path) (fun _ => False) Eq Eq view owners aliased
+        (1, 0) 1 block (.val []) (.val []) (.val []) (.val [])
       PoolSteps (Scheduled.Step (resumedProgram path)) (loopPool true) (resumedSchedule ++ List.replicate 11 0) last ∧
       last.threads[0]? = some (.inr (.val [])) ∧
       MatchesSchedule (resumedSchedule ++ List.replicate 11 0) schedule ∧
       PoolSteps (Scheduled.Step (resumedProgram path)) (loopPool false) schedule source ∧
-      source.threads[0]? = some (.inr (.val [])) := by
-  obtain ⟨_, policy, programs, tables, linked⟩ := resumed_related path
-  have adequate := Resumed.scheduler_adequacy programs tables policy reborrow_peers linked safe
+      source.threads[0]? = some (.inr (.val [])) ∧
+      PhaseScheduler.Peer.Adapter.Observes m 0 last (.val []) source (.val []) := by
+  obtain ⟨block, adequate⟩ :=
+    Resumed.init_call_adequacy aliased_related aliased_wf aliased_wf incoming incoming (byte (1, 0))
+      (fun _ _ _ _ impossible => nomatch impossible) resumed_site
+      (resumedF_cert path) (resumedH_cert path) (resumedG_cert path)
+      (fun _ impossible => impossible.elim) (fun _ impossible => impossible.elim)
+      (fun _ impossible => impossible.elim) (fun _ impossible => impossible.elim)
+      rfl loop_frames loop_visible (by intro _ _ _ _ _ _ impossible; exact impossible.elim) loop_disjoint
+      reborrow_peers rfl rfl rfl safe
   obtain ⟨last, run, returned⟩ := resumed_full_return path safe
   obtain ⟨schedule, source, result, aligned, matched, atSource, observed⟩ := adequate.2.1 run returned
-  exact ⟨last, source, schedule, run, returned, aligned, matched, observed.2.1 ▸ atSource⟩
+  have same : result = .val [] := observed.2.1
+  subst result
+  exact ⟨block, last, source, schedule, run, returned, aligned, matched, atSource, observed⟩
 
 end ResumedCopyChecks
 
