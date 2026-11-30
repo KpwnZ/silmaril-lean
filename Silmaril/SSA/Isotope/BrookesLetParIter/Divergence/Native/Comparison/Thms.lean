@@ -181,6 +181,18 @@ theorem lowerNative_instantiate {B : SCType} {a : Tm ν Instr n} {b : Tm ν Inst
     (lowerNative (hb.instantiate ha) γ ρ).MutuallySimulates (lowerNative hb γ (ρ, result)) :=
   Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.lowerNative_instantiate ha hb γ ρ returned
 
+/-- A pure state image can open a weakened native body at its original
+typed entry with the mapped value. -/
+theorem lowerNative_underBinder_instantiate {A' B : SCType} {h b : Tm ν Instr (n + 1)}
+    (hh : HasType Instr Γ (.snoc β A) h A') (hb : HasType Instr Γ (.snoc β A') b B)
+    (γ : CtxDen Γ) (ρ : BoundDen β) (a : value A) {len : Nat} {mapped : value A'}
+    (returned : (lowerNative hh γ (ρ, a)).machine.SilentReturn
+      (lowerNative hh γ (ρ, a)).entry len mapped) :
+    (lowerNative ((hb.underBinder (X := A)).instantiate hh) γ (ρ, a)).MutuallySimulates
+      (lowerNative hb γ (ρ, mapped)) :=
+  (lowerNative_underBinder (X := A) hb γ ρ a mapped) ▸
+    lowerNative_instantiate hh (hb.underBinder (X := A)) γ (ρ, a) returned
+
 theorem equivalent_letBeta {B : SCType} {a : Tm ν Instr n} {b : Tm ν Instr (n + 1)}
     (hp : Pure (⊥ : Bool) a) (ha : HasType Instr Γ β a A)
     (hb : HasType Instr Γ (.snoc β A) b B) (γ : CtxDen Γ) (ρ : BoundDen β) :
