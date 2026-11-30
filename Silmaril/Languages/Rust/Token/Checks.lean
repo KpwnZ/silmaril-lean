@@ -258,11 +258,69 @@ private def charSource := "/*é*/('a''b,'_ '_','🦀',b'\\xff')\r\n"
     ("b'a//rest", 3), ("b'a\nrest", 3)].all fun (source, stop) =>
   issue (lex source) == some (.lex, .invalidLexeme, ⟨0, stop⟩, none)
 
--- Rust macro token input accepts identifier suffixes except bare `_`.
--- The source profile rejects all suffixes.
-#guard [("'a'custom", 9), ("'a'b'c'", 4), ("'é'λ_2", 8), ("'_'_", 4),
-    ("b'a'u8", 6), ("b'\\x80'λ9", 10)].all fun (source, stop) =>
-  issue (lex source) == some (.lex, .unsupported, ⟨0, stop⟩, none)
+private def charSuffixSource := "/*é*/('é'λ_2,b'\\x80'gen,'0'_́,b'a'_0,'\\''custom,'λ'if'名,'r#gen,'a)\r\n"
+
+#guard rawView charSuffixSource == some (.rust2024V1, 75,
+  [⟨⟨0, 6⟩, .blockComment, "/*é*/"⟩, ⟨⟨6, 7⟩, .openDelim .paren, "("⟩,
+   ⟨⟨7, 15⟩, .literal .char, "'é'λ_2"⟩, ⟨⟨15, 16⟩, .punct ',', ","⟩,
+   ⟨⟨16, 26⟩, .literal .byteChar, "b'\\x80'gen"⟩, ⟨⟨26, 27⟩, .punct ',', ","⟩,
+   ⟨⟨27, 33⟩, .literal .char, "'0'_́"⟩, ⟨⟨33, 34⟩, .punct ',', ","⟩,
+   ⟨⟨34, 40⟩, .literal .byteChar, "b'a'_0"⟩, ⟨⟨40, 41⟩, .punct ',', ","⟩,
+   ⟨⟨41, 51⟩, .literal .char, "'\\''custom"⟩, ⟨⟨51, 52⟩, .punct ',', ","⟩,
+   ⟨⟨52, 58⟩, .literal .char, "'λ'if"⟩, ⟨⟨58, 62⟩, .lifetime, "'名"⟩,
+   ⟨⟨62, 63⟩, .punct ',', ","⟩, ⟨⟨63, 69⟩, .lifetime, "'r#gen"⟩,
+   ⟨⟨69, 70⟩, .punct ',', ","⟩, ⟨⟨70, 72⟩, .lifetime, "'a"⟩,
+   ⟨⟨72, 73⟩, .closeDelim .paren, ")"⟩, ⟨⟨73, 75⟩, .whitespace, "\r\n"⟩])
+
+#guard (match (grouped charSuffixSource).toOption.map TokenStream.trees with
+  | some [.group .paren start stop leaves] =>
+    decide ((start, stop) = (⟨6, 7⟩, ⟨72, 73⟩)) && leafView leaves == some
+      [(⟨7, 15⟩, .literal .char "'é'λ_2"), (⟨15, 16⟩, .punct ',' .alone),
+       (⟨16, 26⟩, .literal .byteChar "b'\\x80'gen"), (⟨26, 27⟩, .punct ',' .alone),
+       (⟨27, 33⟩, .literal .char "'0'_́"), (⟨33, 34⟩, .punct ',' .alone),
+       (⟨34, 40⟩, .literal .byteChar "b'a'_0"), (⟨40, 41⟩, .punct ',' .alone),
+       (⟨41, 51⟩, .literal .char "'\\''custom"), (⟨51, 52⟩, .punct ',' .alone),
+       (⟨52, 58⟩, .literal .char "'λ'if"),
+       (⟨58, 59⟩, .punct '\'' .joint), (⟨59, 62⟩, .word "名"), (⟨62, 63⟩, .punct ',' .alone),
+       (⟨63, 64⟩, .punct '\'' .joint), (⟨64, 69⟩, .word "r#gen"), (⟨69, 70⟩, .punct ',' .alone),
+       (⟨70, 71⟩, .punct '\'' .joint), (⟨71, 72⟩, .word "a")]
+  | _ => false)
+
+#guard (lex charSuffixSource).toOption.any fun raw =>
+  (String.join (raw.lexemes.map Lexeme.text)).toUTF8 == charSuffixSource.toUTF8
+
+#guard rawView "b'\\x80'λ9" == some (.rust2024V1, 10,
+  [⟨⟨0, 10⟩, .literal .byteChar, "b'\\x80'λ9"⟩])
+
+-- The suffix ends before an apostrophe, double quote, or `#`.
+#guard rawView "'a'b'c'" == some (.rust2024V1, 7,
+  [⟨⟨0, 4⟩, .literal .char, "'a'b"⟩, ⟨⟨4, 7⟩, .literal .char, "'c'"⟩])
+#guard rawView "b'a'b'c'" == some (.rust2024V1, 8,
+  [⟨⟨0, 5⟩, .literal .byteChar, "b'a'b"⟩, ⟨⟨5, 8⟩, .literal .char, "'c'"⟩])
+#guard rawView "'a'suf\"q\"" == some (.rust2024V1, 9,
+  [⟨⟨0, 6⟩, .literal .char, "'a'suf"⟩, ⟨⟨6, 9⟩, .literal .string, "\"q\""⟩])
+#guard rawView "'a'r#gen b'a'r#type" == some (.rust2024V1, 19,
+  [⟨⟨0, 4⟩, .literal .char, "'a'r"⟩, ⟨⟨4, 5⟩, .punct '#', "#"⟩, ⟨⟨5, 8⟩, .word false, "gen"⟩,
+   ⟨⟨8, 9⟩, .whitespace, " "⟩, ⟨⟨9, 14⟩, .literal .byteChar, "b'a'r"⟩,
+   ⟨⟨14, 15⟩, .punct '#', "#"⟩, ⟨⟨15, 19⟩, .word false, "type"⟩])
+#guard rawView "b'a'7 'a' _" == some (.rust2024V1, 11,
+  [⟨⟨0, 4⟩, .literal .byteChar, "b'a'"⟩, ⟨⟨4, 5⟩, .decimal, "7"⟩, ⟨⟨5, 6⟩, .whitespace, " "⟩,
+   ⟨⟨6, 9⟩, .literal .char, "'a'"⟩, ⟨⟨9, 10⟩, .whitespace, " "⟩, ⟨⟨10, 11⟩, .word false, "_"⟩])
+
+-- Malformed bodies retain their diagnostic span even when followed by a candidate suffix.
+#guard [("'_'_", 4), ("'é'_", 5), ("b'a'_", 5), ("'ab'foo", 4), ("'é'foo", 5), ("'r#λ'foo", 6),
+    ("'\\q'foo", 4), ("b'\\u{41}'gen", 9), ("b'\\x80", 6)].all fun (source, stop) =>
+  issue (lex source) == some (.lex, .invalidLexeme, ⟨0, stop⟩, none)
+#guard issue (lex "/*é*/b'🦀'λ") == some (.lex, .invalidLexeme, ⟨6, 13⟩, none)
+
+-- A continue-only character cannot start a suffix. Guards still start at `#`.
+#guard [("'é'́", 4, 6), ("b'a'٣", 4, 6), ("'a'r##", 4, 6), ("b'a'gen#\"q\"", 7, 9)].all
+  fun (source, start, stop) => issue (lex source) == some (.lex, .unsupported, ⟨start, stop⟩, none)
+
+-- The Reference's joiner exclusions apply after a suffix start as well.
+#guard [0x200c, 0x200d].all fun n =>
+  issue (lex ("'é'λ" ++ String.singleton (Char.ofNat n))) ==
+    some (.lex, .unsupported, ⟨6, 9⟩, none)
 
 #guard issue (lex "/*é*/b'🦀'") = some (.lex, .invalidLexeme, ⟨6, 13⟩, none)
 

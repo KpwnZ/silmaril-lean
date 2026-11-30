@@ -267,6 +267,11 @@ private def charBodyError (byte : Bool) : List Char → Option String
     else none
   | _ => some "single-quoted literal must contain exactly one character"
 
+private def numericSuffixWidth (rest : List Char) : Nat :=
+  match rest with
+  | c :: tail => if isWordStart c then prefixWidth isWordContinue tail 1 else 0
+  | [] => 0
+
 private def charLiteralStep (byte : Bool) (body : List Char) (openerWidth : Nat) : ScanStep :=
   let (bodyWidth, closed) := match body with
     | c :: '\'' :: _ => if c != '\\' then (2, true) else charQuoteEnd body 0
@@ -277,10 +282,10 @@ private def charLiteralStep (byte : Bool) (body : List Char) (openerWidth : Nat)
     .error (.invalidLexeme, width, message)
   else
     let rest := body.drop bodyWidth
-    if rest.head?.any isWordStart then
-      .error (.unsupported, width + prefixWidth isWordContinue rest 0,
-        "character and byte literal suffixes are outside the source profile")
-    else .ok (.literal (if byte then .byteChar else .char), width)
+    let suffixWidth := numericSuffixWidth rest
+    if suffixWidth == 1 && rest.head? == some '_' then
+      .error (.invalidLexeme, width + suffixWidth, "a single-quoted literal suffix cannot be a lone underscore")
+    else .ok (.literal (if byte then .byteChar else .char), width + suffixWidth)
 
 private def apostropheStep (rest : List Char) : ScanStep :=
   match rest with
@@ -292,11 +297,6 @@ private def apostropheStep (rest : List Char) : ScanStep :=
     if isWordStart c || c.isDigit then lifetimeStep false c tail
     else charLiteralStep false rest 0
   | [] => .error (.invalidLexeme, 0, "expected a lifetime name after the apostrophe")
-
-private def numericSuffixWidth (rest : List Char) : Nat :=
-  match rest with
-  | c :: tail => if isWordStart c then prefixWidth isWordContinue tail 1 else 0
-  | [] => 0
 
 private def finishNumber (kind : Option String → RawKind) (rest : List Char) (width : Nat) :
     ScanStep :=
@@ -528,17 +528,19 @@ integer-shaped token and `1.0f32` is a float-shaped token. Expression suffix and
 type validation belongs to the expression language.
 See the pinned Reference on [number literals](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#number-literals).
 
-The profile admits unsuffixed [character](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#character-literals)
+The profile admits [character](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#character-literals)
 and [byte](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#byte-literals)
 literals. The character body is one Unicode scalar or one escape. Direct byte
 bodies are ASCII, and `\x` escapes range through `7f` for characters and `ff`
 for bytes. LF, CR, and tab require escapes. The scanner checks bodies at the
 lexing phase, as Rust's parser-facing lexer does after its low-level token
-recognition. Rust accepts identifier suffixes other than bare `_` in macro
-token input and rejects suffixes on character and byte expressions and
-patterns. This source profile rejects all such suffixes during lexing pending
-suffix support. Grouping preserves the original spelling. No character or byte
-expression AST is added by this slice.
+recognition. A closing quote can be followed immediately by a non-raw identifier
+or keyword suffix under the profile's XID rules. A lone `_` is invalid. In
+`'a'r#gen`, the suffix is `r` and `#gen` begins subsequent tokens. The literal
+kind still identifies the quoted form, and the raw spelling, byte span and
+grouped payload include the suffix. Rust 1.85.0 accepts these suffixes in macro
+input and rejects them in character and byte literal expressions and patterns.
+[Compiler lexer](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_lexer/src/lib.rs)
 
 An initial U+FEFF and a shebang at the start of the source after that optional
 BOM are kept as separate raw trivia. The
