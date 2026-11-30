@@ -1,0 +1,43 @@
+schema = 1
+area = "session_transactions"
+reference = "reference.json"
+inventory = "inventory.json"
+status = "experimental-model"
+implementation_refinement = "open"
+
+[profile]
+mode = "standalone"
+input = "Decoded command-table admissions and rejections from fixed clients in dispatch order"
+data_forms = ["GET", "SET (plain)", "DEL", "LPUSH", "LPOP (without count)"]
+session_forms = ["SELECT index", "PING [message]", "ECHO message"]
+transaction_forms = ["MULTI", "EXEC", "DISCARD"]
+observation = ["semantic replies", "logical databases", "per-client selections and queues"]
+out_of_scope = ["RESP decoding and reply encoding", "ACL and environmental gates", "client lifetime",
+  "WATCH and touched-key notifications", "expiry", "persistence", "other command forms"]
+
+[model]
+defs = "Silmaril.Servers.Redis.SessionTransaction.Defs"
+thms = "Silmaril.Servers.Redis.SessionTransaction.Thms"
+checks = "Silmaril.Servers.Redis.SessionTransaction.Checks"
+laws = ["dispatch_session", "run_session", "dispatch_transaction", "run_transaction",
+  "exec_atomic_iff", "exec_other_client"]
+
+[rule.queue]
+server = ["src/commands/select.json", "src/commands/ping.json", "src/commands/echo.json",
+  "src/server.c", "src/multi.c"]
+symbols = ["processCommand", "queueMultiCommand", "execCommand", "discardTransaction"]
+
+[rule.select]
+server = ["src/db.c", "src/object.c"]
+symbols = ["selectCommand", "selectDb", "getIntFromObjectOrReply"]
+checks = ["SELECT executes in FIFO order and updates the issuer's current database",
+  "Failed SELECT retains the current database and contributes one error reply",
+  "Successful SELECT remains in effect after EXEC"]
+
+[rule.errors]
+server = ["src/server.c", "src/multi.c", "src/t_list.c"]
+symbols = ["commandCheckArity", "rejectCommandSds", "pingCommand", "flagTransaction",
+  "execCommand", "lpopCommand"]
+checks = ["SELECT and ECHO table arity rejections dirty MULTI",
+  "Excess PING arguments and SELECT integer conversion errors execute in their FIFO positions",
+  "Runtime errors allow subsequent execution and preserve prior writes"]
