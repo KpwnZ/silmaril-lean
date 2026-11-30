@@ -13,11 +13,11 @@ open PhaseScheduler.Peer (StablePermit)
 open PhaseScheduler.Peer.Adapter (MatchesSchedule)
 open OpenCall (seq overwrite)
 
-private def occupied (b : Block) : Prop := 0 < b ∧ b ≤ 3
+private def occupied (b : Block) : Prop := 0 < b ∧ b ≤ 4
 
-private theorem occupied_cases {b : Nat} (within : occupied b) : b = 1 ∨ b = 2 ∨ b = 3 := by
+private theorem occupied_cases {b : Nat} (within : occupied b) : b = 1 ∨ b = 2 ∨ b = 3 ∨ b = 4 := by
   have lo : 0 < b := within.1
-  have hi : b ≤ 3 := within.2
+  have hi : b ≤ 4 := within.2
   omega
 
 private instance (b : Block) : Decidable (occupied b) := by
@@ -26,7 +26,7 @@ private instance (b : Block) : Decidable (occupied b) := by
 
 private def initial : Sparse.State :=
   ⟨fun l => if occupied l.1 ∧ l.2 = 0 then some (.integer l.1) else none,
-    fun b => if occupied b then some [Allocation.root b] else none, [], 4, 1⟩
+    fun b => if occupied b then some [Allocation.root b] else none, [], 5, 1⟩
 
 private theorem heap_support {l : Location} (present : initial.heap l ≠ none) :
     occupied l.1 ∧ l.2 = 0 := by
@@ -50,14 +50,14 @@ private theorem layout_at {b : Block} {infos : List Sparse.ItemInfo}
 private theorem metadata : Sparse.MetadataValid initial.blocks.layout initial.heap initial.calls
     initial.nextTag initial.nextCall := by
   constructor
-  · refine ⟨[1, 2, 3], fun b present => ?_⟩
+  · refine ⟨[1, 2, 3, 4], fun b present => ?_⟩
     cases atLayout : initial.blocks.layout b with
     | none => exact (present atLayout).elim
     | some _ =>
-      rcases occupied_cases (layout_at atLayout).1 with rfl | rfl | rfl <;> simp
-  · refine ⟨[(1, 0), (2, 0), (3, 0)], fun ⟨b, o⟩ present => ?_⟩
+      rcases occupied_cases (layout_at atLayout).1 with rfl | rfl | rfl | rfl <;> simp
+  · refine ⟨[(1, 0), (2, 0), (3, 0), (4, 0)], fun ⟨b, o⟩ present => ?_⟩
     obtain ⟨bounds, rfl⟩ := heap_support present
-    rcases occupied_cases bounds with rfl | rfl | rfl <;> simp
+    rcases occupied_cases bounds with rfl | rfl | rfl | rfl <;> simp
   · exact List.nodup_nil
   · simp [initial]
   · intro b infos found
@@ -67,7 +67,7 @@ private theorem metadata : Sparse.MetadataValid initial.blocks.layout initial.he
       exact .inl (List.mem_singleton.mp member)
     · intro item member
       obtain rfl := List.mem_singleton.mp member
-      refine ⟨by change b < 4; exact Nat.lt_succ_of_le inside.2, ?_, ?_⟩
+      refine ⟨by change b < 5; exact Nat.lt_succ_of_le inside.2, ?_, ?_⟩
       · intro _ impossible
         cases impossible
       · intro parents parent rest ancestry
@@ -130,6 +130,9 @@ private theorem wf : Source.StateWF initial := by
 
 private def p : Sparse.Place := ⟨(2, 0), 2, 1⟩
 private def q : Sparse.Place := ⟨(3, 0), 3, 1⟩
+private def additional : Sparse.Place := ⟨(4, 0), 4, 1⟩
+
+private def footprints : List Footprint := [[p, additional], [q]]
 
 private def program : OpenCall.Program := fun _ => some ⟨"arg", .val []⟩
 
@@ -174,46 +177,67 @@ private theorem permit {b : Block} (inside : occupied b) :
     obtain rfl := List.mem_singleton.mp member
     rfl
 
-private def script (place : Sparse.Place) (v : Int) : Thread :=
-  .inl (seq (Callee.store place (.integer v)) (.val []))
+private def secondStore : Source.Expr :=
+  seq (Callee.store additional (.integer 40)) (.val [])
+
+private def firstPeer : Thread := .inl (seq (Callee.store p (.integer 20)) secondStore)
+private def secondPeer : Thread := .inl (seq (Callee.store q (.integer 30)) (.val []))
 
 private def initialPool (target : Bool) : Example18.Pool :=
-  pool (Scheduled.initial initial (1, 0) 1 (.val []) (.val []) target) [script p 20, script q 30]
+  pool (Scheduled.initial initial (1, 0) 1 (.val []) (.val []) target) [firstPeer, secondPeer]
 
-private theorem frames : Frames Eq [p, q] (initialPool true) (initialPool false) := by
+private theorem first_permits : Permits [p, additional] initial := by
+  intro place member
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with rfl | rfl
+  · exact permit (b := 2) (by decide)
+  · exact permit (b := 4) (by decide)
+
+private theorem second_permits : Permits [q] initial := by
+  intro place member
+  obtain rfl := List.mem_singleton.mp member
+  exact permit (b := 3) (by decide)
+
+private theorem frames : Frames Eq footprints (initialPool true) (initialPool false) := by
   refine ⟨rfl, rfl, ?_⟩
-  intro j place found
+  intro j footprint found
   rcases j with _ | j
-  · have same : p = place := Option.some.inj found
-    subst place
-    exact ⟨_, _, rfl, rfl, .write rfl .done, permit (b := 2) (by decide), permit (b := 2) (by decide)⟩
+  · have same : [p, additional] = footprint := Option.some.inj found
+    subst footprint
+    exact ⟨_, _, rfl, rfl, .write (by simp) rfl (.write (by simp) rfl .done), first_permits, first_permits⟩
   · rcases j with _ | j
-    · have same : q = place := Option.some.inj found
-      subst place
-      exact ⟨_, _, rfl, rfl, .write rfl .done, permit (b := 3) (by decide), permit (b := 3) (by decide)⟩
-    · simp at found
+    · have same : [q] = footprint := Option.some.inj found
+      subst footprint
+      exact ⟨_, _, rfl, rfl, .write (by simp) rfl .done, second_permits, second_permits⟩
+    · simp [footprints] at found
 
-private theorem apart {i j : Nat} {a b : Sparse.Place}
-    (left : [p, q][i]? = some a) (right : [p, q][j]? = some b) (different : i ≠ j) :
+private theorem blocks_apart {a b : Sparse.Place} (ha : a ∈ [p, additional]) (hb : b ∈ [q]) :
     a.location.1 ≠ b.location.1 := by
-  have il := (List.getElem?_eq_some_iff.mp left).choose
-  have jl := (List.getElem?_eq_some_iff.mp right).choose
+  obtain rfl := List.mem_singleton.mp hb
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+  rcases ha with rfl | rfl <;> decide
+
+private theorem apart {i j : Nat} {left right : Footprint}
+    (atLeft : footprints[i]? = some left) (atRight : footprints[j]? = some right) (different : i ≠ j)
+    {a b : Sparse.Place} (ha : a ∈ left) (hb : b ∈ right) : a.location.1 ≠ b.location.1 := by
+  have il := (List.getElem?_eq_some_iff.mp atLeft).choose
+  have jl := (List.getElem?_eq_some_iff.mp atRight).choose
   have order : (i = 0 ∧ j = 1) ∨ (i = 1 ∧ j = 0) := by
-    simp at il jl
+    simp [footprints] at il jl
     omega
   rcases order with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-  · cases Option.some.inj left
-    cases Option.some.inj right
-    decide
-  · cases Option.some.inj left
-    cases Option.some.inj right
-    decide
+  · cases Option.some.inj atLeft
+    cases Option.some.inj atRight
+    exact blocks_apart ha hb
+  · cases Option.some.inj atLeft
+    cases Option.some.inj atRight
+    exact (blocks_apart hb ha).symm
 
 private theorem concrete_related :
     ∃ block,
       let m := Scheduled.model program program (fun _ => False) Eq Eq view owners
         initial (1, 0) 1 block (.val []) (.val []) (.val []) (.val [])
-      Policy m [p, q] ∧ PhaseScheduler.RelatedPrograms m ∧ Related m [p, q] (initialPool true) (initialPool false) := by
+      Policy m footprints ∧ PhaseScheduler.RelatedPrograms m ∧ Related m footprints (initialPool true) (initialPool false) := by
   have root : RootReferent initial (1, 0) 1 := ⟨rfl, ⟨_, rfl, rfl⟩⟩
   have table : Callee.ProgramRel program program (fun _ => False) Eq Eq := by
     intro _ fn found
@@ -227,15 +251,17 @@ private theorem concrete_related :
   refine literal_related (programT := program) (programS := program) initial_related wf wf root root
     (byte _) (fun _ _ _ _ impossible => nomatch impossible) table rfl rfl
     (fun _ impossible => impossible.elim) (fun _ impossible => impossible.elim) rfl frames ?_ apart
-  intro j place found
+  intro j footprint found place member
   refine ⟨?_, ?_, fun _ impossible => impossible.elim⟩
   · rcases j with _ | j
     · cases Option.some.inj found
-      decide
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+      rcases member with rfl | rfl <;> decide
     · rcases j with _ | j
       · cases Option.some.inj found
+        obtain rfl := List.mem_singleton.mp member
         decide
-      · simp at found
+      · simp [footprints] at found
   · simp [HeapletView.privateAt, view]
 
 private def callBody (side : Bool) : Source.Expr :=
@@ -247,49 +273,66 @@ private def afterCall (side : Bool) : Source.Expr :=
 private def afterMain (side : Bool) : Thread :=
   asThread ((callBody side).bindResult (some "c") (.val [.callId 1]))
 
+private def afterFirst : Sparse.State :=
+  overwrite (Entry.initCall initial) p.location (.integer 20)
+
+private def afterSecond : Sparse.State :=
+  overwrite afterFirst q.location (.integer 30)
+
 private def written : Sparse.State :=
-  overwrite (overwrite (Entry.initCall initial) p.location (.integer 20)) q.location (.integer 30)
+  overwrite afterSecond additional.location (.integer 40)
 
 private def finalPool (side : Bool) : Example18.Pool :=
   pool (afterMain side, written) [.inr (.val []), .inr (.val [])]
 
 private theorem actual_schedule (side : Bool) :
-    PoolSteps (Scheduled.Step program) (initialPool side) [0, 1, 2, 0, 1, 2] (finalPool side) := by
+    PoolSteps (Scheduled.Step program) (initialPool side) [0, 1, 2, 1, 0, 1, 2, 1] (finalPool side) := by
   have initEdge : Scheduled.Step program initial
       (Allocation.entryExpr (.pointer (1, 0) 1) (.val []) (.val []) side)
       (.inl (afterCall side)) (Entry.initCall initial) :=
     ⟨_, ⟨[.letRhs (some "c") (callBody side)], _, _, rfl, rfl, .inl (.entry (.initCallIS _))⟩, rfl⟩
   have permitP : StablePermit p (Entry.initCall initial) :=
-    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve (before := initial) ⟨rfl, rfl⟩ (permit (b := 2) (by decide))
-  have permitQ : StablePermit q (overwrite (Entry.initCall initial) p.location (.integer 20)) :=
-    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve (before := initial) ⟨rfl, rfl⟩ (permit (b := 3) (by decide))
-  have first := PhaseScheduler.Peer.store_step (program := program) (.integer 20) (.val []) permitP.toPermit
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
+      (before := initial) ⟨rfl, rfl⟩ (permit (b := 2) (by decide))
+  have permitQ : StablePermit q afterFirst :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
+      (before := initial) ⟨rfl, rfl⟩ (permit (b := 3) (by decide))
+  have permitAdditional : StablePermit additional afterSecond :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
+      (before := initial) ⟨rfl, rfl⟩ (permit (b := 4) (by decide))
+  have first := PhaseScheduler.Peer.store_step (program := program) (.integer 20) secondStore permitP.toPermit
   have second := PhaseScheduler.Peer.store_step (program := program) (.integer 30) (.val []) permitQ.toPermit
+  have third := PhaseScheduler.Peer.store_step (program := program) (.integer 40) (.val []) permitAdditional.toPermit
+  have advance := Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Steps.let_step
+    (program := program) afterSecond secondStore
   have discard := Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Steps.let_step
     (program := program) written (.val [])
-  have binder : Scheduled.Step program written (afterCall side) (afterMain side) written :=
+  have binder : Scheduled.Step program afterSecond (afterCall side) (afterMain side) afterSecond :=
     ⟨_, ⟨[], _, _, rfl, rfl, .inl (.entry (.copyBind (.bind rfl)))⟩, rfl⟩
-  exact .cons (.run (i := 0) rfl initEdge) (.cons
-    (.run (i := 1) rfl ((Scheduled.activation_step_iff ⟨_, _, first⟩).mpr first)) (.cons
-    (.run (i := 2) rfl ((Scheduled.activation_step_iff ⟨_, _, second⟩).mpr second)) (.cons
-    (.run (i := 0) rfl binder) (.cons
-    (.run (i := 1) rfl ((Scheduled.activation_step_iff ⟨_, _, discard⟩).mpr discard)) (.cons
-    (.run (i := 2) rfl ((Scheduled.activation_step_iff ⟨_, _, discard⟩).mpr discard)) .refl)))))
+  refine .cons (.run (i := 0) rfl initEdge) ?_
+  refine .cons (.run (i := 1) rfl ((Scheduled.activation_step_iff ⟨_, _, first⟩).mpr first)) ?_
+  refine .cons (.run (i := 2) rfl ((Scheduled.activation_step_iff ⟨_, _, second⟩).mpr second)) ?_
+  refine .cons (.run (i := 1) rfl ((Scheduled.activation_step_iff ⟨_, _, advance⟩).mpr advance)) ?_
+  refine .cons (.run (i := 0) rfl binder) ?_
+  refine .cons (.run (i := 1) rfl ((Scheduled.activation_step_iff ⟨_, _, third⟩).mpr third)) ?_
+  refine .cons (.run (i := 2) rfl ((Scheduled.activation_step_iff ⟨_, _, discard⟩).mpr discard)) ?_
+  exact .cons (.run (i := 1) rfl ((Scheduled.activation_step_iff ⟨_, _, discard⟩).mpr discard)) .refl
 
-example : PoolSteps (Scheduled.Step program) (initialPool true) [0, 1, 2, 0, 1, 2] (finalPool true) ∧
-    PoolSteps (Scheduled.Step program) (initialPool false) [0, 1, 2, 0, 1, 2] (finalPool false) ∧
+example : PoolSteps (Scheduled.Step program) (initialPool true) [0, 1, 2, 1, 0, 1, 2, 1] (finalPool true) ∧
+    PoolSteps (Scheduled.Step program) (initialPool false) [0, 1, 2, 1, 0, 1, 2, 1] (finalPool false) ∧
     (finalPool true).state.heap p.location = some (.integer 20) ∧
     (finalPool true).state.heap q.location = some (.integer 30) ∧
+    (finalPool true).state.heap additional.location = some (.integer 40) ∧
     (finalPool true).threads[1]? = some (.inr (.val [])) ∧
     (finalPool true).threads[2]? = some (.inr (.val [])) :=
-  ⟨actual_schedule true, actual_schedule false, rfl, rfl, rfl, rfl⟩
+  ⟨actual_schedule true, actual_schedule false, rfl, rfl, rfl, rfl, rfl⟩
 
 example (safe : PoolSafe (Scheduled.Step program) (initialPool false)) :
-    ∃ is last, MatchesSchedule [0, 1, 2, 0, 1, 2] is ∧
+    ∃ is last, MatchesSchedule [0, 1, 2, 1, 0, 1, 2, 1] is ∧
       PoolSteps (Scheduled.Step program) (initialPool false) is last ∧
       last.threads[1]? = some (.inr (.val [])) ∧ last.threads[2]? = some (.inr (.val [])) := by
   obtain ⟨_, policy, programs, related⟩ := concrete_related
-  let sim := simulation _ [p, q] programs policy
+  let sim := simulation _ footprints programs policy
   obtain ⟨is, last, run, after, aligned, _⟩ := sim.matchSteps related safe (actual_schedule true)
   obtain ⟨_, foundP, _, rfl, _⟩ := returns after (i := 1) (v := .val []) rfl
   obtain ⟨_, foundQ, _, rfl, _⟩ := returns after (i := 2) (v := .val []) rfl

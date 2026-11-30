@@ -18,12 +18,12 @@ open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools
 open PhaseScheduler (Model RelatedPrograms)
-open PhaseScheduler.Peer (Keeps StablePermit)
+open PhaseScheduler.Peer (Keeps)
 open PhaseScheduler.Peer.Adapter (physicalRank Observes)
 open Concurrent (PoolStep PoolSteps PoolSafe Reducible)
 
-theorem length {m : Model} {places : List Sparse.Place} {t s : Example18.Pool}
-    (related : Related m places t s) : t.threads.length = s.threads.length := by
+theorem length {m : Model} {footprints : List Footprint} {t s : Example18.Pool}
+    (related : Related m footprints t s) : t.threads.length = s.threads.length := by
   obtain ⟨_, _, _, _, frames, _⟩ := related
   exact frames.targetLength.trans frames.sourceLength.symm
 
@@ -33,9 +33,9 @@ private theorem source_ready {m : Model} {s : Example18.Pool} {ms : Thread}
     Reducible (Activation.Step m.sourceProgram) s.state es :=
   safe .refl (i := 0) (found.trans (congrArg some eq))
 
-theorem progress {m : Model} {places : List Sparse.Place} {t s : Example18.Pool}
+theorem progress {m : Model} {footprints : List Footprint} {t s : Example18.Pool}
     {i : Nat} {e : Source.Expr} (programs : RelatedPrograms m)
-    (related : Related m places t s) (safe : PoolSafe (Scheduled.Step m.sourceProgram) s)
+    (related : Related m footprints t s) (safe : PoolSafe (Scheduled.Step m.sourceProgram) s)
     (found : t.threads[i]? = some (.inl e)) : Reducible (Scheduled.Step m.targetProgram) t.state e := by
   obtain ⟨mt, ms, foundT, foundS, frames, main⟩ := related
   cases i with
@@ -53,20 +53,21 @@ theorem progress {m : Model} {places : List Sparse.Place} {t s : Example18.Pool}
     cases Option.some.inj (atTarget.symm.trans found)
     exact peer_progress pt script
 
-private theorem update_main {m : Model} {places : List Sparse.Place} {t s : Example18.Pool}
+private theorem update_main {m : Model} {footprints : List Footprint} {t s : Example18.Pool}
     {nextT nextS : Thread} {t' s' : Sparse.State}
-    (frames : Frames m.scalarRel places t s)
-    (keep : ∀ {j : Nat} {p : Sparse.Place}, places[j]? = some p → Keeps p t.state t' ∧ Keeps p s.state s') :
-    Frames m.scalarRel places (t.replace 0 nextT t') (s.replace 0 nextS s') ∧
-      KeepsOthers places 0 t s (t.replace 0 nextT t') (s.replace 0 nextS s') :=
-  update_frames frames (fun atPlace _ => keep atPlace) (fun _ impossible => (Nat.succ_ne_zero _ impossible).elim)
+    (frames : Frames m.scalarRel footprints t s)
+    (keep : ∀ {j : Nat} {footprint : Footprint}, footprints[j]? = some footprint →
+      ∀ {p : Sparse.Place}, p ∈ footprint → Keeps p t.state t' ∧ Keeps p s.state s') :
+    Frames m.scalarRel footprints (t.replace 0 nextT t') (s.replace 0 nextS s') ∧
+      KeepsOthers footprints 0 t s (t.replace 0 nextT t') (s.replace 0 nextS s') :=
+  update_frames frames (fun {_ _} atPlace _ {_} hp => keep atPlace hp) (fun _ impossible => (Nat.succ_ne_zero _ impossible).elim)
 
-theorem match_step {m : Model} {places : List Sparse.Place} {t s t' : Example18.Pool}
-    {i : Nat} (programs : RelatedPrograms m) (policy : Policy m places)
-    (related : Related m places t s) (safe : PoolSafe (Scheduled.Step m.sourceProgram) s)
+theorem match_step {m : Model} {footprints : List Footprint} {t s t' : Example18.Pool}
+    {i : Nat} (programs : RelatedPrograms m) (policy : Policy m footprints)
+    (related : Related m footprints t s) (safe : PoolSafe (Scheduled.Step m.sourceProgram) s)
     (step : PoolStep (Scheduled.Step m.targetProgram) t i t') :
     ∃ n s', PoolSteps (Scheduled.Step m.sourceProgram) s (List.replicate n i) s' ∧
-      Related m places t' s' ∧ KeepsOthers places i t s t' s' ∧
+      Related m footprints t' s' ∧ KeepsOthers footprints i t s t' s' ∧
       (n = 0 → physicalRank t' i < physicalRank t i) := by
   obtain ⟨mt, ms, foundT, foundS, frames, main⟩ := related
   cases step with
@@ -77,9 +78,9 @@ theorem match_step {m : Model} {places : List Sparse.Place} {t s t' : Example18.
       subst mt
       rcases main with ⟨_, pre⟩ | ⟨phase, grammar⟩
       · obtain ⟨_, _, localRun, residual, keep⟩ := prefix_main pre actual
-        obtain ⟨frames', inactive⟩ := update_main (nextT := next) frames (fun atPlace =>
+        obtain ⟨frames', inactive⟩ := update_main (nextT := next) frames (fun {_ _} atPlace {p} hp =>
           let ⟨_, _, _, _, _, pt, ps⟩ := frames.atPeer atPlace
-          keep _ (policy.permit atPlace) pt ps)
+          keep p (policy.permit atPlace hp) (pt p hp) (ps p hp))
         exact ⟨1, _, localRun.toPool foundS,
           at_prefix (replace_selected found) (replace_selected foundS) frames' residual, inactive, nofun⟩
       · have activeSafe : PoolSafe (Activation.Step m.sourceProgram) s := post_safe programs grammar safe
@@ -89,9 +90,9 @@ theorem match_step {m : Model} {places : List Sparse.Place} {t s t' : Example18.
           PhaseScheduler.phase_step_effect programs phase rfl ready ((Scheduled.activation_step_iff enabled).mp actual)
         have run := Scheduled.Adequacy.lift_run (localRun.toPool foundS)
         have grammar' : SourceGrammar m _ := (Interleaved.transport_suffix programs grammar run).2
-        obtain ⟨frames', inactive⟩ := update_main (nextT := next) frames (fun atPlace =>
+        obtain ⟨frames', inactive⟩ := update_main (nextT := next) frames (fun {_ _} atPlace {p} hp =>
           let ⟨_, _, _, _, _, pt, ps⟩ := frames.atPeer atPlace
-          keep _ (policy.permit atPlace) pt.unprotected ps.unprotected)
+          keep p (policy.permit atPlace hp) (pt p hp).unprotected (ps p hp).unprotected)
         refine ⟨n, _, run,
           ⟨_, _, replace_selected found, replace_selected foundS, frames', .inr ⟨phase', grammar'⟩⟩, inactive, ?_⟩
         intro zero
@@ -103,12 +104,13 @@ theorem match_step {m : Model} {places : List Sparse.Place} {t s t' : Example18.
       subst pt
       obtain ⟨nextS, stateS, localRun, script', effect⟩ := peer_step script permitT permitS actual
       have run := localRun.toPool atSource
-      have keep {k : Nat} {q : Sparse.Place} (atOther : places[k]? = some q) (ne : k + 1 ≠ j + 1) :
+      have keep {k : Nat} {other : Footprint} (atOther : footprints[k]? = some other)
+          (ne : k + 1 ≠ j + 1) {q : Sparse.Place} (hq : q ∈ other) :
           Keeps q t.state state ∧ Keeps q s.state stateS :=
-        effect_other effect (policy.disjoint atOther atPlace (fun h => ne (congrArg Nat.succ h)))
-      have selected {k : Nat} {q : Sparse.Place} (atOther : places[k]? = some q) (eq : k + 1 = j + 1) :
-          PhaseScheduler.Peer.Related m.scalarRel q next nextS ∧
-          StablePermit q state ∧ StablePermit q stateS := by
+        effect_other effect (fun _ hp => policy.disjoint atOther atPlace (fun h => ne (congrArg Nat.succ h)) hq hp)
+      have selected {k : Nat} {other : Footprint} (atOther : footprints[k]? = some other)
+          (eq : k + 1 = j + 1) :
+          PeerRelated m.scalarRel other next nextS ∧ Permits other state ∧ Permits other stateS := by
         have sameIndex := Nat.succ.inj eq
         subst k
         cases Option.some.inj (atPlace.symm.trans atOther)
@@ -120,12 +122,12 @@ theorem match_step {m : Model} {places : List Sparse.Place} {t s t' : Example18.
         (Ne.symm (Nat.succ_ne_zero _))).trans foundS
       refine ⟨1, _, run, ⟨mt, ms, mainT, mainS, frames', ?_⟩, inactive, nofun⟩
       rcases main with ⟨n, pre⟩ | ⟨phase, grammar⟩
-      · exact .inl ⟨n, prefix_effect (policy.permit atPlace) effect permitT permitS pre⟩
-      · exact .inr ⟨phase_effect (policy.permit atPlace) effect permitT permitS phase,
+      · exact .inl ⟨n, prefix_effect (fun {_} hp => policy.permit atPlace hp) effect permitT permitS pre⟩
+      · exact .inr ⟨phase_effect (fun {_} hp => policy.permit atPlace hp) effect permitT permitS phase,
           (Interleaved.transport_suffix programs grammar run).2⟩
 
-theorem returns {m : Model} {places : List Sparse.Place} {t s : Example18.Pool}
-    {i : Nat} {v : Source.Result} (related : Related m places t s)
+theorem returns {m : Model} {footprints : List Footprint} {t s : Example18.Pool}
+    {i : Nat} {v : Source.Result} (related : Related m footprints t s)
     (found : t.threads[i]? = some (.inr v)) :
     ∃ w, s.threads[i]? = some (.inr w) ∧ Observes m i t v s w := by
   obtain ⟨mt, ms, foundT, foundS, frames, main⟩ := related
