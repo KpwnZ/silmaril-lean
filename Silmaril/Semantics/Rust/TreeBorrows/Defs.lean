@@ -3,17 +3,56 @@ module
 /-!
 # Sequential one-location Tree Borrows
 
-This model follows Villani, Hostert, Dreyer and Jung, *Tree Borrows* (PLDI 2025),
-<https://doi.org/10.1145/3735592>. Section 2.1 gives the tree and access direction.
-Figure 1 and §§2.2–2.3 give the unprotected permission transitions and entry states.
-Section 3.2 gives the implicit read for each retag, including unprotected retags.
+Neven Villani, Johannes Hostert, Derek Dreyer, and Ralf Jung, *Tree Borrows* (PLDI 2025),
+<https://doi.org/10.1145/3735592>.
 
-The cell holds one initialized byte and each retag's reference covers that byte.
-There are no out-of-range locations that can acquire a permission before their
-first use (§3.2). All references are unprotected and the byte has no interior
-mutability, so the protected rules (Fig. 2, §3.1), protector-end accesses (§3.2)
-and the interior-mutability cases (Fig. 1, §2.4) are outside the action domain.
-An alias with the same tag uses that tag directly, as for raw pointers in §2.3.
+## Semantics and rule correspondence
+
+- **Tree and access direction (§2.1):** each `Tag` is a path from `Tag.root` (`[]`); a retag
+  appends a fresh child index. `accessRelation node via` classifies `node` as `.local` when
+  `node` is a prefix of `via` (i.e. `via` itself or an ancestor) and `.foreign` otherwise.
+- **Permissions and entry states (Fig. 1, §§2.2–2.3):** `State.initial` creates the root tag
+  in `Permission.unique`. A `.mutable` retag enters in `.reserved` and a `.shared` retag
+  enters in `.frozen`.
+- **Transitions (Fig. 1):** `transition` implements the 16 unprotected, non-interior-mutable
+  edges (`none` denotes the error state `E`).
+- **Implicit read on retag (§3.2):** `State.step` on `.retag parent kind` inserts the fresh
+  child and runs `applyAccess fresh .read` across the tree without emitting a byte-read
+  observation. Because a local read is a no-op on `.reserved` and `.frozen` and the ancestors
+  of `fresh` are `parent` and its ancestors, this has the same effect on existing nodes as
+  performing the implicit read via `parent` before insertion.
+
+## Assumptions, caveats, and differences from the paper and Miri
+
+- **Single initialized byte:** the state models one allocated, initialized `UInt8` byte and
+  every reference covers that byte. Out-of-range locations and lazy/first-use permission
+  initialization (§3.2) are absent.
+- **Outside this fragment (vs. paper and Miri):** interior mutability / `UnsafeCell` and
+  `ReservedIM` (§2.4, Fig. 1), protectors (`Prot`, §§3.1–3.2, Fig. 2), protector-end implicit
+  accesses (§3.2), multi-byte allocations and deallocation, and distinct raw-pointer retags
+  (aliases reuse an existing tag directly as in §2.3).
+- **Faults and encapsulation:** `Fault.unknownTag` is a model-level input fault for any tag
+  absent from the tree. When multiple nodes would reach `E` on one access, `applyAccess`
+  reports the first failing node in reverse creation order. `State.run` stops at the first
+  fault and discards prefix observations. `State.mk` and `State.permissions` are `private`,
+  so states constructed from `State.initial` via `step`/`run` preserve tag uniqueness and
+  monotonic growth.
+
+## Proofs vs. tests and running examples
+
+`Silmaril.Semantics.Rust.TreeBorrows.Thms` contains kernel-checked theorems characterizing
+`accessRelation` and the error edges of `transition`. `Silmaril.Semantics.Rust.TreeBorrows.Checks`
+contains 10 `#guard` executable replay regressions evaluated at elaboration time (covering
+§2.2 Examples 7 and 8, ancestor effects, implicit-read freezing, and fault cases). Run with:
+
+```sh
+lake build --wfail +Silmaril.Semantics.Rust.TreeBorrows.Checks
+```
+
+## Current scope
+
+Standalone one-location model; typed-import institution and shared IR/RVSDG wiring are
+follow-up work.
 -/
 
 public section
@@ -22,8 +61,10 @@ namespace Silmaril.Semantics.Rust.TreeBorrows
 /-- A path from the root. Each retag appends a fresh child identifier. -/
 abbrev Tag := List Nat
 
+/-- The root tag of the borrow tree, representing the initial allocation. -/
 def Tag.root : Tag := []
 
+/-- Unprotected, non-interior-mutable permissions from Fig. 1 (excluding `E`, modeled as `none`). -/
 inductive Permission where
   | reserved
   | unique
@@ -31,6 +72,7 @@ inductive Permission where
   | disabled
   deriving BEq, DecidableEq, Repr
 
+/-- Memory access kind at the single byte. -/
 inductive Access where
   | read
   | write
@@ -42,23 +84,27 @@ inductive AccessRelation where
   | foreign
   deriving DecidableEq, Repr
 
+/-- Reference kind for an unprotected retag (`&mut` enters `reserved`; `&` enters `frozen`). -/
 inductive BorrowKind where
   | mutable
   | shared
   deriving Repr
 
+/-- Single-location actions: byte read, byte write, or unprotected retag from a parent tag. -/
 inductive Action where
   | read (via : Tag)
   | write (via : Tag) (value : UInt8)
   | retag (parent : Tag) (kind : BorrowKind)
   deriving Repr
 
+/-- Observable result of a successful action. -/
 inductive Observation where
   | read (value : UInt8)
   | written
   | retagged (fresh : Tag)
   deriving BEq, Repr
 
+/-- Explicit fault: either an unknown tag or a transition to `E` at `atTag`. -/
 inductive Fault where
   | unknownTag (tag : Tag)
   | permissionDenied (atTag : Tag) (permission : Permission)
@@ -74,6 +120,7 @@ structure State where
 def State.initial (value : UInt8) : State :=
   ⟨value, [(Tag.root, .unique)]⟩
 
+/-- Look up the current permission of `tag`, or `none` if `tag` is not in the tree. -/
 def State.permission (s : State) (tag : Tag) : Option Permission :=
   (s.permissions.find? (fun entry => entry.1 == tag)).map Prod.snd
 

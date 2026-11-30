@@ -3,6 +3,15 @@ module
 public import Silmaril.Semantics.Rust.TreeBorrows.Defs
 
 public section
+
+/-!
+# Tree Borrows local transition theorems
+
+Kernel-checked characterizations of `accessRelation` (§2.1) and the error (`E`) edges of
+`transition` (Fig. 1). Executable trace replay checks live in
+`Silmaril.Semantics.Rust.TreeBorrows.Checks`.
+-/
+
 namespace Silmaril.Semantics.Rust.TreeBorrows
 
 /-- Prefixes are exactly the tags to which an access is local (§2.1). -/
