@@ -21,8 +21,16 @@ source steps. An omitted source selection strictly lowers the selected
 caller rank. Fair-round coverage uses the original slot identities through
 append.
 
-`growing_literal_adequacy` starts with the checked twelve-edge caller entry
-certificate, initial tree peers, disjoint public footprints, and
+`growing_literal_related` starts at literal aliased InitCall with incoming
+heap and ownership evidence, the public child root site, and the certified
+`f/h/g` tables. The existing protected entry proof constructs the fresh
+temporary, the twelve checked entry edges, and the Reserved child-site
+handoff. The finite view preserves the literal caller and both shared
+states. Its stable peer frames supply the entry proof, and the initial
+public byte relation supplies the pending tree plans' read evidence. The
+loop installation preserves the certified table entries.
+
+`growing_literal_adequacy` adds the related loop values and
 `Finite.Safe` for the original physical source pool. It gives finite
 matching, target progress at all reachable live slots, and observations at
 returned slots. At slot zero the observation includes publication and the
@@ -30,10 +38,11 @@ ended parent call. It also transfers any actual fair target run and
 preserves the finite outstanding-birth bound. The theorem assumes
 reachable source safety and the existing finite certified language.
 
-The checked pointer-mode fixture starts at aliased InitCall with an empty
-`g`, a branching peer, and a loop. Its first round reaches the live
-protected reborrow, selects the branch birth, runs a parent-prefix write
-of 31 on a distinct block, closes the child, and dispatches the loop.
+The checked pointer-mode fixture uses `growing_literal_related` with its
+incoming state, a branching peer, a loop, and an empty `g`. Its first round
+reaches the live protected reborrow, selects the branch birth, runs a
+parent-prefix write of 31 on a distinct block, closes the child, and
+dispatches the loop.
 Starting from each reached pool, the continuation schedules every slot
 live at the beginning of a round exactly once. Reachable target safety and
 the permanent live loop justify a nonempty physical round each time. The

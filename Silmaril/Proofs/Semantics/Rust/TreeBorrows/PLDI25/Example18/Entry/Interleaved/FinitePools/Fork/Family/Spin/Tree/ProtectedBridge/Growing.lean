@@ -15,13 +15,17 @@ namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Inte
 
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25
 open Example18
+open Example18.Entry (RootWithAliases OwnersBelow)
+open Example18.Entry.Scheduled (initial model)
 open Example18.Entry.Interleaved.FinitePools
 open Example18.Entry.Interleaved.FinitePools.Fork
 open Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin (Site Tables Cycling)
 open Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Entry (installed FrameTransport)
 open Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree
-open Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected (Programs Reborrow PeerSites Phase)
-open PhaseScheduler (Model)
+open Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected (Programs Reborrow IncomingSite EntryBodies ChildBodies Phase)
+open Example18.Entry.Interleaved.FinitePools.Readers (ReadSites)
+open Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped (GCertificate)
+open PhaseScheduler (Model Slot)
 open PhaseScheduler.Peer (Keeps StablePermit)
 open PhaseScheduler.Peer.Adapter (physicalRank Observes)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge
@@ -159,20 +163,6 @@ theorem growing_operations {m : Model} {site : Site} {borrow : Reborrow} {reads 
       obtain ⟨rfl, rfl⟩ := (finite_machine (m := installed m site)).returned peer
       exact ⟨_, atS, rfl, rfl, fun impossible => (Nat.succ_ne_zero j impossible).elim⟩
 
-theorem growing_initial {m : Model} {site : Site} {borrow : Reborrow} {reads : Sparse.Place → Prop}
-    {fs : List Footprint} {plans : Plans} {t s : Pool} {a b : Thread} {n : Nat}
-    (peers : InitialPeers m.scalarRel site fs plans t s) (sites : PeerSites borrow fs)
-    (atT : t.threads[0]? = some a) (atS : s.threads[0]? = some b)
-    (pre : PrefixPairFor (installed m site) (Phase (installed m site) borrow reads) n
-      (a, t.state) (b, s.state))
-    (publicBytes : ∀ {j : Nat} {fp : Footprint}, fs[j]? = some fp → ∀ p ∈ fp,
-      PublicAt m.scalarRel t.state.heap s.state.heap p.location) :
-    GrowingRelated m site borrow reads fs plans t s := by
-  have caller := (view_position site plans t s).mpr
-    ⟨a, b, atT, atS, position_of_prefix pre⟩
-  exact ⟨peers.length, ⟨peers.frames, caller, sites⟩, peers.loopPlace, peers.loopOrdinary, peers.loop,
-    fun found => ⟨peers.atPending found, publicBytes (peers.atPending found).footprint⟩⟩
-
 theorem growing_adequacy {m : Model} {site : Site} {borrow : Reborrow} {reads : Sparse.Place → Prop}
     {fs : List Footprint} {plans : Plans} {t s : Pool}
     (programs : Programs m borrow reads) (values : m.scalarRel site.targetValue site.sourceValue)
@@ -181,24 +171,142 @@ theorem growing_adequacy {m : Model} {site : Site} {borrow : Reborrow} {reads : 
     GrowingAdequacy m site borrow reads plans t s :=
   Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.adequacy_using (growing_operations programs values) policy rel safe
 
-theorem growing_literal_adequacy {m : Model} {site : Site} {borrow : Reborrow}
-    {reads : Sparse.Place → Prop} {fs : List Footprint} {plans : Plans} {t s : Sparse.State}
-    {old : Sparse.NumericTag} {peersT peersS : List Thread}
-    (programs : Programs m borrow reads) (values : m.scalarRel site.targetValue site.sourceValue)
-    (policy : Policy m fs) (sites : PeerSites borrow fs)
-    (pre : PrefixPairFor (installed m site) (Phase (installed m site) borrow reads) 12
-      (Example18.Entry.Scheduled.initial t m.loc old m.argFT m.argGT true)
-      (Example18.Entry.Scheduled.initial s m.loc old m.argFS m.argGS false))
-    (peers : InitialPeers m.scalarRel site fs plans
-      (pool (Example18.Entry.Scheduled.initial t m.loc old m.argFT m.argGT true) peersT)
-      (pool (Example18.Entry.Scheduled.initial s m.loc old m.argFS m.argGS false) peersS))
-    (publicBytes : ∀ {j : Nat} {fp : Footprint}, fs[j]? = some fp → ∀ p ∈ fp,
-      PublicAt m.scalarRel t.heap s.heap p.location)
-    (safe : Finite.Safe (installed m site).sourceProgram
-      (pool (Example18.Entry.Scheduled.initial s m.loc old m.argFS m.argGS false) peersS)) :
-    GrowingAdequacy m site borrow reads plans
-      (pool (Example18.Entry.Scheduled.initial t m.loc old m.argFT m.argGT true) peersT)
-      (pool (Example18.Entry.Scheduled.initial s m.loc old m.argFS m.argGS false) peersS) :=
-  growing_adequacy programs values policy (growing_initial peers sites rfl rfl pre publicBytes) safe
+private theorem view_entry_pool (site : Site) (plans : Plans) (caller : Slot) (peers : List Thread) :
+    view site plans (pool caller peers) = pool caller (view site plans (pool caller peers)).threads.tail := by
+  have main : (view site plans (pool caller peers)).threads[0]? = some caller.1 := by
+    rw [view, Family.mask_visible _ rfl]
+    exact (List.getElem?_set_ne (Nat.succ_ne_zero site.peer)).trans rfl
+  suffices same : (view site plans (pool caller peers)).threads =
+      caller.1 :: (view site plans (pool caller peers)).threads.tail by
+    exact congrArg (fun ts => (⟨ts, caller.2⟩ : Pool)) same
+  cases found : (view site plans (pool caller peers)).threads with
+  | nil => simp [found] at main
+  | cons thread tail =>
+    have head : thread = caller.1 := Option.some.inj (by simpa only [found, List.getElem?_cons_zero] using main)
+    rw [head]
+    rfl
 
+theorem growing_literal_related {programT programS : OpenCall.Program}
+    {rel : OpenCall.ScalarRel} {heapView : HeapletView} {owners : CallMap} {t s : Sparse.State}
+    {loc : Location} {old : Sparse.NumericTag} {reads allowed : Sparse.Place → Prop} {borrow : Reborrow}
+    {site : Site} {argFT argFS argGT argGS : Source.Result}
+    {fs : List Footprint} {plans : Plans} {peersT peersS : List Thread}
+    (related : StateRel rel heapView owners t s) (wfT : Source.StateWF t) (wfS : Source.StateWF s)
+    (rootT : RootWithAliases t loc old) (rootS : RootWithAliases s loc old)
+    (publicByte : PublicAt rel t.heap s.heap loc) (bounds : OwnersBelow owners s.nextTag)
+    (childSite : IncomingSite borrow heapView owners loc allowed t s)
+    (bodyF : EntryBodies programT programS argFT argFS)
+    (bodyH : ChildBodies programT programS borrow)
+    (bodyG : GCertificate programT programS argGT argGS reads allowed rel)
+    (sites : ReadSites reads heapView owners loc t s)
+    (readApart : ∀ p, reads p → p.location.1 ≠ borrow.location.1)
+    (stores : ∀ p, allowed p → Callee.PublicStore heapView owners loc t s p)
+    (otherBlocks : ∀ p, allowed p → p.location.1 ≠ loc.1)
+    (zero : rel (.integer 0) (.integer 0))
+    (peers : InitialPeers rel site fs plans
+      (pool (initial t loc old argFT argGT true) peersT)
+      (pool (initial s loc old argFS argGS false) peersS))
+    (publicPeers : ∀ {j : Nat} {footprint : Footprint}, fs[j]? = some footprint →
+      ∀ {p : Sparse.Place}, p ∈ footprint →
+        p.location.1 ≠ loc.1 ∧ ¬ heapView.privateAt owners p.location ∧ p.location.1 ≠ borrow.location.1 ∧
+          ∀ q, allowed q → p.location.1 ≠ q.location.1)
+    (pairwise : ∀ {i j : Nat} {left right : Footprint}, fs[i]? = some left → fs[j]? = some right →
+      i ≠ j → ∀ {p q : Sparse.Place}, p ∈ left → q ∈ right → p.location.1 ≠ q.location.1) :
+    ∃ block,
+      let m := model programT programS allowed rel Eq heapView owners s loc old block argFT argFS argGT argGS
+      let target := pool (initial t loc old argFT argGT true) peersT
+      let source := pool (initial s loc old argFS argGS false) peersS
+      Policy m fs ∧ Programs m borrow reads ∧ GrowingRelated m site borrow reads fs plans target source := by
+  let target := pool (initial t loc old argFT argGT true) peersT
+  let source := pool (initial s loc old argFS argGS false) peersS
+  let loopT := Readers.Loop.install programT site.place site.targetValue
+  let loopS := Readers.Loop.install programS site.place site.sourceValue
+  have installedF : EntryBodies loopT loopS argFT argFS := by
+    simpa [loopT, loopS, Readers.Loop.install, Readers.Loop.Scoped.Protected.EntryBodies] using bodyF
+  have installedH : ChildBodies loopT loopS borrow := by
+    simpa [loopT, loopS, Readers.Loop.install, Readers.Loop.Scoped.Protected.ChildBodies] using bodyH
+  have installedG : GCertificate loopT loopS argGT argGS reads allowed rel := by
+    rcases bodyG with flat | ⟨fnT, fnS, atT, atS, applyT, applyS⟩
+    · exact .inl ⟨flat.installed, flat.related⟩
+    · exact .inr ⟨fnT, fnS, atT, atS, applyT, applyS⟩
+  have frames : FramesFor (Readers.Loop.Peers rel site.place site.targetValue site.sourceValue) fs
+      (view site plans target) (view site plans source) := by
+    refine ⟨peers.frames.targetLength, peers.frames.sourceLength, ?_⟩
+    intro j footprint found
+    obtain ⟨a, b, atT, atS, code, pt, ps⟩ := peers.frames.atPeer found
+    exact ⟨a, b, atT, atS, .finite code, pt, ps⟩
+  have viewT := view_entry_pool site plans (initial t loc old argFT argGT true) peersT
+  have viewS := view_entry_pool site plans (initial s loc old argFS argGS false) peersS
+  rw [viewT, viewS] at frames
+  obtain ⟨block, physicalPolicy, programs, caller⟩ :=
+    Readers.Loop.Scoped.Protected.literal_related related wfT wfS rootT rootS publicByte bounds
+      childSite installedF installedH installedG sites readApart stores otherBlocks zero frames
+      (fun {_ _} found {_} mem => ⟨(publicPeers found mem).1, (publicPeers found mem).2.1⟩)
+      (fun {_ _} found {_} mem => (publicPeers found mem).2.2.2) pairwise
+  let m := model programT programS allowed rel Eq heapView owners s loc old block argFT argFS argGT argGS
+  have policy : Policy m fs :=
+    ⟨fun {_ _} found {_} mem => by
+      have kept := physicalPolicy.permit found mem
+      exact ⟨⟨kept.pointerBlock, kept.protectedBlock, kept.publicByte⟩, kept.callees⟩,
+      physicalPolicy.disjoint⟩
+  have basePrograms : Programs m borrow reads :=
+    ⟨bodyF, bodyH, bodyG, readApart, fun p permitted => by
+      obtain ⟨pointerBlock, protectedBlock, byte⟩ := programs.storeSite p permitted
+      exact ⟨pointerBlock, protectedBlock, byte⟩, zero⟩
+  rw [← viewT, ← viewS] at caller
+  obtain ⟨a, b, atT, atS, _, position⟩ := caller
+  have paired : Position (installed m site) borrow reads
+      (a, (view site plans target).state) (b, (view site plans source).state) := by
+    rcases position with ⟨_, pre⟩ | ⟨phase, _⟩
+    · exact .entry pre
+    · exact .phase phase
+  refine ⟨block, policy, basePrograms, peers.length, ⟨peers.frames, ⟨a, b, atT, atS, paired⟩, ?_⟩,
+    peers.loopPlace, peers.loopOrdinary, peers.loop, ?_⟩
+  · exact fun found mem => (publicPeers found mem).2.2.1
+  · intro j plan found
+    have cert := peers.atPending found
+    refine ⟨cert, ?_⟩
+    intro p mem value byte
+    change t.heap p.location = some value at byte
+    have initialByte := related.heap p.location (by rw [byte]; rfl)
+    exact (initialByte.resolve_right (publicPeers cert.footprint mem).2.1) value byte
+
+theorem growing_literal_adequacy {programT programS : OpenCall.Program}
+    {rel : OpenCall.ScalarRel} {heapView : HeapletView} {owners : CallMap} {t s : Sparse.State}
+    {loc : Location} {old : Sparse.NumericTag} {reads allowed : Sparse.Place → Prop} {borrow : Reborrow}
+    {site : Site} {argFT argFS argGT argGS : Source.Result}
+    {fs : List Footprint} {plans : Plans} {peersT peersS : List Thread}
+    (related : StateRel rel heapView owners t s) (wfT : Source.StateWF t) (wfS : Source.StateWF s)
+    (rootT : RootWithAliases t loc old) (rootS : RootWithAliases s loc old)
+    (publicByte : PublicAt rel t.heap s.heap loc) (bounds : OwnersBelow owners s.nextTag)
+    (childSite : IncomingSite borrow heapView owners loc allowed t s)
+    (bodyF : EntryBodies programT programS argFT argFS)
+    (bodyH : ChildBodies programT programS borrow)
+    (bodyG : GCertificate programT programS argGT argGS reads allowed rel)
+    (sites : ReadSites reads heapView owners loc t s)
+    (readApart : ∀ p, reads p → p.location.1 ≠ borrow.location.1)
+    (stores : ∀ p, allowed p → Callee.PublicStore heapView owners loc t s p)
+    (otherBlocks : ∀ p, allowed p → p.location.1 ≠ loc.1)
+    (zero : rel (.integer 0) (.integer 0))
+    (peers : InitialPeers rel site fs plans
+      (pool (initial t loc old argFT argGT true) peersT)
+      (pool (initial s loc old argFS argGS false) peersS))
+    (publicPeers : ∀ {j : Nat} {footprint : Footprint}, fs[j]? = some footprint →
+      ∀ {p : Sparse.Place}, p ∈ footprint →
+        p.location.1 ≠ loc.1 ∧ ¬ heapView.privateAt owners p.location ∧ p.location.1 ≠ borrow.location.1 ∧
+          ∀ q, allowed q → p.location.1 ≠ q.location.1)
+    (pairwise : ∀ {i j : Nat} {left right : Footprint}, fs[i]? = some left → fs[j]? = some right →
+      i ≠ j → ∀ {p q : Sparse.Place}, p ∈ left → q ∈ right → p.location.1 ≠ q.location.1)
+    (values : rel site.targetValue site.sourceValue)
+    (safe : Finite.Safe (Readers.Loop.install programS site.place site.sourceValue)
+      (pool (initial s loc old argFS argGS false) peersS)) :
+    ∃ block,
+      let m := model programT programS allowed rel Eq heapView owners s loc old block argFT argFS argGT argGS
+      let target := pool (initial t loc old argFT argGT true) peersT
+      let source := pool (initial s loc old argFS argGS false) peersS
+      GrowingAdequacy m site borrow reads plans target source := by
+  obtain ⟨block, policy, programs, initialRel⟩ :=
+    growing_literal_related related wfT wfS rootT rootS publicByte bounds childSite bodyF bodyH bodyG
+      sites readApart stores otherBlocks zero peers publicPeers pairwise
+  exact ⟨block, growing_adequacy programs values policy initialRel safe⟩
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge
