@@ -6,6 +6,19 @@ import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall
 public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall
 
+/-- Execute one admitted paired head effect and preserve the caller's
+operational and ownership frame and retained heaplets. -/
+theorem public_head_match {targetProgram sourceProgram : Program} {scalarRel : ScalarRel}
+    {view : HeapletView} {owners : CallMap} {call : CallId} {tag : Tag}
+    {pointerCell loc : Location} {phase : Permission}
+    {t s t' s' : Sparse.State} {et es et' es' : Source.Expr}
+    (step : PublicHead targetProgram sourceProgram scalarRel view owners loc et t et' t' es s es' s')
+    (framed : FramedState scalarRel view owners call tag pointerCell loc phase t s) :
+    Head targetProgram et t et' t' [] ∧ Head sourceProgram es s es' s' [] ∧
+      FramedState scalarRel view owners call tag pointerCell loc phase t' s' ∧
+      PreservesCaller view owners loc t s t' s' :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.public_head_match step framed
+
 /-- Recover the runtime premise of the cleanup theorem from the Active frame. -/
 theorem frame_activated {view : HeapletView} {owners : CallMap} {call : CallId}
     {tag : Tag} {pointerCell loc : Location} {t s : Sparse.State}
@@ -79,6 +92,14 @@ theorem preserve_store_premises {view : HeapletView} {owners : CallMap} {call : 
     ProtectedScalar view owners s' call tag loc ∧ LocalCleanup t' s' loc localLoc localTag ∧
     t'.heap loc = some (.integer 0) :=
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.preserve_store_premises kept owned cleanup zero
+
+/-- Compose positive selected-slot runs on both sides. -/
+theorem continuation_run_append {stepT stepS : LeafStep} {firstT firstS midT midS lastT lastS : Thread}
+    {t s midStateT midStateS t' s' : Sparse.State}
+    (first : ContinuationRun stepT stepS firstT firstS midT midS t s midStateT midStateS)
+    (next : ContinuationRun stepT stepS midT midS lastT lastS midStateT midStateS t' s') :
+    ContinuationRun stepT stepS firstT firstS lastT lastS t s t' s' :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.continuation_run_append first next
 
 /-- Lift the runs to fixed pools at one selected index. The caller supplies
 thread evidence for the resumed pair. Every other slot retains its evidence. -/
