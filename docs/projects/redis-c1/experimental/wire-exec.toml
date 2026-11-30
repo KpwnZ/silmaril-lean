@@ -1,0 +1,53 @@
+schema = 1
+status = "experimental"
+reference = "../reference.json"
+inventory = "../inventory.json"
+documentation = "wire-exec.md"
+projection = ["wire-admissible-histories.toml", "typed-exec.toml", "../transactions.toml"]
+upstream_refinement = "unproved"
+
+[profile]
+framing = "Silmaril.Servers.Redis.Wire.readFrame"
+admission = "Silmaril.Servers.Redis.WireHistory.decodeFrame"
+completion = "One finite log per client with admitted commands and at most one clean MULTI / FIFO / EXEC batch"
+observations = ["MULTI acknowledgment", "QUEUED acknowledgment for each framed slot", "Exact EXEC reply array and framed FIFO occurrence IDs", "Exact unbatched replies", "Entire final store"]
+exclusions = ["WATCH", "Key and field TTL", "Dirty queue admission", "Blocking", "Cluster", "Real-network delivery", "Total protocol refinement"]
+
+[forms.probe]
+multi = 1
+exec = 1
+rpush = -3
+llen = 2
+hset = -4
+hgetdel = -5
+sadd = -3
+scard = 2
+
+[source]
+"src/networking.c" = ["processInlineBuffer", "processMultibulkBuffer", "processInputBuffer"]
+"src/multi.c" = ["queueMultiCommand", "multiCommand", "execCommand"]
+"src/server.c" = ["processCommand"]
+"src/t_list.c" = ["rpushCommand", "llenCommand"]
+"src/t_hash.c" = ["hsetCommand", "hgetdelCommand"]
+"src/t_set.c" = ["saddCommand", "scardCommand"]
+
+[upstream_cases]
+"tests/unit/multi.tcl" = ["MULTI / EXEC basics"]
+"tests/unit/type/list.tcl" = ["LLEN against non-list value error"]
+"tests/unit/type/hash.tcl" = ["HGETDEL basic test", "HGETDEL test with non existing fields"]
+"tests/unit/type/set.tcl" = ["SADD, SCARD, SISMEMBER, SMISMEMBER, SMEMBERS basics - intset"]
+
+[evidence]
+defs = "Silmaril/Servers/Redis/WireExec/Defs.lean"
+theorems = "Silmaril/Servers/Redis/WireExec/Thms.lean"
+checks = "Silmaril/Servers/Redis/WireExec/Checks.lean"
+probe = "docs/projects/redis-c1/experimental/check_wire_exec.py"
+upstream_tests = ["tests/unit/multi.tcl", "tests/unit/type/list.tcl", "tests/unit/type/hash.tcl", "tests/unit/type/set.tcl"]
+grammar = ["control_read_iff", "decodePrefix_iff", "decodeClient_iff", "prefix_slots", "complete_iff"]
+bridge = ["clean_preflight", "observedAtomic_eq", "wireReplay_iff", "wireOutcomes_iff", "occurrences_exact", "replay_exec"]
+fixture = ["beforeExec", "afterExec", "noPartial", "ranBatch"]
+
+[empirical]
+runtime_pin = "../reference.json#runtime.image"
+command = "python3 -B docs/projects/redis-c1/experimental/check_wire_exec.py --source /tmp/redis-8.12.0"
+observations = ["Mixed inline and multibulk request frames", "OK and QUEUED replies", "Nested EXEC reply including WRONGTYPE and null", "Reader before and after EXEC", "Expected values and total key count", "Empty EXEC response"]
