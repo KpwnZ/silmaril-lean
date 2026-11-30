@@ -1,27 +1,30 @@
 # SQLite 3.54.1 diagnostic predicates
 
-This tranche covers two new static C function names in the pinned diagnostic
+This receipt set covers three static C function names in the pinned diagnostic
 GCC and Clang `-O2 -fno-inline` shared libraries. Each row is a local
 `STT_FUNC` from the final unstripped `ET_DYN` file. Each compiler's instruction
 listing is admitted separately, and both listings for a function use the
 same theorem to reach the generated C result. [Final ELF rows][rows] ·
 [Instruction listings][syntax] · [C result proofs][results]
 
-| Symbol | GCC entry / bytes / max retirements | Clang entry / bytes / max retirements | EAX result |
+| Symbol | GCC entry / bytes / max retirements | Clang entry / bytes / max retirements | Return value |
 | --- | --- | --- | --- |
 | `isFatalError` | `0x112a0` / 19 / 8 | `0x121a0` / 20 / 9 | 0 for `SQLITE_OK`, `SQLITE_BUSY` or `SQLITE_LOCKED`; 1 otherwise |
 | `allowedOp` | `0x14250` / 38 / 14 | `0x87770` / 40 / 15 | 1 for the signed `TK_EQ..TK_GE` interval or `TK_IN`, `TK_ISNULL`, `TK_IS`; 0 otherwise |
+| `operatorMask` | `0x14280` / 43 / 10 | `0x87830` / 45 / 11 | `WO_IN`, `WO_ISNULL`, `WO_IS`, or `WO_EQ << (op - TK_EQ)` on the eight tokens admitted by `allowedOp` |
 
-The `Correct` contract covers all 32-bit EDI values. The caller supplies
+The two predicate contracts cover all 32-bit EDI values and observe EAX.
+`MaskCorrect` observes AX, the value of the returned `u16`. The caller supplies
 the load bias, an executable mapping of the exact extent, nonwrapping
 lower-canonical code and stack spans, SysV entry stack alignment, and a
 readable eight-byte little-endian return slot containing a lower-canonical
 address. `FirstReturn` follows the exact Open9 decode and steps up to the
 first near RET. Only RET reads data, at the original RSP. The returned
-state has the original memory and FS base, RIP from that slot, RSP plus
-eight, and the original GPRs except RAX, RCX, RDX and RSP. The result
-observes low EAX. Entry flags and the high half of RDI are arbitrary.
-[Machine contract][contract]
+state has the original memory and FS base, RIP from that slot and RSP plus
+eight. The GCC mask certificate and both predicate certificates preserve
+GPRs outside RAX, RCX, RDX and RSP. The Clang mask certificate preserves
+GPRs outside RAX, RCX, RDI and RSP. Entry flags and the high half of RDI are arbitrary.
+[Predicate machine contract][contract] · [Mask machine contract][syntax]
 
 ## Source and syntax
 
@@ -36,7 +39,24 @@ SQLite's result codes and the parser token numbers are C preprocessor
 macros in this amalgamation. The replay checks their values explicitly.
 C `!=` and short-circuit `||` lower into the existing typed equality and
 short-circuit AND nodes. The generated readable result keeps their logical
-form. The Lean source proof starts at the projected typed tree.
+form. For `operatorMask`, the extractor compares the expanded definition
+and the `u16` typedef from both drivers. It verifies a local assignment on
+each branch, then projects the assignments as a lazy typed selection bound
+to the local read. The AST retains the signed `int` subtraction and shift,
+and the explicit or implicit conversion to `unsigned short` for each
+assignment. Clang supplies the operand and conversion types. The pinned
+profiles check the C17 LP64 widths.
+
+The generated mask contract takes its domain from the original
+`assert(allowedOp(op))`. The checked source interpreter reads initialized
+bindings of their declared types, checks signed subtraction, shift count
+and signed shift range, and narrows modulo 2^16. The source proof evaluates
+the entire eight-token domain, including all five shift counts 0 through
+4, and proves that every result fits `u16`. Probes cover missing assignment,
+self-initialization reads, unsupported promotion and non-inert discards,
+as well as an excluded token, excessive shift count, overflow and narrowing.
+Preprocessing, parsing, the typed projection and the profile joins are host
+evidence. Lean starts from the projected typed tree.
 [Source pins][source-pins] · [Generated definitions][generated]
 
 The ELF gate verifies full file hashes, executable segment and symbol-table
@@ -54,6 +74,14 @@ branches on the first two codes and uses `SETne` for the third.
 adjacent values using biased unsigned order, while Clang masks bit zero.
 The proofs observe the correct byte after each of the two `SETcc` values
 has been joined. [Replay][replay] · [Machine execution proofs][machine]
+
+The GCC mask stream computes the count with `LEA ECX,[RDI-54]` and uses
+`CMOVE` for the `TK_ISNULL` result. Clang adds `-54` to DIL, moves EDI
+to ECX and uses `SETcc`, a fixed shift and `CMOVNE` on the lower-token
+path. Both high-token paths decode `SHL EAX,CL` and use one result lemma.
+The syntax gate rejects altered shift and byte-register encodings and a
+cross-image listing. One agreement theorem connects both validated machine
+results to the generated C result on the same domain. [C result proofs][results]
 
 ## Replay
 
@@ -75,23 +103,18 @@ the warning-strict Lean build, transitive axiom audit and kernel replay.
 `replay.py --lean-only` runs the Lean steps on committed evidence and is
 part of scoped `make check`.
 
-## Remaining census rows
+## Remaining census candidate
 
-1. `countLeadingZeros` has exact eight-byte GCC and Clang extents at
-   `0x19350` and `0x1ee70` using `BSR RAX,RDI; XOR EAX,63; RET`.
-   Open9 models BSR64 for nonzero inputs. A follow-up needs the
-   `__builtin_clzll` source extraction and a shared nonzero-domain result
-   theorem. The current pure C frontend rejects the builtin call.
-2. `operatorMask` has exact 43-byte GCC and 45-byte Clang extents at
-   `0x14280` and `0x87830`. The C function uses an assigned `u16` local
-   and nested control flow. A result theorem on the intended `allowedOp`
-   domain needs typed assignment, the narrowing cast, and the signed
-   `2 << (op - TK_EQ)` proof for counts 0 through 4. The assembly adds a
-   CL-count shift and a conditional move. The Clang path also writes DIL,
-   so its frame must permit a caller-saved RDI clobber.
+`countLeadingZeros` has byte-identical eight-byte GCC and Clang extents
+at `0x19350` and `0x1ee70`, with one normalized stream
+`BSR RAX,RDI; XOR EAX,63; RET`. A proof needs an unsigned 64-bit source
+formal and a typed projection of the pinned `__builtin_clzll` branch
+with a nonzero domain and a zero rejection probe. Open9 models BSR64 on
+nonzero input. The shared result proof would relate the decoded BSR
+index and XOR to the C leading-zero count.
 
-The JSON includes both deferred symbol pairs as census evidence without
-proof coverage. The four verified rows provide artifact and body digests,
+The JSON retains the candidate pair as census evidence. The six verified
+rows provide artifact and body digests,
 table and symbol indices, section, file offset, linked address, size, and
 certificate names for the separate [receipt ledger PR][ledger].
 

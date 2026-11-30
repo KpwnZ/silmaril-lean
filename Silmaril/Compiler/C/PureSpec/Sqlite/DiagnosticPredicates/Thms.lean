@@ -13,4 +13,11 @@ theorem fatal_checked : isFatalErrorContract.Checked isFatalErrorBody :=
 theorem allowed_checked : allowedOpContract.Checked allowedOpBody :=
   Proofs.Compiler.C.PureSpec.DiagnosticPredicates.allowed_checked
 
+theorem mask_tokens (op : Int) : allowedOp op = 1 ↔
+    op = 45 ∨ op = 50 ∨ op = 51 ∨ op = 54 ∨ op = 55 ∨ op = 56 ∨ op = 57 ∨ op = 58 :=
+  Proofs.Compiler.C.PureSpec.DiagnosticPredicates.mask_tokens op
+
+theorem mask_checked : operatorMaskContract.Checked operatorMaskBody :=
+  Proofs.Compiler.C.PureSpec.DiagnosticPredicates.mask_checked
+
 end Silmaril.Compiler.C.PureSpec.Sqlite.DiagnosticPredicates

@@ -69,4 +69,36 @@ def allowedOpBody : Body [.i32] .i32 :=
                  (.literal .i32 0 (by decide))))
              (.literal .i32 0 (by decide)))))
 
+def operatorMask («op» : Int) : Int :=
+  let «c» :=
+    if 54 ≤ «op» then ((2 * 2 ^ ((«op» - 54)).toNat) % 65536)
+    else if «op» = 50 then (1 % 65536)
+    else if «op» = 51 then (256 % 65536)
+    else (128 % 65536)
+  «c»
+
+def operatorMaskContract : Contract where
+  symbol := "operatorMask"
+  source := sourceSpan 6115456 6116064
+  signature := ⟨[.i32], .u16⟩
+  result := fun | [«op»] => operatorMask «op» | _ => 0
+  precondition := some (fun | [op] => allowedOp op = 1 | _ => False)
+
+def operatorMaskBody : Body [.i32] .u16 :=
+  .ret (.bind
+         (.select
+           (.compare .ge (.arg 0 (by decide)) (.literal .i32 54 (by decide)))
+           (.narrow16
+             (.shl32
+               (.literal .i32 2 (by decide))
+               (.sub32 (.arg 0 (by decide)) (.literal .i32 54 (by decide)))))
+           (.select
+             (.compare .eq (.arg 0 (by decide)) (.literal .i32 50 (by decide)))
+             (.narrow16 (.literal .i32 1 (by decide)))
+             (.select
+               (.compare .eq (.arg 0 (by decide)) (.literal .i32 51 (by decide)))
+               (.narrow16 (.literal .i32 256 (by decide)))
+               (.narrow16 (.literal .i32 128 (by decide))))))
+         (.arg 0 (by decide)))
+
 end Silmaril.Compiler.C.PureSpec.Sqlite.DiagnosticPredicates

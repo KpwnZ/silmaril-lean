@@ -19,8 +19,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 OUTPUT = ROOT / "Silmaril/Compiler/C/PureSpec/Sqlite/Generated.lean"
 IDENT = re.compile(r"[A-Za-z_][A-Za-z_0-9]*\Z")
-TYPES = {"int": "i32", "unsigned int": "u32", "long long": "i64"}
-WIDTH = {"i32": 32, "u32": 32, "i64": 64}
+TYPES = {"int": "i32", "unsigned int": "u32", "long long": "i64", "unsigned short": "u16"}
+WIDTH = {"i32": 32, "u32": 32, "i64": 64, "u16": 16}
 COMPARISONS = {"==": "eq", "!=": "ne", "<": "lt", "<=": "le", ">=": "ge", ">": "lt"}
 ENV = {"PATH": os.environ["PATH"], "LC_ALL": "C", "TZ": "UTC", "SOURCE_DATE_EPOCH": "0"}
 
@@ -91,7 +91,7 @@ def scalar(node):
 
 def fits(ty, value):
     width = WIDTH[ty]
-    return (0 <= value < 2**width if ty == "u32"
+    return (0 <= value < 2**width if ty.startswith("u")
             else -(2**(width - 1)) <= value < 2**(width - 1))
 
 
@@ -116,7 +116,8 @@ class Expr:
             left, right = self.args
             both_zero = Expr("i32", "and", (left.is_zero(), right.is_zero()))
             return both_zero.is_zero().lean(indent)
-        operands = [arg.lean(indent + 2) for arg in self.args]
+        args = self.args[1:] if self.op == "bind" else self.args
+        operands = [arg.lean(indent + 2) for arg in args]
         line = f"(.{self.op} {' '.join(operands)})"
         if "\n" not in line and indent + len(line) <= 96:
             return line
@@ -158,7 +159,7 @@ class Expr:
             return f"{left} {symbol} {right}"
         return f"{self.spec(names)} ≠ 0"
 
-    def spec(self, names):
+    def spec(self, names, indent=0):
         constant = self.constant()
         if constant is not None:
             return str(constant)
@@ -166,6 +167,22 @@ class Expr:
             return names[self.args[0]]
         if self.op == "neg32":
             return f"(-{self.args[0].spec(names)})"
+        if self.op == "narrow16":
+            return f"({self.args[0].spec(names)} % 65536)"
+        if self.op in {"sub32", "shl32"}:
+            left, right = (arg.spec(names) for arg in self.args)
+            if self.op == "sub32":
+                return f"({left} - {right})"
+            return f"({left} * 2 ^ ({right}).toNat)"
+        if self.op == "select":
+            test, yes, no = self.args
+            return (f"if {test.condition(names)} then {yes.spec(names, indent)}\n"
+                    f"{' ' * indent}else {no.spec(names, indent)}")
+        if self.op == "bind":
+            name, init, next_expr = self.args
+            name = f"«{name}»"
+            return (f"let {name} :=\n{' ' * (indent + 2)}{init.spec(names, indent + 2)}\n"
+                    f"{' ' * indent}{next_expr.spec([name, *names], indent)}")
         return f"if {self.condition(names)} then 1 else 0"
 
 
@@ -186,15 +203,17 @@ def expression(node, formals):
         require(ref["kind"] == "DeclRefExpr" and not children(ref), "unsupported lvalue read")
         decl = ref["referencedDecl"]
         key = decl["id"]
-        require(decl["kind"] == "ParmVarDecl" and key in formals, "read of a non-formal")
-        slot, name, param_ty = formals[key]
-        require(decl["name"] == name and scalar(ref) == scalar(decl) == param_ty == ty,
-                "formal reference type mismatch")
+        require(key in formals, "read outside initialized scalar bindings")
+        slot, name, var_ty, var_kind = formals[key]
+        require(decl["kind"] == var_kind and decl["name"] == name
+                and scalar(ref) == scalar(decl) == var_ty == ty, "binding reference type mismatch")
         return Expr(ty, "arg", (slot,))
     if kind in {"ImplicitCastExpr", "CStyleCastExpr"} and len(tree) == 1:
         require(node["castKind"] == "IntegralCast", "unsupported cast")
         arg = expression(tree[0], formals)
         op = {("i32", "i64"): "widen", ("u32", "i32"): "signed32"}.get((arg.ty, ty))
+        if (arg.ty, ty) == ("i32", "u16"):
+            op = "narrow16"
         require(op is not None, "unsupported integer conversion")
         return Expr(ty, op, (arg,))
     if kind == "UnaryOperator" and len(tree) == 1 and node["opcode"] == "-":
@@ -212,6 +231,8 @@ def expression(node, formals):
         op = {
             ("&&", "i32", "i32", "i32"): "and",
             ("||", "i32", "i32", "i32"): "or",
+            ("-", "i32", "i32", "i32"): "sub32",
+            ("<<", "i32", "i32", "i32"): "shl32",
             ("<<", "i64", "i32", "i64"): "shl64",
             ("|", "i64", "i64", "i64"): "or64",
         }.get((opcode, left.ty, right.ty, ty))
@@ -228,7 +249,7 @@ class Return:
         return f".ret {self.value.lean(indent + 5)}"
 
     def spec(self, names, indent):
-        return self.value.spec(names)
+        return self.value.spec(names, indent)
 
 
 @dataclass(frozen=True)
@@ -269,24 +290,78 @@ def without_void_zero(stmts):
     return remaining
 
 
-def body(stmts, formals):
+def assigned_value(stmt, local, formals, clean):
+    """Project a single assignment on every path to a lazy scalar selection."""
+    tree = children(stmt)
+    if stmt["kind"] == "CompoundStmt":
+        tree = clean(tree)
+        require(len(tree) == 1, "expected one assigning statement")
+        return assigned_value(tree[0], local, formals, clean)
+    if stmt["kind"] == "IfStmt":
+        require(stmt.get("hasElse") and len(tree) == 3, "assignment must cover both branches")
+        test = expression(tree[0], formals)
+        require(test.ty == "i32", "unsupported condition type")
+        yes, no = (assigned_value(branch, local, formals, clean) for branch in tree[1:])
+        return Expr(yes.ty, "select", (test, yes, no))
+    require(stmt["kind"] == "BinaryOperator" and stmt["opcode"] == "=" and len(tree) == 2,
+            "expected local assignment")
+    ref, rhs = tree
+    decl = ref.get("referencedDecl", {})
+    ty = scalar(local)
+    require(ref["kind"] == "DeclRefExpr" and not children(ref)
+            and decl.get("kind") == "VarDecl" and decl.get("id") == local["id"]
+            and decl.get("name") == local["name"] and scalar(ref) == scalar(decl) == scalar(stmt) == ty,
+            "assignment target differs from the declared local")
+    value = expression(rhs, formals)
+    require(value.ty == ty, "missing assignment conversion")
+    return value
+
+
+def local_binding(decl_stmt, rest, formals, result_ty, clean):
+    decls = children(decl_stmt)
+    require(len(decls) == 1 and decls[0]["kind"] == "VarDecl", "expected one scalar local")
+    local = decls[0]
+    name, key, ty = local.get("name", ""), local["id"], scalar(local)
+    require(IDENT.fullmatch(name) and name != "_" and key not in formals
+            and not local.get("storageClass") and not local.get("tls"), "unsupported local declaration")
+    require(all(name != other for _, other, _, _ in formals.values()), "shadowed scalar binding")
+    init = children(local)
+    if local.get("init"):
+        require(len(init) == 1, "unsupported local initializer or attribute")
+        value = expression(init[0], formals)
+    else:
+        require(not init and rest, "local must be initialized")
+        assignment, *rest = rest
+        value = assigned_value(assignment, local, formals, clean)
+    require(value.ty == ty, "missing initializer conversion")
+    scope = {id_: (slot + 1, other, kind_ty, kind)
+             for id_, (slot, other, kind_ty, kind) in formals.items()}
+    scope[key] = (0, name, ty, "VarDecl")
+    tail = body(rest, scope, result_ty, clean)
+    require(isinstance(tail, Return), "local binding requires a straight-line continuation")
+    return Return(Expr(result_ty, "bind", (name, value, tail.value)))
+
+
+def body(stmts, formals, result_ty, clean):
     require(stmts, "possible fallthrough")
     first, *rest = stmts
     tree = children(first)
     if first["kind"] == "ReturnStmt" and len(tree) == 1 and not rest:
         result = expression(tree[0], formals)
-        require(result.ty == "i32", "unexpected return type")
+        require(result.ty == result_ty, "unexpected return type")
         return Return(result)
     if first["kind"] == "IfStmt" and len(tree) == 2 and rest:
         cond, yes = tree
         require(yes["kind"] == "ReturnStmt", "expected an early return")
         test = expression(cond, formals)
         require(test.ty == "i32", "unsupported condition type")
-        return Branch(test, body([yes], formals), body(rest, formals))
+        return Branch(test, body([yes], formals, result_ty, clean), body(rest, formals, result_ty, clean))
+    if first["kind"] == "DeclStmt":
+        return local_binding(first, rest, formals, result_ty, clean)
     raise Rejected(f"unsupported statement: {first['kind']}")
 
 
-def declaration(nodes, symbol):
+def declaration(nodes, symbol, result_c="int"):
     definitions = [
         node for node in nodes if node.get("name") == symbol
         and node["kind"] == "FunctionDecl"
@@ -304,15 +379,17 @@ def declaration(nodes, symbol):
     require(all(IDENT.fullmatch(n) for n in names) and len(set(names)) == len(names)
             and "_" not in names, "unsupported formal name")
     param_c = ", ".join(p["type"]["qualType"] for p in params) or "void"
-    require(ctype(node) == f"int ({param_c})", "unsupported C function signature")
+    require(ctype(node) == f"{result_c} ({param_c})", "unsupported C function signature")
     return node, params, names, children(code)
 
 
-def extract(nodes, symbol, *, release_asserts=False):
-    node, params, names, stmts = declaration(nodes, symbol)
+def extract(nodes, symbol, *, release_asserts=False, result_c="int", result_ty="i32"):
+    node, params, names, stmts = declaration(nodes, symbol, result_c)
     types = [scalar(p) for p in params]
-    formals = {p["id"]: (i, name, ty) for i, (p, name, ty) in enumerate(zip(params, names, types))}
-    return node, names, types, body(without_void_zero(stmts) if release_asserts else stmts, formals)
+    formals = {p["id"]: (i, name, ty, "ParmVarDecl")
+               for i, (p, name, ty) in enumerate(zip(params, names, types))}
+    clean = without_void_zero if release_asserts else lambda items: items
+    return node, names, types, body(clean(stmts), formals, result_ty, clean)
 
 
 def source_span(node, source, filename, symbol):
@@ -330,21 +407,22 @@ def source_span(node, source, filename, symbol):
     return begin, end
 
 
-def render(symbol, names, types, tree, span):
+def render(symbol, names, types, tree, span, *, result_ty="i32", precondition=None):
     params = ", ".join(f".{ty}" for ty in types)
     binders = "".join(f" («{name}» : Int)" for name in names)
     names = [f"«{name}»" for name in names]
     impl = f"fun | [{', '.join(names)}] => {' '.join([symbol, *names])} | _ => 0"
+    guard = f"\n  precondition := some ({precondition})" if precondition else ""
     return f"""def {symbol}{binders} : Int :=
   {tree.spec(names, 2)}
 
 def {symbol}Contract : Contract where
   symbol := "{symbol}"
   source := sourceSpan {span[0]} {span[1]}
-  signature := ⟨[{params}], .i32⟩
-  result := {impl}
+  signature := ⟨[{params}], .{result_ty}⟩
+  result := {impl}{guard}
 
-def {symbol}Body : Body [{params}] .i32 :=
+def {symbol}Body : Body [{params}] .{result_ty} :=
   {tree.lean(2)}
 """
 

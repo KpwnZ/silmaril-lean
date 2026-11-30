@@ -1,4 +1,4 @@
-"""Generate typed predicate contracts from the pinned diagnostic source profiles."""
+"""Generate typed contracts from the pinned diagnostic source profiles."""
 
 import argparse
 import json
@@ -18,12 +18,16 @@ from generate_timeout import profile_data
 
 COMPILERS = {"gcc": "gcc", "clang": "clang-19"}
 SOURCE_ARG = "../3.54.1/source/sqlite3.c"
-SYMBOLS = ("isFatalError", "allowedOp")
+SYMBOLS = {"isFatalError": ("int", "i32"), "allowedOp": ("int", "i32"),
+           "operatorMask": ("u16", "u16")}
 MACROS = {
+    "__x86_64__": "1", "__LP64__": "1", "__STDC_VERSION__": "201710L",
+    "__CHAR_BIT__": "8", "__SIZEOF_SHORT__": "2", "__SIZEOF_INT__": "4",
     "ALWAYS(X)": "(X)", "NDEBUG": "1", "assert(expr)": "(__ASSERT_VOID_CAST (0))",
     "SQLITE_OK": "0", "SQLITE_BUSY": "5", "SQLITE_LOCKED": "6",
     "TK_IN": "50", "TK_ISNULL": "51", "TK_IS": "45", "TK_EQ": "54",
     "TK_GT": "55", "TK_LT": "57", "TK_LE": "56", "TK_GE": "58",
+    "WO_IN": "0x0001", "WO_EQ": "0x0002", "WO_IS": "0x0080", "WO_ISNULL": "0x0100",
 }
 ABSENT = ("SQLITE_DEBUG", "SQLITE_COVERAGE_TEST", "SQLITE_MUTATION_TEST",
           "SQLITE_OMIT_AUXILIARY_SAFETY_CHECKS", "SQLITE_OMIT_AUTOMATIC_INDEX")
@@ -60,10 +64,17 @@ def collect(build, pin):
             "macrosSha256": digest(macros),
         }
         definitions[profile] = {}
-        for name in SYMBOLS:
-            matches = re.findall(rf"(?ms)^static int {name}\([^\n]*\)\s*\{{.*?^\}}", pp.decode())
+        preprocessed = pp.decode()
+        for name, (result_c, _) in SYMBOLS.items():
+            matches = re.findall(rf"(?ms)^static {result_c} {name}\([^\n]*\)\s*\{{.*?^\}}",
+                                 preprocessed)
             require(len(matches) == 1, f"expected one preprocessed definition of {name}")
-            definitions[profile][name] = " ".join(matches[0].split())
+            definition = " ".join(matches[0].split())
+            if result_c == "u16":
+                typedef = re.findall(r"(?m)^typedef [^;\n]+ u16;$", preprocessed)
+                require(len(typedef) == 1, "expected one preprocessed u16 alias")
+                definition = " ".join(typedef[0].split()) + "\n" + definition
+            definitions[profile][name] = definition
     require(definitions["gcc"] == definitions["clang"], "GCC and Clang definitions differ")
 
     parts = [f"""module
@@ -81,16 +92,20 @@ def sourceSpan (start stop : Nat) : Source :=
     "{observed['sourceSha256']}", start, stop,
     "{observed['profiles']['clang']['preprocessedSha256']}"⟩
 """]
-    for name in SYMBOLS:
+    for name, (result_c, result_ty) in SYMBOLS.items():
         definition = definitions["clang"][name].encode()
+        options = dict(release_asserts=True, result_c=result_c, result_ty=result_ty)
         node, names, types, tree = extract(
-            ast("clang-19", cwd, pin["flags"], SOURCE_ARG, name), name, release_asserts=True)
+            ast("clang-19", cwd, pin["flags"], SOURCE_ARG, name), name, **options)
         require(node.get("storageClass") == "static" and types == ["i32"],
-                f"{name}: expected static int (int)")
+                f"{name}: expected a static function of one int")
         span = source_span(node, source, SOURCE_ARG, name)
+        if name == "operatorMask":
+            require(b"assert( allowedOp(op) );" in source[span[0]:span[1]],
+                    "operatorMask token precondition changed")
         stdin_flags = ("-std=gnu17", "-nostdinc", "-x", "c")
         _, pp_names, pp_types, pp_tree = extract(
-            ast("clang-19", cwd, stdin_flags, "-", name, data=definition), name, release_asserts=True)
+            ast("clang-19", cwd, stdin_flags, "-", name, data=definition), name, **options)
         require((names, types, tree) == (pp_names, pp_types, pp_tree),
                 f"{name}: typed tree differs after preprocessing")
         observed["functions"][name] = {
@@ -98,7 +113,9 @@ def sourceSpan (start stop : Nat) : Source :=
             "preprocessedDefinitionSha256": digest(definition),
             "typedTreeSha256": digest(tree.lean(2).encode()),
         }
-        parts.append(render(name, names, types, tree, span))
+        # The pinned SQLite debug assertion identifies the intended token domain.
+        guard = "fun | [op] => allowedOp op = 1 | _ => False" if name == "operatorMask" else None
+        parts.append(render(name, names, types, tree, span, result_ty=result_ty, precondition=guard))
     parts.append(f"end {TOPIC}\n")
     return observed, "\n".join(parts)
 
@@ -123,6 +140,18 @@ def check_rejections(build, pin):
     snippet = b"int hook(void); static int probe(int op) { (void)hook(); return op; }"
     nodes = ast("clang-19", cwd, ("-std=gnu17", "-nostdinc", "-x", "c"), "-", "probe", data=snippet)
     rejects(lambda: extract(nodes, "probe", release_asserts=True), "exactly (void)0")
+    for body, reason in (
+        ("u16 c; if (op) c = 1; return c;", "assignment must cover both branches"),
+        ("u16 c; c = c; return c;", "read outside initialized scalar bindings"),
+        ("u16 c; op = 1; return c;", "assignment target differs"),
+        ("static u16 c = 1; return c;", "unsupported local declaration"),
+        ("u16 c = 1; return c + op;", "unsupported integer conversion"),
+        ("u16 c; if (op) { (void)op; c = 1; } else c = 2; return c;", "exactly (void)0"),
+    ):
+        snippet = f"typedef unsigned short u16; static u16 probe(int op) {{ {body} }}".encode()
+        nodes = ast("clang-19", cwd, ("-std=gnu17", "-nostdinc", "-x", "c"), "-", "probe", data=snippet)
+        rejects(lambda: extract(nodes, "probe", release_asserts=True, result_c="u16", result_ty="u16"),
+                reason)
 
 
 def main():
@@ -132,7 +161,7 @@ def main():
     pin = json.loads((HERE / "source.json").read_text())
     observed, lean = collect(args.build.resolve(), pin)
     require(observed == pin["evidence"], "source, compiler, headers, macros, or typed projection differ")
-    require(OUTPUT.read_text() == lean, "generated Lean predicates are stale")
+    require(OUTPUT.read_text() == lean, "generated Lean contracts are stale")
     check_rejections(args.build.resolve(), pin)
     print("Pinned diagnostic C definitions, typed trees and rejection probes verified", flush=True)
 

@@ -17,7 +17,8 @@ theorem Body.flow_agrees {scope : List Scalar} {result : Scalar} (body : Body sc
 theorem Contract.Checked.denotes_iff {Frame : Type} {spec : Contract}
     {body : Body spec.signature.params spec.signature.result}
     (checked : spec.Checked body) (args : List Int) (before after : Frame) (value : Int) :
-    body.denotes args before value after ↔ spec.denotes args before value after :=
+    body.denotes args before value after spec.precondition ↔
+      spec.denotes args before value after :=
   Proofs.Compiler.C.PureSpec.denotes_iff checked args before after value
 
 end Silmaril.Compiler.C.PureSpec

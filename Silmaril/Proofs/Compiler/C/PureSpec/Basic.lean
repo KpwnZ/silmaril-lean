@@ -29,7 +29,8 @@ theorem flow_agrees {scope : List Scalar} {result : Scalar} (body : Body scope r
 theorem denotes_iff {Frame : Type} {spec : Contract}
     {body : Body spec.signature.params spec.signature.result}
     (checked : spec.Checked body) (args : List Int) (before after : Frame) (value : Int) :
-    body.denotes args before value after ↔ spec.denotes args before value after := by
+    body.denotes args before value after spec.precondition ↔
+      spec.denotes args before value after := by
   constructor
   · rintro ⟨domain, run, frame⟩
     exact ⟨domain, Except.ok.inj (run.symm.trans (checked.evaluates args domain)), frame⟩
