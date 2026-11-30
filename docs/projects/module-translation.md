@@ -87,6 +87,83 @@ semantics.
 [RVSDG partial linking](../../Silmaril/SSA/RVSDG/Interprocedural/Runtime/Recursive/PartialLink/Thms.lean) ·
 [λRTL packet linking](../../Silmaril/SSA/LambdaRTL/CFG/Cyclic/Link/Thms.lean)
 
+## Cross-vocabulary translation on a fixed cut
+
+`CrossVocabulary.Syntax` specifies a sort vocabulary and two families indexed by
+ordered input and output profiles. One family carries declaration payloads such
+as ABI and contract evidence, and the other carries bodies. An arrow specifies a
+sort relation and two supported relations on dependent pairs of a profile and
+its payload. `Profile.rel` lifts the sort relation position by position and
+preserves both arities. Its lift preserves composition exactly because the type
+witnesses at independent positions assemble into one middle profile.
+
+Arrow identities and composition use the `SetRel` diagonal and composition.
+The body composite uses one middle profile and body, and the declaration
+composite uses one middle profile and declaration. Inclusion compares all three
+relations, and composition is monotone in both arguments. Forgetting the
+declarations and bodies gives a functor to Mathlib's `RelCat`. A sort map can be
+taken from a typed renaming such as MLIR's `Signature.Hom.sort`; its graph lifts to
+the graph of the induced profile map. Given dependent body and declaration maps,
+`Arrow.graph` constructs the corresponding syntax arrow. `Arrow.graph_along`
+recovers the existing body graph after `BodyFamily.reindex` along the profile map.
+On an unchanged interface, `Fiber.module_rel_diagonal` specializes the test to
+`Module.rel`. An institution comorphism also needs a signature functor and
+natural sentence and model transport satisfying the satisfaction condition.
+[Definitions](../../Silmaril/Semantics/ModuleTranslation/CrossVocabulary/Defs.lean) ·
+[Theorems](../../Silmaril/Semantics/ModuleTranslation/CrossVocabulary/Thms.lean) ·
+[MLIR signature maps](../../Silmaril/SSA/MLIR/Signature/Defs.lean) ·
+[Institution comorphisms](../../Silmaril/Logic/Institution/Morphism.lean)
+
+`BagShape` fixes the ordered owner/slot IDs, symbols, closed wires, import and
+export cut records, and type and state names. `Bag.rel` checks the actual
+declared type or state sort at each named slot and the declaration payload at
+every port. A definition checks its body and declaration at the same two
+profiles. Equality of the cut preserves where a wire goes. ABI-correct
+handoff along that wire, import replies, state interpretation, cut validity,
+and effect or residual coverage require client evidence.
+`BagShape.ofFunctionBag` enumerates `Shape.members` by position, attaches the
+specified definition symbol to each `FunctionId`, and retains the wires and
+each port's cut and symbol. `Bag.ofFunctionBag` reads each body at its original
+member ID and passes full import and export rows to the typed port elaborators.
+Aliases retain distinct export slots. Residuals, effect coverage, validity, and
+placement evidence stay with the original bag and its witnesses.
+[Call-component cuts](../../Silmaril/Semantics/CallComponent/Defs.lean) ·
+[FunctionBag kernel](https://github.com/hiloopai/silmaril-lean/pull/5652)
+
+A composite of whole-bag relations supplies one actual middle bag and therefore
+is included in the whole-bag lift of the composite arrow. The reverse inclusion
+requires the declaration and body witnesses at each definition to share their
+middle profile. `Bag.rel_comp_of_graph` guarantees that when the first sort
+relation is the graph of a function. Type, state, and port witnesses already
+compose at a common slot, and freely assembled rows form the middle bag.
+If the client imposes additional constraints across rows, such as ABI checks
+between a wire and its endpoints, it must show that the assembled witnesses
+satisfy them.
+
+Above a fixed sort relation, `Arrow.Over` has the product complete lattice of
+its two supported relations. Bottom admits no declaration or body pairs while
+retaining the fixed sort relation. Top allows all pairs at related profiles.
+Joins act pointwise. The bag lift of a join can mix alternatives across rows
+or between a definition's declaration and body. A union of whole-bag relations
+chooses one alternative for the whole bag.
+With varying bases, inclusion additionally compares the sort relations.
+These laws are for ordered carriers, with no permutation or linking quotient.
+
+The arithmetic fixture starts from a valid two-owner `FunctionBag.Bag` with two
+ambient exports and compiles its typed view.
+Its 8-bit increment lowers to nested lexical lets with a constant and
+addition. Its 16-bit square lowers an isolated arithmetic region to an inner
+lexical let with multiplication. The source family contains all typed
+`Arith.Block` values at single-result profiles and is empty at other result
+arities. The compiler is total on that family and the bag theorem checks
+every row. The fixture also rejects a wrong export ABI and exhibits two
+individually composable relations with incompatible middle profiles. The
+existing `Block.toLambdaSSA_hasType` supplies target typing.
+`Block.toLambdaSSA_eval_iff` separately gives the exact per-block return for
+every typed input. The bag graph theorem establishes syntactic membership.
+[Lean checks](../../Silmaril/SSA/MLIR/Arith/ModuleTranslation/Checks.lean) ·
+[Arithmetic typing and evaluation](../../Silmaril/SSA/MLIR/Arith/Thms.lean)
+
 ## Coordination with the institutions and IR adapter audit
 
 `BodyFamily.reindex` precomposes with a function on signature indices. It is a
@@ -275,4 +352,16 @@ lake build --wfail +Silmaril.Semantics.TranslationCeiling.Thms \
   +Silmaril.Logic.Inst.TranslationCeiling.Thms +Silmaril.Elf.Corpus.SqliteLeaves.TranslationCeiling.Checks
 SILMARIL_REPLAY_MODULE=Silmaril.Elf.Corpus.SqliteLeaves.TranslationCeiling.Checks \
   lake env lean -DwarningAsError=true tools/compiler-explorer/Replay.lean
+```
+
+```sh
+lake build --wfail +Silmaril.Semantics.ModuleTranslation.CrossVocabulary.Thms \
+  +Silmaril.SSA.MLIR.Arith.ModuleTranslation.Checks
+make check CHECK_TARGETS='+Silmaril.SSA.MLIR.Arith.ModuleTranslation.Checks'
+for mod in Silmaril.Semantics.ModuleTranslation.CrossVocabulary.Defs \
+  Silmaril.Proofs.Semantics.ModuleTranslation.CrossVocabulary.Basic \
+  Silmaril.Semantics.ModuleTranslation.CrossVocabulary.Thms \
+  Silmaril.SSA.MLIR.Arith.ModuleTranslation.Checks; do
+  SILMARIL_REPLAY_MODULE="$mod" lake env lean tools/compiler-explorer/Replay.lean || exit
+done
 ```
