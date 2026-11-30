@@ -109,28 +109,23 @@ theorem cell_alive_of_external (E : ExternalCtx) (α κ : Lft) (mem : (κ, α) �
   imod Hback $$ Htok with Htok
   iapply Hclose $$ Htok
 
-/-- Read the one-cell shared-reference box. Its allocation is still live
-and can be deleted after the caller has used the persistent Cell view. -/
-theorem wp_load_shared_cell_box_then (ty : PackedType GF) (α : Lft) (tid : NaInvPoolName)
-    (c : Value) (x : String) (tail : Expr) (closed : tail.Closed [x]) (post : Value → IProp GF) :
-    ⊢ packedBox (sharedRef α (cellType ty)) tid [c] -∗
-      (∀ ptr : Location, naBorrow α tid (shrCellN ptr) (ownedCells ptr ty.own tid) -∗
-        boxOwnership 1 (uninitOwnership 1) tid [c] -∗
-        WP (tail.subst x (.lit (.loc ptr))) {{ post }}) -∗
+/-- Move out the ownership of the value loaded by the real non-atomic
+read. The still-allocated wrapper can be freed as an uninitialized box. -/
+theorem wp_load_single_box_then (own : Ownership GF) (sized : OwnershipHasSize own 1)
+    (tid : NaInvPoolName) (c : Value) (x : String) (tail : Expr) (closed : tail.Closed [x])
+    (post : Value → IProp GF) :
+    ⊢ boxOwnership 1 own tid [c] -∗
+      (∀ v : Value, own tid [v] -∗ boxOwnership 1 (uninitOwnership 1) tid [c] -∗
+        WP (tail.subst x v.toExpr) {{ post }}) -∗
       WP (Expr.letIn (.named x) (.read .na1 c.toExpr) tail) {{ post }} := by
   iintro Hc Hnext
   cases c
   case' lit literal => cases literal
   case lit.loc c =>
-    have boxShape : packedBox (sharedRef α (cellType ty)) tid [.lit (.loc c)] =
-        boxOwnership 1 (sharedRef α (cellType ty)).own tid [.lit (.loc c)] := rfl
-    isimp only [boxShape] at Hc
     iunfold boxOwnership at Hc
-    icases Hc with ⟨⟨%vs, Hcells, Href⟩, Hfree⟩
+    icases Hc with ⟨⟨%vs, Hcells, Hown⟩, Hfree⟩
     iapply fupd_wp
-    have sized : (sharedRef α (cellType ty)).own tid vs ⊢ ⌜vs.length = 1⌝ :=
-      owned_size (sharedRef α (cellType ty)) tid vs
-    icases persistent_entails_right (later_mono sized) $$ Href with ⟨Hsize, Href⟩
+    icases persistent_entails_right (later_mono (sized tid vs)) $$ Hown with ⟨Hsize, Hown⟩
     imod Hsize with %len
     obtain ⟨ptr, rfl⟩ := List.length_eq_one_iff.mp len
     iunfold mapstoVec at Hcells
@@ -143,31 +138,47 @@ theorem wp_load_shared_cell_box_then (ty : PackedType GF) (α : Lft) (tid : NaIn
     iintro %w ⟨%eq, Hcell⟩
     subst w
     inext
-    have ownShape : (sharedRef α (cellType ty)).own tid [ptr] =
-        shrOwnership ((cellType ty).shared α) tid [ptr] := rfl
-    isimp only [ownShape] at Href
-    cases ptr
-    case' lit literal => cases literal
-    case lit.loc ptr =>
-      have shrShape : shrOwnership ((cellType ty).shared α) tid [.lit (.loc ptr)] =
-          naBorrow α tid (shrCellN ptr) (ownedCells ptr ty.own tid) := rfl
-      isimp only [shrShape] at Href
-      iunfold Expr.substBinder
-      isimp only [show (Value.lit (.loc ptr)).toExpr = Expr.lit (.loc ptr) from rfl]
-      iapply Hnext $$ %ptr Href [Hcell Hfree]
-      iunfold boxOwnership
-      isplitr [Hfree]
-      · inext
-        iexists [.lit (.loc ptr)]
-        isimp only [mapstoVec, uninitOwnership]
-        iframe Hcell
-        itrivial
-      · iapply later_intro $$ Hfree
-    all_goals
-      iunfold shrOwnership at Href
-      icases Href with ⟨⟩
+    iunfold Expr.substBinder
+    iapply Hnext $$ %ptr Hown [Hcell Hfree]
+    iunfold boxOwnership
+    isplitr [Hfree]
+    · inext
+      iexists [ptr]
+      isimp only [mapstoVec, uninitOwnership]
+      iframe Hcell
+      itrivial
+    · iapply later_intro $$ Hfree
   all_goals
-    iunfold packedBox, boxOwnership at Hc
+    iunfold boxOwnership at Hc
     icases Hc with ⟨⟩
+
+/-- Read the one-cell shared-reference box and retain the Cell view. -/
+theorem wp_load_shared_cell_box_then (ty : PackedType GF) (α : Lft) (tid : NaInvPoolName)
+    (c : Value) (x : String) (tail : Expr) (closed : tail.Closed [x]) (post : Value → IProp GF) :
+    ⊢ packedBox (sharedRef α (cellType ty)) tid [c] -∗
+      (∀ ptr : Location, naBorrow α tid (shrCellN ptr) (ownedCells ptr ty.own tid) -∗
+        boxOwnership 1 (uninitOwnership 1) tid [c] -∗
+        WP (tail.subst x (.lit (.loc ptr))) {{ post }}) -∗
+      WP (Expr.letIn (.named x) (.read .na1 c.toExpr) tail) {{ post }} := by
+  let ref := sharedRef α (cellType ty)
+  have shape : packedBox (sharedRef α (cellType ty)) = boxOwnership 1 ref.own := rfl
+  have sized : OwnershipHasSize ref.own 1 := owned_size ref
+  isimp only [shape]
+  iintro Hbox Hnext
+  iapply wp_load_single_box_then ref.own sized tid c x tail closed post $$ Hbox [Hnext]
+  iintro %v Href Hspent
+  have own : ref.own tid [v] = shrOwnership ((cellType ty).shared α) tid [v] := rfl
+  isimp only [own] at Href
+  cases v
+  case' lit literal => cases literal
+  case lit.loc ptr =>
+    have shr : shrOwnership ((cellType ty).shared α) tid [.lit (.loc ptr)] =
+        naBorrow α tid (shrCellN ptr) (ownedCells ptr ty.own tid) := rfl
+    isimp only [shr] at Href
+    isimp only [show (Value.lit (.loc ptr)).toExpr = Expr.lit (.loc ptr) from rfl]
+    iapply Hnext $$ %ptr Href Hspent
+  all_goals
+    iunfold shrOwnership at Href
+    icases Href with ⟨⟩
 
 end Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Cell
