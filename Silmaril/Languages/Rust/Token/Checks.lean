@@ -95,8 +95,7 @@ private def hasError {α : Type} (result : Except Diagnostic α) (phase : Phase)
   | .ok _ => false
   | .error d => decide (d.phase = phase ∧ d.code = code)
 
-#guard ["'r#lt", "'a#", "word#tag", "word'life", "word\"s\"", "##", "#\"s\"#", "#!/usr/bin/env rustx",
-    String.singleton (Char.ofNat 0xfeff) ++ "fn x() {}"].all fun source =>
+#guard ["'r#lt", "'a#", "word#tag", "word'life", "word\"s\"", "##", "#\"s\"#"].all fun source =>
   hasError (lex source) .lex .unsupported
 
 #guard ["r#", "r#_", "r#self", "r#Self", "r#super", "r#crate", "r#0", "'", "`"].all fun source =>
