@@ -124,7 +124,7 @@ private def resolveReference (ctx : Context) (expr : Expr) : Except Error TreeBo
   | .qualifiedPath path => .error ⟨.unsupportedPath, path.span⟩
   | .rawBorrow span .. => .error ⟨.unsupportedBorrow, span⟩
   | .numericLit span .. => .error ⟨.unsupportedNumericLiteral, span⟩
-  | .loopExpr span .. | .whileExpr span .. | .forExpr span ..
+  | .loopExpr span .. | .whileExpr span .. | .whileLet span .. | .forExpr span ..
   | .breakExpr span .. | .continueExpr span ..
   | .unlabeledBreak span .. | .unlabeledContinue span =>
     .error ⟨.unsupportedControlFlow, span⟩
@@ -143,7 +143,7 @@ def resolvePlace (ctx : Context) (expr : Expr) : Except Error TreeBorrows.Tag :=
   | .qualifiedPath path => .error ⟨.unsupportedPath, path.span⟩
   | .rawBorrow span .. => .error ⟨.unsupportedBorrow, span⟩
   | .numericLit span .. => .error ⟨.unsupportedNumericLiteral, span⟩
-  | .loopExpr span .. | .whileExpr span .. | .forExpr span ..
+  | .loopExpr span .. | .whileExpr span .. | .whileLet span .. | .forExpr span ..
   | .breakExpr span .. | .continueExpr span ..
   | .unlabeledBreak span .. | .unlabeledContinue span =>
     .error ⟨.unsupportedControlFlow, span⟩
@@ -173,7 +173,7 @@ private def checkIdentityCall (items : List FnItem) (ctx : Context) (callee : Ex
     | .qualifiedPath path => throw ⟨.unsupportedPath, path.span⟩
     | .rawBorrow span .. => throw ⟨.unsupportedBorrow, span⟩
     | .numericLit span .. => throw ⟨.unsupportedNumericLiteral, span⟩
-    | .loopExpr span .. | .whileExpr span .. | .forExpr span ..
+    | .loopExpr span .. | .whileExpr span .. | .whileLet span .. | .forExpr span ..
     | .breakExpr span .. | .continueExpr span ..
     | .unlabeledBreak span .. | .unlabeledContinue span =>
       throw ⟨.unsupportedControlFlow, span⟩
@@ -207,7 +207,7 @@ def scalar (items : List FnItem) (ctx : Context) : Expr → Except Error UInt8
   | .qualifiedPath path => .error ⟨.unsupportedPath, path.span⟩
   | .rawBorrow span .. => .error ⟨.unsupportedBorrow, span⟩
   | .numericLit span .. => .error ⟨.unsupportedNumericLiteral, span⟩
-  | .loopExpr span .. | .whileExpr span .. | .forExpr span ..
+  | .loopExpr span .. | .whileExpr span .. | .whileLet span .. | .forExpr span ..
   | .breakExpr span .. | .continueExpr span ..
   | .unlabeledBreak span .. | .unlabeledContinue span =>
     .error ⟨.unsupportedControlFlow, span⟩

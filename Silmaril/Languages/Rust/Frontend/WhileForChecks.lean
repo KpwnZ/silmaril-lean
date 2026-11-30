@@ -115,7 +115,6 @@ example : ([
     ("for x in {}", ⟨11, 11⟩),
     ("for x in xs()", ⟨13, 13⟩),
     ("for x in 0..1 {}", ⟨10, 11⟩),
-    ("while let x = y {}", ⟨6, 9⟩),
     ("while {}", ⟨8, 8⟩),
     ("while p == q {}", ⟨8, 9⟩),
     ("while p []", ⟨8, 10⟩),
