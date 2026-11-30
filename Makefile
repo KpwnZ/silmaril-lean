@@ -149,6 +149,7 @@ CHECK_TARGETS += +Silmaril.SSA.LambdaRTL.ModuleTranslation.Checks
 CHECK_TARGETS += +Silmaril.Semantics.RelationSandwich.Checks
 CHECK_TARGETS += +Silmaril.Computability.CappedSpace.BinaryCountdown.Examples
 CHECK_TARGETS += +Silmaril.Computability.CappedSpace.CountdownHandoff.Examples
+CHECK_TARGETS += +Silmaril.Computability.CappedSpace.CountdownDriver.Examples
 CHECK_TARGETS += +Silmaril.Computability.CappedSpace.Examples
 CHECK_TARGETS += +Silmaril.Computability.CappedSpace.TapeWindow.Examples
 CHECK_TARGETS += +Silmaril.Computability.CappedSpace.VisitedCells.Examples
