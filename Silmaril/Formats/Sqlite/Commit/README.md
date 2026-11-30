@@ -51,4 +51,7 @@ unless main is `:memory:` or the journal mode is WAL).
   chain are abstracted to atomic durable steps.
 * One transaction only; no concurrent readers, checkpoints racing writers, or
   WAL restart with readers.
-* Not connected to the byte-level WAL parser or database-integrity topics.
+* Not connected to the byte-level WAL topic ([`../Wal`](../Wal/README.md)) or to
+  [`../Integrity`](../Integrity/README.md); `Wal` decodes and replays real
+  `-wal` files, while `WState` here abstracts a log to empty, uncommitted or
+  committed.
