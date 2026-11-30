@@ -24,4 +24,13 @@ theorem uniq_mono (E : ExternalCtx) (L : LocalCtx) (κ₁ κ₂ : Lft) (source t
     subtype E L (packedUniqueRef κ₁ source) (packedUniqueRef κ₂ target) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.Shared.UniqueRef.uniq_mono E L κ₁ κ₂ source target incl same
 
+/-- Frozen [`uniq_proper`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/uniq_bor.v#L71-73).
+Both lifetime inclusions and full pointee equivalence induce equivalence
+of the packed unique references. -/
+theorem uniq_proper (E : ExternalCtx) (L : LocalCtx) (κ₁ κ₂ : Lft) (source target : PackedType GF)
+    (sameLft : LocalLifetimeIncl (GF := GF) E L κ₁ κ₂ ∧ LocalLifetimeIncl (GF := GF) E L κ₂ κ₁)
+    (sameTy : eqtype E L source target) : eqtype E L (packedUniqueRef κ₁ source) (packedUniqueRef κ₂ target) :=
+  ⟨uniq_mono E L κ₁ κ₂ source target sameLft.2 sameTy,
+    uniq_mono E L κ₂ κ₁ target source sameLft.1 ⟨sameTy.2, sameTy.1⟩⟩
+
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.UniqueRef
