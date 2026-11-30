@@ -14,8 +14,13 @@ open Morphism (SignatureMap)
 open Institution (InstrSig)
 open Reverse
 
-variable {τ υ κ ε δ ξ : Type} [TypeFormers τ] [TypeFormers υ] [TypeFormers κ]
-  {P : InstrSig τ ε} {Q : InstrSig υ δ} {S : InstrSig κ ξ}
+section TableRelabelling
+
+universe u v w
+
+variable {τ υ κ : Type u} {ε δ ξ : Type w} [TypeFormers τ] [TypeFormers υ] [TypeFormers κ]
+  {P : InstrSig.WithUniverses.{u, v, w} τ ε} {Q : InstrSig.WithUniverses.{u, v, w} υ δ}
+  {S : InstrSig.WithUniverses.{u, v, w} κ ξ}
   (g : SignatureMap P.Instr Q.Instr τ υ ε δ) [g.PreservesProducts] [g.PreservesSums]
   (h : SignatureMap Q.Instr S.Instr υ κ δ ξ) [h.PreservesProducts] [h.PreservesSums]
   {d n : Nat} {β : BoundCtx τ d} {L : LCtx τ}
@@ -34,6 +39,8 @@ theorem Table.toSSA_mapSignature (p : Table P.Instr β L n) (i : Fin (n + 1))
     (p.mapSignature g).toSSA i (a.mapSignature g) = (p.toSSA i a).mapInstr g.instr :=
   native_mapSignature g p i a
 
+
+
 theorem Table.mapSignature_id_heq (p : Table P.Instr β L n) :
     HEq (p.mapSignature (SignatureMap.id (Φ := P.Instr) (τ := τ) (ε := ε))) p :=
   table_mapSignature_id p
@@ -41,14 +48,6 @@ theorem Table.mapSignature_id_heq (p : Table P.Instr β L n) :
 theorem Table.mapSignature_comp_heq (p : Table P.Instr β L n) :
     HEq (p.mapSignature (h.comp g)) ((p.mapSignature g).mapSignature h) :=
   table_mapSignature_comp g h p
-
-theorem Reverse.Program.mapSignature_id_heq (p : Program P.Instr β L) :
-    HEq (p.mapSignature (SignatureMap.id (Φ := P.Instr) (τ := τ) (ε := ε))) p :=
-  program_mapSignature_id p
-
-theorem Reverse.Program.mapSignature_comp_heq (p : Program P.Instr β L) :
-    HEq (p.mapSignature (h.comp g)) ((p.mapSignature g).mapSignature h) :=
-  program_mapSignature_comp g h p
 
 /-- Reading the grammar commutes exactly with relabelling, even when the
 rank proofs of the two tables are supplied independently. -/
@@ -61,5 +60,21 @@ theorem Reverse.tableProgram_mapSignature (p : Table P.Instr β L n) (ok : p.che
 theorem Reverse.Program.toFiniteExit_mapSignature (p : Program P.Instr β L) :
     (p.mapSignature g).toFiniteExit = p.toFiniteExit.mapSignature g :=
   program_render_map g p
+
+end TableRelabelling
+
+variable {τ υ κ ε δ ξ : Type} [TypeFormers τ] [TypeFormers υ] [TypeFormers κ]
+  {P : InstrSig τ ε} {Q : InstrSig υ δ} {S : InstrSig κ ξ}
+  (g : SignatureMap P.Instr Q.Instr τ υ ε δ) [g.PreservesProducts] [g.PreservesSums]
+  (h : SignatureMap Q.Instr S.Instr υ κ δ ξ) [h.PreservesProducts] [h.PreservesSums]
+  {d n : Nat} {β : BoundCtx τ d} {L : LCtx τ}
+
+theorem Reverse.Program.mapSignature_id_heq (p : Program P.Instr β L) :
+    HEq (p.mapSignature (SignatureMap.id (Φ := P.Instr) (τ := τ) (ε := ε))) p :=
+  program_mapSignature_id p
+
+theorem Reverse.Program.mapSignature_comp_heq (p : Program P.Instr β L) :
+    HEq (p.mapSignature (h.comp g)) ((p.mapSignature g).mapSignature h) :=
+  program_mapSignature_comp g h p
 
 end Silmaril.Isotope.LambdaSSA.Acyclic.Positional.Capture

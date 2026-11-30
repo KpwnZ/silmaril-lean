@@ -16,10 +16,12 @@ SUITE = STOCK["SUITE"]
 INTAKE = STOCK["INTAKE"]
 LEAN = STOCK["LEAN"] + """
 private def linkedEquality (source : Source.Module) (supplyHelper : Bool)
-    (ordinary : Completion) (callback : Result) (bindings : Bindings) : Bool := Id.run do
+    (ordinary : Completion) (callback : Result) (bindings : Bindings)
+    (supplyType : Bool := false) : Bool := Id.run do
   let .ok compiled := compile source | return false
   let check (space : Namespace) : Bool := Id.run do
     let stock := Seeded.stockObjectSeed space
+    let stock := if supplyType then Seeded.stockTypeSeed stock else stock
     let initial := Seeded.callbackSession stock startingHeap
     let (_, state) := runPrefix compiled.table 256 (.ready initial compiled.instructions)
     let .finished session status := state | return false
@@ -43,16 +45,19 @@ private def linkedEquality (source : Source.Module) (supplyHelper : Bool)
 """
 
 
-def execute(source, helpers, preamble):
-    helper = helpers.get("___assertEqual")
-    builtins = {"object": object}
+def execute(source, helpers, preamble, *, supply_type=False, extra_builtins=None):
+    arities = {"___assertEqual": ("self", "other"), "___assertTrue": ("self",), "___assertFalse": ("self",)}
+    traced = {helpers[name].__code__: arguments for name, arguments in arities.items() if name in helpers}
+    builtins = {"object": object, **(extra_builtins or {})}
+    if supply_type:
+        builtins["type"] = type
     namespace = {"__builtins__": builtins}
     (namespace if preamble else builtins).update(helpers)
     reached_calls = []
 
     def trace(frame, event, _):
-        if helper is not None and event == "call" and frame.f_code is helper.__code__:
-            reached_calls.append((frame.f_locals["self"], frame.f_locals["other"]))
+        if event == "call" and frame.f_code in traced:
+            reached_calls.append(tuple(frame.f_locals[name] for name in traced[frame.f_code]))
         return trace
 
     saved = sys.gettrace()

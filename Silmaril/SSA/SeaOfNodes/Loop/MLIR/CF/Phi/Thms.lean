@@ -11,9 +11,11 @@ public section
 
 namespace Silmaril.SSA.SeaOfNodes.Loop.MLIR.CF.Bank.Phi
 
+open Diamond (Dataflow)
+open RVSDG (extend)
 open SeaOfNodes.MLIR (sourceInputs)
 open Silmaril.MLIR.Arith (Env Var Width)
-open Silmaril.MLIR.Pure (Operands i1)
+open Silmaril.MLIR.Pure (Code Operands i1)
 
 variable {Γ Δ carried : List Width} {result : Width}
 variable {entrySigs headerSigs : List (List (Diamond.Ty Width))}
@@ -25,6 +27,22 @@ theorem readRows_exists (g : Program Γ carried result entrySigs headerSigs) :
 
 theorem operands_arguments (args : Operands Γ Δ) : operands (arguments args) = args :=
   Proofs.operands_arguments args
+
+/-- A property of the supplied final terminator holds after emitting the producer table. -/
+theorem lowerCode_terminal_property {Term : List Width → Type} {args : List (Diamond.Ty Width)}
+    {past sigs : List (List (Diamond.Ty Width))} (flow : Dataflow Op args past sigs)
+    (scope : MLIR.Lowering.Scope args past Γ)
+    (finish : ∀ {δ}, MLIR.Lowering.Scope args (extend past sigs) δ → Term δ)
+    (property : ∀ {δ}, Term δ → Prop)
+    (valid : ∀ {δ} (s : MLIR.Lowering.Scope args (extend past sigs) δ), property (finish s)) :
+    property (terminal (MLIR.Lowering.lowerCode opcode flow scope finish)).2 :=
+  Proofs.terminal_property flow scope finish property valid
+
+/-- The emitted body supplies the same environment to either terminator interpretation. -/
+theorem eval_terminal {Term : List Width → Type} {α : Type}
+    (finish : ∀ {δ}, Term δ → Env δ → α) (code : Code TargetOp Term Γ) (env : Env Γ) :
+    code.eval evalOp finish env = finish (terminal code).2 (terminalEnv code env) :=
+  Proofs.eval_terminal finish code env
 
 theorem Rows.blockArgs_roundtrip (rows : Rows g) : PhiView.toBlockArgs rows.view = rows.blockArgs :=
   PhiView.toBlockArgs_ofBlockArgs rows.blockArgs

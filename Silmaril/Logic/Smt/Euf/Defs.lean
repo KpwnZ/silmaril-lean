@@ -33,9 +33,22 @@ def Atom.toSmt (e : Atom A) : Uflia.Formula A :=
 def Atom.toSmtDisequality (e : Atom A) : Uflia.Formula A :=
   .app .not (fun _ => e.toSmt)
 
+/-- Every subterm has a user sort, including arguments to a user-valued operation. -/
+def Term.UsesUserSorts : {s : Uflia.SortCode U} → Term A s → Prop
+  | _, .var i => i.elim0
+  | s, .app _ args => (∃ u, s = .user u) ∧ ∀ i, UsesUserSorts (args i)
+
+def Atom.UsesUserSorts (e : Atom A) : Prop :=
+  Term.UsesUserSorts e.lhs ∧ Term.UsesUserSorts e.rhs
+
 /-- Each asserted equality supplies one unguarded ground rule, in input order. -/
 def rules (equalities : List (Atom A)) : List (Core.Rule (signature A)) :=
   equalities.map fun e => ⟨0, Fin.elim0, [], e⟩
+
+/-- Declarative ground congruence closure, using the judgment returned by Egg replay.
+Its rewrite steps cite only the supplied ground equations, with no guards. -/
+abbrev Closure (equalities : List (Atom A)) {s : Uflia.SortCode U} (a b : Term A s) : Prop :=
+  Core.Explanation {r | r ∈ rules equalities} ∅ a b
 
 abbrev Receipt (equalities : List (Atom A)) (s : Uflia.SortCode U) :=
   Core.Replay.Receipt (rules equalities) Fin.elim0 s
@@ -64,6 +77,15 @@ structure Problem (A : Uflia.Signature U) where
 
 def Problem.toSmt (p : Problem A) : Uflia.Problem A :=
   p.equalities.map Atom.toSmt ++ p.disequalities.map Atom.toSmtDisequality
+
+/-- Pure EUF in the existing SMT semantics. The signature may also contain unused
+symbols with interpreted sorts in their profiles. -/
+def Problem.UsesUserSorts (p : Problem A) : Prop :=
+  ∀ e ∈ p.equalities ++ p.disequalities, e.UsesUserSorts
+
+/-- An input disequality whose endpoints have been identified by congruence closure. -/
+def Problem.Collapsed (p : Problem A) : Prop :=
+  ∃ e ∈ p.disequalities, Closure p.equalities e.lhs e.rhs
 
 /-- A conflict names an input disequality and supplies a derivation of its positive atom. -/
 structure Conflict (p : Problem A) where

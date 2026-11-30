@@ -48,6 +48,33 @@ private theorem name_read_eval (source : NameRead layout) :
     source.operand.evalIn globals heap frame = source.evalIn globals heap frame := by
   cases source <;> rfl
 
+private theorem prepared_argument_eval (argument : PreparedArgument layout) :
+    argument.operand.evalIn globals heap frame = argument.evalIn globals heap frame := by
+  cases argument with
+  | name read => exact name_read_eval read
+  | text _ => rfl
+
+private theorem prepared_arguments_eval (arguments : List (PreparedArgument layout)) :
+    evalArgumentsIn globals heap frame (arguments.map PreparedArgument.operand) =
+      arguments.mapM (PreparedArgument.evalIn globals heap frame) := by
+  induction arguments with
+  | nil => rfl
+  | cons first rest ih =>
+    simp only [List.map_cons, evalArgumentsIn, List.mapM_cons, prepared_argument_eval, ih]
+    cases PreparedArgument.evalIn globals heap frame first with
+    | error _ => rfl
+    | ok _ => cases rest.mapM (PreparedArgument.evalIn globals heap frame) <;> rfl
+
+theorem eval_prepared_call (callee : NameRead layout) (arguments : List (PreparedArgument layout)) :
+    evalPreparedCall globals heap frame callee arguments =
+      (evalCallIn globals heap frame callee.operand (arguments.map PreparedArgument.operand)).bind
+        (fun (saved, values) => invokePrepared heap saved values) := by
+  rw [evalPreparedCall, evalCallIn, name_read_eval, prepared_arguments_eval]
+  cases callee.evalIn globals heap frame with
+  | error error => rfl
+  | ok saved =>
+    cases arguments.mapM (PreparedArgument.evalIn globals heap frame) <;> rfl
+
 private theorem eval_eq {operand : Operand layout} {result : Except Failure Value}
     (eval : EvaluatesIn globals heap frame operand result) : operand.evalIn globals heap frame = result := by
   induction eval with
@@ -55,6 +82,7 @@ private theorem eval_eq {operand : Operand layout} {result : Except Failure Valu
   | globalMissing missing => simp [Operand.evalIn, NameRead.evalIn, missing]
   | eqInt _ ih => rw [Operand.evalIn, ← name_read_eval, ih]
   | readStockClass _ ih => rw [Operand.evalIn, ← name_read_eval, ih]
+  | stockObjectNe _ _ first second => rw [Operand.evalIn, ← name_read_eval, ← name_read_eval, first, second]
   | binaryLeftError _ first => simp [Operand.evalIn, first, Except.bind]
   | binaryRightError _ _ first second => simp [Operand.evalIn, first, second, Except.bind]
   | binaryValues _ _ first second => simp [Operand.evalIn, first, second, Except.bind]
@@ -77,6 +105,7 @@ private theorem eval_rule (operand : Operand layout) :
   | readGlobal name => exact name_rule (.global name)
   | eqInt source _ => exact .eqInt (name_rule source)
   | readStockClass source => exact .readStockClass (name_rule source)
+  | stockObjectNe left right => exact .stockObjectNe (name_rule left) (name_rule right)
   | binaryInt op left right ihLeft ihRight =>
     cases first : left.evalIn globals heap frame with
     | error error =>
@@ -220,7 +249,7 @@ private theorem rejected_rule (native : callee.nativeCallable? = none)
     simp [Dispatch.dispatch] at rejected
     subst failure
     exact .dictionaryData entries
-  | stockObjectClass | assertEqualHelper => simp [Value.nativeCallable?] at native
+  | stockObjectClass | stockTypeClass | assertEqualHelper | assertTrueHelper | assertFalseHelper | stockHasattr => simp [Value.nativeCallable?] at native
   | stockObject identity =>
     simp [Dispatch.dispatch] at rejected
     subst failure

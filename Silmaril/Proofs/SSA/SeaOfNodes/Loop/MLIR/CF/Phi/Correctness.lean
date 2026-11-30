@@ -20,7 +20,7 @@ variable {g : Program Γ carried result entrySigs headerSigs}
 
 set_option backward.isDefEq.respectTransparency false
 
-private theorem terminal_property {Term : List Width → Type} {args : List (Diamond.Ty Width)}
+theorem terminal_property {Term : List Width → Type} {args : List (Diamond.Ty Width)}
     {past sigs : List (List (Diamond.Ty Width))} (flow : Dataflow Op args past sigs)
     (scope : MLIR.Lowering.Scope args past Γ)
     (finish : ∀ {δ}, MLIR.Lowering.Scope args (extend past sigs) δ → Term δ)
@@ -102,7 +102,7 @@ theorem latch_terminator (rows : Rows g) :
   exact ⟨test, exit, shape.trans (congrArg
     (fun edge => (Terminator.condBr test edge ⟨.exit, exit⟩ : Terminator (Label carried result) [result] _)) equal)⟩
 
-private theorem eval_terminal {Term : List Width → Type} {α : Type}
+theorem eval_terminal {Term : List Width → Type} {α : Type}
     (finish : ∀ {δ}, Term δ → Env δ → α) (code : Code TargetOp Term Γ) (env : Env Γ) :
     code.eval evalOp finish env = finish (terminal code).2 (terminalEnv code env) := by
   induction code with

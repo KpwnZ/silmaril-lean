@@ -468,6 +468,11 @@ name = "DatetimeFalsehoodClockTests"
 srcDir = "tests/numeric/datetime-falsehoods"
 roots = ["Clock"]
 
+[[lean_lib]]
+name = "DatetimeFalsehoodsTimeScaleTests"
+srcDir = "tests/numeric/datetime-falsehoods"
+roots = ["TimeScale"]
+
 # Elaborate the exact and repaired LetIter packing headers together in both import orders.
 [[lean_lib]]
 name = "LetIterPackingImportTests"
@@ -907,7 +912,7 @@ filter = { extension = ["c", "y"] }
 [[input_dir]]
 name = "sqliteLemonTools"
 path = "tools/sqlite-lemon"
-filter = { extension = ["awk", "h", "inc", "json", "sh"] }
+filter = { extension = ["awk", "h", "inc", "json", "py", "sh"] }
 
 [[lean_lib]]
 name = "SqliteLemonPushTests"
@@ -963,6 +968,10 @@ path = "tools/parquet-page/fixtures/datapage_v2.snappy.parquet"
 [[lean_exe]]
 name = "parquet-physical-writer-regression"
 root = "tests.formats.ParquetPhysicalWriter"
+
+[[lean_exe]]
+name = "hive-parquet-discovery-stress"
+root = "tests.formats.HiveParquetDiscoveryStress"
 
 [[lean_exe]]
 name = "parquet-flat-scan-regression"

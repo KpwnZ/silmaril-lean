@@ -238,6 +238,15 @@ private def lowerApplication (registry : CheckedRegistry) (visit : Visit signatu
     lowerActual registry visit locals argSite slot arg
   apply binding actuals
 
+private def lowerLetContext (locals : Context signature fragment) (site : Site)
+    (declarations : List Surface.LetDecl) : LowerM (Context signature fragment) :=
+  declarations.zipIdx.foldlM (init := locals) fun context (decl, i) => do
+    let home := site.child (.letDecl i)
+    match decl with
+    | .definition (.operator _ _ body) =>
+      return (.declared home, .closure home body context) :: context
+    | _ => fail home (.unsupported .letDeclaration)
+
 private def bindWitness (site : Site) (index : Nat) (locals : Context signature fragment) :
     LowerM (Nat × Context signature fragment) := do
   let slot ← freshWitness
@@ -404,13 +413,7 @@ private def lower (registry : CheckedRegistry) (fragment : Fragment)
         (← visit locals (site.child (.operand 1)) yes) (← visit locals (site.child (.operand 2)) no)
     | .junction kind items => return .junction kind (← operands items)
     | .letIn declarations body =>
-      let inner ← declarations.zipIdx.foldlM (init := locals) fun context (decl, i) => do
-        let home := site.child (.letDecl i)
-        match decl with
-        | .definition (.operator _ _ body) =>
-          return (.declared home, .closure home body context) :: context
-        | _ => fail home (.unsupported .letDeclaration)
-      visit inner (site.child .body) body
+      visit (← lowerLetContext locals site declarations) (site.child .body) body
     | .rigidQuant kind binders body =>
       if enabled : fragment = .collections then
         if let .bounded bounds := binders then

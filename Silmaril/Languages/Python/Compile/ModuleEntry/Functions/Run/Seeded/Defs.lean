@@ -103,6 +103,10 @@ def legacyTextSeed (placement : SeedPlacement) : Namespace :=
 def stockObjectSeed (space : Namespace) : Namespace :=
   { space with builtins := ("object", .stockObjectClass) :: space.builtins }
 
+/-- Supply the exact stock type descriptor separately from the fixed seeds. -/
+def stockTypeSeed (space : Namespace) : Namespace :=
+  { space with builtins := ("type", .stockTypeClass) :: space.builtins }
+
 def lowerCallOperand : Core.Module.Functions.Operand → Core.Module.SeededCall.Operand 0
   | .readGlobal name => .global name
   | .intDivMod op numerator divisor => .intDivMod op numerator divisor
@@ -174,7 +178,7 @@ def truth (value : Value) (heap : Heap := .empty) : Bool :=
   | .text value => value.truth
   | .none => false
   | .listObject object => !object.contents.isEmpty
-  | .exceptionClass _ | .exceptionInstance _ | .helper _ | .builtin _ | .stockObjectClass | .stockObject _ => true
+  | .exceptionClass _ | .exceptionInstance _ | .helper _ | .builtin _ | .stockObjectClass | .stockTypeClass | .stockObject _ => true
   | .function closure => (Core.Closure.Value.function closure).truth heap
   | .returnedTuple items => !items.isEmpty
   | .tupleObject object => !object.contents.isEmpty
@@ -235,10 +239,14 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .dictionary object => some (.dictionary object)
   | .dictionaryData entries => some (.dictionaryData entries)
   | .stockObjectClass => some .stockObjectClass
+  | .stockTypeClass => some .stockTypeClass
   | .stockObject identity => some (.stockObject identity)
   | .exceptionClass .exception => some .stockException
   | .exceptionInstance value => some (.exceptionInstance value)
   | .helper .assertEqual => some .assertEqualHelper
+  | .helper .assertTrue => some .assertTrueHelper
+  | .helper .assertFalse => some .assertFalseHelper
+  | .builtin .hasattr => some .stockHasattr
   | .exceptionClass _ | .helper _ | .builtin _ | .listObject _ => none
 
 def seededValue : Core.Closure.Value → Value
@@ -255,8 +263,12 @@ def seededValue : Core.Closure.Value → Value
   | .dictionary object => .dictionary object
   | .dictionaryData entries => .dictionaryData entries
   | .stockObjectClass => .stockObjectClass
+  | .stockTypeClass => .stockTypeClass
   | .stockObject identity => .stockObject identity
   | .assertEqualHelper => .helper .assertEqual
+  | .assertTrueHelper => .helper .assertTrue
+  | .assertFalseHelper => .helper .assertFalse
+  | .stockHasattr => .builtin .hasattr
 
 def callbackSession (space : Namespace) (heap : Heap) : Core.Module.Functions.Session :=
   ⟨fun name => (space.lookupGlobal name).bind ordinaryValue?, heap, .empty⟩
@@ -276,6 +288,7 @@ def callbackError (space : Namespace) (error : Core.Closure.RuntimeError) : Fail
     | some value =>
       if (ordinaryValue? value).isNone then .unsupported else .raised (.runtime error)
   | .assertionError => .raised (.assertionError .empty)
+  | .assertionBoolean value => .raised (.assertionError (.boolean value))
   | .unequalIntegers left right => .raised (.assertionError (.integerPair left right))
   | _ => .raised (.runtime error)
 
@@ -366,6 +379,14 @@ def invokeDescriptor (heap : Heap) (callee : Value) (arguments : List Value) : C
   | .stockObjectClass, values =>
     let (result, reached) := heap.callStockObject values.length
     (⟨(result.map seededValue).mapError (.raised ∘ .runtime), none⟩, reached)
+  | .stockTypeClass, values =>
+    let objectIdentity : Value → Option Core.Closure.CellId
+      | .stockObject identity => some identity
+      | _ => none
+    let result := (Core.Closure.invokeStockType heap objectIdentity values).map seededValue |>.mapError fun
+      | .defined error => .raised (.runtime error)
+      | _ => .unsupported
+    (⟨result, none⟩, heap)
   | .helper .assertEqual, [.dictionary left, .dictionary right] =>
     (⟨Core.Module.SeededCall.assertDictionaryEqual heap left right, none⟩, heap)
   | _, _ => (Core.Module.SeededCall.invokeObserved callee arguments, heap)
@@ -422,7 +443,9 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok (.text _)) | .finished heap (.ok (.tuple _)) | .finished heap (.ok (.tupleObject _))
   | .finished heap (.ok (.dictionary _)) | .finished heap (.ok (.dictionaryData _))
   | .finished heap (.ok .stockObjectClass) | .finished heap (.ok (.stockObject _))
-  | .finished heap (.ok .assertEqualHelper) =>
+  | .finished heap (.ok .assertEqualHelper) | .finished heap (.ok .assertTrueHelper)
+  | .finished heap (.ok .stockTypeClass) | .finished heap (.ok .stockHasattr)
+  | .finished heap (.ok .assertFalseHelper) =>
     (.ok ⟨.error .unsupported, none⟩, heap)
   | _ => observeDirectCall space state
 
@@ -783,7 +806,7 @@ def tupleBinding (space : Namespace) : Option Core.Module.TupleDispatch.TypeBind
     | .none => .noneValue
     | .int _ | .bool _ | .float64 _ | .text _ | .returnedTuple _ | .listObject _
     | .tupleObject _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .stockObject _ => .nonCallable
-    | .exceptionClass _ | .helper _ | .builtin _ | .function _ | .stockObjectClass => .outsideProfile
+    | .exceptionClass _ | .helper _ | .builtin _ | .function _ | .stockObjectClass | .stockTypeClass => .outsideProfile
 
 def tupleLookup (space : Namespace) : TupleChain.Lookup :=
   ⟨fun _ => tupleBinding space, fun name =>
@@ -902,7 +925,7 @@ def ModuleFailure.isPythonError : ModuleFailure → Bool
 def raiseValue : Value → ExceptionalTry.RaiseValue
   | .exceptionClass kind => .stockClass kind
   | .exceptionInstance value => .exceptionInstance value
-  | .helper _ | .builtin _ | .function _ | .stockObjectClass => .otherCallable
+  | .helper _ | .builtin _ | .function _ | .stockObjectClass | .stockTypeClass => .otherCallable
   | _ => .nonCallable
 
 def raiseText? : Value → Option Core.Text

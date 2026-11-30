@@ -14,19 +14,16 @@ open Silmaril.Logic.Institution (Inst Room)
 open Morphism (SignatureMap)
 open LambdaSSA.Acyclic (Code Operand)
 
-variable {τ υ κ ε δ ξ : Type} [TypeFormers τ] [TypeFormers υ] [TypeFormers κ]
-  {P : InstrSig τ ε} {Q : InstrSig υ δ} {S : InstrSig κ ξ}
+section SyntaxRelabelling
+
+universe u v w
+
+variable {τ υ κ : Type u} {ε δ ξ : Type w} [TypeFormers τ] [TypeFormers υ] [TypeFormers κ]
+  {P : InstrSig.WithUniverses.{u, v, w} τ ε} {Q : InstrSig.WithUniverses.{u, v, w} υ δ}
+  {S : InstrSig.WithUniverses.{u, v, w} κ ξ}
   (g : SignatureMap P.Instr Q.Instr τ υ ε δ)
   (h : SignatureMap Q.Instr S.Instr υ κ δ ξ)
   [g.PreservesProducts] [g.PreservesSums] [h.PreservesProducts] [h.PreservesSums]
-
-@[simp] theorem mapSSASignature_id (e : SSAEquation P) :
-    mapSSASignature (P := P) (Q := P) SignatureMap.id e = e :=
-  mapSSASignature_id_proof e
-
-theorem mapSSASignature_comp (e : SSAEquation P) :
-    mapSSASignature (h.comp g) e = mapSSASignature h (mapSSASignature g e) :=
-  mapSSASignature_comp_proof g h e
 
 /-- Identity relabelling agrees with the original operand at the transported context. -/
 theorem operandSignature_id_heq {n : Nat} {β : BoundCtx τ n} {A : τ} (a : Operand P.Instr β A) :
@@ -55,6 +52,54 @@ theorem singleCodeSignature_id_heq {n : Nat} {β : BoundCtx τ n} {A : τ} (c : 
 theorem singleCodeSignature_comp_heq {n : Nat} {β : BoundCtx τ n} {A : τ} (c : Code P.Instr β A) :
     HEq (c.mapSignature (h.comp g)) ((c.mapSignature g).mapSignature h) :=
   codeSignature_comp_heq g h c
+
+end SyntaxRelabelling
+
+section ModelPullback
+
+universe u v w x y h k
+
+variable {τ υ κ : Type u} {ε δ ξ : Type w} [TypeFormers τ] [TypeFormers υ] [TypeFormers κ]
+  {P : InstrSig.WithUniverses.{u, v, w} τ ε} {Q : InstrSig.WithUniverses.{u, v, w} υ δ}
+  {S : InstrSig.WithUniverses.{u, v, w} κ ξ}
+  (g : SignatureMap P.Instr Q.Instr τ υ ε δ) [g.PreservesProducts] [g.PreservesSums]
+  (h : SignatureMap Q.Instr S.Instr υ κ δ ξ) [h.PreservesProducts] [h.PreservesSums]
+
+variable {V : Type x} {C : Type y} [Category.{h} V] [Category.{k} C]
+  [CartesianMonoidalCategory V] [SymmetricCategory V]
+  [PremonoidalCategory C] [SymmetricPremonoidalCategory C]
+  [HasFiniteCoproducts V] [HasFiniteCoproducts C]
+  [DistributiveTensor V] [DistributivePremonoidalCategory C]
+  [Iteration C] [ElgotCategory C] {J : V ⥤ C} [StrongElgotFreydCategory J]
+
+/-- Pulling back models along the identity gives the identity model functor. -/
+theorem pullbackModels_id (wid : ∀ K : CoherentRegionModel J P, RegionWitnessPullback
+      (P := P) (Q := P) SignatureMap.id K) :
+    pullbackModels (P := P) (Q := P) SignatureMap.id wid = 𝟭 (coherentModelCategory J P) :=
+  pullbackModels_id_proof wid
+
+/-- Pulling back along a composite gives the two model reducts in reverse order. -/
+theorem pullbackModels_comp (wg : ∀ K : CoherentRegionModel J Q, RegionWitnessPullback g K)
+    (wh : ∀ K : CoherentRegionModel J S, RegionWitnessPullback h K)
+    (wgh : ∀ K : CoherentRegionModel J S, RegionWitnessPullback (h.comp g) K) :
+    pullbackModels (h.comp g) wgh = pullbackModels h wh ⋙ pullbackModels g wg :=
+  pullbackModels_comp_proof g h wg wh wgh
+
+end ModelPullback
+
+variable {τ υ κ ε δ ξ : Type} [TypeFormers τ] [TypeFormers υ] [TypeFormers κ]
+  {P : InstrSig τ ε} {Q : InstrSig υ δ} {S : InstrSig κ ξ}
+  (g : SignatureMap P.Instr Q.Instr τ υ ε δ)
+  (h : SignatureMap Q.Instr S.Instr υ κ δ ξ)
+  [g.PreservesProducts] [g.PreservesSums] [h.PreservesProducts] [h.PreservesSums]
+
+@[simp] theorem mapSSASignature_id (e : SSAEquation P) :
+    mapSSASignature (P := P) (Q := P) SignatureMap.id e = e :=
+  mapSSASignature_id_proof e
+
+theorem mapSSASignature_comp (e : SSAEquation P) :
+    mapSSASignature (h.comp g) e = mapSSASignature h (mapSSASignature g e) :=
+  mapSSASignature_comp_proof g h e
 
 section Models
 

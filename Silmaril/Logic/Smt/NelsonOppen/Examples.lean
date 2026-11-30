@@ -1,8 +1,16 @@
 module
 
-import Silmaril.Logic.Smt.NelsonOppen.Glue
+import Silmaril.Logic.Smt.NelsonOppen
+import Silmaril.Logic.Smt.NelsonOppen.Arrangement.Examples
+import Silmaril.Logic.Smt.NelsonOppen.Classic.Examples
+import Silmaril.Logic.Smt.NelsonOppen.Properties.Examples
+import Silmaril.Logic.Smt.NelsonOppen.Purification.Examples
+import Silmaril.Logic.Smt.NelsonOppen.Search.Examples
+import Silmaril.Logic.Smt.NelsonOppen.Search.Mixed.Examples
+import Silmaril.Logic.Smt.NelsonOppen.UfliaBridge.Examples
+import Silmaril.Proofs.Logic.Smt.NelsonOppen.UfliaBridge.Refutation.Example
 
-/-! # Examples of first-order model gluing -/
+/-! # Nelson–Oppen examples -/
 
 namespace Silmaril.Logic.Smt.NelsonOppen.Examples
 

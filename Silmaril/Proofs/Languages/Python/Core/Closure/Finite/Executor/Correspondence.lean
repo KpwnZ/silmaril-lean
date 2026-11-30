@@ -93,9 +93,29 @@ private theorem invokeNative_project (heap : HeapTable) (caller : Call.Saved Con
       coreInvokeNative heap.project caller stack arguments native := by
   cases native with
   | stockObject => exact callStockObject_project heap caller stack arguments.length
+  | stockType =>
+    simp only [invokeNative, coreInvokeNative]
+    cases NativeCallable.invokePure heap.project arguments .stockType with
+    | ok value => rfl
+    | error error => exact fail_project heap stack error
   | assertEqual =>
     simp only [invokeNative, coreInvokeNative]
-    cases invokeAssertEqual arguments with
+    cases NativeCallable.invokePure heap.project arguments .assertEqual with
+    | ok value => rfl
+    | error error => exact fail_project heap stack error
+  | assertTrue =>
+    simp only [invokeNative, coreInvokeNative]
+    cases NativeCallable.invokePure heap.project arguments .assertTrue with
+    | ok value => rfl
+    | error error => exact fail_project heap stack error
+  | assertFalse =>
+    simp only [invokeNative, coreInvokeNative]
+    cases NativeCallable.invokePure heap.project arguments .assertFalse with
+    | ok value => rfl
+    | error error => exact fail_project heap stack error
+  | stockHasattr =>
+    simp only [invokeNative, coreInvokeNative]
+    cases NativeCallable.invokePure heap.project arguments .stockHasattr with
     | ok value => rfl
     | error error => exact fail_project heap stack error
 

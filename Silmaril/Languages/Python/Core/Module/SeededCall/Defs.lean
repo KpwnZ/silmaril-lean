@@ -67,6 +67,7 @@ inductive Builtin where
   | tuple
   | isinstance
   | str
+  | hasattr
   deriving DecidableEq, Repr
 
 inductive Value where
@@ -81,6 +82,7 @@ inductive Value where
   | dictionary (object : Core.Module.Dictionary.Object)
   | dictionaryData (entries : List Core.Module.Dictionary.Entry)
   | stockObjectClass
+  | stockTypeClass
   | stockObject (identity : Core.Closure.CellId)
   | exceptionClass (kind : ExceptionClass)
   | exceptionInstance (value : Core.Closure.ExceptionInstance)
@@ -95,7 +97,7 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .none => some .none
   | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .helper _ | .builtin _ | .function _ | .listObject _
   | .returnedTuple _ | .tupleObject _ | .dictionary _ | .dictionaryData _
-  | .stockObjectClass | .stockObject _ => Option.none
+  | .stockObjectClass | .stockTypeClass | .stockObject _ => Option.none
 
 def Value.ofScalar : Core.Module.Value → Value
   | .int value => .int value
@@ -354,10 +356,12 @@ def Request.decode (callee : Value) (arguments : List Value) : Request arguments
 same dispatcher as a direct call. -/
 def invoke (callee : Value) (arguments : List Value) : Result :=
   match Request.decode callee arguments with
-  | .assertBoolean true => .ok .none
-  | .assertBoolean false => .error (.raised (.assertionError (.boolean false)))
-  | .assertFalseBoolean false => .ok .none
-  | .assertFalseBoolean true => .error (.raised (.assertionError (.boolean true)))
+  | .assertBoolean value =>
+    (Core.Closure.assertBoolean true value).map (fun _ => Value.none) |>.mapError
+      (fun _ => .raised (.assertionError (.boolean value)))
+  | .assertFalseBoolean value =>
+    (Core.Closure.assertBoolean false value).map (fun _ => Value.none) |>.mapError
+      (fun _ => .raised (.assertionError (.boolean value)))
   | .assertTuple true => .ok .none
   | .assertTuple false => .error (.raised (.assertionError .emptyTuple))
   | .assertList object =>

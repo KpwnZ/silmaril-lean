@@ -25,11 +25,13 @@ inductive Expr (layout : Core.Closure.Layout) where
   /-- Synthesized at the end of an ordinary function body. -/
   | none
   | integer (value : Int)
+  | text (value : Core.Text)
   /-- A literal Boolean test in a message-free body assertion. -/
   | boolean (value : Bool)
   | read (slot : Slot layout)
   | globalName (name : Name)
   | readStockClass (receiver : Expr layout)
+  | stockObjectNe (left right : Expr layout)
   /-- Equality against an integer literal in a message-free assertion. -/
   | eqInt (left : Expr layout) (right : Int)
   | add (left right : Expr layout)
@@ -71,12 +73,17 @@ inductive TupleItemsTranslation (scope : Scope) :
 mutual
   inductive ExprTranslation (scope : Scope) : Source.Expr → Expr (frameLayout scope) → Prop where
     | integer (value : Int) : ExprTranslation scope (.integer value) (.integer value)
+    | text {points value} (checked : Core.Text.ofPoints? points = some value) :
+        ExprTranslation scope (.text points) (.text value)
     | read {name : Name} {slot : Slot (frameLayout scope)}
         (translated : SlotTranslation scope name slot) : ExprTranslation scope (.name name) (.read slot)
     | globalName {name : Name} (access : GlobalRead scope name) :
         ExprTranslation scope (.name name) (.globalName name)
     | readStockClass {name receiver} (read : ExprTranslation scope (.name name) receiver) :
         ExprTranslation scope (.attribute (.name name) "__class__") (.readStockClass receiver)
+    | stockObjectNe {left right lhs rhs} (first : ExprTranslation scope (.name left) lhs)
+        (second : ExprTranslation scope (.name right) rhs) :
+        ExprTranslation scope (.comparison (.name left) [(.ne, .name right)]) (.stockObjectNe lhs rhs)
     | add {left right lhs rhs} (leftTranslation : ExprTranslation scope left lhs)
         (rightTranslation : ExprTranslation scope right rhs) :
         ExprTranslation scope (.binary .add left right) (.add lhs rhs)
@@ -126,6 +133,10 @@ mutual
   def lowerExprWith (scope : Scope) (allowGlobals : Bool) : (source : Source.Expr) →
       Except Error {target // ExprTranslation scope source target}
     | .integer value => .ok ⟨.integer value, .integer value⟩
+    | .text points =>
+      match checked : Core.Text.ofPoints? points with
+      | some value => .ok ⟨.text value, .text checked⟩
+      | none => .error .expressionShape
     | .name name => do
       let read ← lowerNameRead scope allowGlobals name
       match read with
@@ -137,6 +148,10 @@ mutual
     | .attribute (.name name) "__class__" => do
       let receiver ← lowerExprWith scope allowGlobals (.name name)
       return ⟨.readStockClass receiver.val, .readStockClass receiver.property⟩
+    | .comparison (.name left) [(.ne, .name right)] => do
+      let lhs ← lowerExprWith scope allowGlobals (.name left)
+      let rhs ← lowerExprWith scope allowGlobals (.name right)
+      return ⟨.stockObjectNe lhs.val rhs.val, .stockObjectNe lhs.property rhs.property⟩
     | .binary .add left right => do
       let lhs ← lowerExprWith scope allowGlobals left
       let rhs ← lowerExprWith scope allowGlobals right

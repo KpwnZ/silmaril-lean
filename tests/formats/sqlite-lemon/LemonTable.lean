@@ -1,11 +1,14 @@
 module
 import Silmaril.Formats.Lemon.Reader.Defs
 import Silmaril.Formats.Lemon.Table.Construction.Defs
-import Silmaril.Formats.Lemon.Table.Runtime.Normalize.Defs
+import Silmaril.Formats.Lemon.Semantics.Execution.Agreement.Defs
+import Silmaril.Formats.Lemon.Semantics.Execution.Normalize.Defs
 import Std.Data.HashMap
 import LemonPush
+import Silmaril.Formats.Sqlite.Sql.Transactions.Lemon.Pinned.Defs
 
 open Silmaril.Formats.Lemon (Associativity Configuration Source)
+open Silmaril.Formats.Lemon.Semantics (Agreement Policy)
 open Silmaril.Formats.Lemon.Table
 open Silmaril.Formats.Lemon.Table.Runtime
 
@@ -230,6 +233,8 @@ private def naturals (name line : String) : IO (Array Nat) := do
   require (values.all (· ≥ 0)) s!"negative integer in {name}"
   return values.map Int.toNat
 
+open Silmaril.Formats.Sqlite.Sql.Transactions.Lemon
+
 private def comparePacked (label : String) (logical : Automaton)
     (native : Array String) (data : Array String) (trace : Option (Array String) := none) : IO Unit := do
   let isIdentity := fun (line : String) =>
@@ -246,7 +251,17 @@ private def comparePacked (label : String) (logical : Automaton)
     | some id => return id
     | none => throw (IO.userError s!"unknown pre-compression state {kernel}")
   let symbols ← (entries "symbol").mapM symbolKey
-  let runtime ← IO.ofExcept (normalize logical ⟨oldStates, symbols⟩)
+  let (runtime, folds) ← IO.ofExcept (normalizeWithFolds logical ⟨oldStates, symbols⟩)
+  let policy ← IO.ofExcept (Policy.ofNormalized logical.grammar symbols runtime folds)
+  require policy.check s!"{label}: grammar policy check failed"
+  let pushTable := runtime.forPush logical.grammar
+  require (Agreement.check pushTable policy) s!"{label}: runtime agreement check failed"
+  let expectedFolds := match label with
+    | "sqlite-default" => 114
+    | "sqlite-extended" => 115
+    | _ => folds.size
+  require (folds.size == expectedFolds) s!"{label}: unexpected number of transparent gotos"
+  IO.println s!"{label}: grammar policy and runtime agreement checked on {policy.rows.length} policy rows, {policy.edges.length} edges and {folds.size} transparent gotos"
   require (runtime.retained.map (fun id => kernels[id]!) == entries "runtime-state")
     s!"{label}: resort or elision differs"
   let ruleIds := runtime.rules.toList.zipIdx.map fun (rule, i) => s!"{i} {active[rule]!}"
@@ -317,8 +332,15 @@ private def comparePacked (label : String) (logical : Automaton)
   let pending ← naturals "pending-actions" data[10 + retained * 2]!
   require (pending == (List.range ruleCount).toArray.map (· + firstReduce) &&
     data.size == 11 + retained * 2) s!"{label}: pending reduction or output length differs"
+  let pushTable := runtime.forPush logical.grammar
+  if label == "sqlite-default" || label == "sqlite-extended" then
+    require (Pinned.agreesWith pushTable)
+      s!"{label}: pinned transaction table footprint differs"
+    require (Certificate.sameFeeds Pinned.table pushTable.queries Pinned.frontier)
+      s!"{label}: transaction frontier reports differ from the full source-derived table"
+    IO.println s!"{label}: transaction footprint and all {Pinned.frontier.length * (Token.alphabet.length + 1)} frontier pushes match"
   if let some lines := trace then
-    comparePush label (runtime.forPush logical.grammar) symbols lines
+    comparePush label pushTable symbols lines
   let auto := runtime.autoReduce.filter Option.isSome
   IO.println s!"{label}: packed {retained} retained states, {stateCount - retained} elided ({auto.size} auto-reduce), {retained * terminalCount} terminal decisions, {gotoHits}/{retained * (symbols.size - terminalCount)} goto hits, {explicitErrors} explicit errors"
 
