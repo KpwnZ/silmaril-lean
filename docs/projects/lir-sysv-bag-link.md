@@ -86,8 +86,8 @@ returns and checks RIP, RSP, and RAX. The Lir fixture proves that hiding the
 corresponding kind of boundary preserves the return and drops its receipt.
 
 ```sh
-targets='+Silmaril.Machine.Link.SysVBag.Checks +Silmaril.Machine.CBackend.Lir.Bag.Checks +Silmaril.Machine.Lemon.Compilation.Validation.Thms'
+targets='+Silmaril.Machine.Link.SysVBag.Checks +Silmaril.Machine.Link.SysVBag.Audit +Silmaril.Machine.CBackend.Lir.Bag.Checks'
 lake build --wfail $targets
-lake env lean -DwarningAsError=true -DautoImplicit=false tests/machine/SysVBagAudit.lean
+lake env lean -DwarningAsError=true -DautoImplicit=false Silmaril/Machine/Link/SysVBag/Audit.lean
 make check CHECK_TARGETS="$targets"
 ```
