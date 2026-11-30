@@ -62,11 +62,11 @@ private theorem focus_frame {a b : Source.Expr} {f g : Source.Frame}
     simp_all [Source.Frame.fill, result_inj, result_roundtrip]
   all_goals grind [result_roundtrip]
 
-private theorem head_operands {program : OpenCall.Program} {e out hole : Source.Expr}
+private theorem head_operands {e out hole : Source.Expr}
     {s s' : Sparse.State} {frame : Source.Frame} {spawned : List Source.Expr}
-    (head : Head program e s out s' spawned) (plug : e = frame.fill hole) :
+    (head : Source.HeadEnvelope e s out s' spawned) (plug : e = frame.fill hole) :
     hole.toResult ≠ none := by
-  rcases summarize head with cb | other
+  rcases head with cb | other
   · cases cb <;> cases frame <;> simp_all [Source.Frame.fill]
     all_goals grind [Expr.toResult, result_roundtrip]
   · cases other <;> cases frame <;> simp_all [Source.Frame.fill]
@@ -81,9 +81,10 @@ private theorem snoc_induction {α : Type} {motive : List α → Prop} (xs : Lis
   | nil => exact nil
   | cons item rest ih => simpa only [List.reverse_cons] using append_singleton rest.reverse item ih
 
-private theorem same_focus {program : OpenCall.Program} {s : Sparse.State}
+private theorem same_focus {s : Sparse.State}
     {k₁ k₂ : List Source.Frame} {a b a' b' : Source.Expr} {s₁ s₂ : Sparse.State}
-    (head₁ : Head program a s a' s₁ []) (head₂ : Head program b s b' s₂ [])
+    {spawn₁ spawn₂ : List Source.Expr}
+    (head₁ : Source.HeadEnvelope a s a' s₁ spawn₁) (head₂ : Source.HeadEnvelope b s b' s₂ spawn₂)
     (eq : Source.fill k₁ a = Source.fill k₂ b) : k₁ = k₂ ∧ a = b := by
   induction k₁ using snoc_induction generalizing k₂ with
   | nil =>
@@ -91,26 +92,45 @@ private theorem same_focus {program : OpenCall.Program} {s : Sparse.State}
     · exact ⟨rfl, eq⟩
     · simp only [List.concat_eq_append, Source.fill, List.foldl_append] at eq
       have plug : a = frame.fill (Source.fill inner b) := eq
-      have step : Source.PrimStep (Head program) (Source.fill inner b) s
-          (Source.fill inner b') s₂ [] := ⟨inner, _, _, rfl, rfl, head₂⟩
-      exact (head_operands head₁ plug (Source.prim_step_result_stuck (bounds program) step)).elim
+      have step : Source.PrimStep Source.HeadEnvelope (Source.fill inner b) s
+          (Source.fill inner b') s₂ spawn₂ := ⟨inner, _, _, rfl, rfl, head₂⟩
+      exact (head_operands head₁ plug (Source.prim_step_result_stuck Source.HeadBounds.envelope step)).elim
   | append_singleton inner frame ih =>
     rcases List.eq_nil_or_concat k₂ with rfl | ⟨inner₂, frame₂, rfl⟩
     · simp only [Source.fill, List.foldl_append] at eq
       have plug : b = frame.fill (Source.fill inner a) := eq.symm
-      have step : Source.PrimStep (Head program) (Source.fill inner a) s
-          (Source.fill inner a') s₁ [] := ⟨inner, _, _, rfl, rfl, head₁⟩
-      exact (head_operands head₂ plug (Source.prim_step_result_stuck (bounds program) step)).elim
+      have step : Source.PrimStep Source.HeadEnvelope (Source.fill inner a) s
+          (Source.fill inner a') s₁ spawn₁ := ⟨inner, _, _, rfl, rfl, head₁⟩
+      exact (head_operands head₂ plug (Source.prim_step_result_stuck Source.HeadBounds.envelope step)).elim
     · simp only [List.concat_eq_append, Source.fill, List.foldl_append] at eq
-      have step₁ : Source.PrimStep (Head program) (Source.fill inner a) s
-          (Source.fill inner a') s₁ [] := ⟨inner, _, _, rfl, rfl, head₁⟩
-      have step₂ : Source.PrimStep (Head program) (Source.fill inner₂ b) s
-          (Source.fill inner₂ b') s₂ [] := ⟨inner₂, _, _, rfl, rfl, head₂⟩
-      obtain ⟨rfl, holes⟩ := focus_frame (Source.prim_step_result_stuck (bounds program) step₁)
-        (Source.prim_step_result_stuck (bounds program) step₂) eq
+      have step₁ : Source.PrimStep Source.HeadEnvelope (Source.fill inner a) s
+          (Source.fill inner a') s₁ spawn₁ := ⟨inner, _, _, rfl, rfl, head₁⟩
+      have step₂ : Source.PrimStep Source.HeadEnvelope (Source.fill inner₂ b) s
+          (Source.fill inner₂ b') s₂ spawn₂ := ⟨inner₂, _, _, rfl, rfl, head₂⟩
+      obtain ⟨rfl, holes⟩ := focus_frame (Source.prim_step_result_stuck Source.HeadBounds.envelope step₁)
+        (Source.prim_step_result_stuck Source.HeadBounds.envelope step₂) eq
       obtain ⟨rfl, rfl⟩ := ih holes
       exact ⟨List.concat_eq_append.symm, rfl⟩
 
+
+theorem no_fork_focus {program : OpenCall.Program} {s next : Sparse.State} {e child : Source.Expr}
+    {thread : Thread} {frames : List Source.Frame}
+    (step : Step program s e thread next) : e ≠ Source.fill frames (.fork child) := by
+  rintro eq
+  obtain ⟨_, primitive, _⟩ := step
+  obtain ⟨k, redex, reduct, input, _, head⟩ := primitive
+  have fork : Source.HeadEnvelope (.fork child) s (.val [.poison]) s [child] := .inr (.fork child)
+  have same := (same_focus (summarize head) fork (input.symm.trans eq)).2
+  rw [same] at head
+  rcases head with entry | (prefixRule | exit) | load
+  · cases entry with
+    | entry head =>
+      cases head with
+      | copyBind rule => cases rule
+      | openCall rule => cases rule; rename_i pureRule; cases pureRule
+  · cases prefixRule with | headImpure rule _ => cases rule
+  · cases exit with | headImpure rule _ => cases rule
+  · cases load with | copyBind rule => cases rule
 
 private inductive LaterRedex : Source.Expr → Prop where
   | free (p : Sparse.Place) : LaterRedex (.free (.place p))
@@ -213,7 +233,7 @@ theorem primitive_unique {program : OpenCall.Program} {e a b : Source.Expr} {s t
     (second : Source.PrimStep (Head program) e s b u []) : (a, t) = (b, u) := by
   obtain ⟨k, redex, out, input, rfl, checked⟩ := first
   obtain ⟨k', redex', out', input', rfl, any⟩ := second
-  obtain ⟨rfl, rfl⟩ := same_focus (Or.inl checked) any (input.symm.trans input')
+  obtain ⟨rfl, rfl⟩ := same_focus (summarize (Or.inl checked)) (summarize any) (input.symm.trans input')
   have eq := head_unique checked any
   cases eq
   rfl
@@ -314,7 +334,7 @@ theorem step_coverage {program : OpenCall.Program} {e : Source.Expr} {s next : S
   · refine Or.inr ⟨⟨k, a, input, new⟩, ?_⟩
     rintro ⟨_, _, other⟩
     obtain ⟨_, ⟨_, _, _, input', _, otherRule⟩, _⟩ := activation_prim.mp other
-    obtain ⟨_, rfl⟩ := same_focus rule (inject_head otherRule) (input.symm.trans input')
+    obtain ⟨_, rfl⟩ := same_focus (summarize rule) (summarize (inject_head otherRule)) (input.symm.trans input')
     exact no_entry_effect otherRule new
 
 theorem activation_of_step {program : OpenCall.Program} {e : Source.Expr} {s next : Sparse.State}

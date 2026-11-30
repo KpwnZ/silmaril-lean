@@ -23,6 +23,12 @@ theorem step_coverage {program : OpenCall.Program} {e : Source.Expr} {s next : S
         ¬ Concurrent.Reducible (Activation.Step program) s e) :=
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.step_coverage step
 
+/-- A checked no-fork primitive step excludes a fork at the evaluation focus. -/
+theorem no_fork_focus {program : OpenCall.Program} {s next : Sparse.State} {e child : Source.Expr}
+    {thread : Thread} {frames : List Source.Frame}
+    (step : Step program s e thread next) : e ≠ Source.fill frames (.fork child) :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.no_fork_focus step
+
 /-- At a state and expression enabled in the post-entry semantics, adding
 the three entry events introduces no additional successors. -/
 theorem activation_step_iff {program : OpenCall.Program} {e : Source.Expr} {s next : Sparse.State}

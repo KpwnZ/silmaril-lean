@@ -43,7 +43,8 @@ theorem match_stepFor {m : Model} {phase : Slot → Slot → Prop} {footprints :
     ∃ n s', PoolSteps (Scheduled.Step m.sourceProgram) s (List.replicate n i) s' ∧
       RelatedFor m phase footprints t' s' ∧ KeepsOthers footprints i t s t' s' ∧
       (n = 0 → physicalRank t' i < physicalRank t i) :=
-  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.match_step programs caller policy related stepSafe step
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.match_step_of_grammar
+    programs caller policy related (fun _ => stepSafe) step
 
 /-- The selected return uses the original slots and shared states. -/
 theorem returnsFor {m : Model} {phase : Slot → Slot → Prop} {footprints : List Footprint} {t s : Example18.Pool}
@@ -64,7 +65,7 @@ per-slot rank is that of the original physical target expression. -/
     exact Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.length h
   progress := by
     intro _ _ _ _ h safe found
-    exact Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.progress programs caller h safe found
+    exact Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.progress_of_grammar programs caller h (fun _ => safe) found
   matchStep := by
     intro _ _ _ i related safe edge
     obtain ⟨n, last, run, after, keep, rank⟩ := match_stepFor programs caller policy related safe edge
