@@ -62,6 +62,41 @@ and native correctness remain follow-up work.
 [SQLite action contracts](sqlite-lemon-validation.md) ·
 [Pinned SQL driver](https://github.com/sqlite/sqlite/blob/1e4e45df2465b56feeccc75f413be502768f95a9/src/tokenize.c#L600)
 
+## Typed bag boundary
+
+The implementation ladder starts with a declarative contract, followed by an
+abstract bag, concrete high-level bags, concrete low-level bags, and assembly.
+Each rung supplies its own body representation and runner. The operations
+interface uses the existing request-indexed interaction signature. Its
+`Contract` states who may call and which returns are allowed. Its `Runner`
+supplies actual returns, public observations and ordered import receipts.
+`Runner.Satisfies` requires a finite return for each admitted invocation
+and checks every admitted return. Each bag can use the existing function
+inventory for named roots and import bindings.
+[Typed call boundaries](../../Silmaril/Semantics/FunctionBag/Operations/Defs.lean) ·
+[Function inventories](../../Silmaril/Semantics/FunctionBag/Defs.lean)
+
+At the source and parser exports, `Driver.signature` types the reply to
+`next` as `PullResult`, and types the reply to `push` as `PushResult`.
+`BagRunner.next` and `BagRunner.push` project an abstract or concrete
+runner into C1 call relations. The existing `SourceRefines`,
+`ParserRefines` and `Frames` relate those projections to the declarative
+model. A high-level Lemon bag can import `Actions.signature`, whose
+reduction returns a semantic value and whose remaining hooks return
+`Unit` while updating the world and reporting effects. `Actions.handler`
+adapts either an action contract or the public projection of its installed
+runner to the existing lifecycle. `Actions.Receipt` keeps the typed
+request, reply, world transition and observations for
+`Runner.RespectsImports` to validate before projection.
+[Driver operations](../../Silmaril/Semantics/Tokens/Driver/Operations/Defs.lean) ·
+[Lemon actions](../../Silmaril/Formats/Lemon/Runtime/Actions/Defs.lean)
+
+A high-level bag proof must show that its actual import calls meet local
+contracts and account for their receipts before projecting to C1. Body
+languages, runner semantics for open bags, and refinement between the
+abstract and concrete bag rungs belong to the next slice. An optional
+ultra-high-level driver IR can use the same signatures once it has a runner.
+
 ## IR, native compilation and linking
 
 | Proposed boundary | Inputs and theorem obligation |
@@ -89,5 +124,6 @@ unit-composition part.
 
 ```sh
 lake build --wfail +Silmaril.Semantics.Tokens.Driver.Thms \
-  +Silmaril.Formats.Lemon.Runtime.TokenSource.Tests
+  +Silmaril.Formats.Lemon.Runtime.TokenSource.Tests \
+  +Silmaril.Formats.Lemon.Runtime.Actions.Tests
 ```
