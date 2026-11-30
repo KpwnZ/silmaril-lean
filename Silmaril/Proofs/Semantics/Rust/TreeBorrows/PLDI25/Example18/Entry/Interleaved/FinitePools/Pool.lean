@@ -1,0 +1,149 @@
+module
+
+public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Defs
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Concurrent.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Thms
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Main
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Frames
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Adequacy
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler
+
+public section
+namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools
+
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools
+open PhaseScheduler (Model RelatedPrograms)
+open PhaseScheduler.Peer (Keeps StablePermit)
+open PhaseScheduler.Peer.Adapter (physicalRank Observes)
+open Concurrent (PoolStep PoolSteps PoolSafe Reducible)
+
+theorem length {m : Model} {places : List Sparse.Place} {t s : Example18.Pool}
+    (related : Related m places t s) : t.threads.length = s.threads.length := by
+  obtain ⟨_, _, _, _, frames, _⟩ := related
+  exact frames.targetLength.trans frames.sourceLength.symm
+
+private theorem source_ready {m : Model} {s : Example18.Pool} {ms : Thread}
+    (safe : PoolSafe (Activation.Step m.sourceProgram) s) (found : s.threads[0]? = some ms)
+    {es : Source.Expr} (eq : ms = .inl es) :
+    Reducible (Activation.Step m.sourceProgram) s.state es :=
+  safe .refl (i := 0) (found.trans (congrArg some eq))
+
+theorem progress {m : Model} {places : List Sparse.Place} {t s : Example18.Pool}
+    {i : Nat} {e : Source.Expr} (programs : RelatedPrograms m)
+    (related : Related m places t s) (safe : PoolSafe (Scheduled.Step m.sourceProgram) s)
+    (found : t.threads[i]? = some (.inl e)) : Reducible (Scheduled.Step m.targetProgram) t.state e := by
+  obtain ⟨mt, ms, foundT, foundS, frames, main⟩ := related
+  cases i with
+  | zero =>
+    have same : mt = .inl e := Option.some.inj (foundT.symm.trans found)
+    subst mt
+    rcases main with ⟨_, pre⟩ | ⟨phase, grammar⟩
+    · exact prefix_ready pre
+    · obtain ⟨_, _, step⟩ := PhaseScheduler.phase_progress programs phase rfl
+        (source_ready (post_safe programs grammar safe) foundS)
+      exact ⟨_, _, lift_step step⟩
+  | succ j =>
+    obtain ⟨p, atPlace⟩ := lookup_peer frames found
+    obtain ⟨_, _, atTarget, _, script, pt, _⟩ := frames.atPeer atPlace
+    cases Option.some.inj (atTarget.symm.trans found)
+    exact peer_progress pt script
+
+private theorem update_main {m : Model} {places : List Sparse.Place} {t s : Example18.Pool}
+    {nextT nextS : Thread} {t' s' : Sparse.State}
+    (frames : Frames m.scalarRel places t s)
+    (keep : ∀ {j : Nat} {p : Sparse.Place}, places[j]? = some p → Keeps p t.state t' ∧ Keeps p s.state s') :
+    Frames m.scalarRel places (t.replace 0 nextT t') (s.replace 0 nextS s') ∧
+      KeepsOthers places 0 t s (t.replace 0 nextT t') (s.replace 0 nextS s') :=
+  update_frames frames (fun atPlace _ => keep atPlace) (fun _ impossible => (Nat.succ_ne_zero _ impossible).elim)
+
+theorem match_step {m : Model} {places : List Sparse.Place} {t s t' : Example18.Pool}
+    {i : Nat} (programs : RelatedPrograms m) (policy : Policy m places)
+    (related : Related m places t s) (safe : PoolSafe (Scheduled.Step m.sourceProgram) s)
+    (step : PoolStep (Scheduled.Step m.targetProgram) t i t') :
+    ∃ n s', PoolSteps (Scheduled.Step m.sourceProgram) s (List.replicate n i) s' ∧
+      Related m places t' s' ∧ KeepsOthers places i t s t' s' ∧
+      (n = 0 → physicalRank t' i < physicalRank t i) := by
+  obtain ⟨mt, ms, foundT, foundS, frames, main⟩ := related
+  cases step with
+  | @run e next state found actual =>
+    cases i with
+    | zero =>
+      have same : mt = .inl e := Option.some.inj (foundT.symm.trans found)
+      subst mt
+      rcases main with ⟨_, pre⟩ | ⟨phase, grammar⟩
+      · obtain ⟨_, _, localRun, residual, keep⟩ := prefix_main pre actual
+        obtain ⟨frames', inactive⟩ := update_main (nextT := next) frames (fun atPlace =>
+          let ⟨_, _, _, _, _, pt, ps⟩ := frames.atPeer atPlace
+          keep _ (policy.permit atPlace) pt ps)
+        exact ⟨1, _, localRun.toPool foundS,
+          at_prefix (replace_selected found) (replace_selected foundS) frames' residual, inactive, nofun⟩
+      · have activeSafe : PoolSafe (Activation.Step m.sourceProgram) s := post_safe programs grammar safe
+        have ready {es : Source.Expr} (eq : ms = .inl es) := source_ready activeSafe foundS eq
+        have enabled := PhaseScheduler.phase_progress programs phase rfl ready
+        obtain ⟨n, _, _, localRun, phase', rank, keep⟩ :=
+          PhaseScheduler.phase_step_effect programs phase rfl ready ((Scheduled.activation_step_iff enabled).mp actual)
+        have run := Scheduled.Adequacy.lift_run (localRun.toPool foundS)
+        have grammar' : SourceGrammar m _ := (Interleaved.transport_suffix programs grammar run).2
+        obtain ⟨frames', inactive⟩ := update_main (nextT := next) frames (fun atPlace =>
+          let ⟨_, _, _, _, _, pt, ps⟩ := frames.atPeer atPlace
+          keep _ (policy.permit atPlace) pt.unprotected ps.unprotected)
+        refine ⟨n, _, run,
+          ⟨_, _, replace_selected found, replace_selected foundS, frames', .inr ⟨phase', grammar'⟩⟩, inactive, ?_⟩
+        intro zero
+        simpa [physicalRank, replace_selected found, found] using rank zero
+    | succ j =>
+      obtain ⟨p, atPlace⟩ := lookup_peer frames found
+      obtain ⟨pt, ps, atTarget, atSource, script, permitT, permitS⟩ := frames.atPeer atPlace
+      have same : pt = .inl e := Option.some.inj (atTarget.symm.trans found)
+      subst pt
+      obtain ⟨nextS, stateS, localRun, script', effect⟩ := peer_step script permitT permitS actual
+      have run := localRun.toPool atSource
+      have keep {k : Nat} {q : Sparse.Place} (atOther : places[k]? = some q) (ne : k + 1 ≠ j + 1) :
+          Keeps q t.state state ∧ Keeps q s.state stateS :=
+        effect_other effect (policy.disjoint atOther atPlace (fun h => ne (congrArg Nat.succ h)))
+      have selected {k : Nat} {q : Sparse.Place} (atOther : places[k]? = some q) (eq : k + 1 = j + 1) :
+          PhaseScheduler.Peer.Related m.scalarRel q next nextS ∧
+          StablePermit q state ∧ StablePermit q stateS := by
+        have sameIndex := Nat.succ.inj eq
+        subst k
+        cases Option.some.inj (atPlace.symm.trans atOther)
+        exact ⟨script', effect_own effect permitT permitS⟩
+      obtain ⟨frames', inactive⟩ := update_frames frames keep selected
+      have mainT := (replace_other (i := j + 1) (j := 0) (next := next) (state := state)
+        (Ne.symm (Nat.succ_ne_zero _))).trans foundT
+      have mainS := (replace_other (i := j + 1) (j := 0) (next := nextS) (state := stateS)
+        (Ne.symm (Nat.succ_ne_zero _))).trans foundS
+      refine ⟨1, _, run, ⟨mt, ms, mainT, mainS, frames', ?_⟩, inactive, nofun⟩
+      rcases main with ⟨n, pre⟩ | ⟨phase, grammar⟩
+      · exact .inl ⟨n, prefix_effect (policy.permit atPlace) effect permitT permitS pre⟩
+      · exact .inr ⟨phase_effect (policy.permit atPlace) effect permitT permitS phase,
+          (Interleaved.transport_suffix programs grammar run).2⟩
+
+theorem returns {m : Model} {places : List Sparse.Place} {t s : Example18.Pool}
+    {i : Nat} {v : Source.Result} (related : Related m places t s)
+    (found : t.threads[i]? = some (.inr v)) :
+    ∃ w, s.threads[i]? = some (.inr w) ∧ Observes m i t v s w := by
+  obtain ⟨mt, ms, foundT, foundS, frames, main⟩ := related
+  cases i with
+  | zero =>
+    have same : mt = .inr v := Option.some.inj (foundT.symm.trans found)
+    subst mt
+    rcases main with ⟨_, pre⟩ | ⟨phase, _⟩
+    · cases pre with
+      | pair preT _ _ => cases preT
+    · obtain ⟨empty, source, post⟩ := PhaseScheduler.return_inv phase rfl
+      exact ⟨.val [], foundS.trans (congrArg some source), empty, rfl, fun _ => post⟩
+  | succ j =>
+    obtain ⟨p, atPlace⟩ := lookup_peer frames found
+    obtain ⟨pt, _, atTarget, atSource, script, _, _⟩ := frames.atPeer atPlace
+    have same : pt = .inr v := Option.some.inj (atTarget.symm.trans found)
+    subst pt
+    cases script
+    exact ⟨_, atSource, rfl, rfl, fun impossible => Nat.noConfusion impossible⟩
+
+end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools
