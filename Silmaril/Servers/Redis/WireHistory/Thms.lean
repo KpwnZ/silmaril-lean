@@ -110,6 +110,15 @@ theorem driveFrame_observed_iff (limits : Limits) (store next : Data.Store)
   Proofs.Servers.Redis.WireHistory.driveFrame_observed_iff
     limits store next id bytes rest request reply
 
+/-- Exact framed-log decoding for any argv decoder that agrees with its grammar. -/
+theorem decodeLogWith_iff {Req Err : Type} {decodeArgv : List Bytes → Except Err Req}
+    {parses : List Bytes → Req → Prop}
+    (agrees : ∀ argv request, decodeArgv argv = .ok request ↔ parses argv request)
+    (client : Nat) (bytes : Bytes) (slots : List Slot) (calls : History Req) :
+    decodeLogWith decodeArgv client bytes slots = some calls ↔
+      DecodesWith parses client bytes slots calls :=
+  Proofs.Servers.Redis.WireHistory.decodeLogWith_iff agrees client bytes slots calls
+
 /-- A clean client log matches one admitted frame to each slot and preserves the metadata. -/
 theorem decodeLog_iff (client : Nat) (bytes : Bytes) (slots : List Slot) (calls : History Request) :
     decodeLog client bytes slots = some calls ↔ Decodes client bytes slots calls :=

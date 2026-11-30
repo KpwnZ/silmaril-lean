@@ -131,17 +131,29 @@ structure ClientLog where
 
 /-- Read one admitted frame per slot, following the byte order of the client log.
 The slots bound the number of reads, and a clean log ends at a frame boundary. -/
-def decodeLog (client : Nat) (bytes : Bytes) : List Slot → Option (History Request)
+def decodeLogWith {Req Err : Type} (decodeArgv : List Bytes → Except Err Req)
+    (client : Nat) (bytes : Bytes) : List Slot → Option (History Req)
   | [] => if bytes.isEmpty then some [] else none
   | slot :: slots =>
-    match decodeFrame bytes with
-    | .ok (.ok request, rest) => do
-      let calls ← decodeLog client rest slots
+    match Wire.readFrame bytes with
+    | .ok (argv, rest) => do
+      let request ← (decodeArgv argv).toOption
+      let calls ← decodeLogWith decodeArgv client rest slots
       return ⟨slot.id, client, request, slot.invoked, slot.returned⟩ :: calls
-    | _ => none
+    | .error _ => none
+
+abbrev decodeLog := decodeLogWith decode
 
 /-- The byte log is exactly a concatenation of admitted frames, associated with its
 slots in frame order. Each decoded call retains the complete slot metadata. -/
+inductive DecodesWith {Req : Type} (parses : List Bytes → Req → Prop) (client : Nat) :
+    Bytes → List Slot → History Req → Prop where
+  | nil : DecodesWith parses client [] [] []
+  | cons {frame argv request rest slot slots calls} :
+      Wire.Frame frame argv → parses argv request → DecodesWith parses client rest slots calls →
+      DecodesWith parses client (frame ++ rest) (slot :: slots)
+        (⟨slot.id, client, request, slot.invoked, slot.returned⟩ :: calls)
+
 inductive Decodes (client : Nat) : Bytes → List Slot → History Request → Prop where
   | nil : Decodes client [] [] []
   | cons {frame argv request rest slot slots calls} :
@@ -151,15 +163,17 @@ inductive Decodes (client : Nat) : Bytes → List Slot → History Request → P
 
 /-- Enumerate calls by input client log and slot. Each client has one log whose invocation
 positions increase in byte order. The SC scheduler checks global event validity. -/
-def complete (clients : List ClientLog) (reply : Nat → Response) :
-    Option (Completed Request Response) := do
+def completeWith {Req Err : Type} (decodeArgv : List Bytes → Except Err Req)
+    (clients : List ClientLog) (reply : Nat → Response) : Option (Completed Req Response) := do
   if (clients.map ClientLog.client).Nodup then
     let logs ← clients.mapM fun log =>
       if log.slots.Pairwise (fun first second => first.invoked < second.invoked) then
-        decodeLog log.client log.bytes log.slots
+        decodeLogWith decodeArgv log.client log.bytes log.slots
       else none
     return ⟨logs.flatten, reply⟩
   else none
+
+abbrev complete := completeWith decode
 
 /-- Replay the cached requests from clean client logs with concrete replies indexed by
 the original slot IDs. Only the execution stage uses the store or handler choices. -/
