@@ -860,6 +860,23 @@ private def markedCall : List TokenTree → Option (Span × Span × List TokenTr
     if hasParenRangeDot children then some (opening, closing, children, rest) else none
   | _ => none
 
+-- Select only the bounded explicit-trait form. The existing qualified path
+-- parser below checks the words and constructs the written path.
+private def markedQualifiedCall : List TokenTree → Bool
+  | .leaf _ (.punct '<' _) :: .leaf _ (.word _) :: .leaf _ (.word "as") ::
+    .leaf _ (.word _) :: .leaf _ (.punct '>' _) :: .leaf _ (.punct ':' .joint) ::
+    .leaf _ (.punct ':' _) :: .leaf _ (.word _) :: .group .paren _ _ children :: _ =>
+      hasParenRangeDot children
+  | _ => false
+
+private def hasNamedQualification (callee : QualifiedPath Ty) : Bool :=
+  match callee.selfTy, callee.asTrait, callee.first.segment.name with
+  | .path .., some (_, traitPath), .ident _ =>
+    match traitPath.first.name with
+    | .ident _ => true
+    | _ => false
+  | _, _, _ => false
+
 private def selectedTight (parseChild : Cursor → Except Diagnostic (Parsed RangeEnabledExpr))
     (fuel : Nat) (c : Cursor) : Except Diagnostic (Parsed SelectedRangeOperand) := do
   if let some (opening, closing, children, rest) := markedCall c.trees then
@@ -867,6 +884,14 @@ private def selectedTight (parseChild : Cursor → Except Diagnostic (Parsed Ran
     let args ← groupList (withFollowingComma parseChild) fuel ⟨children, closing.startByte⟩
     return (.inr (.call callee opening closing (args.map Prod.fst) (args.filterMap Prod.snd)),
       { c with trees := rest })
+  if markedQualifiedCall c.trees then
+    let (callee, afterCallee) ← parseQualifiedPath .expr (parseTy fuel) fuel c
+    unless hasNamedQualification callee do
+      throw (diagnostic .unsupported callee.span "selected trait-qualified calls require identifier names")
+    let (opening, closing, inside, rest) ←
+      require (groupTokens .paren afterCallee) afterCallee "qualified call argument group"
+    let args ← groupList (withFollowingComma parseChild) fuel inside
+    return (.inr (.qualifiedCall callee opening closing (args.map Prod.fst) (args.filterMap Prod.snd)), rest)
   if let some (opening, closing, inside, rest) := groupTokens .paren c then
     if hasParenRangeDot inside.trees then
       let (expr, childRest) ← parseChild inside
@@ -915,7 +940,7 @@ private def parseRangeEnabled : Nat → Cursor → Except Diagnostic (Parsed Ran
 termination_by structural fuel _ => fuel
 
 /-- Choose the production expression prefix. The range selection enters
-marked parentheses and marked argument lists of bare identifier calls. -/
+marked parentheses and marked argument lists of bare and scoped qualified calls. -/
 public def expressionPrefix (selection : ExprSelection) (fuel eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (selection.Result × List TokenTree) :=
   match selection with

@@ -80,6 +80,43 @@ fails in grouping. A balanced bracket group remains outside this call
 production. The outer cursor resumes at the original next sibling after
 the entire call. The selected call does not consume postfix suffixes.
 
+## Explicit trait-qualified calls
+
+The open expression gap in [#6603](https://github.com/hiloopai/silmaril-lean/pull/6603)
+includes qualified calls and postfix on selected operands. This slice takes
+`<T as Tr>::f(...)` first. It reuses the qualified-path carrier and selected
+argument lists while preserving the published prefix behavior that leaves
+postfix siblings untouched. The separate near-term Cell work requires
+method resolution and lowering.
+
+Selection requires an explicit `as` clause, three bare identifier slots,
+a joint `::`, and a parenthesis group marked by the existing range-dot
+lookahead. The existing qualifier parser reads the self type, trait path,
+and member. The selected branch rejects keyword paths in those slots.
+The resulting `SelectedRangeGroup.qualifiedCall` stores the exact existing
+`QualifiedPath Ty`, including the angle and `as` spans and the combined
+`::` span, along with both argument delimiters, ordered children, comma
+spans, and each argument's range punctuation leaves.
+
+The selected child list runs at its closing byte and resumes at the
+original outer siblings. A qualified call can be a tight range endpoint,
+as in `<T as Tr>::f(1..2)..=4`. Unmarked qualified calls, split `::`,
+and a missing member follow the legacy path and its diagnostics. A marked
+qualified call uses the same child boundary, chain, ellipsis and comma
+rules as the marked bare-name call. The bare self type needs positive
+callee fuel. The marked list uses the same decremented budget for the
+callee, arguments, and initial list fuel as the bare-name selection.
+For `<T as Tr>::f(..,); next`, outer fuel 2 exhausts at the child EOF and
+fuel 3 returns the exact call and untouched semicolon suffix.
+
+`SelectedQualifiedCallHead` independently specifies the written callee,
+joint separator and group envelope. The scoped correspondence proves
+that the production qualifier parser realizes its callee derivation.
+`expressionPrefix_ranges_qualified_call_of_arguments` composes it with
+the already checked `SelectedCallArguments` relation and unchanged outer
+siblings when no range or assignment follows. `expressionPrefix_ranges_iff`
+covers the composed range endpoint. [Qualified call checks](../../Silmaril/Languages/Rust/Frontend/SelectedQualifiedCallChecks.lean)
+
 ## Compatibility and proof scope
 
 The `.legacy` selections are equal to the original source, grouped and
@@ -131,8 +168,8 @@ with fuel 4. There is no universal expression fuel adequacy claim for
 the legacy atom and argument delegates.
 
 Unselected calls, unary operands, and block bodies retain their legacy child
-grammar. Selected call heads with qualified, computed, or generic callees,
-method argument lists, postfix application to a selected operand, tuples,
+grammar. Other qualified forms such as `<T>::f` or `<Self as Tr>::f`,
+module paths, computed or generic callees, method argument lists, postfix application to a selected operand, tuples,
 range assignment targets, unparenthesized nested or chained ranges, and
 richer operators are outside this slice. Type, place and other semantic
 validation and lowering are also outside it.
@@ -163,3 +200,10 @@ there on the function value. Rust also admits a computed callee in the
 probe. The selected call requires a bare identifier.
 [Pinned precedence table](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/expressions.md#expression-precedence)
 [#6113 upstream pins](rust-syntax-coverage.md#pinned-upstream-references)
+
+The explicit trait-qualified argument, trailing-comma and tight-endpoint
+probes pass all three phases. Split colons, missing member or argument,
+child chains and ellipsis fail at root parsing. The unresolved trait
+probe parses and fails name resolution during `-Z no-analysis`. Rust also
+admits the inherent and `Self` forms tested. The selected qualified branch
+is scoped to the named explicit-trait form. Resolution stays downstream.

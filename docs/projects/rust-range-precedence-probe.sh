@@ -83,3 +83,18 @@ probe call_chain 'fn f(_: std::ops::Range<i32>) {} fn t() { f(1..2..3); }' '1 1 
 probe call_ellipsis 'fn f(_: std::ops::Range<i32>) {} fn t() { f(1...2); }' '1 1 1'
 probe call_mismatched_delimiter 'fn f(_: std::ops::Range<i32>) {} fn t() { f(1..2]; }' '1 1 1'
 probe brackets_are_indexing 'fn f(_: std::ops::Range<i32>) {} fn t() { let _ = f[1..2]; }' '0 0 1'
+
+# Explicit trait-qualified calls with marked range arguments.
+qualified_setup='struct T; trait Tr { fn f(_: std::ops::Range<i32>) -> i32; } impl Tr for T { fn f(_: std::ops::Range<i32>) -> i32 { 0 } }'
+probe qualified_range_argument "$qualified_setup fn t() { let _: i32 = <T as Tr>::f(1..2); }" '0 0 0'
+probe qualified_tight_endpoint "$qualified_setup fn t() { let _: std::ops::RangeInclusive<i32> = <T as Tr>::f(1..2)..=4; }" '0 0 0'
+probe qualified_trailing_comma "$qualified_setup fn t() { let _ = <T as Tr>::f((1..2),); }" '0 0 0'
+probe qualified_unresolved_trait 'struct T; fn t() { let _ = <T as Missing>::f(1..2); }' '0 1 1'
+probe qualified_split_colons "$qualified_setup fn t() { let _ = <T as Tr>: :f(1..2); }" '1 1 1'
+probe qualified_missing_callee "$qualified_setup fn t() { let _ = <T as Tr>::(1..2); }" '1 1 1'
+probe qualified_missing_argument "$qualified_setup fn t() { let _ = <T as Tr>::f(1..2,,); }" '1 1 1'
+probe qualified_inclusive_child_end "$qualified_setup fn t() { let _ = <T as Tr>::f(1..=); }" '1 1 1'
+probe qualified_child_chain "$qualified_setup fn t() { let _ = <T as Tr>::f(1..2..3); }" '1 1 1'
+probe qualified_child_ellipsis "$qualified_setup fn t() { let _ = <T as Tr>::f(1...2); }" '1 1 1'
+probe qualified_inherent_excluded 'struct T; impl T { fn f(_: std::ops::Range<i32>) {} } fn t() { <T>::f(1..2); }' '0 0 0'
+probe qualified_self_keyword_excluded "$qualified_setup impl T { fn t() { <Self as Tr>::f(1..2); } }" '0 0 0'
