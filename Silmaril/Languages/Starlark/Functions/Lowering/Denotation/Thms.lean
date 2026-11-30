@@ -31,6 +31,17 @@ theorem evaluates_iff_denoteExpr (program : Program) (available : List Declarati
       (coreClosureMeaning program available)
       (fun _ _ => (exec_iff_denoteBody _ _ _ _ _).mpr rfl) admitted state⟩
 
+/-- The receiver runs once before the subscript. The primitive reads from the
+reached heap and earlier errors bypass the remaining work. -/
+theorem execExpr_index_iff_denoteExpr (program : Program) (available : List DeclarationId)
+    (receiver subscript : Expr) (state : State) (out : Outcome Lists.Value) :
+    ExecExpr program available state (.index receiver subscript) out ↔
+      (Outcome.resume (denoteExpr program available receiver state) fun value next =>
+        Outcome.resume (denoteExpr program available subscript next) (Lists.readIndex value)) = out := by
+  rw [Functions.execExpr_iff_denoteExpr]
+  change denoteExpr program available (.index receiver subscript) state = out ↔ _
+  simp only [denoteExpr, denoteExprWith]
+
 /-- Native return delivers the direct expression result or error with its exact residual state. -/
 theorem exec_returnExpr_iff_denoteExpr (program : Program) (available : List DeclarationId)
     (expression : Expr) (state : State) (out : Outcome Flow) :

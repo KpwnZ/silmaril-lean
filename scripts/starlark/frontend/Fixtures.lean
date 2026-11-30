@@ -58,6 +58,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
     indexedArithmeticControls frozenIndexedArithmeticControls
     nameAugmentControls frozenNameAugmentControls
     moduleIndexedControls loadedModuleIndexedControls
+    subscriptReadControls subscriptReadProfileControls
     frozenStoreLabel frozenStoreSource
     subscriptAssignmentSyntax)
 
@@ -285,8 +286,11 @@ public def main (args : List String) : IO Unit := do
     Json.mkObj [("name", toJson control.name), ("source", toJson control.source),
       ("accepts", toJson true), ("module", moduleObservation control.expected)]
   let stores := subscriptControls ++ addIndexControls ++ indexedArithmeticControls ++ nameAugmentControls ++
-    moduleIndexedControls
-  let modules := modules.push patternLoadCollisionFixture ++ stores.toArray.map simpleStoreFixture
+    moduleIndexedControls ++ subscriptReadControls
+  let subscriptProfiles := subscriptReadProfileControls.toArray.map fun (name, source, phase, want) =>
+    Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson true),
+      ("module", Json.mkObj [("phase", toJson phase), ("want", toJson want)])]
+  let modules := modules.push patternLoadCollisionFixture ++ stores.toArray.map simpleStoreFixture ++ subscriptProfiles
   let frozenStores :=
     frozenStoreControls ++ frozenAddIndexControls ++ frozenIndexedArithmeticControls ++ frozenNameAugmentControls
   let loaders := Silmaril.Languages.Starlark.Frontend.Module.Loader.controls.toArray.map loaderFixture ++

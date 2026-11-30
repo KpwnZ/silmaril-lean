@@ -269,4 +269,20 @@ decreasing_by
     | apply Prod.Lex.left
       exact List.length_filter_lt_length_iff_exists.mpr ⟨plan.id, plan.permitted, by simp⟩
 
+theorem execExpr_iff_denoteExpr (program : Program) (available : List DeclarationId)
+    (expression : Lowering.Expr) (state : State) (out : Outcome Silmaril.Languages.Starlark.Lists.Value) :
+    ExecExpr program available state expression out ↔
+      Lowering.denoteExprWith program available
+        (fun plan => denoteBody program (withoutDeclaration available plan.id) plan.body) expression state = out := by
+  let execute (plan : Prepared available) :=
+    denoteBody program (withoutDeclaration available plan.id) plan.body
+  constructor
+  · rintro ⟨calls, ran⟩
+    exact Lowering.denoteExprWith_eq_of_evaluates (fun _ _ _ call => denote_eq_of_exec (calls _ _ _ call)) ran
+  · intro eq
+    exact eq ▸ ExecExpr.evaluates (calls := fun plan next result => execute plan next = result)
+      (fun plan next result run => run ▸ exec_denote program (withoutDeclaration available plan.id) plan.body next)
+      (Lowering.evaluatesWith_denote program available _ execute
+        (fun _ _ => rfl) (Lowering.admits_all_atoms expression) state)
+
 end Silmaril.Proofs.Languages.Starlark.Functions
