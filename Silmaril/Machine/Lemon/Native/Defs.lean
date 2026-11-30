@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Machine.Lemon.Abi.Defs
 public import Silmaril.Machine.Abi.SystemV.Defs
 public import Silmaril.Machine.Link.FnSpec.Defs
 public import Silmaril.X86.Str9FsXN.Defs
@@ -13,9 +14,6 @@ open Silmaril.X86.Sse9 (XState)
 open Silmaril.Machine.SystemV.Abi
 open Silmaril.Machine.Link
 open Silmaril.Process (Memory)
-
-/-- Low canonical Linux user addresses. Null is reserved for C failure results. -/
-def userLimit : Nat := 2 ^ 47
 
 def pc (s : XState) : Word := s.m.core.rip
 def sp (s : XState) : Nat := (s.m.core.read .rsp).toNat
@@ -33,12 +31,6 @@ def abiState (s : XState) : Ffi.State where
   mxcsr := 0x1f80
   x87Control := 0x037f
   fsBase := s.m.core.fsBase
-
-/-- All arguments here are INTEGER-class register chunks. A chunk of an aggregate
-can omit padding, as for the second eightbyte of SQLite's by-value Token. -/
-inductive Arg where
-  | word (value : Word)
-  | int (value : BitVec 32)
 
 def Arg.bytes : Arg → List UInt8
   | .word value => Ffi.bytesOfNat value.toNat 0 8

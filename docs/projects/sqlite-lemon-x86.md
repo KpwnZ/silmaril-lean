@@ -9,7 +9,8 @@ failed allocation and configured depth limits. There is no theorem that
 SQLite's generated machine code satisfies this proposition yet.
 [Generic specification](../../Silmaril/Machine/Lemon/Compilation/Defs.lean) ·
 [SQLite instantiation](../../Silmaril/Machine/SQLite/Parser/Lemon/Defs.lean) ·
-[Source and generator hashes](../../tools/sqlite-lemon/pins.json)
+[Source and generator hashes](../../tools/sqlite-lemon/pins.json) ·
+[Proof reuse through Lir validation](sqlite-lemon-validation.md)
 
 ## Calls and ownership
 
