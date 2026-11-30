@@ -42,10 +42,11 @@ def inputDomain : List Scalar → List Int → Prop
   | _, _ => False
 
 inductive Comparison where
-  | eq | le | ge
+  | eq | lt | le | ge
 
 def Comparison.test : Comparison → Int → Int → Bool
   | .eq => fun a b => decide (a = b)
+  | .lt => fun a b => decide (a < b)
   | .le => fun a b => decide (a ≤ b)
   | .ge => fun a b => decide (a ≥ b)
 
