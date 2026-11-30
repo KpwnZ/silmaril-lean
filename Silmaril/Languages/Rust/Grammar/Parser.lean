@@ -92,13 +92,18 @@ private def identifier (c : Cursor) : Except Diagnostic (Parsed Ident) :=
     else .ok (⟨span, text, raw⟩, { c with trees := rest })
   | _ => .error (expected c "identifier")
 
+private def isReferenceLifetime (text : String) : Bool :=
+  -- The lexer supplies the XID spelling in the grouped word. `_` is the placeholder.
+  match rawIdentText text with
+  | some name =>
+    !name.isEmpty && !name.toList.contains '#' && name != "_" && !isForbiddenRawIdent name
+  | none =>
+    !text.isEmpty && !text.toList.contains '#' && (text == "static" || !isRust2024Reserved text)
+
 private def lifetime (c : Cursor) : Except Diagnostic (Parsed Lifetime) :=
   match c.trees with
   | .leaf openSpan (.punct '\'' .joint) :: .leaf nameSpan (.word text) :: rest =>
-    -- Reference types retain the previously lexable ASCII lifetime spellings.
-    if !text.isEmpty && (rawIdentText text).isNone &&
-        text.toList.all (fun c => c.toNat < 128) &&
-        (text == "static" || !isRust2024Reserved text) then
+    if isReferenceLifetime text then
       .ok (⟨⟨openSpan.startByte, nameSpan.endByte⟩, text⟩, { c with trees := rest })
     else .error (expected c "reference lifetime")
   | _ => .error (expected c "reference lifetime")
