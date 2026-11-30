@@ -62,7 +62,7 @@ declaration table and remove the active declaration on descent.
 `Modules.Resolve.resolve` takes normalized source commands and returns a
 checked `Modules.Source` and linked declaration table. Module commands cover
 single-name and [nested name-pattern assignment][pattern-assignment], [simple subscript assignment][subscript-assignment],
-[integer subscript `+=`][augmented-subscript], expression statements, `def` and
+[checked indexed augmentation][augmented-subscript], expression statements, `def` and
 named `load` imports. Function bodies add nested `def`, sequencing, `if`, `pass` and
 `return`, as well as `for` loops with `break` and `continue`.
 Signatures represent the positional, keyword-only, `*args` and

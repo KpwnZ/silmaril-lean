@@ -556,26 +556,40 @@ mixed patterns, attribute or slice targets, and
 indexed reads in other text positions remain separate.
 [Store agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Normalized semantics](starlark-functions.md#simple-subscript-assignment) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Pinned Go write order](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/internal/compile/compile.go#L1247-L1276) · [Pinned Go write checks](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L719-L744)
 
-### Indexed `+=` in function suites
+### Indexed augmentation in function suites
 
-The same function-suite target grammar accepts `receiver[index] += rhs`
-and emits `Statement.addIndex`. `addIndex_agrees` connects successful
-operand elaboration to exact operational and denotational outcomes.
+The same function-suite target grammar accepts indexed augmented
+assignments and emits `Statement.augmentIndex` with the operator.
+`augmentIndex_agrees` connects successful operand elaboration to exact
+operational and denotational outcomes for the whole admitted family.
 The receiver and raw index evaluate once. The old value is read before
-the RHS. Addition uses the saved value and write-back uses the saved
+the RHS. The operation uses the saved value and write-back uses the saved
 target in the reached heap. A negative list index is normalized at both
 accesses, so RHS growth can change the element that receives the result.
 
-Integer slots use exact addition. A saved list extends in place over the
-admitted core iterables and retains its aliases. A failed read preempts
-the RHS, and a failure during RHS evaluation or addition preempts the
-write. A guard on a distinct outer container can reject write-back
-after the inner list changes. Shared Lean and pinned Go sources check
-these reached effects, saved identities, self-extension, missing keys,
-and frozen and active iteration guards. Go's wider binary fallback,
-other augmented operators, lexical-name augmentation in text, and
-module-level augmented text stores remain separate.
-[UTF-8 agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Core list extension](starlark-functions.md#in-place-list-values-in-indexed-augmentation) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean)
+| Slot container | Old value and RHS | `+=` | `-=`, `*=`, `//=`, `%=` |
+| --- | --- | --- | --- |
+| List or dictionary | Integer and integer | Exact sum | Exact difference, product, floor quotient or remainder |
+| List or dictionary | List and a list, tuple, dictionary or range | In-place extension in cursor order | Type error |
+| List or dictionary | Other pairs | Type error | Type error |
+
+A failed read preempts the RHS. A failure during RHS evaluation or the
+operation preempts the write. A guard on a distinct outer container or
+an immutable receiver can reject write-back after an inner list changes.
+Shared Lean and pinned Go sources check each admitted token, signed
+division and remainder, zero-divisor precedence over freezing, lookup
+errors, saved identities and iterator guards.
+
+True division, bitwise and shift operators remain outside the scalar
+arithmetic model and this text profile. Pinned Go also supports wider
+binary carriers, including sequence repetition and string and tuple
+concatenation, and its `|=` branch can update a dictionary in place.
+The checked profile retains the existing difference between exact Lean
+list indices and Go's `AsInt32` conversion. Lexical-name augmentation
+in text, module-level augmented text stores, and additional target
+forms remain separate. The staged comprehension path still uses its
+integer addition rule.
+[UTF-8 agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Core operation and write-back](starlark-functions.md#integer-augmented-subscript-assignment) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Pinned Go binary dispatch](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L770-L1123)
 
 ### Call expression statements
 

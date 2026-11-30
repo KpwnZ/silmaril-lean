@@ -160,9 +160,9 @@ theorem setIndex_agrees (span : Span) (receiver subscript value : CallOperand)
     exec_setIndexExpr_iff_denoteExpr _ _ _ _ _ _ _⟩
   simp [lowerBodyStmt_setIndex, rhsLowered, targetLowered, keyLowered, bind, Except.bind, pure, Except.pure]
 
-/-- Indexed `+=` uses one receiver and raw index across the old-value
-read and the write-back. The state left by addition reaches the write. -/
-theorem addIndex_agrees (span : Span) (receiver subscript value : CallOperand)
+/-- Each indexed augmented operation uses one receiver and raw index
+across the old-value read and the write-back. -/
+theorem augmentIndex_agrees (span : Span) (op : AugmentedOp) (receiver subscript value : CallOperand)
     (target key rhs : LoweredOperand)
     (targetLowered : lowerOperand receiver = .ok target)
     (keyLowered : lowerOperand subscript = .ok key)
@@ -175,9 +175,9 @@ theorem addIndex_agrees (span : Span) (receiver subscript value : CallOperand)
     (rhsRead : Resolve.resolveTracked block.reads rhs.expression = .ok (rhsCode, rhsReads))
     (available : List Functions.DeclarationId) (state : Lists.State)
     (out : Lists.Outcome Lists.Iteration.Flow) :
-    let statement := Modules.Resolve.Statement.addIndex target.expression key.expression rhs.expression
-    let code := Functions.Body.addIndexExpr targetCode keyCode rhsCode
-    lowerBodyStmt span (.addIndex receiver subscript value) =
+    let statement := Modules.Resolve.Statement.augmentIndex op target.expression key.expression rhs.expression
+    let code := Functions.Body.augmentIndexExpr op targetCode keyCode rhsCode
+    lowerBodyStmt span (.augmentIndex op receiver subscript value) =
         .ok ⟨statement, target.applications ++ key.applications ++ rhs.applications⟩ ∧
       statement.localNames = .ok [] ∧
       Modules.Resolve.compileBody block statement program =
@@ -187,11 +187,13 @@ theorem addIndex_agrees (span : Span) (receiver subscript value : CallOperand)
           Lists.Outcome.resume (denoteExpr program available keyCode next) fun index next =>
             Lists.Outcome.resume (Lists.readIndex target index next) fun previous next =>
               Lists.Outcome.resume (denoteExpr program available rhsCode next) fun value next =>
-                Lists.Outcome.resume (Functions.applyIndexedAdd previous value next) fun sum next =>
-                  Lists.Outcome.resume (Lists.writeIndex target index sum next) fun () => pure .next) = out) := by
-  refine ⟨?_, rfl, Modules.Resolve.compileBody_addIndex _ _ _ _ _ _ _ _ _ _ _ targetRead keyRead rhsRead,
-    exec_addIndexExpr_iff_denoteExpr _ _ _ _ _ _ _⟩
-  simp [lowerBodyStmt_addIndex, targetLowered, keyLowered, rhsLowered, bind, Except.bind, pure, Except.pure]
+                Lists.Outcome.resume (Functions.applyIndexedAugment op previous value next) fun result next =>
+                  Lists.Outcome.resume (Lists.writeIndex target index result next) fun () => pure .next) = out) := by
+  refine ⟨?_, rfl, Modules.Resolve.compileBody_augmentIndex _ _ _ _ _ _ _ _ _ _ _ _ targetRead keyRead rhsRead,
+    exec_augmentIndexExpr_iff_denoteExpr _ _ _ _ _ _ _ _⟩
+  simp [lowerBodyStmt_augmentIndex, targetLowered, keyLowered, rhsLowered, bind, Except.bind, pure, Except.pure]
+
+abbrev addIndex_agrees (span : Span) := augmentIndex_agrees span .add
 
 /-- The collected loop binders are the target leaves followed by the suite's
 binders. The iterable contributes reads only. -/

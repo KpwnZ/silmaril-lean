@@ -23,6 +23,18 @@ inductive BinaryOp where
   | eq | ne | lt | le | gt | ge
   deriving DecidableEq, Repr
 
+/-- Arithmetic operators admitted by the checked augmented-assignment path. -/
+inductive AugmentedOp where
+  | add | sub | mul | floorDiv | mod
+  deriving DecidableEq, Repr
+
+def AugmentedOp.binaryOp : AugmentedOp → BinaryOp
+  | .add => .add
+  | .sub => .sub
+  | .mul => .mul
+  | .floorDiv => .floorDiv
+  | .mod => .mod
+
 inductive LogicalOp where
   | and | or
   deriving DecidableEq, Repr

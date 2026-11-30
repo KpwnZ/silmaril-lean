@@ -148,7 +148,9 @@ inductive FunctionStmt where
   | continueLoop
   | assignTarget (target : TargetPattern) (value : CallOperand)
   | setIndex (receiver subscript value : CallOperand)
-  | addIndex (receiver subscript value : CallOperand)
+  | augmentIndex (op : AugmentedOp) (receiver subscript value : CallOperand)
+
+abbrev FunctionStmt.addIndex := FunctionStmt.augmentIndex .add
 
 /-- The source forms consumed by the normalized module adapter. -/
 inductive FileCommand where
@@ -873,7 +875,11 @@ private def parseIndexAssignment (fuel : Nat) (s : Stream) :
     if let some (receiver, subscript) := indexTarget target then
       let statement := match marker.peek.kind with
         | .symbol "=" => some FunctionStmt.setIndex
-        | .symbol "+=" => some FunctionStmt.addIndex
+        | .symbol "+=" => some (FunctionStmt.augmentIndex .add)
+        | .symbol "-=" => some (FunctionStmt.augmentIndex .sub)
+        | .symbol "*=" => some (FunctionStmt.augmentIndex .mul)
+        | .symbol "//=" => some (FunctionStmt.augmentIndex .floorDiv)
+        | .symbol "%=" => some (FunctionStmt.augmentIndex .mod)
         | _ => none
       if let some emit := statement then
         let (value, rest) ← parseAssignmentValue parse fuel marker.pop
