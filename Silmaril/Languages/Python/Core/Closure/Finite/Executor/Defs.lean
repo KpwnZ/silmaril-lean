@@ -45,6 +45,14 @@ def fail (heap : HeapTable) (stack : Stack) : Failure → Transition
   | .defined error => (none, .delivering heap stack (.error error))
   | .danglingCell identity => fault heap stack (.danglingCell identity)
   | .unsupportedTupleElement => fault heap stack .unsupportedTupleElement
+  | .unsupportedFloatOperand => fault heap stack .unsupportedFloatOperand
+  | .unsupportedDictionaryOperand => fault heap stack .unsupportedDictionaryOperand
+  | .unsupportedStockClassReceiver => fault heap stack .unsupportedStockClassReceiver
+  | .unsupportedEqualityOperands => fault heap stack .unsupportedEqualityOperands
+  | .unsupportedStockComparisonOperands => fault heap stack .unsupportedStockComparisonOperands
+  | .unsupportedPreparedCall => fault heap stack .unsupportedPreparedCall
+  | .unsupportedHandlerFilter => fault heap stack .unsupportedHandlerFilter
+  | .unsupportedCallable => fault heap stack .unsupportedCallable
 
 def failDispatch (heap : HeapTable) (stack : Stack) : Closure.Dispatch.Failure → Transition
   | .call error => fail heap stack error
@@ -69,6 +77,36 @@ def resumeStore {layout : Layout} (source : Snapshot layout) (destination : Slot
 def enter (active : Dispatch.Active Closure.Executor.Body Closure.Executor.Continuation) : State :=
   .running active.environment active.definition.body active.stack
 
+def callStockObject (heap : HeapTable) (caller : Call.Saved Closure.Executor.Continuation)
+    (stack : Stack) : Nat → Transition
+  | 0 =>
+    let identity : CellId := ⟨heap.next⟩
+    let value := Value.stockObject identity
+    let reached := (heap.reserve 1).bind identity value (Nat.lt_succ_self heap.next)
+    (none, .receiving reached caller stack (.ok value))
+  | count + 1 => (none, .delivering heap stack (.error (.positionalArity 0 (count + 1))))
+
+def invokeNative (heap : HeapTable) (caller : Call.Saved Closure.Executor.Continuation)
+    (stack : Stack) (arguments : List Value) : NativeCallable → Transition
+  | .stockObject => callStockObject heap caller stack arguments.length
+  | native =>
+    match native.invokePure heap.project arguments with
+    | .ok value => (none, .receiving heap caller stack (.ok value))
+    | .error error => fail heap stack error
+
+def tryOperations {layout : Layout} (globals : GlobalLookup) :
+    Try.Operations layout (Snapshot layout) (Closure.Executor.Operand layout) (Closure.Executor.NameRead layout) where
+  eval environment operand := operand.evalIn globals environment.heap.project environment.frame
+  readName environment name := name.evalIn globals environment.heap.project environment.frame
+  truth environment value := value.truth environment.heap.project
+  write environment slot value := environment.write slot value
+
+def afterTry {layout : Layout} (outcome : Try.Outcome (Snapshot layout))
+    (next : Closure.Executor.Body layout) (stack : Stack) : Transition :=
+  match outcome.completion with
+  | .ok () => (none, .running outcome.reached next stack)
+  | .error failure => fail outcome.reached.heap stack failure
+
 /-- The operand selectors run on the projected lookup. Store updates and
 call entry use the finite heap operations and code table. -/
 def advanceIn (rows : CodeRows) (globals : GlobalLookup) : State → Option Transition
@@ -80,10 +118,15 @@ def advanceIn (rows : CodeRows) (globals : GlobalLookup) : State → Option Tran
     some <| match operand.evalIn globals source.heap.project source.frame with
     | .ok value => resumeStore source destination value next stack
     | .error error => fail source.heap stack error
+  | .running source (.storeDictionary destination entries next) stack =>
+    let address := source.heap.next
+    let heap := (source.heap.reserve 1).bind ⟨address⟩
+      (.dictionaryData (Core.Module.Dictionary.build entries)) (Nat.lt_succ_self address)
+    some (resumeStore { source with heap } (.local destination) (.dictionary ⟨address⟩) next stack)
   | .running source (.assert test next) stack =>
     some <| match test.evalIn globals source.heap.project source.frame with
     | .ok value =>
-      if value.truth then (none, .running source next stack)
+      if value.truth source.heap.project then (none, .running source next stack)
       else (none, .delivering source.heap stack (.error .assertionError))
     | .error error => fail source.heap stack error
   | .running source (.assertFreevars test next) stack =>
@@ -101,13 +144,19 @@ def advanceIn (rows : CodeRows) (globals : GlobalLookup) : State → Option Tran
     | .ok true => (none, .running source next stack)
     | .ok false => (none, .delivering source.heap stack (.error .assertionError))
     | .error error => failMetadata .codeNames source.heap stack error
+  | .running source (.tryExcept plan next) stack =>
+    some (afterTry (Try.run (tryOperations globals) source plan) next stack)
   | .running source (.invoke callee arguments continuation) stack =>
     some <| match Closure.Executor.evalCallIn globals source.heap.project source.frame callee arguments with
     | .error error => fail source.heap stack error
     | .ok (value, values) =>
-      match Dispatch.dispatch rows value values source.heap ⟨_, source.frame, continuation⟩ stack with
-      | .ok active => (some (.enter value), enter active)
-      | .error error => failDispatch source.heap stack error
+      let caller := ⟨_, source.frame, continuation⟩
+      match value.nativeCallable? with
+      | some native => invokeNative source.heap caller stack values native
+      | none =>
+        match Dispatch.dispatch rows value values source.heap caller stack with
+        | .ok active => (some (.enter value), enter active)
+        | .error error => failDispatch source.heap stack error
   | .delivering heap stack result =>
     let exit := Dispatch.finish heap stack result
     some <| match exit.delivery with

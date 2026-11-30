@@ -129,11 +129,14 @@ structure ScopedRoot (globals : List String) (program : Program) (state : State)
     (spec : Defaults.Escape.Scoped.Spec) where
   childId : Nat
   address : Lists.Address
-  names : Defaults.Escape.WrapperNames spec.wrapper
+  names : Defaults.Escape.Scoped.Names spec
   plan : Defaults.Escape.Scoped.Plan globals spec
-  childCode : program[childId]? = some (plan.body.declaration spec.wrapper.codes)
-  parentCode : program[childId + 1]? = some (spec.wrapper.frame childId).declaration
-  live : RootCall.Live state name address (childId + 1) [] false
+  childCode : program[childId]? = some (plan.childDeclaration)
+  parentCode : program[childId + 1]? = some (plan.frame childId).declaration
+  captures : List Lists.Capture
+  installed : Installs state plan.moduleFree captures
+  cells : Defaults.Body.CaptureCells state captures
+  live : RootCall.Live state name address (childId + 1) captures false
 
 @[expose] def LiveBinding (globals : List String) (program : Program) (state : State)
     (name : String) : Callable → Prop
@@ -197,14 +200,16 @@ inductive CallsBody {globals : List String} {program : Program} {state : State} 
         definition.body saved.plan.code out →
       CallsBody saved values (Leaf.returnTo state out)
 
-inductive CallsScoped (state : State) (wrapper : Defaults.Escape.Spec) (childId : Nat)
-    (free : List FreeName) : List Value → Outcome Value → Prop where
-  | rejected {values : List Value} {error : Lists.Error} :
-      Entry.Binds [wrapper.parameter] values (.error error) →
-      CallsScoped state wrapper childId free values (.error error state)
-  | entered {argument : Value} {out : Outcome Value} :
-      Defaults.Escape.ReturnsWith wrapper childId free state argument out →
-      CallsScoped state wrapper childId free [argument] out
+inductive CallsScoped {globals : List String} {spec : Defaults.Escape.Scoped.Spec} (state : State)
+    (plan : Defaults.Escape.Scoped.Plan globals spec) (childId : Nat) (captures : List Lists.Capture)
+    (values : List Value) : Outcome Value → Prop where
+  | rejected {error : Lists.Error} :
+      Entry.Binds spec.parameters values (.error error) →
+      CallsScoped state plan childId captures values (.error error state)
+  | entered {assigned : List (Binding × Value)} {out : Outcome Value} :
+      Entry.Binds spec.parameters values (.ok assigned) →
+      Defaults.Escape.Scoped.Returns plan childId state captures assigned out →
+      CallsScoped state plan childId captures values out
 
 inductive Step (resolved : ResolvedModule) (globals : List String) :
     Nat → State → Command → Modules.Result Unit → Prop where
@@ -257,7 +262,7 @@ inductive Step (resolved : ResolvedModule) (globals : List String) :
       RootCall.Operand globals (.scalar (.read callee)) (Leaf.readOperand (globalSlot callee)) →
       Assignment.InOrder (RootCall.Operand globals) arguments actuals →
       RootCall.EvaluatesOperands state arguments (.ok values state) →
-      CallsScoped state spec.wrapper root.childId root.plan.body.free values out →
+      CallsScoped state root.plan root.childId root.captures values out →
       Step resolved globals index state (invocation callee destination arguments) (Leaf.assignResult destination out)
 
 end Silmaril.Languages.Starlark.Modules.Resolve.Capture.Trace.Bindings.WithDefaults

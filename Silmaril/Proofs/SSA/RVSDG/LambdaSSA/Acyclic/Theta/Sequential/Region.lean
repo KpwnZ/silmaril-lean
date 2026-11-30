@@ -33,14 +33,19 @@ private def siteValue (target : Site L X) : TyDen X → LabelDen L :=
   LabelValue.inject target.index target.typing
 
 omit [Iterate m] [LawfulElgotMonad m] in
-private theorem call_denotes (op : TwoBlock.Instruction Φ X Y) :
-    Denotes (m := m) ε (op.typing Γ) (fun env => TwoBlock.call (ε := ε) op env.2) := by
+private theorem instruction_denotes_at (op : TwoBlock.Instruction Φ X Y) {i : Nat}
+    (h : Γ[i]? = some X) :
+    Denotes (m := m) ε (op.typingAt h) (fun env => TwoBlock.call (ε := ε) op (Env.get env i h)) := by
   obtain ⟨op, source, target⟩ := op
   subst X
   subst Y
-  have d := Denotes.op (m := m) (ε := ε)
-    (Denotes.var (Φ := Φ) (Γ := instrSrc op :: Γ) (i := 0) rfl)
-  simpa [TwoBlock.call, Env.get, bind_pure] using d
+  have d := Denotes.op (m := m) (ε := ε) (Denotes.var (Φ := Φ) h)
+  simpa [TwoBlock.call, bind_pure] using d
+
+omit [Iterate m] [LawfulElgotMonad m] in
+private theorem call_denotes (op : TwoBlock.Instruction Φ X Y) :
+    Denotes (m := m) ε (op.typing Γ) (fun env => TwoBlock.call (ε := ε) op env.2) := by
+  exact instruction_denotes_at (ε := ε) (Γ := X :: Γ) (i := 0) op rfl
 
 omit [LawfulElgotMonad m] in
 private theorem branch_denotes (target : Site L X) :
@@ -392,6 +397,8 @@ private def runBlock {L : List τ} {O : Type u} (dest : ∀ {Z}, Site L Z → Ty
   | _, .call op site, x => TwoBlock.call (ε := ε) op x >>= fun y => pure (dest site y)
   | _, .split l r, x => Sum.elim (runBlock dest l) (runBlock dest r) (TypeModel.coprodEquiv _ _ x)
   | _, .choose op l r, x => callCase (ε := ε) op x >>= Sum.elim (runBlock dest l) (runBlock dest r)
+  | _, .bindChoose value test l r, x => TwoBlock.call (ε := ε) value x >>= fun y =>
+    callCase (ε := ε) test x >>= fun tag => pure (dest (tag.elim (fun _ => l) (fun _ => r)) y)
 
 omit [Isotope.Subtyping τ] [TypeModel τ] in
 private theorem flat_rename_id {Z : τ} (b : Flat.Block Φ L Z) : b.rename (fun s => s) = b := by
@@ -419,6 +426,13 @@ private theorem runBlock_map {L R : List τ} {I O : Type u} {Z : τ}
     cases result with
     | inl y => exact hl y
     | inr y => exact hr y
+  | bindChoose value test l r =>
+    simp only [Flat.Block.rename, runBlock, bind_assoc, pure_bind]
+    congr 1
+    funext payload
+    congr 1
+    funext tag
+    cases tag <;> simp only [Sum.elim_inl, Sum.elim_inr, commute]
 
 omit [LawfulElgotMonad m] in
 private theorem flatBlock_denotes {L : List τ} {Z : τ} (b : Flat.Block Φ L Z) (Δ : List τ) :
@@ -445,6 +459,22 @@ private theorem flatBlock_denotes {L : List τ} {Z : τ} (b : Flat.Block Φ L Z)
     congr 1
     funext output
     cases TypeModel.coprodEquiv _ _ output <;> rfl
+  | @bindChoose U V B C value test l r =>
+    have valueDen := call_denotes (m := m) (ε := ε) (Γ := Δ) value
+    have testDen := instruction_denotes_at (m := m) (ε := ε) test (i := 1) (Γ := V :: U :: Δ) rfl
+    have leftDen := RegionDenotes.br (m := m) (ε := ε) (h := l.typing)
+      (Denotes.var (m := m) (ε := ε) (Φ := Φ) (Γ := B :: V :: U :: Δ) (i := 1) rfl)
+    have rightDen := RegionDenotes.br (m := m) (ε := ε) (h := r.typing)
+      (Denotes.var (m := m) (ε := ε) (Φ := Φ) (Γ := C :: V :: U :: Δ) (i := 1) rfl)
+    have den := RegionDenotes.let₁ valueDen (RegionDenotes.case testDen leftDen rightDen)
+    convert den using 1 <;> try rfl
+    funext env
+    simp only [runBlock, callCase, bind_assoc, pure_bind, Env.get, labelInject_eq_recursive, siteValue]
+    congr 1
+    funext y
+    congr 1
+    funext tag
+    cases TypeModel.coprodEquiv _ _ tag <;> rfl
 
 private noncomputable def fragStep (p : Fragment Φ A E D) (i : FiniteLabelDen p.localTypes) :
     m (LabelDen [E,D] ⊕ FiniteLabelDen p.localTypes) :=
@@ -488,6 +518,228 @@ private theorem fragment_run (p : Fragment Φ A E D) {I : Type u}
   | inr i =>
     simpa only [Bind.kleisliRight, liftPure, Function.comp_apply, pure_bind, raw, loc, Sum.elim_inr, Sum.map_inr] using
       congrFun loop i
+
+theorem flat_classify_denote (op : TwoBlock.Instruction Φ A (Silmaril.coprod E D))
+    (coherent : RegionCoherent (τ := τ) (Φ := Φ) (ε := ε) (m := m)) (env : Env [A]) :
+    Region.denote (ε := ε) (m := m) (Fragment.classify op).typing env =
+      callCase (ε := ε) op env.2 >>= fun result => pure (TwoBlock.TwoExit.exitLabel result) := by
+  let p := Fragment.classify op
+  rw [fragment_run p id (fragStep (ε := ε) p) (fun _ _ => rfl) coherent]
+  simp only [p, Fragment.classify, runBlock, bind_assoc]
+  congr 1
+  funext result
+  cases result
+  · simp only [Sum.elim_inl, pure_bind]
+    rw [route_external]
+    rfl
+  · simp only [Sum.elim_inr, pure_bind]
+    rw [route_external]
+    rfl
+
+section Feedback
+
+variable (p : Fragment Φ A E A)
+
+private abbrev BodyState := FiniteLabelDen p.localTypes
+private abbrev FeedbackState := TyDen A ⊕ BodyState p
+
+private def feedbackState (i : Fin (p.count + 1)) : TyDen (p.feedbackTypes i) → FeedbackState p :=
+  Fin.cases (motive := fun i => TyDen (p.feedbackTypes i) → FeedbackState p)
+    Sum.inl (fun j x => .inr ⟨j, x⟩) i
+
+private def feedbackEncode (i : FiniteLabelDen p.feedbackTypes) : FeedbackState p :=
+  feedbackState p i.1 i.2
+
+private def feedbackExit : LabelDen [E,A] → LabelDen [E,D] ⊕ TyDen A :=
+  (⟨.first, .consumer⟩ : ExitRouting E A A E D).select
+
+/-- Local branches stay in the inner iterator. A body exit completes the
+inner iterator and either returns or restarts at the outer header. -/
+private def feedbackGroup : LabelDen [E,A] ⊕ BodyState p →
+    (LabelDen [E,D] ⊕ FeedbackState p) ⊕ FeedbackState p :=
+  Sum.elim (Sum.inl ∘ Sum.map id Sum.inl ∘ feedbackExit) (Sum.inr ∘ Sum.inr)
+
+private noncomputable def bodyEntry (x : TyDen A) : m (LabelDen [E,A] ⊕ BodyState p) :=
+  runBlock (ε := ε) (route p.localTypes [E,A] id) p.entry x
+
+private noncomputable def groupedFeedback : FeedbackState p →
+    m ((LabelDen [E,D] ⊕ FeedbackState p) ⊕ FeedbackState p) :=
+  fun x => Sum.elim (bodyEntry (ε := ε) p) (fragStep (ε := ε) p) x >>= pure ∘ feedbackGroup p
+
+private theorem feedback_route (site : Site p.Labels X) (x : TyDen X) :
+    route p.feedbackTypes [E,D] (feedbackEncode p) (p.feedbackSite site) x =
+      flatten (feedbackGroup p (route p.localTypes [E,A] id site x)) := by
+  unfold Fragment.feedbackSite redirect
+  generalize h : splitSite p.localTypes [E,A] site = dest
+  obtain ⟨dest, eq⟩ := dest
+  subst site
+  cases dest with
+  | «local» i =>
+    change route _ _ _ (localSite p.feedbackTypes [E,D] i.succ) x =
+      flatten (feedbackGroup p (route _ _ id (localSite _ _ i) x))
+    rw [route_local, route_local]
+    rfl
+  | external i =>
+    change route _ _ _ (Fin.cases (motive := fun i => Site _ ([E,A].get i))
+      (externalSite p.feedbackTypes [E,D] 0)
+      (Fin.cases (localSite p.feedbackTypes [E,D] 0) (fun j => j.elim0)) i) x =
+        flatten (feedbackGroup p (route _ _ id (externalSite _ _ i) x))
+    rw [route_external]
+    revert x
+    refine Fin.cases (fun x => ?_) (Fin.cases (fun x => ?_) (fun j => j.elim0)) i
+    · rw [Fin.cases_zero, route_external]
+      rfl
+    · rw [Fin.cases_succ, Fin.cases_zero, route_local]
+      rfl
+
+omit [Iterate m] [LawfulElgotMonad m] in
+private theorem feedback_map {Z : τ} (b : Flat.Block Φ p.Labels Z) (x : TyDen Z) :
+    runBlock (ε := ε) (m := m) (route p.feedbackTypes [E,D] (feedbackEncode p))
+        (b.rename p.feedbackSite) x =
+      runBlock (ε := ε) (route p.localTypes [E,A] id) b x >>=
+        fun r => pure (flatten (feedbackGroup p r)) :=
+  runBlock_map (ε := ε) b x p.feedbackSite _ _ _ (feedback_route p)
+
+private theorem feedback_fold
+    (coherent : RegionCoherent (τ := τ) (Φ := Φ) (ε := ε) (m := m)) (a : TyDen A) :
+    iter (flattenBody (groupedFeedback (ε := ε) (m := m) (D := D) p)) (.inl a) =
+      iter (fun x => Region.denote (ε := ε) (m := m) p.typing (PUnit.unit, x) >>=
+        pure ∘ feedbackExit (D := D)) a := by
+  let routeExit : LabelDen [E,A] → LabelDen [E,D] ⊕ FeedbackState p :=
+    Sum.map id Sum.inl ∘ feedbackExit
+  have square : (mapReturn (fragStep (ε := ε) (m := m) p) (liftPure routeExit) >=>
+        liftPure (Sum.map id Sum.inr)) =
+      (liftPure Sum.inr >=> groupedFeedback (ε := ε) p) := by
+    funext i
+    simp only [Bind.kleisliRight, liftPure, Function.comp_apply, pure_bind, groupedFeedback,
+      Sum.elim_inr, mapReturn, bind_assoc]
+    congr 1
+    funext r
+    cases r <;> simp [feedbackGroup, routeExit, pure_bind]
+  have localIteration (i : BodyState p) :
+      iter (groupedFeedback (ε := ε) (m := m) p) (.inr i) =
+        iter (fragStep (ε := ε) (m := m) p) i >>= liftPure routeExit := by
+    have h := congrFun (LawfulElgotMonad.uniformity _ _ _ square) i
+    rw [← LawfulElgotMonad.naturality] at h
+    simpa only [Bind.kleisliRight, liftPure, Function.comp_apply, pure_bind] using h.symm
+  have headerIteration (x : TyDen A) :
+      iter (groupedFeedback (ε := ε) (m := m) p) (.inl x) =
+        Region.denote (ε := ε) (m := m) p.typing (PUnit.unit,x) >>= liftPure routeExit := by
+    rw [congrFun (LawfulElgotMonad.fixpoint (groupedFeedback (ε := ε) p)) (.inl x),
+      fragment_run p id (fragStep (ε := ε) p) (fun _ _ => rfl) coherent]
+    simp only [groupedFeedback, Sum.elim_inl, bodyEntry, bind_assoc, Function.comp_apply, pure_bind]
+    congr 1
+    funext r
+    cases r <;> simp [feedbackGroup, routeExit, liftPure, localIteration]
+  have outerSquare :
+      ((fun x => Region.denote (ε := ε) (m := m) p.typing (PUnit.unit,x) >>= pure ∘ feedbackExit (D := D)) >=>
+        liftPure (Sum.map id Sum.inl)) =
+      (liftPure Sum.inl >=> iter (groupedFeedback (ε := ε) (m := m) p)) := by
+    funext x
+    simp only [Bind.kleisliRight, liftPure, Function.comp_apply, pure_bind, bind_assoc, headerIteration]
+    rfl
+  rw [← LawfulElgotMonad.codiagonal]
+  simpa only [Bind.kleisliRight, liftPure, Function.comp_apply, pure_bind] using
+    (congrFun (LawfulElgotMonad.uniformity _ _ _ outerSquare) a).symm
+
+theorem flat_feedback_denote
+    (coherent : RegionCoherent (τ := τ) (Φ := Φ) (ε := ε) (m := m)) (env : Env [A]) :
+    Region.denote (ε := ε) (m := m) (p.feedback (D := D)).typing env =
+      iter (fun x => Region.denote (ε := ε) (m := m) p.typing (PUnit.unit,x) >>=
+        fun r => pure ((⟨.first, .consumer⟩ : ExitRouting E A A E D).select r)) env.2 := by
+  let step := flattenBody (groupedFeedback (ε := ε) (m := m) (D := D) p)
+  rw [fragment_run p.feedback (feedbackEncode p) step ?_ coherent]
+  · change (pure (route p.feedbackTypes [E,D] (feedbackEncode p)
+      (localSite p.feedbackTypes [E,D] 0) env.2) >>= _) = _
+    rw [route_local, pure_bind, Sum.elim_inr]
+    exact feedback_fold p coherent env.2
+  · intro i
+    refine Fin.cases (fun x => ?_) (fun j x => ?_) i
+    · simpa only [Fragment.feedback, feedbackEncode, feedbackState, Fin.cases_zero, step,
+        flattenBody, Bind.kleisliRight, liftPure, groupedFeedback, Sum.elim_inl, bodyEntry,
+        bind_assoc, Function.comp_apply, pure_bind] using feedback_map (ε := ε) (m := m) p p.entry x
+    · simpa only [Fragment.feedback, feedbackEncode, feedbackState, Fin.cases_succ, step,
+        flattenBody, Bind.kleisliRight, liftPure, groupedFeedback, Sum.elim_inr, fragStep,
+        bind_assoc, Function.comp_apply, pure_bind] using feedback_map (ε := ε) (m := m) p (p.blocks j) x
+
+end Feedback
+
+theorem flat_splitReturn_denote (p : Fragment Φ A E D)
+    (coherent : RegionCoherent (τ := τ) (Φ := Φ) (ε := ε) (m := m))
+    (env : Env [Silmaril.coprod A E]) :
+    Region.denote (ε := ε) (m := m) p.splitReturn.typing env =
+      match TypeModel.coprodEquiv A E env.2 with
+      | .inl x => Region.denote (ε := ε) (m := m) p.typing (PUnit.unit,x)
+      | .inr e => pure (.inl e) := by
+  rw [fragment_run p.splitReturn id (fragStep (ε := ε) p) (fun _ _ => rfl) coherent]
+  change (Sum.elim _ _ (TypeModel.coprodEquiv A E env.2) >>= _) = _
+  cases TypeModel.coprodEquiv A E env.2 with
+  | inl x => exact (fragment_run p id (fragStep (ε := ε) p) (fun _ _ => rfl) coherent (PUnit.unit,x)).symm
+  | inr e =>
+    simp only [Sum.elim_inr, runBlock, pure_bind]
+    change Sum.elim pure (iter (fragStep (ε := ε) p))
+      (route p.localTypes [E,D] id (externalSite p.localTypes [E,D] 0) e) = _
+    rw [route_external]
+    rfl
+
+theorem flat_gateCarrier_denote (p : Fragment Φ M E D)
+    (gate : TwoBlock.Instruction Φ A (TwoBlock.TwoExit.Carrier M E D))
+    (coherent : RegionCoherent (τ := τ) (Φ := Φ) (ε := ε) (m := m)) (env : Env [A]) :
+    Region.denote (ε := ε) (m := m) (p.gateCarrier gate).typing env =
+      callCase (ε := ε) gate env.2 >>= fun
+        | .inl e => pure (TwoBlock.TwoExit.exitLabel (TypeModel.coprodEquiv E D e))
+        | .inr x => Region.denote (ε := ε) (m := m) p.typing (PUnit.unit,x) := by
+  rw [fragment_run (p.gateCarrier gate) id (fragStep (ε := ε) p) (fun _ _ => rfl) coherent]
+  simp only [Fragment.gateCarrier, runBlock, bind_assoc]
+  congr 1
+  funext result
+  cases result with
+  | inl e =>
+    simp only [Sum.elim_inl]
+    cases TypeModel.coprodEquiv E D e <;>
+      simp only [Sum.elim_inl, Sum.elim_inr, route_external, pure_bind] <;> rfl
+  | inr x => exact (fragment_run p id (fragStep (ε := ε) p) (fun _ _ => rfl) coherent (PUnit.unit,x)).symm
+
+theorem flat_bindChooseLoop_denote {V W : τ} (value : TwoBlock.Instruction Φ A A)
+    (test : TwoBlock.Instruction Φ A (Silmaril.coprod V W))
+    (coherent : RegionCoherent (τ := τ) (Φ := Φ) (ε := ε) (m := m)) (env : Env [A]) :
+    Region.denote (ε := ε) (m := m)
+        (Fragment.bindChooseLoop (D := D) value test).typing env =
+      iter (fun x => TwoBlock.call (ε := ε) value x >>= fun y =>
+        callCase (ε := ε) test x >>= fun tag =>
+          pure (tag.elim (fun _ => Sum.inl y) (fun _ => Sum.inr y))) env.2 >>= fun y =>
+        pure (.inl y) := by
+  let loop := Fragment.bindChooseLoop (D := D) value test
+  let encode : FiniteLabelDen loop.localTypes → TyDen A := fun p => p.2
+  let step (x : TyDen A) : m (TyDen A ⊕ TyDen A) :=
+    TwoBlock.call (ε := ε) value x >>= fun y =>
+      callCase (ε := ε) test x >>= fun tag =>
+        pure (tag.elim (fun _ => Sum.inl y) (fun _ => Sum.inr y))
+  let ret : TyDen A → m (LabelDen [A,D]) := fun y => pure (.inl y)
+  have dispatch i x :
+      runBlock (ε := ε) (m := m) (route loop.localTypes [A,D] encode) (loop.blocks i) x =
+        mapReturn step ret (encode ⟨i,x⟩) := by
+    change runBlock (ε := ε) (m := m) _ (.bindChoose value test _ _) x = _
+    simp only [runBlock, mapReturn, step, bind_assoc, pure_bind]
+    congr 1
+    funext y
+    congr 1
+    funext tag
+    cases tag with
+    | inl =>
+      simp only [Sum.elim_inl]
+      change pure (route loop.localTypes [A,D] encode (externalSite loop.localTypes [A,D] 0) y) = _
+      rw [route_external]
+      simp [ret, LabelValue.inject]
+    | inr =>
+      simp only [Sum.elim_inr]
+      change pure (route loop.localTypes [A,D] encode (localSite loop.localTypes [A,D] 0) y) = _
+      rw [route_local]
+      rfl
+  rw [fragment_run loop encode _ dispatch coherent]
+  change (pure (route loop.localTypes [A,D] encode (localSite _ _ 0) env.2) >>= _) = _
+  rw [route_local, pure_bind, Sum.elim_inr]
+  exact (congrFun (LawfulElgotMonad.naturality step ret) env.2).symm
 
 variable {P Q : τ}
 variable (p : Fragment Φ A P Q) (q : Fragment Φ M E D) (routing : ExitRouting P Q M E D)
@@ -761,16 +1013,17 @@ private noncomputable def forkStep : ForkState p q → m (LabelDen [E,D] ⊕ For
 variable (gate : TwoBlock.Instruction Φ A (Carrier Y M M))
 
 omit [Iterate m] [LawfulElgotMonad m] in
-private theorem forkDispatch (i : Fin ((fork p q gate).count)) (x : TyDen ((fork p q gate).localTypes i)) :
-    runBlock (ε := ε) (m := m) (route (forkTypes p q) [E,D] (forkEncode p q)) ((fork p q gate).blocks i) x =
+private theorem forkDispatch (entry : Flat.Block Φ (ForkLabels p q) A)
+    (i : Fin ((forkWith p q entry).count)) (x : TyDen ((forkWith p q entry).localTypes i)) :
+    runBlock (ε := ε) (m := m) (route (forkTypes p q) [E,D] (forkEncode p q)) ((forkWith p q entry).blocks i) x =
       forkStep (ε := ε) p q (forkEncode p q ⟨i,x⟩) := by
   revert x
   refine Fin.addCases (m := p.count) (n := q.count) ?_ ?_ i
   · intro j x
-    simp only [fork, forkEncode, forkAt, Fin.addCases_left, flat_action_cast, forkStep, fragStep]
+    simp only [forkWith, forkEncode, forkAt, Fin.addCases_left, flat_action_cast, forkStep, fragStep]
     exact runBlock_map (ε := ε) (p.blocks j) _ (forkLeft p q) _ _ _ (fork_left_route p q)
   · intro j x
-    simp only [fork, forkEncode, forkAt, Fin.addCases_right, flat_action_cast, forkStep, fragStep]
+    simp only [forkWith, forkEncode, forkAt, Fin.addCases_right, flat_action_cast, forkStep, fragStep]
     exact runBlock_map (ε := ε) (q.blocks j) _ (forkRight p q) _ _ _ (fork_right_route p q)
 
 private theorem forkArm {Z : τ} (arm : Fragment Φ Z E D)
@@ -809,8 +1062,8 @@ theorem flat_fork_denote
             (PUnit.unit, Sum.elim id id (TypeModel.coprodEquiv M M x))
         | .inr y => Region.denote (ε := ε) (m := m) q.typing (PUnit.unit, y) := by
   rw [fragment_run (fork p q gate) (forkEncode p q) (forkStep (ε := ε) p q)
-    (forkDispatch p q gate) coherent]
-  simp only [fork, runBlock, bind_assoc]
+    (forkDispatch p q _) coherent]
+  simp only [fork, forkWith, runBlock, bind_assoc]
   congr 1
   funext selected
   cases selected with
@@ -818,6 +1071,21 @@ theorem flat_fork_denote
     simp only [Sum.elim_inl]
     cases TypeModel.coprodEquiv M M x <;>
       exact forkArm p q p (forkLeft p q) Sum.inl (fork_left_route p q) (fun _ => rfl) coherent _
+  | inr y => exact forkArm p q q (forkRight p q) Sum.inr (fork_right_route p q) (fun _ => rfl) coherent y
+
+theorem flat_forkCase_denote (gate : TwoBlock.Instruction Φ A (Silmaril.coprod M Y))
+    (coherent : RegionCoherent (τ := τ) (Φ := Φ) (ε := ε) (m := m)) (env : Env [A]) :
+    Region.denote (ε := ε) (m := m) (forkCase p q gate).typing env =
+      callCase (ε := ε) gate env.2 >>= fun
+        | .inl x => Region.denote (ε := ε) (m := m) p.typing (PUnit.unit,x)
+        | .inr y => Region.denote (ε := ε) (m := m) q.typing (PUnit.unit,y) := by
+  rw [fragment_run (forkCase p q gate) (forkEncode p q) (forkStep (ε := ε) p q)
+    (forkDispatch p q _) coherent]
+  simp only [forkCase, forkWith, runBlock, bind_assoc]
+  congr 1
+  funext selected
+  cases selected with
+  | inl x => exact forkArm p q p (forkLeft p q) Sum.inl (fork_left_route p q) (fun _ => rfl) coherent x
   | inr y => exact forkArm p q q (forkRight p q) Sum.inr (fork_right_route p q) (fun _ => rfl) coherent y
 
 end FlatFork

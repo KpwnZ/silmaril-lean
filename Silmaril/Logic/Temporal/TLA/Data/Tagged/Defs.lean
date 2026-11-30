@@ -69,6 +69,8 @@ def SetData.insert (x : Value.{u}) (s : SetData.{u}) : SetData.{u} :=
 def SetData.enum (xs : List Value.{u}) : SetData.{u} :=
   xs.foldr SetData.insert SetData.empty
 
+def SetData.union (s t : SetData.{u}) : SetData.{u} := ⟨s.codes ∪ t.codes⟩
+
 def SetData.sep (s : SetData.{u}) (p : Value.{u} → Prop) : SetData.{u} :=
   ⟨s.codes.sep (fun x => p ⟨x⟩)⟩
 
@@ -84,7 +86,7 @@ noncomputable def SetData.powerset (s : SetData.{u}) : SetData.{u} :=
 
 /-- Operations that can use a model-fixed interpretation on unspecified inputs. -/
 inductive Operation where
-  | add | modulo | le | interval | domain | apply | update
+  | add | sub | modulo | le | interval | domain | apply | update
   deriving DecidableEq
 
 /-- Fix one policy across valuations and steps. It receives the operation and its operands. -/

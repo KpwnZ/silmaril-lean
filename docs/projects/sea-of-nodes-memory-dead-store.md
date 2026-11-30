@@ -37,6 +37,47 @@ different port. The scope is the ordered, initialized word-cell profile
 with one supplied pair of Store versions.
 [Regression](../../Silmaril/Proofs/SSA/SeaOfNodes/Memory/DeadStore/Regression.lean)
 
+## Check the chapter 10 single-user rule
+
+`DeadStore.SingleUser.rewrite graph version` checks the direct memory
+edge for one nominated Store. Its use census reads each actual
+`MemoryInput.producer` in the typed table, keeping one occurrence
+for each Load, Store, or Return. The following Store must be the
+only user of the nominated version. Both Stores must name the same
+original typed address port. This is the initialized one-memory
+profile of Simple's same-field, same-pointer, typed-pointer test:
+one word-cell address identifies the entire destination.
+[Pinned Simple StoreNode rule](https://github.com/SeaOfNodes/Simple/blob/f0a6c6757a795b8e186de0076836a87acef59fa7/chapter10/src/main/java/com/seaofnodes/simple/node/StoreNode.java#L39-L65) ·
+[Definitions](../../Silmaril/SSA/SeaOfNodes/Memory/DeadStore/SingleUser/Defs.lean)
+
+The broader repeated deletion pass checks an interval and can pass a
+disjoint reader. The single-user check refuses that reader as a second
+use of the old version. Return counts as a use when it exports the
+nominated heap. The table has one explicit Return and a current-version
+admission rule, so this census covers its complete memory-use boundary.
+The profile has no external memory consumers or parser worklist.
+
+On success the adapter replays the existing native edit with the two
+consecutive Store versions and an empty reader certificate. The later
+Store takes the earlier Store's predecessor memory; subsequent edges
+are renumbered while scalar wires stay in place. Cutting each graph
+at the same Load ordinal and running its actual prefix proves that
+every Load reads the same word. The explicit-edge return relation and
+both actual typed MemRef blocks agree on the word and entire final
+buffer for every typed input and initialized heap.
+[Theorems](../../Silmaril/SSA/SeaOfNodes/Memory/DeadStore/SingleUser/Thms.lean)
+
+The fixture runs both emitted blocks on a pair whose retained Store
+takes its word from a prefix Load. It checks the second-use and heap
+export refusals, and refuses different pointer ports even when a
+sample valuation maps them to the same cell.
+[Runnable fixture](../../Silmaril/Proofs/SSA/SeaOfNodes/Memory/DeadStore/SingleUser/Regression.lean)
+
+```sh
+lake build --wfail +Silmaril.Proofs.SSA.SeaOfNodes.Memory.DeadStore.SingleUser.Regression
+lake env lean -DautoImplicit=false -DwarningAsError=true Silmaril/Proofs/SSA/SeaOfNodes/Memory/DeadStore/SingleUser/Regression.lean
+```
+
 ## Discover the overwrite
 
 `DeadStore.Search.discover` takes only the original one-based version
@@ -137,4 +178,71 @@ word that an unchecked deletion would cause.
 ```sh
 make check CHECK_TARGETS='+Silmaril.Proofs.SSA.SeaOfNodes.Memory.DeadStore.Search.Selection.Readers.Regression +Silmaril.Proofs.SSA.SeaOfNodes.Memory.DeadStore.Search.Selection.Regression +Silmaril.Proofs.SSA.SeaOfNodes.Memory.DeadStore.Regression +Silmaril.Proofs.SSA.SeaOfNodes.Memory.Forwarding.Disjoint.Regression +Silmaril.Proofs.SSA.SeaOfNodes.Memory.Diamond.DeadStore.Regression +Silmaril.Proofs.SSA.SeaOfNodes.Memory.Loop.DeadStore.Regression'
 lake env lean -DautoImplicit=false -DwarningAsError=true Silmaril/Proofs/SSA/SeaOfNodes/Memory/DeadStore/Search/Selection/Readers/Regression.lean
+```
+
+## Repeat checked deletion
+
+`DeadStore.Search.Selection.Readers.Repeat.rewrite` takes a graph and its
+typed input tuple. It reruns the oldest-first selector after each deletion
+on the newly numbered graph, discovering and checking reader obligations
+at every step. It returns the final graph and the number of Stores deleted.
+Simple chapter 10 registers dependencies on other uses of an earlier Store
+so that its local rewrite can be retried when those uses disappear. Here,
+the native ordered table is rescanned after each successful deletion.
+[Pinned Simple source](https://github.com/SeaOfNodes/Simple/blob/f0a6c6757a795b8e186de0076836a87acef59fa7/chapter10/src/main/java/com/seaofnodes/simple/node/StoreNode.java#L39-L65) ·
+[Pass definitions](../../Silmaril/SSA/SeaOfNodes/Memory/DeadStore/Search/Selection/Readers/Repeat/Defs.lean)
+
+Each step removes exactly one Store. The initial Store count is therefore
+enough to exhaust the selector, and `rewrite_exhausted` states that the
+selector returns `none` on the final graph at the checked input. This
+guarantee concerns eligibility under the existing checked selector in
+initialized straight-line memory. The operation projection keeps the
+typed scalar operands while forgetting memory edge numbers. The order
+theorem shows that only Store occurrences disappear from this list. The
+return and full final heap are preserved for every initial heap at the
+checked input.
+[Pass theorems](../../Silmaril/SSA/SeaOfNodes/Memory/DeadStore/Search/Selection/Readers/Repeat/Thms.lean)
+
+The runnable example prints `(2, true, 1)`, giving the deletion count at
+a disjoint input, the final selector's refusal, and the deletion count at
+an aliasing input. The second successful step uses the renumbered Store
+versions `(2, 3)`. With aliasing, the intervening Load observes the first
+Store and that Store survives. The regression checks both exact output
+graphs and both complete heap observations.
+[Repeat regression](../../Silmaril/Proofs/SSA/SeaOfNodes/Memory/DeadStore/Search/Selection/Readers/Repeat/Regression.lean)
+
+```sh
+make check CHECK_TARGETS='+Silmaril.Proofs.SSA.SeaOfNodes.Memory.DeadStore.Search.Selection.Readers.Repeat.Regression +Silmaril.Proofs.SSA.SeaOfNodes.Memory.DeadStore.Search.Selection.Readers.Regression +Silmaril.Proofs.SSA.SeaOfNodes.Memory.DeadStore.Search.Selection.Regression +Silmaril.Proofs.SSA.SeaOfNodes.Memory.DeadStore.Regression +Silmaril.Proofs.SSA.SeaOfNodes.Memory.Forwarding.Disjoint.Regression +Silmaril.Proofs.SSA.SeaOfNodes.Memory.Diamond.DeadStore.Regression +Silmaril.Proofs.SSA.SeaOfNodes.Memory.Loop.DeadStore.Regression'
+lake env lean -DautoImplicit=false -DwarningAsError=true Silmaril/Proofs/SSA/SeaOfNodes/Memory/DeadStore/Search/Selection/Readers/Repeat/Regression.lean
+```
+
+## Run both emitted MemRef blocks
+
+`DeadStore.Search.Selection.Readers.Repeat.MemRef.lower graph input`
+returns the original and optimized typed MLIR blocks, the deletion count,
+and the scalar input used to check the deletions. `runOriginal` and
+`runOptimized` execute the corresponding emitted block at that scalar
+input and any initialized buffer. The blocks use the existing lowering
+of each ordered Load and Store to `memref.load` and `memref.store`.
+[Wrapper definitions](../../Silmaril/SSA/SeaOfNodes/Memory/DeadStore/Search/Selection/Readers/Repeat/MemRef/Defs.lean) ·
+[Existing MemRef lowering](sea-of-nodes/memory/sea-of-nodes-memory.md#one-initialized-rank-one-memref)
+
+`runOptimized_eq_runOriginal` compares the word and the entire final
+buffer. `runOptimized_returns_iff` also identifies the optimized block's
+result with the original graph's finite return relation. The proof uses
+the repeated deletion theorem between the two instances of the existing
+lowering theorem. The runner is total for a single initialized rank-one
+`memref<nxi64>` block with typed in-bounds indices, and the observation
+theorems compare results at the checked input without a fuel parameter.
+[Wrapper theorems](../../Silmaril/SSA/SeaOfNodes/Memory/DeadStore/Search/Selection/Readers/Repeat/MemRef/Thms.lean) ·
+[Pinned upstream operations](https://github.com/llvm/llvm-project/blob/4434dabb69916856b824f68a64b029c67175e532/mlir/include/mlir/Dialect/MemRef/IR/MemRefOps.td)
+
+The same runnable deletion fixture executes both MemRef blocks. With
+disjoint addresses it deletes two Stores, and each block returns `4`
+with cells `[11, 11, 1]`. With aliasing it deletes one Store, and each
+block returns `8` with cells `[11, 4, 1]`.
+[Executable regression](../../Silmaril/Proofs/SSA/SeaOfNodes/Memory/DeadStore/Search/Selection/Readers/Repeat/Regression.lean)
+
+```sh
+make check CHECK_TARGETS='+Silmaril.Proofs.SSA.SeaOfNodes.Memory.DeadStore.Search.Selection.Readers.Repeat.Regression +Silmaril.Proofs.SSA.SeaOfNodes.Memory.DeadStore.Search.Selection.Readers.Regression +Silmaril.Proofs.SSA.SeaOfNodes.Memory.MLIR.MemRef.Regression +Silmaril.Proofs.SSA.SeaOfNodes.Memory.DeadStore.Regression'
 ```

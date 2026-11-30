@@ -5,9 +5,11 @@ import Silmaril.Wasm.Institution.Operational.CallContinuation.OuterCall.Ranked.G
 import Silmaril.Proofs.Wasm.Institution.Operational.CallContinuation.OuterCall.Ranked.Graph.Memory32.Run.Guard
 import Silmaril.Wasm.Institution.Operational.CallContinuation.OuterCall.Computed.Native.Thms
 import Silmaril.Wasm.Institution.Operational.CallContinuation.Native.Thms
+import Silmaril.Wasm.Institution.Operational.CallResolution.Indirect.V1.Thms
 import Silmaril.Wasm.Versions.Lime1.Execution.Thms
 import Silmaril.Wasm.Institution.Operational.MemoryQuery.Native.Thms
 import Silmaril.Wasm.Institution.Operational.MemoryWrite.Native.Thms
+import Silmaril.Wasm.Institution.Operational.MemoryGrow.Native.Thms
 
 @[expose] public section
 
@@ -15,6 +17,7 @@ namespace Silmaril.Wasm.Institution.Operational.CallContinuation.OuterCall.Ranke
 
 open Execution.Runtime (Frame FuncAddr MemAddr MemInst ModuleInst Value)
 open Wasm.V1.Execution
+open CallResolution
 
 private theorem selected {H : Type} {p : Program} {base : Store H} {m : MemAddr} {initial : MemInst}
     (layout : Layout p base m initial) {f : Frame} (slot : f.module.memories[0]? = some m) (bytes : ByteArray) :
@@ -29,9 +32,42 @@ private theorem update_bytes {H : Type} (base : Store H) (m : MemAddr) (initial 
       storeWithBytes base m initial after := by
   simp [storeWithBytes, setMemory, List.set_set]
 
-theorem sound {H : Type} {p : Program} {m : MemAddr} {base : Store H} {initial : MemInst}
-    (checked : p.checkV1 m = true) (layout : Layout p base m initial) {src dst : State}
-    (move : Edge p m src dst) :
+theorem indirect_resolution {H : Type} {mode : MemoryMode} {calls : CallMode} {p : Program} {m : MemAddr}
+    {base : Store H} {initial : MemInst} (checked : p.checkV1 m mode calls = true)
+    (layout : Layout p base m initial) {fixed : FixedTable} (selected : p.fixedTable = some fixed)
+    {f : Frame} (slot : f.module.tables[0]? = some fixed.address) (bytes : ByteArray)
+    (index : TypeIdx) (selector : BitVec 32) :
+    Indirect.v1Resolve (storeWithBytes base m initial bytes) f index selector =
+      p.resolveIndirect fixed f.module index selector := by
+  have table : frameTable (storeWithBytes base m initial bytes) f = some fixed.table := by
+    simp [frameTable, slot, storeWithBytes, setMemory, layout.table fixed selected]
+  cases entry : fixed.table.refs[selector.toNat]? with
+  | none => simp [Indirect.v1Resolve, table, Program.resolveIndirect, Indirect.resolveTable, entry]
+  | some value =>
+    cases value with
+    | none => simp [Indirect.v1Resolve, table, Program.resolveIndirect, Indirect.resolveTable, entry]
+    | some address =>
+      obtain ⟨fn, found⟩ := p.table_target checked selected (List.mem_of_getElem? entry)
+      have allocated : (storeWithBytes base m initial bytes).funcs[address.value]? =
+          some (.wasm fn.declaration.type fn.declaration.module fn.v1Func) := layout.functions address fn found
+      simp [Indirect.v1Resolve, table, Program.resolveIndirect, Indirect.resolveTable, entry, found, allocated,
+        Execution.Runtime.FuncInst.type]
+
+theorem enter_rendered {H : Type} {p : Program} {m : MemAddr} {base : Store H} {initial : MemInst}
+    (layout : Layout p base m initial) {address : FuncAddr} {fn : Function}
+    (found : p.lookup address = some fn) (arity : fn.declaration.results.length ≤ 1)
+    {suspended : Frame} {bytes : ByteArray} {args : List Value}
+    (count : args.length = fn.declaration.params.length) :
+    Step CallFrame.v1NoHost (render base m initial ⟨bytes, suspended, values args ++ [.invoke address]⟩)
+      (render base m initial ⟨bytes, suspended, [.frame fn.declaration.results.length (fn.declaration.frame args)
+        [.label fn.declaration.results.length [] (expression fn.v1Func.body)]]⟩) :=
+  .invokeWasm _ _ address fn.declaration.type fn.declaration.module fn.v1Func args
+    (layout.functions address fn found) count arity
+
+theorem sound {H : Type} {mode : MemoryMode} {calls : CallMode} {p : Program} {m : MemAddr} {base : Store H} {initial : MemInst}
+    (checked : p.checkV1 m mode calls = true) (layout : Layout p base m initial)
+    (matched : mode.matches initial) {src dst : State}
+    (move : EdgeAt mode p m src dst) :
     Step CallFrame.v1NoHost (render base m initial src) (render base m initial dst) := by
   induction move with
   | pure move => exact .pure _ _ move
@@ -42,9 +78,10 @@ theorem sound {H : Type} {p : Program} {m : MemAddr} {base : Store H} {initial :
   | get found => exact .localGet _ _ _ _ found
   | set found => exact .localSet _ _ _ _ _ found
   | resolve found => exact .call _ _ _ _ found
-  | @enter bytes f address fn args found count =>
-    exact .invokeWasm _ _ address fn.declaration.type fn.declaration.module fn.v1Func args
-      (layout.functions address fn found) count (p.function_checked checked found).1
+  | @indirect bytes f i selector fixed out selected slot resolved =>
+    exact (Indirect.v1_step_iff (stack := []) (tail := [])).mpr
+      ⟨out, (indirect_resolution checked layout selected slot bytes i selector).trans resolved, rfl⟩
+  | enter found count => exact enter_rendered layout found (p.function_checked checked found).1 count
   | load slot rule =>
     exact (MemoryWrite.v1_context_load_step_iff_at (saved := []) (tail := []) (selected layout slot _)).mpr
       ⟨_, rule, by simp [render, values]⟩
@@ -56,25 +93,37 @@ theorem sound {H : Type} {p : Program} {m : MemAddr} {base : Store H} {initial :
     exact (MemoryWrite.v1_context_store_step_iff_at (saved := []) (tail := [])
       (selected layout slot _)).mpr ⟨_, rule, rfl⟩
 
-private theorem reflect_load {H : Type} {p : Program} {m : MemAddr} {base : Store H}
+  | size _ slot => exact .memorySize _ _ _ _ (selected layout slot _)
+  | @grow bytes f maximum delta grown enabled slot rule =>
+    have limit : initial.max = maximum := by simpa only [enabled, MemoryMode.matches] using matched
+    have compatible : MemoryGrow.Edge { initial with data := bytes } (.request delta) (.grown grown) := by
+      cases initial
+      cases limit
+      exact rule
+    have native := MemoryGrow.v1_sound (host := CallFrame.v1NoHost) (selected layout slot bytes) compatible
+    simpa only [MemoryGrow.v1Config, render, update_bytes] using! native
+  | @growFail bytes _ _ delta _ slot =>
+    exact MemoryGrow.v1_sound (selected layout slot bytes) (MemoryGrow.fact (.fail delta))
+
+private theorem reflect_load {H : Type} {mode : MemoryMode} {p : Program} {m : MemAddr} {base : Store H}
     {initial : MemInst} (layout : Layout p base m initial)
     {bytes : ByteArray} {f : Frame} {arg : Wasm.V1.MemArg} {ptr : BitVec 32} {dst : Config H}
     (slot : f.module.memories[0]? = some m)
     (move : Step CallFrame.v1NoHost
       (render base m initial ⟨bytes, f, MemoryQuery.v1CodeAt arg (.load ptr)⟩) dst) :
-    ∃ out, Edge p m ⟨bytes, f, MemoryQuery.v1CodeAt arg (.load ptr)⟩ out ∧
+    ∃ out, EdgeAt mode p m ⟨bytes, f, MemoryQuery.v1CodeAt arg (.load ptr)⟩ out ∧
       dst = render base m initial out := by
   obtain ⟨out, edge, eq⟩ := (MemoryWrite.v1_context_load_step_iff_at (saved := []) (tail := [])
     (selected layout slot _)).mp move
   exact ⟨_, .load slot edge, by simpa [render, values] using eq⟩
 
-private theorem reflect_store {H : Type} {p : Program} {m : MemAddr} {base : Store H}
+private theorem reflect_store {H : Type} {mode : MemoryMode} {p : Program} {m : MemAddr} {base : Store H}
     {initial : MemInst} (layout : Layout p base m initial)
     {bytes : ByteArray} {f : Frame} {arg : Wasm.V1.MemArg} {ptr word : BitVec 32} {dst : Config H}
     (slot : f.module.memories[0]? = some m)
     (move : Step CallFrame.v1NoHost (render base m initial ⟨bytes, f,
       [value (.int .i32 ptr), value (.int .i32 word), .source (.intStore .i32 none arg)]⟩) dst) :
-    ∃ out, Edge p m ⟨bytes, f,
+    ∃ out, EdgeAt mode p m ⟨bytes, f,
       [value (.int .i32 ptr), value (.int .i32 word), .source (.intStore .i32 none arg)]⟩ out ∧
       dst = render base m initial out := by
   obtain ⟨out, edge, eq⟩ := (MemoryWrite.v1_context_store_step_iff_at (saved := []) (tail := [])
@@ -83,17 +132,34 @@ private theorem reflect_store {H : Type} {p : Program} {m : MemAddr} {base : Sto
   | write => exact ⟨_, .store slot edge, by simpa [render, MemoryWrite.v1ConfigAt, values, update_bytes] using eq⟩
   | trap => exact ⟨_, .storeTrap slot edge, eq⟩
 
-private theorem source_last {p : Program} {m : MemAddr} {rank : Nat} {mod : ModuleInst}
+private theorem source_last {mode : MemoryMode} {calls : CallMode} {p : Program} {m : MemAddr} {rank : Nat} {mod : ModuleInst}
     {code : List Admin} {op : Wasm.V1.Instr}
-    (guard : CodeAllowed p m rank mod code) (last : code.getLast? = some (.source op)) :
-    SourceAllowed p m rank mod op :=
+    (guard : CodeAllowedFor mode p m calls rank mod code) (last : code.getLast? = some (.source op)) :
+    SourceAllowedFor mode p m calls rank mod op :=
   source_allowed (guard _ (List.mem_of_getLast? last))
 
-theorem readback {H : Type} {p : Program} {m : MemAddr} {base : Store H} {initial : MemInst}
-    (layout : Layout p base m initial) {src dst : Config H} (move : Step CallFrame.v1NoHost src dst)
+private theorem reflect_indirect {H : Type} {mode : MemoryMode} {calls : CallMode} {p : Program} {m : MemAddr}
+    {base s : Store H} {initial : MemInst} (checked : p.checkV1 m mode calls = true)
+    (layout : Layout p base m initial) {bytes : ByteArray} (same : s = storeWithBytes base m initial bytes)
+    {f : Frame} {rank : Nat} {index : TypeIdx} {selector : BitVec 32} {dst : Config H}
+    (guard : SourceAllowedFor mode p m calls rank f.module (.callIndirect index))
+    (step : Step CallFrame.v1NoHost ⟨s, f, [value (.int .i32 selector), .source (.callIndirect index)]⟩ dst) :
+    ∃ out, EdgeAt mode p m ⟨bytes, f, [value (.int .i32 selector), .source (.callIndirect index)]⟩ out ∧
+      dst = render base m initial out := by
+  subst s
+  cases guard with
+  | callIndirect admitted =>
+    obtain ⟨fixed, selected, slot, _, _, _⟩ := p.indirect_link admitted
+    obtain ⟨out, computed, eq⟩ := (Indirect.v1_step_iff (stack := []) (tail := [])).mp step
+    rw [indirect_resolution checked layout selected slot bytes index selector] at computed
+    exact ⟨_, .indirect selected slot computed, eq⟩
+
+theorem readback {H : Type} {mode : MemoryMode} {calls : CallMode} {p : Program} {m : MemAddr} {base : Store H} {initial : MemInst}
+    (checked : p.checkV1 m mode calls = true) (layout : Layout p base m initial)
+    (matched : mode.matches initial) {src dst : Config H} (move : Step CallFrame.v1NoHost src dst)
     (bytes : ByteArray) (same : src.store = storeWithBytes base m initial bytes)
-    {rank : Nat} (ready : CodeAllowed p m rank src.frame.module src.code) :
-    ∃ out, Edge p m ⟨bytes, src.frame, src.code⟩ out ∧ dst = render base m initial out := by
+    {rank : Nat} (ready : CodeAllowedFor mode p m calls rank src.frame.module src.code) :
+    ∃ out, EdgeAt mode p m ⟨bytes, src.frame, src.code⟩ out ∧ dst = render base m initial out := by
   induction move generalizing bytes rank with
   | pure s f move => exact ⟨_, .pure move, by simp [render, ← same]⟩
   | @context s t f g before after move saved tail ih =>
@@ -115,17 +181,29 @@ theorem readback {H : Type} {p : Program} {m : MemAddr} {base : Store H} {initia
         (fun c : Config H => (⟨c.store, c.frame, [.label 0 [.loop result body] c.code]⟩ : Config H)) eq⟩
   | frame move n outer ih =>
     have guard := single_allowed.mp ready
-    cases guard with | frame found smaller scope arity inside =>
-      obtain ⟨next, rule, eq⟩ := ih bytes same inside
+    cases guard <;> rename_i inside <;>
+      obtain ⟨next, rule, eq⟩ := ih bytes same inside <;>
       exact ⟨_, .frame rule n outer, congrArg
         (fun c : Config H => (⟨c.store, outer, [.frame n c.frame c.code]⟩ : Config H)) eq⟩
   | localGet s f i v found => exact ⟨_, .get found, by simp [render, ← same]⟩
   | localSet s f i v old found => exact ⟨_, .set found, by simp [render, ← same]⟩
   | call s f i address found => exact ⟨_, .resolve found, by simp [render, ← same]⟩
+  | callIndirect s f i selector table address fn ft tableFound typeFound entry found agrees =>
+    exact reflect_indirect checked layout same (source_last ready rfl)
+      (.callIndirect s f i selector table address fn ft tableFound typeFound entry found agrees)
+  | callIndirectBounds s f i selector table tableFound entry =>
+    exact reflect_indirect checked layout same (source_last ready rfl)
+      (.callIndirectBounds s f i selector table tableFound entry)
+  | callIndirectNull s f i selector table tableFound entry =>
+    exact reflect_indirect checked layout same (source_last ready rfl)
+      (.callIndirectNull s f i selector table tableFound entry)
+  | callIndirectType s f i selector table address fn ft tableFound typeFound entry found differs =>
+    exact reflect_indirect checked layout same (source_last ready rfl)
+      (.callIndirectType s f i selector table address fn ft tableFound typeFound entry found differs)
   | invokeWasm s f address ty mod fn args found count arity =>
     have guard := single_allowed.mp (append_allowed.mp ready).2
     cases guard with
-    | invoke declared smaller =>
+    | invoke declared permitted =>
       change s = storeWithBytes base m initial bytes at same
       rw [same] at found
       change base.funcs[address.value]? = some (.wasm ty mod fn) at found
@@ -174,6 +252,30 @@ theorem readback {H : Type} {p : Program} {m : MemAddr} {base : Store H} {initia
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj found)
       subst s
       exact reflect_store layout slot (.intStoreTrap _ _ _ _ _ _ _ _ _ foundNow stored)
+  | memorySize s f a mem found =>
+    have guard := source_allowed (single_allowed.mp ready)
+    cases guard with | memorySize enabled slot =>
+      change s = storeWithBytes base m initial bytes at same
+      have foundNow := selected layout slot bytes
+      rw [same, foundNow] at found
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj found)
+      exact ⟨_, .size enabled slot, by simp only [render, ← same]; rfl⟩
+  | memoryGrow s f a mem delta r out found grown =>
+    have guard := source_last ready (op := .memoryGrow) rfl
+    cases guard with | @memoryGrow maximum enabled slot =>
+      change s = storeWithBytes base m initial bytes at same
+      have foundNow := selected layout slot bytes
+      rw [same, foundNow] at found
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj found)
+      have limit : initial.max = maximum := by simpa only [enabled, MemoryMode.matches] using matched
+      cases grown with
+      | success _ ok =>
+        have grew : Execution.Memory.grow? bytes maximum delta.toNat = some out := by
+          simpa only [limit] using ok
+        exact ⟨_, .grow enabled slot (MemoryGrow.fact (.grow delta _ grew)),
+          by simp only [render, same, update_bytes]; rfl⟩
+      | failure =>
+        exact ⟨_, .growFail enabled slot, by simp only [render, same, update_bytes]; rfl⟩
   | _ =>
     have guard := source_last ready rfl
     cases guard
@@ -186,33 +288,33 @@ theorem initial_store {H : Type} {p : Program} {m : MemAddr} {base : Store H} {i
   unfold setMemory
   rw [← allocated, List.set_getElem_self]
 
-theorem step_iff {H : Type} {p : Program} {m : MemAddr} {base : Store H} {initial : MemInst}
-    (checked : p.checkV1 m = true) (layout : Layout p base m initial) {src : State} {rank : Nat}
-    (ready : Ready p m rank initial.data.size src) {dst : Config H} :
+theorem step_iff {H : Type} {mode : MemoryMode} {calls : CallMode} {p : Program} {m : MemAddr} {base : Store H} {initial : MemInst}
+    (checked : p.checkV1 m mode calls = true) (layout : Layout p base m initial) (matched : mode.matches initial) {src : State} {rank : Nat}
+    (ready : ReadyFor mode p m calls rank initial.data.size src) {dst : Config H} :
     Step CallFrame.v1NoHost (render base m initial src) dst ↔
-      ∃ out, Edge p m src out ∧ Ready p m rank initial.data.size out ∧ dst = render base m initial out := by
+      ∃ out, EdgeAt mode p m src out ∧ ReadyFor mode p m calls rank initial.data.size out ∧ dst = render base m initial out := by
   constructor
   · intro step
-    obtain ⟨out, edge, eq⟩ := readback layout step src.bytes rfl ready.2
-    exact ⟨out, edge, ⟨(edge_extent edge).trans ready.1, preserve checked edge ready.2⟩, eq⟩
+    obtain ⟨out, edge, eq⟩ := readback checked layout matched step src.bytes rfl ready.2
+    exact ⟨out, edge, ⟨extent_preserved edge ready.1, preserve checked edge ready.2⟩, eq⟩
   · rintro ⟨out, edge, _, rfl⟩
-    exact sound checked layout edge
+    exact sound checked layout matched edge
 
-theorem run_iff {H : Type} {p : Program} {m : MemAddr} {base : Store H} {initial : MemInst}
-    (checked : p.checkV1 m = true) (layout : Layout p base m initial) {src : State} {rank : Nat}
-    (ready : Ready p m rank initial.data.size src) {dst : Config H} :
+theorem run_iff {H : Type} {mode : MemoryMode} {calls : CallMode} {p : Program} {m : MemAddr} {base : Store H} {initial : MemInst}
+    (checked : p.checkV1 m mode calls = true) (layout : Layout p base m initial) (matched : mode.matches initial) {src : State} {rank : Nat}
+    (ready : ReadyFor mode p m calls rank initial.data.size src) {dst : Config H} :
     Steps CallFrame.v1NoHost (render base m initial src) dst ↔
-      ∃ out, Runs p m src out ∧ Ready p m rank initial.data.size out ∧ dst = render base m initial out := by
+      ∃ out, RunsAt mode p m src out ∧ ReadyFor mode p m calls rank initial.data.size out ∧ dst = render base m initial out := by
   constructor
   · intro run
     induction run with
     | refl => exact ⟨src, .refl, ready, rfl⟩
     | tail _ step ih =>
       obtain ⟨middle, trace, guarded, rfl⟩ := ih
-      obtain ⟨next, edge, nextGuarded, eq⟩ := (step_iff checked layout guarded).mp step
+      obtain ⟨next, edge, nextGuarded, eq⟩ := (step_iff checked layout matched guarded).mp step
       exact ⟨next, trace.tail edge, nextGuarded, eq⟩
   · rintro ⟨out, trace, _, rfl⟩
-    exact Relation.ReflTransGen.lift (render base m initial) (fun _ _ h => sound checked layout h) _ _ trace
+    exact Relation.ReflTransGen.lift (render base m initial) (fun _ _ h => sound checked layout matched h) _ _ trace
 
 theorem loop_restart {H : Type} {s : Store H} {f : Frame} {result : Option NumType}
     {body : Wasm.V1.Expr} {saved scratch : List Value} {branchTail tail : List Admin} :
@@ -242,6 +344,15 @@ theorem function_branch_exit {H : Type} {s : Store H} {caller callee : Frame}
       Step.context (Step.frame (Step.pure (host := CallFrame.v1NoHost) s callee
         (.labelBranch results.length [] extra payload bodyTail arity)) results.length caller) saved callerTail
   · exact .context (.pure _ _ (.frameDone _ callee payload arity)) saved callerTail
+
+theorem function_fallthrough {H : Type} {s : Store H} {caller callee : Frame}
+    {saved payload : List Value} {tail : List Admin} {arity : Nat} (count : payload.length = arity) :
+    let done := (⟨s, caller, values saved ++ [.frame arity callee (values payload)] ++ tail⟩ : Config H)
+    Step CallFrame.v1NoHost
+      ⟨s, caller, values saved ++ [.frame arity callee [.label arity [] (values payload)]] ++ tail⟩ done ∧
+    Step CallFrame.v1NoHost done ⟨s, caller, values saved ++ values payload ++ tail⟩ :=
+  ⟨.context (.frame (.pure _ _ (.labelDone arity [] payload)) arity caller) saved tail,
+    .context (.pure _ _ (.frameDone arity callee payload count)) saved tail⟩
 
 theorem br_table_select_iff {H : Type} {s : Store H} {f : Frame} {saved : List Value}
     {selector : BitVec 32} {depths : List LabelIdx} {fallback : LabelIdx} {tail : List Admin} {dst : Config H} :
