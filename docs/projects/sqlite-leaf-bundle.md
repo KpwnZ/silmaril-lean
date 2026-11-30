@@ -87,6 +87,9 @@ python3 -IB tools/sqlite-leaf-bundle/check.py --et-rel "$bundle_object" \
 
 ## Adapter boundary
 
+The full [DASL v1 replay and coverage report](sqlite-leaf-bundle-dasl.md)
+uses the per-row entry point below.
+
 Import `Silmaril.Elf.LeafBundle.Thms`. The per-row entry point is
 `checkBody (signature : Signature) (slice : Slice) (body : Body signature) : Bool`.
 `Slice` supplies the exact `Extent`, independently read bytes and the

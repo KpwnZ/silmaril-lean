@@ -428,11 +428,15 @@ private def noTable (bytes : KBytes) (value : Table) (index : Nat)
     let _ ← table bytes pos
     throw (.unsupported reason)
 
-private def stringAt (bytes : KBytes) (pos : Nat) : Except Error String := do
+private def stringSpan (bytes : KBytes) (pos : Nat) : Except Error (Nat × Nat) := do
   let count ← uint bytes pos 4
   let first := pos + 4
   check (pos % 4 == 0 && first + count < bytes.len)
   check ((← uint bytes (first + count) 1) == 0)
+  return (first, count)
+
+private def stringAt (bytes : KBytes) (pos : Nat) : Except Error String := do
+  let (first, count) ← stringSpan bytes pos
   let some name := String.fromUTF8? (bytes.slice first count).toByteArray
     | throw (.malformed .invalidUtf8)
   return name
@@ -481,15 +485,22 @@ private def fieldWith {α β : Type} (bytes : KBytes) (pos : Nat)
 private def field (bytes : KBytes) (pos : Nat) : Except Error Field :=
   fieldWith bytes pos (primitiveFieldType bytes) Field.mk
 
-private def schemaWith {α β : Type} (limits : Limits) (bytes : KBytes) (value : Table)
-    (endianOf : Nat → Except Error α) (fieldAt : Nat → Except Error β) :
-    Except Error (α × List β) := do
+private def schemaFields {α : Type} (limits : Limits) (bytes : KBytes) (value : Table)
+    (endianOf : Nat → Except Error α) (checkFeatures : Unit → Except Error Unit) :
+    Except Error (α × Nat × Nat) := do
   tableShape value 4
   let endian ← endianOf (← scalar bytes value 0 2)
   let (first, count) ← vector bytes value 1 4 4
   if count > limits.fields then throw (.limit .fields)
   emptyVector bytes value 2 4 4 .customMetadata
-  emptyVector bytes value 3 8 8 .schemaFeatures
+  checkFeatures ()
+  return (endian, first, count)
+
+private def schemaWith {α β : Type} (limits : Limits) (bytes : KBytes) (value : Table)
+    (endianOf : Nat → Except Error α) (fieldAt : Nat → Except Error β)
+    (checkFeatures : Unit → Except Error Unit := fun () => emptyVector bytes value 3 8 8 .schemaFeatures) :
+    Except Error (α × List β) := do
+  let (endian, first, count) ← schemaFields limits bytes value endianOf checkFeatures
   let fields ← (List.range count).mapM fun index => do
     fieldAt (← target bytes (first + 4 * index))
   return (endian, fields)
@@ -569,6 +580,98 @@ private def messageParts (limits : Limits) (bytes : KBytes) :
   if bodyLength ≥ 2^63 then throw (.malformed .bodyLength)
   emptyVector bytes value 4 4 4 .customMetadata
   return (tag, payload, bodyLength)
+
+namespace BodyCompression
+
+public structure Metadata where
+  batch : RecordBatch
+  bodyLength : Nat
+  deriving DecidableEq, Repr
+
+public inductive MetadataError where
+  | metadata (cause : Arrow.Error)
+  | missingCompression
+  | unsupportedCodec (code : Nat)
+  | unsupportedMethod (code : Nat)
+  | nodeCount (expected actual : Nat)
+  | descriptorCount (expected actual : Nat)
+  deriving DecidableEq, Repr
+
+private def compressionFeatures (bytes : KBytes) (value : Table) : Except Arrow.Error Unit := do
+  let (first, count) ← vector bytes value 3 8 8
+  if count = 0 then return ()
+  if count ≠ 1 || (← uint bytes first 8) ≠ 2 then throw (.unsupported .schemaFeatures)
+
+/-- Refuse oversized compressed-profile metadata before validating the byte tree. -/
+private def compressedMessageParts (limits : Limits) (bytes : KBytes) :
+    Except Arrow.Error (Nat × Table × Nat) := do
+  if bytes.len > limits.metadataBytes then throw (.limit .metadataBytes)
+  messageParts limits bytes
+
+private def primitiveSchema (limits : Limits) (bytes : KBytes) : Except Arrow.Error Table := do
+  let (tag, payload, bodyLength) ← compressedMessageParts limits bytes
+  if tag ≠ 1 then throw (.unsupported (.messageKind tag))
+  if bodyLength ≠ 0 then throw (.malformed .bodyLength)
+  return payload
+
+private def littleEndian (endian : Nat) : Except Arrow.Error Unit :=
+  if endian = 0 then .ok () else .error (.unsupported (.endianness endian))
+
+/-- Admit a bodyless primitive V5 Schema with optional `COMPRESSED_BODY` (2).
+The ordinary Schema readers retain their empty feature-vector check. -/
+public def readSchema (limits : Limits) (bytes : KBytes) : Except Arrow.Error (List Field) := do
+  let payload ← primitiveSchema limits bytes
+  let (_, fields) ← schemaWith limits bytes payload littleEndian
+    (field bytes) (fun () => compressionFeatures bytes payload)
+  return fields
+
+/-- Count bytes of the field-name spans before allocating strings. Count a
+shared span each time a field references it. The schema reader diagnoses invalid
+entries. They cannot materialize a name without a successful span check. -/
+public def schemaNameBytes (limits : Limits) (bytes : KBytes) : Except Arrow.Error Nat := do
+  let payload ← primitiveSchema limits bytes
+  let (_, first, count) ← schemaFields limits bytes payload littleEndian
+    (fun () => compressionFeatures bytes payload)
+  let mut total := 0
+  for index in [0:count] do
+    let size : Except Arrow.Error Nat := do
+      let value ← table bytes (← target bytes (first + 4 * index))
+      let some name ← reference bytes value 0 | return 0
+      return (← stringSpan bytes name).2
+    if let .ok size := size then total := total + size
+  return total
+
+private def checkCompression (bytes : KBytes) (value : Table) : Except MetadataError Unit := do
+  let some pos ← (reference bytes value 3).mapError .metadata | throw .missingCompression
+  let compression ← (table bytes pos).mapError .metadata
+  (tableShape compression 2).mapError .metadata
+  -- Message.fbs defaults an omitted codec to LZ4_FRAME and method to BUFFER.
+  let codec ← (scalar bytes compression 0 1).mapError .metadata
+  if codec ≠ 1 then throw (.unsupportedCodec codec)
+  let method ← (scalar bytes compression 1 1).mapError .metadata
+  if method ≠ 0 then throw (.unsupportedMethod method)
+
+/-- Read the original nodes and wire descriptors of a V5 BUFFER/ZSTD batch.
+Cardinality is checked before enumerating either vector. -/
+public def readMetadata (limits : Limits) (fields : List Field) (bytes : KBytes) :
+    Except MetadataError Metadata := do
+  let (tag, payload, bodyLength) ← (compressedMessageParts limits bytes).mapError .metadata
+  if tag ≠ 3 then throw (.metadata (.unsupported (.messageKind tag)))
+  let vectors ← (batchVectors limits bytes payload).mapError .metadata
+  if fields.length > limits.fields || vectors.nodeCount > limits.fields then
+    throw (.metadata (.limit .fields))
+  if vectors.nodeCount ≠ fields.length then throw (.nodeCount fields.length vectors.nodeCount)
+  checkCompression bytes payload
+  (emptyVector bytes payload 4 8 8 .variadicBuffers).mapError .metadata
+  let expected := (fields.map fun field => match field.type with
+    | .int32 => 2
+    | .utf8 => 3).sum
+  if vectors.bufferCount ≠ expected then throw (.descriptorCount expected vectors.bufferCount)
+  let nodes ← ((List.range vectors.nodeCount).mapM (readNodeAt bytes vectors.nodeFirst)).mapError .metadata
+  let buffers ← ((List.range vectors.bufferCount).mapM (readBufferAt bytes vectors.bufferFirst)).mapError .metadata
+  return ⟨⟨vectors.rowCount, nodes, buffers⟩, bodyLength⟩
+
+end BodyCompression
 
 namespace RecursiveSchema.Wire
 
