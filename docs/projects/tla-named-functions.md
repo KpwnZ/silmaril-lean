@@ -156,9 +156,11 @@ behavior equation requires a witness with `IInit`, bracketed steps throughout,
 and a `memInt` trace matching up to stuttering.
 [Memory replay and equations](../../tests/semantics/tla-temporal-source/InstanceReplay.lean)
 
-The selected state certificate covers `vmem`. A value interpretation for
-`SelectSeq`, primed or action-level uses of the predecessor fragment, other
-recursive bodies, top-level named functions and refinement remain open.
+The selected state certificate covers `vmem`. The SelectSeq source adapter
+covers direct state calls. Primed or action-level uses of the predecessor
+fragment, other recursive bodies, top-level named functions and refinement
+remain open.
+[SelectSeq source adapter](tla-sequences.md#selectseq) ·
 [Pinned INSTANCE checks](../../tests/semantics/tla-named-functions/WriteThroughCache.lean) ·
 [Instance contract](tla-module-instantiation.md) ·
 [Pinned MemoryInterface](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/test-model/examples/SpecifyingSystems/CachingMemory/MemoryInterface.tla) ·
