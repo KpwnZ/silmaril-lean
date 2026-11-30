@@ -245,8 +245,9 @@ private def lowerFunction (fn : LocatedFunction FunctionStmt) :
     Except Diagnostic (Modules.Resolve.Command × List ApplicationSpans) := do
   let positional ← fn.parameters.mapM lowerParameter
   let keywordOnly ← (fn.keywordOnly.map LocatedKeywordOnly.parameters |>.getD []).mapM lowerParameter
+  let varargs := (fn.keywordOnly.bind LocatedKeywordOnly.collector).map LocatedPositionalCollector.name
   let body ← fn.body.mapM fun stmt => lowerBodyStmt stmt.span stmt.stmt
-  return (.define fn.name { positional, keywordOnly } (LoweredBody.sequence body),
+  return (.define fn.name { positional, keywordOnly, varargs } (LoweredBody.sequence body),
     body.flatMap LoweredBody.applications)
 
 private def lowerCommand (source : LocatedFileCommand) :

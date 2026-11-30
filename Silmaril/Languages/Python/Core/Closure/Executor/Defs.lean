@@ -99,6 +99,7 @@ inductive Fault where
   | unsupportedFloatOperand
   | unsupportedDictionaryOperand
   | unsupportedStockClassReceiver
+  | unsupportedEqualityOperands
   | unsupportedCallable
   | missingCode (key : Nat)
   | layoutMismatch (expected actual : Layout)
@@ -195,7 +196,8 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
       | some names => .ok names
       | none => .error (field.unavailable fn.code definition)
   | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .tuple _ | .tupleObject _
-  | .dictionary _ | .dictionaryData _ | .stockObjectClass | .stockObject _ => .error .nonFunction
+  | .dictionary _ | .dictionaryData _ | .stockObjectClass | .stockObject _
+  | .assertEqualHelper => .error .nonFunction
 
 abbrev readFreevars := readMetadata .freevars
 abbrev readCellvars := readMetadata .cellvars
@@ -280,6 +282,7 @@ def fail (heap : Heap) (stack : Stack) : Failure → Transition
   | .unsupportedFloatOperand => fault heap stack .unsupportedFloatOperand
   | .unsupportedDictionaryOperand => fault heap stack .unsupportedDictionaryOperand
   | .unsupportedStockClassReceiver => fault heap stack .unsupportedStockClassReceiver
+  | .unsupportedEqualityOperands => fault heap stack .unsupportedEqualityOperands
   | .unsupportedCallable => fault heap stack .unsupportedCallable
 
 def failDispatch (heap : Heap) (stack : Stack) : Dispatch.Failure → Transition
@@ -313,6 +316,14 @@ def callStockObject (heap : Heap) (caller : Call.Saved Continuation) (stack : St
   match heap.callStockObject arity with
   | (.ok value, reached) => (none, .receiving reached caller stack (.ok value))
   | (.error error, reached) => (none, .delivering reached stack (.error error))
+
+def invokeNative (heap : Heap) (caller : Call.Saved Continuation) (stack : Stack)
+    (arguments : List Value) : NativeCallable → Transition
+  | .stockObject => callStockObject heap caller stack arguments.length
+  | .assertEqual =>
+    match invokeAssertEqual arguments with
+    | .ok value => (none, .receiving heap caller stack (.ok value))
+    | .error error => fail heap stack error
 
 /-- Execute one transition, preserving the heap in terminal states. -/
 def advanceIn (table : CodeTable) (globals : GlobalLookup) : State → Option Transition
@@ -353,8 +364,9 @@ def advanceIn (table : CodeTable) (globals : GlobalLookup) : State → Option Tr
     | .error error => fail heap stack error
     | .ok (value, values) =>
       let caller := ⟨_, frame, continuation⟩
-      if value.isStockObjectClass then callStockObject heap caller stack values.length
-      else
+      match value.nativeCallable? with
+      | some native => invokeNative heap caller stack values native
+      | none =>
         match Dispatch.dispatch table value values heap caller stack with
         | .ok active => (some (.enter value), enter active)
         | .error error => failDispatch heap stack error
@@ -571,11 +583,11 @@ inductive StepIn (table : CodeTable) (globals : GlobalLookup) : State → Option
       Dispatch.Dispatches table values heap ⟨layout, frame, continuation⟩ stack value active →
       StepIn table globals (.running heap frame (.invoke callee arguments continuation) stack)
         (some (.enter value)) (enter active)
-  | stockObjectCall {heap stack layout} {frame : Frame layout} {callee arguments continuation values} :
-      InputsIn globals heap frame callee arguments (.ok (.stockObjectClass, values)) →
+  | nativeCall {heap stack layout} {frame : Frame layout} {callee arguments continuation values native} :
+      InputsIn globals heap frame callee arguments (.ok (NativeCallable.value native, values)) →
       StepIn table globals (.running heap frame (.invoke callee arguments continuation) stack)
-        (callStockObject heap ⟨layout, frame, continuation⟩ stack values.length).1
-        (callStockObject heap ⟨layout, frame, continuation⟩ stack values.length).2
+        (invokeNative heap ⟨layout, frame, continuation⟩ stack values native).1
+        (invokeNative heap ⟨layout, frame, continuation⟩ stack values native).2
   | callError {heap stack layout} {frame : Frame layout} {callee arguments continuation error} :
       InputsIn globals heap frame callee arguments (.error error) →
       StepIn table globals (.running heap frame (.invoke callee arguments continuation) stack)

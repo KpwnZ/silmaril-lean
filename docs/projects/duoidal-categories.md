@@ -24,9 +24,19 @@ Putting a bare monoidal category in both product slots reuses its tensor and
 unit and fixes the shape of `χ`. Coherent middle-four interchange still
 requires additional data. A braiding `c` on the shared tensor suffices
 mathematically. The middle-four map uses `id_A ⊗ c_{B,C} ⊗ id_D` with
-reassociation, and the unit comparisons come from the common unit. Lean
-verification of the braided construction is under separate assessment. The
-checked example here uses Brookes commands.
+reassociation. Import `Silmaril.Semantics.Categories.Duoidal.Braided.Defs`
+and use `Structure.ofBraided` for this same-tensor structure. It uses
+Mathlib's tensor comparison for interchange, the left unitor at the
+common unit and its inverse for the two unit maps, and the identity for
+the comparison between units. The regression checks that interchange
+on products in `Type` swaps the middle coordinates. Both tensor slots
+use the same chosen braided structure.
+[Braided construction](../../Silmaril/Semantics/Categories/Duoidal/Braided/Defs.lean) ·
+[Product regression](../../Silmaril/Proofs/Semantics/Categories/Duoidal/Braided/Regression.lean)
+
+```sh
+lake build --wfail +Silmaril.Proofs.Semantics.Categories.Duoidal.Braided.Regression
+```
 [Aguiar–Mahajan, §6.1][am] · [Garner–López Franco, Example 2][glf]
 
 ## Brookes commands
