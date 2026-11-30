@@ -160,11 +160,15 @@ theorem selected_unit_typed_proof (rows : Fin (N+1) → Plan N m) (a : Bool → 
     ValueBranches [Bit] (selectedUnitCFG rows a) (Bits m) :=
   .cfg (fun _ => U) (selectedEntry_typed a) (selectedBlocks_typed rows)
 
+theorem retract_selected_packing (rows : Fin (N+1) → Plan N m) (a : Bool → ResidualAction N m) :
+    WithGuardedTablePacking.Eqv false [Bit] (selectedUnitCFG rows a)
+      ((readSelected rows a).val.lsubst (fun _ => unpackExits (Bits m))) (Bits m) :=
+  WithGuardedTablePacking.retraction false (fun _ => U) (selectedEntry_typed a) (selectedBlocks_typed rows)
+
 theorem retract_selected (rows : Fin (N+1) → Plan N m) (a : Bool → ResidualAction N m) :
     WithPhaseUniformity.Eqv false [Bit] (selectedUnitCFG rows a)
       ((readSelected rows a).val.lsubst (fun _ => unpackExits (Bits m))) (Bits m) :=
-  WithPhaseUniformity.ofTablePacking false
-    (WithGuardedTablePacking.retraction false (fun _ => U) (selectedEntry_typed a) (selectedBlocks_typed rows))
+  WithPhaseUniformity.ofTablePacking false (retract_selected_packing rows a)
 
 theorem normalize_unit_replay_proof {rows : Fin (N+1) → Plan N m} (h : RankedHops rows)
     (entry : Bool → Fin (N+1)) :

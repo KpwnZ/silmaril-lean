@@ -1,6 +1,8 @@
 module
 
 
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Outline.Thms
+
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Thms
 
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Thms
@@ -1226,10 +1228,10 @@ private def nestedClosed (q : Bool) : Closed (nestedProbe q) where
 private def lastRequest (q : Bool) : RetainedBit.FiniteTrees.Plan 4 3 :=
   .ask true q (spinPlan 4 3) (spinPlan 4 3) (spinPlan 4 3) (spinPlan 4 3)
 
-private theorem nested_ask (q : Bool) :
-    (nestedClosed q).row ((nestedClosed q).index (0,false)) =
-      .ask false true (lastRequest q) (lastRequest q) (.stop (.exit 2 false)) (.stop (.exit 2 true)) :=
-  rfl
+private theorem nested_ask (q b : Bool) :
+    (nestedClosed q).row ((nestedClosed q).index (0,b)) =
+      .ask false true (lastRequest q) (lastRequest q) (.stop (.exit 2 false)) (.stop (.exit 2 true)) := by
+  cases b <;> rfl
 
 open RetainedBit.FiniteTrees.Silent.Cycles in
 private theorem nested_pending (q : Bool) (tag : Bool × Bool) :
@@ -1243,7 +1245,8 @@ private theorem nested_pending (q : Bool) (tag : Bool × Bool) :
   rw [Pending.pending_at_empty, Except.error.injEq]
 
 open RetainedBit.FiniteTrees.Silent.Cycles in
-example : Pending.observe (nestedProbe false).source false ≠ Pending.observe (nestedProbe true).source false := by
+private theorem nested_distinguished :
+    Pending.observe (nestedProbe false).source false ≠ Pending.observe (nestedProbe true).source false := by
   intro eq
   have seen := (nested_pending false (true,false)).2 rfl
   rw [eq, nested_pending] at seen
@@ -1360,6 +1363,94 @@ example : WithPhaseUniformity.Eqv false [Bit]
   cases b
   · exact (Pending.action_exit _ 2 true).trans (Pending.action_exit _ 2 true).symm
   · exact (Pending.spin_empty _ rfl).trans (Pending.spin_empty _ rfl).symm
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : lastRequest false ∈ Pending.Outline.requests (nestedClosed false).row := by decide
+
+private def outlinedProbe (q : Bool) : RetainedBit.FiniteTrees.Silent.Cycles.Table 2 3 where
+  start := 0
+  program i :=
+    if i = 0 then
+      .ask false (fun _ => true) (.stop fun _ => .jump 1 false) (.stop fun h => .exit 2 (h 0))
+    else if i = 1 then
+      .ask true (fun _ => q) (.stop fun _ => .jump 2 false) (.stop fun _ => .jump 2 true)
+    else .stop fun h => .jump 2 (!(h 0))
+
+private def outlinedClosed (q : Bool) : Closed (outlinedProbe q) where
+  marked s := s.1 == 2
+  closed := by cases q <;> decide
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+private theorem outlined_ask (q b : Bool) :
+    (outlinedClosed q).row ((outlinedClosed q).index (0,b)) =
+      .ask false true (.stop (.jump ((outlinedClosed q).index (1,false)) false))
+        (.stop (.jump ((outlinedClosed q).index (1,false)) false))
+        (.stop (.exit 2 false)) (.stop (.exit 2 true)) := by
+  cases b <;> rfl
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+private theorem nested_arm_observe (q : Bool) :
+    Pending.plan (nestedClosed q).row (lastRequest q) =
+      Pending.plan (outlinedClosed q).row (.stop (.jump ((outlinedClosed q).index (1,false)) false)) := by
+  rw [Pending.plan_stop, unitAction, Pending.action_jump]
+  change Pending.plan (nestedClosed q).row (.ask true q (spinPlan 4 3) (spinPlan 4 3)
+      (spinPlan 4 3) (spinPlan 4 3)) =
+    Pending.plan (outlinedClosed q).row (.ask true q (spinPlan 6 3) (spinPlan 6 3)
+      (spinPlan 6 3) (spinPlan 6 3))
+  refine (Pending.request_eq_iff_step _ _ _ _ _ _ _ _ _ _ _ _ _ _).2 ⟨rfl,rfl,?_⟩
+  intro tag pl
+  have same : Pending.plan (nestedClosed q).row (spinPlan 4 3) =
+      Pending.plan (outlinedClosed q).row (spinPlan 6 3) := by
+    rw [spinPlan, spinPlan, Pending.plan_stop, Pending.plan_stop, unitAction, unitAction]
+    apply Silmaril.Semantics.NondeterministicTrace.Tagged.outcomes_injective
+    exact (Pending.spin_empty _ rfl).trans (Pending.spin_empty _ rfl).symm
+  simpa [Pending.arm] using same
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+private theorem nested_outlined_observe (q b : Bool) :
+    Pending.observe (nestedProbe q).source b = Pending.observe (outlinedProbe q).source b := by
+  rw [show Pending.observe (nestedProbe q).source b = _ from Pending.observe_collapsed (nestedClosed q) 0 b,
+    show Pending.observe (outlinedProbe q).source b = _ from Pending.observe_collapsed (outlinedClosed q) 0 b,
+    Pending.action_jump, Pending.action_jump, nested_ask, outlined_ask]
+  refine (Pending.request_eq_iff_step _ _ _ _ _ _ _ _ _ _ _ _ _ _).2 ⟨rfl,rfl,?_⟩
+  intro tag pl
+  cases tag
+  · simpa [Pending.arm] using nested_arm_observe q
+  · have same :
+        Pending.plan (nestedClosed q).row (.stop (.exit 2 pl)) =
+          Pending.plan (outlinedClosed q).row (.stop (.exit 2 pl)) := by
+      rw [Pending.plan_stop, Pending.plan_stop, unitAction, unitAction]
+      apply Silmaril.Semantics.NondeterministicTrace.Tagged.outcomes_injective
+      exact (Pending.action_exit _ 2 pl).trans (Pending.action_exit _ 2 pl).symm
+    cases pl <;> exact same
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example (q : Bool) :
+    WithPhaseUniformity.Eqv false [Bit] (nestedProbe q).source (outlinedProbe q).source (Bits 3) :=
+  (Pending.Outline.source_observe_eq_iff_replay _ _).1 (nested_outlined_observe q)
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example (q : Bool) :
+    Valid (nestedProbe q).source_typed.hasType (outlinedProbe q).source_typed.hasType :=
+  (Pending.Outline.source_observe_eq_iff_valid _ _).1 (nested_outlined_observe q)
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : ¬ WithPhaseUniformity.Eqv false [Bit] (nestedProbe false).source (nestedProbe true).source (Bits 3) :=
+  fun replay => nested_distinguished ((Pending.Outline.source_observe_eq_iff_replay _ _).2 replay false)
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example (q : Bool) (r : Except Pending.RequestTag TwoExitPoll.Result) (w : Word) :
+    (r, FreeMonoid.of (event false true (false,true)) * (FreeMonoid.of (event true q (true,false)) * w)) ∉
+      (Pending.observe (nestedProbe q).source false).outcomes := by
+  rw [show Pending.observe (nestedProbe q).source false = _ from Pending.observe_collapsed (nestedClosed q) 0 false,
+    Pending.action_jump, nested_ask, Pending.exchange_reply]
+  change (r, FreeMonoid.of (event true q (true,false)) * w) ∉
+      (Pending.plan (nestedClosed q).row
+        (.ask true q (spinPlan 4 3) (spinPlan 4 3) (spinPlan 4 3) (spinPlan 4 3))).outcomes
+  rw [Pending.exchange_reply]
+  change (r,w) ∉ (Pending.plan (nestedClosed q).row (spinPlan 4 3)).outcomes
+  rw [spinPlan, Pending.plan_stop, unitAction, Pending.spin_empty _ rfl]
+  exact Set.notMem_empty _
 
 end MixedSilentCycles
 
