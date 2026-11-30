@@ -151,9 +151,22 @@ private def parseModule (eofByte : Nat)
     | .inline _ closeSpan _ _ => closeSpan
   return (⟨⟨keywordSpan.startByte, endSpan.endByte⟩, keywordSpan, name, body⟩, rest)
 
+private def parseMacroItem (eofByte : Nat) (visibility : Option Visibility)
+    (trees : List TokenTree) : Except Diagnostic (MacroItem × List TokenTree) := do
+  let (invocation, rest) ← parseBareMacroInvocationPrefix eofByte trees
+  if let some visibility := visibility then
+    let span := match visibility with
+      | .pub span => span
+      | .restricted pubSpan _ _ _ closeSpan => ⟨pubSpan.startByte, closeSpan.endByte⟩
+    throw ⟨.parse, .unsupported, span, none, "visibility is not allowed on macro invocation items"⟩
+  match invocation.payload.delimiter, rest with
+  | .brace, _ => return (⟨invocation, none⟩, rest)
+  | _, .leaf semiSpan (.punct ';' _) :: rest => return (⟨invocation, some semiSpan⟩, rest)
+  | _, _ => throw (expectedItemSyntax eofByte rest "; after macro invocation")
+
 private def parseItemBody (eofByte : Nat)
     (parseContents : Nat → List TokenTree → Except Diagnostic (List Attribute × List (Decorated Item)))
-    (trees : List TokenTree) :
+    (visibility : Option Visibility) (trees : List TokenTree) :
     Except Diagnostic (Item × List TokenTree) :=
   match trees with
   | .leaf _ (.word "fn") :: _ =>
@@ -168,7 +181,9 @@ private def parseItemBody (eofByte : Nat)
     (parseModule eofByte parseContents span rest).map fun (item, rest) => (.modItem item, rest)
   | .leaf span (.word "unsafe") :: .leaf _ (.word "mod") :: _ =>
     .error ⟨.parse, .unsupported, span, none, "unsafe modules are outside this fragment"⟩
-  | _ => .error (expectedItemSyntax eofByte trees "fn, struct, use, enum, or mod item")
+  | .leaf _ (.word _) :: _ | .leaf _ (.punct ':' _) :: _ =>
+    (parseMacroItem eofByte visibility trees).map fun (item, rest) => (.macroItem item, rest)
+  | _ => .error (expectedItemSyntax eofByte trees "fn, struct, use, enum, mod, or macro invocation item")
 
 private def parseDecoratedItem (eofByte : Nat) :
     Nat → List Attribute → List TokenTree → Except Diagnostic (Decorated Item × List TokenTree)
@@ -177,7 +192,7 @@ private def parseDecoratedItem (eofByte : Nat) :
   | fuel + 1, attrs, trees => do
     let (decoration, rest) ← decorate attrs trees
     let (item, rest) ← parseItemBody eofByte (fun innerEof children =>
-      ItemSequence.parseModule innerEof children (parseDecoratedItem innerEof fuel)) rest
+      ItemSequence.parseModule innerEof children (parseDecoratedItem innerEof fuel)) decoration.visibility rest
     return (⟨decoration, item⟩, rest)
 
 -- Only entering a physical module brace group spends nesting fuel. Every such

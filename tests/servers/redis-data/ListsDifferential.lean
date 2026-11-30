@@ -90,6 +90,8 @@ private def jsonValue : Option Value → Json
   | none => .null
   | some (.string value) => Json.mkObj [("string", jsonBytes value)]
   | some (.list head tail) => Json.mkObj [("list", toJson ((head :: tail).map jsonBytes))]
+  | some (.hash hash) => Json.mkObj [("hash", toJson (hash.entries.map fun (field, value) =>
+      [jsonBytes field, jsonBytes value]))]
 
 private def a : Key := [0, 255]
 private def b : Key := []

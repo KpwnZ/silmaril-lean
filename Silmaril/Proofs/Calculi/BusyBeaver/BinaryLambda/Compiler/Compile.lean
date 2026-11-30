@@ -10,7 +10,7 @@ open Nat.Partrec (Code)
 
 namespace Silmaril.Calculi.BusyBeaver.BinaryLambda.Compiler.Proofs
 
-private theorem evaln_hit (c : Code) (n : Nat) :
+theorem evaln_hit (c : Code) (n : Nat) :
     (c.eval n).Dom ↔ ∃ k, (c.evaln k n).isSome = true := by
   rw [Part.dom_iff_mem]
   constructor
@@ -45,7 +45,7 @@ theorem compileWith_exact {q : Code} (hq : TestCode q) (c : Code) (n : Nat) :
   rw [halt, hSearch, evaln_hit]
   simp [boundedHit, input, Nat.unpair_pair, Denumerable.ofNat_encode]
 
-private theorem encode_numeral_computable :
+theorem encode_numeral_computable :
     Computable (fun n : Nat => encode (ofSKI (SKI.toChurch n))) := by
   let leadingBits : List Bool := [false, true] ++ encode successor
   have append : Computable (fun xs : List Bool => leadingBits ++ xs) :=
