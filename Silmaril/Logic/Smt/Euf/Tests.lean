@@ -1,6 +1,8 @@
 module
 
 import Silmaril.Logic.Smt.Euf.Thms
+import all Silmaril.Logic.Smt.Euf.Finite.Thms
+meta import Silmaril.Logic.Smt.Euf.Finite.Thms
 import Silmaril.Logic.Smt.DPLLT.Euf.Thms
 
 namespace Silmaril.Logic.Smt.Euf.Tests
@@ -11,6 +13,9 @@ private abbrev sig : Uflia.Signature Unit := ⟨fun _ _ _ => Fin 6⟩
 -- arities and sort profiles independently before calling this matcher.
 private def matchOp : OpMatch sig := fun a b =>
   if h : (a : Fin 6) = b then some ⟨heq_of_eq h⟩ else none
+
+private theorem matchOp_self : Finite.MatchesSelf matchOp := fun op => by
+  simp [matchOp]
 
 private abbrev sort : Uflia.SortCode Unit := .user ()
 private abbrev Ground := Term sig sort
@@ -49,6 +54,17 @@ private theorem problem_user : problem.UsesUserSorts := by
 example : problem.Collapsed :=
   (Problem.unsat_iff_collapsed problem_user).mp (checkConflict_sound matchOp (c := conflict) (by decide))
 
+private def resultIndex {p : Problem sig} : Finite.Result p → Option Nat
+  | .conflict i _ => some i.val
+  | .sat _ => none
+
+-- The first disequality remains open. Symmetry, transitivity and two levels of
+-- ordered congruence are needed to close the second.
+example : resultIndex (Finite.solve matchOp matchOp_self problem problem_user) = some 1 := by
+  decide +kernel
+
+#guard resultIndex (Finite.solve matchOp matchOp_self problem problem_user) == some 1
+
 private def table : Array (Atom sig) := (problem.equalities ++ problem.disequalities).toArray
 private def atomMap : DPLLT.AtomMap sig := ⟨table.map Atom.toSmt⟩
 private def lookup (i : atomMap.Index) : Atom sig :=
@@ -64,7 +80,23 @@ example : DPLLT.ValidClause atomMap trail.blockingClause := by
   · change problem.Collapsed
     exact checkConflict_collapsed matchOp (c := conflict) (by decide)
 
+private def learned : Option (PLift (DPLLT.ValidClause atomMap trail.blockingClause)) :=
+  match Finite.solve matchOp matchOp_self problem problem_user with
+  | .conflict i derived =>
+    some ⟨DPLLT.valid_blockingClause_of_euf_collapsed trail lookup
+      (fun l _ => Array.getElem_map _ l.atom.isLt) (Finite.conflict_collapsed i derived)⟩
+  | .sat _ => none
+
+example : learned.isSome = true := by decide +kernel
+
 private abbrev satisfiable : Problem sig := ⟨problem.equalities, [⟨sort, a, d⟩]⟩
+
+private theorem satisfiable_user : satisfiable.UsesUserSorts := by
+  intro e he
+  apply problem_user e
+  simp only [List.cons_append, List.nil_append, List.mem_cons,
+    List.not_mem_nil, or_false] at he ⊢
+  exact he.imp_right (Or.imp_right Or.inl)
 
 private def separatingModel : Uflia.Model sig where
   carriers := ⟨fun _ => Bool, fun _ => ⟨false⟩⟩
@@ -74,13 +106,7 @@ private def separatingModel : Uflia.Model sig where
     | .user _ => op == 3
 
 example : satisfiable.toSmt.Sat := by
-  have pure : satisfiable.UsesUserSorts := by
-    intro e he
-    apply problem_user e
-    simp only [List.cons_append, List.nil_append, List.mem_cons,
-      List.not_mem_nil, or_false] at he ⊢
-    exact he.imp_right (Or.imp_right Or.inl)
-  apply (Problem.sat_iff_not_collapsed pure).mpr
+  apply (Problem.sat_iff_not_collapsed satisfiable_user).mpr
   rintro ⟨e, he, closes⟩
   have assumed (a : Atom sig) (ha : a ∈ satisfiable.equalities) :
       separatingModel.Holds (Atom.toSmt a) := by
@@ -92,6 +118,48 @@ example : satisfiable.toSmt.Sat := by
   change false = true at same
   cases same
 
+private def satResult := Finite.solve matchOp matchOp_self satisfiable satisfiable_user
+
+example : resultIndex satResult = none := by decide +kernel
+
+example : satisfiable.toSmt.Sat := by
+  have hg : resultIndex satResult = none := by decide +kernel
+  cases h : satResult with
+  | sat model => exact model
+  | conflict i _ => simp [h, resultIndex] at hg
+
+-- A permutation of distinct arguments does not make two applications congruent.
+private abbrev ordered : Problem sig := ⟨[], [⟨sort, f a d, f d a⟩]⟩
+
+private theorem ordered_user : ordered.UsesUserSorts := by
+  intro e he
+  obtain rfl := List.mem_singleton.mp he
+  simp [Atom.UsesUserSorts, Term.UsesUserSorts, a, d, constant, f, Fin.forall_fin_succ]
+
+example : resultIndex (Finite.solve matchOp matchOp_self ordered ordered_user) = none := by
+  decide +kernel
+
+-- One symbol ID can occur at distinct profiles. The enclosing result sort
+-- agrees, but the two ordered input profiles differ.
+private abbrev twoSortSig : Uflia.Signature Bool := ⟨fun _ _ _ => Unit⟩
+private def matchUnit : OpMatch twoSortSig := fun _ _ => some ⟨HEq.rfl⟩
+
+private def profiled (name : Bool) : Term twoSortSig (.user false) :=
+  .app () (n := 1) (w := fun _ => Uflia.SortCode.user name) fun _ =>
+    .app () (n := 0) (w := Fin.elim0) (fun i => i.elim0)
+
+private abbrev profiles : Problem twoSortSig :=
+  ⟨[], [⟨.user false, profiled false, profiled true⟩]⟩
+
+private theorem profiles_user : profiles.UsesUserSorts := by
+  intro e he
+  obtain rfl := List.mem_singleton.mp he
+  simp [Atom.UsesUserSorts, Term.UsesUserSorts, profiled]
+
+example : (match Finite.solve matchUnit (fun _ => rfl) profiles profiles_user with
+    | .sat _ => true
+    | .conflict .. => false) = true := by decide +kernel
+
 -- A named user sort with no ground terms still has an inhabited carrier in the model.
 private abbrev emptySig : Uflia.Signature Unit := ⟨fun _ _ _ => Empty⟩
 private abbrev emptyProblem : Problem emptySig := ⟨[], []⟩
@@ -101,11 +169,29 @@ example : ∃ M : Uflia.Model emptySig, emptyProblem.toSmt.Holds M ∧ Nonempty 
     (fun ⟨_, h, _⟩ => nomatch h)
   exact ⟨M, hM, M.carriers.nonempty ()⟩
 
+private def emptyOp : OpMatch emptySig := fun a _ => nomatch a
+
+example : (match Finite.solve emptyOp (fun a => nomatch a) emptyProblem
+    (fun _ h => nomatch h) with
+    | .sat _ => true
+    | .conflict .. => false) = true := by decide +kernel
+
 -- A user-sorted result cannot hide a Boolean argument inside the pure fragment.
 private def boolConstant : Term sig .bool :=
   .app (0 : Fin 6) (n := 0) (w := Fin.elim0) (fun i => i.elim0)
 private def mixed : Ground :=
   .app (4 : Fin 6) (n := 1) (w := fun _ => Uflia.SortCode.bool) (fun _ => boolConstant)
+
+private def intConstant : Term sig .int :=
+  .app (0 : Fin 6) (n := 0) (w := Fin.elim0) (fun i => i.elim0)
+
+private def mixedInt : Ground :=
+  .app (4 : Fin 6) (n := 1) (w := fun _ => Uflia.SortCode.int) (fun _ => intConstant)
+
+example : ¬ Term.UsesUserSorts mixedInt := by
+  intro h
+  obtain ⟨u, hu⟩ := (h.2 0).1
+  cases hu
 
 example : ¬ Term.UsesUserSorts mixed := by
   intro h
@@ -147,3 +233,19 @@ end Silmaril.Logic.Smt.Euf.Tests
 /-- info: 'Silmaril.Logic.Smt.DPLLT.valid_blockingClause_of_euf_collapsed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms Silmaril.Logic.Smt.DPLLT.valid_blockingClause_of_euf_collapsed
+
+/-- info: 'Silmaril.Logic.Smt.Euf.Finite.mem_table_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Silmaril.Logic.Smt.Euf.Finite.mem_table_iff
+
+/-- info: 'Silmaril.Logic.Smt.Euf.Finite.solve' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Silmaril.Logic.Smt.Euf.Finite.solve
+
+/-- info: 'Silmaril.Logic.Smt.Euf.Finite.table_fixed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Silmaril.Logic.Smt.Euf.Finite.table_fixed
+
+/-- info: 'Silmaril.Logic.Smt.Euf.Finite.conflict_collapsed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Silmaril.Logic.Smt.Euf.Finite.conflict_collapsed

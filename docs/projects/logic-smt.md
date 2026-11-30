@@ -273,17 +273,46 @@ user carriers are term quotients with an extra default point, including for
 sorts without ground terms. `exists_model_eval_eq_iff_closure` identifies
 exactly the equalities that hold between covered terms in this model.
 
-`DPLLT.Trail.toEuf` reads signed assumptions as EUF constraints.
-`valid_blockingClause_of_euf_collapsed` turns a collapse into a theory-valid
-blocking clause when the atom table agrees with the translated EUF atoms.
-Finite subterm saturation, its termination bound, and automatic receipt
-generation are follow-on work. Replay currently checks supplied receipts.
+`Finite.solve` enumerates the sorted subterms of both sides of every input
+atom and saturates pairs from their finite set. Each round retains existing
+pairs and adds reflexivity, input equalities, symmetry, transitivity, and
+congruence for represented applications with matching ordered profiles.
+An unsuccessful fixed-point check forces a strict increase in table
+cardinality. The proof bounds these increases by the square of the number
+of distinct subterms and proves the final table is closed, including at zero
+remaining fuel (`Finite.table_fixed`). The signature itself can be infinite.
+[Finite definitions](../../Silmaril/Logic/Smt/Euf/Finite/Defs.lean)
+
+The policy requires decidable equality of user sort names and an Egg symbol
+matcher that succeeds on self-comparisons. Each successful comparison still
+carries checked equality evidence. `Finite.mem_table_iff` identifies the
+resulting relation with global Egg closure at represented endpoints. Its
+completeness proof extends the represented applications to a sorted Egg
+algebra by interpreting each term as its class row and using a default row
+for unrepresented inputs.
+[Finite theorems and policy](../../Silmaril/Logic/Smt/Euf/Finite/Thms.lean)
+
+`Finite.Result.conflict` returns the first collapsed input disequality by
+index, together with its kernel-checked Egg derivation. The derivation is a
+Lean proof field. The earlier `Euf.Conflict` interface accepts replay receipts
+in data form. `Finite.conflict_collapsed` feeds the derived equality into
+`DPLLT.valid_blockingClause_of_euf_collapsed` after `DPLLT.Trail.toEuf`
+translates the trail and the caller establishes atom-table alignment.
 [DPLL(T) EUF adapter](../../Silmaril/Logic/Smt/DPLLT/Euf/Thms.lean)
 
-The regressions cover a satisfiable conjunction, a user sort without ground
-terms, a mixed-sort term outside the fragment, and nested congruence yielding a
-blocking clause. They also reject a wrong disequality, a broken transitivity
-join, and a certificate with a missing premise. Run them with
+`Finite.Result.sat` uses the absence of any collapsed input disequality and
+the quotient theorem to prove that an existing `Uflia.Model` satisfies the
+conjunction. A model-producing DPLL(T) oracle would also need a model value
+and proof that it realizes the trail. The SAT guarantee requires
+`Problem.UsesUserSorts` for the entire input, including nested arguments. The
+finite table computes equational consequences even over a mixed signature.
+[Ground EUF bridge](../../Silmaril/Logic/Smt/Euf/Thms.lean) · [DPLL(T) calculus](dpllt-calculus.md)
+
+The regressions reduce the policy on a nested congruence conflict, its
+blocking clause, and satisfiable problems, including applications with
+permuted arguments and symbols shared across distinct profiles. They check
+exclusion of nested Bool and Int arguments, inhabitation of a user sort without
+ground terms, and rejection of malformed replay receipts. Run them with
 `lake build --wfail +Silmaril.Logic.Smt.Euf.Tests`.
 [Regression module](../../Silmaril/Logic/Smt/Euf/Tests.lean)
 
