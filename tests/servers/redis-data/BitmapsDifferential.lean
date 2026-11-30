@@ -3,6 +3,8 @@ module
 import Lean.Data.Json.FromToJson
 import Silmaril.Servers.Redis.Data.Bitmaps.Defs
 meta import Silmaril.Servers.Redis.Data.Bitmaps.Defs
+import Silmaril.Servers.Redis.Data.Hash.Defs
+meta import Silmaril.Servers.Redis.Data.Hash.Defs
 
 set_option autoImplicit false
 
@@ -68,6 +70,8 @@ private def jsonValue : Option Value → Json
   | none => .null
   | some (.string value) => Json.mkObj [("string", jsonBytes value)]
   | some (.list head tail) => Json.mkObj [("list", toJson ((head :: tail).map jsonBytes))]
+  | some (.hash hash) => Json.mkObj [("hash", toJson (hash.entries.map fun (field, value) =>
+      [jsonBytes field, jsonBytes value]))]
 
 private def k : Key := [0, 255]
 private def l : Key := []
@@ -91,6 +95,12 @@ private def set (key : Key) (value : Bytes) : Sample :=
 
 private def lpush (key : Key) : Sample :=
   data [bytes "LPUSH", key, [13, 10]] (.lpush key [13, 10] [])
+
+private def hset (key : Key) : Sample :=
+  ([bytes "HSET", key, [2], [13, 10], [1], []], fun store =>
+    match Silmaril.Servers.Redis.Data.Hash.execute store (.hset key ([2], [13, 10]) [([1], [])]) with
+    | .ok (.exact reply, next) => (jsonReply reply, next)
+    | _ => (.str "unexpected HSET result", store))
 
 private def bitmap (command : Command) : Sample :=
   (argv command, fun store =>
@@ -130,7 +140,11 @@ private def cases : List Sample :=
     [.bitop op dest k [l, missing], .bitop op dest missing [l, k],
      .bitop op dest k [k, k, l]]) ++
   bitmaps [.bitop .not k k [], .bitop .xor l k [l, k], .bitop .and dest k [missing],
-   .bitop .one dest l [], .bitop .or dest missing []]
+   .bitop .one dest l [], .bitop .or dest missing []] ++
+  [hset dest] ++
+  bitmaps [.getbit dest 0, .setbit dest 0 1, .bitcount dest none, .bitpos dest 0 .whole,
+    .bitop .not k dest [], .bitop .or dest k [dest], .bitop .or dest missing []] ++
+  [hset dest, bitmap (.bitop .or dest k [])]
 
 public def main : IO Unit := do
   let mut store := Store.empty

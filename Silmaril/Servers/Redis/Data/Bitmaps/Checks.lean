@@ -100,4 +100,15 @@ example : step limits wrongType (.bitop .or other missing []) =
 example : step limits empty (.bitop .not key key []) =
     (.ok (.integer 0), empty.write key none) := rfl
 
+private def hashStore : Store :=
+  sample.write other (some (.hash ⟨[([1], [2])], by decide, by decide⟩))
+
+example : step limits hashStore (.setbit other 0 1) = (.error .wrongType, hashStore) := rfl
+example : step limits hashStore (.bitop .or other key [other]) =
+    (.error .wrongType, hashStore) := rfl
+example : step limits hashStore (.bitop .or other key []) =
+    (.ok (.integer 2), hashStore.setString other [129, 240]) := rfl
+example : step limits hashStore (.bitop .or other missing []) =
+    (.ok (.integer 0), hashStore.write other none) := rfl
+
 end Silmaril.Servers.Redis.Data.Bitmaps

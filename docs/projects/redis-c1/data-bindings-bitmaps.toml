@@ -16,7 +16,7 @@ bitmap_default_roaring = false
 proto_max_bulk_len = { default = 536870912, min = 1048576, max = 9223372036854775807 }
 observations = ["logical reply or handler error", "logical key/type/byte contents after each step"]
 assumptions = [
-  "One finite database of shared Data.Value strings and nonempty lists, with no expiry, evictions, allocation failures, or external mutations.",
+  "One finite database of shared Data.Value strings, nonempty lists, and nonempty hashes, with no expiry, evictions, allocation failures, or external mutations.",
   "Admitted decoded commands, with recognized operation and unit tokens. Numeric arguments are canonical mathematical integers, including signed 64-bit overflow cases.",
   "Existing string lengths can exceed the current bulk limit and are at most LONG_MAX / 8, the range normalizer's source precondition.",
 ]
@@ -45,7 +45,7 @@ fixture = "tests/servers/redis-data/BitmapsDifferential.lean"
 runner = "tests/servers/redis-data/check_bitmaps.py"
 command = "python3 -B tests/servers/redis-data/check_bitmaps.py"
 proto_max_bulk_len = 1048576
-observations = ["integer replies and handler errors", "type and contents of fixture keys", "total key count"]
+observations = ["integer replies and handler errors", "type and contents of fixture keys, including hash fields independent of order", "total key count"]
 
 [[forms]]
 inventory_entry = "getbit"
