@@ -74,8 +74,20 @@ example : step base (.zcard key) = (.ok (.integer 0), base) := rfl
 example : step populated (.zrank key [0, 255] true) =
     (.ok (.array [.integer 2, .score one]), populated) := rfl
 
+example : step populated (.zrank key [0, 255] false) = (.ok (.integer 2), populated) := rfl
+example : step populated (.zrevrank key [255] true) =
+    (.ok (.array [.integer 1, .score one]), populated) := rfl
 example : step populated (.zrevrank key [255] false) = (.ok (.integer 1), populated) := rfl
-example : step populated (.zrevrank key [7] true) = (.ok .null, populated) := rfl
+
+example : step base (.zrank key [7] false) = (.ok .null, base) := rfl
+example : step base (.zrank key [7] true) = (.ok .nullArray, base) := rfl
+example : step base (.zrevrank key [7] false) = (.ok .null, base) := rfl
+example : step base (.zrevrank key [7] true) = (.ok .nullArray, base) := rfl
+
+example : step populated (.zrank key [7] false) = (.ok .null, populated) := rfl
+example : step populated (.zrank key [7] true) = (.ok .nullArray, populated) := rfl
+example : step populated (.zrevrank key [7] false) = (.ok .null, populated) := rfl
+example : step populated (.zrevrank key [7] true) = (.ok .nullArray, populated) := rfl
 
 example : step populated (.zcount key ⟨minScore, true⟩ ⟨maxScore, true⟩) =
     (.ok (.integer 3), populated) := rfl

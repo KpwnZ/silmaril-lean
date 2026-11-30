@@ -41,4 +41,12 @@ theorem exec_iff_denoteBody (program : Program) (available : List DeclarationId)
   ⟨Proofs.Languages.Starlark.Functions.denote_eq_of_exec,
     fun h => h ▸ Proofs.Languages.Starlark.Functions.exec_denote program available body state⟩
 
+/-- Native expressions use the same closure semantics as the body denotation. -/
+theorem execExpr_iff_denoteExpr (program : Program) (available : List DeclarationId)
+    (expression : Lowering.Expr) (state : State) (out : Outcome Lists.Value) :
+    ExecExpr program available state expression out ↔
+      Lowering.denoteExprWith program available
+        (fun plan => denoteBody program (withoutDeclaration available plan.id) plan.body) expression state = out :=
+  Proofs.Languages.Starlark.Functions.execExpr_iff_denoteExpr program available expression state out
+
 end Silmaril.Languages.Starlark.Functions

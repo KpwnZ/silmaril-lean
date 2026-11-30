@@ -287,6 +287,52 @@ theorem transfer_replay {κ K : Type 1} {P : FlatInstitution.Signature.{0, 0} κ
       simpa only [headBody, Identity.Row.step, Identity.activeStep, bind_assoc, pure_bind, liftPure,
         Function.comp_apply, Sum.map_inr, Identity.encodePhase, encodePhase, Row.code] using actual
 
+section Lexical
+
+variable {κ V K : Type 1} [DecidableEq V] [DecidableEq K]
+  {P : FlatInstitution.Signature.{0, 0} κ} {seed : V}
+  {names : Fin ((layout slots).length + 2) ≃ K} {graph : CFG V K P.Instr}
+  {literals : P.Instr → Option Bool}
+  {A : Syntax.Ty} (m : Machine P.Instr slots A)
+  (codes : Fin (layout slots).length → Flat P.Instr ((layout slots).length + 2) 2)
+  (readback : Recognize.LexicalNumberedReadback (P := P) (seed := seed) (names := names) graph ⟨.br 0 (.pair (.bv 0) .unit), codes⟩)
+  (input : V → Value Runtime) (entry : Payload Bit)
+
+local notation "instr" => rawWithLiterals literals
+local notation "I" => numberedInterface (κ := κ) seed names
+local notation "out" => fun q => FiniteCFG.packedTreeOutput (treeExitNumber (Interface.exits (I)) q)
+
+include readback in
+theorem lexical_tree_of_readback (configs : ConfigurationEnumeration (layout slots))
+    (seedValue : input seed = encodeValue ULift.up entry.val)
+    (rows : ∀ i, m.RowReplay entry names literals i (codes i)) :
+    (CFG.Cyclic.runSSA (treeModel instr) graph input >>= fun p => pure (out p)) =
+      m.tree configs entry ⟨0, entry⟩ := by
+  have start : graph.entry.evalJump (treeModel instr) input =
+      pure (encodePhase names (phaseAt (A := A) (⟨0, entry⟩ : Packet (layout slots)))) := by
+    rw [readback.entry_eval instr input (fun _ => encodeValue ULift.up entry.val) (fun _ => seedValue.symm)]
+    simp only [Flat.erase, Morphism.CaseSSA.erase, region,
+      LambdaSSA.Semantics.Interaction.term, pure_bind, phaseAt, encodePhase]
+    exact congrArg pure (Identity.restore_block names 0 (.pair (encodeValue ULift.up entry.val) .unit))
+  have transfer (phase : Phase (layout slots) A) :
+      (m.rawStep entry phase >>= liftPure (Sum.map id (encodePhase names))) =
+        mapReturn (CFG.Cyclic.stepSSA (treeModel instr) graph.blocks input)
+          (liftPure out) (encodePhase names phase) := by
+    rcases phase with ⟨result | ⟨i, packet⟩⟩
+    · simp only [Machine.rawStep, pure_bind, liftPure, Function.comp_apply, Sum.map_inl, id_eq]
+      exact (readback.exit_eval instr input (packetValue result) result.1).symm
+    · let env : Env Runtime := fun _ => .unit
+      change _ = mapReturn (CFG.Cyclic.stepSSA (treeModel instr) graph.blocks input)
+        (liftPure out) (names (i.castAdd 2), Value.pair (encodeValue ULift.up packet.val) .unit)
+      unfold mapReturn
+      rw [readback.block_eval instr input env]
+      simp only [bind_assoc, pure_bind, Sum.elim_inr, Function.comp_apply]
+      exact rows i packet env
+  exact (Guarded.lexical_tree_of_steps (P := P) graph (I).exits input _ (m.rawStep entry)
+    (encodePhase names) start transfer).trans (congrFun (normalize m entry configs) _)
+
+end Lexical
+
 section Readback
 
 variable {κ V K : Type 1} [DecidableEq V] [DecidableEq K]
@@ -309,29 +355,9 @@ theorem named_tree_of_readback (configs : ConfigurationEnumeration (layout slots
     (seedValue : input seed = encodeValue ULift.up entry.val)
     (rows : ∀ i, m.RowReplay entry names literals i (codes i)) :
     LiveOut.observeRaw instr (I).exits (fun k => (fields k).map Prod.fst) source input =
-      m.tree configs entry ⟨0, entry⟩ := by
-  have start : admitted.versioned.source.entry.evalJump (treeModel instr) store =
-      pure (encodePhase names (phaseAt (A := A) (⟨0, entry⟩ : Packet (layout slots)))) := by
-    rw [readback.entry_eval instr store (fun _ => encodeValue ULift.up entry.val) (fun _ => seedValue.symm)]
-    simp only [Flat.erase, Morphism.CaseSSA.erase, region,
-      LambdaSSA.Semantics.Interaction.term, pure_bind, phaseAt, encodePhase]
-    exact congrArg pure (Identity.restore_block names 0 (.pair (encodeValue ULift.up entry.val) .unit))
-  have transfer (phase : Phase (layout slots) A) :
-      (m.rawStep entry phase >>= liftPure (Sum.map id (encodePhase names))) =
-        mapReturn (CFG.Cyclic.stepSSA (treeModel instr) admitted.versioned.source.blocks store)
-          (liftPure out) (encodePhase names phase) := by
-    rcases phase with ⟨result | ⟨i, packet⟩⟩
-    · simp only [Machine.rawStep, pure_bind, liftPure, Function.comp_apply, Sum.map_inl, id_eq]
-      exact (readback.exit_eval instr store (packetValue result) result.1).symm
-    · let env : Env Runtime := fun _ => .unit
-      change _ = mapReturn (CFG.Cyclic.stepSSA (treeModel instr) admitted.versioned.source.blocks store)
-        (liftPure out) (names (i.castAdd 2), Value.pair (encodeValue ULift.up packet.val) .unit)
-      unfold mapReturn
-      rw [readback.block_eval instr store env]
-      simp only [bind_assoc, pure_bind, Sum.elim_inr, Function.comp_apply]
-      exact rows i packet env
-  exact (Guarded.observe_eq_of_steps (a := admitted) (input := store) _ (m.rawStep entry)
-    (encodePhase names) start transfer).trans (congrFun (normalize m entry configs) _)
+      m.tree configs entry ⟨0, entry⟩ :=
+  (admitted.observe_versionedRaw instr store).symm.trans
+    (lexical_tree_of_readback m codes readback.lexical store entry configs seedValue rows)
 
 end Readback
 

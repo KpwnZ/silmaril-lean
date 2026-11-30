@@ -1,0 +1,64 @@
+schema = 1
+status = "experimental"
+release = "8.12.0"
+server_commit = "215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2"
+reference = "reference.json"
+inventory = "inventory.json"
+typed_family = "data-bindings-sets.toml"
+profile = "experimental/set-argv.md"
+upstream_refinement = "unproved"
+excluded_commands = [
+  "saddex", "sexpire", "sexpireat", "sexpiretime", "spersist", "spexpire",
+  "spexpireat", "spexpiretime", "spttl", "sscan", "sttl",
+]
+excluded_forms = ["SUNIONCARD with APPROX"]
+
+[model]
+defs = "Silmaril/Servers/Redis/SetArgv/Defs.lean"
+theorems = "Silmaril/Servers/Redis/SetArgv/Thms.lean"
+kernel_examples = "Silmaril/Servers/Redis/SetArgv/Checks.lean"
+framing = "Silmaril.Servers.Redis.Wire.readFrame"
+grammar = "Silmaril.Servers.Redis.SetArgv.Parses"
+decoder = "Silmaril.Servers.Redis.SetArgv.decode"
+driver = "Silmaril.Servers.Redis.SetArgv.driveFrame"
+choice_checker = "Silmaril.Servers.Redis.SetArgv.driveFrameWith"
+handler = "Silmaril.Servers.Redis.Data.Sets.atomic"
+
+[empirical]
+kind = "pinned binary differential with reply choices replayed in Lean and explicit boundary probes"
+runtime_pin = "reference.json#runtime.image"
+runner = "tests/servers/redis-data/check_set_argv.py"
+command = "python3 -B tests/servers/redis-data/check_set_argv.py"
+observations = ["RESP2 replies", "logical type and byte contents of fixture keys", "total key count", "pipelined suffix"]
+
+[[empirical.configuration]]
+name = "intset and listpack"
+set_max_intset_entries = 512
+set_max_listpack_entries = 128
+first_encodings = ["intset", "listpack", "intset", "intset"]
+
+[[empirical.configuration]]
+name = "hashtable"
+set_max_intset_entries = 0
+set_max_listpack_entries = 0
+first_encodings = ["hashtable", "hashtable", "hashtable", "hashtable"]
+
+[forms]
+sadd = "SADD key member [member ...]"
+srem = "SREM key member [member ...]"
+scard = "SCARD key"
+sismember = "SISMEMBER key member"
+smismember = "SMISMEMBER key member [member ...]"
+smove = "SMOVE source destination member"
+smembers = "SMEMBERS key"
+sdiff = "SDIFF key [key ...]"
+sinter = "SINTER key [key ...]"
+sunion = "SUNION key [key ...]"
+sdiffstore = "SDIFFSTORE destination key [key ...]"
+sinterstore = "SINTERSTORE destination key [key ...]"
+sunionstore = "SUNIONSTORE destination key [key ...]"
+sdiffcard = "SDIFFCARD numkeys key [key ...] (LIMIT limit)*"
+sintercard = "SINTERCARD numkeys key [key ...] (LIMIT limit)*"
+sunioncard = "SUNIONCARD numkeys key [key ...] (LIMIT limit)*"
+srandmember = "SRANDMEMBER key [count]"
+spop = "SPOP key [count]"

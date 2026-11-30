@@ -1,0 +1,45 @@
+schema = 1
+status = "experimental"
+reference = "../reference.json"
+inventory = "../inventory.json"
+documentation = "counted-hash-deadlines.md"
+projection = ["../data-bindings-hash-counted.toml", "hash-field-deadlines.md"]
+
+[profile]
+mode = "Redis OSS 8.12.0 standalone primary, linux/amd64, ordinary listpack/listpackex"
+entry = "Decoded command and millisecond snapshot at one fixed key"
+snapshot_ms = "0 <= now <= 2^63 - 1, shared across the command"
+pxat_ms = "0 <= timestamp <= 70368744177663"
+count = "1 <= n <= 512, equal to the number of requested fields or pairs"
+listpack_limits = "Field and value strings at most 64 bytes; at most 512 stored fields at every intermediate stage; templates disabled"
+observations = ["Abstract Redis replies in request order", "Stored field values and deadlines", "Empty hash projects to absent key"]
+exclusions = ["Relative expiry, EXAT, no-option forms on timed hashes, HGETDEL", "Key TTLs and background expiry", "Wire and argv parser behavior", "Allocation, encoding transitions outside the listpack family, and iteration order", "Replication, loading, paused expiry, notifications and Redis implementation refinement"]
+
+[forms]
+hgetex = ["PERSIST FIELDS n field ...", "PXAT ms FIELDS n field ..."]
+hsetex = ["[FNX | FXX] KEEPTTL FIELDS n field value ...", "[FNX | FXX] PXAT ms FIELDS n field value ..."]
+
+[source]
+commit = "215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2"
+handlers = ["parseHashFieldExpireArgs", "hgetexCommand", "hsetexCommand", "hashTypeGetValue", "hashTypeSet", "hashTypeSetExpiryListpack", "parseSubkeyExpireTime", "checkAlreadyExpired"]
+
+[source.sha256]
+"redis.conf" = "05c6e7466f5f3d59cbe35635870439d2c39615375426651dade5dec035dbfa27"
+"src/server.c" = "7f30ba83792e79bbb7d76a493cb33e8b4fcaa60b20add9ae5b23d7cb074fdd9e"
+"src/server.h" = "562479d23a891de2c57eba37e348d4c52ada5fd6c942e276856c780ad35a431e"
+"src/t_hash.c" = "2a78fd1e7f70510f3b6f4d7f7160d6d97f2add5ef6f02d985aa62202eabb0d2e"
+"src/expire.c" = "bc94073c50db488ebabf4141d9ef0763087020ecdae5a4037ee7f2db550ef22d"
+"src/commands/hgetex.json" = "d9cbbc92a789d91ebb11ded0a20193b4f05ffc80ec3878fd37ab6d6d93ee00b5"
+"src/commands/hsetex.json" = "523b71e0eef3d3d22fdea4ea2706694aeb69acd5d771d4e8e833b67f765dbff3"
+"tests/unit/type/hash-field-expire.tcl" = "5a5acdce9292b8f18a022447201871548c40ae3e03e081498a0d757396f185d9"
+
+[upstream_cases]
+"tests/unit/type/hash-field-expire.tcl" = ["HGETEX PXAT and PERSIST", "HGETEX past time deleting the key", "HGETEX lazy expiry", "HSETEX PXAT and KEEPTTL", "HSETEX FXX lazy expiry", "HSETEX duplicate FNX writes", "HSETEX past time"]
+
+[evidence]
+defs = "Silmaril/Servers/Redis/Data/Hash/CountedDeadlines/Defs.lean"
+theorems = "Silmaril/Servers/Redis/Data/Hash/CountedDeadlines/Thms.lean"
+checks = "Silmaril/Servers/Redis/Data/Hash/CountedDeadlines/Checks.lean"
+differential = "tests/servers/redis-data/HashCountedDeadlinesDifferential.lean"
+probe = "tests/servers/redis-data/check_hash_counted_deadlines.py"
+claims = ["step_field_frame", "step_key_frame", "check_original", "hgetex_duplicate_immediate", "hgetex_persist_overlap", "hsetex_keepTTL_overlap"]

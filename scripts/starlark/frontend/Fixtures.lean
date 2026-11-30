@@ -13,6 +13,12 @@ import Silmaril.Languages.Starlark.Frontend.Module.ReturnCallChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.ReturnCallChecks
 import Silmaril.Languages.Starlark.Frontend.Module.AssignmentCallChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.AssignmentCallChecks
+import Silmaril.Languages.Starlark.Frontend.Module.PatternAssignmentChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.PatternAssignmentChecks
+import Silmaril.Languages.Starlark.Frontend.Module.GlobalPatternChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.GlobalPatternChecks
+import Silmaril.Languages.Starlark.Frontend.Module.SubscriptAssignmentChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.SubscriptAssignmentChecks
 import Silmaril.Languages.Starlark.Frontend.Module.CallStatementChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.CallStatementChecks
 import Silmaril.Languages.Starlark.Frontend.Module.LogicalCallChecks
@@ -21,6 +27,8 @@ import Silmaril.Languages.Starlark.Frontend.Module.ConditionalCallChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.ConditionalCallChecks
 import Silmaril.Languages.Starlark.Frontend.Module.BranchCallChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.BranchCallChecks
+import Silmaril.Languages.Starlark.Frontend.Module.ForChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.ForChecks
 import Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks
 meta import Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks
 import Silmaril.Languages.Starlark.Frontend.Module.TupleDisplayChecks
@@ -43,7 +51,18 @@ open Silmaril.Languages.Starlark.Frontend.Module
   (Observation controls spreadControls computedCallControls returnCallControls assignmentCallControls callStatementControls logicalCallControls
     conditionalCallControls branchCallControls branchSyntaxControls branchSpanSource branchTestSpans
     listDisplayControls listSyntaxControls listSpanSource listDisplaySpans
-    tupleDisplayControls tupleSyntaxControls tupleSpanSource tupleDisplaySpans)
+    tupleDisplayControls tupleSyntaxControls tupleSpanSource tupleDisplaySpans forControls forSyntaxControls
+    patternAssignmentControls patternAssignmentSyntax globalPatternControls globalPatternSyntax
+    PatternLoadControl patternProducerLabel patternProducer patternLoadControls patternLoadCollision
+    StoreControl StoreResult subscriptControls frozenStoreControls addIndexControls frozenAddIndexControls
+    indexedArithmeticControls frozenIndexedArithmeticControls
+    nameAugmentControls frozenNameAugmentControls
+    moduleIndexedControls loadedModuleIndexedControls
+    subscriptReadControls subscriptReadProfileControls
+    sliceReadControls sliceReadProfileControls sliceTargetControls
+    comparisonControls comparisonProfileControls comparisonSyntaxControls
+    frozenStoreLabel frozenStoreSource
+    subscriptAssignmentSyntax)
 
 private def moduleObservation (expected : Observation) : Json :=
   let (phase, want) := match expected with
@@ -56,8 +75,16 @@ private def moduleObservation (expected : Observation) : Json :=
     | .requiredAfterDefault _ => ("validation", "required parameter may not follow optional")
     | .invalidStar => ("runtime", "argument after * must be iterable")
     | .invalidStarStar => ("runtime", "argument after ** must be a mapping")
+    | .notIterable => ("runtime", "int value is not iterable")
+    | .integerHasNoLength => ("runtime", "len: value of type int has no len")
+    | .unpackArity expected supplied =>
+      let quantity := if supplied < expected then "few" else "many"
+      ("runtime", s!"too {quantity} values to unpack (got {supplied}, want {expected})")
+    | .unpackInteger => ("runtime", "got int in sequence assignment")
+    | .loopControlOutside keyword => ("validation", s!"{keyword} not in a loop")
     | .uninitializedGlobal name => ("runtime", s!"global variable {name} referenced before assignment")
     | .uninitializedLocal name => ("runtime", s!"local variable {name} referenced before assignment")
+    | .bindingCollision name => ("validation", s!"cannot reassign global {name}")
   Json.mkObj [("phase", toJson phase), ("want", toJson want)]
 
 private def spanCoordinates (spans : List Span) : Json :=
@@ -177,6 +204,76 @@ private def liveSpreadLoaderFixture (control : LiveSpreadControl) (preloaded : B
   Json.mkObj [("name", toJson (control.name ++ if preloaded then "-preloaded" else "-cold")),
     ("source", toJson control.source), ("accepts", toJson true), ("loader", loader)]
 
+private def patternLoadFixture (control : PatternLoadControl) (preloaded : Bool) : Json :=
+  let (phase, want, marker, wrapper, extras) := match control.expected with
+    | .shared => ("publication", "[[7]]", "", "pack", [("listAlias", toJson "alias")])
+    | .nestedFailure => ("runtime", "too few values to unpack (got 1, want 2)", "1", "", [])
+  let requests := if preloaded then [patternProducerLabel, patternProducerLabel] else [patternProducerLabel]
+  let preload := if preloaded then [("preload", toJson patternProducerLabel)] else []
+  let loader := loaderObservation phase want marker wrapper [(patternProducerLabel, patternProducer)] requests
+    (("published", toJson [patternProducerLabel]) :: preload ++ extras)
+  Json.mkObj [("name", toJson (control.name ++ if preloaded then "-preloaded" else "-cold")),
+    ("source", toJson control.source), ("accepts", toJson true), ("loader", loader)]
+
+private def patternLoadCollisionFixture : Json :=
+  Json.mkObj [("name", toJson "module-pattern-load-alias-collision"),
+    ("source", toJson patternLoadCollision), ("accepts", toJson true),
+    ("module", Json.mkObj [("phase", toJson "validation"), ("want", toJson "cannot reassign local imported")])]
+
+private def storeExpected : StoreResult → String × String
+  | .published value => ("publication", toString value)
+  | .operandFailure => ("runtime", "len: value of type int has no len")
+  | .invalidReceiver => ("runtime", "int value does not support item assignment")
+  | .indexType => ("runtime", "got list, want int")
+  | .unhashableKey => ("runtime", "unhashable type: list")
+  | .bounds index _ => ("runtime", s!"list index {index} out of range")
+  | .sliceTarget => ("runtime", "invalid slice operand dict")
+  | .sliceStartType => ("runtime", "invalid start index: got bool, want int")
+  | .sliceStopType => ("runtime", "invalid end index: got bool, want int")
+  | .sliceStrideType => ("runtime", "invalid slice step: got bool, want int")
+  | .zeroSliceStride => ("runtime", "zero is not a valid slice step")
+  | .mixedOrder => ("runtime", "int < bool not implemented")
+  | .scalarMembershipTarget => ("runtime", "unknown binary op: int in int")
+  | .missingKey key => ("runtime", s!"key {reprStr key} not in dict")
+  | .additionFailure _ => ("runtime", "unknown binary op: int + bool")
+  | .unboundLocal name => ("runtime", s!"local variable {name} referenced before assignment")
+  | .zeroDivisor .mod => ("runtime", "integer modulo by zero")
+  | .zeroDivisor _ => ("runtime", "floored division by zero")
+  | .listSubtraction => ("runtime", "unknown binary op: list - int")
+  | .immutableTuple => ("runtime", "tuple value does not support item assignment")
+  | .guarded frozen => ("runtime", if frozen then "frozen" else "during iteration")
+  | .guardedValue true => ("runtime", "cannot apply += to frozen list")
+  | .guardedValue false => ("runtime", "cannot apply += to list during iteration")
+
+private def storeObservation (control : StoreControl) : Json :=
+  let trace := control.events.foldl (fun prior marker => s!"({prior}, {marker})") "0"
+  let list (values : List String) := "[" ++ String.intercalate ", " values ++ "]"
+  let item := Sum.elim (toString : Int → String) (reprStr : String → String)
+  let (contents, valueAlias) := match control.target with
+    | .list values => (list (values.map toString), false)
+    | .dict entries =>
+      ("{" ++ String.intercalate ", " (entries.map fun (entry : String × Int) =>
+        s!"{reprStr entry.1}: {entry.2}") ++ "}", false)
+    | .listValue values => ("[" ++ list (values.map item) ++ "]", true)
+    | .dictValue key values => ("{" ++ reprStr key ++ ": " ++ list (values.map item) ++ "}", true)
+  Json.mkObj [("trace", toJson ("[" ++ trace ++ "]")), ("contents", toJson contents),
+    ("released", toJson control.released), ("valueAlias", toJson valueAlias)]
+
+private def simpleStoreFixture (control : StoreControl) : Json :=
+  let (phase, want) := storeExpected control.expected
+  Json.mkObj [("name", toJson control.name), ("source", toJson control.source), ("accepts", toJson true),
+    ("module", Json.mkObj [("phase", toJson phase), ("want", toJson want), ("store", storeObservation control)])]
+
+private def frozenStoreFixture (control : StoreControl) (preload : Bool := false) : Json :=
+  let (phase, want) := storeExpected control.expected
+  let requests := if preload then [frozenStoreLabel, frozenStoreLabel] else [frozenStoreLabel]
+  let loader := loaderObservation phase want "" "" [(frozenStoreLabel, frozenStoreSource)] requests
+    [("published", toJson [frozenStoreLabel]), ("store", storeObservation control),
+      ("preload", toJson (if preload then frozenStoreLabel else ""))]
+  let name := if preload then control.name ++ "-preloaded" else control.name
+  Json.mkObj [("name", toJson name), ("source", toJson control.source), ("accepts", toJson true),
+    ("loader", loader)]
+
 private def headerFixture (control : HeaderControl) : Json :=
   let fields := [("name", toJson control.name), ("source", toJson control.source),
     ("accepts", toJson control.goAccepts)]
@@ -190,13 +287,26 @@ public def main (args : List String) : IO Unit := do
   let entries := fixtures.toArray.map fun fixture => Json.mkObj
     [("name", toJson fixture.name), ("source", toJson fixture.source),
      ("accepts", toJson fixture.goAccepts)]
-  let moduleControls := controls ++ spreadControls ++ computedCallControls ++
-    returnCallControls ++ assignmentCallControls ++ callStatementControls ++ logicalCallControls ++
-      conditionalCallControls ++ branchCallControls ++ listDisplayControls ++ tupleDisplayControls ++
+  let moduleControls := controls ++ globalPatternControls ++ spreadControls ++ computedCallControls ++
+    returnCallControls ++ assignmentCallControls ++ patternAssignmentControls ++ callStatementControls ++ logicalCallControls ++
+      conditionalCallControls ++ branchCallControls ++ forControls ++ listDisplayControls ++ tupleDisplayControls ++
       collectorModuleControls ++ kwargsModuleControls
   let modules := moduleControls.toArray.map fun control =>
     Json.mkObj [("name", toJson control.name), ("source", toJson control.source),
       ("accepts", toJson true), ("module", moduleObservation control.expected)]
+  let stores := subscriptControls ++ addIndexControls ++ indexedArithmeticControls ++ nameAugmentControls ++
+    moduleIndexedControls ++ subscriptReadControls ++ sliceReadControls ++ comparisonControls
+  let profiles := subscriptReadProfileControls ++ sliceReadProfileControls ++ comparisonProfileControls
+  let profileFixtures := profiles.toArray.map fun (name, source, phase, want) =>
+    Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson true),
+      ("module", Json.mkObj [("phase", toJson phase), ("want", toJson want)])]
+  let sliceTargets := sliceTargetControls.toArray.map fun (name, source) =>
+    Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson true),
+      ("module", Json.mkObj [("phase", toJson "validation"), ("want", toJson "can't assign to sliceexpr")])]
+  let modules := modules.push patternLoadCollisionFixture ++ stores.toArray.map simpleStoreFixture ++
+    profileFixtures ++ sliceTargets
+  let frozenStores :=
+    frozenStoreControls ++ frozenAddIndexControls ++ frozenIndexedArithmeticControls ++ frozenNameAugmentControls
   let loaders := Silmaril.Languages.Starlark.Frontend.Module.Loader.controls.toArray.map loaderFixture ++
     keywordOnlyControls.toArray.map (keywordLoaderFixture keywordWrapper) ++
     requiredOnlyControls.toArray.map (keywordLoaderFixture requiredOnlyWrapper) ++
@@ -206,10 +316,18 @@ public def main (args : List String) : IO Unit := do
       defaultLoaderFixture "go-default-call-effects-once-in-source-order" false true,
       defaultLoaderFixture "go-default-call-failure-retains-prefix-effects" true true] ++
     kwargsControls.toArray.flatMap (fun control => #[kwargsLoaderFixture control false, kwargsLoaderFixture control true]) ++
-    liveSpreadControls.toArray.flatMap (fun control => #[liveSpreadLoaderFixture control false, liveSpreadLoaderFixture control true])
-  let moduleSyntax := (branchSyntaxControls ++ listSyntaxControls ++ tupleSyntaxControls).toArray.map
-    fun (name, source, _, accepts) =>
+    liveSpreadControls.toArray.flatMap (fun control => #[liveSpreadLoaderFixture control false, liveSpreadLoaderFixture control true]) ++
+    patternLoadControls.toArray.flatMap (fun control => #[patternLoadFixture control false, patternLoadFixture control true]) ++
+    frozenStores.toArray.map (fun control => frozenStoreFixture control) ++
+    loadedModuleIndexedControls.toArray.flatMap
+      (fun control => #[frozenStoreFixture control, frozenStoreFixture control true])
+  let moduleSyntax := (branchSyntaxControls ++ listSyntaxControls ++ tupleSyntaxControls ++ forSyntaxControls)
+    |>.map fun (name, source, _, accepts) => (name, source, accepts)
+  let moduleSyntax := (moduleSyntax ++ patternAssignmentSyntax ++ globalPatternSyntax ++ subscriptAssignmentSyntax).toArray.map
+    fun (name, source, accepts) =>
       Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson accepts)]
+  let moduleSyntax := moduleSyntax ++ comparisonSyntaxControls.toArray.map fun (name, source) =>
+    Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson false)]
   let branchSpans := Json.mkObj [("name", toJson "utf8-branch-test-spans"),
     ("source", toJson branchSpanSource), ("accepts", toJson true),
     ("branchTests", spanCoordinates branchTestSpans)]

@@ -97,7 +97,7 @@ private def rank (store : Store) (key : Key) (member : Bytes) (rev withScore : B
     Except Error Reply := do
   let members ← read store key
   match find members.val member with
-  | none => return .null
+  | none => return if withScore then .nullArray else .null
   | some entry =>
     let position := members.val.countP (fun e => if rev then before entry e else before e entry)
     let index := Reply.integer position

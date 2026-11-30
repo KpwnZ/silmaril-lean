@@ -48,6 +48,7 @@ private def jsonReply : Reply → Json
   | .integer value => toJson value
   | .score value => jsonScore value
   | .array items => toJson (items.attach.map fun ⟨item, _⟩ => jsonReply item)
+  | .nullArray => Json.mkObj [("nullArray", .bool true)]
 
 private def jsonError : Error → String
   | .wrongType => "WRONGTYPE Operation against a key holding the wrong kind of value"
@@ -59,6 +60,7 @@ private def jsonError : Error → String
   | .zaddIncrArity => "ERR INCR option supports a single increment-element pair"
   | .offsetOutOfRange => "ERR offset is out of range"
   | .stringTooLarge => "ERR string exceeds maximum allowed size (proto-max-bulk-len)"
+  | reason => s!"unexpected sorted-set error: {repr reason}"
 
 private def jsonResponse : Response → Json
   | .ok reply => jsonReply reply
@@ -71,6 +73,7 @@ private def jsonValue (store : Store) (key : Key) : Json :=
   | some (.list head tail) => Json.mkObj [("list", toJson ((head :: tail).map bytes))]
   | some (.sortedSet _) =>
     Json.mkObj [("sortedSet", jsonResponse (step store (.zrange key (.rank 0 (-1)) false true)).1)]
+  | some value => Json.mkObj [("unexpectedValue", .str (reprStr value))]
 
 private def k : Key := [0, 255]
 private def w : Key := []
@@ -87,7 +90,8 @@ private def minInt : Int := -9223372036854775808
 private def maxInt : Int := 9223372036854775807
 
 private def commands : List Command :=
-  [.zcard k, .zscore k [], .zmscore k [] [[255], []], .zrank k [] false, .zrevrank k [] true,
+  [.zcard k, .zscore k [], .zmscore k [] [[255], []],
+   .zrank k [] false, .zrank k [] true, .zrevrank k [] false, .zrevrank k [] true,
    .zcount k ⟨negInf, false⟩ ⟨posInf, false⟩, .zrange k (.rank 0 (-1)) false true, .zrem k [] [],
    .zadd k {xx := true} (one.bits, []) [], .zadd k {xx := true, incr := true} (one.bits, []) [],
    .zadd k {} (one.bits, []) [(nan, [1])],
@@ -95,7 +99,8 @@ private def commands : List Command :=
      (one.bits, [0]), (negZero, [7]), (0, [8]), (1, [9])],
    .zcard k, .zscore k [7], .zadd k {ch := true} (0, [7]) [(negZero, [8])],
    .zmscore k [255] [[2], [1], [], [7], [255]],
-   .zrank k [0, 255] true, .zrevrank k [0, 255] true, .zrank k [99] true, .zrevrank k [] false,
+   .zrank k [0, 255] false, .zrank k [0, 255] true, .zrevrank k [0, 255] true, .zrevrank k [] false,
+   .zrank k [99] false, .zrank k [99] true, .zrevrank k [99] false, .zrevrank k [99] true,
    .zrange k (.rank minInt maxInt) false true, .zrange k (.rank (-4) (-2)) true false,
    .zrange k (.rank 0 (-100)) false false, .zrange k (.rank (-100) 0) false true,
    .zrange k (.rank 4 3) false true, .zrange k (.rank maxInt maxInt) true true,

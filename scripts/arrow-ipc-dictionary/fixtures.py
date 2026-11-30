@@ -31,6 +31,9 @@ def fixtures():
     values = ["é", "", None, "😀"]
     schema = pa.schema([pa.field("label", pa.dictionary(pa.int32(), pa.string(), ordered=True))])
     narrow = pa.schema([pa.field("label", pa.dictionary(pa.int16(), pa.string()))])
+    base = ["été", ""]
+    first_delta = base + [None, "🧪"]
+    second_delta = first_delta + ["雪"]
     return {
         "base.arrows": (
             stream(schema, [([2, 0, None, 3, 1, 0], values), ([], values), ([3, None, 0], values)]),
@@ -45,12 +48,111 @@ def fixtures():
             stream(schema, [([0], ["x"]), ([1], ["x", "y"])], deltas=True),
             [["label"], [["x"], ["y"]]],
         ),
+        "midstream-deltas.arrows": (
+            stream(schema, [
+                ([1, None, 0], base),
+                ([3, 0, 2, None], first_delta),
+                ([], first_delta),
+                ([4, 2, 1, 3, 0], second_delta),
+                ([2, 4, None], second_delta),
+            ], deltas=True),
+            [["label"], [
+                ["", None, "été"], ["🧪", "été", None, None], [],
+                ["雪", None, "", "🧪", "été"], [None, "雪", None],
+            ]],
+        ),
         "replacement.arrows": (
             stream(schema, [([0], ["x"]), ([0], ["y"])]),
             [["label"], [["x"], ["y"]]],
         ),
+        "replacement-and-delta.arrows": (
+            stream(schema, [
+                ([0, 2, None], ["old", "gone", "retired"]),
+                ([0, None], ["néw"]),
+                ([2, 1, 0], ["néw", None, "雪"]),
+                ([1, 0, None], ["last", "tail"]),
+            ], deltas=True),
+            [["label"], [
+                ["old", "retired", None], ["néw", None], ["雪", None, "néw"],
+                ["tail", "last", None],
+            ]],
+        ),
         "int16.arrows": (stream(narrow, [([0], ["x"])]), [["label"], [["x"]]]),
     }
+
+
+def check_file_replacement(source):
+    reader = ipc.open_stream(source)
+    output = pa.BufferOutputStream()
+    try:
+        with ipc.new_file(output, reader.schema) as writer:
+            for batch in reader:
+                writer.write_batch(batch)
+    except pa.ArrowInvalid as err:
+        assert "Dictionary replacement detected" in str(err), err
+    else:
+        raise AssertionError("PyArrow accepted replacement in an IPC file")
+
+
+def two_dictionaries():
+    schema = pa.schema([
+        pa.field("fruit", pa.dictionary(pa.int32(), pa.string(), ordered=True)),
+        pa.field("place", pa.dictionary(pa.int32(), pa.string())),
+    ])
+    values = [["é", None, "pear"], ["雪", ""]]
+    indices = [
+        [[2, None, 1, 0], [0, 1, None, 0]],
+        [[], []],
+        [[0, 2], [1, 0]],
+    ]
+    expected = [
+        [["pear", None, None, "é"], ["雪", "", None, "雪"]],
+        [[], []],
+        [["é", "pear"], ["", "雪"]],
+    ]
+    output = pa.BufferOutputStream()
+    with ipc.new_stream(output, schema, options=ipc.IpcWriteOptions(
+        metadata_version=ipc.MetadataVersion.V5, use_legacy_format=False,
+    )) as writer:
+        for batch_indices in indices:
+            arrays = [
+                pa.DictionaryArray.from_arrays(
+                    pa.array(column_indices, type=pa.int32()), pa.array(dictionary, type=pa.string()),
+                    ordered=field.type.ordered,
+                )
+                for field, column_indices, dictionary in zip(schema, batch_indices, values, strict=True)
+            ]
+            writer.write_batch(pa.record_batch(arrays, schema=schema))
+    return output.getvalue().to_pybytes(), schema, values, indices, expected
+
+
+def check_two_dictionaries(regenerate):
+    produced, schema, values, indices, expected = two_dictionaries()
+    path = HERE / "two-dictionaries.arrows"
+    if regenerate:
+        path.write_bytes(produced)
+    pinned = path.read_bytes()
+    assert pinned == produced
+    carrier = pa.BufferReader(pinned)
+    messages = ipc.MessageReader.open_stream(carrier)
+    ends = []
+    for kind in ("schema", "dictionary", "dictionary"):
+        assert messages.read_next_message().type == kind
+        ends.append(carrier.tell())
+    schema_end, first_end, second_end = ends
+    reversed_bases = (
+        pinned[:schema_end] + pinned[first_end:second_end] +
+        pinned[schema_end:first_end] + pinned[second_end:]
+    )
+    for source in (pinned, reversed_bases):
+        reader = ipc.open_stream(source)
+        assert reader.schema == schema
+        for batch, batch_indices, batch_values in zip(reader, indices, expected, strict=True):
+            batch.validate(full=True)
+            assert [col.dictionary.to_pylist() for col in batch.columns] == values
+            assert [col.indices.to_pylist() for col in batch.columns] == batch_indices
+            assert [col.to_pylist() for col in batch.columns] == batch_values
+    print(f"{path.name}: reproduced and both base orders read by PyArrow {pa.__version__}")
 
 
 def main():
@@ -59,7 +161,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--regenerate", action="store_true", help="write producer bytes")
     args = parser.parse_args()
-    assert pa.__version__ == "26.0.1"
+    assert pa.__version__ == pa.cpp_version == "26.0.1"
     for name, (produced, expected) in fixtures().items():
         path = HERE / name
         if args.regenerate:
@@ -67,9 +169,13 @@ def main():
         pinned = path.read_bytes()
         assert pinned == produced, f"PyArrow reproduction differs for {name}"
         reader = ipc.open_stream(pinned)
-        actual = [reader.schema.names, [batch.column(0).to_pylist() for batch in reader]]
+        batches = list(reader)
+        actual = [reader.schema.names, [batch.column(0).to_pylist() for batch in batches]]
         assert actual == expected, (name, actual, expected)
         print(f"{name}: reproduced and read by PyArrow {pa.__version__}")
+    check_file_replacement((HERE / "replacement.arrows").read_bytes())
+    print("PyArrow IPC file writer refused dictionary replacement")
+    check_two_dictionaries(args.regenerate)
 
 
 if __name__ == "__main__":

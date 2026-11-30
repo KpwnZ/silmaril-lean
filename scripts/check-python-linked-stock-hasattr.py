@@ -25,7 +25,7 @@ private def attrSpace (placement : Seeded.SeedPlacement) (helper builtin : Bool)
 
 private def attrRun (source : Source.Module) (entry : String) (helper builtin : Bool)
     (ordinary : Completion) (seeded : Except Seeded.ModuleFailure Unit)
-    (bindings : Bindings) (calls : List (String × Result)) (classes : Bindings := []) : Bool := Id.run do
+    (bindings : Bindings) (calls : List (String × Result)) (classes : Bindings := []) (objects : Nat := 2) : Bool := Id.run do
   let .ok compiled := compile source | return false
   let check (placement : Seeded.SeedPlacement) : Bool := Id.run do
     let space := attrSpace placement helper builtin
@@ -35,7 +35,7 @@ private def attrRun (source : Source.Module) (entry : String) (helper builtin : 
     let .finished session status := state | return false
     let reached := Seeded.run space compiled startingHeap
     return status == ordinary && reached.completion == seeded &&
-      reachedHeap session.heap 2 && reachedHeap reached.heap 2 &&
+      reachedHeap session.heap objects && reachedHeap reached.heap objects &&
       session.lists == .empty && reached.lists == .empty &&
       reached.residual.builtins == space.builtins &&
       (session.globals entry).isSome && (reached.residual.lookupGlobal entry).isSome &&
@@ -48,6 +48,10 @@ private def attrRun (source : Source.Module) (entry : String) (helper builtin : 
   return check .builtin && check .preamble
 
 #guard match Core.Closure.invokeStockHasattr startingHeap [.stockObject ⟨0⟩, .text (Core.Text.ofString "foo")] with
+  | .error .unsupportedPreparedCall => true
+  | _ => false
+#guard match Core.Closure.invokeStockHasattr startingHeap
+    [.stockObject ⟨0⟩, .text (Core.Text.ofString "__dict__")] with
   | .error .unsupportedPreparedCall => true
   | _ => false
 """
@@ -79,7 +83,9 @@ def cases(upstream):
             extra_builtins={"hasattr": hasattr, "AttributeError": AttributeError, "TypeError": TypeError})
         assert result is None and trace == [(object, object), (object, object), (True,), (False,)]
     yield next_prefix, "#guard (compile pythonSource).isOk"
-    yield source, "#guard !(compile pythonSource).isOk"
+    yield source, """#guard stockRun pythonSource false (.raised (.nameError "object"))
+  (.error (.raised (.runtime (.nameError "object")))) 0 []
+  [("test_object_class", .error (.raised (.runtime (.nameError "object"))))]"""
 
     # The CPython stock class is the only class in the exact object's MRO.
     # Its type dictionary and the observable instance attributes agree.

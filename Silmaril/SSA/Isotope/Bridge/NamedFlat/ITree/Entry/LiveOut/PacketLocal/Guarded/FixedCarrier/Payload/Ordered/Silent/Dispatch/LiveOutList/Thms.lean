@@ -27,6 +27,14 @@ variable {κ V K : Type 1} [DecidableEq V] [DecidableEq K]
   {slots : List Bool} {seed : V} {names : Fin ((layout slots).length + 2) ≃ K}
   {registers : List V} {source target : CFG V K P.Instr} {literals : P.Instr → Option Bool}
 
+omit [DecidableEq K] in
+/-- Replay the same extracted row for handwritten and generated lexical tables. -/
+theorem Profile.rowReplay {k : Nat} {lit : P.Instr → Option Bool}
+    (p : Profile slots lit k) (caller : Payload Bit)
+    (keys : Fin ((layout slots).length + 2) ≃ K) (i : Fin (layout slots).length) :
+    p.machine.RowReplay caller keys lit i ((p i).code) :=
+  Silmaril.Proofs.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.OrderedLiveOut.PacketDispatch.LiveOutList.row_replay (P := P) p caller keys i
+
 /-- The accepted readback computes the original mutable runner's observation,
 including the complete record, handler state and exit decoration. -/
 theorem Checked.observe_normalized

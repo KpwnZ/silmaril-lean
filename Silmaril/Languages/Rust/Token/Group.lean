@@ -68,13 +68,15 @@ private def collect (eofByte : Nat) (lexemes : List Lexeme) (reversed : List Tok
       let apostrophe := TokenTree.leaf ⟨span.startByte, splitByte⟩ (.punct '\'' .joint)
       let name := TokenTree.leaf ⟨splitByte, span.endByte⟩ (.word (text.drop 1).toString)
       collect eofByte rest (name :: apostrophe :: reversed) pending
-    | .whitespace | .lineComment | .blockComment => collect eofByte rest reversed pending
+    | .whitespace | .lineComment | .blockComment | .bom | .shebang =>
+      collect eofByte rest reversed pending
     | .docComment =>
       collect eofByte rest (pushDocAttribute span text reversed) pending
 
 /-- Group the physical delimiters and project the significant leaves of a raw
 source stream. The raw neighbors determine punctuation spacing, so trivia and
 delimiters interrupt joint punctuation and the `&` in `&'a` is alone.
+The leading BOM and interpreter shebang are discarded as trivia.
 
 An outer doc comment projects to `#` and a bracket group containing `doc`, `=`,
 and a string literal. An inner doc comment adds `!` between `#` and the group.

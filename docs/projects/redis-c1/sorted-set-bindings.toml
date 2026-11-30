@@ -16,10 +16,11 @@ assumptions = [
   "One finite logical database, representable sizes and counts, and no expiry, eviction, allocation failure or external mutation.",
   "Command dispatch, transport admission, arity and token decoding precede this model. ZADD takes decoded binary64 bits, checks supported option conflicts, and refuses any NaN before lookup. ZCOUNT and BYSCORE take admitted non-NaN bounds. Rank endpoints model signed 64-bit overflow after integer decoding.",
   "Both infinities are scores. Signed zeros compare equal and are observed as positive zero in both state and replies. Ordered results use numerical score and then unsigned member bytes, both reversed under REV.",
+  "ZRANK and ZREVRANK distinguish RESP2 null kinds. A missing key or member gives a null bulk without WITHSCORE and a null array with WITHSCORE. A found member gives an integer rank or a pair of rank and logical score.",
 ]
 excluded_observations = [
   "Byte-level admission and errors for malformed numeric strings, score bounds, arities and option tokens. The ZADD and score-bound parsing paths in Redis differ.",
-  "Encoding-specific retention of the sign of zero, score formatting, RESP2 versus RESP3 shapes and null kinds, protocol state and session handling.",
+  "Encoding-specific retention of the sign of zero, score formatting, RESP3 wire shapes, protocol state and session handling.",
   "TTL, metadata, notifications, persistence, replication, cluster, concurrency, ACLs and GEO behavior.",
 ]
 
@@ -76,7 +77,7 @@ area = "collections"
 form = "ZRANK key member [WITHSCORE]"
 constructor = "zrank"
 coverage = "full"
-redis_source = ["src/commands/zrank.json", "src/t_zset.c", "tests/unit/type/zset.tcl"]
+redis_source = ["src/commands/zrank.json", "src/t_zset.c", "src/networking.c", "tests/unit/type/zset.tcl"]
 
 [[forms]]
 inventory_entry = "zrevrank"
@@ -84,7 +85,7 @@ area = "collections"
 form = "ZREVRANK key member [WITHSCORE]"
 constructor = "zrevrank"
 coverage = "full"
-redis_source = ["src/commands/zrevrank.json", "src/t_zset.c", "tests/unit/type/zset.tcl"]
+redis_source = ["src/commands/zrevrank.json", "src/t_zset.c", "src/networking.c", "tests/unit/type/zset.tcl"]
 
 [[forms]]
 inventory_entry = "zrem"

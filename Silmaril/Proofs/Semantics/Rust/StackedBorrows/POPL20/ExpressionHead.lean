@@ -70,7 +70,7 @@ private theorem tag_mono {tag : Tag} {nextTag nextTag' : Nat} (le : nextTag ≤ 
   | untagged => trivial
   | tagged => exact Nat.lt_of_lt_of_le bounded le
 
-private theorem wf_mono {e : Expr} {scope : List String} {nextTag nextTag' : Nat}
+theorem wf_mono {e : Expr} {scope : List String} {nextTag nextTag' : Nat}
     (le : nextTag ≤ nextTag') (wf : e.Wf scope nextTag) : e.Wf scope nextTag' :=
   valid_mono (fun _ h => h) (fun _ => tag_mono le) wf
 

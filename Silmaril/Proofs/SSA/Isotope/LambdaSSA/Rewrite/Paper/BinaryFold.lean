@@ -3,6 +3,7 @@ module
 public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithCaseReturns.BinaryFold.Defs
 public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithCaseReturns.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.Category.Singleton.Iteration.Uniformity.Thms
+public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.Category.Singleton.Iteration.Phases.Defs
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.BoundSimulation.InstructionFree.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.BoundSimulation.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.BoundSimulation.OrdinarySquare.Thms
@@ -192,15 +193,16 @@ private theorem alternate_square {A B : τ} (q : X A ⟶ X B ⨿ X A) :
 variable {A B : τ} {p q : Region Φ}
 local notation "T" => (A ⊕ₜ A)
 
-theorem local_square (hp : ValueBranches [T] p [T, B])
+private theorem local_square_of_fold (hp : ValueBranches [T] p [T, B])
     (hq : ValueBranches [A] q [A, B])
-    (comm : stepArrow hp = alternatingStep (stepArrow hq)) :
+    (comm : stepArrow hp ≫ coprod.map (𝟙 _) (ofRegion (foldGuarded (Φ := Φ) A)) =
+      ofRegion (foldGuarded (Φ := Φ) A) ≫ stepArrow hq) :
     Paper.WithCaseReturns.Eqv pe [T] (p.lsubst (liftLSubstVars (boundLocalMap foldTerm)))
       ((Region.br 0 foldTerm).bindBranchArguments.lsubst (liftLSubstVars (fun _ => q))) [A, B] := by
   let hf := foldGuarded (Φ := Φ) A
   let hb := Paper.RetainedLet.returnOnce_typed (fold_typed (Γ := []) (Φ := Φ) A)
   have ef := guarded_eq_bound (Φ := Φ) pe A
-  have hs := (ordinary_square_of_region_iff hp hq hf).1 (comm ▸ alternate_square (stepArrow hq))
+  have hs := (ordinary_square_of_region_iff hp hq hf).1 comm
   have left : Paper.WithCaseReturns.Eqv pe [T]
       (p.lsubst (liftLSubstVars (boundLocalMap foldTerm)))
       (p.lsubst (liftLSubstVars (regionLocalMap guard))) [A, B] := by
@@ -220,6 +222,13 @@ theorem local_square (hp : ValueBranches [T] p [T, B])
   have family : LSubst.ValueFamily ([] : VCtx τ) [A] [A, B] (fun _ => q) :=
     fun _ _ hi => (List.mem_singleton.mp (List.mem_of_getElem? hi)).symm ▸ hq
   exact left.trans ((Paper.Extension.Eqv.paper (Seed := S) hs).trans (.lsubstPost ef hf hb (fun _ _ hi => (family.liftVars T hi).hasType)))
+
+theorem local_square (hp : ValueBranches [T] p [T, B])
+    (hq : ValueBranches [A] q [A, B])
+    (comm : stepArrow hp = alternatingStep (stepArrow hq)) :
+    Paper.WithCaseReturns.Eqv pe [T] (p.lsubst (liftLSubstVars (boundLocalMap foldTerm)))
+      ((Region.br 0 foldTerm).bindBranchArguments.lsubst (liftLSubstVars (fun _ => q))) [A, B] :=
+  local_square_of_fold pe hp hq (comm ▸ alternate_square (stepArrow hq))
 
 end Alternating
 
@@ -350,6 +359,24 @@ local notation "cmp" => PreservesColimitPair.iso (F)
 local infixr:65 " ⊕ₜ " => Silmaril.coprod
 
 set_option backward.isDefEq.respectTransparency false
+
+theorem phase_fold_uniform {A B : τ}
+    (f : X (phaseType A 1) ⟶ X B ⨿ X (phaseType A 1))
+    (g : X A ⟶ X B ⨿ X A)
+    (square : f ≫ coprod.map (𝟙 _) (phaseFold A 1) = phaseFold A 1 ≫ g) :
+    (F).map (iterate f) = (F).map (phaseFold A 1 ≫ iterate g) := by
+  obtain ⟨p, hp, ep⟩ := exists_stepArrow (A := A ⊕ₜ A) (B := B) f
+  obtain ⟨q, hq, eq⟩ := exists_stepArrow (A := A) (B := B) g
+  have fold : ofRegion (foldGuarded (Φ := Φ) A) = phaseFold A 1 := foldGuarded_eq A
+  have sq := local_square_of_fold pe hp hq (by rw [fold, ← ep, ← eq]; exact square)
+  have e := iterate_local_square pe hp hq sq
+  have same := (Paper.Extension.Singleton.ofRegion_eq_iff E (foldGuarded A)
+    (Paper.RetainedLet.returnOnce_typed (fold_typed A))).2
+    (old_case_returns_included pe (guarded_eq_bound (Φ := Φ) pe A))
+  change (F).map (ofRegion (foldGuarded (Φ := Φ) A)) = (F).map (boundReturn (fold_typed A)) at same
+  rw [fold] at same
+  rw [ep, eq, Functor.map_comp, same, ← Functor.map_comp]
+  exact e
 
 private noncomputable abbrev stateSum (A : τ) : (F).obj (X A) ⨿ (F).obj (X A) ≅ (F).obj (X (A ⊕ₜ A)) :=
   (cmp (X A) (X A)) ≪≫ ((F).mapIso (sumIso (Φ := Φ) A A)).symm

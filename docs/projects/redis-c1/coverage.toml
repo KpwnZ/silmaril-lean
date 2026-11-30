@@ -1,6 +1,6 @@
 schema = 1
 status = "obligations-only"
-shards = ["lifetime.toml"]
+shards = ["lifetime.toml", "blocking-lists.toml", "pubsub-coverage.toml", "pattern-pubsub-coverage.toml", "experimental/atomic-script.toml", "experimental/stable-cluster.toml", "experimental/slot-migration.toml", "data-bindings-hyperloglog.toml"]
 
 [claim]
 unit = "Pinned release × build × loaded components × mode and role × initial settings × environment assumptions × observation boundary"
@@ -73,6 +73,13 @@ observables = [
 ]
 server = ["src/t_string.c", "src/bitops.c", "src/hyperloglog.c", "tests/unit/bitroar.tcl", "tests/unit/hyperloglog.tcl", "tests/unit/type/increx.tcl"]
 docs = ["content/develop/data-types/strings/_index.md", "content/develop/data-types/strings/bitmaps.md", "content/develop/data-types/probabilistic/hyperloglogs.md"]
+
+[[area.scalars.exclusions]]
+inventory_entry = "pfadd"
+form = "PFADD key element [element ...]"
+input = "A header-valid sparse HLL string whose opcodes are truncated or span other than 16384 registers."
+reason = "Redis can accept an update after scanning a prefix, or report corruption after mutating the string for an earlier element. This behavior is outside the PFADD model."
+shard = "data-bindings-hyperloglog.toml"
 
 [area.collections]
 batch = 2

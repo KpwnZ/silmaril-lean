@@ -43,7 +43,7 @@ class Client:
                 return {"bulk": list(value)}
             case b"*":
                 size = int(data)
-                return None if size == -1 else [self.read_reply() for _ in range(size)]
+                return {"nullArray": True} if size == -1 else [self.read_reply() for _ in range(size)]
             case _:
                 raise ValueError(f"unexpected Redis reply: {line!r}")
 
@@ -62,6 +62,10 @@ class Client:
                 return {"string": self.request(b"GET", key)["bulk"]}
             case "list":
                 return {"list": [item["bulk"] for item in self.request(b"LRANGE", key, b"0", b"-1")]}
+            case "hash":
+                entries = self.request(b"HGETALL", key)
+                return {"hash": sorted([field["bulk"], value["bulk"]]
+                                       for field, value in zip(entries[::2], entries[1::2], strict=True))}
             case _:
                 raise ValueError(f"unexpected value type for {key!r}: {kind!r}")
 
@@ -125,22 +129,25 @@ def check_model(cases, path, reference):
             assert actual_count == expected_count, (index, argv, actual_count, expected_count)
             for item in case["store"]:
                 key, expected = bytes(item["key"]), item["value"]
+                if expected is not None and "hash" in expected:
+                    expected = {"hash": sorted(expected["hash"])}
                 actual = client.lookup(key)
                 assert actual == expected, (index, argv, key, actual, expected)
 
 
-def main():
-    reference = json.loads((C1 / "reference.json").read_text())
-    runtime = reference["runtime"]
+def lean_cases(fixture):
     result = subprocess.run(
         [os.environ.get("LAKE", "lake"), "env", "lean", "-DwarningAsError=true", "--run",
-         TEST / "Differential.lean"],
+         TEST / fixture],
         stdout=subprocess.PIPE, text=True, cwd=ROOT,
     )
     if result.returncode:
         raise SystemExit(result.stdout or result.returncode)
-    cases = [json.loads(line) for line in result.stdout.splitlines()]
-    check_bindings(cases, reference)
+    return [json.loads(line) for line in result.stdout.splitlines()]
+
+
+def check_redis(cases, reference, *config):
+    runtime = reference["runtime"]
     with TemporaryDirectory(prefix="redis-data-") as directory:
         container = subprocess.check_output([
             "docker", "run", "--rm", "-d", "--network", "host",
@@ -149,12 +156,20 @@ def main():
             "--mount", f"type=bind,src={directory},dst=/probe", runtime["image"],
             "--port", "0", "--unixsocket", "/probe/redis.sock", "--unixsocketperm", "700",
             "--save", "", "--appendonly", "no", "--proto-max-bulk-len", "1048576",
+            *config,
         ], text=True).strip()
         try:
             check_model(cases, Path(directory) / "redis.sock", reference)
         finally:
             subprocess.run(["docker", "rm", "-f", container], check=True, stdout=subprocess.DEVNULL)
     print(f"Redis {reference['release']}: matched reply and logical store after {len(cases)} steps")
+
+
+def main():
+    reference = json.loads((C1 / "reference.json").read_text())
+    cases = lean_cases("Differential.lean")
+    check_bindings(cases, reference)
+    check_redis(cases, reference)
 
 
 if __name__ == "__main__":

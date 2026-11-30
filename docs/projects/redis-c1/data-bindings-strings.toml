@@ -1,0 +1,192 @@
+schema = 1
+status = "experimental"
+upstream_refinement = "unproved"
+reference = "reference.json"
+inventory = "inventory.json"
+coverage_ledger = "coverage.toml"
+foundation = "data-bindings.toml"
+sequential_queue = "experimental/sequential-queue.toml"
+queue_batch = "shared-strings"
+related = ["data-bindings-lcs.toml"]
+
+[profile]
+release = "8.12.0"
+inventory_profile = "standalone-core"
+mode = "standalone-primary"
+platform = "linux/amd64 (LP64, two's complement)"
+observations = ["logical reply or handler error", "logical key/type/byte contents after each step"]
+assumptions = [
+  "The expiry-free single-database profile of the foundation shard applies, using the shared store's value types.",
+  "Inputs are admitted command forms with decoded names and options. Numeric operands are the original bytes.",
+]
+excluded_observations = [
+  "Command and option parsing, arity and dispatch errors, ACL, wire and session behavior",
+  "Clock, expiry and TTL metadata, eviction, allocation failures, encoding, and notifications",
+  "History, replication, persistence, transactions, cluster and plugins",
+]
+
+[model]
+defs = "Silmaril/Servers/Redis/Data/Strings/Defs.lean"
+theorems = "Silmaril/Servers/Redis/Data/Strings/Thms.lean"
+kernel_examples = "Silmaril/Servers/Redis/Data/Strings/Checks.lean"
+error_store = "Silmaril.Servers.Redis.Data.Strings.error_preserves_store"
+
+[empirical]
+kind = "sample differential check"
+runtime_pin = "reference.json#runtime.image"
+fixture = "tests/servers/redis-data/StringsDifferential.lean"
+runner = "tests/servers/redis-data/check_strings.py"
+command = "python3 -B tests/servers/redis-data/check_strings.py"
+initial_database = "empty"
+proto_max_bulk_len = 1048576
+observations = ["RESP2 replies including error text", "type and bytes of each fixture key", "total key count"]
+
+[sources]
+handler = "src/t_string.c"
+integer_parser = ["src/object.c", "src/util.c"]
+string_tests = "tests/unit/type/string.tcl"
+integer_tests = "tests/unit/type/incr.tcl"
+registry_path = "src/commands/{inventory_entry}.json"
+docs_path = "content/commands/{inventory_entry}.md"
+
+[excluded_forms]
+set = [
+  "Plain SET is covered by the foundation shard.",
+  "SET with EX, PX, EXAT, PXAT or KEEPTTL, alone or in combination.",
+  "SET with IFDEQ or IFDNE, with or without GET. Both are registered and depend on Redis's XXH3 digest and digest argument handling.",
+]
+getex = ["GETEX with EX, PX, EXAT, PXAT or PERSIST"]
+other = ["Other string entries, including MSETEX, INCREX, INCRBYFLOAT and DIGEST"]
+
+[[forms]]
+id = "getdel"
+inventory_entry = "getdel"
+form = "GETDEL key"
+coverage = "full"
+cases = ["missing/null", "empty or binary bulk and delete", "non-string wrong type"]
+
+[[forms]]
+id = "setnx"
+inventory_entry = "setnx"
+form = "SETNX key value"
+coverage = "full"
+cases = ["create and return integer 1", "any existing value returns integer 0"]
+
+[[forms]]
+id = "msetnx"
+inventory_entry = "msetnx"
+form = "MSETNX key value [key value ...]"
+coverage = "full"
+cases = ["all keys checked in input store", "any existing value prevents all writes", "last absent duplicate wins", "integer 0 or 1"]
+
+[[forms]]
+id = "getset"
+inventory_entry = "getset"
+form = "GETSET key value"
+coverage = "full"
+cases = ["missing/null and create", "return old empty or binary bulk and replace", "non-string wrong type"]
+
+[[forms]]
+id = "getex"
+inventory_entry = "getex"
+form = "GETEX key"
+coverage = "partial"
+cases = ["missing/null", "empty or nonempty bulk", "non-string wrong type", "logical read only"]
+
+[[forms]]
+id = "substr"
+inventory_entry = "substr"
+form = "SUBSTR key start end"
+coverage = "full"
+cases = ["GETRANGE alias", "inclusive byte indices and negative clipping", "missing or empty gives empty bulk", "canonical int64 operands checked before type"]
+
+[[forms]]
+id = "set-get"
+inventory_entry = "set"
+form = "SET key value GET"
+coverage = "partial"
+cases = ["create with null reply", "replace and return old bulk", "non-string wrong type"]
+
+[[forms]]
+id = "set-nx"
+inventory_entry = "set"
+form = "SET key value NX"
+coverage = "partial"
+cases = ["missing creates with OK", "any existing value returns null"]
+
+[[forms]]
+id = "set-xx"
+inventory_entry = "set"
+form = "SET key value XX"
+coverage = "partial"
+cases = ["missing returns null", "any existing value replaced with OK"]
+
+[[forms]]
+id = "set-nx-get"
+inventory_entry = "set"
+form = "SET key value NX GET"
+coverage = "partial"
+cases = ["missing creates with null reply", "return existing string and skip write", "non-string wrong type before condition"]
+
+[[forms]]
+id = "set-xx-get"
+inventory_entry = "set"
+form = "SET key value XX GET"
+coverage = "partial"
+cases = ["missing returns null and skips write", "replace string and return old bulk", "non-string wrong type"]
+
+[[forms]]
+id = "set-ifeq"
+inventory_entry = "set"
+form = "SET key value IFEQ expected"
+coverage = "partial"
+cases = ["matching bytes replace with OK", "missing or byte mismatch returns null", "non-string wrong type"]
+
+[[forms]]
+id = "set-ifne"
+inventory_entry = "set"
+form = "SET key value IFNE expected"
+coverage = "partial"
+cases = ["missing or different bytes write with OK", "equal bytes return null", "non-string wrong type"]
+
+[[forms]]
+id = "set-ifeq-get"
+inventory_entry = "set"
+form = "SET key value IFEQ expected GET"
+coverage = "partial"
+cases = ["return old bulk whether or not bytes match", "write only on byte match", "missing returns null", "non-string wrong type"]
+
+[[forms]]
+id = "set-ifne-get"
+inventory_entry = "set"
+form = "SET key value IFNE expected GET"
+coverage = "partial"
+cases = ["return old bulk whether or not bytes match", "write on missing or byte mismatch", "missing returns null", "non-string wrong type"]
+
+[[forms]]
+id = "incr"
+inventory_entry = "incr"
+form = "INCR key"
+coverage = "full"
+cases = ["missing starts at zero", "canonical int64 stored value", "non-string wrong type", "sum overflow", "integer reply and canonical bytes"]
+
+[[forms]]
+id = "decr"
+inventory_entry = "decr"
+form = "DECR key"
+coverage = "full"
+cases = ["missing starts at zero", "canonical int64 stored value", "non-string wrong type", "sum underflow", "integer reply and canonical bytes"]
+
+[[forms]]
+id = "incrby"
+inventory_entry = "incrby"
+form = "INCRBY key increment"
+coverage = "full"
+cases = ["canonical int64 operand before key lookup", "minimum signed delta", "sum overflow", "integer reply and canonical bytes"]
+
+[[forms]]
+id = "decrby"
+inventory_entry = "decrby"
+form = "DECRBY key decrement"
+coverage = "full"
+cases = ["canonical int64 operand before key lookup", "minimum signed operand rejected before key lookup", "sum overflow distinct from negation overflow", "integer reply and canonical bytes"]

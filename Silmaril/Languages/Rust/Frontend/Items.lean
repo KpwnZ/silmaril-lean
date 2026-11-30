@@ -8,9 +8,9 @@ import Silmaril.Languages.Rust.Token.Lex
 
 namespace Silmaril.Languages.Rust.Frontend
 
-/-- Lex, group, and parse a complete Rust file containing free functions, named
-or unit structs, and simple use declarations. Spans and diagnostics refer
-to byte offsets in the original source. -/
+/-- Lex, group, and parse a complete Rust file in the general item fragment,
+including macro invocations and named `macro_rules!` definitions. Inline modules
+use the same item grammar. Spans and diagnostics use original source byte offsets. -/
 public def parseItemFile (source : String) : Except Diagnostic ItemFile := do
   let raw ← lex source
   let stream ← group raw

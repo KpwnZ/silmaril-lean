@@ -117,5 +117,101 @@ for retry in $(seq 100); do
     sleep 0.05
 done
 expect 0 DBSIZE
+
+# All setters parse options before the integer argument, even on a missing key.
+nx_conflict='ERR NX and XX, GT or LT options at the same time are not compatible'
+comparison_conflict='ERR GT and LT options at the same time are not compatible'
+for setter in expire expireat pexpire pexpireat; do
+    expect_error "ERR wrong number of arguments for '$setter' command" "$setter" missing
+    expect_error 'ERR Unsupported option first' "$setter" missing bad NX XX first second
+    expect_error "$nx_conflict" "$setter" missing bad GT LT NX XX
+    expect_error "$comparison_conflict" "$setter" missing bad gT lT
+    expect_error "$numeric" "$setter" missing bad XX GT XX
+    expect 0 "$setter" missing 1 LT
+done
+for query in ttl pttl expiretime pexpiretime; do
+    expect_error "ERR wrong number of arguments for '$query' command" "$query" missing NX
+    expect -2 "$query" missing
+done
+expect OK SET k v
+printf 'nX\000ignored' | expect 1 -x EXPIRE k 10
+printf 'G\000T' | expect_error 'ERR Unsupported option G' -x PEXPIRE k bad
+printf '\000NX' | expect_error 'ERR Unsupported option ' -x PEXPIREAT k bad
+expect 1 DEL k
+
+# Keep one command snapshot for exact rounding, strict comparisons and immediate deletion.
+expect OK EVAL '
+    local k = KEYS[1]
+    local r = redis.call
+    local function decimal(n) return string.format("%.0f", n) end
+
+    r("SET", k, "v")
+    for _, q in ipairs({"TTL", "PTTL", "EXPIRETIME", "PEXPIRETIME"}) do
+        assert(r(q, k) == -1, q .. " persistent")
+    end
+    assert(r("PEXPIRE", k, "499") == 1)
+    assert(r("PTTL", k) == 499 and r("TTL", k) == 0)
+    local now = r("PEXPIRETIME", k) - 499
+    assert(r("PEXPIRE", k, "500") == 1 and r("TTL", k) == 1)
+    assert(r("PEXPIRE", k, "1499") == 1 and r("TTL", k) == 1)
+    assert(r("PEXPIRE", k, "1500") == 1 and r("TTL", k) == 2)
+
+    local future = math.floor(now / 1000) + 59
+    assert(r("PEXPIREAT", k, decimal(future * 1000 + 499)) == 1)
+    assert(r("EXPIRETIME", k) == future)
+    assert(r("PEXPIREAT", k, decimal(future * 1000 + 500)) == 1)
+    assert(r("EXPIRETIME", k) == future + 1)
+
+    assert(r("PERSIST", k) == 1)
+    assert(r("EXPIRE", k, "60", "NX", "nx") == 1)
+    assert(r("EXPIRE", k, "70", "NX") == 0)
+    assert(r("PEXPIRE", k, "60000", "XX", "GT", "xx") == 0)
+    assert(r("PEXPIRE", k, "60000", "LT", "XX") == 0)
+    assert(r("PEXPIRE", k, "61000", "GT", "XX") == 1)
+    assert(r("EXPIREAT", k, decimal(future), "LT", "XX") == 1)
+    assert(r("PEXPIREAT", k, decimal(future * 1000 + 1), "XX", "GT") == 1)
+    assert(r("PEXPIRETIME", k) == future * 1000 + 1)
+    assert(r("PEXPIREAT", k, decimal(now), "XX", "GT") == 0)
+    assert(r("PEXPIREAT", k, decimal(now), "LT", "XX") == 1)
+    assert(r("TTL", k) == -2)
+
+    r("SET", k, "v")
+    assert(r("EXPIRE", k, "1", "GT") == 0)
+    assert(r("EXPIREAT", k, "-1", "XX", "LT") == 0)
+    assert(r("EXPIRE", k, "0", "LT") == 1)
+    assert(r("EXPIRETIME", k) == -2)
+    return "OK"
+' 1 k
+
+# Signed multiplication and relative addition have separate bounds.
+expect_error "ERR invalid expire time in 'expire' command" EXPIRE missing -9223372036854776 XX
+expect_error "ERR invalid expire time in 'expire' command" EXPIRE missing 9223372036854775 GT
+expect_error "ERR invalid expire time in 'expireat' command" EXPIREAT missing 9223372036854776 LT
+expect_error "$numeric" EXPIREAT missing -9223372036854775809 NX
+expect OK SET k v
+expect 1 EXPIREAT k 9223372036854775 NX
+expect 9223372036854775000 PEXPIRETIME k
+expect 1 PEXPIREAT k 9223372036854775499 XX GT
+expect 9223372036854775 EXPIRETIME k
+expect 1 PEXPIREAT k 9223372036854775500 XX GT
+expect 9223372036854776 EXPIRETIME k
+expect 1 PEXPIREAT k 9223372036854775807 XX GT
+expect 9223372036854775807 PEXPIRETIME k
+expect 9223372036854776 EXPIRETIME k
+expect 1 EXPIREAT k -9223372036854775 XX LT
+expect -2 TTL k
+
+# Validation errors precede cleanup of a retained expired entry.
+expect OK DEBUG SET-ACTIVE-EXPIRE 0
+expect OK SET k v
+expect 1 PEXPIRE k 1
+sleep 0.05
+expect_error "$nx_conflict" EXPIRE k bad NX XX
+expect_error "$numeric" EXPIREAT k 01 GT
+expect_error "ERR invalid expire time in 'pexpire' command" PEXPIRE k 9223372036854775807 XX
+expect 1 DBSIZE
+expect 0 EXPIRE k 1 NX
+expect 0 DBSIZE
+
 echo "Redis $release lifetime probe passed."
 PROBE

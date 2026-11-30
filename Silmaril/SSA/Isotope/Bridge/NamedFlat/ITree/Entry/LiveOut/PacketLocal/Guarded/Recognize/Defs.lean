@@ -123,6 +123,16 @@ variable (a : Admission P (interface (κ := κ) seed names) fields source)
 
 local notation "lexical" => a.versioned.source
 
+/-- Exact numbered readback of a lexical table with one named capture and
+two ordered exits, regardless of how the table was written. -/
+structure LexicalNumberedReadback {d : Nat} {names : Fin (d + 2) ≃ K}
+    (graph : CFG V K P.Instr) (code : FiniteCFG P.Instr d 2 1) : Type where
+  count : graph.blocks.length = d
+  accepted : elaborateAt graph (numberedInterface (κ := κ) seed names).exits
+    (fun _ => seed) d count = some code
+  numbered : ∀ i : Fin (d + 2), (labelIndex graph.blocks
+    (numberedInterface (κ := κ) seed names).exits (names i)).map Fin.val = some i.val
+
 /-- A checked numbered lexical table at the public bit entry and two exits. -/
 structure NumberedReadback {d : Nat} {names : Fin (d + 2) ≃ K}
     (a : Admission P (numberedInterface seed names) fields source) (code : FiniteCFG P.Instr d 2 1) : Type where
@@ -131,6 +141,13 @@ structure NumberedReadback {d : Nat} {names : Fin (d + 2) ≃ K}
     (numberedInterface (κ := κ) seed names).version.names d count = some code
   numbered : ∀ i : Fin (d + 2), (labelIndex a.versioned.source.blocks
     (numberedInterface (κ := κ) seed names).exits (names i)).map Fin.val = some i.val
+
+/-- Forget compiler provenance while retaining the same exact lexical code. -/
+def NumberedReadback.lexical {d : Nat} {names : Fin (d + 2) ≃ K}
+    {a : Admission P (numberedInterface seed names) fields source} {code : FiniteCFG P.Instr d 2 1}
+    (readback : NumberedReadback a code) :
+    LexicalNumberedReadback (P := P) (seed := (seed, 0)) (names := names) a.versioned.source code :=
+  ⟨readback.count, readback.accepted, readback.numbered⟩
 
 abbrev Readback (code : FiniteCFG P.Instr 3 2 1) := NumberedReadback a code
 
@@ -152,28 +169,40 @@ theorem recover_readback {source : CFG V K P.Instr} {d n : Nat} {exits : List K}
   cases changeCount
   exact read
 
-/-- Read a profile from the admitted code and verify its reconstruction and numbering. -/
+/-- Check reconstruction and first-match numbering from an already
+elaborated lexical table. -/
+def checkLexicalNumberedReadback [DecidableEq P.Instr] {Profile : Type} {d written : Nat}
+    {names : Fin (d + 2) ≃ K} (graph : CFG V K P.Instr)
+    (count : graph.blocks.length = written) (code : FiniteCFG P.Instr written 2 1)
+    (accepted : elaborateAt graph (numberedInterface (κ := κ) seed names).exits
+      (fun _ => seed) written count = some code)
+    (read : FiniteCFG P.Instr d 2 1 → Option Profile)
+    (expected : Profile → FiniteCFG P.Instr d 2 1) :
+    Option (Σ profile, LexicalNumberedReadback (P := P) (seed := seed) (names := names) graph (expected profile)) :=
+  if h : written = d then do
+    let numberedCode : FiniteCFG P.Instr d 2 1 :=
+      cast (congrArg (fun x => FiniteCFG P.Instr x 2 1) h) code
+    let profile ← read numberedCode
+    let want := expected profile
+    if rows : numberedCode.entry = want.entry ∧ ∀ i, numberedCode.block i = want.block i then
+      have same : numberedCode = want := congrArg₂ FiniteCFG.mk rows.1 (funext rows.2)
+      if numbered : (List.finRange (d + 2)).all (fun i =>
+          decide ((labelIndex graph.blocks (numberedInterface (κ := κ) seed names).exits (names i)).map Fin.val = some i.val)) = true then
+        some ⟨profile, ⟨count.trans h, (recover_readback count h accepted).trans (congrArg some same),
+          fun i => of_decide_eq_true (List.all_eq_true.mp numbered i (List.mem_finRange i))⟩⟩
+      else none
+    else none
+  else none
+
+/-- Read a profile from the actual packet-local versioner output. -/
 def checkNumberedReadback [DecidableEq P.Instr] {Profile : Type} {d : Nat}
     {names : Fin (d + 2) ≃ K} (a : Admission P (numberedInterface seed names) fields source)
     (read : FiniteCFG P.Instr d 2 1 → Option Profile)
     (expected : Profile → FiniteCFG P.Instr d 2 1) :
     Option (Σ profile, NumberedReadback a (expected profile)) :=
-  if h : a.versioned.table.blocks = d then do
-    let code : FiniteCFG P.Instr d 2 1 :=
-      cast (congrArg (fun x => FiniteCFG P.Instr x 2 1) h) a.versioned.table.code
-    let profile ← read code
-    let want := expected profile
-    if rows : code.entry = want.entry ∧ ∀ i, code.block i = want.block i then
-      have same : code = want := congrArg₂ FiniteCFG.mk rows.1 (funext rows.2)
-      let count := a.versioned.count.trans h
-      if numbered : (List.finRange (d + 2)).all (fun i =>
-          decide ((labelIndex a.versioned.source.blocks (numberedInterface (κ := κ) seed names).exits (names i)).map Fin.val = some i.val)) = true then
-        some ⟨profile, ⟨count, (recover_readback a.versioned.count h a.versioned.accepted).trans
-          (congrArg some same),
-          fun i => of_decide_eq_true (List.all_eq_true.mp numbered i (List.mem_finRange i))⟩⟩
-      else none
-    else none
-  else none
+  (checkLexicalNumberedReadback (P := P) (seed := (seed, 0)) (names := names) a.versioned.source
+    a.versioned.count a.versioned.table.code a.versioned.accepted read expected).map
+    fun ⟨profile, readback⟩ => ⟨profile, ⟨readback.count, readback.accepted, readback.numbered⟩⟩
 
 /-- Read a profile from the admitted code and verify its reconstruction and numbering. -/
 def checkReadback [DecidableEq P.Instr] {Profile : Type}

@@ -25,6 +25,10 @@ theorem Result.wf_toExpr_iff {result : Result} {scope : List String} {nextTag : 
     result.toExpr.Wf scope nextTag ↔ result.Wf nextTag :=
   Proofs.Semantics.Rust.StackedBorrows.POPL20.result_wf_iff
 
+theorem Expr.wf_mono {e : Expr} {scope : List String} {nextTag nextTag' : Nat}
+    (le : nextTag ≤ nextTag') (wf : e.Wf scope nextTag) : e.Wf scope nextTag' :=
+  Proofs.Semantics.Rust.StackedBorrows.POPL20.wf_mono le wf
+
 theorem Binder.subst_wf {binder : Binder} {replacement : Result} {body : Expr} {scope : List String}
     {nextTag : Nat} (replacementWf : replacement.Wf nextTag)
     (bodyWf : body.Wf (binder.bind scope) nextTag) : (binder.subst replacement body).Wf scope nextTag :=

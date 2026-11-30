@@ -8,6 +8,13 @@ public import Silmaril.Languages.Rust.Syntax.Defs
 
 namespace Silmaril.Languages.Rust.Grammar
 
+/-- The two source productions share segments and separators. Only a type
+path may omit the turbofish before angle arguments. -/
+inductive PathContext where
+  | expr
+  | ty
+  deriving DecidableEq
+
 /-- Rust 2024 strict and reserved keywords. Weak keywords are contextual. -/
 def isRust2024Reserved (text : String) : Bool :=
   ["as", "break", "const", "continue", "crate", "else", "enum", "extern", "false", "fn",

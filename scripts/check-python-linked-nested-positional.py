@@ -64,7 +64,9 @@ def cases(upstream):
     yield "".join(lines[:7]), "#guard (compile pythonSource).isOk"
     yield "".join(lines[:8]), "#guard (compile pythonSource).isOk"
     yield "".join(lines[:9]), "#guard (compile pythonSource).isOk"
-    yield source, "#guard !(compile pythonSource).isOk"
+    yield source, """#guard stockRun pythonSource false (.raised (.nameError "object"))
+  (.error (.raised (.runtime (.nameError "object")))) 0 []
+  [("test_object_class", .error (.raised (.runtime (.nameError "object"))))]"""
 
     controls = [
         ("query = type\ntype = 0\n", "___assertEqual(query(a), object)", True, None, None,

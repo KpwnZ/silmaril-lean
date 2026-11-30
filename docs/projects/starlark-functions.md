@@ -525,8 +525,8 @@ after freezing.
 Subscript reads accept lists, tuples, dictionaries, strings and ranges. Sequence
 reads use exact integers and allow negative indices. Go supports
 additional indexable types and checks sequence indices through a signed
-32-bit conversion. Byte indexing remains open.
-[List expressions in the pinned spec][list-expr] · [Tuples in the pinned spec][tuple-expr] · [Subscripts in the pinned spec][subscript] · [Lean fixtures](../../Silmaril/Languages/Starlark/Functions/Expressions/CollectionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/nested-expressions/check.go)
+32-bit conversion. The separate bytes carrier remains outside this profile.
+[UTF-8 postfix coverage](starlark-frontend.md#subscript-reads) · [List expressions in the pinned spec][list-expr] · [Tuples in the pinned spec][tuple-expr] · [Subscripts in the pinned spec][subscript] · [Lean fixtures](../../Silmaril/Languages/Starlark/Functions/Expressions/CollectionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/nested-expressions/check.go)
 
 ### String subscript reads
 
@@ -615,7 +615,7 @@ value-level selection and allocation primitive with the denotation.
 `lower_preserves` covers slice reads after projecting direct scratch bindings.
 The normalized resolver and Lean quotation admit `xs[a:b:s]` with optional
 bounds. Slice reads on bytes remain open.
-[Pinned slice spec][slice-expr] · [Go compilation][go-slice-compile] · [Go validation][go-slice-eval] · [Go list slice][go-list-slice] · [Go tuple slice][go-tuple-slice] · [Lean fixtures](../../Silmaril/Languages/Starlark/Functions/Expressions/CollectionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/nested-expressions/check.go)
+[UTF-8 coverage](starlark-frontend.md#slice-reads) · [Pinned slice spec][slice-expr] · [Go compilation][go-slice-compile] · [Go validation][go-slice-eval] · [Go list slice][go-list-slice] · [Go tuple slice][go-tuple-slice] · [Lean fixtures](../../Silmaril/Languages/Starlark/Functions/Expressions/CollectionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/nested-expressions/check.go)
 
 ### String slice reads
 
@@ -846,12 +846,13 @@ profiles still apply. Field leaves and comprehension quotation remain separate.
 
 ### Integer augmented subscript assignment
 
-`Body.addIndexExpr` evaluates the receiver and subscript once, in that
-order, and reads the old value before evaluating the RHS. It then adds the
-old value and the RHS result as exact integers and writes the sum. The
+`Body.augmentIndexExpr` evaluates the receiver and subscript once, in that
+order, and reads the old value before evaluating the RHS. It applies the
+selected binary operation and writes the result. The
 first failure stops execution with its residual state. A failed read
-skips the RHS. A failed addition precedes any write guard. A frozen or
-active iterator error comes from the final write after the RHS effects.
+skips the RHS. An operation error precedes any write guard. For integer
+operations, a frozen or active iterator error comes from the final
+write after the RHS effects.
 
 Write-back uses the saved receiver identity and raw subscript in the heap
 left by the RHS. For a negative list index, the read and write each
@@ -860,17 +861,55 @@ write-back can replace a different element of the same list. The pinned
 spec requires target subexpressions to run once before the RHS. Pinned Go
 also confirms the read and write timing and negative-index behavior.
 
-`exec_addIndexExpr_iff_denoteExpr` compares the independent operational
+`exec_augmentIndexExpr_iff_denoteExpr` compares the independent operational
 rules with the direct denotation on the exact outcome, frame, heap and
 iterator stack under the existing finite declaration descent. Normalized
-function and module statements expose `addIndex receiver subscript rhs`
-without introducing a lexical binding. Successful writes cover existing
-list elements and dictionary entries. Operand pairs outside integer addition
-report `integerAddType` in this profile. Other augmented operators,
-field targets, and Go's in-place list addition remain open.
+function and module statements expose `augmentIndex op receiver subscript rhs`
+without introducing a lexical binding. `addIndex` specializes the operation
+to addition. The integer branch delegates to the scalar binary denotation
+for `+`, `-`, `*`, `//` and `%`, including signed floor division and
+remainder. A zero divisor propagates the scalar error inside
+`augmentedArithmetic`. Unsupported pairs in the new operators report
+`augmentedType` with their operands and operator.
 [Augmented assignments in the pinned spec][augmented] · [Go compilation][go-augmented] · [Go operator dispatch][go-inplace-add] · [Go write dispatch][go-write] · [Lean fixtures](../../Silmaril/Languages/Starlark/Functions/NativeSubscriptChecks.lean) · [Pinned Go fixtures](../../examples/starlark/subscript-assignment/check.go)
 
-#### Comprehension operands in integer augmentation
+#### In-place list values in indexed augmentation
+
+The native operation also admits a list as the saved old value and a
+list, tuple, dictionary or range as the RHS. It checks the old list's
+freeze and iterator guards, materializes the core cursor in yield order,
+then extends the original address. Dictionary operands yield keys. This
+preserves element references and snapshots the RHS even when it is the
+same list. The resulting reference goes to the ordinary write-back.
+An active iterator on the outer list or dictionary can reject that write
+after the distinct inner list has already grown. An immutable tuple
+receiver can likewise fail at write-back after a successful old-value
+read and inner list extension. The exact residual state keeps the
+in-place change. `exec_augmentIndexExpr_of_write_failure`
+exposes this case directly.
+
+Pinned Go performs this list mutation in `INPLACE_ADD`, then executes
+`SETINDEX`. The checked operation uses the existing core cursor
+snapshot. Addition admits integer pairs and these list extensions.
+Unsupported addition pairs retain `integerAddType`. Go's wider binary fallback,
+including string and tuple concatenation, remains outside this profile.
+[Exact agreement and write-failure rule](../../Silmaril/Languages/Starlark/Functions/Lowering/Denotation/Thms.lean) · [Pinned Go operation][go-inplace-add]
+
+### Lexical-name augmentation
+
+`Statement.augmentName` contributes an ordinary function-local binder.
+The compiler emits `Body.augmentNameExpr` with the owned local or parameter
+slot and tracks its old-value read before the RHS reads.
+`exec_augmentNameExpr_iff_denoteExpr` gives the exact frame, heap and
+iterator state for every outcome. The rule reads the old value, evaluates
+the RHS once, applies `applyAugmented` to the saved value and RHS result,
+and stores the result through the ordinary slot write. A read, RHS or
+operation error stops at its reached state. For list-valued `+=`, the
+guard applies to the saved list cell and a successful operation yields
+that same reference, including when the RHS aliases it.
+[Exact agreement](../../Silmaril/Languages/Starlark/Functions/Lowering/Denotation/Thms.lean) · [UTF-8 coverage](starlark-frontend.md#lexical-name-augmentation-in-function-suites) · [Go compilation][go-augmented]
+
+### Comprehension operands in integer augmentation
 
 `addIndexCompExpr receiver subscript rhs` admits `CompExpr` in all three
 positions in functions and modules. It saves the receiver and raw

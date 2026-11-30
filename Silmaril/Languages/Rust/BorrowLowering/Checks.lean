@@ -1,8 +1,10 @@
 module
 
 import Silmaril.Languages.Rust.BorrowLowering.Lower
+import Silmaril.Languages.Rust.Frontend.Defs
 import Silmaril.Languages.Rust.Syntax.Fixtures
 meta import Silmaril.Languages.Rust.BorrowLowering.Lower
+meta import Silmaril.Languages.Rust.Frontend.Defs
 meta import Silmaril.Languages.Rust.Syntax.Fixtures
 
 namespace Silmaril.Languages.Rust.BorrowLowering
@@ -167,5 +169,49 @@ private def nonIdentity : FnItem :=
     [rebind "id" Fixtures.mutableBorrow,
      write Fixtures.readDeref (call "id" [u8Ty] [byte "1"])]) none) ==
   some .expectedIdentityCall
+
+private def rooted (name : String) : SourcePath Ty :=
+  ⟨⟨10, 16⟩, some ⟨10, 12⟩, ⟨.ident ⟨⟨12, 16⟩, name, false⟩, none⟩, []⟩
+
+private def selfPath : Expr :=
+  .sourcePath ⟨⟨10, 14⟩, none, ⟨.keyword ⟨10, 14⟩ .self, none⟩, []⟩
+
+#guard lowerError [] (afterPrefix (write (.sourcePath (rooted "cell")) (byte "1"))) ==
+  some ⟨.unsupportedPath, ⟨10, 16⟩⟩
+#guard lowerError [] (store selfPath) == some ⟨.unsupportedPath, ⟨10, 14⟩⟩
+#guard lowerError [] (afterPrefix (.exprSemi synthetic (.deref synthetic selfPath))) ==
+  some ⟨.unsupportedPath, ⟨10, 14⟩⟩
+#guard lowerError identityItems (store (.call synthetic (.sourcePath (rooted "echo")) [byte "1"])) ==
+  some ⟨.unsupportedPath, ⟨10, 16⟩⟩
+#guard lowerError identityItems (store (call "id" [.sourcePath (rooted "u8")] [byte "1"])) ==
+  some ⟨.expectedByteTypeArgument, ⟨10, 16⟩⟩
+
+private def sourcePlan (source : String) : Option (Except Error Plan) := do
+  let file ← (Frontend.parseFile source).toOption
+  let entry ← file.items.getLast?
+  return (lower file.items entry.body).map Subtype.val
+
+private def sourceError (source : String) : Option ErrorKind :=
+  match sourcePlan source with
+  | some (.error error) => some error.kind
+  | _ => none
+
+#guard match sourcePlan "fn id<T>(x: T) -> T { x } fn test() { let mut cell: u8 = id::<u8>(1); }" with
+  | some (.ok plan) => plan.initial == 1 && plan.actions.isEmpty
+  | _ => false
+
+#guard ["(u8)", "(u8,)", "[u8]", "[u8; 1]", "*const u8", "*mut u8"].all fun ty =>
+  sourceError ("fn test() { let mut cell: " ++ ty ++ " = 1; }") == some .expectedCell &&
+  sourceError ("fn id<T>(x: T) -> T { x } fn test() { let mut cell = id::<" ++ ty ++ ">(1); }") ==
+    some .expectedByteTypeArgument
+
+#guard sourceError "fn id<T>(x: (T)) -> T { x } fn test() { let mut cell = id::<u8>(1); }" ==
+  some .invalidIdentity
+
+#guard sourceError "fn id<T>(x: T) -> (T) { x } fn test() { let mut cell = id::<u8>(1); }" ==
+  some .invalidIdentity
+
+#guard sourceError "fn test() { let mut cell = 1; let p: *mut u8 = &mut cell; }" ==
+  some .unsupportedStatement
 
 end Silmaril.Languages.Rust.BorrowLowering

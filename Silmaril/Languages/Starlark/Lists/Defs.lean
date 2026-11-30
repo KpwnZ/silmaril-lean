@@ -172,6 +172,8 @@ inductive Error where
   | invalidSliceUTF8
   | assignmentTarget
   | integerAddType (left right : Value)
+  | augmentedType (op : AugmentedOp) (left right : Value)
+  | augmentedArithmetic (error : Starlark.RuntimeError)
   | appendTarget
   | frozen (address : Address)
   | activeIteration (address : Address)
@@ -493,6 +495,7 @@ def appendAt (address : Address) (value : Value) : Meaning Value := do
 
 inductive ComparisonOp where
   | eq | ne | mem | notMem
+  | ordered (op : OrderOp)
   deriving DecidableEq, Repr
 
 /-- Resolved syntax indexed by the type of its result. The list element spine,

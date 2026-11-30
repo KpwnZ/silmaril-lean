@@ -17,7 +17,9 @@ theorem exec_atomic_iff (server : Server) (client : Nat) (queueRev : Block)
       let result := run server.store queueRev.reverse
       (reply, next) = (.exec (result.1.map State.Op.resp),
         ⟨result.2, fun id => if id = client then .idle else server.clients id⟩) := by
-  simp only [Server.atomic, State.Atomic.ofFun, Server.dispatch, ready, ClientState.dispatch, eq_comm]
+  simp only [Server.atomic, State.Atomic.ofFun, Server.dispatch, ready, ClientState.dispatch,
+    ClientState.toDispatch, ClientState.ofDispatch, Request.toDispatch, Dispatch.stepWith,
+    Response.ofDispatch, eq_comm]
 
 theorem dispatch_other_client (server : Server) (client other : Nat) (request : Request)
     (different : other ≠ client) :

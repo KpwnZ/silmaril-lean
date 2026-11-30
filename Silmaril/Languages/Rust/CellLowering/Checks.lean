@@ -115,6 +115,10 @@ private def rejected (source : String) (inputs : List Value) (imports : List Bin
 #guard rejected (wrappers ++ "fn test(c: &Cell<i32>) { put(c, 20); }") [.sharedRef 1] =
     some .wrongEntryType
 
+-- Every written lifetime remains outside the closed Cell type interpretation.
+#guard ["'a", "'_", "'static", "'λ", "'r#gen", "'r#static"].all fun lifetime =>
+  rejected ("fn test(c: &" ++ lifetime ++ " Cell<i32>) {}") [.cellRef 0] == some .wrongEntryType
+
 #guard rejected (wrappers ++ "fn test(c: &Cell<i32>) { put(c, 20); }") [] =
     some .wrongEntryArity
 
@@ -148,6 +152,28 @@ private def rejected (source : String) (inputs : List Value) (imports : List Bin
 
 #guard rejected (wrappers ++ "fn test(c: &Cell<i32>) { peek::<i32>(c); }") [.cellRef 0] =
     some .unexpectedTypeArguments
+
+#guard rejected (wrappers ++ "fn test(c: &Cell<i32>) -> i32 { (::peek)(c) }") [.cellRef 0] =
+    some .unsupportedPath
+
+#guard rejected (wrappers ++ "fn test(c: &Cell<i32>) { put(self::c, 20); }") [.cellRef 0] =
+    some .unsupportedPath
+
+#guard rejected "fn test(c: &::Cell<i32>) {}" [.cellRef 0] = some .wrongEntryType
+
+#guard rejected "fn test() -> Self {}" [] = some .unsupportedEntry
+
+-- Shared syntax accepts these types, while the closed Cell signatures retain their cases.
+#guard (lowered "fn test(x: i32) -> () {}" [.word 0]).isSome
+
+#guard ["(i32)", "(i32,)", "[i32]", "[i32; 1]", "*const i32", "*mut i32",
+    "&(i32)", "&Cell<(i32)>"].all fun ty =>
+  rejected ("fn test(x: " ++ ty ++ ") {}") [.word 0] == some .wrongEntryType
+
+#guard rejected "fn test() -> (()) {}" [] = some .unsupportedEntry
+
+#guard rejected ("fn peek(c: &Cell<(i32)>) -> i32 {} " ++
+    "fn test(c: &Cell<i32>) -> i32 { peek(c) }") [.cellRef 0] = some .wrongImportSignature
 
 #guard rejected (wrappers ++ "fn test(put: &Cell<i32>) { put(put, 20); }") [.cellRef 0] =
     some .shadowedImport
