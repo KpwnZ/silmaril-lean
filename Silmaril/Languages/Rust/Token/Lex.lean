@@ -187,7 +187,6 @@ private def lifetimeStep : List Char → ScanStep
     if isAsciiWordStart c then
       let width := prefixWidth (fun c => isAsciiWordStart c || c.isDigit) rest 1
       match rest.drop (width - 1) with
-      | '\'' :: _ => .error (.unsupported, width + 1, "character literals are outside the source profile")
       | '#' :: _ =>
         .error (.unsupported, width + 1, "raw lifetimes and reserved lifetime prefixes are outside the source profile")
       | c :: _ =>
@@ -198,6 +197,73 @@ private def lifetimeStep : List Char → ScanStep
     else if c.isDigit || c == '\\' || c == '\'' || (c.toNat > 127 && !isWhitespace c) then
       .error (.unsupported, 1, "only ASCII lifetimes are admitted after an apostrophe")
     else .error (.invalidLexeme, 0, "expected a lifetime name after the apostrophe")
+
+-- Find the candidate's closing quote before validating the body. Rust stops
+-- recovery at a slash or a line feed that is not followed by a closing quote.
+private def charQuoteEnd : List Char → Nat → Nat × Bool
+  | '\'' :: _, width => (width + 1, true)
+  | '\n' :: '\'' :: _, width => (width + 2, true)
+  | '/' :: _, width | '\n' :: _, width | [], width => (width, false)
+  | '\\' :: _ :: rest, width => charQuoteEnd rest (width + 2)
+  | _ :: rest, width => charQuoteEnd rest (width + 1)
+
+private def validCharUnicodeEscape : List Char → Nat → Nat → Bool
+  | ['}'], count, value => count > 0 && Char.isValidCharNat value
+  | '_' :: rest, count, value => count > 0 && validCharUnicodeEscape rest count value
+  | c :: rest, count, value =>
+    match hexDigit c with
+    | some digit => count < 6 && validCharUnicodeEscape rest (count + 1) (value * 16 + digit)
+    | none => false
+  | [], _, _ => false
+
+private def charBodyError (byte : Bool) : List Char → Option String
+  | ['\\', 'x', hi, lo] =>
+    if !hi.isHexDigit || !lo.isHexDigit then some "expected two hexadecimal digits after \\x"
+    else if !byte && hi > '7' then some "character literal \\x escape exceeds 0x7f"
+    else none
+  | '\\' :: 'u' :: '{' :: digits =>
+    if byte then some "Unicode escapes are invalid in byte literals"
+    else if validCharUnicodeEscape digits 0 0 then none
+    else some "invalid Unicode scalar escape in character literal"
+  | ['\\', c] =>
+    if "'\"\\nrt0".contains c then none else some "invalid escape in single-quoted literal"
+  | '\\' :: _ => some "invalid escape in single-quoted literal"
+  | [c] =>
+    if c == '\'' || c == '\r' || c == '\n' || c == '\t' then
+      some "character must be escaped in single-quoted literal"
+    else if byte && c.toNat > 127 then some "byte literal requires an ASCII character or byte escape"
+    else none
+  | _ => some "single-quoted literal must contain exactly one character"
+
+private def charLiteralStep (byte : Bool) (body : List Char) (openerWidth : Nat) : ScanStep :=
+  let (bodyWidth, closed) := match body with
+    | c :: '\'' :: _ => if c != '\\' then (2, true) else charQuoteEnd body 0
+    | _ => charQuoteEnd body 0
+  let width := openerWidth + bodyWidth
+  if !closed then .error (.invalidLexeme, width, "unterminated single-quoted literal")
+  else if let some message := charBodyError byte (body.take (bodyWidth - 1)) then
+    .error (.invalidLexeme, width, message)
+  else
+    let rest := body.drop bodyWidth
+    if rest.head?.any isWordStart then
+      .error (.unsupported, width + prefixWidth isWordContinue rest 0,
+        "character and byte literal suffixes are outside the source profile")
+    else .ok (.literal (if byte then .byteChar else .char), width)
+
+private def apostropheStep (rest : List Char) : ScanStep :=
+  match rest with
+  | _ :: '\'' :: _ => charLiteralStep false rest 0
+  | c :: tail =>
+    -- Rust scans an identifier-like run here. A quote at its end makes it
+    -- a malformed character literal, while a bare ASCII name is a lifetime.
+    if isWordStart c || c.isDigit then
+      let width := prefixWidth isWordContinue tail 1
+      if (rest.drop width).head? == some '\'' then
+        .error (.invalidLexeme, width + 1, "character literal must contain exactly one character")
+      -- Raw, Unicode, and digit-starting lifetimes retain the profile's diagnostics.
+      else lifetimeStep rest
+    else charLiteralStep false rest 0
+  | [] => lifetimeStep rest
 
 private def finishInteger (kind : RawKind) (rest : List Char) (width : Nat)
     (suffixMessage : String) : ScanStep :=
@@ -247,7 +313,8 @@ private def scanHead (first : Char) (rest : List Char) : ScanStep :=
   | ']', _ => .ok (.closeDelim .bracket, 0)
   | '{', _ => .ok (.openDelim .brace, 0)
   | '}', _ => .ok (.closeDelim .brace, 0)
-  | '\'', _ => lifetimeStep rest
+  | '\'', _ => apostropheStep rest
+  | 'b', '\'' :: body => charLiteralStep true body 1
   | '"', _ => stringStep rest 0 .body
   | '#', '#' :: _ | '#', '"' :: _ => .error (.unsupported, 1, "reserved Rust 2024 guard")
   | '0', 'b' :: body => baseIntegerStep 2 .binary body 1 false
@@ -327,6 +394,18 @@ using a float dot or a binary/octal exponent. A dot before another dot or a word
 start remains punctuation. See the pinned Reference on
 [integer literals](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#integer-literals)
 and [reserved number forms](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#reserved-forms-similar-to-number-literals).
+
+The profile admits unsuffixed [character](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#character-literals)
+and [byte](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/tokens.md#byte-literals)
+literals. The character body is one Unicode scalar or one escape. Direct byte
+bodies are ASCII, and `\x` escapes range through `7f` for characters and `ff`
+for bytes. LF, CR, and tab require escapes. The scanner checks bodies at the
+lexing phase, as Rust's parser-facing lexer does after its low-level token
+recognition. Rust accepts identifier suffixes other than bare `_` in macro
+token input and rejects suffixes on character and byte expressions and
+patterns. This source profile rejects all such suffixes during lexing pending
+suffix support. Grouping preserves the original spelling. No character or byte
+expression AST is added by this slice.
 -/
 public def lex (source : String) : Except Diagnostic RawStream :=
   let chars := source.toList
