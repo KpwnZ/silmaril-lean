@@ -231,7 +231,7 @@ private theorem rejected_eq (rejected : Rejects table args heap callee failure) 
   | nonCallableFloat value => rfl
   | nonCallableText value => rfl
   | nonCallableTuple items | nonCallableTupleObject items | nonCallableDictionary items | dictionaryData items => rfl
-  | unsupportedCallable kind | nonCallableInstance value | nonCallableStockObject value => rfl
+  | unsupportedCallable kind | nonCallableInstance value | nonCallableStockObject value | nonCallableLinkedInstance value => rfl
   | missing fn absent => simp [Dispatch.dispatch, Dispatch.resolve_missing absent]
   | mismatch fn entry found different => simp [Dispatch.dispatch, Dispatch.resolve_layout_mismatch found different]
   | dangling found first => simp [Dispatch.dispatch, Dispatch.resolve_iff.mpr found, Call.enter, first]
@@ -290,7 +290,11 @@ private theorem rejected_rule (native : callee.nativeCallable? = none)
     simp [Dispatch.dispatch] at rejected
     subst failure
     exact .dictionaryData entries
-  | stockObjectClass | stockTypeClass | assertEqualHelper | assertTrueHelper | assertFalseHelper | stockHasattr => simp [Value.nativeCallable?] at native
+  | linkedClass _ | stockObjectClass | stockTypeClass | assertEqualHelper | assertTrueHelper | assertFalseHelper | stockHasattr => simp [Value.nativeCallable?] at native
+  | linkedInstance value =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .nonCallableLinkedInstance value
   | stockObject identity =>
     simp [Dispatch.dispatch] at rejected
     subst failure
@@ -346,126 +350,130 @@ private theorem store_rule (destination : Slot layout) (value : Value) (body : B
     obtain ⟨updated, frame'⟩ := environment
     simpa [resumeStore, written] using (Stores.ok (body := body) (stack := stack) written)
 
-theorem advance_of_step {source target : State} {label : Option Event}
-    (step : StepIn table globals source label target) : advanceIn table globals source = some (label, target) := by
+theorem advance_of_step {builder : Class.Builder} {source target : State} {label : Option Event}
+    (step : StepWith table globals builder source label target) : advanceWith table globals builder source = some (label, target) := by
   cases step with
-  | ret eval => simp [advanceIn, eval_eq eval]
-  | retError eval => simp [advanceIn, eval_eq eval]
-  | store eval wrote => simp [advanceIn, eval_eq eval, store_eq wrote]
-  | storeError eval => simp [advanceIn, eval_eq eval]
-  | storeDictionary wrote => simp [advanceIn, store_eq wrote]
-  | assertTrue eval holds => simp [advanceIn, eval_eq eval, holds]
-  | assertFalse eval fails => simp [advanceIn, eval_eq eval, fails]
-  | assertError eval => simp [advanceIn, eval_eq eval]
-  | assertFreevarsTrue eval => simp [advanceIn, eval]
-  | assertFreevarsFalse eval => simp [advanceIn, eval]
-  | assertFreevarsError eval => simp [advanceIn, eval]
-  | assertCellvarsTrue eval => simp [advanceIn, eval]
-  | assertCellvarsFalse eval => simp [advanceIn, eval]
-  | assertCellvarsError eval => simp [advanceIn, eval]
-  | assertCodeNamesTrue eval => simp [advanceIn, eval]
-  | assertCodeNamesFalse eval => simp [advanceIn, eval]
-  | assertCodeNamesError eval => simp [advanceIn, eval]
-  | tryExcept => rfl
+  | ret eval => simp [advanceWith, eval_eq eval]
+  | retError eval => simp [advanceWith, eval_eq eval]
+  | store eval wrote => simp [advanceWith, eval_eq eval, store_eq wrote]
+  | storeError eval => simp [advanceWith, eval_eq eval]
+  | storeDictionary wrote => simp [advanceWith, store_eq wrote]
+  | assertTrue eval holds => simp [advanceWith, eval_eq eval, holds]
+  | assertFalse eval fails => simp [advanceWith, eval_eq eval, fails]
+  | assertError eval => simp [advanceWith, eval_eq eval]
+  | assertFreevarsTrue eval => simp [advanceWith, eval]
+  | assertFreevarsFalse eval => simp [advanceWith, eval]
+  | assertFreevarsError eval => simp [advanceWith, eval]
+  | assertCellvarsTrue eval => simp [advanceWith, eval]
+  | assertCellvarsFalse eval => simp [advanceWith, eval]
+  | assertCellvarsError eval => simp [advanceWith, eval]
+  | assertCodeNamesTrue eval => simp [advanceWith, eval]
+  | assertCodeNamesFalse eval => simp [advanceWith, eval]
+  | assertCodeNamesError eval => simp [advanceWith, eval]
+  | tryExcept | defineClass => rfl
   | call evaluated entered =>
     have native := dispatch_not_native entered
-    simp [advanceIn, inputs_eq evaluated, native, Dispatch.dispatch_iff.mpr entered]
+    simp [advanceWith, inputs_eq evaluated, native, Dispatch.dispatch_iff.mpr entered]
   | @nativeCall _ _ _ _ _ _ _ _ _ native evaluated =>
-    cases native <;> simp [advanceIn, inputs_eq evaluated, NativeCallable.value, Value.nativeCallable?]
-  | callError evaluated => simp [advanceIn, inputs_eq evaluated]
+    cases native <;> simp [advanceWith, inputs_eq evaluated, NativeCallable.value, Value.nativeCallable?]
+  | callError evaluated => simp [advanceWith, inputs_eq evaluated]
   | rejected evaluated reject =>
     have native := reject_not_native reject
-    simp [advanceIn, inputs_eq evaluated, native, rejected_eq reject]
+    simp [advanceWith, inputs_eq evaluated, native, rejected_eq reject]
   | complete heap result => rfl
   | resume heap caller stack result => rfl
-  | receive destination wrote => simp [advanceIn, destination, store_eq wrote]
-  | receiveDiscard destination => simp [advanceIn, destination]
-  | receiveReturn continuation => simp [advanceIn, continuation]
+  | receive destination wrote => simp [advanceWith, destination, store_eq wrote]
+  | receiveDiscard destination => simp [advanceWith, destination]
+  | receiveReturn continuation => simp [advanceWith, continuation]
   | receiveError heap caller stack error => rfl
 
-theorem step_of_advance {source : State} {transition : Transition}
-    (advanced : advanceIn table globals source = some transition) : StepIn table globals source transition.1 transition.2 := by
+theorem step_of_advance {builder : Class.Builder} {source : State} {transition : Transition}
+    (advanced : advanceWith table globals builder source = some transition) : StepWith table globals builder source transition.1 transition.2 := by
   cases source with
   | running heap frame body stack =>
     cases body with
     | ret operand =>
       cases evaluated : operand.prepareIn globals heap frame with
       | ok value reached =>
-        simp only [advanceIn, evaluated, Option.some.injEq] at advanced
+        simp only [advanceWith, evaluated, Option.some.injEq] at advanced
         subst transition
         exact .ret (evaluated ▸ eval_rule operand)
       | error error reached =>
-        simp only [advanceIn, evaluated, Option.some.injEq] at advanced
+        simp only [advanceWith, evaluated, Option.some.injEq] at advanced
         subst transition
         exact .retError (evaluated ▸ eval_rule operand)
     | store destination operand next =>
       cases evaluated : operand.prepareIn globals heap frame with
       | ok value reached =>
-        simp only [advanceIn, evaluated, Option.some.injEq] at advanced
+        simp only [advanceWith, evaluated, Option.some.injEq] at advanced
         subst transition
         exact .store (evaluated ▸ eval_rule operand) (store_rule destination value next stack)
       | error error reached =>
-        simp only [advanceIn, evaluated, Option.some.injEq] at advanced
+        simp only [advanceWith, evaluated, Option.some.injEq] at advanced
         subst transition
         exact .storeError (evaluated ▸ eval_rule operand)
     | storeDictionary destination entries next =>
-      simp only [advanceIn, Option.some.injEq] at advanced
+      simp only [advanceWith, Option.some.injEq] at advanced
       subst transition
       exact .storeDictionary (store_rule (.local destination) _ next stack)
     | assert test next =>
       cases evaluated : test.prepareIn globals heap frame with
       | error error reached =>
-        simp only [advanceIn, evaluated, Option.some.injEq] at advanced
+        simp only [advanceWith, evaluated, Option.some.injEq] at advanced
         subst transition
         exact .assertError (evaluated ▸ eval_rule test)
       | ok value reached =>
         cases truth : value.truth reached with
         | false =>
-          simp [advanceIn, evaluated, truth] at advanced
+          simp [advanceWith, evaluated, truth] at advanced
           subst transition
           exact .assertFalse (evaluated ▸ eval_rule test) truth
         | true =>
-          simp [advanceIn, evaluated, truth] at advanced
+          simp [advanceWith, evaluated, truth] at advanced
           subst transition
           exact .assertTrue (evaluated ▸ eval_rule test) truth
     | assertFreevars test next =>
       cases evaluated : test.evalIn table globals heap frame with
       | error error =>
-        simp [advanceIn, evaluated] at advanced
+        simp [advanceWith, evaluated] at advanced
         subst transition
         exact .assertFreevarsError evaluated
       | ok holds =>
-        cases holds <;> simp [advanceIn, evaluated] at advanced <;> subst transition
+        cases holds <;> simp [advanceWith, evaluated] at advanced <;> subst transition
         · exact .assertFreevarsFalse evaluated
         · exact .assertFreevarsTrue evaluated
     | assertCellvars test next =>
       cases evaluated : test.evalIn table globals heap frame with
       | error error =>
-        simp [advanceIn, evaluated] at advanced
+        simp [advanceWith, evaluated] at advanced
         subst transition
         exact .assertCellvarsError evaluated
       | ok holds =>
-        cases holds <;> simp [advanceIn, evaluated] at advanced <;> subst transition
+        cases holds <;> simp [advanceWith, evaluated] at advanced <;> subst transition
         · exact .assertCellvarsFalse evaluated
         · exact .assertCellvarsTrue evaluated
     | assertCodeNames test next =>
       cases evaluated : test.evalIn table globals heap frame with
       | error error =>
-        simp [advanceIn, evaluated] at advanced
+        simp [advanceWith, evaluated] at advanced
         subst transition
         exact .assertCodeNamesError evaluated
       | ok holds =>
-        cases holds <;> simp [advanceIn, evaluated] at advanced <;> subst transition
+        cases holds <;> simp [advanceWith, evaluated] at advanced <;> subst transition
         · exact .assertCodeNamesFalse evaluated
         · exact .assertCodeNamesTrue evaluated
-    | tryExcept plan next =>
-      simp only [advanceIn, Option.some.injEq] at advanced
+    | defineClass destination plan next =>
+      simp only [advanceWith, Option.some.injEq] at advanced
       subst transition
-      exact StepIn.tryExcept
+      exact StepWith.defineClass
+    | tryExcept plan next =>
+      simp only [advanceWith, Option.some.injEq] at advanced
+      subst transition
+      exact StepWith.tryExcept
     | invoke callee arguments continuation =>
       cases evaluated : evalCallIn globals heap frame callee arguments with
       | error error reached =>
-        simp only [advanceIn, evaluated, Option.some.injEq] at advanced
+        simp only [advanceWith, evaluated, Option.some.injEq] at advanced
         subst transition
         exact .callError (evaluated ▸ inputs_rule callee arguments)
       | ok inputs reached =>
@@ -475,27 +483,27 @@ theorem step_of_advance {source : State} {transition : Transition}
           have same : value = call.value := by
             cases call <;> cases value <;> simp_all [Value.nativeCallable?, NativeCallable.value]
           subst value
-          simp only [advanceIn, evaluated, native, Option.some.injEq] at advanced
+          simp only [advanceWith, evaluated, native, Option.some.injEq] at advanced
           subst transition
           exact .nativeCall (evaluated ▸ inputs_rule callee arguments)
         | none =>
           cases dispatched : Dispatch.dispatch table value values reached ⟨_, frame, continuation⟩ stack with
           | error failure =>
-            simp only [advanceIn, evaluated, native, dispatched, Option.some.injEq] at advanced
+            simp only [advanceWith, evaluated, native, dispatched, Option.some.injEq] at advanced
             subst transition
             exact .rejected (evaluated ▸ inputs_rule callee arguments) (rejected_rule native dispatched)
           | ok active =>
-            simp only [advanceIn, evaluated, native, dispatched, Option.some.injEq] at advanced
+            simp only [advanceWith, evaluated, native, dispatched, Option.some.injEq] at advanced
             subst transition
             exact .call (evaluated ▸ inputs_rule callee arguments) (Dispatch.dispatch_iff.mp dispatched)
   | delivering heap stack result =>
     cases stack with
     | nil =>
-      simp only [advanceIn, Call.finish, Option.some.injEq] at advanced
+      simp only [advanceWith, Call.finish, Option.some.injEq] at advanced
       subst transition
       exact .complete heap result
     | cons caller older =>
-      simp only [advanceIn, Call.finish, Option.some.injEq] at advanced
+      simp only [advanceWith, Call.finish, Option.some.injEq] at advanced
       subst transition
       exact .resume heap caller older result
   | receiving heap caller stack result =>
@@ -503,45 +511,45 @@ theorem step_of_advance {source : State} {transition : Transition}
     | ok value =>
       cases continuation : caller.continuation with
       | none =>
-        simp only [advanceIn, continuation, Option.some.injEq] at advanced
+        simp only [advanceWith, continuation, Option.some.injEq] at advanced
         subst transition
         exact .receiveReturn continuation
       | some resume =>
         obtain ⟨destination, body⟩ := resume
         cases destination with
         | store slot =>
-          simp only [advanceIn, continuation, Option.some.injEq] at advanced
+          simp only [advanceWith, continuation, Option.some.injEq] at advanced
           subst transition
           exact .receive continuation (store_rule slot value body stack)
         | discard =>
-          simp only [advanceIn, continuation, Option.some.injEq] at advanced
+          simp only [advanceWith, continuation, Option.some.injEq] at advanced
           subst transition
           exact .receiveDiscard continuation
     | error error =>
-      simp only [advanceIn, Option.some.injEq] at advanced
+      simp only [advanceWith, Option.some.injEq] at advanced
       subst transition
       exact .receiveError heap caller stack error
-  | finished heap result => simp [advanceIn] at advanced
-  | faulted heap stack fault => simp [advanceIn] at advanced
+  | finished heap result => simp [advanceWith] at advanced
+  | faulted heap stack fault => simp [advanceWith] at advanced
 
-theorem run_path (table : CodeTable) (globals : GlobalLookup) (fuel : Nat) (source : State) :
-    (labelledIn table globals).Path source (runPrefixIn table globals fuel source).1 (runPrefixIn table globals fuel source).2 := by
+theorem run_path (table : CodeTable) (globals : GlobalLookup) (builder : Class.Builder) (fuel : Nat) (source : State) :
+    (labelledWith table globals builder).Path source (runPrefixWith table globals builder fuel source).1 (runPrefixWith table globals builder fuel source).2 := by
   induction fuel generalizing source with
   | zero => exact .nil source
   | succ fuel ih =>
-    cases selected : advanceIn table globals source with
-    | none => simpa [runPrefixIn, selected] using (Semantics.Operational.Labelled.Path.nil (sem := labelledIn table globals) source)
+    cases selected : advanceWith table globals builder source with
+    | none => simpa [runPrefixWith, selected] using (Semantics.Operational.Labelled.Path.nil (sem := labelledWith table globals builder) source)
     | some edge =>
       obtain ⟨label, target⟩ := edge
       have stepped := step_of_advance selected
       cases label with
       | none =>
-        simpa [runPrefixIn, selected] using
-          ((.silent stepped (ih target)) : (labelledIn table globals).Path source
-            (runPrefixIn table globals fuel target).1 (runPrefixIn table globals fuel target).2)
+        simpa [runPrefixWith, selected] using
+          ((.silent stepped (ih target)) : (labelledWith table globals builder).Path source
+            (runPrefixWith table globals builder fuel target).1 (runPrefixWith table globals builder fuel target).2)
       | some event =>
-        simpa [runPrefixIn, selected] using
-          ((.visible stepped (ih target)) : (labelledIn table globals).Path source
-            (event :: (runPrefixIn table globals fuel target).1) (runPrefixIn table globals fuel target).2)
+        simpa [runPrefixWith, selected] using
+          ((.visible stepped (ih target)) : (labelledWith table globals builder).Path source
+            (event :: (runPrefixWith table globals builder fuel target).1) (runPrefixWith table globals builder fuel target).2)
 
 end Silmaril.Proofs.Languages.Python.Core.Closure.Executor

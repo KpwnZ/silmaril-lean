@@ -39,6 +39,8 @@ inductive LiteralKind where
   | binary
   | octal
   | hexadecimal
+  | char
+  | byteChar
   | byteString
   | rawByteString
   | cString

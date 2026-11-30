@@ -2,6 +2,7 @@ module
 
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.MinimalRepair.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.ReplyDispatch.Thms
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.DelimitedTree.Thms
 
 namespace Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll.Tests
 
@@ -118,5 +119,85 @@ example (out : Bool) :
   · exact withProducer.backedge_mem false false true true true false true true false
 
 end ReplyDispatch
+
+namespace DelimitedTree
+
+open Silmaril.Semantics.NondeterministicTrace (Tagged)
+
+local notation "DBody" => TwoExitPoll.DelimitedTree.Body
+local notation "DSpelling" => TwoExitPoll.DelimitedTree.Spelling
+
+/-- One dispatch arm only repeats. The other can exit after two, three,
+or four requests. Every feedback payload still has a finite exit path. -/
+private def variableDepth : DBody :=
+  ⟨.ret 0, .ask (.ret 1) (.ask (.ret 2) (.ask (.ret 2) (.ret 1))), rfl⟩
+
+private def variableDepthCode {n : Nat} : Code 3 (n + 1) :=
+  .ask false (.read 0) (.ret 1 0)
+    (.ask false (.read 0) (.ret 2 0) (.ask false (.read 0) (.ret 2 0) (.ret 1 0)))
+
+private def written : DSpelling variableDepth :=
+  ⟨.ask true (.read 0) (.ret 0 0) variableDepthCode, rfl⟩
+
+private def aliased : DSpelling variableDepth :=
+  ⟨.letBit (.ret 0 0) (.ask true (.read 0) (.ret 0 0) variableDepthCode), rfl⟩
+
+example : WithAdministrativeReturns.Eqv false [Bit] written.written aliased.written Exits :=
+  (written.replay_iff_observe_at aliased false).2
+    ((written.observe_eq_iter false).trans (aliased.observe_eq_iter false).symm)
+
+private def repeatWord : Word := FreeMonoid.ofList [event true false (false, true)]
+
+private def shortExit : Word :=
+  FreeMonoid.ofList [event true true (true, true), event false true (false, false)]
+
+private def deepExit : Word :=
+  FreeMonoid.ofList [event true true (true, true), event false true (true, false),
+    event false false (true, true), event false true (false, false)]
+
+private theorem repeat_step :
+    ((.inr true : Except Bool Result ⊕ Bool), repeatWord) ∈
+      (Silmaril.Elgot.ExceptT.body variableDepth.round false).outcomes :=
+  (variableDepth.step_mem _ _ _).2 ⟨0, true, rfl, rfl⟩
+
+/-- The backedge changes the state to true. The next marker records that
+new input before either ordered exit can be taken. -/
+example : (.ok (0, encodeBit (bit false)), repeatWord * shortExit) ∈
+    (observe written.written false).outcomes := by
+  rw [written.observe_eq_iter]
+  apply (Tagged.mem_iter _ _ _ _).2
+  exact .more repeat_step (.done ((variableDepth.step_mem _ _ _).2 ⟨1, false, rfl, rfl⟩))
+
+example : (.ok (1, encodeBit (bit false)), repeatWord * deepExit) ∈
+    (observe written.written false).outcomes := by
+  rw [written.observe_eq_iter]
+  apply (Tagged.mem_iter _ _ _ _).2
+  exact .more repeat_step (.done ((variableDepth.step_mem _ _ _).2 ⟨2, false, rfl, rfl⟩))
+
+/-- This variable-depth instance has a two-event exit, which the previous
+dispatch-poll family excludes. -/
+example {a : TwoExitPoll.ReplyDispatch.Schedule} (p : TwoExitPoll.ReplyDispatch.Spelling a) :
+    observe written.written true ≠ observe p.written true := by
+  intro equal
+  have short : (.ok (0, encodeBit (bit false)), shortExit) ∈ (observe written.written true).outcomes := by
+    rw [written.observe_eq_iter]
+    apply (Tagged.mem_iter _ _ _ _).2
+    exact .done ((variableDepth.step_mem _ _ _).2 ⟨1, false, rfl, rfl⟩)
+  rw [equal] at short
+  have long := p.trace_length_ge short
+  simp [shortExit] at long
+
+/-- A #6109 schedule with the reserved dispatch label and ordinary interior
+labels specializes to the same literal canonical row. -/
+private def markedOld : TwoExitPoll.ReplyDispatch.Schedule :=
+  ⟨true, ⟨false, true, false, false⟩, ⟨false, false, false, true⟩⟩
+
+private def newView : DBody :=
+  ⟨.ask (.ask (.ret 1) (.ret 2)) (.ret 0),
+    .ask (.ret 0) (.ask (.ret 2) (.ret 1)), rfl⟩
+
+example : markedOld.canonical = newView.canonical := rfl
+
+end DelimitedTree
 
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll.Tests

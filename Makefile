@@ -44,6 +44,7 @@ CHECK_TARGETS += +Silmaril.Elf.Corpus.SqliteJulianDay.Bag.Thms +Silmaril.Elf.Cor
 CHECK_TARGETS += +Silmaril.Elf.Corpus.SqliteTranslationRecord.Checks
 CHECK_TARGETS += +Silmaril.Elf.LeafBundle.Thms +Silmaril.Elf.LeafBundle.Dasl.Thms
 SQLITE_LEMON_ACTIONS_TARGET := +Silmaril.Formats.Sqlite.Grammar.Lemon.Pinned.Actions.Thms
+SQLITE_LEMON_LOGICAL_TARGET := +Silmaril.Formats.Sqlite.Grammar.Lemon.Normalized.Logical.Thms
 SQLITE_LEMON_LOOKAHEAD_TARGET := +Silmaril.Formats.Sqlite.Grammar.Lemon.Pinned.Lookahead.Thms
 SQLITE_LEMON_FIRST_TARGET := +Silmaril.Formats.Sqlite.Grammar.Lemon.Pinned.First.Thms
 SQLITE_LEMON_AUTOMATON_TARGET := +Silmaril.Formats.Sqlite.Grammar.Lemon.Pinned.Construction.Thms
@@ -56,7 +57,7 @@ SQLITE_LEMON_TARGETS := sqlite-lemon-tables +Silmaril.Formats.Lemon.Runtime.Test
 	+Silmaril.Formats.Lemon.Table.Runtime.Normalize.Certificate.Tests \
 	+Silmaril.Formats.Lemon.Semantics.Tests
 SQLITE_LEMON_TARGETS += $(SQLITE_LEMON_AUTOMATON_TARGET) $(SQLITE_LEMON_FIRST_TARGET) \
-	$(SQLITE_LEMON_LOOKAHEAD_TARGET) $(SQLITE_LEMON_ACTIONS_TARGET) \
+	$(SQLITE_LEMON_LOOKAHEAD_TARGET) $(SQLITE_LEMON_ACTIONS_TARGET) $(SQLITE_LEMON_LOGICAL_TARGET) \
 	+Silmaril.Formats.Lemon.Table.Construction.Actions.Tests
 CHECK_TARGETS += $(SQLITE_LEMON_TARGETS)
 CHECK_TARGETS += +Silmaril.Proofs.Semantics.FunctionBag.Example +Silmaril.Machine.FunctionBag.Defs
@@ -82,6 +83,7 @@ CHECK_TARGETS += PEGRulesTests
 CHECK_TARGETS += PEGCanonicalWhileTests
 CHECK_TARGETS += +Silmaril.SSA.Isotope.LetParIter.Refinement.Thms
 CHECK_TARGETS += +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.StructuralLaws.Axioms
+CHECK_TARGETS += +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.StructuralLaws.Pure.Axioms
 CHECK_TARGETS += +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Lowering.Axioms
 CHECK_TARGETS += +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.Axioms
 CHECK_TARGETS += +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.Renaming.Axioms
@@ -145,6 +147,7 @@ CHECK_TARGETS += +Silmaril.SSA.MLIR.Arith.ModuleTranslation.Checks
 CHECK_TARGETS += +Silmaril.SSA.LambdaRTL.ModuleTranslation.Checks
 CHECK_TARGETS += +Silmaril.Semantics.RelationSandwich.Checks
 CHECK_TARGETS += +Silmaril.Computability.CappedSpace.BinaryCountdown.Examples
+CHECK_TARGETS += +Silmaril.Computability.CappedSpace.CountdownHandoff.Examples
 CHECK_TARGETS += +Silmaril.Computability.CappedSpace.Examples
 CHECK_TARGETS += +Silmaril.Computability.CappedSpace.TapeWindow.Examples
 CHECK_TARGETS += +Silmaril.Computability.CappedSpace.VisitedCells.Examples
@@ -440,6 +443,7 @@ check-integrations:
 
 # RVSDG and LambdaSSA, Wasm component and Cerberus oracle regressions.
 check-integrations-ssa:
+	$(if $(filter Silmaril +Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.StructuralLaws.Pure.% +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.StructuralLaws.Pure.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.StructuralLaws.Pure.Axioms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/BrookesLetParIterPureStructuralLaws.lean)
 	$(if $(filter Silmaril +Silmaril.SSA.Isotope.LetParIter.Refinement.% +Silmaril.Proofs.SSA.Isotope.LetParIter.Refinement.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.SSA.Isotope.LetParIter.Refinement.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/LetParIterRefinement.lean)
 	$(if $(filter Silmaril +Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.StructuralLaws.% +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.StructuralLaws.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.StructuralLaws.Axioms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/BrookesLetParIterStructuralLaws.lean)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.ActionScript.% +Silmaril.Proofs.SSA.RVSDG.ActionScript.% +Silmaril.Languages.Rust.ActionScript.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.SSA.RVSDG.ActionScript.Thms +Silmaril.Languages.Rust.ActionScript.Defs +Silmaril.SSA.RVSDG.Isomorphism.Defs && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDGActionScript.lean)
@@ -558,6 +562,7 @@ check-integrations-tools:
 	      $(if $(filter $(SQLITE_LEMON_FIRST_TARGET),$(CHECK_TARGETS)),--first-only) \
 	      $(if $(filter $(SQLITE_LEMON_LOOKAHEAD_TARGET),$(CHECK_TARGETS)),--lookahead-only) \
 	      $(if $(filter $(SQLITE_LEMON_ACTIONS_TARGET),$(CHECK_TARGETS)),--actions-only)))
+	$(if $(filter $(SQLITE_LEMON_LOGICAL_TARGET),$(CHECK_TARGETS)),LAKE="$(LAKE)" PYTHON="$(PYTHON)" bash tools/sqlite-lemon/normalized-input.sh --check-order)
 	$(if $(filter Silmaril +Silmaril.Wasm.Execution.Core.Entry.Determinism.Thms,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true tests/wasm/operational-determinism/Regression.lean)
 	$(if $(filter Silmaril +Silmaril.Wasm.Execution.Core.GlobalProfile.Thms,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true tests/wasm/global-profile/Regression.lean)
 	$(if $(filter Silmaril +Silmaril.Wasm.Execution.Core.Entry.ClosedFunctional.Thms,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.Wasm.Det.NaN.Litmus.Thms +Silmaril.Wasm.Execution.Core.Exec.InstantiateIff && $(LAKE) env lean -DwarningAsError=true tests/wasm/closed-functional/Regression.lean)

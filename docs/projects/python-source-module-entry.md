@@ -860,13 +860,43 @@ becomes the single `AssertionError` argument. A reached message evaluation
 error propagates as the completion.
 
 Entered calls inside these suites, handler targets, nested try, cleanup,
-and exception chaining are outside the profile. The unchanged
-`test_object_class.py` prefix through line 17 completes with the
-supplemental stock bindings and both pinned helper placements. It throws
-on the store, selects the tuple handler, and queries a third instance
-for `__dict__`. The four fixed profiles stop at missing `object` on line 3
-of the admitted prefix. The full pin is rejected during function-body
-lowering at the first nested class definition on line 19.
+and exception chaining are outside the profile.
+
+A linked class statement uses the builtin `__build_class__` slot.
+It resolves that slot before evaluating the optional base and tests a
+present callable after base evaluation. The base uses the enclosing
+function's reads and checked operand preparation. The ordinary stock
+builder admits no explicit base, the exact stock `object` class, or a
+validated linked class. The supported scalar non-type bases run the body
+before their metaclass call reports the exact type error. Allocations
+from the base expression survive subsequent errors.
+
+The class body starts with the implicit `__name__` read for `__module__`.
+It runs passes and assignments of exact scalar or text values in its own
+namespace. An analyzed class-name read checks the reached namespace before
+the module and builtin lookup. An analyzed free read checks the namespace
+before reading its owned or forwarded enclosing cell. A new class reaches
+the enclosing destination only after successful body and base settlement.
+The heap retains its identity, explicit attributes, module name and linked
+base. The profile excludes method bodies, decorators, custom metaclasses,
+metadata access and descriptor hooks.
+
+The checked class call validates the live class witness and accepts zero
+arguments. It allocates a fresh instance and a persistent dictionary
+handle. A named instance's `__dict__` operand verifies both heap witnesses
+and reads that handle. Direct exact dictionary displays in linked
+operands use the same allocation and equality rules as module calls.
+The ordinary and Finite runners preserve the reached heap and agree on
+all steps with the supplied class builder. Seeded invocation uses the
+same executor and records its existing published-call receipt.
+
+The byte-exact `test_object_class.py` prefix through line 22 completes
+with supplemental stock bindings and both pinned helper placements.
+It constructs `Cdict`, instantiates it, and compares its instance
+dictionary with a separately allocated empty display. The four fixed
+profiles stop at missing `object` on line 3 of the admitted prefix.
+The first rejected statement in the full pin is the instance attribute
+assignment on line 23.
 
 The adjacent keyword discard profile checks a bare call immediately
 after its undecorated function definition. The definition has one required
