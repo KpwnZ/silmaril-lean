@@ -644,9 +644,44 @@ singleton lifetime using lifetime inclusion and pointee covariance.
 [Frozen fixpoint monotonicity][source-fixpoint-mono] ·
 [Lean theorem][packed-fixpoint-mono] · [Lean client][packed-fixpoint-mono-checks]
 
+## Recursive Send and Sync
+
+`Send` transports ownership of the same values between any two thread
+indices. `Sync` transports sharing at the same lifetime and location.
+The source uses non-atomic invariant pool names as thread indices. Each
+judgment is an Iris entailment with no explicit lifetime-context, mask,
+or pool premise.
+[Frozen trait judgments][source-thread-traits]
+
+`fixpoint_send` and `fixpoint_sync` require `TypeContractive T` and
+preservation of the corresponding trait by `T`. Each uses the Boolean
+seed and Iris fixed-point induction. Both sides of the thread-transport
+entailments are non-expansive, so each trait is preserved by completion.
+The simple-type `ty_of_st_sync` transports the value predicate under a
+later while retaining the original vector and fractured borrow.
+[Frozen induction][source-fixpoint-traits] ·
+[Frozen simple-type transport][source-type-sync] · [Lean theorems][packed-recursive-traits]
+
+For `R = type_fixpoint (sharedRef κ)`, the frozen `shr_send` consumes
+the pointee's `Sync` evidence. Composing it with `ty_of_st_sync` gives
+the `Sync` induction step. Unfolding `R` with the resulting `Sync R`
+then gives `Send R`. The checked client transports both a reference's
+ownership and an independent shared view between thread indices while
+framing the receiver's pool.
+[Frozen shared-reference transport][source-shr-send] · [Lean client][packed-recursive-trait-checks]
+
+The frozen `spawn_type` also requires `TyWf` for the closure and result,
+a typed `call_once`, and their outlives-static external context. The
+frozen `arc_send` and `arc_sync` use both traits of the pointee. The
+checked milestone supplies recursive trait evidence for such premises.
+[Frozen spawn interface][source-spawn-type] · [Frozen Arc traits][source-arc-traits]
+
 ## Remaining lifetime rules and adequacy
 
-- The source's recursive `Copy`, `Send`, and `Sync` instances remain open.
+- The source's recursive `Copy` instance remains open. Its limit step
+  must preserve both persistent ownership and shared access with the
+  layout-dependent masks, pool, and lifetime token.
+  [Frozen Copy record][source-recursive-copy-judgment] · [Frozen Copy induction][source-fixpoint-traits]
 - The CPS model has a WP adequacy bridge and closed soundness from semantic
   typing of `main`. Semantic typing proofs for the remaining language rules,
   including lifetime creation and ending, are needed to cover the source
@@ -667,6 +702,7 @@ lake build --wfail +Silmaril.Semantics.Rust.RustBelt.Lifetime.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.PackedType.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.PackedType.Recursive.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.PackedType.Recursive.Monotone.Checks \
+  +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.PackedType.Recursive.Traits.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Checks
 scripts/check-layout.sh
@@ -745,6 +781,15 @@ scripts/check-layout.sh
 [source-fixpoint-mono]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/fixpoint.v#L100-115
 [packed-fixpoint-mono]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/PackedType/Recursive/Monotone/Thms.lean
 [packed-fixpoint-mono-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/PackedType/Recursive/Monotone/Checks.lean
+[packed-recursive-traits]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/PackedType/Recursive/Traits/Thms.lean
+[packed-recursive-trait-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/PackedType/Recursive/Traits/Checks.lean
+[source-recursive-copy-judgment]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L386-402
+[source-thread-traits]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L411-423
+[source-fixpoint-traits]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/fixpoint.v#L45-90
+[source-type-sync]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L503-520
+[source-shr-send]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/shr_bor.v#L47-58
+[source-spawn-type]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lib/spawn.v#L84-109
+[source-arc-traits]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lib/arc.v#L201-216
 [source-shr-contractive]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/shr_bor.v#L10-54
 [source-type-bool]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/bool.v#L10-19
 [source-lctx-incl]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lft_contexts.v#L86-90
