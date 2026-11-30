@@ -13,7 +13,7 @@ private def flipOp : OperatorRef := ⟨"example.org", "Flip"⟩
 private def notOp : OperatorRef := ⟨"", "Not"⟩
 
 private def flipProfile : Signature :=
-  ⟨7, [⟨"example.org", 1⟩], [⟨flipOp, 1, [scalarBool], scalarBool⟩],
+  ⟨7, [⟨"", 13⟩, ⟨"example.org", 1⟩], [⟨flipOp, 1, [scalarBool], scalarBool⟩],
     by decide, by decide, by decide⟩
 
 private def notProfile : Signature :=
@@ -24,7 +24,7 @@ private def flipNode (input output : ValueName) : Node :=
   { operator := flipOp, inputs := [some input], outputs := [some output] }
 
 private def flipModel : Model :=
-  { irVersion := 7, opsetImports := [⟨"example.org", 1⟩]
+  { irVersion := 7, opsetImports := [⟨"example.org", 1⟩, ⟨"", 13⟩]
     graph :=
       { name := "flip_twice"
         inputs := [⟨"x", .bool, []⟩]
@@ -37,10 +37,13 @@ example : Profile.AdmitsModel flipProfile flipModel (fun _ => scalarBool) := by 
 example : ¬ Profile.AdmitsModel flipProfile { flipModel with irVersion := 8 }
     (fun _ => scalarBool) := by decide
 
+example : ¬ Profile.MatchesMetadata flipProfile
+    { flipModel with opsetImports := flipModel.opsetImports ++ [⟨"", 13⟩] } := by decide
+
 -- A row at version 1 cannot be used when this domain imports version 2.
 example : ¬ Profile.Supports
     { (flipProfile : Profile) with
-      opsetImports := [⟨"example.org", 2⟩]
+      opsetImports := [⟨"", 13⟩, ⟨"example.org", 2⟩]
       uniqueDomains := by decide
       positiveOpsets := by decide }
     flipOp [scalarBool] scalarBool := by decide
@@ -56,9 +59,7 @@ example : ¬ Profile.SupportsNode flipProfile (fun _ => ⟨.bool, [2]⟩) (flipN
 private theorem flip_ports {n : Nat} {inputs : Fin n → TensorDesc} {output : TensorDesc}
     (op : Operator flipProfile n inputs output) :
     List.ofFn inputs = [scalarBool] ∧ output = scalarBool := by
-  obtain ⟨_, entry, hentry, _, hrow⟩ := op.property
-  have h := List.mem_singleton.mp hentry
-  subst entry
+  obtain ⟨_, _, _, _, hrow⟩ := op.property
   have hrow := List.mem_singleton.mp hrow
   exact ⟨congrArg Schema.inputs hrow, congrArg Schema.output hrow⟩
 
@@ -70,9 +71,7 @@ private def flipToNot : flipProfile ⟶ notProfile :=
 
 private theorem not_arity {n : Nat} {inputs : Fin n → TensorDesc} {output : TensorDesc}
     (op : Operator notProfile n inputs output) : n = 1 := by
-  obtain ⟨_, entry, hentry, _, hrow⟩ := op.property
-  have h := List.mem_singleton.mp hentry
-  subst entry
+  obtain ⟨_, _, _, _, hrow⟩ := op.property
   have hrow := List.mem_singleton.mp hrow
   have hinputs := congrArg (List.length ∘ Schema.inputs) hrow
   simpa using hinputs

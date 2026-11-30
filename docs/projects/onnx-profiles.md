@@ -62,12 +62,13 @@ are outside this API.
 
 [The checked example](../../Silmaril/Languages/ONNX/Institution/Examples.lean)
 starts with a structurally valid two-node graph over an illustrative
-`example.org::Flip` (IR 7, opset 1). Its corresponding hand-written equation
+`example.org::Flip` (IR 7, custom opset 1, default opset 13). The recorded imports
+are in a different order from the profile's. Its corresponding hand-written equation
 `Flip(Flip(x)) = x` maps to `Not(Not(x)) = x` in a scalar Boolean profile
 for the default domain (IR 8, imported opset 13). It holds in the Boolean
 negation interpretation and its reduct. `Flip(x) = x` and its translation
-both fail on `false`. Separate checks reject a wrong IR version, wrong domain,
-a stale opset row, an omitted port, and a mismatched shape.
+both fail on `false`. Separate checks reject a wrong IR version, a duplicate
+import, a wrong domain, a stale opset row, an omitted port, and a mismatched shape.
 
 ## Coverage milestones
 
