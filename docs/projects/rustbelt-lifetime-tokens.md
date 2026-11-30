@@ -541,6 +541,36 @@ unique input and performs the load with a singleton local context.
 | [`typing/shr_bor.v`][source-shr-owned-arm] | `c8fc37ba42c25ec9b7827467b3e64830eb9fa85ebe7fbaac60b3c3f339df5074` |
 | [`typing/util.v`][source-delay-sharing] | `d627144cbccd8651def54a8482d9f5ad952e9bcbd5174a9cf29390a085d6b65d` |
 
+## Shared-reference subtyping
+
+Frozen `shr_type_incl` derives
+`type_incl (&shr{κ₁} ty₁) (&shr{κ₂} ty₂)` from `κ₂ ⊑ κ₁` and forward
+pointee inclusion `type_incl ty₁ ty₂`. At a singleton location it applies
+the source pointee's `ty_shr_mono` first and the boxed forward sharing
+entailment at `κ₂` second. Each shared reference has size one. Its sharing
+entailment preserves the fractured cell borrow and transforms the delayed
+ownership of the same vector, as in the source's simple-type embedding.
+[Frozen shared subtyping][source-shr-subtype] · [Frozen inclusion][source-type-incl] ·
+[Lean rules][shared-subtype-thms]
+
+`shr_mono` obtains both premises from the external context and the local
+context at any fraction. The result is boxed and the entailment uses no
+mask or live token. The model-local `PointeeSubtype` packages ownership and
+sharing inclusion with explicit size indices. Its ownership projection
+uses the existing `subtype_tctx_incl` at the full mask. A typed client
+shortens a static shared reference to a fixed integer, widens the pointee
+to the integer type, and performs the non-atomic read. It returns the
+converted reference, integer, local context, and pool.
+[Frozen contexts][source-lctx-incl] · [Frozen context coercion][source-subtype-tctx] ·
+[Lean client][shared-subtype-checks]
+
+| Frozen source | SHA-256 |
+| --- | --- |
+| [`typing/shr_bor.v`][source-shr-subtype] | `c8fc37ba42c25ec9b7827467b3e64830eb9fa85ebe7fbaac60b3c3f339df5074` |
+| [`typing/type.v`][source-type-incl] | `044011bd867cb15e58b7cbf2a2e24876e198858d70010ede2f2e4b0b4f800110` |
+| [`typing/lft_contexts.v`][source-lctx-incl] | `4ef1eeb3df38b8e9b7666a9117adc39a7521cdc16e3189491052ef2cf947de09` |
+| [`typing/type_context.v`][source-subtype-tctx] | `6b460831ab51b183ab61862e9842276015ee5c2cb2927d5fe15336f57237158b` |
+
 ## Remaining lifetime rules and adequacy
 
 - The CPS model has a WP adequacy bridge and closed soundness from semantic
@@ -559,6 +589,7 @@ lake build --wfail +Silmaril.Semantics.Rust.RustBelt.Lifetime.Checks \
   +Silmaril.Semantics.Rust.RustBelt.Lifetime.ReborChecks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.Fracture.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.Nested.Checks \
+  +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.Subtype.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Checks
 scripts/check-layout.sh
@@ -619,6 +650,12 @@ scripts/check-layout.sh
 [source-delay-sharing]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/util.v#L50-71
 [shared-nested-thms]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Shared/Nested/Thms.lean
 [shared-nested-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Shared/Nested/Checks.lean
+[source-shr-subtype]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/shr_bor.v#L22-39
+[source-type-incl]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L523-532
+[source-lctx-incl]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lft_contexts.v#L86-90
+[source-subtype-tctx]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v#L217-223
+[shared-subtype-thms]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Shared/Subtype/Thms.lean
+[shared-subtype-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Shared/Subtype/Checks.lean
 [source-rebor]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L156-167
 [source-bor-unnest]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L169-180
 [source-bor-sep]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/borrow_sep.v#L13-73
