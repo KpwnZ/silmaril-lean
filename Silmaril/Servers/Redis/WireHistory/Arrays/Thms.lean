@@ -51,6 +51,28 @@ theorem inherited_step_iff (limits : Limits) (store next : Data.Store)
       Streams.observedStep limits store request reply next :=
   Data.ResponseAdapter.atomic_iff (by intro a b h; exact HandlerError.inherited.inj h) _ _ _ _ _
 
+/-- A hash observation retains the entire chosen reply, including sampling order
+and field/value pairs, and the complete typed next store. -/
+theorem hash_step_iff (limits : Limits) (store next : Data.Store)
+    (request : Data.Hash.Command) (reply : Response) :
+    observedStep limits store (ofHash (.inl request)) reply next ↔
+      ∃ original, Data.Hash.atomic store request original next ∧
+        original.mapError HandlerError.inherited = reply := by
+  rw [observedStep_eq]
+  rfl
+
+/-- Counted hash calls keep their exact response and full typed next store. -/
+theorem counted_hash_step_iff (limits : Limits) (store next : Data.Store)
+    (request : Data.Hash.Counted.Command) (reply : Response) :
+    observedStep limits store (ofHash (.inr request)) reply next ↔
+      ((Data.Hash.Counted.step store request).1.mapError HandlerError.inherited,
+        (Data.Hash.Counted.step store request).2) = (reply, next) := by
+  rw [observedStep_eq]
+  change (∃ original, Data.Hash.Counted.step store request = (original, next) ∧
+    original.mapError HandlerError.inherited = reply) ↔ _
+  rcases h : Data.Hash.Counted.step store request with ⟨original, updated⟩
+  simp [and_comm]
+
 theorem arrayError_injective : Function.Injective arrayError := by
   intro a b h
   cases a <;> cases b <;> cases h <;> rfl

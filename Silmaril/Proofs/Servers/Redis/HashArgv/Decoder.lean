@@ -224,6 +224,20 @@ private theorem getDel_sound {key tag word field : Bytes} {more : List Bytes} {r
     · cases tail
   · simp [readGetDel, fields] at h
 
+private theorem getEx_sound {key tag word field : Bytes} {more : List Bytes} {request : Request}
+    (h : readGetEx key tag word field more = .ok request) :
+    Arguments .hgetex (key :: tag :: word :: field :: more) request := by
+  by_cases fields : CStringKeyword tag "FIELDS"
+  · simp only [readGetEx, fields, ↓reduceIte, bind_ok] at h
+    obtain ⟨count, read, tail⟩ := h
+    split at tail
+    · rename_i length
+      subst count
+      obtain rfl := Except.ok.inj tail
+      exact .hgetex fields ((readCount_iff ..).mp read)
+    · cases tail
+  · simp [readGetEx, fields] at h
+
 private theorem args_sound {name : Name} {args : List Bytes} {request : Request}
     (h : decodeArgs name args = .ok request) : Arguments name args request := by
   unfold decodeArgs at h
@@ -231,6 +245,7 @@ private theorem args_sound {name : Name} {args : List Bytes} {request : Request}
   all_goals
     first
     | exact getDel_sound h
+    | exact getEx_sound h
     | obtain rfl := Except.ok.inj h
       constructor
     | rw [bind_ok] at h
@@ -245,6 +260,11 @@ private theorem args_sound {name : Name} {args : List Bytes} {request : Request}
         obtain ⟨⟨opts, first, more⟩, read, result⟩ := h
         obtain rfl := Except.ok.inj result
         exact .hsetex (by omega) (setArgs_sound read)
+    | split at h
+      · rename_i keyword
+        obtain rfl := Except.ok.inj h
+        exact .hrandfieldValues keyword
+      · cases h
     | cases h
 
 private theorem args_complete {name : Name} {args : List Bytes} {request : Request}
@@ -252,8 +272,11 @@ private theorem args_complete {name : Name} {args : List Bytes} {request : Reque
   cases h with
   | hgetdel fields count =>
     simp [decodeArgs, readGetDel, fields, (readCount_iff ..).mpr count, bind, Except.bind]
+  | hgetex fields count =>
+    simp [decodeArgs, readGetEx, fields, (readCount_iff ..).mpr count, bind, Except.bind]
   | hsetex size setArgs =>
     simp [decodeArgs, size, setArgs_complete setArgs, bind, Except.bind, pure, Except.pure]
+  | hrandfieldValues keyword => simp [decodeArgs, keyword]
   | _ => simp [decodeArgs, (readBindings_iff ..).mpr rfl, bind, Except.bind, pure, Except.pure]
 
 theorem decode_iff (argv : List Bytes) (request : Request) :

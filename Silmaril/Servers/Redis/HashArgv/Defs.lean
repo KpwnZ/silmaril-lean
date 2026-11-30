@@ -16,7 +16,7 @@ abbrev Response := Except Data.Error Data.Hash.ReplySpec
 
 inductive Name where
   | hset | hmset | hsetnx | hget | hmget | hexists | hdel | hlen | hstrlen | hgetall | hkeys | hvals
-  | hgetdel | hsetex
+  | hgetdel | hsetex | hgetex | hincrby | hrandfield
   deriving DecidableEq, Repr
 
 def Name.spelling : Name → String
@@ -34,10 +34,14 @@ def Name.spelling : Name → String
   | .hvals => "HVALS"
   | .hgetdel => "HGETDEL"
   | .hsetex => "HSETEX"
+  | .hgetex => "HGETEX"
+  | .hincrby => "HINCRBY"
+  | .hrandfield => "HRANDFIELD"
 
 def name? (word : Bytes) : Option Name :=
   ([.hset, .hmset, .hsetnx, .hget, .hmget, .hexists, .hdel, .hlen, .hstrlen, .hgetall, .hkeys, .hvals,
-    .hgetdel, .hsetex] : List Name).find? (fun name => decide (word = ascii name.spelling))
+    .hgetdel, .hsetex, .hgetex, .hincrby, .hrandfield] : List Name).find?
+      (fun name => decide (word = ascii name.spelling))
 
 inductive Error where
   | missingCommand
@@ -65,8 +69,17 @@ def flatten (fields : List Field) : List Bytes :=
 
 def getDelCountMax : Int := ListArgv.longMax
 def setExCountMax : Int := 2147483647
+def getExCountMax : Int := 2147483647
 
 namespace Grammar
+
+/-- The HGETEX FIELDS marker and HRANDFIELD WITHVALUES flag use `strcasecmp`
+in Redis OSS 8.12.0. Field names and numeric arguments retain all their bytes. -/
+def CStringKeyword (word : Bytes) (upper : String) : Prop :=
+  Keyword (word.takeWhile (· != 0)) upper
+
+instance (word : Bytes) (upper : String) : Decidable (CStringKeyword word upper) :=
+  inferInstanceAs (Decidable (Keyword (word.takeWhile (· != 0)) upper))
 
 /-- A count declares the number of fields or bindings, including repeats. -/
 def Count (max : Int) (word : Bytes) (n : Nat) : Prop :=
@@ -118,6 +131,16 @@ inductive Arguments : Name → List Bytes → Request → Prop where
   | hsetex {key args opts first more} :
       4 ≤ args.length → SetArgs args opts (first :: more) →
       Arguments .hsetex (key :: args) (.inr (.hsetex key opts.condition opts.keepTTL first more))
+  | hgetex {key tag word field more} :
+      CStringKeyword tag "FIELDS" → Count getExCountMax word (field :: more).length →
+      Arguments .hgetex (key :: tag :: word :: field :: more) (.inr (.hgetex key field more))
+  | hincrby {key field increment} :
+      Arguments .hincrby [key, field, increment] (.inl (.hincrby key field increment))
+  | hrandfield {key} : Arguments .hrandfield [key] (.inl (.hrandfield key))
+  | hrandfieldCount {key count} :
+      Arguments .hrandfield [key, count] (.inl (.hrandfieldCount key count false))
+  | hrandfieldValues {key count flag} : CStringKeyword flag "WITHVALUES" →
+      Arguments .hrandfield [key, count, flag] (.inl (.hrandfieldCount key count true))
 
 end Grammar
 
@@ -183,6 +206,15 @@ def readGetDel (key tag word field : Bytes) (more : List Bytes) : Except Error R
     else .error (.countMismatch .hgetdel)
   else .error (.expectedFields .hgetdel)
 
+def readGetEx (key tag word field : Bytes) (more : List Bytes) : Except Error Request :=
+  if Grammar.CStringKeyword tag "FIELDS" then do
+    let count ← readCount .hgetex getExCountMax word
+    if count = (field :: more).length then .ok (.inr (.hgetex key field more))
+    else .error (.countMismatch .hgetex)
+  else .error (.expectedFields .hgetex)
+
+/-- Numeric tokens for HINCRBY and HRANDFIELD stay opaque here. Their handlers
+validate the tokens before key lookup, including for queued calls. -/
 def decodeArgs : Name → List Bytes → Except Error Request
   | .hset, key :: field :: value :: rest => do
     return .inl (.hset key (field, value) (← readBindings .hset rest))
@@ -203,6 +235,13 @@ def decodeArgs : Name → List Bytes → Except Error Request
     if ¬ 4 ≤ args.length then throw (.wrongArity .hsetex)
     let (opts, first, more) ← readSetArgs args
     return .inr (.hsetex key opts.condition opts.keepTTL first more)
+  | .hgetex, key :: tag :: word :: field :: more => readGetEx key tag word field more
+  | .hincrby, [key, field, increment] => .ok (.inl (.hincrby key field increment))
+  | .hrandfield, [key] => .ok (.inl (.hrandfield key))
+  | .hrandfield, [key, count] => .ok (.inl (.hrandfieldCount key count false))
+  | .hrandfield, [key, count, flag] =>
+    if Grammar.CStringKeyword flag "WITHVALUES" then .ok (.inl (.hrandfieldCount key count true))
+    else .error (.unsupportedForm .hrandfield)
   | name, _ => .error (.wrongArity name)
 
 /-- Decode only the standalone expiry-free hash argv profile. -/
