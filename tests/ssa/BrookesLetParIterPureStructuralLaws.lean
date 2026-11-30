@@ -13,20 +13,18 @@ open Silmaril.Isotope.BrookesLetParIter.Regression (Γ β readOnceDerivation wri
 open Silmaril.Isotope.LetIter.ProofRelevant.Semantics
 open Silmaril.Semantics.Brookes.Divergence
 
-private theorem immediate {A : Type} (a : A) :
-    (Lowered.returning a).MutuallySimulates (Lowered.returning a) :=
-  ⟨⟨Machine.WeakSimulation.refl _, PUnit.unit, rfl⟩,
-    ⟨Machine.WeakSimulation.refl _, PUnit.unit, rfl⟩⟩
-
 private def valueDerivation :
     Parallel.Derivation Instr Γ β (.bv 0 : LetParIter.Tm Unit Instr 1) word :=
   .bv
 
+private def identityDerivation :
+    Parallel.Derivation Instr Γ β (.op .identity (.bv 0) : LetParIter.Tm Unit Instr 1) word :=
+  .op .bv
+
 example (input : Nat) :
-    (lower (.par .unit valueDerivation) PUnit.unit (PUnit.unit, input)).MutuallySimulates
-      (lower (.pair .unit valueDerivation) PUnit.unit (PUnit.unit, input)) :=
-  lower_purePair_of .unit valueDerivation PUnit.unit (PUnit.unit, input)
-    ⟨(), immediate ()⟩ ⟨input, immediate input⟩
+    (lower (.par identityDerivation valueDerivation) PUnit.unit (PUnit.unit, input)).MutuallySimulates
+      (lower (.pair identityDerivation valueDerivation) PUnit.unit (PUnit.unit, input)) :=
+  lower_purePair identityDerivation valueDerivation (.op rfl .bv) .bv PUnit.unit (PUnit.unit, input)
 
 private def initialWord :
     Parallel.Derivation Instr Γ (.snoc β unit) (.bv 1 : LetParIter.Tm Unit Instr 2) word :=
@@ -39,14 +37,15 @@ example (input : Nat) :
       (lower (.let₂ (.par writeDerivation readOnceDerivation)
         (.pair (LetParIter.Typing.leftResult initialWord)
           (LetParIter.Typing.underBinder LetParIter.Typing.newest))) PUnit.unit (PUnit.unit, input)) :=
-  lower_map_of writeDerivation readOnceDerivation initialWord LetParIter.Typing.newest
-    PUnit.unit (PUnit.unit, input) (fun _ => ⟨input, immediate input⟩) (fun b => ⟨b, immediate b⟩)
+  lower_map writeDerivation readOnceDerivation initialWord LetParIter.Typing.newest
+    .bv .bv PUnit.unit (PUnit.unit, input)
 
 private abbrev caseCtx : BoundCtx SCType 2 := .snoc β (coprod unit unit)
 
 private def selector :
-    Parallel.Derivation Instr Γ caseCtx (.bv 0 : LetParIter.Tm Unit Instr 2) (coprod unit unit) :=
-  .bv
+    Parallel.Derivation Instr Γ caseCtx (.let₁ .unit (.bv 1) : LetParIter.Tm Unit Instr 2)
+      (coprod unit unit) :=
+  .let₁ .unit .bv
 
 private def peer :
     Parallel.Derivation Instr Γ caseCtx
@@ -73,8 +72,8 @@ private def distributedCase (input : Nat) (tag : Unit ⊕ Unit) :=
 
 private theorem caseWithPeer_compares (input : Nat) (tag : Unit ⊕ Unit) :
     (caseWithPeer input tag).MutuallySimulates (distributedCase input tag) :=
-  lower_parCaseLeft_of selector (reader true) (reader false) peer
-    PUnit.unit ((PUnit.unit, input), tag) ⟨tag, immediate tag⟩
+  lower_parCaseLeft selector (.let₁ .unit .bv) (reader true) (reader false) peer
+    PUnit.unit ((PUnit.unit, input), tag)
 
 -- The original peer can write before the scrutinee dispatches. The expanded
 -- machine matches the write edge, including when it must first dispatch silently.
@@ -115,5 +114,5 @@ example (input : Nat) (tag : Unit ⊕ Unit) :
       (lower (.case (h := LetParIter.hasCase) selector
         (.par (LetParIter.Typing.lift peer) (reader true))
         (.par (LetParIter.Typing.lift peer) (reader false))) PUnit.unit ρ) :=
-  lower_parCaseRight_of selector (reader true) (reader false) peer
-    PUnit.unit ((PUnit.unit, input), tag) ⟨tag, immediate tag⟩
+  lower_parCaseRight selector (.let₁ .unit .bv) (reader true) (reader false) peer
+    PUnit.unit ((PUnit.unit, input), tag)

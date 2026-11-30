@@ -16,10 +16,6 @@ variable {A B : Type}
 @[expose] def parallel (p : Lowered A) (q : Lowered B) : Lowered (A × B) :=
   ⟨p.Control × q.Control, (p.entry, q.entry), p.machine.parallel q.machine⟩
 
-private abbrev Simulates (p q : Lowered A) : Prop :=
-  ∃ sim : Machine.WeakSimulation.{0, 0, 0, 0, 0} p.machine q.machine,
-    ∃ rank, sim.relates rank p.entry q.entry
-
 theorem refl (p : Lowered A) : p.MutuallySimulates p :=
   ⟨⟨Machine.WeakSimulation.refl _, PUnit.unit, rfl⟩,
     ⟨Machine.WeakSimulation.refl _, PUnit.unit, rfl⟩⟩
@@ -28,7 +24,7 @@ theorem symm {p q : Lowered A} (h : p.MutuallySimulates q) : q.MutuallySimulates
   h.symm
 
 private theorem simulates_trans {p q r : Lowered A}
-    (hp : Simulates p q) (hq : Simulates q r) : Simulates p r := by
+    (hp : p.Simulates q) (hq : q.Simulates r) : p.Simulates r := by
   obtain ⟨left, kl, hl⟩ := hp
   obtain ⟨right, kr, hr⟩ := hq
   exact ⟨left.trans right, (kr, kl), q.entry, hl, hr⟩
@@ -38,7 +34,7 @@ theorem trans {p q r : Lowered A} (hp : p.MutuallySimulates q) (hq : q.MutuallyS
   ⟨simulates_trans hp.1 hq.1, simulates_trans hq.2 hp.2⟩
 
 private theorem simulates_parallel {p q : Lowered A} {r s : Lowered B}
-    (hp : Simulates p q) (hr : Simulates r s) : Simulates (parallel p r) (parallel q s) := by
+    (hp : p.Simulates q) (hr : r.Simulates s) : (parallel p r).Simulates (parallel q s) := by
   obtain ⟨left, kl, hl⟩ := hp
   obtain ⟨right, kr, hh⟩ := hr
   exact ⟨left.parallel right, (kl, kr), hl, hh⟩
@@ -49,8 +45,8 @@ theorem parallel_congr {p q : Lowered A} {r s : Lowered B}
   ⟨simulates_parallel hp.1 hr.1, simulates_parallel hp.2 hr.2⟩
 
 private theorem simulates_bind {p q : Lowered A} {nextP nextQ : A → Lowered B}
-    (h : Simulates p q) (next : ∀ a, Simulates (nextP a) (nextQ a)) :
-    Simulates (p.bind nextP) (q.bind nextQ) := by
+    (h : p.Simulates q) (next : ∀ a, (nextP a).Simulates (nextQ a)) :
+    (p.bind nextP).Simulates (q.bind nextQ) := by
   obtain ⟨first, k, related⟩ := h
   let sim (a : A) := Classical.choose (next a)
   have entries (a : A) : ∃ rank, (Machine.WeakSimulation.indexed sim).relates rank
