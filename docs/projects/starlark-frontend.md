@@ -478,11 +478,83 @@ suites, dictionary key order, shadowing and first errors. Lean also
 checks reached local values, allocation order and the existing iterator
 stack before frame restoration. The pinned Go function oracle uses
 mutation and an escaped reader to observe once-only effects and local
-state after failure. Module-top-level text patterns, the standalone
-scalar parser, and attribute or subscript target leaves remain outside
-this text route. The normalized module assignment rules have their own
-[coverage](starlark-functions.md#standalone-pattern-assignment).
+state after failure. The standalone scalar parser and attribute or
+subscript target leaves remain outside this text route.
 [Agreement theorem](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Shared fixtures and Lean state checks](../../Silmaril/Languages/Starlark/Frontend/Module/PatternAssignmentChecks.lean) · [Pinned assignments](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#assignments) · [Go assignment target compilation](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/internal/compile/compile.go#L1247-L1293)
+
+### Module-level pattern assignments
+
+Module commands accept the same name patterns and RHS grammar as
+function-suite assignments. The frontend emits the ordinary normalized
+`Command.assignTarget`. `assignTarget_globalNames` places each leaf in
+the whole module's declaration list in source order. Consequently, a
+read can reach an uninitialized pattern global even before the command
+that binds it.
+
+The pinned core requires one explicit binding per global and disjoint
+file-local load aliases and globals. Validation rejects repeated leaves
+and collisions with other declarations or leading load aliases before
+execution. Pinned Go's default rejects duplicate globals and the
+leading-load collision. The reverse collision can compile in pinned Go.
+The UTF-8 frontend's leading-load policy rejects that spelling at
+intake, and the normalized validator enforces disjointness in both
+orders. Go's opt-in `GlobalReassign` permits rebinding and changes
+top-level lookup. This policy remains outside the checked core.
+[Pinned name binding](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#name-binding-and-variables) · [Pinned Go top-level binding](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/resolve/resolve.go#L315-L342)
+
+`assignModuleTarget_agrees` resolves the RHS in the collected module
+block and relates the reached command to exact denotation. The RHS
+evaluates once before binding. A nested unpack failure keeps earlier
+writes and stops the remaining commands. `initializes_iff_runUtf8`
+connects successful UTF-8 intake to exact validation and initialization
+outcomes. On success the module freezes all global values, including
+private ones, and publishes the public globals. On failure no module is
+published, and caller restoration keeps the reached heap. The binder
+also admits Go-style dictionary-key unpacking alongside the sequence
+inputs described by the prose.
+
+Shared Lean and pinned-Go loader fixtures use cold and genuine preloaded
+requests. They check shared frozen lists on success and reached partial
+writes on failure. Lean also checks cache entries, caller restoration,
+retained allocations and the absence of consumer publication on failure.
+The agreement assumes successful RHS lowering and resolution in the
+collected block. Attribute and subscript leaves remain outside this text
+route.
+[Agreement theorems](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Loader agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Loader/Thms.lean) · [Module pattern fixtures](../../Silmaril/Languages/Starlark/Frontend/Module/GlobalPatternChecks.lean)
+
+### Simple indexed stores in function suites
+
+Module function suites admit `receiver[index] = rhs` in both straight-line
+and nested suites. The three store operands use the existing module
+expression grammar with signed integer literals, plain string literals,
+restricted dictionary displays and indexed reads in those operands.
+This permits computed receivers and chains such as `boxes[i][j] = value`.
+The RHS also accepts bare tuples. Call arguments retain the established
+call grammar.
+
+The frontend lowers to `Statement.setIndex`, which declares no names.
+`setIndex_agrees` relates successful lowering and resolution to exact
+operational and denotational outcomes. The resolver collects reads in
+evaluation order. The runner evaluates the RHS, receiver and index once
+each in that order, then uses the shared `writeIndex` primitive in the
+reached heap. Each operand error retains its state and preempts later work.
+The command retains application locations in source order.
+
+List stores use negative offsets against the reached length and check
+index type and bounds before the freeze or iterator guard. Dictionary
+stores check the guards before hashing. Replacing a key keeps its
+position and inserting a new key appends it. Both stores update the
+existing cell seen by its aliases. Lean uses exact integer offsets. The
+pinned Go list operation passes through its `AsInt32` conversion.
+
+The same UTF-8 fixtures record a trace through aliasing stores, so both
+Lean and pinned Go check once-only effects, operand error order and
+reached contents. They also cover frozen imports, active list and
+dictionary iterators, and guard release after loop failure. The
+agreement assumes successful operand elaboration. Module-level stores,
+augmented stores, mixed patterns, attribute or slice targets, and
+indexed reads in other text positions remain separate.
+[Store agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Normalized semantics](starlark-functions.md#simple-subscript-assignment) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Pinned Go write order](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/internal/compile/compile.go#L1247-L1276) · [Pinned Go write checks](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L719-L744)
 
 ### Call expression statements
 
@@ -779,6 +851,8 @@ lake build --wfail +Silmaril.Languages.Starlark.Frontend.Checks \
   +Silmaril.Languages.Starlark.Frontend.Module.ReturnCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.AssignmentCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.PatternAssignmentChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.GlobalPatternChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.SubscriptAssignmentChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.CallStatementChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.LogicalCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ConditionalCallChecks \
@@ -824,8 +898,7 @@ reports those errors at its source boundary.
 
 ## Next parser boundary
 
-- Add inline suites and nested definitions. Reuse the name pattern path
-  for module-top-level text destructuring and its global validation.
+- Add inline suites and nested definitions.
   Extend the normalized module adapter with additional call positions.
   Broader load spellings and
   positions can extend the leading-load profile.

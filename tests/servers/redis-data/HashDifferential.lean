@@ -79,6 +79,7 @@ private def jsonValue : Option Value → Json
   | some (.string value) => Json.mkObj [("string", jsonBytes value)]
   | some (.list head tail) => Json.mkObj [("list", toJson ((head :: tail).map jsonBytes))]
   | some (.hash hash) => Json.mkObj [("hash", jsonFields hash.entries)]
+  | some value => Json.mkObj [("unexpectedValue", .str (reprStr value))]
 
 private structure Case where
   args : List Bytes

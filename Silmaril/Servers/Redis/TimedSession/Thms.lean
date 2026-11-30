@@ -45,6 +45,15 @@ theorem run_database (s : Server) (db : Nat) (schedule : List (Nat × Event)) :
       Redis.runSchedule DatabaseEvent.step (s.database db) (databaseSchedule db s schedule) :=
   Proofs.Servers.Redis.TimedSession.run_database s db schedule
 
+/-- A single lifted core command preserves the deadline-free embedding. -/
+theorem command_ofSession (now : Lifetime.Millis) (s : Session.ServerState Store)
+    (req : Request) (core : Session.Request Command)
+    (h : (Event.request req).toSession = some core) :
+    (Server.ofSession now s).command req =
+      let result := Session.step s core
+      (liftReply result.1, Server.ofSession now result.2) :=
+  Proofs.Servers.Redis.TimedSession.command_ofSession now s req core h
+
 /-- From a deadline-free session, the core fragment has the Session requests,
 replies and final state after erasing time. Clock events and active attempts may
 still be interleaved with those requests. -/

@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.Defs
+public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.ReplyDispatch.Defs
 
 public section
 
@@ -39,15 +40,16 @@ private abbrev State := BlockInput (Sigma Atoms) 1
 
 private def state (g : Bool) : State := (0, encodeBit (bit g))
 
-private noncomputable def step (a : Poll) (env : Env (Sigma Atoms)) (p : State) :
+private noncomputable def step (row : Region signature.Instr) (env : Env (Sigma Atoms)) (p : State) :
     Trace (Result ⊕ State) :=
-  eval (extend env p.2) a.normal.region >>= fun out => pure (splitTransfer 1 out)
+  eval (extend env p.2) row >>= fun out => pure (splitTransfer 1 out)
 
 private theorem bit_roundtrip (b : value Bit) : bit (queryBit b) = b := by
   rcases b with x | x <;> cases x <;> rfl
 
-private theorem step_agrees (a : Poll) (env : Env (Sigma Atoms)) (g : Bool) :
-    step a env (state g) = a.round g >>= pure ∘ Sum.map id state := by
+private theorem normalAt_agrees (a : Poll) (n : Nat) (env : Env (Sigma Atoms)) (g : value Bit) :
+    (eval (extend env (encodeBit g)) (a.normalAt n).region >>= fun out => pure (splitTransfer 1 out)) =
+      ((call a.first g >>= a.onAnswer) >>= pure ∘ Sum.map id state) := by
   have returns (right : Bool) (x : value Bit) :
       splitTransfer 1 ((a.exit right).val, encodeBit x) = Sum.inl (a.result right x) := by
     rcases a with ⟨first, repeats, second, swap⟩
@@ -57,9 +59,9 @@ private theorem step_agrees (a : Poll) (env : Env (Sigma Atoms)) (g : Bool) :
     rw [state, bit_roundtrip]
     rfl
   have finish (localEnv : Env (Sigma Atoms)) (x : value Bit) :
-      (eval (extend localEnv (encodeBit x)) a.finish.region >>= fun out => pure (splitTransfer 1 out)) =
+      (eval (extend localEnv (encodeBit x)) (a.finishAt (n + 1)).region >>= fun out => pure (splitTransfer 1 out)) =
         ((call a.second x >>= pure ∘ a.leaf) >>= pure ∘ Sum.map id state) := by
-    simp only [Poll.finish, Normal.region, BitFragment.Recursive.request, Query.term, Fin.val_zero]
+    simp only [Poll.finishAt, Normal.region, BitFragment.Recursive.request, Query.term, Fin.val_zero]
     rw [request_region]
     simp only [bind_assoc, Function.comp_apply]
     exact bind_congr fun reply => by
@@ -67,8 +69,8 @@ private theorem step_agrees (a : Poll) (env : Env (Sigma Atoms)) (g : Bool) :
         returns, Function.comp_apply, Poll.leaf, Sum.map_inl, id_eq]
   rcases a with ⟨first, repeats, second, swap⟩
   cases repeats <;>
-    simp only [step, state, Poll.normal, Bool.false_eq_true, ↓reduceIte, Normal.region,
-      BitFragment.Recursive.request, Query.term, Fin.val_zero, Poll.round] <;>
+    simp only [Poll.normalAt, Bool.false_eq_true, ↓reduceIte, Normal.region,
+      BitFragment.Recursive.request, Query.term, Fin.val_zero] <;>
     rw [request_region] <;> simp only [bind_assoc] <;>
     apply bind_congr <;> intro reply <;> cases reply
   · simp only [Poll.route, ↓reduceIte, Semantics.Erasure.region, Semantics.Erasure.term,
@@ -78,19 +80,42 @@ private theorem step_agrees (a : Poll) (env : Env (Sigma Atoms)) (g : Bool) :
   · simp only [Poll.route, ↓reduceIte, Semantics.Erasure.region, Semantics.Erasure.term,
       extend, pure_bind, again, Function.comp_apply, Sum.map_inr, Poll.onAnswer]
 
-theorem observe_canonical_proof (a : Poll) (g : Bool) :
-    observe a.canonical g = iter a.round g := by
+private theorem observe_cfg (row : Region signature.Instr) (round : Bool → Trace (Result ⊕ Bool))
+    (agree : ∀ env b, step row env (state b) = round b >>= pure ∘ Sum.map id state) (g : Bool) :
+    observe (cfg row) g = iter round g := by
   let env := extend (fun _ => .unit) (encodeBit (bit g))
-  have exec : observe a.canonical g = iter (step a env) (state g) := by
-    unfold observe Poll.canonical cfg
+  have exec : observe (cfg row) g = iter (step row env) (state g) := by
+    unfold observe cfg
     rw [Semantics.Erasure.region]
     simp only [entry, Semantics.Erasure.region, Semantics.Erasure.term, pure_bind]
     rfl
-  have commute : (a.round >=> liftPure (Sum.map id state)) = (liftPure state >=> step a env) := by
+  have commute : (round >=> liftPure (Sum.map id state)) = (liftPure state >=> step row env) := by
     funext b
-    simpa only [Bind.kleisliRight, liftPure, Function.comp_apply, pure_bind] using (step_agrees a env b).symm
-  rw [exec, ← show iter a.round g = iter (step a env) (state g) by
-    simpa only [Bind.kleisliRight, liftPure, Function.comp_apply, pure_bind] using
-      congrFun (LawfulElgotMonad.uniformity a.round (step a env) state commute) g]
+    simpa only [Bind.kleisliRight, liftPure, Function.comp_apply, pure_bind] using (agree env b).symm
+  simpa only [exec, Bind.kleisliRight, liftPure, Function.comp_apply, pure_bind] using
+    (congrFun (LawfulElgotMonad.uniformity round (step row env) state commute) g).symm
+
+theorem observe_canonical_proof (a : Poll) (g : Bool) :
+    observe a.canonical g = iter a.round g :=
+  observe_cfg a.normal.region a.round
+    (fun env b => normalAt_agrees a 1 env (bit b)) g
+
+private theorem dispatch_step_agrees (a : ReplyDispatch.Schedule) (env : Env (Sigma Atoms)) (g : Bool) :
+    step a.normal.region env (state g) = a.round g >>= pure ∘ Sum.map id state := by
+  simp only [step, state, ReplyDispatch.Schedule.normal, Normal.region,
+    BitFragment.Recursive.request, Query.term, Fin.val_zero, ReplyDispatch.Schedule.round]
+  rw [request_region]
+  simp only [bind_assoc]
+  apply bind_congr
+  intro reply
+  cases reply with
+  | inl x =>
+    simpa only [Poll.round, bit_roundtrip] using normalAt_agrees a.left 2 (extend env (encodeBit (bit g))) x
+  | inr x =>
+    simpa only [Poll.round, bit_roundtrip] using normalAt_agrees a.right 2 (extend env (encodeBit (bit g))) x
+
+theorem ReplyDispatch.observe_canonical_proof (a : ReplyDispatch.Schedule) (g : Bool) :
+    observe a.canonical g = iter a.round g :=
+  observe_cfg a.normal.region a.round (dispatch_step_agrees a) g
 
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll

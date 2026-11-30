@@ -7,11 +7,19 @@ public import Silmaril.Servers.Redis.Data.Hash.Value
 
 namespace Silmaril.Servers.Redis.Data
 
-/-- Logical values in a single database. Lists and hashes are nonempty. -/
+/-- An enumeration of the members of a stored set. Enumeration order is unobservable. -/
+structure SetMembers where
+  members : List Bytes
+  nonempty : members ≠ []
+  distinct : members.Nodup
+  deriving DecidableEq, Repr
+
+/-- Logical values in a single database. Stored collections are nonempty. -/
 inductive Value where
   | string (bytes : Bytes)
   | list (head : Bytes) (tail : List Bytes)
   | hash (value : HashValue)
+  | memberSet (value : SetMembers)
   deriving DecidableEq, Repr
 
 abbrev Store := Key → Option Value
@@ -56,6 +64,7 @@ inductive Error where
   | zeroRank
   | invalidPositionCount
   | invalidMaxLen
+  | setLimitOutOfRange
   deriving DecidableEq, Repr
 
 /-- Logical reply, distinguishing a null scalar, a null array, and empty values. -/

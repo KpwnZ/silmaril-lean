@@ -31,6 +31,7 @@ structure LocatedCommand where
 def LocatedCommand.application (command : LocatedCommand) : Option ApplicationSpans :=
   match command.command with
   | .assign _ (.list _) | .eval (.list _) | .assign _ (.tuple _) | .eval (.tuple _) => none
+  | .assignTarget _ (.call ..) => command.applications.head?
   | .assign .. | .eval .. => command.applications.head?
   | _ => none
 
@@ -136,6 +137,11 @@ def lowerOperand : CallOperand → Except Diagnostic LoweredOperand
       have := List.sizeOf_lt_of_mem member
       lowerOperand element
     return ⟨.tuple (lowered.map LoweredOperand.expression), lowered.flatMap LoweredOperand.applications⟩
+  | .string _ value => return { expression := .string value }
+  | .index _ receiver subscript => do
+    let receiver ← lowerOperand receiver
+    let subscript ← lowerOperand subscript
+    return ⟨.index receiver.expression subscript.expression, receiver.applications ++ subscript.applications⟩
 termination_by operand => sizeOf operand
 decreasing_by all_goals (simp_all <;> omega)
 
@@ -262,8 +268,24 @@ def lowerBodyStmt (span : Span) (source : FunctionStmt) : Except Diagnostic Lowe
   | .assignTarget target value =>
     let rhs ← lowerOperand value
     return ⟨.assignTarget (lowerTarget target) rhs.expression, rhs.applications⟩
+  | .setIndex receiver subscript value =>
+    let rhs ← lowerOperand value
+    let receiver ← lowerOperand receiver
+    let subscript ← lowerOperand subscript
+    return ⟨.setIndex receiver.expression subscript.expression rhs.expression,
+      receiver.applications ++ subscript.applications ++ rhs.applications⟩
 termination_by sizeOf source
 decreasing_by all_goals (simp_all <;> omega)
+
+/-- Preserve source-order locations and normalize the three store operands. -/
+theorem lowerBodyStmt_setIndex (span : Span) (receiver subscript value : CallOperand) :
+    lowerBodyStmt span (.setIndex receiver subscript value) = (do
+      let rhs ← lowerOperand value
+      let receiver ← lowerOperand receiver
+      let subscript ← lowerOperand subscript
+      return ⟨.setIndex receiver.expression subscript.expression rhs.expression,
+        receiver.applications ++ subscript.applications ++ rhs.applications⟩) := by
+  rw [lowerBodyStmt.eq_10]
 
 /-- Pattern assignment lowers its single RHS and retains its applications. -/
 theorem lowerBodyStmt_assignTarget (span : Span) (target : TargetPattern) (value : CallOperand) :
@@ -302,7 +324,8 @@ private def lowerFunction (fn : LocatedFunction FunctionStmt) :
       (LoweredBody.sequence body),
     (positional ++ keywordOnly).flatMap Prod.snd ++ body.flatMap LoweredBody.applications)
 
-private def lowerCommand (source : LocatedFileCommand) :
+/-- Lower a located file command, erasing empty statements. -/
+def lowerCommand (source : LocatedFileCommand) :
     Except Diagnostic (Option LocatedCommand) := do
   let located (command : Modules.Resolve.Command) : Option LocatedCommand :=
     some { span := source.span, command }
@@ -323,6 +346,16 @@ private def lowerCommand (source : LocatedFileCommand) :
     return some ⟨source.span, .eval call.expression, call.applications⟩
   | .load label imports =>
     return located (.load label.text (imports.map fun item => ⟨item.exported.text, item.localName.text⟩))
+  | .assignTarget target value =>
+    let rhs ← lowerOperand value
+    return some ⟨source.span, .assignTarget (lowerTarget target) rhs.expression, rhs.applications⟩
+
+/-- Module pattern assignment keeps the RHS applications in order. -/
+theorem lowerCommand_assignTarget (span : Span) (target : TargetPattern) (value : CallOperand) :
+    lowerCommand ⟨span, .assignTarget target value⟩ = (do
+      let rhs ← lowerOperand value
+      return some ⟨span, .assignTarget (lowerTarget target) rhs.expression, rhs.applications⟩) := by
+  rw [lowerCommand]
 
 private def lowerCommands (source : List LocatedFileCommand) : Except Diagnostic ParsedModule := do
   return ⟨(← source.mapM lowerCommand).filterMap id⟩
@@ -346,7 +379,7 @@ inductive IntakeError where
 
 /-- Frontend and validation failures precede the runtime result. Runtime failure
 carries the existing residual state and no publication. -/
-def runUtf8 (source : ByteArray) : Except IntakeError (Modules.Result Published) := do
+@[expose] def runUtf8 (source : ByteArray) : Except IntakeError (Modules.Result Published) := do
   let parsed ← (parseUtf8 source).mapError .frontend
   parsed.run.mapError .validation
 
