@@ -6,30 +6,13 @@ public import Silmaril.Languages.Rust.Syntax.AssociatedFunction.Defs
 public import Silmaril.Languages.Rust.Syntax.Defs
 public import Silmaril.Languages.Rust.Syntax.ExternBlock
 public import Silmaril.Languages.Rust.Syntax.Generics
+public import Silmaril.Languages.Rust.Syntax.Visibility.Defs
 
 /-! # Source syntax for the general item fragment -/
-
--- Keep the existing equality instance for Visibility with the explicit path form.
-open Silmaril.Languages.Rust in
-deriving instance DecidableEq for SimplePathSegment, SimplePathStep, SimplePath
 
 @[expose] public section
 
 namespace Silmaril.Languages.Rust
-
-/-- The three keywords in shorthand visibility restrictions. -/
-inductive VisibilityScope where
-  | crate
-  | self
-  | super
-  deriving DecidableEq, Repr
-
-/-- Written visibility. Its absence is represented by `none` in the decoration. -/
-inductive Visibility where
-  | pub (pubSpan : Span)
-  | restricted (pubSpan openSpan : Span) (scope : VisibilityScope) (scopeSpan closeSpan : Span)
-  | restrictedIn (pubSpan openSpan inSpan : Span) (path : SimplePath) (closeSpan : Span)
-  deriving DecidableEq, Repr
 
 /-- Prefix shared by items, enum variants, and fields. Attributes are in source order. -/
 structure ItemDecoration where

@@ -4,8 +4,9 @@
 block from grouped source tokens. It returns an `ExternBlock` and the original
 following siblings. The block records half-open UTF-8 spans for `unsafe`,
 `extern`, the optional ABI and both braces. Member spans run from the written
-safety qualifier or declaration keyword through the semicolon. A missing
-child token is diagnosed at the start of the relevant closing delimiter.
+safety qualifier or declaration keyword through the semicolon. Outer attributes
+and visibility carry their own spans. Diagnostics at child EOF point to the
+start of the relevant closing delimiter.
 
 The optional ABI accepts unsuffixed ordinary and raw Rust string tokens,
 including `"C"`, escaped spellings and unknown ABI names. `ExternAbi.spelling`
@@ -14,8 +15,12 @@ lexer’s token guarantees, a final quote or raw delimiter hash distinguishes
 an unsuffixed token from one followed by an identifier suffix. ABI decoding,
 defaults, and name and target validation are outside this API.
 
-Each member admits an optional unraw `safe` or `unsafe` before `fn` or
-`static`. An omitted qualifier is represented by `none`. The shared
+Each member admits outer attributes and outer doc comments, optional visibility,
+then an optional unraw `safe` or `unsafe` before `fn` or `static`.
+`ForeignItem.visibility` is `none` for an omitted prefix. The shared
+visibility parser records `pub`, `pub(crate)`, `pub(self)`, `pub(super)` and
+`pub(in path)` with their exact token spans. In Edition 2024 the explicit path
+starts with `crate`, `self` or `super`. The shared
 identifier parser still accepts `safe` as a name and records raw names
 such as `r#safe`. Functions reuse the associated-function header parser
 for nongeneric signatures with named parameters and an optional return
@@ -23,9 +28,8 @@ type. The inherited duplicate-parameter-name check still applies. Mutable
 parameter bindings, wildcard parameters, receivers, variadics, generics,
 and `where` clauses are outside the fragment. Function bodies and static
 initializers are rejected. Statics accept `static [mut] name: Ty;`, using
-the same type grammar as functions. Members accept outer attributes and
-outer doc comments through `ItemSequence.parseOuterAttrs`. Inner attributes,
-member visibility, foreign macros, and foreign types are deferred.
+the same type grammar as functions. Inner attributes, foreign macros and
+foreign types are deferred.
 
 ## Grouped-token correspondence
 
@@ -47,7 +51,11 @@ interpreting the final quote or hash as absence of a suffix.
 
 Within the group, the rules account for member order, whole child-list
 consumption, optional unraw `safe` or `unsafe`, the declaration keyword
-and member span. They require bodyless functions with immutable binders
+and member span. `ForeignItemPrefix` requires a shared `VisibilityPrefix`
+derivation between the outer attributes and safety qualifier. That relation
+describes the exact visibility AST and suffix, including the full path for
+`pub(in …)`. Soundness and completeness use the shared visibility theorems.
+The member rules require bodyless functions with immutable binders
 and statics with optional unraw `mut`, a colon distinct from joint `::`,
 a type and a semicolon. The four shared contracts describe outer attributes
 (`ItemSequence.parseOuterAttrs`), the associated function including its
@@ -65,8 +73,9 @@ are outside their scope. The parser's unsupported Rust syntax and the
 ABI, FFI, linking and lowering exclusions below still apply.
 
 `Grammar.ExternBlockChecks` instantiates soundness on a lexed and grouped
-nonempty block and derives an empty block with an arbitrary suffix via
-completeness. It guards both theorems' axiom lists at `propext`,
+block with a restricted member and applies completeness to an empty block and
+to a block with a public function, both with arbitrary sibling suffixes.
+It guards both theorems' axiom lists at `propext`,
 `Classical.choice` and `Quot.sound`. The standalone and
 `Frontend.ExternBlockChecks` fixtures exercise successful parses and
 rejections through the production parser and the actual item frontend.
@@ -138,9 +147,9 @@ sibling unchanged, and the file and module parsers continue from that suffix.
 The common visibility parser diagnoses malformed restrictions. Syntactically
 valid `pub`, `pub(crate)`, `pub(self)`, `pub(super)` and `pub(in …)` on an
 extern block are rejected at the complete visibility span. In Rust 1.85.0
-Edition 2024, the root parse accepts all five forms, and `-Zno-analysis`
-reports E0449. The pinned Reference places `Visibility` on external members
-in the grammar. Member forms such as `pub safe fn f();` pass early checks.
+Edition 2024, the root parse accepts all five enclosing forms, and
+`-Zno-analysis` reports E0449. The pinned Reference places `Visibility`
+on external members in the grammar.
 [External blocks](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/external-blocks.md)
 · [Visibility and privacy](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/visibility-and-privacy.md)
 · [rustc AST validation](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_ast_passes/src/ast_validation.rs#L953-L968)
@@ -157,9 +166,22 @@ in the grammar. Member forms such as `pub safe fn f();` pass early checks.
 | `unsafe extern fn f() {}` or `unsafe extern "C" fn f() {}` | Accepts | Accepts |
 | `fn safe(r#safe: u8) {}` | Accepts | Accepts |
 
-The integration keeps the standalone member fragment. Foreign member
-visibility, block inner attributes, foreign macros and types, wildcard and
-pattern parameters, variadics, generic signatures and `where` clauses remain
+The [member visibility probe](rust-extern-blocks-probe.py) checks the pinned
+compiler in parse-only, early-check and metadata modes for functions, statics
+and mutable statics. Each family accepts `pub`, `pub(crate)` and an ancestor
+`pub(in crate::m)` through metadata. The root parse accepts a rooted
+non-ancestor restriction, which later reports E0742. The Lean parser records
+that path without resolving it. The root parse also accepts `pub(in m)`, which
+rustc rejects during early checks and Lean rejects through the shared
+Edition 2024 visibility parser.
+
+```sh
+rustup toolchain install 1.85.0 --profile minimal
+python3 docs/projects/rust-extern-blocks-probe.py
+```
+
+Block inner attributes, foreign macros and types, wildcard and pattern
+parameters, variadics, generic signatures and `where` clauses remain
 deferred. Extern functions, extern crate declarations and items in function
 bodies are outside the shared item frontend. The integration is source syntax
 only. ABI decoding and validation, type and safety checks, linkage and semantic

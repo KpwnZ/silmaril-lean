@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Languages.Rust.Syntax.Items
+public import Silmaril.Languages.Rust.Syntax.Visibility.Defs
 import Silmaril.Languages.Rust.Grammar.Rules
 import Silmaril.Languages.Rust.Grammar.SimplePath
 

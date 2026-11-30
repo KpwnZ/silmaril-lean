@@ -4,6 +4,7 @@ public import Silmaril.Languages.Rust.Syntax.ExternBlock
 import Silmaril.Languages.Rust.Grammar.ItemSequence
 import Silmaril.Languages.Rust.Grammar.Parser
 import Silmaril.Languages.Rust.Grammar.SimplePath
+import Silmaril.Languages.Rust.Grammar.Visibility.Defs
 
 /-! # Standalone Rust 2024 extern-block grammar
 
@@ -78,10 +79,11 @@ private def parseForeignDeclaration (eofByte : Nat) (trees : List TokenTree) :
 private def parseForeignItem (eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (ForeignItem × List TokenTree) := do
   let (outerAttrs, rest) ← ItemSequence.parseOuterAttrs eofByte trees
+  let (visibility, rest) ← parseVisibilityPrefix rest
   let start := rest.head?.elim eofByte (·.span.startByte)
   let (safety, rest) := splitForeignSafety rest
   let (declaration, semiSpan, suffix) ← parseForeignDeclaration eofByte rest
-  return (⟨⟨start, semiSpan.endByte⟩, outerAttrs, safety, declaration, semiSpan⟩, suffix)
+  return (⟨⟨start, semiSpan.endByte⟩, outerAttrs, safety, declaration, semiSpan, visibility⟩, suffix)
 
 private def parseForeignItems (eofByte : Nat) :
     Nat → List TokenTree → List ForeignItem → Except Diagnostic (List ForeignItem)

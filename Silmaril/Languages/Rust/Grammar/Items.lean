@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Rust.Grammar.Visibility.Defs
+public import Silmaril.Languages.Rust.Syntax.Items
 import Silmaril.Languages.Rust.Grammar.Defs
 import Silmaril.Languages.Rust.Grammar.ExternBlock
 import Silmaril.Languages.Rust.Grammar.Generics
