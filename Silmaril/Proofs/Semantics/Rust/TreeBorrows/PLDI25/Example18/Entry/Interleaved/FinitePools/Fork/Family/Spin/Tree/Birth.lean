@@ -4,7 +4,7 @@ public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interle
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Fair.Thms
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Append
-import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Discard
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Prefix
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Plans
 
 public section
@@ -12,7 +12,7 @@ namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Inte
 
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25
 open Example18
-open Example18.Entry.Interleaved.FinitePools (Footprint Policy PeerRelated)
+open Example18.Entry.Interleaved.FinitePools (Footprint Policy PeerRelated Script)
 open Example18.Entry.Interleaved.FinitePools.Fork
 open Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin (Site)
 open Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Entry (installed)
@@ -24,18 +24,28 @@ private theorem parent_pair {m : Model} {plan : Plan} (cert : plan.Certified m.s
     PeerRelated m.scalarRel plan.shallow.parent
       (if plan.parentNext.isSome then .inr (.val []) else .inl (Plan.discard plan.shallow.parentT))
       (if plan.parentNext.isSome then .inr (.val []) else .inl (Plan.discard plan.shallow.parentS)) := by
-  cases plan <;> first | exact .bind cert.1 | exact .done
+  have parent := (certified_split cert).1
+  cases next : plan.parentNext with
+  | none => exact .bind (by simpa only [next, Continuation] using parent)
+  | some => exact .done
+
+private theorem script_pair {r : OpenCall.ScalarRel} {fp : Footprint} {t s : Source.Expr}
+    (script : Script r fp t s) : PeerRelated r fp (asThread t) (asThread s) := by
+  cases script with
+  | done => exact .done
+  | write member values tail => exact .write member values tail
 
 private theorem child_pair {m : Model} {plan : Plan} (cert : plan.Certified m.scalarRel) :
     PeerRelated m.scalarRel plan.shallow.child
       (asThread (if plan.next.isSome then .val [] else plan.shallow.childT))
       (asThread (if plan.next.isSome then .val [] else plan.shallow.childS)) := by
-  cases plan <;> first
-    | exact .done
-    | have script := cert.2.2
-      cases script with
-      | done => exact .done
-      | write member values tail => exact .write member values tail
+  have child := (certified_split cert).2.2
+  cases next : plan.next with
+  | none =>
+    have script : Script m.scalarRel plan.shallow.child plan.shallow.childT plan.shallow.childS :=
+      by simpa only [next, Continuation] using child
+    exact script_pair script
+  | some => exact .done
 
 theorem parent_certificate {r : OpenCall.ScalarRel} {fs : List Footprint} {j : Nat} {plan parent : Plan}
     {t s : Pool} (cert : plan.Certified r) (next : plan.parentNext = some parent)
@@ -43,8 +53,12 @@ theorem parent_certificate {r : OpenCall.ScalarRel} {fs : List Footprint} {j : N
     (target : t.threads[j + 1]? = some (.inl (Plan.discard plan.shallow.parentT)))
     (source : s.threads[j + 1]? = some (.inl (Plan.discard plan.shallow.parentS))) :
     Pending r fs j parent t s := by
-  cases plan <;> simp [Plan.parentNext] at next
-  all_goals subst parent; exact ⟨cert.1, footprint, .inr ⟨target, source⟩⟩
+  have shape := (certified_split cert).1
+  rw [next] at shape
+  obtain ⟨parentCert, same, codeT, codeS⟩ := shape
+  rw [codeT] at target
+  rw [codeS] at source
+  exact ⟨parentCert, footprint.trans (congrArg some same), _, _, target, source, .bind (start_code parentCert)⟩
 
 theorem child_certificate {r : OpenCall.ScalarRel} {program : OpenCall.Program} {fs : List Footprint}
     {j : Nat} {plan child : Plan} {t s t' s' : Pool}
@@ -52,26 +66,25 @@ theorem child_certificate {r : OpenCall.ScalarRel} {program : OpenCall.Program} 
     (length : t.threads.length = fs.length + 1)
     (birth : Family.Birth program (j + 1) plan.shallow t s t' s') :
     Pending r (splitFootprints fs j plan.shallow.parent plan.shallow.child) fs.length child t' s' := by
-  have shape : child.Certified r ∧ plan.shallow.child = child.shallow.parent ++ child.shallow.child ∧
-      plan.shallow.childT = child.target ∧ plan.shallow.childS = child.source := by
-    cases plan <;> simp [Plan.next] at next
-    all_goals subst child; exact ⟨cert.2.2, rfl, rfl, rfl⟩
+  have shape := (certified_split cert).2.2
+  rw [next] at shape
   have footprint : (splitFootprints fs j plan.shallow.parent plan.shallow.child)[fs.length]? =
       some plan.shallow.child := by
     rw [splitFootprints, List.getElem?_append_right (by simp)]
     simp
   obtain ⟨childCode, childFootprint, exprT, exprS⟩ := shape
-  refine ⟨childCode, footprint.trans (congrArg some childFootprint), .inl ?_⟩
   have ⟨foundT, foundS⟩ := birth.childSlots
   rw [length, exprT] at foundT
   rw [length, exprS] at foundS
-  exact ⟨foundT, foundS⟩
+  refine ⟨childCode, footprint.trans (congrArg some childFootprint), _, _, ?_, ?_, start_code childCode⟩
+  · simpa only [(prefix_running (start_code childCode)).1] using foundT
+  · simpa only [(prefix_running (start_code childCode)).2] using foundS
 
 theorem match_ready_birth {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s t' : Pool}
     {j : Nat} {plan : Plan} {spawned : List Source.Expr}
     (policy : Policy m fs) (rel : Related m site fs plans t s) (atPlan : plans[j]? = some (some plan))
-    (readyT : t.threads[j + 1]? = some (.inl plan.target))
-    (readyS : s.threads[j + 1]? = some (.inl plan.source))
+    (readyT : t.threads[j + 1]? = some (.inl plan.forkTarget))
+    (readyS : s.threads[j + 1]? = some (.inl plan.forkSource))
     (actual : Step (installed m site).targetProgram t (j + 1) spawned t') :
     spawned = [plan.shallow.childT] ∧ Policy m (splitFootprints fs j plan.shallow.parent plan.shallow.child) ∧
       ∃ s', Family.Birth (installed m site).sourceProgram (j + 1) plan.shallow t s t' s' ∧
@@ -93,10 +106,7 @@ theorem match_ready_birth {m : Model} {site : Site} {fs : List Footprint} {plans
   have source : Step (installed m site).sourceProgram s (j + 1) [plan.shallow.childS] s' :=
     fork_selected readyS
   have split : Split fs j plan.shallow.parent plan.shallow.child :=
-    ⟨cert.footprint, by
-      intro p q pMem qMem
-      have static := cert.certified
-      cases plan <;> exact static.2.1 pMem qMem⟩
+    ⟨cert.footprint, (certified_split cert.certified).2.1⟩
   have oldLookups (k : Nat) (old : k < t.threads.length) (other : k ≠ j + 1) :
       t'.threads[k]? = t.threads[k]? ∧ s'.threads[k]? = s.threads[k]? :=
     ⟨Fair.steps_other (.cons actual .refl) old (by simpa using other),
@@ -166,8 +176,9 @@ theorem match_birth {m : Model} {site : Site} {fs : List Footprint} {plans : Pla
       ∃ s', Family.Birth (installed m site).sourceProgram (j + 1) plan.shallow t s t' s' ∧
         Related m site (splitFootprints fs j plan.shallow.parent plan.shallow.child) (consume plans j plan) t' s' ∧
         remaining (consume plans j plan) + 1 = remaining plans := by
-  rcases (rel.atPending atPlan).code with ⟨tookT, tookS⟩ | ⟨discardT, _⟩
-  · exact match_ready_birth policy rel atPlan tookT tookS actual
-  · exact (nonempty (discard_selected_inv discardT actual).1).elim
+  obtain ⟨eT, eS, lookupT, lookupS, code⟩ := (rel.atPending atPlan).code
+  rcases pending_edges rel (rel.atPending atPlan).footprint code with ⟨rfl, rfl⟩ | ⟨_, _, _, _, edgeT, _⟩
+  · exact match_ready_birth policy rel atPlan lookupT lookupS actual
+  · exact (nonempty (selected_inv lookupT edgeT actual).1).elim
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree

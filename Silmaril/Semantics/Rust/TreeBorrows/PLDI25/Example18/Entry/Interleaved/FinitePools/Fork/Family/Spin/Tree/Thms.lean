@@ -5,6 +5,7 @@ public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interle
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Plans
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Birth
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Discard
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Prefix
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Init
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Simulation
 
@@ -39,6 +40,11 @@ theorem consume_child (plans : Plans) (j : Nat) (plan : Plan) :
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.consume_child
     plans j plan
 
+/-- A certified prefix begins at its literal code and runs to the plan's fork. -/
+theorem start_code {r : OpenCall.ScalarRel} {plan : Plan} (cert : plan.Certified r) :
+    PrefixCode r plan.footprint plan.forkTarget plan.forkSource plan.target plan.source :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.start_code cert
+
 /-- Check the retained parent certificate under its actual poison discard. -/
 theorem parent_certificate {r : OpenCall.ScalarRel} {fs : List Footprint} {j : Nat} {plan parent : Plan}
     {t s : Pool} (cert : plan.Certified r) (next : plan.parentNext = some parent)
@@ -71,6 +77,41 @@ theorem match_birth {m : Model} {site : Site} {fs : List Footprint} {plans : Pla
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.match_birth
     policy rel atPlan actual nonempty
 
+/-- The scheduled read copies the actual allocated byte and leaves the
+borrow tree and shared state unchanged. -/
+theorem prefix_read_selected {program : OpenCall.Program} {p : Pool} {i : Nat} {place : Sparse.Place}
+    {rest : Source.Expr} {v : Sparse.Scalar}
+    (found : p.threads[i]? = some (.inl (OpenCall.seq (.copy (.place place)) rest)))
+    (permit : PhaseScheduler.Peer.StablePermit place p.state) (heap : p.state.heap place.location = some v) :
+    Step program p i [] (p.replace i (.inl (OpenCall.seq (.val [v]) rest)) p.state) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.prefix_read_selected found permit heap
+
+/-- The scheduled store overwrites the admitted byte and yields poison. -/
+theorem prefix_write_selected {program : OpenCall.Program} {p : Pool} {i : Nat} {place : Sparse.Place}
+    {rest : Source.Expr} {v : Sparse.Scalar}
+    (found : p.threads[i]? = some (.inl (OpenCall.seq (Callee.store place v) rest)))
+    (permit : PhaseScheduler.Peer.StablePermit place p.state) :
+    Step program p i [] (p.replace i (.inl (Plan.discard rest)) (OpenCall.overwrite p.state place.location v)) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.prefix_write_selected found permit
+
+/-- Discard a copied byte or a store result under the enclosing let. -/
+theorem bind_selected {program : OpenCall.Program} {p : Pool} {i : Nat} {e : Source.Expr} {v : Sparse.Scalar}
+    (found : p.threads[i]? = some (.inl (OpenCall.seq (.val [v]) e))) :
+    Step program p i [] (p.replace i (asThread e) p.state) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.bind_selected found
+
+/-- Match an actual ordinary reduction in a pending slot. The policy and
+birth budget stay fixed, and the physical unselected slots and frames are kept. -/
+theorem match_prefix {m : Model} {site : Site} {fs : List Footprint} {plans : Plans}
+    {t s t' : Pool} {j : Nat} {plan : Plan} (programs : Programs m site) (policy : Policy m fs)
+    (rel : Related m site fs plans t s) (atPlan : plans[j]? = some (some plan))
+    (actual : Step (installed m site).targetProgram t (j + 1) [] t') :
+    t'.threads.length = t.threads.length ∧
+      ∃ s', Step (installed m site).sourceProgram s (j + 1) [] s' ∧ Related m site fs plans t' s' ∧
+        KeepsOthers fs (j + 1) t s t' s' ∧ PeerEffect m.scalarRel plan.footprint t.state s.state t'.state s'.state :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.match_prefix
+    programs policy rel atPlan actual
+
 /-- The real poison discard enables the continuation at the original slot. -/
 theorem discard_selected {program : OpenCall.Program} {p : Pool} {i : Nat} {e : Source.Expr}
     (found : p.threads[i]? = some (.inl (Plan.discard e))) :
@@ -78,7 +119,7 @@ theorem discard_selected {program : OpenCall.Program} {p : Pool} {i : Nat} {e : 
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.discard_selected found
 
 /-- Match the pending parent's poison discard with one physical source step.
-The slot, footprint, and plan list stay fixed, and the next fork is ready. -/
+The slot, footprint, and plan list stay fixed, and the next fork is exposed. -/
 theorem match_discard {m : PhaseScheduler.Model} {site : Site} {fs : List Footprint} {plans : Plans}
     {t s t' : Pool} {j : Nat} {plan : Plan} {spawned : List Source.Expr}
     (rel : Related m site fs plans t s) (atPlan : plans[j]? = some (some plan))
