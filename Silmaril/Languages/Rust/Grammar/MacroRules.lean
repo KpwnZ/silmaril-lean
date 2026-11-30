@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.Languages.Rust.Grammar.MacroRules.Defs
-import Silmaril.Languages.Rust.Grammar.Rules
 
 /-! # Checked `macro_rules!` rule bodies over grouped tokens
 
@@ -19,8 +18,7 @@ private def unsupported (span : Span) (what : String) : Diagnostic :=
 
 private def isFragment (spelling : String) : Bool :=
   let name := (rawIdentText spelling).getD spelling
-  ["block", "expr", "expr_2021", "ident", "item", "lifetime", "literal", "meta",
-   "pat", "pat_param", "path", "stmt", "tt", "ty", "vis"].contains name
+  macroFragmentSpecifiers.contains name
 
 private def parseBinding (endByte : Nat) (dollarSpan nameSpan : Span) (name : String)
     (trees : List TokenTree) : Except Diagnostic (MacroRuleTree × List TokenTree) := do

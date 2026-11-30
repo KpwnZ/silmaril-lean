@@ -71,14 +71,36 @@ the original opaque item and consumes the complete payload.
 [Independent grammar](../../Silmaril/Languages/Rust/Grammar/MacroRules/Defs.lean)
 
 `parseMacroRulesDefinition_sound` and `parseMacroRulesDefinition_complete`
-instantiate the grammar's child-forest premise with
-`ParsedMacroRuleContents`, which records a successful production child parse.
-This delegates recursive groups, captures, references and repetition bodies.
-Arm-list soundness follows the decreasing parser fuel. For completeness,
-each arm consumes four sibling trees, so the remainder fits the original
-sibling-count budget after the parser spends one step on a semicolon and the
-following arm. The nested parser separately uses a tree-count budget.
+expose the envelope theorem with its delegated child-forest premise,
+`ParsedMacroRuleContents`. The composed `parseMacroRulesDefinition_iff`
+instantiates that envelope with the independent `MacroRuleForest` relation
+described below. Arm-list soundness follows the decreasing parser fuel. For
+completeness, each arm consumes four sibling trees, so the remainder fits the
+original sibling-count budget after one step for a semicolon and the following
+arm.
 [Theorem interface](../../Silmaril/Languages/Rust/Grammar/MacroRules/Thms.lean)
+
+`MacroRuleForest` derives the complete child forest of either a matcher or
+a transcriber. Its constructors retain ordinary leaves, build groups with
+their written delimiters, and build repetitions using the independently
+specified repetition tail. A matcher repetition has a nonempty input body.
+Separate constructors in `MacroMetavariablePrefix` consume a word, colon,
+and admitted fragment for a matcher binding, or just the word for a
+transcriber reference. The fragment predicate uses the shared canonical
+inventory and raw spelling projection. Every recursive descent uses the
+child closer's start byte. Every remaining sibling is parsed using the
+enclosing EOF, including the repetition tail after a child group.
+
+`parseMacroRuleContents_iff` relates successful parses to exactly these
+derivations for both sides. Soundness inducts on parser fuel. Completeness
+shows that the tree count bounds the fuel needed for each derivation. Ordinary
+leaves, groups, and metavariable prefixes consume their head tokens. A group
+or repetition child has fewer trees than the incoming forest. The
+repetition-tail and metavariable prefix lemmas give strict progress for their
+sibling suffixes. The public theorem has no external fuel premise. Diagnostic
+spans and precedence are checked by source fixtures, including malformed
+matcher fragments and dangling transcriber dollars inside nested groups.
+[Recursive proof](../../Silmaril/Proofs/Languages/Rust/Grammar/MacroRules/Contents.lean)
 
 `MacroRepetitionTailPrefix` independently specifies the portion after a
 repetition's closing parenthesis. A leading operator consumes one leaf and
