@@ -37,6 +37,16 @@ theorem Machine.acceptance_sound {σ : Type v}
       other.observeAt configs caller ⟨0, caller⟩ prim s selected' :=
   Silmaril.Proofs.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.OrderedLiveOut.PacketDispatch.machine_accepts p configs caller other replies selected selected' yes prim s
 
+/-- The same reachable-pair witness can be replayed within a larger cutoff. -/
+theorem Machine.rejection_witness_of_le {cutoff : Nat}
+    (bound : p.productCutoff configs caller other replies selected selected' ≤ cutoff)
+    (no : p.checkProduct configs caller other replies selected selected' = false) :
+    ∃ (prim : Primitives Φ cutoff) (s : Fin cutoff),
+      ¬ p.observeAt configs caller ⟨0, caller⟩ prim s selected ≤
+        other.observeAt configs caller ⟨0, caller⟩ prim s selected' :=
+  Silmaril.Proofs.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.OrderedLiveOut.PacketDispatch.machine_rejects_of_le
+    p configs caller other replies selected selected' bound no
+
 theorem Machine.rejection_witness (no : p.checkProduct configs caller other replies selected selected' = false) :
     let cutoff := p.productCutoff configs caller other replies selected selected'
     ∃ (prim : Primitives Φ cutoff) (s : Fin cutoff),

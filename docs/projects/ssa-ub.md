@@ -1637,6 +1637,22 @@ and repeated selectors. Inputs, dispatch rows and ordinary ordered
 unit exits must fit the existing admitted named profile.
 [Named Bit selector lists][ssa-ub-named-dispatch-list]
 
+`LiveOutList.compareCallers?` checks both values of the typed Bit caller
+using the same admitted tables, layout and ordered projection. Each
+endpoint supplies its original mutable entry store as a function of the
+caller. Both endpoints must bind the seed correctly at both values.
+Failed admission or seed agreement yields unknown, even when the other
+caller already has a counterexample.
+
+The whole-input cutoff is the maximum of the two existing reachable-pair
+counts. Acceptance compares the original runners for either caller
+under the same deterministic handler and initial state. Rejection
+identifies the caller and a separating handler and initial state on
+that cutoff. The regression admits one pair whose left caller can
+return with a different third Bit at the same exit and final state.
+The right caller succeeds for the same pair.
+[Both caller Bits][ssa-ub-named-dispatch-callers]
+
 ## Coverage and gaps
 
 | Language | Refinement and institutions in the repository | UB construction and remaining hypotheses |
@@ -1814,6 +1830,7 @@ lake build --wfail +Silmaril.SSA.Isotope.Institution.UndefinedBehaviour.LambdaSS
 [ssa-ub-named-ordered-liveout-silent]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Thms.lean
 [ssa-ub-named-ordered-identity]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Identity/Thms.lean
 [ssa-ub-open-guarded-silent]: ../../Silmaril/SSA/Isotope/Institution/UndefinedBehaviour/LambdaSSA/Overlay/Shape/Separation/DependentRequestTree/Native/OpenOperands/Step/Silent/Thms.lean
+[ssa-ub-named-dispatch-callers]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Thms.lean
 [ssa-ub-named-dispatch-list]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Thms.lean
 [ssa-ub-named-dispatch-product]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/Product/Thms.lean
 [ssa-ub-named-packet-dispatch]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/Thms.lean
