@@ -22,4 +22,20 @@ theorem local_jump_adequate :
     adequate .NotStuck (entry localJumpMain) Heap.empty (fun _ _ => True) :=
   main_adequate local_jump_derived
 
+/-- The two-argument jump transfers two separate allocations in contract order. -/
+theorem two_argument_jump_derived : Body "return" ["return"] [] twoArgumentJumpBody :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.two_argument_jump_derived
+
+theorem two_argument_jump_adequate :
+    adequate .NotStuck (entry (mainValue two_argument_jump_derived)) Heap.empty (fun _ _ => True) :=
+  main_adequate two_argument_jump_derived
+
+/-- The frozen empty vector is admissible with an empty owned context. -/
+theorem zero_argument_jump_derived : Body "return" ["return"] [] zeroArgumentJumpBody :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.zero_argument_jump_derived
+
+theorem zero_argument_jump_adequate :
+    adequate .NotStuck (entry (mainValue zero_argument_jump_derived)) Heap.empty (fun _ _ => True) :=
+  main_adequate zero_argument_jump_derived
+
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation

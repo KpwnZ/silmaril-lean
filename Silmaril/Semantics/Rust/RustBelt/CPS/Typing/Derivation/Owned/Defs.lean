@@ -97,6 +97,23 @@ inductive Extract : Expr → Slot → Context → Context → Prop where
       (take : T.Perm (productParts p owner.allocation fields 0 ++ rest)) :
       Extract p owner T rest
 
+/-- Consume a context in contract order, one linear extraction per argument.
+The last extraction must leave an empty context. -/
+inductive ExtractInputs : Context → Context → Prop where
+  | nil : ExtractInputs [] []
+  | cons {p slot T rest inputs} :
+      Extract p slot T rest → ExtractInputs rest inputs → ExtractInputs T ((p, slot) :: inputs)
+
+/-- Every argument supplies the owned slot at the same vector index. -/
+def argumentContext {n : Nat} (names : Vector String n) (slots : Vector Slot n) : Context :=
+  (names.zipWith (fun name slot => (Expr.var name, slot)) slots).toList
+
+/-- The active local name and the ordered slots of its argument contract. -/
+structure LocalTarget where
+  name : String
+  arity : Nat
+  slots : Vector Slot arity
+
 /-- Frozen structural product changes with a frame. Packing a leading unit
 is the instance of product unit equivalence used to initialize the client. -/
 inductive ProductContext : Context → Context → Prop where
@@ -130,9 +147,9 @@ def caseContext (p : Expr) (owner : Slot) (types : List Layout) (payload : Layou
 
 /-- A syntax-directed body derivation with a single unary return
 continuation expecting a boxed unit and an optional active local continuation.
-Both accept one argument. Binders are named and fresh in the enclosing scope. -/
+The local continuation has an arbitrary arity. Binders are named and fresh in the enclosing scope. -/
 inductive Body (ret : String) :
-    List String → Context → Expr → (localCont : Option (String × Slot) := none) → Prop where
+    List String → Context → Expr → (localCont : Option LocalTarget := none) → Prop where
   /-- Frozen allocation and let. The new box has uninitialized contents. -/
   | new {localCont scope T x n next} (fresh : x ∉ scope)
       (tail : Body ret (x :: scope) ((.var x, .whole (.uninit n)) :: T) next localCont) :
@@ -197,18 +214,20 @@ inductive Body (ret : String) :
       (unit : ty = .initialized .unit ∨ ty = .uninit 0) (take : T.Perm [(.var p, .whole ty)]) :
       Body ret scope T (.app (.var ret) [.var p]) localCont
 
-  /-- Frozen nonrecursive continuation definition with one explicit owned input.
-  The continuation can capture the outer values in scope. Its linear context
-  consists solely of the argument, and its own name is out of scope. -/
-  | letCont {scope T label param slot cont next} (labelFresh : label ∉ scope)
-      (paramFresh : param ∉ scope) (distinct : param ≠ label)
-      (continuation : Body ret (param :: scope) [(.var param, slot)] cont none)
-      (tail : Body ret (label :: scope) T next (some (label, slot))) :
-      Body ret scope T (.letCont (.named label) [.named param] cont next) none
-  /-- Frozen jump to the active local continuation after extracting its exact input. -/
-  | jumpLocal {scope T label p slot} (bound : p ∈ scope)
-      (targetBound : label ∈ scope) (take : Extract (.var p) slot T []) :
-      Body ret scope T (.app (.var label) [.var p]) (some (label, slot))
+  /-- Frozen nonrecursive continuation definition. The continuation can capture
+  surrounding values. Its linear context consists solely of the declared
+  arguments, and its own target is scoped to the remainder. -/
+  | letCont {n scope T label cont next} (params : Vector String n) (slots : Vector Slot n)
+      (labelFresh : label ∉ scope) (distinct : params.toList.Nodup)
+      (paramFresh : ∀ p ∈ params.toList, p ∉ label :: scope)
+      (continuation : Body ret (params.toList ++ scope) (argumentContext params slots) cont none)
+      (tail : Body ret (label :: scope) T next (some ⟨label, n, slots⟩)) :
+      Body ret scope T (.letCont (.named label) (params.toList.map Binder.named) cont next) none
+  /-- Frozen jump to the active local target, with the full ordered input context. -/
+  | jumpLocal {n scope T label} {slots : Vector Slot n} (args : Vector String n)
+      (bound : ∀ p ∈ args.toList, p ∈ scope)
+      (targetBound : label ∈ scope) (take : ExtractInputs T (argumentContext args slots)) :
+      Body ret scope T (.app (.var label) (args.toList.map Expr.var)) (some ⟨label, n, slots⟩)
 
 abbrev Environment := List (String × Value)
 
@@ -245,13 +264,17 @@ noncomputable def Slot.own : Slot → Ownership GF
 noncomputable def Context.interp (env : Environment) (T : Context) : TypeCtx GF :=
   T.map fun (p, slot) => .hasty (env.close p) slot.own
 
-/-- A unary continuation's argument is its only linear input. -/
-noncomputable def ownedEntry (L : LocalCtx) (slot : Slot) (k : Value) : ContCtxEntry GF :=
-  ⟨k, L, 1, fun args => [.hasty (args[0]).toExpr slot.own]⟩
+/-- The interpreted linear input, in the frozen order of the argument vector. -/
+noncomputable def ownedInputs {n : Nat} (slots : Vector Slot n) (args : Vector Value n) : TypeCtx GF :=
+  (args.zipWith (fun v slot => TypeCtxEntry.hasty v.toExpr slot.own) slots).toList
+
+/-- The semantic contract of a named local continuation. -/
+noncomputable def ownedEntry {n : Nat} (L : LocalCtx) (slots : Vector Slot n) (k : Value) : ContCtxEntry GF :=
+  ⟨k, L, n, ownedInputs slots⟩
 
 /-- The semantic contract of the outer return continuation. -/
 noncomputable def returnEntry (L : LocalCtx) (k : Value) : ContCtxEntry GF :=
-  ownedEntry L (.whole (.initialized .unit)) k
+  ⟨k, L, 1, fun args => [.hasty (args[0]).toExpr (boxOwnership 0 unitOwnership)]⟩
 
 end Interpretation
 
