@@ -159,6 +159,12 @@ def instanceDictionary (heap : Heap) : Value → Except Failure DictionaryAccess
       dictionary.elim (.materialize instanceValue) .existing
   | _ => .error .unsupportedClass
 
+def checkedParent (heap : Heap) (definition : LinkedClass) (base : CellId) : Except Failure LinkedClass := do
+  let some (some (.linkedClass parent)) := heap.lookup base | throw .unsupportedClass
+  unless parent.identity = base && base.address < definition.identity.address do
+    throw .unsupportedClass
+  return parent
+
 /-- Class namespace lookup follows only live, earlier class definitions. -/
 def lookupMember {α : Type} (heap : Heap) (select : LinkedClass → Option α) :
     Nat → LinkedClass → Except Failure (Option α)
@@ -167,11 +173,43 @@ def lookupMember {α : Type} (heap : Heap) (select : LinkedClass → Option α) 
     match select definition, definition.base with
     | some value, _ => .ok (some value)
     | none, none => .ok none
-    | none, some base => do
-      let some (some (.linkedClass parent)) := heap.lookup base | throw .unsupportedClass
-      unless parent.identity = base && base.address < definition.identity.address do
-        throw .unsupportedClass
-      lookupMember heap select fuel parent
+    | none, some base =>
+      (checkedParent heap definition base).bind (lookupMember heap select fuel)
+
+/-- Include the class itself and every linked base. The stock object root
+has no linked heap identity. -/
+def lineage (heap : Heap) : Nat → LinkedClass → Except Failure (List CellId)
+  | 0, _ => .error .unsupportedClass
+  | fuel + 1, definition =>
+    match definition.base with
+    | none => .ok [definition.identity]
+    | some base => do
+      let parent ← checkedParent heap definition base
+      let tail ← lineage heap fuel parent
+      return definition.identity :: tail
+
+def checkedLineage (heap : Heap) (definition : LinkedClass) : Except Failure (List CellId) :=
+  if Heap.liveClass heap definition then lineage heap heap.next definition
+  else .error .unsupportedClass
+
+def linkedInstanceLineage (heap : Heap) (instanceValue : LinkedInstance) : Except Failure (List CellId) := do
+  let (definition, _, _) ← instanceParts heap instanceValue
+  checkedLineage heap definition
+
+/-- Stock instance tests over the checked single-base profile compare live
+class identities. Scalar classinfo errors are delivered after preparation. -/
+def invokeStockIsinstance (heap : Heap) : List Value → Except Failure Value
+  | [.linkedInstance instanceValue, .linkedClass expected] => do
+    let actual ← linkedInstanceLineage heap instanceValue
+    let _ ← checkedLineage heap expected
+    return .bool (actual.contains expected.identity)
+  | [.linkedInstance instanceValue, .stockObjectClass] =>
+    (linkedInstanceLineage heap instanceValue).map fun _ => .bool true
+  | [.linkedInstance _, .int _] | [.linkedInstance _, .bool _] | [.linkedInstance _, .none]
+  | [.linkedInstance _, .float64 _] | [.linkedInstance _, .text _] =>
+    .error (.defined (typeError "isinstance() arg 2 must be a type, a tuple of types, or a union"))
+  | [_, _] => .error .unsupportedPreparedCall
+  | arguments => .error (.defined (.positionalArity 2 arguments.length))
 
 def lookupAttribute (heap : Heap) (receiver : LinkedInstance) (field : Core.Text)
     (definition : LinkedClass) : Except Failure (Option Value) :=
@@ -221,7 +259,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .boundMethod _ => some "method"
   | .tuple _ | .tupleObject _ => some "tuple"
   | .dictionary _ => some "dict"
-  | .stockHasattr => some "builtin_function_or_method"
+  | .stockHasattr | .stockIsinstance => some "builtin_function_or_method"
   | .stockObject _ => some "object"
   | .stockObjectClass | .stockTypeClass | .linkedClass _ | .exceptionClass _ => some "type"
   | .linkedInstance instanceValue => (instanceParts heap instanceValue).toOption.map

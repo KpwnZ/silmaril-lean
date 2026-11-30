@@ -992,6 +992,32 @@ completes under either pinned helper placement with the explicit stock
 class builder and module name. The four fixed profiles admit it and stop at
 missing `__build_class__` on line 4.
 
+A recorded seeded factory can also publish a linked class for later
+construction through the live module binding or an alias. Its straight-line
+body tracks class definitions and copies through the returned slot. The
+ordinary executor completes the factory and the seeded bridge checks the
+returned class against the reached heap before publishing it. Later calls
+use the ordinary class constructor and initializer continuation. A failed
+factory or constructor preserves the previous destination and reached heap.
+
+The stock `isinstance` path for a linked instance uses the live instance
+and class witnesses. It follows earlier linked base identities to the end
+of the chain and tests class identity, including the runtime class itself.
+A validated linked instance also matches stock `object`. The checked
+linked classinfo profile includes scalar non-type errors. Tuple and union
+classinfo are outside this path. The existing seeded numeric cases use
+their own projections.
+
+The byte-exact `class-bases-scope.py` prefix through line 16 completes with
+explicit stock `__build_class__`, module `__name__`, stock `isinstance`
+and the pinned truth helper in either placement. Its last executable
+statement is the true instance assertion on line 14. The published class
+retains its local base identity and that base name remains absent from the
+module namespace. In the four fixed profiles the prefix admits and stops at
+missing `__build_class__` on line 4. The whole fixture reaches a separate
+source cutoff at the module `try` on line 17, whose suites contain an
+ordinary call assignment and an ordinary call in the else arm.
+
 The adjacent keyword discard profile checks a bare call immediately
 after its undecorated function definition. The definition has one required
 positional-or-keyword parameter without an annotation. The call has one

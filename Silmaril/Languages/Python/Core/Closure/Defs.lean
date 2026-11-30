@@ -146,6 +146,7 @@ inductive Value where
   | assertTrueHelper
   | assertFalseHelper
   | stockHasattr
+  | stockIsinstance
   deriving Repr
 
 inductive NativeCallable where
@@ -158,6 +159,7 @@ inductive NativeCallable where
   | assertTrue
   | assertFalse
   | stockHasattr
+  | stockIsinstance
 
 def NativeCallable.value : NativeCallable → Value
   | .linkedClass value => .linkedClass value
@@ -169,6 +171,7 @@ def NativeCallable.value : NativeCallable → Value
   | .assertTrue => .assertTrueHelper
   | .assertFalse => .assertFalseHelper
   | .stockHasattr => .stockHasattr
+  | .stockIsinstance => .stockIsinstance
 
 def Value.nativeCallable? : Value → Option NativeCallable
   | .linkedClass value => some (.linkedClass value)
@@ -180,6 +183,7 @@ def Value.nativeCallable? : Value → Option NativeCallable
   | .assertTrueHelper => some .assertTrue
   | .assertFalseHelper => some .assertFalse
   | .stockHasattr => some .stockHasattr
+  | .stockIsinstance => some .stockIsinstance
   | _ => Option.none
 
 @[match_pattern] abbrev Value.stockException : Value := .exceptionClass .exception
@@ -189,7 +193,7 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .bool value => some (.bool value)
   | .none => some .none
   | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
-  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => Option.none
+  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr | .stockIsinstance => Option.none
 
 def Value.ofScalar : Core.Module.Value → Value
   | .int value => .int value
@@ -321,7 +325,7 @@ def Value.asInt? : Value → Option Int
   | .bool false => some 0
   | .bool true => some 1
   | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
-  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => Option.none
+  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr | .stockIsinstance => Option.none
 
 /-- Integer equality is checked before a comparison can consume a float. -/
 def Value.equalInt : Value → Int → Except Failure Value
@@ -332,7 +336,7 @@ def Value.equalInt : Value → Int → Except Failure Value
   | .none, _ | .text _, _ | .exceptionClass _, _ | .exceptionInstance _, _ | .function _, _ | .tuple _, _ | .tupleObject _, _
   | .dictionary _, _ | .dictionaryData _, _ | .stockObjectClass, _ | .stockTypeClass, _
   | .stockObject _, _ | .linkedClass _, _ | .linkedInstance _, _ | .boundMethod _, _ | .linkedInstanceData .., _
-  | .assertEqualHelper, _ | .assertTrueHelper, _ | .assertFalseHelper, _ | .stockHasattr, _ => .ok (.bool false)
+  | .assertEqualHelper, _ | .assertTrueHelper, _ | .assertFalseHelper, _ | .stockHasattr, _ | .stockIsinstance, _ => .ok (.bool false)
 
 inductive IntegerOp where
   | add
@@ -574,7 +578,7 @@ def NativeCallable.invokePure (heap : Heap) (arguments : List Value) : NativeCal
   | .assertTrue => invokeAssertBoolean true arguments
   | .assertFalse => invokeAssertBoolean false arguments
   | .stockHasattr => invokeStockHasattr heap arguments
-  | .stockObject | .linkedClass _ | .linkedInstance _ | .boundMethod _ => .error .unsupportedPreparedCall
+  | .stockObject | .stockIsinstance | .linkedClass _ | .linkedInstance _ | .boundMethod _ => .error .unsupportedPreparedCall
 
 def Value.truth (value : Value) (heap : Heap) : Bool :=
   match value with
@@ -584,7 +588,7 @@ def Value.truth (value : Value) (heap : Heap) : Bool :=
   | .float64 value => !value.val.isZero
   | .text value => value.truth
   | .exceptionClass _ | .exceptionInstance _ | .function _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _
-  | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => true
+  | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr | .stockIsinstance => true
   | .tuple items => !items.isEmpty
   | .tupleObject object => !object.contents.isEmpty
   | .dictionary object => (heap.dictionaryEntries? object).any (!·.isEmpty)

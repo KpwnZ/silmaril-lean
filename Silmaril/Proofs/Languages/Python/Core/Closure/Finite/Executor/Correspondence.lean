@@ -441,6 +441,7 @@ private theorem invokeNative_project (rows : CodeRows) (heap : HeapTable) (calle
   | assertTrue => exact immediateCall_project heap caller stack arguments .assertTrue
   | assertFalse => exact immediateCall_project heap caller stack arguments .assertFalse
   | stockHasattr => exact immediateCall_project heap caller stack arguments .stockHasattr
+  | stockIsinstance => exact immediateCall_project heap caller stack arguments .stockIsinstance
 
 private theorem enter_project (active : Silmaril.Languages.Python.Core.Closure.Finite.Dispatch.Active CoreBody Continuation) :
     (enter active).project = coreEnter active.project := rfl

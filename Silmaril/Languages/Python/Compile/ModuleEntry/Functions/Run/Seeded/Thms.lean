@@ -843,6 +843,25 @@ theorem run_factory {scope : Source.Scope} {space : Namespace} {context : CallCo
         ⟨space, .error .directCallFuelExhausted, [], heap, Core.Module.ListHeap.empty⟩ :=
   Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.run_factory resolved profile admitted
 
+theorem run_class_factory {scope : Source.Scope} {space : Namespace} {context : CallContext}
+    {name target : String} {closure : Function} {arguments operands : List Core.Module.Functions.Operand}
+    {values : List Value} {rest : List (Instruction scope)} {heap : Core.Closure.Heap}
+    {definition : Core.Closure.LinkedClass}
+    (resolved : Core.Module.SeededCall.resolveCall space #v[] (.global name)
+      (arguments.map lowerCallOperand) = .ok (.function closure, values))
+    (profile : factoryOperands values = some operands)
+    (noClosure : context.acceptsFactory closure operands.length = false)
+    (noTuple : context.acceptsTupleResult closure operands.length = false)
+    (origin : context.classFactoryOrigin closure = .classValue)
+    (finished : ordinaryCall space context closure operands = .finished heap (.ok (.linkedClass definition)))
+    (live : (Core.Closure.Class.checkedLineage heap definition).isOk = true) :
+    runInstructionsIn space context (.call (.bindGlobal target) name arguments :: rest) =
+      let tail := runInstructionsIn (space.bindGlobal target (.linkedClass definition))
+        { context with heap } rest
+      { tail with calls := ⟨name, ⟨.ok (.linkedClass definition), none⟩⟩ :: tail.calls } :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.run_class_factory
+    resolved profile noClosure noTuple origin finished live
+
 theorem run_adjacentKeywordDiscard {scope : Source.Scope} {space : Namespace} {context : CallContext}
     {name : String} {closure : Function} {value : Int} {rest : List (Instruction scope)}
     (found : space.lookupGlobal name = some (.function closure))

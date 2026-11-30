@@ -355,10 +355,10 @@ theorem run_factory_unrecorded {scope : Source.Scope} {space : Namespace} {conte
     simp [CallContext.acceptsFactory, CallContext.acceptsCallFrom, unpublished, unescaped]
   have deniedTuple (arity : Nat) : context.acceptsTupleResult closure arity = false := by
     simp [CallContext.acceptsTupleResult, CallContext.acceptsPublishedCall, CallContext.acceptsCallFrom, unpublished]
-  have deniedInstance (arity : Nat) : context.acceptsInstanceFactory closure arity = false := by
-    simp [CallContext.acceptsInstanceFactory, CallContext.acceptsPublishedCall, CallContext.acceptsCallFrom, unpublished]
+  have deniedClass : context.classFactoryOrigin closure = .other := by
+    simp [CallContext.classFactoryOrigin, unpublished]
   cases operands : factoryOperands values <;>
-    simp [runInstructionsIn, effectWithLists, effect, resolved, invokeFlatCall, operands, denied, deniedTuple, deniedInstance,
+    simp [runInstructionsIn, effectWithLists, effect, resolved, invokeFlatCall, operands, denied, deniedTuple, deniedClass,
       invokePublishedFloat, unpublished, acceptObservation, ModuleFailure.ofCall, Except.bind, Except.mapError]
 
 theorem run_factory {scope : Source.Scope} {space : Namespace} {context : CallContext}
@@ -390,6 +390,26 @@ theorem run_factory {scope : Source.Scope} {space : Namespace} {context : CallCo
     | ok value => cases value <;> rfl
     | error error => rfl
   | _ => rfl
+
+theorem run_class_factory {scope : Source.Scope} {space : Namespace} {context : CallContext}
+    {name target : String} {closure : Function} {arguments operands : List Core.Module.Functions.Operand}
+    {values : List Value} {rest : List (Instruction scope)} {heap : Core.Closure.Heap}
+    {definition : Core.Closure.LinkedClass}
+    (resolved : Core.Module.SeededCall.resolveCall space #v[] (.global name)
+      (arguments.map lowerCallOperand) = .ok (.function closure, values))
+    (profile : factoryOperands values = some operands)
+    (noClosure : context.acceptsFactory closure operands.length = false)
+    (noTuple : context.acceptsTupleResult closure operands.length = false)
+    (origin : context.classFactoryOrigin closure = .classValue)
+    (finished : ordinaryCall space context closure operands = .finished heap (.ok (.linkedClass definition)))
+    (live : (Core.Closure.Class.checkedLineage heap definition).isOk = true) :
+    runInstructionsIn space context (.call (.bindGlobal target) name arguments :: rest) =
+      let tail := runInstructionsIn (space.bindGlobal target (.linkedClass definition))
+        { context with heap } rest
+      { tail with calls := ⟨name, ⟨.ok (.linkedClass definition), none⟩⟩ :: tail.calls } := by
+  simp only [runInstructionsIn, effectWithLists, effect, resolved, invokeFlatCall, profile, noClosure,
+    noTuple, Bool.false_eq_true, ite_false, origin, finished, observeClassFactory, live, ite_true]
+  rfl
 
 theorem run_adjacentKeywordDiscard {scope : Source.Scope} {space : Namespace} {context : CallContext}
     {name : String} {closure : Function} {value : Int} {rest : List (Instruction scope)}
