@@ -102,7 +102,7 @@ theorem latch_terminator (rows : Rows g) :
   exact ⟨test, exit, shape.trans (congrArg
     (fun edge => (Terminator.condBr test edge ⟨.exit, exit⟩ : Terminator (Label carried result) [result] _)) equal)⟩
 
-private theorem eval_terminal {Term : List Width → Type} {α : Type}
+theorem eval_terminal {Term : List Width → Type} {α : Type}
     (finish : ∀ {δ}, Term δ → Env δ → α) (code : Code TargetOp Term Γ) (env : Env Γ) :
     code.eval evalOp finish env = finish (terminal code).2 (terminalEnv code env) := by
   induction code with

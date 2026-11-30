@@ -13,7 +13,7 @@ namespace Silmaril.SSA.SeaOfNodes.Loop.MLIR.CF.Bank.Phi
 
 open SeaOfNodes.MLIR (sourceInputs)
 open Silmaril.MLIR.Arith (Env Var Width)
-open Silmaril.MLIR.Pure (Operands i1)
+open Silmaril.MLIR.Pure (Code Operands i1)
 
 variable {Γ Δ carried : List Width} {result : Width}
 variable {entrySigs headerSigs : List (List (Diamond.Ty Width))}
@@ -25,6 +25,12 @@ theorem readRows_exists (g : Program Γ carried result entrySigs headerSigs) :
 
 theorem operands_arguments (args : Operands Γ Δ) : operands (arguments args) = args :=
   Proofs.operands_arguments args
+
+/-- The emitted body supplies the same environment to either terminator interpretation. -/
+theorem eval_terminal {Term : List Width → Type} {α : Type}
+    (finish : ∀ {δ}, Term δ → Env δ → α) (code : Code TargetOp Term Γ) (env : Env Γ) :
+    code.eval evalOp finish env = finish (terminal code).2 (terminalEnv code env) :=
+  Proofs.eval_terminal finish code env
 
 theorem Rows.blockArgs_roundtrip (rows : Rows g) : PhiView.toBlockArgs rows.view = rows.blockArgs :=
   PhiView.toBlockArgs_ofBlockArgs rows.blockArgs

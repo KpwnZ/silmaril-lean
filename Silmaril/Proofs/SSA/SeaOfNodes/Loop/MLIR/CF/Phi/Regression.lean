@@ -1,6 +1,6 @@
 module
 
-import Silmaril.SSA.SeaOfNodes.Loop.MLIR.CF.Phi.Thms
+import Silmaril.SSA.SeaOfNodes.Loop.MLIR.CF.Phi.Execution.Thms
 import Silmaril.SSA.SeaOfNodes.Loop.MLIR.CF.Thms
 
 namespace Silmaril.SSA.SeaOfNodes.Loop.MLIR.CF.Bank.Phi
@@ -57,5 +57,23 @@ example :
 
 example : (Bank.lower graph).run evalOp 3 input = none := rfl
 example : (Bank.lower graph).run evalOp 4 input = some (.cons (19 : Word i16) .nil) := rfl
+
+example : rows.enter input = ⟨.header, bankEnv old⟩ := rfl
+example : rows.headerStep? input (bankEnv old) = some ⟨.header, bankEnv next⟩ := rfl
+example : rows.headerStep? input (bankEnv next) = some ⟨.exit, .cons (19 : Word i16) .nil⟩ := rfl
+
+example : rows.run input 3 = none := rfl
+example : rows.run input 4 = some (.cons (19 : Word i16) .nil) := rfl
+example : rows.run (.cons 3 (.cons 3 .nil)) 2 = none := rfl
+example : rows.run (.cons 3 (.cons 3 .nil)) 3 = some (.cons (11 : Word i16) .nil) := rfl
+
+-- Substituting the entry packet at the latch would miss the return.
+example : rows.runFrom input 2 ⟨.header, bankEnv old⟩ = none := rfl
+example : rows.runFrom input 2 ⟨.header, bankEnv next⟩ = some (.cons (19 : Word i16) .nil) := rfl
+example : rows.runFrom input 2 ⟨.header, bankEnv old⟩ ≠
+    rows.runFrom input 2 ⟨.header, bankEnv next⟩ := nofun
+
+example (fuel : Nat) : rows.run input fuel = (Bank.lower graph).run evalOp fuel input :=
+  rows.run_eq input fuel
 
 end Silmaril.SSA.SeaOfNodes.Loop.MLIR.CF.Bank.Phi

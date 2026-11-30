@@ -90,6 +90,24 @@ exits with `19`.
 lake build --wfail +Silmaril.Proofs.SSA.SeaOfNodes.Loop.MLIR.CF.Phi.Regression
 ```
 
+### Executing the recovered columns
+
+Import `Silmaril.SSA.SeaOfNodes.Loop.MLIR.CF.Phi.Execution.Thms`.
+`rows.enter` executes the emitted preheader producers and reads the
+entry column. `rows.headerStep?` evaluates the emitted header producers
+and guard, then reads the feedback column on true or evaluates the
+original CF exit edge on false. Column reads use one predecessor
+environment for all operands.
+
+`rows.run_eq input fuel` proves that `rows.run input fuel` agrees with
+the original emitted CFG at every block budget, including exhaustion.
+The exit block uses its own unit of fuel. `rows.run_backedges` gives
+the native backedge-budget form. In the mixed-width fixture, two
+blocks remain after the taken latch. Passing the entry packet there
+exhausts the budget instead of returning `19`.
+[Execution laws](../../Silmaril/SSA/SeaOfNodes/Loop/MLIR/CF/Phi/Execution/Thms.lean) ·
+[Runnable regression](../../Silmaril/Proofs/SSA/SeaOfNodes/Loop/MLIR/CF/Phi/Regression.lean)
+
 ## Signed i64 operations shared with RTL
 
 The bank emitter maps subtraction to flag-free `arith.subi` and signed
