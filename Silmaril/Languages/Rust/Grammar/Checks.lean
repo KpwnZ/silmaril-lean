@@ -103,6 +103,23 @@ example :
       some (⟨⟨3, 8⟩, "gen", true⟩, "U", "T", "x", .mutable, "y",
         ⟨22, 37⟩, "Pair", "T", "Wrap", "U", ⟨42, 57⟩, ⟨⟨43, 50⟩, "static"⟩, ⟨55, 57⟩) := rfl
 
+-- A reference type consumes the joint lifetime split and leaves its siblings.
+example :
+    parseTyPrefix 23 [p 0 '&', p 1 '\'' .joint, w 2 "r#λ", w 7 "mut", p 11 '&',
+      p 12 '\'' .joint, w 13 "_", g .paren 15 16 [], p 17 ',', w 19 "next"] =
+    .ok (.ref ⟨0, 17⟩ (some ⟨⟨1, 6⟩, "r#λ"⟩) .mutable
+      (.ref ⟨11, 17⟩ (some ⟨⟨12, 14⟩, "_"⟩) .immutable (.unit ⟨15, 17⟩)),
+      [p 17 ',', w 19 "next"]) := rfl
+
+example : failure (parseTyPrefix 10 [p 0 '&', p 1 '\'', w 4 "λ", g .paren 7 8 []]) =
+    some (.parse, .expected, ⟨1, 2⟩, none, "expected reference lifetime") := rfl
+
+example : (["", "gen", "Self", "r#", "r##λ", "r#_", "r#crate", "r#self", "r#Self", "r#super"].all
+    fun spelling =>
+      match failure (parseTyPrefix 20 [p 0 '&', p 1 '\'' .joint, w 2 spelling]) with
+      | some (.parse, .expected, ⟨1, 2⟩, none, "expected reference lifetime") => true
+      | _ => false) = true := rfl
+
 -- A call binds tighter than dereference. The unparenthesized assignment spine goes right.
 example :
     (match parseExprTrees 14 [p 0 '*', w 1 "f", g .paren 2 4 [w 3 "x"], p 6 '=',
