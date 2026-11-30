@@ -22,6 +22,7 @@ open Grammar
 
 #print axioms expressionPrefix_ranges_of_derivation
 #print axioms expressionPrefix_ranges_iff
+#print axioms expressionPrefix_ranges_paren_of_child
 #print axioms expressionWith_ranges_of_derivation
 #print axioms Parser.expressionPrefix_legacy
 #print axioms Grammar.parseExprWith_legacy
@@ -115,16 +116,18 @@ private theorem derivation :
     change ¬ RangeBoundary (.leaf ⟨6, 7⟩ (.decimal "2") :: afterRange)
     intro h
     cases h
-  exact .assign (noDots rfl) tightLhs (noDots rfl) (.written (by simp [AssignmentBoundary]))
-    (.range (.written (noDots rfl) tightStart) dotsWritten
-      (.written noEnd (noDots rfl) tightStop .comma))
+  exact .assign (noDots rfl) (.legacy (by simp [BeginsSelectedRangeGroup, input]) tightLhs)
+    (noDots rfl) (.written (by simp [AssignmentBoundary]))
+    (.range (.written (noDots rfl) (.legacy (by simp [BeginsSelectedRangeGroup, afterEquals]) tightStart))
+      dotsWritten
+      (.written noEnd (noDots rfl) (.legacy (by simp [BeginsSelectedRangeGroup, afterOperator]) tightStop) .comma))
 
 example : Parser.expressionPrefix .ranges 4 8 input =
     .ok (.assign ⟨0, 7⟩ (path 0 "a") (.range rangeResult), afterRange) :=
   (expressionPrefix_ranges_iff ⟨_, _, derivation⟩).mpr derivation
 
-private def failure (source : String) : Option (ErrorCode × Span × String) :=
-  match parseExprWith .ranges source with
+private def failure (source : String) (selection : ExprSelection := .ranges) : Option (ErrorCode × Span × String) :=
+  match parseExprWith selection source with
   | .ok _ => none
   | .error err => some (err.code, err.span, err.message)
 
@@ -142,9 +145,74 @@ example : failure "x..=y = z" = some (.expected, ⟨6, 7⟩, "expected end of ra
 example : failure "x..2+3" = some (.expected, ⟨4, 5⟩, "expected end of range expression") := by cbv
 example : failure "x..y;" = some (.trailingInput, ⟨4, 5⟩, "trailing input") := by cbv
 example : failure "f(x..y)" = some (.expected, ⟨3, 4⟩, "expected ,") := by cbv
-example : failure "(x..y)" = some (.trailingInput, ⟨2, 3⟩, "trailing input") := by cbv
+example : failure "(x..y)" .legacy = some (.trailingInput, ⟨2, 3⟩, "trailing input") := by cbv
 
 example : fromSource .ranges 3 "x=1..2" =
     .error ⟨.parse, .unsupported, ⟨2, 3⟩, none, "parser recursion budget exhausted"⟩ := by cbv
+
+example : parseExprWith .ranges "(1..2)..=(3..4)" =
+    .ok (.rangeWithGroup
+      (some (.inr (.paren ⟨0, 1⟩ ⟨5, 6⟩ (.range
+        ⟨some (.natLit ⟨1, 2⟩ "1"), ⟨.exclusive, ⟨2, 3⟩, ⟨3, 4⟩, none, .alone⟩,
+          some (.natLit ⟨4, 5⟩ "2")⟩))))
+      ⟨.inclusive, ⟨6, 7⟩, ⟨8, 9⟩, some ⟨7, 8⟩, .alone⟩
+      (some (.inr (.paren ⟨9, 10⟩ ⟨14, 15⟩ (.range
+        ⟨some (.natLit ⟨10, 11⟩ "3"), ⟨.exclusive, ⟨11, 12⟩, ⟨12, 13⟩, none, .alone⟩,
+          some (.natLit ⟨13, 14⟩ "4")⟩))))) := by cbv
+
+example : parseExprWith .ranges "r=((1..2))" =
+    .ok (.assign ⟨0, 10⟩ (path 0 "r") (.group (.paren ⟨2, 3⟩ ⟨9, 10⟩
+      (.group (.paren ⟨3, 4⟩ ⟨8, 9⟩ (.range
+        ⟨some (.natLit ⟨4, 5⟩ "1"), ⟨.exclusive, ⟨5, 6⟩, ⟨6, 7⟩, none, .alone⟩,
+          some (.natLit ⟨7, 8⟩ "2")⟩)))))) := by cbv
+
+example : parseExprWith .ranges "(x).f()..y" =
+    .ok (.range ⟨some (.methodCall ⟨0, 7⟩ (.paren ⟨0, 3⟩ (path 1 "x"))
+      ⟨3, 4⟩ (name 4 "f") none ⟨5, 7⟩ []), ⟨.exclusive, ⟨7, 8⟩, ⟨8, 9⟩, none, .alone⟩,
+      some (path 9 "y")⟩) := by cbv
+
+private def openRangeChild : List TokenTree := [punct 1 '.' .joint, punct 2 '.']
+private def openRangeExpr : RangeEnabledExpr :=
+  .range ⟨none, ⟨.exclusive, ⟨1, 2⟩, ⟨2, 3⟩, none, .alone⟩, none⟩
+private def outerSuffix : List TokenTree := [punct 4 ';', .leaf ⟨6, 10⟩ (.word "next")]
+
+private theorem openRangeMarked : ParenRangeDot openRangeChild :=
+  .here ⟨_, [], .dotDot (by intro h; cases h), .inl rfl⟩
+
+private theorem openRangeInterior : SelectedExprPrefix 3 1 openRangeChild openRangeExpr [] :=
+  .range .omitted (.exclusive (by intro h; cases h)) (.omitted rfl .eof)
+
+example : Parser.expressionPrefix .ranges 2 10
+      (.group .paren ⟨0, 1⟩ ⟨3, 4⟩ openRangeChild :: outerSuffix) =
+    .ok (.group (.paren ⟨0, 1⟩ ⟨3, 4⟩ openRangeExpr), outerSuffix) :=
+  expressionPrefix_ranges_paren_of_child openRangeMarked openRangeInterior (noDots rfl)
+    (by rintro ⟨_, written⟩; cases written)
+
+example : fromSource .ranges 2 "(..); next" =
+    .ok (.group (.paren ⟨0, 1⟩ ⟨3, 4⟩ openRangeExpr), outerSuffix) := by cbv
+example : fromSource .ranges 3 "((..))" =
+    .ok (.group (.paren ⟨0, 1⟩ ⟨5, 6⟩
+      (.group (.paren ⟨1, 2⟩ ⟨4, 5⟩ (.range
+        ⟨none, ⟨.exclusive, ⟨2, 3⟩, ⟨3, 4⟩, none, .alone⟩, none⟩)))), []) := by cbv
+example : fromSource .ranges 2 "((..))" =
+    .error ⟨.parse, .unsupported, ⟨2, 3⟩, none, "parser recursion budget exhausted"⟩ := by cbv
+
+example : failure "(1..=)..2" = some (.expected, ⟨5, 5⟩, "expected an inclusive range end") := by cbv
+example : failure "x..(1..=)" = some (.expected, ⟨8, 8⟩, "expected an inclusive range end") := by cbv
+example : failure "(1..2,3)" = some (.trailingInput, ⟨5, 6⟩, "trailing input") := by cbv
+example : failure "(1...2)..3" =
+    some (.unsupported, ⟨2, 5⟩, "ellipsis is outside the range expression grammar") := by cbv
+example : failure "(1..2..3)" =
+    some (.unsupported, ⟨5, 7⟩, "chained range expressions are outside this expression profile") := by cbv
+example : failure "(1..2)..(3..4)..5" =
+    some (.unsupported, ⟨14, 16⟩, "chained range expressions are outside this expression profile") := by cbv
+example : failure "&(1..2)" = some (.trailingInput, ⟨3, 4⟩, "trailing input") := by cbv
+example : failure "(1..2).count()" = some (.trailingInput, ⟨6, 7⟩, "trailing input") := by cbv
+example : failure "(1..2)..(3..4).count()" =
+    some (.expected, ⟨14, 15⟩, "expected end of range expression") := by cbv
+example : failure "(1..2)=x" =
+    some (.unsupported, ⟨6, 7⟩, "selected range group cannot be an assignment target") := by cbv
+example : parseExprWith .ranges "(1..2" =
+    .error ⟨.group, .unclosedGroup, ⟨5, 5⟩, some ⟨0, 1⟩, "unclosed delimiter"⟩ := by cbv
 
 end Silmaril.Languages.Rust.Frontend

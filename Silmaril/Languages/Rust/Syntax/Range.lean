@@ -34,18 +34,49 @@ def RangeExpr.span (range : RangeExpr) : Span :=
   ⟨range.start.elim range.operator.span.startByte (·.span.startByte),
     range.stop.elim range.operator.span.endByte (·.span.endByte)⟩
 
+mutual
+
+/-- A tight parenthesis group with a complete selected expression inside. -/
+inductive SelectedRangeGroup where
+  | paren (openSpan closeSpan : Span) (inner : RangeEnabledExpr)
+
 /-- Expression-context syntax with a caller-selected range layer.
-A range can appear on the right assignment spine. Tight operands are
-legacy expressions, including the children of parentheses and calls. -/
+The original constructors also represent expressions that use no selected group. -/
 inductive RangeEnabledExpr where
   | operand (expr : Expr)
   | range (expr : RangeExpr)
   | assign (span : Span) (lhs : Expr) (rhs : RangeEnabledExpr)
+  | group (expr : SelectedRangeGroup)
+  | rangeWithGroup (start : Option (Expr ⊕ SelectedRangeGroup)) (operator : RangeOperator)
+      (stop : Option (Expr ⊕ SelectedRangeGroup))
+
+end
+
+abbrev SelectedRangeOperand := Expr ⊕ SelectedRangeGroup
+
+def SelectedRangeGroup.span : SelectedRangeGroup → Span
+  | .paren opening closing _ => ⟨opening.startByte, closing.endByte⟩
+
+def SelectedRangeOperand.span : SelectedRangeOperand → Span
+  | .inl expr => expr.span
+  | .inr grouped => grouped.span
 
 def RangeEnabledExpr.span : RangeEnabledExpr → Span
   | .operand expr => expr.span
   | .range expr => expr.span
   | .assign span _ _ => span
+  | .group grouped => grouped.span
+  | .rangeWithGroup start operator stop =>
+    ⟨start.elim operator.span.startByte (fun operand => (SelectedRangeOperand.span operand).startByte),
+      stop.elim operator.span.endByte (fun operand => (SelectedRangeOperand.span operand).endByte)⟩
+
+/-- Preserve the original range constructor when both endpoints are legacy
+operands. Record a separate node when a selected group is an endpoint. -/
+def RangeEnabledExpr.fromRange (start : Option SelectedRangeOperand) (operator : RangeOperator)
+    (stop : Option SelectedRangeOperand) : RangeEnabledExpr :=
+  match start, stop with
+  | some (.inr _), _ | _, some (.inr _) => .rangeWithGroup start operator stop
+  | _, _ => .range ⟨start.bind Sum.getLeft?, operator, stop.bind Sum.getLeft?⟩
 
 /-- The expression policy chosen by the caller at this entry. -/
 inductive ExprSelection where

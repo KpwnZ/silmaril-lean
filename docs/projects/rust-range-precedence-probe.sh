@@ -57,3 +57,13 @@ probe nested_prefix_end 'fn f() { let _ = 1..=..2; }' '0 0 1'
 probe split_inclusive_operator 'fn f(x: i32, y: i32) { let _ = x.. =y; }' '1 1 1'
 probe joint_four_dots 'fn f() { let _ = 1....2; }' '1 1 1'
 probe assignment_to_range_statement 'fn f() { 1..2 = 3; }' '1 1 1'
+
+# Selected parenthesis composition and adjacent Rust contexts.
+probe parenthesized_nested_both_ends 'fn f() { let _: std::ops::RangeInclusive<std::ops::Range<i32>> = (1..2)..=(3..4); }' '0 0 0'
+probe repeated_parentheses 'fn f() { let _: std::ops::Range<i32> = ((1..2)); }' '0 0 0'
+probe parenthesized_assignment_rhs 'fn f() { let mut r = 0..1; r = (1..2); }' '0 0 0'
+probe parenthesized_inner_eof 'fn f() { let _ = (1..=)..2; }' '1 1 1'
+probe parenthesized_inner_ellipsis 'fn f() { let _ = (1...2)..3; }' '1 1 1'
+probe parenthesized_inner_chain 'fn f() { let _ = (1..2..3); }' '1 1 1'
+probe parenthesized_outer_chain 'fn f() { let _ = (1..2)..(3..4)..(5..6); }' '1 1 1'
+probe tuple_not_plain_parentheses 'fn f() { let _ = (1..2, 3)..(4..5, 6); }' '0 0 0'

@@ -12,8 +12,8 @@ open Silmaril.Languages.Rust Silmaril.Languages.Rust.Grammar
 open Silmaril.Languages.Rust.Grammar.Parser
 open Silmaril.Proofs.Languages.Rust.Grammar.ExprPrecedence
 
-private theorem atRangeDot_iff {eof : Nat} {trees : List TokenTree} :
-    atRangeDot ⟨trees, eof⟩ = true ↔ RangeDotPrefix trees := by
+private theorem atRangeDot_iff {trees : List TokenTree} :
+    atRangeDot trees = true ↔ RangeDotPrefix trees := by
   cases read : parseCompoundPunctuationPrefix trees with
   | none =>
     refine ⟨by simp [atRangeDot, read], ?_⟩
@@ -22,7 +22,7 @@ private theorem atRangeDot_iff {eof : Nat} {trees : List TokenTree} :
     contradiction
   | some found =>
     obtain ⟨written, suffix⟩ := found
-    have kind : atRangeDot ⟨trees, eof⟩ = true ↔ IsDotCompound written.kind := by
+    have kind : atRangeDot trees = true ↔ IsDotCompound written.kind := by
       cases k : written.kind <;> simp [atRangeDot, read, k, IsDotCompound]
     refine kind.trans ⟨fun dot => ⟨written, suffix, parseCompoundPunctuationPrefix_iff.mp read, dot⟩, ?_⟩
     rintro ⟨other, rest, valid, dot⟩
@@ -30,9 +30,9 @@ private theorem atRangeDot_iff {eof : Nat} {trees : List TokenTree} :
     cases read
     exact dot
 
-private theorem noRangeDot {eof : Nat} {trees : List TokenTree} (h : ¬ RangeDotPrefix trees) :
-    atRangeDot ⟨trees, eof⟩ = false := by
-  cases found : atRangeDot ⟨trees, eof⟩ with
+private theorem noRangeDot {trees : List TokenTree} (h : ¬ RangeDotPrefix trees) :
+    atRangeDot trees = false := by
+  cases found : atRangeDot trees with
   | false => rfl
   | true => exact (h (atRangeDot_iff.mp found)).elim
 
@@ -48,48 +48,175 @@ private theorem rangeBoundary_false {trees : List TokenTree} (h : ¬ RangeBounda
   | false => rfl
   | true => exact (h (rangeBoundary_iff.mp found)).elim
 
+private theorem noDotAtGroup {delimiter : Delimiter} {opening closing : Span}
+    {children rest : List TokenTree} :
+    ¬ RangeDotPrefix (.group delimiter opening closing children :: rest) := by
+  rintro ⟨_, _, written, _⟩
+  cases written
+
+private theorem markedParenCons {opening closing : Span} {children rest : List TokenTree} :
+    ParenRangeDot (.group .paren opening closing children :: rest) ↔
+      ParenRangeDot children ∨ ParenRangeDot rest := by
+  constructor
+  · intro marked
+    cases marked with
+    | here dot => exact (noDotAtGroup dot).elim
+    | child inner => exact .inl inner
+    | later tail => exact .inr tail
+  · rintro (inside | tail)
+    · exact .child inside
+    · exact .later tail
+
+private theorem markedOtherCons {tree : TokenTree} {rest : List TokenTree}
+    (notParen : ∀ opening closing children, tree ≠ .group .paren opening closing children) :
+    ParenRangeDot (tree :: rest) ↔ RangeDotPrefix (tree :: rest) ∨ ParenRangeDot rest := by
+  constructor
+  · intro marked
+    cases marked with
+    | here dot => exact .inl dot
+    | child inner => exact (notParen _ _ _ rfl).elim
+    | later tail => exact .inr tail
+  · rintro (dot | tail)
+    · exact .here dot
+    · exact .later tail
+
+private theorem hasParenRangeDot_iff (trees : List TokenTree) :
+    hasParenRangeDot trees = true ↔ ParenRangeDot trees := by
+  cases trees with
+  | nil =>
+    refine ⟨by simp [hasParenRangeDot], ?_⟩
+    intro marked
+    cases marked with
+    | here dot =>
+      obtain ⟨_, _, written, _⟩ := dot
+      cases written
+  | cons tree rest =>
+    cases tree with
+    | leaf span token =>
+      rw [hasParenRangeDot, Bool.or_eq_true, atRangeDot_iff, hasParenRangeDot_iff rest,
+        markedOtherCons (by simp)] <;> intros <;> contradiction
+    | group delimiter opening closing children =>
+      cases delimiter with
+      | paren =>
+        rw [hasParenRangeDot, Bool.or_eq_true, hasParenRangeDot_iff children,
+          hasParenRangeDot_iff rest, markedParenCons]
+      | brace =>
+        rw [hasParenRangeDot, Bool.or_eq_true, atRangeDot_iff, hasParenRangeDot_iff rest,
+          markedOtherCons (by simp)]
+        intro _ _ _ impossible
+        injection impossible with delim
+        cases delim
+      | bracket =>
+        rw [hasParenRangeDot, Bool.or_eq_true, atRangeDot_iff, hasParenRangeDot_iff rest,
+          markedOtherCons (by simp)]
+        intro _ _ _ impossible
+        injection impossible with delim
+        cases delim
+termination_by sizeOf trees
+decreasing_by all_goals simp_wf; omega
+
+private theorem groupTokens_shape {trees : List TokenTree} {eof : Nat}
+    {opening closing : Span} {inside rest : Cursor}
+    (found : groupTokens .paren ⟨trees, eof⟩ = some (opening, closing, inside, rest)) :
+    trees = .group .paren opening closing inside.trees :: rest.trees := by
+  unfold groupTokens at found
+  split at found
+  · rename_i _ delimiter _ _ _ _ shape
+    split at found
+    · rename_i equal
+      have h : delimiter = Delimiter.paren := by simpa using equal
+      subst delimiter
+      cases found
+      exact shape
+    · contradiction
+  · contradiction
+
+private abbrev ChildStep (fuel : Nat) : Prop :=
+  ∀ {eof : Nat} {trees : List TokenTree} {expr : RangeEnabledExpr},
+    SelectedExprPrefix eof fuel trees expr [] →
+      parseRangeEnabled fuel ⟨trees, eof⟩ = .ok (expr, ⟨[], eof⟩)
+
+private theorem selectedTight_written {fuel eof : Nat} {trees rest : List TokenTree}
+    {result : SelectedRangeOperand} (child : ChildStep fuel)
+    (derives : SelectedTightPrefix eof fuel trees result rest) :
+    selectedTight (parseRangeEnabled fuel) fuel ⟨trees, eof⟩ = .ok (result, ⟨rest, eof⟩) := by
+  cases derives with
+  | legacy unmarked tight =>
+    obtain ⟨_, found⟩ := tight_written tight
+    unfold selectedTight
+    split
+    · rename_i op cl inside suffix splitGroup
+      have skip : hasParenRangeDot inside.trees = false := by
+        cases seen : hasParenRangeDot inside.trees with
+        | false => rfl
+        | true =>
+          exact (unmarked ⟨op, cl, _, _, groupTokens_shape splitGroup,
+            (hasParenRangeDot_iff _).mp seen⟩).elim
+      simp [skip, found, bind, Except.bind, pure, Except.pure]
+    · simp [found, bind, Except.bind, pure, Except.pure]
+  | paren marked inner =>
+    simp [selectedTight, groupTokens, (hasParenRangeDot_iff _).mpr marked, child inner,
+      finish, bind, Except.bind, pure, Except.pure]
+
 private theorem rangeSlot_written {fuel eof : Nat} {trees afterOperator rest : List TokenTree}
-    {start stop : Option Expr} {operator : RangeOperator}
-    (written : RangeOperatorPrefix trees operator afterOperator)
-    (rhs : SelectedRangeEnd fuel eof operator afterOperator stop rest) :
-    rangeSlot (parsePrefix fuel .expr) start ⟨trees, eof⟩ =
-      .ok (.range ⟨start, operator, stop⟩, ⟨rest, eof⟩) := by
+    {start stop : Option SelectedRangeOperand} {operator : RangeOperator}
+    (child : ChildStep fuel) (written : RangeOperatorPrefix trees operator afterOperator)
+    (rhs : SelectedRangeEnd eof fuel operator afterOperator stop rest) :
+    rangeSlot (selectedTight (parseRangeEnabled fuel) fuel) start ⟨trees, eof⟩ =
+      .ok (.fromRange start operator stop, ⟨rest, eof⟩) := by
   have parsed := (parseRangeOperatorPrefix_iff (eofByte := eof)).mpr written
   cases rhs with
   | omitted exclusive boundary =>
     simp [rangeSlot, parsed, rangeBoundary_iff.mpr boundary, exclusive, bind, Except.bind,
       pure, Except.pure]
   | written notBoundary noDot tight boundary =>
-    obtain ⟨_, found⟩ := tight_written tight
+    have found := selectedTight_written child tight
     simp [rangeSlot, parsed, rangeBoundary_false notBoundary, rejectRangeContinuation,
       noRangeDot noDot, found, rangeBoundary_iff.mpr boundary, bind, Except.bind, pure, Except.pure]
 
 private theorem rangeEnabled_written {fuel eof : Nat} {trees rest : List TokenTree}
     {expr : RangeEnabledExpr} (derives : SelectedExprPrefix eof fuel trees expr rest) :
     parseRangeEnabled fuel ⟨trees, eof⟩ = .ok (expr, ⟨rest, eof⟩) := by
-  induction derives with
-  | operand noLeadingDot tight noFollowingDot noAssign =>
-    obtain ⟨_, found⟩ := tight_written tight
-    simp [parseRangeEnabled, noRangeDot noLeadingDot, noRangeDot noFollowingDot,
-      found, equals_none noAssign, bind, Except.bind, pure, Except.pure]
-  | assign noLeadingDot tight noFollowingDot equals right ih =>
-    obtain ⟨_, found⟩ := tight_written tight
-    obtain ⟨_, written⟩ := assignment_written eof equals
-    simp [parseRangeEnabled, noRangeDot noLeadingDot, noRangeDot noFollowingDot, found,
-      written, ih, bind, Except.bind, pure, Except.pure]
-  | range lhs written rhs =>
-    have seesDot := atRangeDot_iff (eof := eof) |>.mpr (rangeOperatorDot written)
-    have slot (start : Option Expr) := rangeSlot_written (start := start) written rhs
-    cases lhs with
-    | omitted => simp [parseRangeEnabled, seesDot, slot]
-    | written noDot tight =>
-      obtain ⟨_, found⟩ := tight_written tight
-      simp [parseRangeEnabled, noRangeDot noDot, found, seesDot, slot, bind, Except.bind]
+  induction fuel generalizing eof trees expr rest with
+  | zero => cases derives
+  | succ fuel ih =>
+    have child : ChildStep fuel := fun h => ih h
+    cases derives with
+    | operand noLeadingDot tight noFollowingDot noAssign =>
+      have found := selectedTight_written child tight
+      simp [parseRangeEnabled, noRangeDot noLeadingDot, noRangeDot noFollowingDot,
+        found, equals_none noAssign, bind, Except.bind, pure, Except.pure]
+    | group noLeadingDot tight noFollowingDot noAssign =>
+      have found := selectedTight_written child tight
+      simp [parseRangeEnabled, noRangeDot noLeadingDot, noRangeDot noFollowingDot,
+        found, equals_none noAssign, bind, Except.bind, pure, Except.pure]
+    | assign noLeadingDot tight noFollowingDot equals right =>
+      have found := selectedTight_written child tight
+      obtain ⟨_, written⟩ := assignment_written eof equals
+      simp [parseRangeEnabled, noRangeDot noLeadingDot, noRangeDot noFollowingDot, found,
+        written, ih right, bind, Except.bind, pure, Except.pure]
+    | range lhs written rhs =>
+      have seesDot := atRangeDot_iff.mpr (rangeOperatorDot written)
+      have slot (start : Option SelectedRangeOperand) := rangeSlot_written (start := start) child written rhs
+      cases lhs with
+      | omitted => simp [parseRangeEnabled, seesDot, slot]
+      | written noDot tight =>
+        have found := selectedTight_written child tight
+        simp [parseRangeEnabled, noRangeDot noDot, found, seesDot, slot, bind, Except.bind]
 
 public theorem expressionPrefix_ranges_of_derivation {fuel eof : Nat} {trees rest : List TokenTree}
     {expr : RangeEnabledExpr} (derives : SelectedExprPrefix eof fuel trees expr rest) :
     expressionPrefix .ranges fuel eof trees = .ok (expr, rest) := by
   simp [expressionPrefix, rangeEnabled_written derives, bind, Except.bind, pure, Except.pure]
+
+public theorem expressionPrefix_ranges_paren_of_child {fuel eof : Nat} {opening closing : Span}
+    {children rest : List TokenTree} {inner : RangeEnabledExpr}
+    (marked : ParenRangeDot children)
+    (child : SelectedExprPrefix closing.startByte fuel children inner [])
+    (noDot : ¬ RangeDotPrefix rest) (noAssign : ¬ ∃ suffix, AssignmentToken rest suffix) :
+    expressionPrefix .ranges (fuel + 1) eof (.group .paren opening closing children :: rest) =
+      .ok (.group (.paren opening closing inner), rest) :=
+  expressionPrefix_ranges_of_derivation (.group noDotAtGroup (.paren marked child) noDot noAssign)
 
 public theorem expressionPrefix_ranges_iff {fuel eof : Nat} {trees rest : List TokenTree}
     {expr : RangeEnabledExpr} (scope : SelectedExprInput fuel eof trees) :
