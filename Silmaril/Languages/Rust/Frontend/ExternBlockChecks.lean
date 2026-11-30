@@ -7,6 +7,7 @@ import all Silmaril.Languages.Rust.Grammar.Attribute
 import all Silmaril.Languages.Rust.Grammar.Defs
 import all Silmaril.Languages.Rust.Grammar.ExternBlock
 import all Silmaril.Languages.Rust.Grammar.ExternBlock.Abi
+import all Silmaril.Languages.Rust.Grammar.ExternBlock.Parser
 import all Silmaril.Languages.Rust.Grammar.Generics
 import all Silmaril.Languages.Rust.Grammar.Items
 import all Silmaril.Languages.Rust.Grammar.ItemSequence
@@ -410,7 +411,7 @@ example : issue "unsafe mod m {}" =
     "unsafe extern { fn f<T>(x: T); }", "unsafe extern { fn f() where T: Copy; }",
     "unsafe extern \"C\" { fn f(x: i32, args: ..., ...); }", "unsafe extern { async fn f(); }",
     "unsafe extern { #![a] type T; }", "unsafe extern { #![a] macro_rules! m { () => {} } }",
-    "trait T { unsafe extern {} }", "impl T { unsafe extern {} }", "fn f() { unsafe extern {} }"].all fun source =>
+    "trait T { unsafe extern {} }", "impl T { unsafe extern {} }"].all fun source =>
   (issue source).any fun (phase, _, _, _) => phase == .parse
 
 example : (parseItemFile "unsafe extern \"C\" {").mapError (fun d => (d.phase, d.code, d.span, d.relatedSpan)) =

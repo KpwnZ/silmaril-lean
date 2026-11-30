@@ -6,6 +6,7 @@ import all Silmaril.Languages.Rust.Grammar.ExternBlock
 import all Silmaril.Languages.Rust.Grammar.ExternBlock.Abi
 import Silmaril.Languages.Rust.Grammar.ExternBlock.Abi.Thms
 import all Silmaril.Languages.Rust.Grammar.ExternBlock.Defs
+import all Silmaril.Languages.Rust.Grammar.ExternBlock.Parser
 import Silmaril.Languages.Rust.Grammar.ExternBlock.Thms
 import all Silmaril.Languages.Rust.Grammar.ItemSequence
 import all Silmaril.Languages.Rust.Grammar.MacroInvocation
