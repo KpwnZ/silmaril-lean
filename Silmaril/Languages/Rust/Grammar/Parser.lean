@@ -412,6 +412,39 @@ private def bracedBlock (parseContents : Cursor → Except Diagnostic (List Stmt
   let (stmts, tail) ← parseContents inside
   return ((openBrace, closeBrace, .mk ⟨openBrace.startByte, closeBrace.endByte⟩ stmts tail), rest)
 
+private def forPatternHead (fuel : Nat) (c : Cursor) : Except Diagnostic (Parsed (Pattern × Span)) := do
+  let (pattern, rest) ← parsePattern fuel c
+  let (inSpan, rest) ← require (word "in" rest) rest "in after for pattern"
+  return ((pattern, inSpan), rest)
+
+private def localLetBinder : Pattern → Option Binder
+  | .ident name => some ⟨name.span, name, .immutable⟩
+  | pat@(.mutIdent _ name) => some ⟨pat.span, name, .mutable⟩
+  | _ => none
+
+private def localLetAnnotation (fuel : Nat) (named : Option Binder) (c : Cursor) :
+    Except Diagnostic (Parsed (Option Ty)) := do
+  if let some (colonSpan, rest) := colon c then
+    if named.isNone then
+      throw (diagnostic .unsupported colonSpan "type annotations require a named let binding")
+    (parseTy fuel rest).map fun (ty, rest) => (some ty, rest)
+  else
+    pure (none, c)
+
+private def initializedLet (parseInit : Cursor → Except Diagnostic (Parsed ParsedExpr))
+    (fuel : Nat) (start : Span) (c : Cursor) : Except Diagnostic (Parsed Stmt) := do
+  let (pattern, rest) ← parsePattern fuel c
+  let named := localLetBinder pattern
+  let (annotation, rest) ← localLetAnnotation fuel named rest
+  let (equalsSpan, rest) ← require (equals rest) rest "="
+  let (init, rest) ← parseInit rest
+  let (semi, rest) ← requirePunct ';' rest
+  let span : Span := ⟨start.startByte, semi.endByte⟩
+  let stmt := match named with
+    | some binder => Stmt.letBind span binder annotation init.val
+    | none => Stmt.letPattern span start pattern equalsSpan init.val semi
+  return (stmt, rest)
+
 private def numericLiteralKind : LiteralKind → Option NumericLiteralKind
   | .binary => some .binary
   | .octal => some .octal
@@ -510,8 +543,7 @@ private def parseAtom : Nat → ExprContext → Cursor → Except Diagnostic (Pa
       return (⟨.whileExpr (loopSpan closeBrace) writtenLabel keyword condition.val
         openBrace closeBrace body, trivial⟩, rest)
     if let some (keyword, afterKeyword) := word "for" start then
-      let (pattern, rest) ← parsePattern fuel afterKeyword
-      let (inSpan, rest) ← require (word "in" rest) rest "in after for pattern"
+      let ((pattern, inSpan), rest) ← forPatternHead fuel afterKeyword
       let (iterator, rest) ← parseExpr fuel .loopHead rest
       let ((openBrace, closeBrace, body), rest) ←
         bracedBlock (parseBlockContents fuel) "brace group after for iterator" rest
@@ -580,25 +612,8 @@ private def parseBlockContents : Nat → Cursor → Except Diagnostic (List Stmt
       let (stmts, tail) ← parseBlockContents fuel rest
       return (.empty semi :: stmts, tail)
     if let some (start, rest) := word "let" c then
-      let (pattern, rest) ← parsePattern fuel rest
-      let named : Option Binder := match pattern with
-        | .ident name => some ⟨name.span, name, .immutable⟩
-        | .mutIdent _ name => some ⟨pattern.span, name, .mutable⟩
-        | _ => none
-      let (annotation, rest) ←
-        if let some (colonSpan, rest) := colon rest then do
-          if named.isNone then
-            throw (diagnostic .unsupported colonSpan "type annotations require a named let binding")
-          (parseTy fuel rest).map fun (ty, rest) => (some ty, rest)
-        else pure (none, rest)
-      let (equalsSpan, rest) ← require (equals rest) rest "="
-      let (init, rest) ← parseExpr fuel .expr rest
-      let (semi, rest) ← requirePunct ';' rest
+      let (stmt, rest) ← initializedLet (parseExpr fuel .expr) fuel start rest
       let (stmts, tail) ← parseBlockContents fuel rest
-      let span : Span := ⟨start.startByte, semi.endByte⟩
-      let stmt := match named with
-        | some binder => Stmt.letBind span binder annotation init.val
-        | none => Stmt.letPattern span start pattern equalsSpan init.val semi
       return (stmt :: stmts, tail)
     let (expr, rest) ← parseExpr fuel .statement c
     if rest.trees.isEmpty then return ([], some expr.val)
@@ -703,13 +718,47 @@ public def identPrefix (eofByte : Nat) (trees : List TokenTree) :
   let (name, rest) ← identifier ⟨trees, eofByte⟩
   return (name, rest.trees)
 
+/-- Parse one pattern with the remaining fuel of the enclosing production. -/
+public def patternPrefixWithFuel (fuel eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (Pattern × List TokenTree) := do
+  let (pattern, rest) ← parsePattern fuel ⟨trees, eofByte⟩
+  return (pattern, rest.trees)
+
 /-- Parse one pattern from the shared source fragment, leaving the original siblings.
 Each tuple-struct field group must contain a complete comma-separated pattern
 list. Use the source EOF byte or the enclosing closing delimiter's start byte. -/
 public def patternPrefix (eofByte : Nat) (trees : List TokenTree) :
-    Except Diagnostic (Pattern × List TokenTree) := do
-  let (pattern, rest) ← parsePattern (budget eofByte) ⟨trees, eofByte⟩
-  return (pattern, rest.trees)
+    Except Diagnostic (Pattern × List TokenTree) :=
+  patternPrefixWithFuel (budget eofByte) eofByte trees
+
+/-- The pattern and `in` portion of the production `for` header. Starts after
+the `for` keyword and leaves the iterator and body siblings available. -/
+public def forPatternHeadPrefix (fuel eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic ((Pattern × Span) × List TokenTree) := do
+  let (header, rest) ← forPatternHead fuel ⟨trees, eofByte⟩
+  return (header, rest.trees)
+
+/-- The type delegate of an initialized local let, with the block's fuel.
+The returned offset is the one passed to the following initializer. -/
+public def localLetTypePrefix (fuel eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (Ty × List TokenTree × Nat) := do
+  let (ty, rest) ← parseTy fuel ⟨trees, eofByte⟩
+  return (ty, rest.trees, rest.eofByte)
+
+/-- The initializer delegate of an initialized local let, with the block's fuel. -/
+public def localLetInitPrefix (fuel eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (Expr × List TokenTree) := do
+  let (init, rest) ← parseExpr fuel .expr ⟨trees, eofByte⟩
+  return (init.val, rest.trees)
+
+/-- Parse one initialized local let with the fuel available to the statement
+inside a block, consuming its keyword and semicolon and preserving its suffix. -/
+public def initializedLetPrefix (fuel eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (Stmt × List TokenTree) := do
+  let c : Cursor := ⟨trees, eofByte⟩
+  let (start, afterLet) ← require (word "let" c) c "let"
+  let (stmt, rest) ← initializedLet (parseExpr fuel .expr) fuel start afterLet
+  return (stmt, rest.trees)
 
 /-- Use the shared unqualified path production at the front of grouped siblings. -/
 public def pathPrefix (context : PathContext) (eofByte : Nat) (trees : List TokenTree) :
