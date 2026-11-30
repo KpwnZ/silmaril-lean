@@ -17,18 +17,20 @@ The wire version is specific to this prototype.
   zero-based position in the contract and filling tables. A position has one
   kind and one filling, even if the ID appears more than once. Tables must
   align exactly, including any unused entries.
-- An expression contract supplies the expected result type (`i32` in this
-  dialect) and the length of the slot prefix the expression can read. The
+- An expression contract supplies the result tag and the length of the slot
+  prefix the expression can read. `ExprType` has only `i32`; the checks here
+  align kinds, table positions and slot scopes, not a polymorphic type system. The
   occurrence must have the entire prefix in scope. A later occurrence can
   have more slots in scope, and its fill still reads the same prefix. For example,
   a fill for a one-slot contract cannot read slot 1 after a declaration adds
   it. This is explicit access to existing bindings by slot, with no name
   lookup or renaming.
-- A statement contract supplies a readable entry prefix. On fallthrough the
-  entire entry store is preserved, including slots outside that prefix.
-  Statements can also return early or stop. Fills support skip, return,
-  branch and sequence with compact expressions. The checker rejects every
-  declaration inside a statement fill, including inside either branch.
+- A statement contract supplies a readable entry prefix. Fills support skip,
+  return, branch and sequence with pure compact expressions and can return
+  early or stop. The checker rejects every declaration inside a statement
+  fill, including inside either branch. This grammar and evaluator leave
+  the entire entry store unchanged on fallthrough, including slots outside
+  the prefix; there is no separate public store-preservation theorem.
   There are no declarations or scope exits inside the template statement
   tree. These restrictions keep declaration slots stable across branches.
 - The signed-int expression grammar supports scoped reads, nonnegative
@@ -46,7 +48,9 @@ fillings and every pair of entries related by the chosen store relation.
 Each fixed expression and each hole must agree locally on related stores.
 The relation must also survive pushing the same value on both sides. The
 proof uses Flow's agreement laws for bind and declaration lists, reusing the
-updated relation for each following operation. Both sides must return the
+updated relation for each following operation. There is no `admitsEntry`
+premise on this relational theorem; the executable `Program.inspect`
+checks it separately. Both sides must return the
 same value with related final stores, both fall through with related final
 stores, or both stop with the same reason. The theorem permits matching
 stops. Its premises are local evaluations and statement executions.
@@ -55,15 +59,17 @@ stops. Its premises are local evaluations and statement executions.
 Hole 0 occurs twice in the initializer of slot 1. For any checked filling and
 valid entry, if the expression succeeds with `v` in `[-1073741824, 1073741823]`, then
 both reads of the fill succeed on the same entry and signed addition yields
-`v + v` without overflow. If statement hole 1 falls through on that updated
-entry, preserving the store, the body returns `v + v` with the store extended
-by that value. Early return and statement errors fall outside that local
-premise. The regressions cover both endpoints and adjacent inputs that cause signed
+`v + v` without overflow. The theorem **assumes** in its `continues` premise
+that statement hole 1 falls through with the extended store unchanged.
+Under that premise the body returns `v + v` with the extended store.
+Static admission does not guarantee fallthrough; early return and statement
+errors are outside the premise. The regressions cover both endpoints and adjacent inputs that cause signed
 overflow when used to fill the initializer.
 
 ## Inspect and check
 
-From the repository root with the pinned toolchain:
+From the repository root with the pinned toolchain. The first build may
+need to compile the imported signed-int and Flow proof closure:
 
 ```sh
 lake build --wfail +Silmaril.Compiler.C.Compact.Template.Thms \
@@ -71,7 +77,7 @@ lake build --wfail +Silmaril.Compiler.C.Compact.Template.Thms \
   +Silmaril.Compiler.C.Compact.Flow.Examples
 lake env lean -DautoImplicit=false -DwarningAsError=true tests/cerberus/CompactTemplate.lean
 for module in Silmaril.Proofs.Compiler.C.CompactTemplate Silmaril.Compiler.C.Compact.Template.Thms; do
-  SILMARIL_REPLAY_MODULE="$module" lake env lean -DwarningAsError=true tools/compiler-explorer/Replay.lean
+  SILMARIL_REPLAY_MODULE="$module" lake env lean -DwarningAsError=true tools/compiler-explorer/Replay.lean || exit
 done
 ```
 
