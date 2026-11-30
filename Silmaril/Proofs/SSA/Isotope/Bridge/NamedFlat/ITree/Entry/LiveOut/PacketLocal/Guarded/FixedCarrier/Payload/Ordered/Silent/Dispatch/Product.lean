@@ -34,7 +34,7 @@ open Syntax (Payload StatePrimitives)
 
 attribute [local instance] requestTypes
 
-universe v
+universe v w
 
 variable {Φ : Type} {slots : List Bool} {A : Syntax.Ty}
   (p : Machine Φ slots A) (configs : ConfigurationEnumeration (layout slots))
@@ -83,6 +83,24 @@ theorem observe_feedback {σ : Type v} (prim : StatePrimitives Φ σ)
     obtain ⟨origin, head⟩ := result
     cases head <;> simp only [Machine.head, Machine.result, eq]
 
+theorem observe_mapState {σ : Type v} {τ : Type w}
+    (selected : Tag → Bool) (e : σ ↪ τ) (prim : StatePrimitives Φ σ) (other : StatePrimitives Φ τ)
+    (agree : ∀ f a s, other f a (e s) = (prim f a s).mapState e)
+    (q : Packet (layout slots)) (s : σ) :
+    p.observeAt configs caller q other (e s) selected =
+      (p.observeAt configs caller q prim s selected).mapState e := by
+  rw [observe_feedback p configs caller, observe_feedback p configs caller]
+  refine head_feedback_mapState (A := A) (p.head configs caller selected)
+    (fun q i => (p.result configs caller q i).2.val) e prim other agree
+    (p.feedback configs caller prim selected) (p.feedback configs caller other selected)
+    ?_ ?_ selected q s
+  · intro q s
+    have step := feedback_step p configs caller prim selected q s
+    cases h : (p.head configs caller selected q).execute prim s <;> simpa only [h] using step
+  · intro q s
+    have step := feedback_step p configs caller other selected q s
+    cases h : (p.head configs caller selected q).execute other s <;> simpa only [h] using step
+
 private noncomputable def observer (selected : Tag → Bool) :
     HeadObserver.{0,v} (Recognize.signature Φ) (layout slots) where
   head := p.head configs caller selected
@@ -115,19 +133,7 @@ private noncomputable def observer (selected : Tag → Bool) :
         rw [feedback_step, steps]⟩)
     rw [observe_feedback p configs caller, loop]
     exact Syntax.diverge_bind _
-  mapState := by
-    intro σ τ e prim other agree q s
-    rw [observe_feedback p configs caller, observe_feedback p configs caller]
-    refine head_feedback_mapState (A := A) (p.head configs caller selected)
-      (fun q i => (p.result configs caller q i).2.val) e prim other agree
-      (p.feedback configs caller prim selected) (p.feedback configs caller other selected)
-      ?_ ?_ selected q s
-    · intro q s
-      have step := feedback_step p configs caller prim selected q s
-      cases h : (p.head configs caller selected q).execute prim s <;> simpa only [h] using step
-    · intro q s
-      have step := feedback_step p configs caller other selected q s
-      cases h : (p.head configs caller selected q).execute other s <;> simpa only [h] using step
+  mapState e prim other agree q s := observe_mapState p configs caller selected e prim other agree q s
 
 section Product
 

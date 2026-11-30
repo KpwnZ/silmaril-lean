@@ -12,7 +12,7 @@ clock = "Nonnegative signed-64-bit Unix milliseconds supplied in monotone order.
 cleanup = "A normal lookup removes a deadline strictly before its command snapshot. An active step attempts one selected key using a sampled time and removes deadlines at or before that sample. At equality the order of active sampling and lookup can change the reply."
 outside = [
   "Other command forms, RESP framing and reply serialization, connection dispatch and DB selection, ACLs, transactions and scripts.",
-  "Seconds forms and TTL rounding, conditional expiry flags, SET expiry and KEEPTTL options, hash-field and set-member lifetimes.",
+  "SET expiry and KEEPTTL options, hash-field and set-member lifetimes.",
   "Wall-clock rollback, active scan selection, scheduling budgets and liveness, pause and loading modes, resource limits and eviction.",
   "Notification, tracking, statistics, deferred freeing, replicas, and persistence.",
 ]
@@ -21,26 +21,72 @@ server_symbols = ["commandTimeSnapshot", "enterExecutionUnit", "keyIsExpired", "
 
 [numeric_arguments]
 bytes = "Canonical ASCII 0 or an optional minus followed by a nonzero digit and remaining digits. Leading zeros, plus, negative zero, whitespace, NUL, non-ASCII digits and values outside signed 64 bits give the integer/range error."
-order = "Integer parsing, then relative deadline overflow checking, then key lookup. Both errors precede lazy deletion, including on an absent or expired key."
+order = "Arity, option scanning and compatibility, integer parsing, signed seconds multiplication when applicable, relative base addition, lookup cleanup, guard, then immediate deletion or assignment. Syntax and numeric errors precede lookup, including for missing or expired keys."
+overflow = "The input must fit signed 64 bits. Seconds multiplication by 1000 must independently fit signed 64 bits. Adding the nonnegative snapshot to a valid relative value can exceed INT64_MAX and returns invalid expire time."
 server = ["src/util.c", "src/object.c", "src/expire.c", "src/networking.c"]
 server_symbols = ["string2ll", "getLongLongFromObjectOrReply", "expireGenericCommand", "addReplyErrorExpireTime"]
 
+[setter_options]
+applies = ["expire", "expireat", "pexpire", "pexpireat"]
+valid_sets = [[], ["NX"], ["XX"], ["GT"], ["LT"], ["XX", "GT"], ["XX", "LT"]]
+tokens = "Options are ASCII case-insensitive C strings. Bytes after the first NUL are ignored. Order is unrestricted and repeated recognized options are idempotent."
+precedence = "Report the first unsupported C-string prefix before testing compatibility. NX with any other flag takes precedence over the GT/LT conflict."
+guard = "The key must be visible. NX requires a persistent key, and XX requires a deadline. GT and LT compare signed absolute proposals strictly. A persistent key acts as infinity, so GT fails and LT alone passes. Both comparisons fail at equal deadlines, and XX LT requires a deadline."
+rejected = "A failed guard returns zero after lookup. A passed guard can delete immediately if the proposed deadline is at or before the command snapshot."
+server = ["src/expire.c"]
+server_symbols = ["parseExtendedExpireArgumentsOrReply", "expireGenericCommand"]
+
+[query_seconds]
+applies = ["ttl", "expiretime"]
+rounding = "For a nonnegative time in milliseconds m, return floor((m + 500) / 1000). Pass through the missing-key and persistent-key sentinels."
+build_boundary = "The C expression uses a signed addition that can exceed INT64_MAX at the upper edge. The pinned Linux amd64 image implements the shared rounding path with unsigned division after adding 500. Its EXPIRETIME reply at INT64_MAX milliseconds is 9223372036854776."
+binary_build_id = "754b9e592d30d03de67760aa37a08cf8d7d24dbc"
+server = ["src/expire.c"]
+server_symbols = ["ttlGenericCommand"]
+
+[form.expire]
+arguments = "EXPIRE key seconds [options ...]"
+reply = "0 for a missing key or failed guard. 1 sets the deadline to snapshot + 1000 * seconds or deletes immediately when that deadline is at or before the snapshot."
+errors = ["Option errors", "Integer/range error", "Invalid expire time on signed unit conversion or base addition overflow"]
+server = ["src/commands/expire.json", "src/expire.c"]
+
+[form.expireat]
+arguments = "EXPIREAT key unix-time-seconds [options ...]"
+reply = "0 for a missing key or failed guard. 1 sets the deadline to 1000 * unix-time-seconds or deletes immediately when that deadline is at or before the snapshot."
+errors = ["Option errors", "Integer/range error", "Invalid expire time on signed unit conversion overflow"]
+server = ["src/commands/expireat.json", "src/expire.c"]
+
 [form.pexpire]
-arguments = "PEXPIRE key milliseconds"
-reply = "0 for a missing key after lookup. 1 sets the deadline to snapshot + milliseconds or deletes the key immediately when the sum is at or before the snapshot."
-errors = ["Integer/range error", "Invalid expire time when the signed sum exceeds INT64_MAX"]
+arguments = "PEXPIRE key milliseconds [options ...]"
+reply = "0 for a missing key or a failed guard. 1 sets the deadline to snapshot + milliseconds or deletes immediately when that deadline is at or before the snapshot."
+errors = ["Option errors", "Integer/range error", "Invalid expire time when the signed sum exceeds INT64_MAX"]
 server = ["src/commands/pexpire.json", "src/expire.c"]
 
 [form.pexpireat]
-arguments = "PEXPIREAT key unix-milliseconds"
-reply = "0 for a missing key after lookup. 1 sets the supplied absolute deadline or deletes the key immediately when it is at or before the snapshot."
-errors = ["Integer/range error"]
+arguments = "PEXPIREAT key unix-time-milliseconds [options ...]"
+reply = "0 for a missing key or a failed guard. 1 sets the supplied absolute deadline or deletes immediately when it is at or before the snapshot."
+errors = ["Option errors", "Integer/range error"]
 server = ["src/commands/pexpireat.json", "src/expire.c"]
+
+[form.ttl]
+arguments = "TTL key"
+reply = "-2 for an absent key after lookup, -1 for a persistent key, otherwise the remaining milliseconds rounded to seconds, including 0 at the lookup equality boundary."
+server = ["src/commands/ttl.json", "src/expire.c"]
 
 [form.pttl]
 arguments = "PTTL key"
-reply = "-2 for an absent key after lookup, -1 for a key without a deadline, otherwise the remaining whole milliseconds in the snapshot, including 0 at equality when the key is still retained."
+reply = "-2 for an absent key after lookup, -1 for a persistent key, otherwise the remaining whole milliseconds in the snapshot, including 0 at equality when the key is still retained."
 server = ["src/commands/pttl.json", "src/expire.c"]
+
+[form.expiretime]
+arguments = "EXPIRETIME key"
+reply = "-2 for an absent key after lookup, -1 for a persistent key, otherwise the absolute deadline in milliseconds rounded to seconds."
+server = ["src/commands/expiretime.json", "src/expire.c"]
+
+[form.pexpiretime]
+arguments = "PEXPIRETIME key"
+reply = "-2 for an absent key after lookup, -1 for a persistent key, otherwise the absolute deadline in milliseconds."
+server = ["src/commands/pexpiretime.json", "src/expire.c"]
 
 [form.persist]
 arguments = "PERSIST key"
@@ -73,11 +119,12 @@ effect = "Lookup cleanup, then delegate to the old pop. Surviving entries keep t
 server = ["src/t_list.c", "src/db.c"]
 
 [evidence]
-defs = "Silmaril/Servers/Redis/Lifetime/Defs.lean"
-theorems = "Silmaril/Servers/Redis/Lifetime/Thms.lean"
-checks = "Silmaril/Servers/Redis/Lifetime/Checks.lean"
-lean = "lake build --wfail +Silmaril.Servers.Redis.Lifetime.Checks"
+defs = "Silmaril/Servers/Redis/Lifetime/Expiry/Defs.lean"
+theorems = "Silmaril/Servers/Redis/Lifetime/Expiry/Thms.lean"
+checks = "Silmaril/Servers/Redis/Lifetime/Expiry/Checks.lean"
+lean = "lake build --wfail +Silmaril.Servers.Redis.Lifetime.Expiry.Checks +Silmaril.Servers.Redis.Lifetime.Checks"
+coverage = "python3 -I docs/projects/redis-c1/check_lifetime_coverage.py /path/to/redis-8.12.0"
 upstream = "bash docs/projects/redis-c1/check_lifetime.sh"
 upstream_tests = ["tests/unit/expire.tcl"]
-upstream_observations = "Pinned linux/amd64 image. The probe uses EVAL as a fixed-snapshot test harness and DEBUG to control sampling. Exact lookup-versus-active equality follows from the pinned source and is exercised in Lean. The runtime probe uses no timing assumption about millisecond equality."
+upstream_observations = "Pinned Linux amd64 image. The probe uses EVAL for fixed command snapshots and DEBUG to control active sampling. Lookup versus active equality follows from pinned source and is exercised in Lean. The runtime probe covers equal deadline proposals, immediate command-snapshot equality, half-up rounding, the upper absolute rounding edge, and option and numeric precedence."
 claim = "Model theorems and selected pinned command traces. Implementation refinement is open."

@@ -8,6 +8,7 @@ import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Gua
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Thms
+import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.State.Thms
 import Mathlib.Tactic.FinCases
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.LiveBit.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Recognize.Thms
@@ -1682,7 +1683,7 @@ example (M : CodedModel signature.Instr Bit) :
 
 -- The third Bit is observable in the same sentence that the checker refutes.
 -- Rebinding the right caller incorrectly leaves the verdict unknown.
-example :
+private theorem countermodel_with_bad_seed :
     ¬ (CodedModel.mk Nat leftBit unitHandler).Sat
         (LiveOutList.refinementSentence (checkedCaller false) (checkedCaller true) noSelection noSelection) ∧
       LiveOutList.compareCallers? (some (checkedCaller false)) (some (checkedCaller true))
@@ -1696,6 +1697,42 @@ example :
   have values := WithTop.coe_le_coe.mp order
   have hit := values (Set.mem_singleton _)
   simp [projectedList, Recognize.bitValue] at hit
+
+private abbrev swapStates : Equiv.Perm Nat := Equiv.swap 0 1
+
+private def replyModel (caller : Syntax.Payload Bit) : CodedModel signature.Instr Bit :=
+  ⟨Nat, caller, unitHandler⟩
+
+-- The transformed model changes the initial and final states and keeps
+-- the exact ordered exit and the differing third field.
+example (fixedLast : Bool) :
+    LiveOutList.observeNamed (callerSource fixedLast) keys three (stores leftBit) literalValues
+      ((replyModel leftBit).renameState swapStates).handler (1 : Nat) noSelection =
+      WithTop.some {Outcome.ret (1 : Tag) (projectedList [true, false, !fixedLast]) (0 : Nat)} := by
+  have mapped := (checkedCaller fixedLast).observeNamed_renameState configurations noSelection
+    (replyModel leftBit) swapStates (0 : Nat) (stores leftBit) rfl
+  change LiveOutList.observeNamed (callerSource fixedLast) keys three (stores leftBit) literalValues
+      ((replyModel leftBit).renameState swapStates).handler (swapStates 0) noSelection =
+      (observed fixedLast leftBit unitHandler 0).mapState swapStates at mapped
+  rw [observes_left fixedLast, Equiv.swap_apply_left] at mapped
+  simp only [LambdaSSA.UB.Overlay.Behaviour.mapState, WithTop.map_coe, Set.image_singleton,
+    LambdaSSA.UB.Overlay.Outcome.mapState, Equiv.swap_apply_right] at mapped
+  exact mapped
+
+example (bit : Bool) :
+    ((replyModel (LiveOutList.callerBit bit)).renameState swapStates).Sat
+      (LiveOutList.refinementSentence (checkedCaller false) (checkedCaller true) noSelection selectLast) :=
+  (LiveOutList.refinementSentence_renameState_iff (checkedCaller false) (checkedCaller true)
+    configurations noSelection selectLast (replyModel (LiveOutList.callerBit bit)) swapStates).mpr
+    (LiveOutList.compareCallers_satisfies (checkedCaller false) (checkedCaller true)
+      configurations replies stores stores noSelection selectLast (by decide +kernel) _)
+
+example :
+    ¬ ((replyModel leftBit).renameState swapStates).Sat
+      (LiveOutList.refinementSentence (checkedCaller false) (checkedCaller true) noSelection noSelection) :=
+  fun sat => countermodel_with_bad_seed.1
+    ((LiveOutList.refinementSentence_renameState_iff (checkedCaller false) (checkedCaller true)
+      configurations noSelection noSelection (replyModel leftBit) swapStates).mp sat)
 
 end Callers
 

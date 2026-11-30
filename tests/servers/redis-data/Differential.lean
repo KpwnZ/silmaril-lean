@@ -32,12 +32,14 @@ private def jsonReply : Reply → Json
   | .bulk value => Json.mkObj [("bulk", jsonBytes value)]
   | .integer value => toJson value
   | .array items => toJson (items.attach.map fun ⟨item, _⟩ => jsonReply item)
+  | .nullArray => Json.mkObj [("nullArray", .bool true)]
 
 private def jsonError : Error → String
   | .wrongType => "WRONGTYPE Operation against a key holding the wrong kind of value"
   | .invalidInteger => "ERR value is not an integer or out of range"
   | .offsetOutOfRange => "ERR offset is out of range"
   | .stringTooLarge => "ERR string exceeds maximum allowed size (proto-max-bulk-len)"
+  | reason => s!"unexpected foundation error: {repr reason}"
 
 private def jsonResponse : Response → Json
   | .ok reply => jsonReply reply
@@ -47,6 +49,8 @@ private def jsonValue : Option Value → Json
   | none => .null
   | some (.string value) => Json.mkObj [("string", jsonBytes value)]
   | some (.list head tail) => Json.mkObj [("list", toJson ((head :: tail).map jsonBytes))]
+  | some (.hash hash) => Json.mkObj [("hash", toJson (hash.entries.map fun (field, value) =>
+      [jsonBytes field, jsonBytes value]))]
 
 private def k : Key := [0, 255]
 private def l : Key := []

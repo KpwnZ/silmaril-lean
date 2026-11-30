@@ -152,19 +152,41 @@ def stepCore (db : Database) (command : Redis.Command) : Reply × Database :=
   let entries key := (store key).map fun value => ⟨value, coreDeadline command db key⟩
   (Reply.ofCore reply, { db with entries })
 
+/-- Apply a proposed signed millisecond deadline after numeric parsing and unit conversion.
+The range check precedes lookup, and the guard precedes immediate deletion. -/
+def Database.applyExpiry (db : Database) (key : Key) (when : Int)
+    (allows : Option Millis → Bool) : Reply × Database :=
+  if h : when.toNat ≤ maxMillis then
+    let db := db.cleanup .lookup key
+    match db.entries key with
+    | none => (.integer 0, db)
+    | some entry =>
+      if allows entry.deadline then
+        let entry := if when ≤ (db.now.val : Int) then none
+          else some { entry with deadline := some ⟨when.toNat, h⟩ }
+        (.integer 1, db.write key entry)
+      else (.integer 0, db)
+  else (.error .invalidExpireTime, db)
+
+/-- Look up a key once and format its nonnegative remaining time or absolute deadline.
+The missing-key and no-deadline sentinels are passed through unchanged. -/
+def Database.queryExpiry (db : Database) (key : Key) (absolute : Bool)
+    (format : Nat → Nat) : Reply × Database :=
+  let db := db.cleanup .lookup key
+  let ttl : Int := match db.entries key with
+    | none => -2
+    | some ⟨_, none⟩ => -1
+    | some ⟨_, some deadline⟩ =>
+      format (if absolute then deadline.val else deadline.val - db.now.val)
+  (.integer ttl, db)
+
 /-- One standalone command at the current snapshot. Replies are abstract,
 with signed integers and distinct integer argument and deadline overflow errors. -/
 def step (db : Database) : Command → Reply × Database
   | .core command => stepCore db command
   | .pexpire key argument => setExpiry db key argument db.now
   | .pexpireat key argument => setExpiry db key argument ⟨0, by decide⟩
-  | .pttl key =>
-    let db := db.cleanup .lookup key
-    let ttl : Int := match db.entries key with
-      | none => -2
-      | some ⟨_, none⟩ => -1
-      | some ⟨_, some deadline⟩ => (deadline.val - db.now.val : Nat)
-    (.integer ttl, db)
+  | .pttl key => db.queryExpiry key false id
   | .persist key =>
     let db := db.cleanup .lookup key
     match db.entries key with
@@ -176,18 +198,7 @@ where
     match parseMilliseconds argument with
     | none => (.error .integerOutOfRange, db)
     | some milliseconds =>
-      let when := (base.val : Int) + milliseconds
-      -- The base is nonnegative. Check the upper bound before any key lookup.
-      if h : when.toNat ≤ maxMillis then
-        let db := db.cleanup .lookup key
-        match db.entries key with
-        | none => (.integer 0, db)
-        | some entry =>
-          -- The immediate deletion test includes equality with the snapshot.
-          let entry := if when ≤ (db.now.val : Int) then none
-            else some { entry with deadline := some ⟨when.toNat, h⟩ }
-          (.integer 1, db.write key entry)
-      else (.error .invalidExpireTime, db)
+      db.applyExpiry key ((base.val : Int) + milliseconds) (fun _ => true)
 
 end Silmaril.Servers.Redis.Lifetime
 

@@ -411,9 +411,14 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		failed = true
 	}
+	loops, err := checkGoLoopControls()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		failed = true
+	}
 	if failed {
 		os.Exit(1)
 	}
 	fmt.Printf("Pinned Go matched %d parse expectations, %d module observations, %d loader controls, and %d Go-only controls\n",
-		len(fixtures), modules, loaders, spreads)
+		len(fixtures), modules, loaders, spreads+loops)
 }

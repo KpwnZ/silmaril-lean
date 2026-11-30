@@ -21,10 +21,11 @@ open Silmaril.Languages.Rust
 
 `ItemFile` records its whole source span, leading inner attributes, and ordered
 `Decorated Item` values. Each item decoration carries ordered outer attributes
-and optional visibility. Named fields use the same decoration. Declaration spans
-start at the item's keyword or the field's identifier. Attribute and visibility
-spans identify the source prefix separately. Doc comments attach where their
-normalized attributes would attach, and attribute argument tokens remain opaque.
+and optional visibility. Enum variants and fields use the same decoration.
+Declaration spans start at the item's keyword, the variant or named field's
+identifier, or the tuple field's type. Attribute and visibility spans identify
+the source prefix separately. Doc comments attach where their normalized
+attributes would attach, and attribute argument tokens remain opaque.
 The legacy `File`, `FnItem`, `AttributedFile` and their parser entry points
 retain their existing contracts.
 
@@ -38,6 +39,26 @@ retain their existing contracts.
   `Grammar.parseTyPrefix`. Unit structs preserve their semicolon. Tuple structs,
   struct generics and `where` clauses are outside this fragment.
   [Rust Reference, structs](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/structs.md)
+- Enums preserve the name and braces and accept empty variant lists. Each
+  variant has an identifier and a unit, tuple, or named body. Tuple and named
+  bodies retain their delimiters, including when empty. Named variants share
+  the named struct field production, including colon spans. Both field forms
+  use `Grammar.parseTyPrefix`. Variants and fields each record their following
+  comma, if written, including a trailing comma. Outer attributes are allowed
+  on variants and both field forms. The parser retains written visibility on
+  each. Rust 1.85 parses it there and rejects it during validation (E0449).
+  In a tuple field, bare `pub` followed by `()` leaves the unit type for
+  the field parser. Enum generics, `where` clauses, and explicit discriminants
+  on any variant form are outside this fragment. Inner attributes are excluded
+  on variants, fields, and inside the enum or variant delimiters.
+  [Rust Reference, enumerations](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/enumerations.md)
+- Modules preserve the name and either a declaration semicolon or the inline
+  braces. An inline body may be empty and uses the same item grammar as
+  the file. Its leading inner attributes belong to that body, and its items
+  carry their own ordered outer attributes. Out-of-line declarations record
+  only the written syntax. The parser reads no module files and interprets no
+  `path` attributes. The `unsafe mod` forms are outside this fragment.
+  [Rust Reference, modules](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/modules.md)
 - Simple `use` declarations preserve the path, optional `as` alias and
   semicolon. They use the same `SimplePath` grammar as attributes and macro
   paths, with an optional initial `::`, one or more identifier or
@@ -54,10 +75,13 @@ retain their existing contracts.
   and unsupported restrictions yield a parse diagnostic.
   [Rust Reference, visibility and privacy](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/visibility-and-privacy.md)
 
-The parser operates at file scope. Names, types, imports and visibility scopes
-remain unresolved. Import normalization, duplicate-name checks on new items
-and fields, attribute interpretation including `cfg`, and macro items are
-outside this fragment.
+The parser operates at file and inline module scope. Names, types, imports
+and visibility scopes remain unresolved. Import normalization, duplicate-name
+checks on new items, variants and fields, and attribute interpretation are
+outside this fragment. In particular, `cfg` and `cfg_attr` are retained as
+attributes and every decorated item, variant, and field must still parse.
+The fragment excludes macro items, items in function blocks, and other item
+families such as `impl`, `trait`, `type`, `const`, and `static`.
 
 ## Extending and checking the grammar
 
@@ -66,9 +90,17 @@ spellings, spacing and spans follow the `TokenStream` contract. Pass the actual
 source EOF byte at file scope, including trailing trivia. For a list inside a
 group, use the closing delimiter's start byte. `parseItemDecorationPrefix`
 leaves the body and later siblings available to another production. It
-rejects inner attributes, which the containing scope places. The file driver
-shares the file-leading inner and per-item outer placement rules with the
-legacy attributed frontend.
+rejects inner attributes, which the containing scope places. The file and
+inline module drivers share the leading-inner and per-item outer placement
+rules with the legacy attributed frontend. Only entering an inline module
+uses one level of nesting fuel. Each physical opening brace uses a distinct
+source byte before EOF, so the entry point's EOF byte plus one suffices for
+this recursion. Each scope separately bounds iteration over its siblings by
+their count, since an attribute or item consumes at least one sibling.
+
+Both file and module scopes reach the same item-body dispatcher after
+decoration. A future item macro production can be added there, with its
+delimiter and terminator rules shared across both scopes.
 
 `Silmaril.Languages.Rust.Grammar.Visibility.Thms` exposes soundness and
 completeness for the optional grouped-token visibility production called by
@@ -78,9 +110,18 @@ suffix. Completeness assumes a derivation in that relation. It requires no
 fuel bound or name-resolution assumptions. The correspondence covers this
 production only.
 
+`Silmaril.Languages.Rust.Grammar.ModuleBody.Thms` proves correspondence for
+the module body production used by that dispatcher. The independent
+`ModuleBodyPrefix` relation specifies the semicolon or brace group, exact
+resulting body and untouched sibling suffix. Its inline case delegates the
+group's contents at the closing brace's byte offset. The theorem assumes
+correspondence for that contents parser. The nested source regressions
+exercise its executable wiring into the recursive item grammar.
+
 ```sh
 lake build --wfail \
   +Silmaril.Languages.Rust.Frontend.ItemChecks \
   +Silmaril.Languages.Rust.Frontend.AttributeChecks \
-  +Silmaril.Languages.Rust.Grammar.Visibility.Thms
+  +Silmaril.Languages.Rust.Grammar.Visibility.Thms \
+  +Silmaril.Languages.Rust.Grammar.ModuleBody.Thms
 ```
