@@ -44,10 +44,37 @@ The examples check both halt spellings, the six-step BB(2) champion, the
 paper's two champion table formats, a write followed by left and right moves,
 and malformed input. [BB(2) shift champions](https://wiki.bbchallenge.org/wiki/BB(2)#Champions)
 
-A Busy Beaver time function can maximize `Machine.haltTime` over finite tables
-of fixed dimensions. That extension needs a complete enumeration and a
-maximum-realization theorem. A finite control projection would retain the read,
-write and move labels and characterize which control paths lift to feasible tape runs.
+## Exact time maximum
+
+`Silmaril.Computability.BusyBeaver.Maximum.Thms` defines `timeMaximum states symbols`
+over all typed tables `Machine (Fin states) (Fin symbols)`. Each slot can be
+undefined or contain any write, move and target triple. The maximum uses the exact
+partial `Machine.haltTime`. An undefined value contributes zero, and a zero state
+or symbol count gives zero by convention. In positive dimensions the all-undefined
+table halts in one attempt, so a halting machine always attains the maximum.
+`haltTimes_finite`, `timeMaximum_le_iff`, and `timeMaximum_attained` give finiteness,
+the upper-bound contract, and attainment respectively.
+
+`BB` specializes `timeMaximum` to two symbols. Lean proves `BB 0 = 0`, `BB 1 = 1`,
+and `BB 2 = 6`. The zero-state case is a convention, since the exchange format
+requires at least one state. For one state, a defined first entry keeps the machine moving
+in a fixed direction onto fresh blanks. For two states, `twoState_six_steps`
+checks the six-step machine separately from `twoState_upper`. The upper-bound
+proof checks all 6,561 tables in the Lean kernel. For each table it verifies a
+halt by step six, a table with all entries defined, or a short segment that can
+repeat indefinitely. The last case checks agreement on the forward tape ray
+and verifies that the segment stays on that side of its starting head. The
+soundness proof excludes any later halt in either nonhalting case.
+[BB(2) champions](https://wiki.bbchallenge.org/wiki/BB(2)#Champions)
+
+```sh
+lake build --wfail +Silmaril.Computability.BusyBeaver.Maximum.Thms
+```
+
+A boop API can state its execution conditions using `runFrom` and
+`FirstHaltFrom`, with `runFor` providing the last tape for output observations.
+A finite control projection can retain the read, write and move labels and
+characterize which control paths lift to feasible tape runs.
 
 ## Beeping Busy Beaver
 
@@ -109,3 +136,37 @@ run with exact score zero, and a nonhalting run with a unique final beep. A
 different designated state on the same infinite run yields no observed beep
 at fuel one and provably arbitrarily late beeps. The examples also prove that
 the maximum for one state and one symbol is one.
+
+## Per-input Collatz machine
+
+`Silmaril.Computability.CollatzTM.Defs` defines a deterministic single-tape
+machine with 20 states and three symbols. `input n` puts the head on symbol
+`2` at cell zero in state `A`, followed by `n` copies of `1` to the right.
+Every other cell contains `0` (blank). The table halts on the blank after a
+singleton. For a larger block it scans for parity, erases input from the right,
+and builds the result to the left of the boundary. Each pair of marks
+in the even case produces one mark. Each mark in the odd case produces three,
+and the old boundary becomes the extra mark. The machine then installs a new
+boundary at the left of the result.
+
+`CollatzTM.run_to_next` proves that for every `n > 1` this process executes a
+nonempty segment ending at the encoding of `n / 2` for even `n` and `3 * n + 1`
+for odd `n`. `CollatzTM.first_halt_iff` proves that for every positive `n`, the
+first-halt time exists exactly when `(collatzStep^[k]) n = 1` for some `k ≥ 0`.
+A later orbit definition can transport the theorem by a pointwise equality of
+its step with `collatzStep`. The blank-tape wrapper that preserves each input,
+beeps, and then increments it is follow-up work. [Lagarias, §1, equation (1)](https://arxiv.org/html/2111.02635v1#S1.Ex1)
+
+`CollatzTM.notationCode` renders this particular `A`–`T`, `0`–`2` table in the
+same exchange format. `CollatzTM.parseNotation?` reads tables of those
+dimensions. Import `Silmaril.Computability.CollatzTM.Thms` for the correctness
+statements and run the executable examples with the command below.
+
+```sh
+lake build --wfail +Silmaril.Computability.CollatzTM.Examples
+```
+
+The first-halt counts include the final undefined instruction. The examples
+check counts of 3, 17, 696, and 746 for inputs 1, 2, 3, and 6 respectively and
+an insufficient bound for input 3. They compare all 60 entries after rendering
+and parsing, then run the parsed table on input 3.

@@ -1670,12 +1670,27 @@ selecting the mismatching target exit gives satisfaction. A wrong binding for
 the other caller leaves the verdict unknown even though the sentence has a
 countermodel with the valid caller.
 
-The coded overlay model has no installed instruction-signature reduct. The
-ordered weak-tree reduct applies to the ordinary singleton program model.
-A signature square for this sentence requires pointwise transport of both
-decorated overlay denotations under the corresponding deterministic model
-rebindings.
 [Named dispatcher refinement sentences][ssa-ub-named-dispatch-sentence]
+
+`CodedModel.renameState` conjugates the deterministic handler by a state
+equivalence. It pulls the initial state back before each call and maps the
+state on successful replies and faults forward. The two original named
+runners and their packed entries commute with this change at the same typed
+caller. Ordered tags, live-out values, ordinary divergence and selected UB
+are retained. `refinementSentence_renameState_iff` gives the satisfaction
+square for both caller Bits, and a permutation of the cutoff carrier moves
+the separating initial state of a rejected comparison within that same
+carrier. The regression swaps states 0 and 1 on both sides of the third-field
+mismatch and checks satisfaction with the target exit selected and
+non-satisfaction with both exits ordinary.
+
+The coded overlay model has no installed instruction-signature reduct.
+Extending the square to opcode or reply-code maps requires checked typed
+translations for both entries, compatible arguments and reply routing under
+the handler reduct, and an order-preserving and order-reflecting decoder
+for the decorated observations, including designated exits, faults and
+divergence.
+[State transport for named refinement sentences][ssa-ub-named-dispatch-state]
 
 ## Coverage and gaps
 
@@ -1854,6 +1869,7 @@ lake build --wfail +Silmaril.SSA.Isotope.Institution.UndefinedBehaviour.LambdaSS
 [ssa-ub-named-ordered-liveout-silent]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Thms.lean
 [ssa-ub-named-ordered-identity]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Identity/Thms.lean
 [ssa-ub-open-guarded-silent]: ../../Silmaril/SSA/Isotope/Institution/UndefinedBehaviour/LambdaSSA/Overlay/Shape/Separation/DependentRequestTree/Native/OpenOperands/Step/Silent/Thms.lean
+[ssa-ub-named-dispatch-state]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/State/Thms.lean
 [ssa-ub-named-dispatch-sentence]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Thms.lean
 [ssa-ub-named-dispatch-callers]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Thms.lean
 [ssa-ub-named-dispatch-list]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Thms.lean

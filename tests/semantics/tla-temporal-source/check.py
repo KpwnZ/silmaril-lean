@@ -39,6 +39,7 @@ def main():
             "+Silmaril.Logic.Temporal.TLA.DataElab.Temporal.Thms",
             "+Silmaril.Logic.Temporal.TLA.DataElab.Temporal.Predecessor.Defs",
             "+Silmaril.Logic.Temporal.TLA.DataElab.NamedFunctions.Source.Thms",
+            "+Silmaril.Logic.Temporal.TLA.DataElab.WriteThroughCache.Thms",
             "+Silmaril.Logic.Temporal.TLA.StutterReduction.Thms",
             "+Mathlib.Data.Nat.Find",
         ],
@@ -64,13 +65,14 @@ def main():
             check=True,
         )
         memory["stage_write_through_cache_sources"](staging, Path(temporary))
-        subprocess.run(
-            [lake, "env", "lean", "-DautoImplicit=false", "-DwarningAsError=true",
-             str(HERE / "InstanceReplay.lean")],
-            cwd=ROOT,
-            env={**os.environ, "SILMARIL_TLA_MEMORY_FIXTURES": temporary},
-            check=True,
-        )
+        for fixture in ("InstanceReplay.lean", "WriteThroughCacheEnqueue.lean"):
+            subprocess.run(
+                [lake, "env", "lean", "-DautoImplicit=false", "-DwarningAsError=true",
+                 str(HERE / fixture)],
+                cwd=ROOT,
+                env={**os.environ, "SILMARIL_TLA_MEMORY_FIXTURES": temporary},
+                check=True,
+            )
 
 
 if __name__ == "__main__":

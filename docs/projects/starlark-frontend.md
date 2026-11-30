@@ -302,6 +302,46 @@ claim uses its existing operand grammar. The additional error controls
 run through the general normalized loader.
 [Live spread loader checks](../../Silmaril/Languages/Starlark/Frontend/Module/Loader/LiveSpreadChecks.lean) · [Prepared loader correspondence](../../Silmaril/Languages/Starlark/Frontend/Module/Loader/Thms.lean)
 
+### Function-body `for` suites
+
+The UTF-8 module grammar accepts `for name in expr:` with an indented
+suite. The iterable uses the existing module operand grammar, including
+names, calls, lists and tuples. A dictionary display at the iterable
+root uses simple quoted keys and scalar values. The parsed node keeps
+the target and iterable spans. Lowering emits the ordinary normalized
+`forIn` and keeps applications from the iterable before applications
+from the suite. Nested loops and branches use the same layout rules.
+
+The resolver collects the target as a local across the whole function.
+A target can reuse a parameter slot, and a read that reaches an
+uninitialized target fails even in the iterable. A zero-iteration loop
+leaves the target's prior value in place. The existing validation
+rejects `break` and `continue` outside a loop, including in an
+unreached branch.
+
+`forIn_agrees` composes successful operand and suite lowering with
+the normalized compiler. It identifies the resolved target and ordered
+reads, and equates native execution with the denotation on the exact
+outcome and state. The iterable evaluates once. The cursor delivers list
+and tuple elements, dictionary keys in insertion order, or lazy range
+values, binding each item before its suite runs. `continue` advances
+that loop, `break` exits it, and return and error propagate. The loop
+restores the iterator stack left by the iterable on every exit, retaining
+reached heap effects. The theorem uses the supplied collected block and
+successful operand and suite evidence. General byte-parser adequacy
+remains open.
+
+Shared Lean and pinned-Go controls cover carrier order, empty loops,
+target shadowing, nested control, early return and reached errors. Lean
+also checks the exact retained allocations and an existing iterator
+stack directly in the resolved function frame. Go-only mutation controls
+check that list and dictionary aliases share the active iteration guard
+and allow edits after failed calls unwind. Text coverage is limited to
+simple targets and indented suites inside module functions. The standalone
+scalar parser, target patterns, inline suites, and attribute and subscript
+mutation remain separate.
+[Loop agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Lean controls](../../Silmaril/Languages/Starlark/Frontend/Module/ForChecks.lean) · [Go mutation controls](../../scripts/starlark/frontend/loops.go) · [Pinned prose](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#for-statements) · [Pinned Go iterator instructions](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L397-L418)
+
 ### Postfix applications
 
 A postfix chain can appear directly or within logical and conditional
@@ -690,6 +730,7 @@ lake build --wfail +Silmaril.Languages.Starlark.Frontend.Checks \
   +Silmaril.Languages.Starlark.Frontend.Module.LogicalCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ConditionalCallChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.BranchCallChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.ForChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.ListDisplayChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.TupleDisplayChecks +Silmaril.Languages.Starlark.Checks
 scripts/starlark/frontend/run.sh
@@ -730,7 +771,7 @@ reports those errors at its source boundary.
 
 ## Next parser boundary
 
-- Add inline suites and use the layout tokens for `for` and nested definitions.
+- Add inline suites, loop target patterns, and nested definitions.
   Extend the normalized module adapter with additional call positions.
   Broader load spellings and
   positions can extend the leading-load profile.

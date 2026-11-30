@@ -119,7 +119,7 @@ The fixture proofs reduce the checkers in Lean. This audit prints the
 transitive axioms of the public theorems and the fixture theorems, including
 private ones.
 
-```sh
+```bash
 {
   cat Silmaril/Data/Layout/Relations/Checks.lean
   printf '\nopen Silmaril.Data.Layout.Relations Silmaril.Data.Layout.Relations.Checks\n'

@@ -22,7 +22,7 @@ open LambdaSSA.UB.Overlay.Shape.Category.FiniteIteration.CFG.Dependent (Packet)
 
 attribute [local instance] requestTypes
 
-universe v
+universe v w
 /-- The normalized feedback reproduces the complete structural observation. -/
 theorem Machine.observe_feedback {Φ : Type} {slots : List Bool} {A : Syntax.Ty}
     (p : Machine Φ slots A) (configs : ConfigurationEnumeration (layout slots)) (caller : Payload Bit)
@@ -32,6 +32,18 @@ theorem Machine.observe_feedback {Φ : Type} {slots : List Bool} {A : Syntax.Ty}
         (fun i a t => if selected i then ⊤ else WithTop.some {Outcome.ret i a t}) :=
   Silmaril.Proofs.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.OrderedLiveOut.PacketDispatch.observe_feedback
     p configs caller prim selected q s
+
+/-- A compatible state embedding commutes with the full decorated observation. -/
+theorem Machine.observe_mapState {Φ : Type} {slots : List Bool} {A : Syntax.Ty}
+    (p : Machine Φ slots A) (configs : ConfigurationEnumeration (layout slots)) (caller : Payload Bit)
+    {σ : Type v} {τ : Type w}
+    (selected : Tag → Bool) (e : σ ↪ τ) (prim : StatePrimitives Φ σ) (other : StatePrimitives Φ τ)
+    (agree : ∀ f a s, other f a (e s) = (prim f a s).mapState e)
+    (q : Packet (layout slots)) (s : σ) :
+    p.observeAt configs caller q other (e s) selected =
+      (p.observeAt configs caller q prim s selected).mapState e :=
+  Silmaril.Proofs.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.OrderedLiveOut.PacketDispatch.observe_mapState
+    p configs caller selected e prim other agree q s
 
 section Product
 
