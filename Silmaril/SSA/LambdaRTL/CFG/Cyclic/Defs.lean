@@ -17,8 +17,8 @@ namespace Silmaril.SSA.LambdaRTL.CFG.Cyclic
 
 open Silmaril.Elgot
 
-universe v w
-variable {V K : Type w} {F : Type v} {M : Type w → Type w} {α : Type w}
+universe v w u
+variable {V K : Type w} {F : Type v} {M : Type w → Type u} {α : Type w}
 
 /-- A jump in flight, or the result of exiting at an absent label. -/
 abbrev Transfer (V K α : Type w) := K × α × (V → α)

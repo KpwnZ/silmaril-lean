@@ -50,7 +50,7 @@ deriving instance DecidableEq for Op
 
 namespace CFG
 
-universe v w
+universe v w u
 
 /-- Terminators `τ ::= br k v | case o {x ⇒ τ} {y ⇒ τ'}`. -/
 inductive Term (V : Type w) (K : Type w) (F : Type v) : Type (max v w)
@@ -237,9 +237,9 @@ end Flatten
 
 /-! ### Store semantics -/
 
-section Semantics
+section Exec
 
-variable {V K : Type w} {F : Type v} {M : Type w → Type w} {α : Type w} [Monad M]
+variable {V K : Type w} {F : Type v} {M : Type w → Type u} {α : Type w} [Monad M]
   [DecidableEq V]
 
 /-- Execution of a terminator; jumps are handed to the continuation `j`. -/
@@ -258,7 +258,12 @@ def Body.exec (m : Model F M α) {R : Type w} (j : K → α → (V → α) → M
       β.exec m j (upd (upd σ x p.1) y p.2)
   | .term τ, σ => τ.exec m j σ
 
-variable [DecidableEq K]
+end Exec
+
+section Semantics
+
+variable {V K : Type w} {F : Type v} {M : Type w → Type w} {α : Type w}
+  [Monad M] [DecidableEq V] [DecidableEq K]
 
 /-- A jump `br k a` into a block list: the first block labelled `k` assigns its parameter and
 runs, resolving its own jumps in the *rest* of the list; an unknown label is an exit. -/
