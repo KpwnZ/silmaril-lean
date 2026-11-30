@@ -1,0 +1,1197 @@
+{
+  "distinctBodies": {
+    "sqlite3_bind_parameter_count": 2,
+    "sqlite3_stmt_busy": 2,
+    "sqlite3_stmt_isexplain": 2,
+    "sqlite3_stmt_readonly": 2,
+    "sqlite3_value_frombind": 2,
+    "sqlite3_value_nochange": 2,
+    "sqlite3_value_subtype": 1
+  },
+  "fixturePR": 5510,
+  "fixtureSha256": "a9df95f55ba2c82be4d83e2c7c6c0844c1d8aa68099db328cde32acb7d41a782",
+  "profiles": {
+    "matrix-3.54.1-clang": {
+      "absentMacros": [
+        "SQLITE_ENABLE_API_ARMOR",
+        "SQLITE_DEBUG"
+      ],
+      "definedMacros": {
+        "NDEBUG": "1",
+        "SQLITE_MAX_VARIABLE_NUMBER": "32766",
+        "SQLITE_THREADSAFE": "1",
+        "SQLITE_VERSION_NUMBER": "3054001"
+      },
+      "elfSha256": "9b61e3043068618f03016f856ac61f3ff2a5ecbf029864e6ab38934bf1804d37",
+      "layout": {
+        "bindCountOffset": 32,
+        "explainMask": 12,
+        "explainShift": 2,
+        "flagsOffset": 20,
+        "fromBindMask": 64,
+        "noChangeMask": 1025,
+        "readonlyMask": 64,
+        "readonlyShift": 6,
+        "runState": 2,
+        "stmtBitsOffset": 200,
+        "stmtStateOffset": 199,
+        "subtypeMask": 2048,
+        "subtypeOffset": 23
+      },
+      "macrosSha256": "9163bc6148a60b948c70ac918a3b8ff0ea6a9f9c4b4cef9b994fd4e65cf149eb",
+      "path": "3.54.1/clang-O2/libsqlite3.so"
+    },
+    "matrix-3.54.1-gcc": {
+      "absentMacros": [
+        "SQLITE_ENABLE_API_ARMOR",
+        "SQLITE_DEBUG"
+      ],
+      "definedMacros": {
+        "NDEBUG": "1",
+        "SQLITE_MAX_VARIABLE_NUMBER": "32766",
+        "SQLITE_THREADSAFE": "1",
+        "SQLITE_VERSION_NUMBER": "3054001"
+      },
+      "elfSha256": "31d32767089dadc634fc6b07f5975fe8371a2c2d5765e35cea6fe0a82166ac06",
+      "layout": {
+        "bindCountOffset": 32,
+        "explainMask": 12,
+        "explainShift": 2,
+        "flagsOffset": 20,
+        "fromBindMask": 64,
+        "noChangeMask": 1025,
+        "readonlyMask": 64,
+        "readonlyShift": 6,
+        "runState": 2,
+        "stmtBitsOffset": 200,
+        "stmtStateOffset": 199,
+        "subtypeMask": 2048,
+        "subtypeOffset": 23
+      },
+      "macrosSha256": "deca67950a2b9d1f3811da2018a5abd0eec07986b3b69c08dcd0f83ee6257ae4",
+      "path": "3.54.1/gcc-O2/libsqlite3.so"
+    }
+  },
+  "rows": [
+    {
+      "abi": "sysv64",
+      "bodyHex": "b8010000004885ff740d0fb687c8000000c0e80683e001c3",
+      "bodySha256": "ad5e2c7405ecf3bdf832f3f75bf7ae452eb3b47741a7f22b74e4d1406e9c7575",
+      "censusCategory": "C",
+      "entryOffset": 0,
+      "extent": {
+        "address": 160880,
+        "fileOffset": 160880,
+        "sectionIndex": 12,
+        "sha256": "31d32767089dadc634fc6b07f5975fe8371a2c2d5765e35cea6fe0a82166ac06",
+        "size": 24,
+        "symbolIndex": 1615,
+        "symbolTable": 33
+      },
+      "fieldReadBound": 1,
+      "instructions": [
+        {
+          "asm": "mov eax,0x1",
+          "bytes": "b801000000",
+          "offset": 0,
+          "visited": true
+        },
+        {
+          "asm": "test rdi,rdi",
+          "bytes": "4885ff",
+          "offset": 5,
+          "visited": true
+        },
+        {
+          "asm": "je 27487 <sqlite3_stmt_readonly+0x17>",
+          "bytes": "740d",
+          "offset": 8,
+          "visited": true
+        },
+        {
+          "asm": "movzx eax,BYTE PTR [rdi+0xc8]",
+          "bytes": "0fb687c8000000",
+          "offset": 10,
+          "visited": true
+        },
+        {
+          "asm": "shr al,0x6",
+          "bytes": "c0e806",
+          "offset": 17,
+          "visited": false
+        },
+        {
+          "asm": "and eax,0x1",
+          "bytes": "83e001",
+          "offset": 20,
+          "visited": false
+        },
+        {
+          "asm": "ret",
+          "bytes": "c3",
+          "offset": 23,
+          "visited": true
+        }
+      ],
+      "pairedTheorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.stmtReadonly_both",
+      "profile": "matrix-3.54.1-gcc",
+      "query": "stmtReadonly",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "Vdbe.readOnly",
+          "offset": 200,
+          "when": "non-null",
+          "width": 1
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "when": "always",
+          "width": 8
+        }
+      ],
+      "symbol": "sqlite3_stmt_readonly",
+      "theorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.gcc_sqlite3_stmt_readonly"
+    },
+    {
+      "abi": "sysv64",
+      "bodyHex": "31c04885ff740d0fb687c8000000c0e80283e003c3",
+      "bodySha256": "830e834796b64322fd71d7090a1ce5c11a2b7c6805457081e93c8676bb5c808b",
+      "censusCategory": "C",
+      "entryOffset": 0,
+      "extent": {
+        "address": 160912,
+        "fileOffset": 160912,
+        "sectionIndex": 12,
+        "sha256": "31d32767089dadc634fc6b07f5975fe8371a2c2d5765e35cea6fe0a82166ac06",
+        "size": 21,
+        "symbolIndex": 1688,
+        "symbolTable": 33
+      },
+      "fieldReadBound": 1,
+      "instructions": [
+        {
+          "asm": "xor eax,eax",
+          "bytes": "31c0",
+          "offset": 0,
+          "visited": true
+        },
+        {
+          "asm": "test rdi,rdi",
+          "bytes": "4885ff",
+          "offset": 2,
+          "visited": true
+        },
+        {
+          "asm": "je 274a4 <sqlite3_stmt_isexplain+0x14>",
+          "bytes": "740d",
+          "offset": 5,
+          "visited": true
+        },
+        {
+          "asm": "movzx eax,BYTE PTR [rdi+0xc8]",
+          "bytes": "0fb687c8000000",
+          "offset": 7,
+          "visited": true
+        },
+        {
+          "asm": "shr al,0x2",
+          "bytes": "c0e802",
+          "offset": 14,
+          "visited": false
+        },
+        {
+          "asm": "and eax,0x3",
+          "bytes": "83e003",
+          "offset": 17,
+          "visited": false
+        },
+        {
+          "asm": "ret",
+          "bytes": "c3",
+          "offset": 20,
+          "visited": true
+        }
+      ],
+      "pairedTheorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.stmtIsExplain_both",
+      "profile": "matrix-3.54.1-gcc",
+      "query": "stmtIsExplain",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "Vdbe.explain",
+          "offset": 200,
+          "when": "non-null",
+          "width": 1
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "when": "always",
+          "width": 8
+        }
+      ],
+      "symbol": "sqlite3_stmt_isexplain",
+      "theorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.gcc_sqlite3_stmt_isexplain"
+    },
+    {
+      "abi": "sysv64",
+      "bodyHex": "31c04885ff740c31c080bfc7000000020f94c0c3",
+      "bodySha256": "42ee286090ef8b007540d813cb48d56c4551ebe53b06f6bc07a6d138a0825e73",
+      "censusCategory": "C",
+      "entryOffset": 0,
+      "extent": {
+        "address": 160944,
+        "fileOffset": 160944,
+        "sectionIndex": 12,
+        "sha256": "31d32767089dadc634fc6b07f5975fe8371a2c2d5765e35cea6fe0a82166ac06",
+        "size": 20,
+        "symbolIndex": 1637,
+        "symbolTable": 33
+      },
+      "fieldReadBound": 1,
+      "instructions": [
+        {
+          "asm": "xor eax,eax",
+          "bytes": "31c0",
+          "offset": 0,
+          "visited": true
+        },
+        {
+          "asm": "test rdi,rdi",
+          "bytes": "4885ff",
+          "offset": 2,
+          "visited": true
+        },
+        {
+          "asm": "je 274c3 <sqlite3_stmt_busy+0x13>",
+          "bytes": "740c",
+          "offset": 5,
+          "visited": true
+        },
+        {
+          "asm": "xor eax,eax",
+          "bytes": "31c0",
+          "offset": 7,
+          "visited": true
+        },
+        {
+          "asm": "cmp BYTE PTR [rdi+0xc7],0x2",
+          "bytes": "80bfc700000002",
+          "offset": 9,
+          "visited": true
+        },
+        {
+          "asm": "sete al",
+          "bytes": "0f94c0",
+          "offset": 16,
+          "visited": false
+        },
+        {
+          "asm": "ret",
+          "bytes": "c3",
+          "offset": 19,
+          "visited": true
+        }
+      ],
+      "pairedTheorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.stmtBusy_both",
+      "profile": "matrix-3.54.1-gcc",
+      "query": "stmtBusy",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "Vdbe.eVdbeState",
+          "offset": 199,
+          "when": "non-null",
+          "width": 1
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "when": "always",
+          "width": 8
+        }
+      ],
+      "symbol": "sqlite3_stmt_busy",
+      "theorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.gcc_sqlite3_stmt_busy"
+    },
+    {
+      "abi": "sysv64",
+      "bodyHex": "31c04885ff74040fbf4720c3",
+      "bodySha256": "bf1d70688e32181484bd2808ab1e00e2497686fda59e9bc322ea0e1c9a196c94",
+      "censusCategory": "C",
+      "entryOffset": 0,
+      "extent": {
+        "address": 160544,
+        "fileOffset": 160544,
+        "sectionIndex": 12,
+        "sha256": "31d32767089dadc634fc6b07f5975fe8371a2c2d5765e35cea6fe0a82166ac06",
+        "size": 12,
+        "symbolIndex": 1670,
+        "symbolTable": 33
+      },
+      "fieldReadBound": 1,
+      "instructions": [
+        {
+          "asm": "xor eax,eax",
+          "bytes": "31c0",
+          "offset": 0,
+          "visited": true
+        },
+        {
+          "asm": "test rdi,rdi",
+          "bytes": "4885ff",
+          "offset": 2,
+          "visited": true
+        },
+        {
+          "asm": "je 2732b <sqlite3_bind_parameter_count+0xb>",
+          "bytes": "7404",
+          "offset": 5,
+          "visited": true
+        },
+        {
+          "asm": "movsx eax,WORD PTR [rdi+0x20]",
+          "bytes": "0fbf4720",
+          "offset": 7,
+          "visited": true
+        },
+        {
+          "asm": "ret",
+          "bytes": "c3",
+          "offset": 11,
+          "visited": true
+        }
+      ],
+      "pairedTheorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.bindParameterCount_both",
+      "profile": "matrix-3.54.1-gcc",
+      "query": "bindParameterCount",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "Vdbe.nVar",
+          "offset": 32,
+          "when": "non-null",
+          "width": 2
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "when": "always",
+          "width": 8
+        }
+      ],
+      "symbol": "sqlite3_bind_parameter_count",
+      "theorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.gcc_sqlite3_bind_parameter_count"
+    },
+    {
+      "abi": "sysv64",
+      "bodyHex": "31c0f647150874040fb64717c3",
+      "bodySha256": "607b91d8a4bb4ede619b7f1d62b06ff02631e090c104523b27ad882cb50f8eca",
+      "censusCategory": "C",
+      "entryOffset": 0,
+      "extent": {
+        "address": 159072,
+        "fileOffset": 159072,
+        "sectionIndex": 12,
+        "sha256": "31d32767089dadc634fc6b07f5975fe8371a2c2d5765e35cea6fe0a82166ac06",
+        "size": 13,
+        "symbolIndex": 1799,
+        "symbolTable": 33
+      },
+      "fieldReadBound": 2,
+      "instructions": [
+        {
+          "asm": "xor eax,eax",
+          "bytes": "31c0",
+          "offset": 0,
+          "visited": true
+        },
+        {
+          "asm": "test BYTE PTR [rdi+0x15],0x8",
+          "bytes": "f6471508",
+          "offset": 2,
+          "visited": true
+        },
+        {
+          "asm": "je 26d6c <sqlite3_value_subtype+0xc>",
+          "bytes": "7404",
+          "offset": 6,
+          "visited": false
+        },
+        {
+          "asm": "movzx eax,BYTE PTR [rdi+0x17]",
+          "bytes": "0fb64717",
+          "offset": 8,
+          "visited": false
+        },
+        {
+          "asm": "ret",
+          "bytes": "c3",
+          "offset": 12,
+          "visited": false
+        }
+      ],
+      "pairedTheorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.valueSubtype_both",
+      "profile": "matrix-3.54.1-gcc",
+      "query": "valueSubtype",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "high byte of Mem.flags",
+          "offset": 21,
+          "when": "always",
+          "width": 1
+        },
+        {
+          "base": "rdi",
+          "field": "Mem.eSubtype",
+          "offset": 23,
+          "when": "MEM_Subtype set",
+          "width": 1
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "when": "always",
+          "width": 8
+        }
+      ],
+      "symbol": "sqlite3_value_subtype",
+      "theorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.gcc_sqlite3_value_subtype"
+    },
+    {
+      "abi": "sysv64",
+      "bodyHex": "0fb64714c0e80683e001c3",
+      "bodySha256": "64b222ee0a1ac7c8936232fca01893caaeb37cbabcdb13dc081fe7229bb9100f",
+      "censusCategory": "C",
+      "entryOffset": 0,
+      "extent": {
+        "address": 159248,
+        "fileOffset": 159248,
+        "sectionIndex": 12,
+        "sha256": "31d32767089dadc634fc6b07f5975fe8371a2c2d5765e35cea6fe0a82166ac06",
+        "size": 11,
+        "symbolIndex": 1643,
+        "symbolTable": 33
+      },
+      "fieldReadBound": 1,
+      "instructions": [
+        {
+          "asm": "movzx eax,BYTE PTR [rdi+0x14]",
+          "bytes": "0fb64714",
+          "offset": 0,
+          "visited": true
+        },
+        {
+          "asm": "shr al,0x6",
+          "bytes": "c0e806",
+          "offset": 4,
+          "visited": false
+        },
+        {
+          "asm": "and eax,0x1",
+          "bytes": "83e001",
+          "offset": 7,
+          "visited": false
+        },
+        {
+          "asm": "ret",
+          "bytes": "c3",
+          "offset": 10,
+          "visited": false
+        }
+      ],
+      "pairedTheorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.valueFromBind_both",
+      "profile": "matrix-3.54.1-gcc",
+      "query": "valueFromBind",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "low byte of Mem.flags",
+          "offset": 20,
+          "when": "always",
+          "width": 1
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "when": "always",
+          "width": 8
+        }
+      ],
+      "symbol": "sqlite3_value_frombind",
+      "theorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.gcc_sqlite3_value_frombind"
+    },
+    {
+      "abi": "sysv64",
+      "bodyHex": "0fb74714f7d066a901040f94c00fb6c0c3",
+      "bodySha256": "9bd661f4fe4e559a8d1f2d20cf948def4eb3cd6cab2a6f0b4ff4b3e19b59b901",
+      "censusCategory": "C",
+      "entryOffset": 0,
+      "extent": {
+        "address": 159216,
+        "fileOffset": 159216,
+        "sectionIndex": 12,
+        "sha256": "31d32767089dadc634fc6b07f5975fe8371a2c2d5765e35cea6fe0a82166ac06",
+        "size": 17,
+        "symbolIndex": 1662,
+        "symbolTable": 33
+      },
+      "fieldReadBound": 1,
+      "instructions": [
+        {
+          "asm": "movzx eax,WORD PTR [rdi+0x14]",
+          "bytes": "0fb74714",
+          "offset": 0,
+          "visited": true
+        },
+        {
+          "asm": "not eax",
+          "bytes": "f7d0",
+          "offset": 4,
+          "visited": false
+        },
+        {
+          "asm": "test ax,0x401",
+          "bytes": "66a90104",
+          "offset": 6,
+          "visited": false
+        },
+        {
+          "asm": "sete al",
+          "bytes": "0f94c0",
+          "offset": 10,
+          "visited": false
+        },
+        {
+          "asm": "movzx eax,al",
+          "bytes": "0fb6c0",
+          "offset": 13,
+          "visited": false
+        },
+        {
+          "asm": "ret",
+          "bytes": "c3",
+          "offset": 16,
+          "visited": false
+        }
+      ],
+      "pairedTheorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.valueNoChange_both",
+      "profile": "matrix-3.54.1-gcc",
+      "query": "valueNoChange",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "Mem.flags",
+          "offset": 20,
+          "when": "always",
+          "width": 2
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "when": "always",
+          "width": 8
+        }
+      ],
+      "symbol": "sqlite3_value_nochange",
+      "theorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.gcc_sqlite3_value_nochange"
+    },
+    {
+      "abi": "sysv64",
+      "bodyHex": "4885ff740d8b87c8000000c1e80683e001c3b801000000c3",
+      "bodySha256": "67acf8ff131b3d69b0ea8667f5858e87af863a163ca9d4e1940fcc61f6d3f2f0",
+      "censusCategory": "C",
+      "entryOffset": 0,
+      "extent": {
+        "address": 109280,
+        "fileOffset": 109280,
+        "sectionIndex": 12,
+        "sha256": "9b61e3043068618f03016f856ac61f3ff2a5ecbf029864e6ab38934bf1804d37",
+        "size": 24,
+        "symbolIndex": 1595,
+        "symbolTable": 32
+      },
+      "fieldReadBound": 1,
+      "instructions": [
+        {
+          "asm": "test rdi,rdi",
+          "bytes": "4885ff",
+          "offset": 0,
+          "visited": true
+        },
+        {
+          "asm": "je 1aaf2 <sqlite3_stmt_readonly+0x12>",
+          "bytes": "740d",
+          "offset": 3,
+          "visited": true
+        },
+        {
+          "asm": "mov eax,DWORD PTR [rdi+0xc8]",
+          "bytes": "8b87c8000000",
+          "offset": 5,
+          "visited": true
+        },
+        {
+          "asm": "shr eax,0x6",
+          "bytes": "c1e806",
+          "offset": 11,
+          "visited": false
+        },
+        {
+          "asm": "and eax,0x1",
+          "bytes": "83e001",
+          "offset": 14,
+          "visited": false
+        },
+        {
+          "asm": "ret",
+          "bytes": "c3",
+          "offset": 17,
+          "visited": false
+        },
+        {
+          "asm": "mov eax,0x1",
+          "bytes": "b801000000",
+          "offset": 18,
+          "visited": true
+        },
+        {
+          "asm": "ret",
+          "bytes": "c3",
+          "offset": 23,
+          "visited": true
+        }
+      ],
+      "pairedTheorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.stmtReadonly_both",
+      "profile": "matrix-3.54.1-clang",
+      "query": "stmtReadonly",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "Vdbe.readOnly",
+          "offset": 200,
+          "when": "non-null",
+          "width": 4
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "when": "always",
+          "width": 8
+        }
+      ],
+      "symbol": "sqlite3_stmt_readonly",
+      "theorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.clang_sqlite3_stmt_readonly"
+    },
+    {
+      "abi": "sysv64",
+      "bodyHex": "4885ff740d8b87c8000000c1e80283e003c331c0c3",
+      "bodySha256": "de78d31605c2932431bc31f2749f4b7b2c08e329201e9694fa8ccc4c19c0902d",
+      "censusCategory": "C",
+      "entryOffset": 0,
+      "extent": {
+        "address": 109312,
+        "fileOffset": 109312,
+        "sectionIndex": 12,
+        "sha256": "9b61e3043068618f03016f856ac61f3ff2a5ecbf029864e6ab38934bf1804d37",
+        "size": 21,
+        "symbolIndex": 1668,
+        "symbolTable": 32
+      },
+      "fieldReadBound": 1,
+      "instructions": [
+        {
+          "asm": "test rdi,rdi",
+          "bytes": "4885ff",
+          "offset": 0,
+          "visited": true
+        },
+        {
+          "asm": "je 1ab12 <sqlite3_stmt_isexplain+0x12>",
+          "bytes": "740d",
+          "offset": 3,
+          "visited": true
+        },
+        {
+          "asm": "mov eax,DWORD PTR [rdi+0xc8]",
+          "bytes": "8b87c8000000",
+          "offset": 5,
+          "visited": true
+        },
+        {
+          "asm": "shr eax,0x2",
+          "bytes": "c1e802",
+          "offset": 11,
+          "visited": false
+        },
+        {
+          "asm": "and eax,0x3",
+          "bytes": "83e003",
+          "offset": 14,
+          "visited": false
+        },
+        {
+          "asm": "ret",
+          "bytes": "c3",
+          "offset": 17,
+          "visited": false
+        },
+        {
+          "asm": "xor eax,eax",
+          "bytes": "31c0",
+          "offset": 18,
+          "visited": true
+        },
+        {
+          "asm": "ret",
+          "bytes": "c3",
+          "offset": 20,
+          "visited": true
+        }
+      ],
+      "pairedTheorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.stmtIsExplain_both",
+      "profile": "matrix-3.54.1-clang",
+      "query": "stmtIsExplain",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "Vdbe.explain",
+          "offset": 200,
+          "when": "non-null",
+          "width": 4
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "when": "always",
+          "width": 8
+        }
+      ],
+      "symbol": "sqlite3_stmt_isexplain",
+      "theorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.clang_sqlite3_stmt_isexplain"
+    },
+    {
+      "abi": "sysv64",
+      "bodyHex": "31c04885ff740a80bfc7000000020f94c0c3",
+      "bodySha256": "55aa2b22a0f750e32c720aa4f331e1452a2ca4d2b5d7e2b7f5ffecfe2f6ba614",
+      "censusCategory": "C",
+      "entryOffset": 0,
+      "extent": {
+        "address": 109600,
+        "fileOffset": 109600,
+        "sectionIndex": 12,
+        "sha256": "9b61e3043068618f03016f856ac61f3ff2a5ecbf029864e6ab38934bf1804d37",
+        "size": 18,
+        "symbolIndex": 1617,
+        "symbolTable": 32
+      },
+      "fieldReadBound": 1,
+      "instructions": [
+        {
+          "asm": "xor eax,eax",
+          "bytes": "31c0",
+          "offset": 0,
+          "visited": true
+        },
+        {
+          "asm": "test rdi,rdi",
+          "bytes": "4885ff",
+          "offset": 2,
+          "visited": true
+        },
+        {
+          "asm": "je 1ac31 <sqlite3_stmt_busy+0x11>",
+          "bytes": "740a",
+          "offset": 5,
+          "visited": true
+        },
+        {
+          "asm": "cmp BYTE PTR [rdi+0xc7],0x2",
+          "bytes": "80bfc700000002",
+          "offset": 7,
+          "visited": true
+        },
+        {
+          "asm": "sete al",
+          "bytes": "0f94c0",
+          "offset": 14,
+          "visited": false
+        },
+        {
+          "asm": "ret",
+          "bytes": "c3",
+          "offset": 17,
+          "visited": true
+        }
+      ],
+      "pairedTheorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.stmtBusy_both",
+      "profile": "matrix-3.54.1-clang",
+      "query": "stmtBusy",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "Vdbe.eVdbeState",
+          "offset": 199,
+          "when": "non-null",
+          "width": 1
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "when": "always",
+          "width": 8
+        }
+      ],
+      "symbol": "sqlite3_stmt_busy",
+      "theorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.clang_sqlite3_stmt_busy"
+    },
+    {
+      "abi": "sysv64",
+      "bodyHex": "4885ff74050fbf4720c331c0c3",
+      "bodySha256": "8e7aee15bbe30cbbbdab1394b7fcfa53a7fd08337bb3faea2ea5b8ba726015f1",
+      "censusCategory": "C",
+      "entryOffset": 0,
+      "extent": {
+        "address": 108752,
+        "fileOffset": 108752,
+        "sectionIndex": 12,
+        "sha256": "9b61e3043068618f03016f856ac61f3ff2a5ecbf029864e6ab38934bf1804d37",
+        "size": 13,
+        "symbolIndex": 1650,
+        "symbolTable": 32
+      },
+      "fieldReadBound": 1,
+      "instructions": [
+        {
+          "asm": "test rdi,rdi",
+          "bytes": "4885ff",
+          "offset": 0,
+          "visited": true
+        },
+        {
+          "asm": "je 1a8da <sqlite3_bind_parameter_count+0xa>",
+          "bytes": "7405",
+          "offset": 3,
+          "visited": true
+        },
+        {
+          "asm": "movsx eax,WORD PTR [rdi+0x20]",
+          "bytes": "0fbf4720",
+          "offset": 5,
+          "visited": true
+        },
+        {
+          "asm": "ret",
+          "bytes": "c3",
+          "offset": 9,
+          "visited": false
+        },
+        {
+          "asm": "xor eax,eax",
+          "bytes": "31c0",
+          "offset": 10,
+          "visited": true
+        },
+        {
+          "asm": "ret",
+          "bytes": "c3",
+          "offset": 12,
+          "visited": true
+        }
+      ],
+      "pairedTheorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.bindParameterCount_both",
+      "profile": "matrix-3.54.1-clang",
+      "query": "bindParameterCount",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "Vdbe.nVar",
+          "offset": 32,
+          "when": "non-null",
+          "width": 2
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "when": "always",
+          "width": 8
+        }
+      ],
+      "symbol": "sqlite3_bind_parameter_count",
+      "theorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.clang_sqlite3_bind_parameter_count"
+    },
+    {
+      "abi": "sysv64",
+      "bodyHex": "31c0f647150874040fb64717c3",
+      "bodySha256": "607b91d8a4bb4ede619b7f1d62b06ff02631e090c104523b27ad882cb50f8eca",
+      "censusCategory": "C",
+      "entryOffset": 0,
+      "extent": {
+        "address": 97872,
+        "fileOffset": 97872,
+        "sectionIndex": 12,
+        "sha256": "9b61e3043068618f03016f856ac61f3ff2a5ecbf029864e6ab38934bf1804d37",
+        "size": 13,
+        "symbolIndex": 1779,
+        "symbolTable": 32
+      },
+      "fieldReadBound": 2,
+      "instructions": [
+        {
+          "asm": "xor eax,eax",
+          "bytes": "31c0",
+          "offset": 0,
+          "visited": true
+        },
+        {
+          "asm": "test BYTE PTR [rdi+0x15],0x8",
+          "bytes": "f6471508",
+          "offset": 2,
+          "visited": true
+        },
+        {
+          "asm": "je 17e5c <sqlite3_value_subtype+0xc>",
+          "bytes": "7404",
+          "offset": 6,
+          "visited": false
+        },
+        {
+          "asm": "movzx eax,BYTE PTR [rdi+0x17]",
+          "bytes": "0fb64717",
+          "offset": 8,
+          "visited": false
+        },
+        {
+          "asm": "ret",
+          "bytes": "c3",
+          "offset": 12,
+          "visited": false
+        }
+      ],
+      "pairedTheorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.valueSubtype_both",
+      "profile": "matrix-3.54.1-clang",
+      "query": "valueSubtype",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "high byte of Mem.flags",
+          "offset": 21,
+          "when": "always",
+          "width": 1
+        },
+        {
+          "base": "rdi",
+          "field": "Mem.eSubtype",
+          "offset": 23,
+          "when": "MEM_Subtype set",
+          "width": 1
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "when": "always",
+          "width": 8
+        }
+      ],
+      "symbol": "sqlite3_value_subtype",
+      "theorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.clang_sqlite3_value_subtype"
+    },
+    {
+      "abi": "sysv64",
+      "bodyHex": "8b4714c1e80683e001c3",
+      "bodySha256": "abfe1ea726be716c41934d09a964140b10dcfc3200a88a8111dbe40a6d387c7e",
+      "censusCategory": "C",
+      "entryOffset": 0,
+      "extent": {
+        "address": 98224,
+        "fileOffset": 98224,
+        "sectionIndex": 12,
+        "sha256": "9b61e3043068618f03016f856ac61f3ff2a5ecbf029864e6ab38934bf1804d37",
+        "size": 10,
+        "symbolIndex": 1623,
+        "symbolTable": 32
+      },
+      "fieldReadBound": 1,
+      "instructions": [
+        {
+          "asm": "mov eax,DWORD PTR [rdi+0x14]",
+          "bytes": "8b4714",
+          "offset": 0,
+          "visited": true
+        },
+        {
+          "asm": "shr eax,0x6",
+          "bytes": "c1e806",
+          "offset": 3,
+          "visited": false
+        },
+        {
+          "asm": "and eax,0x1",
+          "bytes": "83e001",
+          "offset": 6,
+          "visited": false
+        },
+        {
+          "asm": "ret",
+          "bytes": "c3",
+          "offset": 9,
+          "visited": false
+        }
+      ],
+      "pairedTheorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.valueFromBind_both",
+      "profile": "matrix-3.54.1-clang",
+      "query": "valueFromBind",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "Mem.flags, enc, eSubtype",
+          "offset": 20,
+          "when": "always",
+          "width": 4
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "when": "always",
+          "width": 8
+        }
+      ],
+      "symbol": "sqlite3_value_frombind",
+      "theorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.clang_sqlite3_value_frombind"
+    },
+    {
+      "abi": "sysv64",
+      "bodyHex": "8b4f14f7d131c0f7c1010400000f94c0c3",
+      "bodySha256": "9dfefcb6ba2d704b701a6f70519d8aeb233d2c65b33768531adb2557617e6984",
+      "censusCategory": "C",
+      "entryOffset": 0,
+      "extent": {
+        "address": 98192,
+        "fileOffset": 98192,
+        "sectionIndex": 12,
+        "sha256": "9b61e3043068618f03016f856ac61f3ff2a5ecbf029864e6ab38934bf1804d37",
+        "size": 17,
+        "symbolIndex": 1642,
+        "symbolTable": 32
+      },
+      "fieldReadBound": 1,
+      "instructions": [
+        {
+          "asm": "mov ecx,DWORD PTR [rdi+0x14]",
+          "bytes": "8b4f14",
+          "offset": 0,
+          "visited": true
+        },
+        {
+          "asm": "not ecx",
+          "bytes": "f7d1",
+          "offset": 3,
+          "visited": false
+        },
+        {
+          "asm": "xor eax,eax",
+          "bytes": "31c0",
+          "offset": 5,
+          "visited": false
+        },
+        {
+          "asm": "test ecx,0x401",
+          "bytes": "f7c101040000",
+          "offset": 7,
+          "visited": false
+        },
+        {
+          "asm": "sete al",
+          "bytes": "0f94c0",
+          "offset": 13,
+          "visited": false
+        },
+        {
+          "asm": "ret",
+          "bytes": "c3",
+          "offset": 16,
+          "visited": false
+        }
+      ],
+      "pairedTheorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.valueNoChange_both",
+      "profile": "matrix-3.54.1-clang",
+      "query": "valueNoChange",
+      "reads": [
+        {
+          "base": "rdi",
+          "field": "Mem.flags, enc, eSubtype",
+          "offset": 20,
+          "when": "always",
+          "width": 4
+        },
+        {
+          "base": "rsp",
+          "field": "return slot",
+          "offset": 0,
+          "when": "always",
+          "width": 8
+        }
+      ],
+      "symbol": "sqlite3_value_nochange",
+      "theorem": "Silmaril.X86.SqliteGetters.Guarded.Stock35401.clang_sqlite3_value_nochange"
+    }
+  ],
+  "schema": "sqlite-getters-batch-e/v1",
+  "sourceReturns": {
+    "sqlite3_bind_parameter_count": {
+      "bodySha256": "7425a01866c9ecb51ec9c19df501d9c2394005e7f28107d8bc016312c6b0cfe4",
+      "line": 95284,
+      "returnExpression": "p ? p->nVar : 0"
+    },
+    "sqlite3_stmt_busy": {
+      "bodySha256": "a13934fb7622487c2eea49c78d4c0ad85583499c6f50c7aae43f243d5ebbf024",
+      "line": 95427,
+      "returnExpression": "v!=0 && v->eVdbeState==VDBE_RUN_STATE"
+    },
+    "sqlite3_stmt_isexplain": {
+      "bodySha256": "8b87d7028d03fe5ebbbee8c6be202079a2ea390fbec7d626c9fa0739d0f686d9",
+      "line": 95384,
+      "returnExpression": "pStmt ? ((Vdbe*)pStmt)->explain : 0"
+    },
+    "sqlite3_stmt_readonly": {
+      "bodySha256": "7393f97d76c6b2f41ec78d638e801da8a1b95c79a3a00e69ca155d77b35d41c8",
+      "line": 95376,
+      "returnExpression": "pStmt ? ((Vdbe*)pStmt)->readOnly : 1"
+    },
+    "sqlite3_value_frombind": {
+      "bodySha256": "e755e27e0cec2618948c8c4fa6fd70c28459accf06ee1a10d2be28dc92c496fc",
+      "line": 93589,
+      "returnExpression": "(pVal->flags&MEM_FromBind)!=0"
+    },
+    "sqlite3_value_nochange": {
+      "bodySha256": "5331bf76abfa985d9e63a1487bad684b483cf0c429de36e3b278923c4a1875a1",
+      "line": 93584,
+      "returnExpression": "(pVal->flags&(MEM_Null|MEM_Zero))==(MEM_Null|MEM_Zero)"
+    },
+    "sqlite3_value_subtype": {
+      "bodySha256": "1373a5421c9bec0dd34e2f0c3e8ee4c1a19a851d1d9509f30766a458aa671470",
+      "line": 93460,
+      "returnExpression": "((pMem->flags & MEM_Subtype) ? pMem->eSubtype : 0)"
+    }
+  },
+  "sourceSha256": {
+    "sqlite3.c": "0c657666d819f261cc4007526ad57e1669de9949df7a8ea847aa284a2bf0ee52",
+    "sqlite3.h": "d6c84557261893439b341d2e6c35187ae3ea24fbfd843ad94616f72d89242b8c"
+  }
+}
