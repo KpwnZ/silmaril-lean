@@ -1,6 +1,6 @@
 module
 
-import Silmaril.Semantics.Brookes.Divergence.Simulation.Uniformity.Bilateral
+import Silmaril.Semantics.Brookes.Divergence.Simulation.Uniformity.Cleanup
 meta import Lean.Elab.Command
 meta import Lean.Util.CollectAxioms
 
@@ -11,7 +11,8 @@ run_cmd do
   for name in [``Machine.WeakSimulation.relMapForward, ``Machine.WeakSimulation.relMapBackward,
       ``Machine.RelSimulation.bind, ``Machine.RelSimulation.feedback,
       ``Machine.RelSimulation.iterateMachines, ``Machine.Bilateral.iterateMap,
-      ``Machine.Bilateral.parallelEquivalent] do
+      ``Machine.Bilateral.parallelEquivalent, ``Machine.Bilateral.bindIndexed,
+      ``Machine.Bilateral.mapReturn_bindReturning] do
     let axioms ← collectAxioms name
     for axiomName in axioms do
       unless [`propext, `Classical.choice, `Quot.sound].contains axiomName do

@@ -17,6 +17,9 @@ variable {Store : Type u} {A : Type v} {B : Type w} {C : Type o}
   {p : Machine Store X A} {q : Machine Store Y A} {m : Machine Store Z A}
   {a : X} {b : Y} {c : Z}
 
+@[expose] def refl (p : Machine Store X A) (x : X) : Machine.Bilateral.{u,v,x,x,r} p x p x :=
+  ⟨.refl p, .refl p, ⟨PUnit.unit, rfl⟩, ⟨PUnit.unit, rfl⟩⟩
+
 @[expose] def symm (cmp : Machine.Bilateral.{u,v,x,y,r} p a q b) :
     Machine.Bilateral.{u,v,y,x,r} q b p a :=
   ⟨cmp.backward, cmp.forward, cmp.backwardEntry, cmp.forwardEntry⟩

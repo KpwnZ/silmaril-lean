@@ -33,4 +33,15 @@ example (γ : CtxDen Γ) (ρ : BoundDen β) (f : value A → value A')
     (ctx.plug q.machine).ObservationsLE (ctx.start q.entry) (ctx.plug p.machine) (ctx.start p.entry) :=
   (iterUniformity_parallelEquivalent_of da dh db db' γ ρ f square normalize).2 ctx
 
+example (γ : CtxDen Γ) (ρ : BoundDen β) (f : value A → value A')
+    (square : Square dh db db' γ ρ) (pureMap : PureMap dh γ ρ f)
+    (weaken : ∀ prior current : value A,
+      lower (LetParIter.Typing.underBinder (X := A) dh) γ ((ρ, prior), current) =
+        lower dh γ (ρ, current))
+    (subst : Substitution dh db' γ ρ f) :
+    Nonempty (Bilateral (lower (.iter (h := rfl) da db) γ ρ)
+      (lower (.iter (h := rfl) (.let₁ da dh) db') γ ρ)) := by
+  obtain ⟨normalize⟩ := normalization_of_pureMap da dh db db' γ ρ f pureMap weaken subst
+  exact iterUniformity_simulation_of da dh db db' γ ρ f square normalize
+
 run_cmd Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.IterationLaw.Uniformity.auditAxioms

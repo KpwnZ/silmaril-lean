@@ -31,8 +31,23 @@ abbrev Square
     (db' : Parallel.Derivation Instr Γ (.snoc β A') b' (coprod B A'))
     (γ : CtxDen Γ) (ρ : BoundDen β) :=
   ∀ x : value A,
-    Bilateral (lower (LetParIter.Typing.uniformityLeft db dh) γ (ρ, x))
-      (lower (LetParIter.Typing.uniformityRight db' dh) γ (ρ, x))
+    Nonempty (Bilateral (lower (LetParIter.Typing.uniformityLeft db dh) γ (ρ, x))
+      (lower (LetParIter.Typing.uniformityRight db' dh) γ (ρ, x)))
+
+/-- Eliminate evaluation of each pure state-map application at its
+known typed result. Ranked matching accounts for all silent schedules. -/
+abbrev PureMap (dh : Parallel.Derivation Instr Γ (.snoc β A) h A')
+    (γ : CtxDen Γ) (ρ : BoundDen β) (f : value A → value A') :=
+  ∀ x : value A, Bilateral (lower dh γ (ρ, x)) (.returning (f x))
+
+/-- Eliminate inlining of the pure map in the exact right side of the square. -/
+abbrev Substitution
+    (dh : Parallel.Derivation Instr Γ (.snoc β A) h A')
+    (db' : Parallel.Derivation Instr Γ (.snoc β A') b' (coprod B A'))
+    (γ : CtxDen Γ) (ρ : BoundDen β) (f : value A → value A') :=
+  ∀ x : value A,
+    Bilateral (lower (LetParIter.Typing.uniformityRight db' dh) γ (ρ, x))
+      (lower db' γ (ρ, f x))
 
 /-- The typed interfaces that eliminate evaluation of the pure state map
 in the seed and on the continue arm, and pure substitution in the square. -/
@@ -46,8 +61,6 @@ structure Normalization
   left : ∀ x : value A,
     Bilateral (mapReturn (lower db γ (ρ, x)) (Sum.map id f))
       (lower (LetParIter.Typing.uniformityLeft db dh) γ (ρ, x))
-  right : ∀ x : value A,
-    Bilateral (lower (LetParIter.Typing.uniformityRight db' dh) γ (ρ, x))
-      (lower db' γ (ρ, f x))
+  right : Substitution dh db' γ ρ f
 
 end Silmaril.Isotope.BrookesLetParIter.Divergence.IterationLaw.Uniformity

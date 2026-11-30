@@ -31,7 +31,7 @@ theorem transfer
   let body' x := lower db' γ (ρ, x)
   have ready (x : value A) :
       Bilateral (mapReturn (body x) (Sum.map id f)) (body' (f x)) :=
-    ((normalize.left x).trans (square x)).trans (normalize.right x)
+    ((normalize.left x).trans (Classical.choice (square x))).trans (normalize.right x)
   exact ⟨Machine.Bilateral.iterateMap
     (body := fun x => (body x).machine) (body' := fun x => (body' x).machine)
     (enter := fun x => (body x).entry) (enter' := fun x => (body' x).entry)
