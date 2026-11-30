@@ -39,6 +39,10 @@ documentation, image and module identities are in [reference.json](reference.jso
 - [Experimental clean typed EXEC](experimental/typed-exec.md) runs admitted
   transaction FIFOs as whole actions in completed histories.
   [Evidence shard](experimental/typed-exec.toml)
+- [Experimental architecture, composition, and coverage guide](experimental/architecture-and-coverage.md)
+  traces binary framing through typed handlers to client histories, compares
+  consistency and composition boundaries, and records a reproducible coverage
+  snapshot.
 
 ## Inventory scope
 
