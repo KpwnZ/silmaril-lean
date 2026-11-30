@@ -60,6 +60,25 @@ theorem imported_cast_middle :
       (LetParIter.derivation exactUnit) :=
   .native exactUnit exactUnit ⟨.trans (.symm betaCast) betaCast⟩
 
+theorem nested_cast_beta : Compares betaCast :=
+  fun γ ρ => equivalent_letBeta .unit pureDoubleCast .unit γ ρ
+
+def castIdentity : HasType Instr Γ (.snoc β word) (.op .identity (.bv 0)) word :=
+  .sub (.op (.sub .bv (.refl word))) (.refl word)
+
+def feedbackBody : HasType Instr Γ (.snoc (.snoc β word) word)
+    (.iter .unit (.inl (.bv 1))) word :=
+  .iter .unit (.inl (.sub .bv (.refl word)))
+
+def feedbackBeta : Deriv (⊥ : Bool) Γ (.let₁ castIdentity feedbackBody)
+    (feedbackBody.instantiate castIdentity) :=
+  .letBeta (.op (f := Instr.identity) rfl .bv) castIdentity feedbackBody
+
+/-- Beta compares the derivation obtained by substituting a pure cast beneath
+the feedback binder and another cast. -/
+theorem cast_beta_under_feedback : Compares feedbackBeta :=
+  fun γ ρ => equivalent_letBeta (.op (f := Instr.identity) rfl .bv) castIdentity feedbackBody γ ρ
+
 def loop : HasType Instr Γ β (.iter .unit (.inr .unit)) Silmaril.empty :=
   .iter .unit (.inr .unit)
 

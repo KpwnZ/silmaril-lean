@@ -30,12 +30,10 @@ def Premises : Deriv (⊥ : Bool) Γ da db → Prop
 
 /-- The local cases remaining after congruence closure and the proved native laws. -/
 def OpenRule : Deriv (⊥ : Bool) Γ da db → Prop
-  | .refl _ | .symm _ | .trans _ _ | .letEta _ | .unitEta _ => False
-  | .sub _ _ | .op _ | .let₁ _ _ | .pair _ _ | .let₂ _ _ | .inl _ | .inr _ => False
-  | .case _ _ _ | .abort _ | .iter _ _ => False
-  | .pairEta _ | .caseEta _ | .emptyInitial _ _ _ => False
-  | .bindLet _ _ _ | .bindLetPair _ _ _ | .bindLetCase _ _ _ _ => False
-  | _ => True
+  | .bindOp _ _ | .bindPair _ _ | .bindCase _ _ _ => True
+  | .iterFixpoint _ _ | .iterNaturality _ _ _ | .iterCodiagonal _ _
+  | .iterUniformity _ _ _ _ _ _ | .iterBind _ _ => True
+  | _ => False
 
 /-- Each open rule is discharged at its literal typed endpoints, with
 induction hypotheses for its recursive children. -/
