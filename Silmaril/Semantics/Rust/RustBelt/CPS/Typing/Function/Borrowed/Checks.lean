@@ -18,10 +18,31 @@ private def idBody : Expr := .app (.var "return") [.var "arg"]
 
 def borrowedCallId : Value := .recursive .anon [.named "return", .named "arg"] idBody rfl
 
-noncomputable def twoLifetimeParams (left right : Lft) : FunctionParams GF 1 :=
+@[expose] noncomputable def twoLifetimeParams (left right : Lft) : FunctionParams GF 1 :=
   ⟨callExternal [] [left, right], Vector.singleton boolPacked, boolPacked⟩
 
-private theorem borrowed_id_own (left right : Lft) (tid : NaInvPoolName) :
+theorem two_lifetime_params_alive (left right : Lft) :
+    ∀ κ ∈ ([(left, []), (right, [])] : LocalCtx).map Prod.fst,
+      LocalLifetimeAlive (GF := GF) [] [(left, []), (right, [])] κ := by
+  intro κ mem
+  simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at mem
+  rcases mem with eq | eq
+  · subst κ
+    exact lctx_lft_alive_local [] _ left [] (by simp) (by simp)
+  · subst κ
+    exact lctx_lft_alive_local [] _ right [] (by simp) (by simp)
+
+theorem two_lifetime_params_external_sat (left right κ : Lft) :
+    ExternalCtxSat (GF := GF) (callExternal [] [left, right] κ) [(left, []), (right, [])]
+      ((twoLifetimeParams (GF := GF) left right).external κ) := by
+  have entries : (twoLifetimeParams (GF := GF) left right).external κ =
+      callExternal [] [left, right] κ := rfl
+  rw [entries]
+  intro q
+  iintro _ !> HE
+  iexact HE
+
+theorem borrowed_call_id_own (left right : Lft) (tid : NaInvPoolName) :
     ⊢ functionOwnership (fun _ : Unit => twoLifetimeParams left right) tid [borrowedCallId] := by
   let fp := fun _ : Unit => twoLifetimeParams (GF := GF) left right
   let params := Vector.singleton (.named "arg" : Binder)
@@ -125,28 +146,14 @@ theorem type_call_two_lifetimes_then_end (left right : Lft) (tid : NaInvPoolName
   let ret := endCallerLifetimes k
   let out : Vector Value 1 → TypeCtx GF := fun vs => [.hasty vs[0].toExpr (packedBox boolPacked), fn]
   let entry : ContCtxEntry GF := ⟨ret, L, 1, out⟩
-  have alive : ∀ κ ∈ L.map Prod.fst, LocalLifetimeAlive (GF := GF) [] L κ := by
-    intro κ mem
-    simp only [L, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at mem
-    rcases mem with eq | eq
-    · subst κ
-      exact lctx_lft_alive_local [] L left [] (by simp [L]) (by simp)
-    · subst κ
-      exact lctx_lft_alive_local [] L right [] (by simp [L]) (by simp)
-  have env (κ : Lft) : ExternalCtxSat (GF := GF) (callExternal [] (L.map Prod.fst) κ) L
-      ((fp ()).external κ) := by
-    have entries : (fp ()).external κ = callExternal [] (L.map Prod.fst) κ := rfl
-    rw [entries]
-    intro q
-    iintro _ !> HE
-    iexact HE
   have extract : TypeCtxExtractCtx [] L (callPathInputs (fp ()) [arg]) [fn, input] [fn] :=
     tctx_extract_ctx_perm [] L (List.Perm.swap input fn [])
   have result (r : Value) : TypeCtxIncl [] L (.hasty r.toExpr (packedBox boolPacked) :: [fn])
       (out (Vector.singleton r)) :=
     tctx_incl_perm [] L (.refl _)
   have run := type_call () [] L [entry] [fn, input] [fn] p [arg] fp ret out
-    List.mem_cons_self alive env extract List.mem_cons_self result
+    List.mem_cons_self (two_lifetime_params_alive left right)
+    (two_lifetime_params_external_sat left right) extract List.mem_cons_self result
   iintro #HLft HL Hpool Harg Hk
   ihave Hrun := run
   iunfold typedBody at Hrun
@@ -181,7 +188,7 @@ theorem type_call_two_lifetimes_then_end (left right : Lft) (tid : NaInvPoolName
     isplitl []
     · have eval : evalPath p = some borrowedCallId := rfl
       iapply (tctx_hasty_val' tid p borrowedCallId (functionOwnership fp) eval).mpr
-      iapply borrowed_id_own
+      iapply borrowed_call_id_own
     isplitl [Harg]
     · have eval : evalPath arg = some (.lit (.loc (base.shift offset))) := rfl
       iapply (tctx_hasty_val' tid arg (.lit (.loc (base.shift offset))) (packedBox boolPacked) eval).mpr $$ Harg
