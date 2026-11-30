@@ -165,7 +165,7 @@ public def headerControls : List HeaderControl := [
     true, some "bare * must be followed by keyword-only parameters"⟩,
   ⟨"bare-star-before-close", "def f(*):\n  pass", .expected "a keyword-only parameter after '*'",
     true, some "bare * must be followed by keyword-only parameters"⟩,
-  ⟨"repeated-bare-star", "def f(*, x=1, *, y=2):\n  pass", .expected "a single bare '*' separator",
+  ⟨"repeated-bare-star", "def f(*, x=1, *, y=2):\n  pass", .expected "a single '*' parameter boundary",
     true, some "multiple * parameters not allowed"⟩,
   ⟨"bare-star-requires-comma", "def f(* =1, x=2):\n  pass", .expected "',' after '*'", false, none⟩,
   ⟨"double-comma-after-bare-star", "def f(*,, x=1):\n  pass", .expected "a name", false, none⟩,
@@ -173,7 +173,6 @@ public def headerControls : List HeaderControl := [
     true, some "duplicate parameter: x"⟩,
   ⟨"duplicate-within-keyword-only", "def f(*, x, x=1):\n  pass", .duplicateParameter "x",
     true, some "duplicate parameter: x"⟩,
-  ⟨"named-positional-collector-header", "def f(*args, x=1):\n  pass", .unsupported .parameters, true, none⟩,
   ⟨"keyword-collector-header", "def f(*, x=1, **kw):\n  pass", .unsupported .parameters, true, none⟩,
   ⟨"call-in-keyword-only-default", "def f(*, x=g()):\n  pass", .unsupported .call, true, none⟩]
 
