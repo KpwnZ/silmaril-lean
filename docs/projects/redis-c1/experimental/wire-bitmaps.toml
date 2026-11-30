@@ -1,0 +1,79 @@
+schema = 1
+status = "experimental"
+phase = 3
+release = "8.12.0"
+server_commit = "215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2"
+reference = "../reference.json"
+inventory = "../inventory.json"
+typed_family = "../data-bindings-bitmaps.toml"
+inherits = "wire-keyspace.toml"
+profile = "wire-bitmaps.md"
+upstream_refinement = "unproved"
+
+[forms]
+getbit = { argv = "GETBIT key offset", handler = "getbitCommand", registry_arity = 3, operand_counts = [2] }
+setbit = { argv = "SETBIT key offset value", handler = "setbitCommand", registry_arity = 4, operand_counts = [3] }
+bitcount = { argv = "BITCOUNT key [start end [BYTE|BIT]]", handler = "bitcountCommand", registry_arity = -2, operand_counts = [1, 3, 4], units = ["BYTE", "BIT"], default_unit = "BYTE" }
+
+[counts]
+added_typed_commands = 0
+first_byte_routes = 3
+added_argv_shapes = 6
+added_frame_encodings = 0
+added_mixed_names = 3
+mixed_unbatched_names = 79
+mixed_clean_exec_names_with_controls = 81
+
+[model]
+argv = "Silmaril.Servers.Redis.BitmapArgv.decode"
+framing = "Silmaril.Servers.Redis.Wire.readFrame"
+router = "Silmaril.Servers.Redis.WireHistory.Bitmaps.decode"
+handler = "Silmaril.Servers.Redis.Data.Bitmaps.atomic"
+unbatched = "Silmaril.Servers.Redis.WireHistory.Bitmaps.wireReplay"
+clean_exec = "Silmaril.Servers.Redis.WireExec.Bitmaps.wireReplay"
+bitmap_default_roaring = false
+numeric_lexicon = "ListArgv.Grammar.Signed (canonical signed LP64)"
+offset_domain = "0 <= offset, offset / 8 < maxBulkLen"
+bit_value_domain = [0, 1]
+reuses = ["ListArgv.signed?", "ListArgv.Keyword", "WireHistory.routeWith", "Data.Sequential.sumAtomic", "WireHistory.wireReplayWith", "WireExec.wireReplayWith", "WireExec.replay_execWith"]
+
+[exclusions]
+commands = ["bitconvert", "bitfield", "bitfield_ro", "bitop", "bitpos", "bitrangeintarray", "bitroarop"]
+other = [
+  "Roaring, automatic conversion, and non-dense backing",
+  "Noncanonical or overflowing signed LP64 numerals and NUL-suffixed unit tokens",
+  "BITCOUNT with one endpoint, malformed argv in a queue, and dirty or aborted transactions",
+  "Timing and expiry, WATCH, DISCARD, RESP3, response encoding, transport, VM execution",
+]
+
+[evidence]
+argv = "Silmaril/Servers/Redis/BitmapArgv/Thms.lean"
+history = "Silmaril/Servers/Redis/WireHistory/Bitmaps/Thms.lean"
+exec = "Silmaril/Servers/Redis/WireExec/Bitmaps/Thms.lean"
+checks = "Silmaril/Servers/Redis/WireExec/Bitmaps/Checks.lean"
+axioms = "tests/servers/redis-data/WireBitmapsAxioms.lean"
+argv_theorems = ["name_iff", "readInteger_iff", "readUnit_iff", "decode_iff"]
+history_theorems = ["decode_inherited", "decode_selected", "inherited_unselected", "decode_iff", "decodeFrame_iff", "decodeLog_iff", "observedStep_eq", "inherited_step_iff", "bitmap_step_iff", "wireReplay_iff", "wireOutcomes_iff"]
+exec_theorems = ["decodeClient_iff", "complete_iff", "wireReplay_iff", "wireOutcomes_iff", "replay_exec", "observer_before_or_after"]
+witnesses = ["execBothOrders", "fixtureObserver", "unbatchedReplay", "fifoOccurrences", "rejectionBoundaries", "framingAndExecRejection", "excludedRoutes"]
+
+[empirical]
+fixture = "tests/servers/redis-data/WireBitmapsDifferential.lean"
+runner = "tests/servers/redis-data/check_wire_bitmaps.py"
+runtime_pin = "../reference.json#runtime.image"
+proto_max_bulk_len = 1048576
+unbatched_frame_replies = 20
+exec_frame_replies = 22
+exec_fifo_replies = 20
+observer_reads = 2
+boundary_pipelines = 15
+excluded_transactions = 1
+excluded_command_probes = 4
+observations = [
+  "Exact multibulk and inline request bytes, RESP2 replies and two full final fixture stores",
+  "A separate connection reads the absent key after MULTI and QUEUED, then the complete string after EXEC",
+  "Mixed-case tokens, NUL and non-ASCII key bytes, empty key, old-bit reply, zero filling, missing keys and WRONGTYPE",
+  "Inclusive BYTE and BIT ranges, signed LP64 bounds and overflow, reversed and relative bounds, offset and bit-value precedence",
+  "One over-limit and one last-allowed offset at the minimum configured bulk limit, without allocating a large string",
+  "Registry arity, syntax and numeric failures, the pinned C NUL-prefix unit behavior and queue-time versus EXEC-time distinction",
+]
