@@ -1,5 +1,6 @@
 module
 
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.Nested.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.MinimalRepair.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.Complete.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.Thms
@@ -767,6 +768,48 @@ private theorem changed_invalid :
 example : ¬ WithPhaseUniformity.Eqv false [Bit] (cycle true).source (cycle false).source (Bits 2) :=
   fun h => changed_invalid (WithPhaseUniformity.valid_of_eqv false h
     (cycle true).source_typed.hasType (cycle false).source_typed.hasType)
+
+namespace NestedRequests
+
+open RetainedBit.Nested (rootEntry midTag secondIndex)
+
+-- The left arm makes a second request whose query compares the two
+-- earlier Bits. On either second reply, its output uses the first payload.
+private def loop : RetainedBit.Nested.Table 0 3 where
+  start := 0
+  label _ := false
+  query _ q := q
+  second _ tag := if tag then none else some true
+  immediate _ q _ _ := (.exit 2,q)
+  secondQuery _ q _ first := q != first
+  secondAction _ q _ first tag last :=
+    if tag then (.exit (if last then 1 else 0),q != first)
+    else (.jump 0,q != (first != last))
+
+private abbrev middle (q first : Bool) := midTag (K := 0) (secondIndex (0,q) false first)
+
+example : loop.residual.action (rootEntry 0 false) false true = .jump (middle false true) := rfl
+example : loop.residual.opcode (middle false true) = true := rfl
+example : loop.residual.query (middle false true) = true := rfl
+example : loop.residual.query (middle true true) = false := rfl
+
+-- The second reply can change the stored Bit and return to the first request.
+example : loop.residual.action (middle false true) false false = .jump (rootEntry 0 true) := rfl
+example : loop.residual.query (rootEntry 0 true) = true := rfl
+example : loop.residual.action (rootEntry 0 true) true false = .exit 2 true := rfl
+
+-- The same second reply exits at the same ordinal. Changing the first
+-- payload changes the returned Bit.
+example : loop.residual.action (middle false true) true true = .exit 1 true := rfl
+example : loop.residual.action (middle false false) true true = .exit 1 false := rfl
+
+example : WithGuardedTablePacking.Eqv false [Bit] loop.source (loop.outlined 0) (Bits 3) :=
+  loop.outline_replay 0
+
+example (q : Bool) : prefixObserve loop.source q = prefixObserve (loop.outlined 0) q :=
+  loop.prefix_outlined 0 q
+
+end NestedRequests
 
 end RetainedBitSpecialization
 

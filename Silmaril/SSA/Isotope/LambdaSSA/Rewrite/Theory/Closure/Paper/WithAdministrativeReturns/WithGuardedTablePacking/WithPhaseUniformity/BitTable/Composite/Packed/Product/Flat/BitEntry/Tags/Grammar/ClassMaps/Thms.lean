@@ -28,6 +28,31 @@ theorem packed_ext {T : Paper.TypeCategory (τ := Ty Empty) signature.Instr} {f 
     (h : ∀ i, tag i ≫ f = tag i ≫ g) : f = g :=
   tag_ext h
 
+/-- Assemble an arrow from one arm per positional tag. -/
+noncomputable def packedDesc {T : Paper.TypeCategory (τ := Ty Empty) signature.Instr}
+    (f : Fin (K+1) → (Obj X ⟶ T)) : Obj (Tags X K) ⟶ T :=
+  tagCopair f
+
+theorem packedDesc_at {T : Paper.TypeCategory (τ := Ty Empty) signature.Instr}
+    (f : Fin (K+1) → (Obj X ⟶ T)) (i : Fin (K+1)) :
+    tag i ≫ packedDesc f = f i :=
+  tag_copair_at f i
+
+/-- Split a positional tag list at the boundary between its two parts. -/
+noncomputable def packedSumIso (left right : Nat) (X : Ty Empty) :
+    Obj (Tags X (left+1+right)) ≅ Obj (Silmaril.coprod (Tags X left) (Tags X right)) :=
+  joinTag right left
+
+theorem packedSumIso_left (i : Fin (K+1)) :
+    tag (X := X) (i.castAdd (L+1)) ≫ (packedSumIso K L X).hom =
+      tag i ≫ Paper.TypeCategory.sumInl (Tags X K) (Tags X L) :=
+  joinTag_left i
+
+theorem packedSumIso_right (i : Fin (L+1)) :
+    tag (X := X) (i.natAdd (K+1)) ≫ (packedSumIso K L X).hom =
+      tag i ≫ Paper.TypeCategory.sumInr (Tags X K) (Tags X L) :=
+  joinTag_right i
+
 /-- A nonsurjective map is completed by adjoining a copy of the target
 dispatcher. Re-entry from the original summand stays in that summand,
 so the added target copy only supplies a section for the class fold. -/
