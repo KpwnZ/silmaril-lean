@@ -1,26 +1,25 @@
 # Staged coverage plan, sources, and reconciliation status
 
-This document reconciles the staged Redis formalization roadmap (#5856) with the PRs merged on `main` (#5848, #5852, #5894, #5910, #5847, #5902), pins the first-party and scholarly sources, and records what remains **open candidate** (#5861) or **open scope**.
+This document reconciles the staged Redis formalization roadmap (#5856) with the PRs merged on `main` (#5848, #5852, #5861, #5894, #5910, #5847, #5902; plus separate standalone C1 slices #5919, #5936, #5946), pins the first-party and scholarly sources, and records what remains **open scope**.
 
 ---
 
 ## 1. Staged coverage plan
 
-Each stage separates **Checked on `main`**, **Open candidates (not on `main`)**, and **Open scope / Planned**.
+Each stage separates **Checked on `main`** and **Open scope / Planned**.
 
 ### Stage 0: Core slice bootstrap
 
-**Status:** **Partially landed on `main`** (#5848, #5852, #5894, #5910).
+**Status:** **Partially landed on `main`** (#5848, #5852, #5861, #5894, #5910).
 
 - **Checked on `main`:**
   - **C1 reference inventory (#5852):** Pinned Redis OSS `8.12.0` GA (`215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2`), 715 discoverable entries across 5 profiles (+ 3 source-only entries), and 6-batch ledger in [`docs/projects/redis-c1/`](../redis-c1/README.md).
   - **Core semantics & data model (#5848):** Binary-safe `Store := Key → Option Value` with `Value.string` and nonempty `Value.list`, atomic `step`/`atomic`, `GET`, plain `SET`, variadic `DEL`/`LPUSH`, count-free `LPOP`, `error_preserves_store`, `run_legal`, `run_occurrences`, `run_append`, `Outcomes` (`QueryRel`) complete lattice, `stringKV`/`lists` fragments (with checked strict-inclusion mixed witness), and abstract single-key byte `Kv` embedding (`Kv.step_agrees`, `Kv.run_agrees`).
   - **Checked argv grammar & multibulk wire grammar (#5848, #5894):** `Syntax.parse_iff` (ASCII case-folded command name, binary args) and `Resp.{readFrame_iff, readFrame_append, parseFrame_iff, parseRequest_iff}` (positive multibulk frames, canonical nonnegative decimals, `INT_MAX` / 512 MiB caps, `.incomplete` vs `.invalid`).
   - **Histories, SC, blocks, server room, and serial game (#5910):** `concurrent_le_sc`, `sc_without_real_time`, `blockAtomic_le_interleaved`, `interleaved_not_blockAtomic`, `machine_run_iff`, `model_logTrace_iff`, `retBeforeCall_iff`, `concurrent_state_linearizable`, `sc_state_serializable`, `state_linearizable_without_client_order`, `room_sat_lin`, and `Game.{lts_denotes_strategy, completed_run_iff, toTrace_logPlay, run_play_model, concurrent_play}`.
-- **Open candidate (not on `main`):**
-  - **#5861** (*Replay Redis concurrent outcomes from scheduling traces*, `codex/redis-c3-trace-vm`): currently OPEN and not merged on `main` (CI not yet green/merged).
+  - **Scheduling-trace VM (#5861, merged at `854ef5e91617ced09d10318c054e193c635c4803`, green PR CI `46388148332`):** `Trace.schedule?`, `Trace.run`, `Trace.run_sound`, `Trace.run_choice_count`, `Trace.run_complete`, and runnable [`tools/redis-trace/Demo.lean`](../../../tools/redis-trace/Demo.lean).
 - **Remaining Stage 0 open scope:**
-  - Additional baseline commands (`PING`, `ECHO`, `EXISTS`, `TYPE`, `INCR`, `DECR`, `INCRBY`, `MGET`, `MSET`) and `SET` flags (`NX`/`XX`/`GET`).
+  - Additional core-integrated baseline commands (`EXISTS`, `TYPE`, `INCR`, `DECR`, `INCRBY`, `MGET`, `MSET`; note `PING`/`ECHO` exist in the separate `Session` slice #5919) and `SET` flags (`NX`/`XX`/`GET`).
   - RESP2 response wire encoders and concrete finite store (`BytesMap`) projection.
 
 ### Stage 1: Core Redis data structures and nondeterminism
@@ -30,16 +29,16 @@ Each stage separates **Checked on `main`**, **Open candidates (not on `main`)**,
 - **Open scope:**
   - Remaining List operations (`RPUSH`, `RPOP`, counted `LPOP`, `LLEN`, `LRANGE`, `LINDEX`), **Sets** (`SADD`, `SREM`, `SISMEMBER`, `SCARD`, `SMEMBERS`, `SPOP`, `SRANDMEMBER`), **Hashes** (`HSET`, `HGET`, `HDEL`, `HEXISTS`, `HLEN`, `HGETALL`, `HKEYS`, `HVALS`), **Sorted Sets** (`ZADD`, `ZREM`, `ZSCORE`, `ZCARD`, `ZRANGE`, `ZINCRBY`), plus `RENAME`, `KEYS`, `RANDOMKEY`.
   - Inline command framing (`processInlineBuffer`) and nonpositive multibulk no-command frames (`*0`, `*-1`).
-  - Choice-trace VM witnesses (`pickBytes`, `permOrder`) for nondeterministic commands without enumerating keys or set permutations.
-  - Note: Open standalone C1 candidate PRs (such as session/DB isolation and string data steps) remain unmerged and are not claimed on `main`.
+  - Choice-trace VM witnesses (`pickBytes`, `permOrder`) for command-internal nondeterminism without enumerating keys or set permutations.
+  - Note: Separate standalone C1 slices **#5919** (`Session`), **#5936** (`Transaction`), and **#5946** (`Lifetime`) have landed independently on `main` (listed under Stage 2 without claiming cross-layer integration); additional C1 string/collection slices remain open scope.
 
 ### Stage 2: Expiry, transactions, pipelining, and multi-connection server transport
 
-**Status:** **Planned / Open scope** (core `Servers.room` and single-client pipelined history theorems landed in #5910).
+**Status:** **Partially landed as separate standalone slices / Open scope for integration** (core `Servers.room` and single-client pipelined history theorems landed in #5910; separate standalone slices landed in #5919 `Session`, #5936 `Transaction`, and #5946 `Lifetime` without integration into `Resp`, `Trace`, `Institution`, `Game`, or `ObjectStore`).
 
 - **Open scope:**
-  - Key/field/member expiry (`EXPIRE`, `PEXPIRE`, `EXPIREAT`, `PEXPIREAT`, `TTL`, `PTTL`, `PERSIST`, `SET ... EX/PX/EXAT/PXAT/KEEPTTL`) with monotonic clock-tick witnesses and lazy-expiry transparency.
-  - Connection-scoped state: `SELECT` (logical DBs), `MULTI` / `EXEC` / `DISCARD` (queue-time syntax abort vs runtime no-rollback semantics — extending beyond `Blocks.blockAtomic`), and `WATCH` / `UNWATCH` optimistic CAS.
+  - Integrated key/field/member expiry (`EXPIRE`, `PEXPIRE`, `EXPIREAT`, `PEXPIREAT`, `TTL`, `PTTL`, `PERSIST`, `SET ... EX/PX/EXAT/PXAT/KEEPTTL`) with clock-tick witnesses across the concurrent/VM layers (building beyond the separate millisecond-snapshot slice #5946).
+  - Integrated connection-scoped state (`SELECT` logical DBs, `MULTI`/`EXEC`/`DISCARD`, and `WATCH`/`UNWATCH` optimistic CAS; building beyond separate standalone slices #5919 and #5936).
   - Per-connection `Machine.pipeServer` and `Servers.Tcp` RESP stream transport preserving client identities across pipelined calls (closing the client-identity drop documented in `state_linearizable_without_client_order`).
 
 ### Stage 3: RESP3, streaming framing, Pub/Sub, and interactive games
@@ -133,5 +132,6 @@ No papers or upstream source files are bundled in this repository (per [`AGENTS.
   - [x] Documented landed `Institution` (`Servers.room`, `State.Hist`, `state_linearizable_without_client_order`) and `Game` (`Games.Strategy`, `completed_run_iff`, `concurrent_play`) bridges with explicit observation distinctions in [repo-bridges.md](repo-bridges.md).
 - [x] **Object consistency (#5847) & fixed-key Redis bridge (#5902) reconciled:**
   - [x] Documented `ObjectStore.strong` vs `ObjectStore.replicated`, conditional convergence (`ReplicaRun.converges`, `convergent_continuation`), fixed-key `ObjectStoreBridge` (including `DEL` acknowledgement collapse), the checked stale-replica case (`staleEvents`), and provider-neutral models vs AWS S3 / Hetzner / Swift / Ceph claims in [concurrency-and-storage.md](concurrency-and-storage.md) and [repo-bridges.md](repo-bridges.md).
-- [ ] **Scheduling-trace VM (#5861 — Open candidate, not on `main`):**
-  - [ ] Wait until #5861 is merged and green on `main`, then document exact `Silmaril.Servers.Redis.Trace.*` theorems and `tools/redis-trace/Demo.lean` commands in [README.md](README.md) and [semantics-and-vm.md](semantics-and-vm.md).
+- [x] **Scheduling-trace VM (#5861, merged at `854ef5e91617ced09d10318c054e193c635c4803`, green PR CI `46388148332`) reconciled:**
+  - [x] Removed stale VM candidate labels and documented exact public `Silmaril.Servers.Redis.Trace.{Defs,Thms}` types/theorems, scoped completeness over schedules, and reproducible `tools/redis-trace/Demo.lean` invocation and observations in [README.md](README.md), [semantics-and-vm.md](semantics-and-vm.md), and [repo-bridges.md](repo-bridges.md).
+  - [x] Noted separate landed standalone C1 slices (#5919 `Session`, #5936 `Transaction`, #5946 `Lifetime`) without claiming cross-layer integration.

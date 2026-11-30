@@ -1,11 +1,11 @@
-# Outcome lattice, KV/fragment embeddings, completed histories, and VM status
+# Outcome lattice, KV/fragment embeddings, completed histories, and scheduling-trace VM
 
-This document reconciles the Redis semantic core checked on `main` (#5848, #5910) with the outcome-relation architecture from #5856. It covers:
+This document reconciles the Redis semantic core checked on `main` (#5848, #5861, #5910) with the outcome-relation architecture from #5856. It covers:
 
 1. **Checked atomic execution and the `Outcomes` (`QueryRel`) complete lattice.**
 2. **Checked feature-fragment and legacy byte-KV embeddings** (and why feature union strictly exceeds pointwise join on mixed API sequences).
 3. **Finite completed-history event well-formedness constraints** (`History.Valid`, `Invocation.Precedes`, `Linearization`, and `concurrent`).
-4. **Scheduling-trace / choice-trace VM status** (explicitly marking PR #5861 as an **open candidate, not on `main`**).
+4. **Checked scheduling-trace VM (#5861), scoped completeness over schedules, and reproducible demo invocation and observations.**
 
 ---
 
@@ -186,18 +186,74 @@ As documented in [`docs/projects/redis.md`](../redis.md) and [`History/Defs.lean
 
 ---
 
-## 4. Choice-trace / scheduling-trace VM status
+## 4. Scheduling-trace VM (Checked on `main`, #5861)
 
-### PR #5861 — Open candidate, **not on `main`**
+PR **#5861** (*"Replay Redis concurrent outcomes from scheduling traces"*) merged on `main` at `854ef5e91617ced09d10318c054e193c635c4803` with green PR Lean/aggregate CI run `46388148332`. It adds an executable scheduling-trace VM directly over the core types `Store`, `History`, `Invocation`, and `Observation` from [`Silmaril/Servers/Redis/Defs.lean`](../../../Silmaril/Servers/Redis/Defs.lean) without introducing separate VM state structures.
 
-> **Status check:** PR **#5861** (*"Replay Redis concurrent outcomes from scheduling traces"*, branch `codex/redis-c3-trace-vm`) is currently **OPEN and not merged on `main`** (CI not yet green/merged). Accordingly, **no `Silmaril.Servers.Redis.Trace.*` modules, VM theorems, or `tools/redis-trace/Demo.lean` commands exist on `main`** and none are claimed as checked here.
+### Exact public definitions ([`Silmaril/Servers/Redis/Trace/Defs.lean`](../../../Silmaril/Servers/Redis/Trace/Defs.lean))
 
-When #5861 (or a successor) is merged and green on `main`, this section should be updated with the exact merged module paths, theorem statements, and executable replay commands.
+Using local `Decidable` instances for `history.Valid` and `earlier.Precedes later`, `Silmaril.Servers.Redis.Trace` exposes two public definitions:
 
-### Design principles retained for future nondeterministic VMs (Open scope / Planned)
+| Definition | Exact signature & behavior |
+| --- | --- |
+| `Trace.schedule?` | `History → List Nat → Option History` — decodes zero-based indices into the current remaining history. At each `index :: choices`, splits `remaining` with `List.splitAt index remaining`, erases the selected entry while preserving the relative order of `before ++ after`, and requires `∀ later ∈ before ++ after, ¬ later.Precedes first`. Returns `none` on out-of-bounds indices, blocked choices (violating client order or real-time precedence), or mismatched trace length (missing or extra choices). |
+| `Trace.run` | `(store : Store) → (history : History) → (choices : List Nat) → Option Observation` — checks `history.Valid` first (rejecting duplicate occurrence IDs, duplicate event positions, or non-positive intervals `invoked < returned`), decodes `schedule? history choices`, and runs `Redis.run store (order.map fun request => (request.id, request.command))` over all five core commands. Returns the occurrence-indexed `(log, finalStore) : Observation`, where `finalStore : Store` is an executable byte-key lookup function (built by finite functional updates when starting from `Store.empty` / `Store.write`). |
 
-The original C4 design (#5856) identified why an executable reference VM for later nondeterministic Redis commands (`SPOP`, `RANDOMKEY`, permutation-invariant `SMEMBERS`/`HKEYS`, monotonic clock ticks for `TTL`/`EXPIRE`) should take explicit finite **choice witnesses** rather than enumerating all successors (as in [`Silmaril.Semantics.Operational.Execution`](../../../Silmaril/Semantics/Operational/Execution.lean) `Enumerator`):
+### Exact public theorems ([`Silmaril/Servers/Redis/Trace/Thms.lean`](../../../Silmaril/Servers/Redis/Trace/Thms.lean))
+
+Proved in [`Silmaril/Proofs/Servers/Redis/Trace.lean`](../../../Silmaril/Proofs/Servers/Redis/Trace.lean):
+
+| Theorem | Exact statement |
+| --- | --- |
+| `Trace.run_sound` | `{store : Store} {history : History} {choices : List Nat} {outcome : Observation} (accepted : run store history choices = some outcome) : concurrent store history outcome` |
+| `Trace.run_choice_count` | `{store : Store} {history : History} {choices : List Nat} {outcome : Observation} (accepted : run store history choices = some outcome) : choices.length = history.length` |
+| `Trace.run_complete` | `{store : Store} {history : History} {outcome : Observation} (observed : concurrent store history outcome) : ∃ choices, run store history choices = some outcome` |
+
+### Scoped completeness over schedules
+
+`Trace.run_complete` establishes **existential completeness over finite completed-history schedules** for the core single-server, atomic, no-expiry five-command model (`GET`, plain `SET`, variadic `DEL`/`LPUSH`, count-free `LPOP`):
+
+- **Quantification:** Both soundness and completeness quantify over every core initial store `store : Store` (arbitrary partial maps `Key → Option Value`), every `history : History`, and every `outcome : Observation` (both the occurrence-indexed reply log and the entire ending store function).
+- **Witness construction:** Given `observed : concurrent store history outcome` with relational linearization witness `order` (`Linearization history order`), the proof iteratively finds each head occurrence of `order` in the remaining history (`before ++ first :: after`) and emits its zero-based index `before.length`, replaying the exact same `order` and `Observation`.
+- **Scope boundaries:**
+  1. Completeness covers **scheduling nondeterminism** over finite completed histories in the deterministic five-command core only; command-internal nondeterminism (`SPOP`, `RANDOMKEY`, permutation-invariant `SMEMBERS`/`HKEYS`), clock ticks/expiry, pending or disconnected calls, and infinite runs are outside `Trace.run`.
+  2. It is an existential (`May`) replay theorem over finite histories rather than a universal (`Must`) property; returning `none` rejects an invalid history, blocked or out-of-bounds choice, or wrong trace length without implying undefined behavior.
+
+### Reproducible demo invocation and observations ([`tools/redis-trace/Demo.lean`](../../../tools/redis-trace/Demo.lean))
+
+Run from the repository root with the pinned Lean toolchain (also wired into `Makefile`'s `check-runtime-core` target whenever `CHECK_TARGETS` selects `Silmaril`, `+Silmaril.Servers.Redis.Trace.%`, or `+Silmaril.Proofs.Servers.Redis.Trace`):
+
+```sh
+lake build --wfail +Silmaril.Servers.Redis.Checks +Silmaril.Servers.Redis.Trace.Thms
+lake env lean -DautoImplicit=false -DwarningAsError=true --run tools/redis-trace/Demo.lean
+```
+
+**Demo scenario (`tools/redis-trace/Demo.lean`):**
+Starting from `initial := Store.empty.write [] (some (.string [42]))` with shared binary key `key := [0, 255]` and `payload := [7, 0]`, the demo constructs a 5-invocation completed history `history := [pop, set, del, push, get]` across three clients:
+
+- `push := ⟨10, 0, .lpush key [] [[255, 0]], 0, 5⟩` and pipelined `pop := ⟨11, 0, .lpop key, 4, 8⟩` (client `0`),
+- `set := ⟨20, 1, .set key payload, 1, 6⟩` and `get := ⟨21, 1, .get key, 7, 9⟩` (client `1`; `get` starts after `push` returned at `5`),
+- `del := ⟨30, 2, .del key [key], 2, 10⟩` (client `2`; repeated key).
+
+**Checked observations (`by decide` in `Demo.lean`, matching the stdout of #5861 PR CI run `46388148332`):**
+`observe choices` projects `(log.map fun op => (op.id, op.resp), [final [0, 255], final []])`:
+
+| Choice trace | Server order (IDs) | Checked `observe` result (`(id, reply)` pairs; `[final [0, 255], final []]`) |
+| --- | --- | --- |
+| `pushFirst = [3, 0, 0, 1, 0]` | `10, 11, 20, 21, 30` | `some ([(10, .integer 2), (11, .bulk [255, 0]), (20, .ok), (21, .bulk [7, 0]), (30, .integer 1)], [none, some (.string [42])])` |
+| `deleteFirst = [2, 1, 1, 0, 0]` | `30, 20, 10, 11, 21` | `some ([(30, .integer 0), (20, .ok), (10, .error .wrongType), (11, .error .wrongType), (21, .bulk [7, 0])], [some (.string [7, 0]), some (.string [42])])` |
+| `[0, 0, 0, 0, 0]` | — | `none` (`rejected` in `main`: `LPOP` would overtake pipelined `LPUSH` on client `0`) |
+
+Additional `by decide` checks in `tools/redis-trace/Demo.lean` verify rejection (`none` / `isNone = true`) of:
+- real-time precedence violation `[1, 3, 0, 0, 0]` (client `1`'s `GET` overtaking client `0`'s already-returned `LPUSH`),
+- out-of-bounds index `[5, 0, 0, 0, 0]`, short trace `[3, 0, 0, 1]`, and extra choice `pushFirst ++ [0]`,
+- malformed histories with duplicate occurrence ID (`[push, { pop with id := push.id }]`), duplicate event position (`[push, { pop with invoked := push.returned }]`), or non-positive interval (`[{ push with returned := 0 }]`),
+- plus acceptance (`isSome = true`) of the empty history/trace `Trace.run initial [] []`.
+
+### Design principles retained for future command-nondeterminism VMs (Open scope / Planned)
+
+The original C4 design (#5856) identified why extending executable reference VMs beyond scheduling traces to later nondeterministic Redis commands (`SPOP`, `RANDOMKEY`, permutation-invariant `SMEMBERS`/`HKEYS`, monotonic clock ticks for `TTL`/`EXPIRE`) should continue using explicit finite **choice witnesses** rather than enumerating all successors (as in [`Silmaril.Semantics.Operational.Execution`](../../../Silmaril/Semantics/Operational/Execution.lean) `Enumerator`):
 
 1. **Unbounded or factorial branching:** Clock ticks (`Nat`), arbitrary keys (`Bytes`), and set permutations (`n!`) cannot be enumerated inside a kernel-friendly evaluator.
-2. **Soundness + existential completeness without enumeration:** Given a finite trace of commands and choice witnesses (or scheduling indices, as explored in open candidate #5861), a validator checks each witness decidably against the current state (`none` rejects an inadmissible witness without implying UB), giving soundness (`runVM → RelSteps`) and existential completeness (`RelSteps → ∃ trace, runVM`) by induction on the relational derivation.
-3. **Material limits:** Existential completeness covers finite traces only (`May`, not `Must` without determinism or universal quantification), and rejecting an invalid witness (`none`) is distinct from undefined behavior.
+2. **Soundness + existential completeness without enumeration:** Following the pattern already demonstrated for scheduling indices in `Silmaril.Servers.Redis.Trace` (#5861), a validator checks each command-level choice witness decidably against the current state (`none` rejects an inadmissible witness without implying UB), giving soundness (`runVM → RelSteps`) and existential completeness (`RelSteps → ∃ trace, runVM`) by induction on the relational derivation.
+3. **Material limits:** Existential completeness covers finite traces only (`May`, not `Must` without determinism or universal quantification), and rejecting an invalid witness (`none`) remains distinct from undefined behavior.

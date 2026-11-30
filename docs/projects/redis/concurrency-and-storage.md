@@ -94,7 +94,7 @@ Block read   = [(2, GET [])]
 
 Under `interleaved`, the `GET []` slips between the two `SET`s and observes `[1]`. Under `blockAtomic`, only two whole-block permutations exist—yielding `.bulk [2]` or `.null` for the `GET`—so `[.ok, .bulk [1], .ok]` is strictly excluded from `blockAtomic`.
 
-**Scope boundary (checked model vs empirical Redis transactions):** `blockAtomic` is a **scheduling abstraction** over modeled core command sequences. Full Redis `MULTI`/`EXEC`/`DISCARD`/`WATCH` transaction semantics (queue-time syntax abort vs runtime no-rollback errors, optimistic CAS invalidation on `WATCH`), Lua scripts (`EVAL`/`EVALSHA`), pipelined TCP framing, and Redis async replication / `WAIT` remain **open scope** (empirical behavior documented in [Redis Transactions](https://redis.io/docs/latest/develop/using-commands/transactions/) and [Redis Replication](https://redis.io/docs/latest/operate/oss_and_stack/management/replication/)).
+**Scope boundary (checked model vs empirical Redis transactions):** `blockAtomic` is a **scheduling abstraction** over modeled core command sequences. Standalone `MULTI`/`EXEC`/`DISCARD` queueing landed separately in #5936 ([`Transaction/Thms.lean`](../../../Silmaril/Servers/Redis/Transaction/Thms.lean), linking to `Blocks.blockAtomic` via `run_blockAtomic`), while `WATCH`/`UNWATCH` optimistic CAS, integrated `Resp`/concurrent-history transactions, Lua scripts (`EVAL`/`EVALSHA`), pipelined TCP framing, and Redis async replication / `WAIT` remain **open scope** (empirical behavior documented in [Redis Transactions](https://redis.io/docs/latest/develop/using-commands/transactions/) and [Redis Replication](https://redis.io/docs/latest/operate/oss_and_stack/management/replication/)).
 
 ---
 
