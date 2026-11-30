@@ -728,18 +728,50 @@ result sink with the existing box-deletion rule.
 [Frozen child and result handoff][source-spawn-type] ·
 [Lean fork and handoff][spawn-call-handoff] · [Lean clients][spawn-call-checks]
 
+## Finish publication
+
+The frozen protocol uses the completion flag at `c` and result cell
+at `c + 1`. The invariant has an unpublished state with flag `0`, a
+published state with flag `1` and the result cell, result ownership,
+and writer token, and a joined state holding both exclusive tokens.
+`alloc_spawn_protocol` installs the unpublished state from the
+initialized cells and full block freeability, allocating both tokens
+and returning distinct finish and join handles. The join handle
+retains freeability and the boxed result conversion.
+[Frozen invariant and handles][source-spawn-invariant] ·
+[Lean protocol][spawn-protocol-thms]
+
+`wp_finish` executes the frozen two-argument closure. It evaluates
+`c + 1` and writes the result with both phases of the non-atomic
+store. For the single SC store to `c`, the proof opens the invariant
+at the reduced mask and rejects the published and joined states by
+writer-token exclusivity. It closes the published state with flag `1`,
+the actual result cell, the supplied result predicate, and the writer
+token. The postcondition restores the full mask, returns poison, and
+frames the child pool.
+[Frozen finish code][source-spawn-finish-code] · [Frozen finish WP][source-spawn-finish-wp]
+
+`finish_result_publication` discharges the fork child's finish
+contract at the parent-index box interpretation. The checked Boolean
+client starts with initialized protocol cells, forks the checked
+`call_once` closure, and publishes its boxed result. The parent
+receives the protocol join handle and retains its pool and frame.
+[Lean client][spawn-protocol-checks]
+
 ## Remaining lifetime rules and adequacy
 
 - The source's recursive `Copy` instance remains open. Its limit step
   must preserve both persistent ownership and shared access with the
   layout-dependent masks, pool, and lifetime token.
   [Frozen Copy record][source-recursive-copy-judgment] · [Frozen Copy induction][source-fixpoint-traits]
-- The spawn library proof still needs the two-cell join state, distinct
-  finish and join handles, and publication of the parent-index result
-  through `finish_spec`. The full library theorem also needs the combined
-  outlives-static premises and join-handle boxing. General call typing
-  still needs path evaluation and loans for a nonempty borrowed-lifetime list.
-  [Frozen spawn, finish, and join protocol][source-spawn-protocol]
+- The spawn library proof still needs to compose heap allocation and
+  flag initialization with the fork fragment, the combined
+  outlives-static premises, and join-handle boxing. The join proof
+  must poll the flag with SC reads, consume the published result
+  exactly once, close the joined state, and free the full block.
+  General call typing still needs path evaluation and loans for a
+  nonempty borrowed-lifetime list.
+  [Frozen spawn and join protocol][source-spawn-protocol]
 - The CPS model has a WP adequacy bridge and closed soundness from semantic
   typing of `main`. Semantic typing proofs for the remaining language rules,
   including lifetime creation and ending, are needed to cover the source
@@ -763,6 +795,7 @@ lake build --wfail +Silmaril.Semantics.Rust.RustBelt.Lifetime.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.PackedType.Recursive.Traits.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Spawn.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Spawn.CallOnce.Checks \
+  +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Spawn.Protocol.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Checks
 scripts/check-layout.sh
@@ -862,6 +895,11 @@ scripts/check-layout.sh
 [spawn-call-rule]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Function/Thms.lean
 [spawn-call-handoff]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/CallOnce/Thms.lean
 [spawn-call-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/CallOnce/Checks.lean
+[source-spawn-invariant]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lang/lib/spawn.v#L30-51
+[source-spawn-finish-code]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lang/lib/spawn.v#L15-19
+[source-spawn-finish-wp]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lang/lib/spawn.v#L83-95
+[spawn-protocol-thms]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/Protocol/Thms.lean
+[spawn-protocol-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/Protocol/Checks.lean
 [source-arc-traits]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lib/arc.v#L201-216
 [source-shr-contractive]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/shr_bor.v#L10-54
 [source-type-bool]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/bool.v#L10-19
