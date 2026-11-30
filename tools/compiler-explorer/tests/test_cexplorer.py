@@ -84,6 +84,39 @@ class Base(unittest.TestCase):
 
 
 class Ingest(Base):
+    def test_layout_projection_requires_exact_model_binding_and_statement(self):
+        path = MANIFESTS / "compact--layout--member.json"
+        cx.ingest_manifest(self.db, path)
+        self.assertEqual(cx.problem_view(self.db, "compact/layout/member")["extra"]["problem_form"], "judgment")
+        self.assertEqual(self.statuses("compact/layout/member"),
+                         {"layout_projection": "unchecked", "core_elaboration": "unchecked"})
+        manifest = json.loads(path.read_bytes())
+        changed = copy.deepcopy(manifest)
+        changed["lean"]["bindings"] = [binding for binding in changed["lean"]["bindings"]
+                                       if binding[0] != "layout_origins"]
+        with self.assertRaisesRegex(cx.Rejected, "exact text and model artifact bindings"):
+            cx.ingest_manifest(self.db, self.write("missing-origins.json", changed))
+        changed = copy.deepcopy(manifest)
+        projection = next(obligation for obligation in changed["obligations"]
+                          if obligation["kind"] == "layout_projection")
+        projection["statement"] = "True"
+        with self.assertRaisesRegex(cx.Rejected, "not the layout_projection statement"):
+            cx.ingest_manifest(self.db, self.write("wrong-projection.json", changed))
+
+    def test_compact_model_comparisons_do_not_claim_semantic_evidence(self):
+        for name in ("compact--scalars--narrowing.json", "compact--template--doubling.json",
+                     "compact--layout-scalar--field-cast.json"):
+            path = MANIFESTS / name
+            manifest = json.loads(path.read_bytes())
+            cx.ingest_manifest(self.db, path)
+            view = cx.problem_view(self.db, manifest["id"])
+            self.assertEqual(view["extra"]["relation"]["semantics"], "none")
+            self.assertEqual(view["obligations"], [])
+            self.assertEqual(view["edges"], [])
+            self.assertFalse(view["bindings_checked"])
+            target = manifest["artifacts"][manifest["view"]["target"]]
+            self.assertEqual(cx.sha256(view["texts"]["target"].encode()), target["sha256"])
+
     def test_optional_block_identity_and_exact_viewer_entry(self):
         cx.ingest_manifest(self.db, STRAIGHT_O2)
         pid = "compiles-to/straight/O2/add3"
@@ -443,6 +476,11 @@ class Project(Base):
         self.assertNotIn('rejected', [o['status'] for o in other['obligations']])
         missing = views['programs/msort/O2']
         self.assertNotIn('proved', [o['status'] for o in missing['obligations']])
+        layout = views['compact/layout/member']
+        self.assertFalse(layout['bindings_checked'])
+        self.assertEqual({(o['id'], o['status']) for o in layout['obligations']},
+                         {('layout_projection', 'unchecked'), ('core_elaboration', 'unchecked')})
+        self.assertTrue(all('evidence' not in o for o in layout['obligations']))
         self.assertIn('not every corpus function', (output / 'index.html').read_text())
         # A repeated Pages build must refresh evidence rather than keep a prior proof.
         project = sqlite3.connect(self.tmp / 'project.sqlite')
@@ -934,7 +972,7 @@ class Server(Base):
 class ReplayTests(unittest.TestCase):
     """Exercise scheduling and failure propagation without substituting for kernel replay."""
 
-    EXPECTED_REPLAY_ROOTS = 23
+    EXPECTED_REPLAY_ROOTS = 24
 
     def run_replay(self, jobs="4", fail=""):
         with tempfile.TemporaryDirectory() as tmp:
@@ -989,6 +1027,7 @@ sys.exit(1 if module == os.environ["REPLAY_FAIL"] else 0)
                 "Silmaril.Compiler.C.Compact.Thms",
                 "CompilesToExamples.Explorer.Compact.Checks",
                 "CompilesToExamples.Explorer.Compact.Core",
+                "CompilesToExamples.CompactLayout.Checks",
             }.issubset(starts))
             self.assertCountEqual(starts, stops)
             self.assertEqual(active, 0)

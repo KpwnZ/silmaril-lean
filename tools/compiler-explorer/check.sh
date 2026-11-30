@@ -23,6 +23,7 @@ mkdir -p "$out"
   CompilesToExamples.Explorer.C2C.Runs CompilesToExamples.Explorer.TypeError CompilesToExamples.Explorer.Blocks \
   CompilesToExamples.Explorer.C2C.Elaborates \
   CompilesToExamples.Explorer.Compact.Core \
+  CompilesToExamples.CompactLayout.Checks \
   Silmaril.Compiler.Explorer.Text.Thms
 LAKE="$LAKE" tools/compiler-explorer/field-cast-runtime/check.sh
 regen="$(mktemp -d)"

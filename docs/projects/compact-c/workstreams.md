@@ -1,16 +1,17 @@
-# Workstream contracts
+# Workstream reference
 
 The shared interfaces are `Silmaril.Compiler.C.Flow.{Defs,Thms}`. Build
 dialects independently against them; do not edit the original compact codec,
 extractor, source origins or explorer manifests. Each dialect owns its
 `Decl/Expr/State/Value/Stop` types and its `Flow.Semantics` value.
+For what is currently checked, use the [capability matrix](capabilities.md).
 
 | Workstream | Module ownership and first interface | Prototype acceptance |
 | --- | --- | --- |
-| **C1: flow (this milestone)** | `Silmaril.Compiler.C.Flow.{Defs,Thms}`, `Silmaril.Compiler.C.Compact.Flow.{Defs,Thms,Examples}`, `Silmaril.Proofs.Compiler.C.{Flow,CompactFlow}`. | Checked declaration/body laws and conservative signed-int adapter; exact v1 artifact and proof bindings unchanged. |
-| **C2: layout and pointers** | `Silmaril.Compiler.C.Compact.Layout.{Defs,Thms,Codec}`; proofs in `Silmaril.Proofs.Compiler.C.CompactLayout`. Start with `Layout.semantics : Flow.Semantics Layout.Decl Layout.Expr Layout.State Layout.Value Layout.Stop` under a fixed target ABI. The state relation must carry live object IDs, paths/offsets, bounds, and initialized byte or field observations. | One naturally aligned fixed struct with two integer fields, member read, `sizeof` of a complete type and `offsetof` of a named direct member; prove agreement with the existing layout operations under the ABI. For pointer addition, start with a fixed array, typed stride, signed index, and same live array provenance: one-past may be formed, never loaded. Prove a bounded address/field calculation lemma and check a source fixture through Ail/Core where supported. Refuse cross-object uses, dead objects, out-of-bounds or unaligned dereferences, pointer–integer round trips, bit-fields, flexible arrays, unions, packed layout, VLAs and observable block-scope cleanup. A flat address match alone is insufficient. |
-| **C3: scalars and casts** | `Silmaril.Compiler.C.Compact.Scalar.{Defs,Thms,Codec}`; proofs in `Silmaril.Proofs.Compiler.C.CompactScalar`. Start with `Scalar.semantics : Flow.Semantics Scalar.Decl Scalar.Expr Scalar.State Scalar.Value Scalar.Stop`. Keep typed expressions and slots local to the dialect, with a checked package or explicit signed-int result projection at the boundary. | Prove a C0 evaluation law for accepted typed integer literals and casts, with initialized entries, fuel and cast-definedness premises. Cover unsigned narrowing and a refused or explicitly profiled out-of-range signed conversion. For Core, check concrete binary64 parameter operations and named narrow `char[]` initialization and decay where supported. Include positive and refused cases; do not claim a generic floating-point or string bridge. |
-| **C4: kinded holes** | Reserve `Silmaril.Compiler.C.Compact.Template.{Defs,Thms,Codec}`; proofs in `Silmaril.Proofs.Compiler.C.CompactTemplate`. No dependency from C2/C3. Start with distinct expression and statement IDs carrying expected type/context or a statement entry/exit contract. Supply a checked `instantiate : Template → Filling → Except Rejection (Flow.Body Decl Expr)` for **one** dialect first. | Show substitution respects lexical slot scopes (no accidental capture), repeated holes use the same filling, and expression vs statement fills are not interchangeable. Prove a concrete theorem quantified over **all** fillings satisfying local semantic contracts and all related entries, reusing sequence/branch laws. Include one typed expression fill and one statement fill, with negative kind and scope cases. Not C++ templates, deduction, or preprocessing. |
+| **Shared Flow** | `Silmaril.Compiler.C.Flow.{Defs,Thms}`, `Silmaril.Compiler.C.Compact.Flow.{Defs,Thms,Examples}`, `Silmaril.Proofs.Compiler.C.{Flow,CompactFlow}`. | Check declaration and body laws and preserve the exact v1 artifact and proof bindings through the signed-int adapter. |
+| **Layout and pointers** | `Silmaril.Compiler.C.Compact.Layout.{Defs,Thms,Codec}` with proofs in `Silmaril.Proofs.Compiler.C.CompactLayout`. `Layout.semantics : Flow.Semantics Layout.Decl Layout.Expr Layout.State Layout.Value Layout.Stop` uses a fixed target ABI. | Relate live object IDs, member offsets, bounds and initialization. Check a struct field read through Ail/Core. Bound pointer addition by the same live array, allowing formation at one-past and requiring a live cell for a load. |
+| **Scalars and casts** | `Silmaril.Compiler.C.Compact.Scalar.{Defs,Thms,Codec}` with proofs in `Silmaril.Proofs.Compiler.C.CompactScalar`. `Scalar.semantics : Flow.Semantics Scalar.Decl Scalar.ErasedExpr Scalar.State Scalar.Value Scalar.Stop` evaluates erased terms. `Scalar.ErasedExpr.admit` checks scope and the expected result type. | Cover integer casts with initialized entries, fuel and the chosen conversion profile. Check concrete Core binary64 parameter operations and named `char[]` initialization and decay. |
+| **Kinded holes** | `Silmaril.Compiler.C.Compact.Template.{Defs,Thms,Codec}` with proofs in `Silmaril.Proofs.Compiler.C.CompactTemplate`. `Program.instantiate : Program → Filling → Except String (Flow.Body Unit Compact.Expr)` checks the signed-int dialect. | Check expression and statement IDs, slot prefixes and one fill per ID. Use local semantic premises for pairwise agreement. The doubling theorem additionally requires a valid entry, value bounds and fallthrough with the extended store. |
 
 The pinned [Core floating model](../../../Silmaril/Cerberus/Floating/Defs.lean)
 uses binary64 for all real C types, with nearest-even rounding and gradual
@@ -25,16 +26,12 @@ anonymous literal pooling or identity.
 
 ## Handoff and integration
 
-1. Start C2 and C3 in parallel from C1. No common sum type, global type registry or
-   layout/scalar cross-import is required. Use distinct module and fixture
-   directories (`examples/compiles-to/compact-layout/` and
-   `examples/compiles-to/compact-scalar/`). Keep parser coverage, capability
-   rejection and runtime errors distinct.
-2. Once both independently have a working model, choose shared value/storage
-   representation at integration, not now. The first joint exercise is a
-   typed read of a struct field followed by a scalar cast, with explicit
-   intermediate value/state relations and a same-source Ail/Core check. If a
-   capability cannot be combined without losing provenance, leave it refused.
+1. Layout and Scalar have separate module and fixture directories
+   (`examples/compiles-to/compact-layout/` and `tests/cerberus/compact-c-scalars/`).
+   Keep parser coverage, capability rejection and runtime errors distinct.
+2. The [joint adapter](layout-scalar.md) passes an initialized signed-int field
+   observation to Scalar slot 0 through an explicit state relation. It
+   preserves the Layout object table and uses each dialect's own value type.
 3. Use a dialect-specific, versioned S-expression encoding and test exact
    roundtrips and malformed documents. Add a separate origin map for fresh
    occurrences. Bind exact bytes to Lean declarations before a viewer badge

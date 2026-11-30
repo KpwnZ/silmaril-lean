@@ -24,6 +24,36 @@ async function getJSON(url) {
 
 function groupOf(id) { return id.split("/").slice(0, 2).join("/"); }
 
+function updateLocation() {
+  const url = new URL(location.href);
+  url.searchParams.set("problem", state.problem.id);
+  url.searchParams.set("source", state.show.source);
+  url.searchParams.set("target", state.show.target);
+  url.searchParams.set("mode", state.mode);
+  if (url.href !== location.href) history.replaceState(history.state, "", url);
+}
+
+const signedExamples = new Map([
+  ["compiles-to/straight/O0/add3", "Signed int · add3"],
+  ["compiles-to/branch/O0/max2", "Signed int · max2"],
+]);
+
+function initCompactPicker(prog) {
+  const picker = $("compact-example");
+  for (const problem of state.list) {
+    const label = signedExamples.get(problem.id);
+    if (label || problem.id.startsWith("compact/")) picker.append(new Option(label || problem.title, problem.id));
+  }
+  $("compact-picker").hidden = picker.options.length < 2;
+  picker.onchange = () => {
+    const id = picker.value;
+    if (!id) return;
+    prog.value = groupOf(id);
+    fillBuilds(id);
+    load(id, signedExamples.has(id) ? "compact" : undefined);
+  };
+}
+
 async function init() {
   if (await initEquivalence()) return;
   if (await initCorpus()) return;
@@ -31,16 +61,17 @@ async function init() {
   const groups = [...new Set(state.list.map((p) => groupOf(p.id)))];
   const prog = $("program");
   for (const g of groups) prog.append(new Option(g, g));
+  initCompactPicker(prog);
   const params = new URLSearchParams(location.search);
   const want = params.get("problem");
   if (want && state.list.some((p) => p.id === want)) prog.value = groupOf(want);
   prog.onchange = () => { fillBuilds(); load($("build").value); };
   $("build").onchange = () => load($("build").value);
-  $("mode").onchange = () => { state.mode = $("mode").value; render(); };
+  $("mode").onchange = () => { state.mode = $("mode").value; updateLocation(); render(); };
   const mode = params.get("mode");
   if (mode === "semantic" || mode === "navigation") { state.mode = mode; $("mode").value = mode; }
   for (const side of ["source", "target"]) {
-    $(`${side}-show`).onchange = () => { state.show[side] = $(`${side}-show`).value; render(); };
+    $(`${side}-show`).onchange = () => { state.show[side] = $(`${side}-show`).value; updateLocation(); render(); };
     $(`${side}-exact`).onchange = render;
   }
   fillBuilds(want);
@@ -64,6 +95,7 @@ async function load(id, source, target) {
   const problem = await getJSON(state.list.find(p => p.id === id)?.static_path || ("api/problems/" + encodeURIComponent(id)));
   if (generation !== loadGeneration) return;
   state.problem = problem;
+  $("compact-example").value = [...$("compact-example").options].some(option => option.value === id) ? id : "";
   state.locked = null;
   state.pretty = new Map();
   const mode = $("mode");
@@ -81,6 +113,7 @@ async function load(id, source, target) {
     sel.disabled = alts.length < 2;
     $(`${side}-exact`).checked = false;
   }
+  updateLocation();
   render();
 }
 
@@ -99,7 +132,8 @@ function render() {
     const role = state.show[side];
     const exact = text[side];
     if (!state.pretty.has(role)) {
-      state.pretty.set(role, langOf(p.artifacts[role]?.media) === "sexp" ? prettySexp(exact, role === "compact" ? 64 : 88) : null);
+      state.pretty.set(role, langOf(p.artifacts[role]?.media) === "sexp"
+        ? prettySexp(exact, /^\s*\(compact-/.test(exact) ? 64 : 88) : null);
     }
     const pretty = state.pretty.get(role);
     const showPretty = pretty !== null && !$(`${side}-exact`).checked;
@@ -234,6 +268,10 @@ function info(text) {
 function showSelection(ids) {
   const box = $("selection");
   box.replaceChildren(el("h2", null, "Selection"));
+  if (!state.problem.edges.length) {
+    box.append(el("p", "muted", "No fragment coordinate links are recorded for these artifacts."));
+    return;
+  }
   if (!state.linked) {
     box.append(el("p", "muted", "Switch both panes back to their primary representations to show fragment links. Other stages do not use those byte coordinates."));
     return;
@@ -276,6 +314,7 @@ const KINDS = {
   operand_types: ["What types does the text give?", "The kernel checks that the restricted recognizer reads these types from the displayed source."],
   elaboration: ["Core function extraction", "The modeled function is extracted from the elaboration of this typed Ail; this does not prove the frontend."],
   core_elaboration: ["Source Ail → Core", "The elaborator returns the exact bound source Core from the bound typed Ail."],
+  layout_projection: ["Typed Ail → compact layout", "The fixture projection returns the exact bound layout tree and origin table."],
   target_core_elaboration: ["Target Ail → Core", "The elaborator returns the exact bound target Core from the bound typed Ail."],
   decoding: ["Disassembly", "The Lean decoder's listing is the decoding of these bytes."],
   artifact: ["Bytes = object", "The function's bytes are its symbol's code in the registered object."],
@@ -336,7 +375,9 @@ function drawQuestions(p) {
   const shown = p.obligations.filter((o) => MAIN.includes(o.kind) && !(x.problem_form === "relation" && o.status === "unsupported"));
   shown.sort((a, b) => MAIN.indexOf(a.kind) - MAIN.indexOf(b.kind));
   for (const o of shown) box.append(obligationRow(o, false, true));
-  if (!shown.length) box.append(el("p", "muted", "No statement is attempted for this problem."));
+  if (!shown.length) box.append(el("p", "muted", p.obligations.length
+    ? "No whole-program claim is stated here. See the supporting obligations."
+    : "No statement is attempted for this comparison."));
   const ed = p.questions.edges;
   if (ed.listed) {
     const r = el("div", "obl");
