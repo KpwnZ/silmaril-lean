@@ -500,7 +500,7 @@ structure Plan (argument operand : Type) where
   test : Test operand
 
 def isCall {scope : Scope} : CallArgument scope → Bool
-  | .call .. | .attributeCall .. => true
+  | .call _ _ [] | .attributeCall .. => true
   | _ => false
 
 inductive Translation (scope : Scope) :
