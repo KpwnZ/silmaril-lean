@@ -144,6 +144,7 @@ CHECK_TARGETS += +Silmaril.SSA.LambdaRTL.ModuleTranslation.Checks
 CHECK_TARGETS += +Silmaril.Semantics.RelationSandwich.Checks
 CHECK_TARGETS += +Silmaril.Computability.CappedSpace.Examples
 CHECK_TARGETS += +Silmaril.Computability.CappedSpace.TapeWindow.Examples
+CHECK_TARGETS += +Silmaril.Computability.CappedSpace.VisitedCells.Examples
 CHECK_TARGETS += +Silmaril.Elf.Corpus.SqliteLeaves.TranslationCeiling.SandwichChecks
 CHECK_TARGETS += +Silmaril.Semantics.TranslationCeiling.Thms +Silmaril.Logic.Inst.TranslationCeiling.Thms
 CHECK_TARGETS += +Silmaril.Elf.Corpus.SqliteLeaves.TranslationCeiling.Checks
