@@ -1,4 +1,5 @@
 module
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Thms
 
@@ -3729,5 +3730,92 @@ private theorem branch_literal_fair (safe : Fork.Finite.Safe spinProgram (branch
 
 end ParentChildForks
 end GrowingSpin
+
+section ProtectedGrowthBridge
+
+
+open Fork.Family.Spin.Tree.ProtectedBridge
+open Readers.Loop.Scoped.Protected (LiveFrame Local)
+
+private def returningBirth : Fork.Family.Plan :=
+  ⟨[], [], .val [], .val [], .val [], .val []⟩
+
+private def withPendingBirth (main : PhaseScheduler.Slot) : Example18.Pool :=
+  pool main [.inl (seq (.fork returningBirth.childT) returningBirth.parentT), .inl Readers.Loop.call]
+
+-- Start at the exact live read-compatible heap of the checked aliased client.
+-- The fork is selected while the protector is live, then main closes before
+-- the parent peer discards the fork result. Both peer returns are observable.
+private theorem protected_birth_client :
+    ∃ (m : PhaseScheduler.Model) (child : CallId) (via : Sparse.NumericTag)
+      (t s bornT bornS lastT lastS : Example18.Pool),
+      LiveFrame m reborrowSite (fun _ => False) child via t.state s.state ∧
+      Fork.Step m.targetProgram t 1 [.val []] bornT ∧ Fork.Step m.sourceProgram s 1 [.val []] bornS ∧
+      LiveFrame m reborrowSite (fun _ => False) child via bornT.state bornS.state ∧
+      Fork.Finite.Steps m.targetProgram bornT [0, 1] lastT ∧
+      Fork.Finite.Steps m.sourceProgram bornS [0, 1] lastS ∧
+      Callee.Read.Scoped.Protected.Released child lastT.state lastS.state ∧
+      (Callee.Read.Scoped.Protected.ChildOwners m q.location q.tag via child).erase child = m.owners ∧
+      AtCaller (Local m reborrowSite (fun _ => False)) lastT lastS ∧
+      ∀ i, i = 1 ∨ i = 3 →
+        lastT.threads[i]? = some (.inr (.val [])) ∧ lastS.threads[i]? = some (.inr (.val [])) ∧
+        PhaseScheduler.Peer.Adapter.Observes m i lastT (.val []) lastS (.val []) := by
+  obtain ⟨block, atFT, atFS, _, _, live, parent, _, _, _⟩ := reborrow_client
+  let m := Scheduled.model reborrowProgram reborrowProgram (fun _ => False) Eq Eq view owners aliased
+    (1, 0) 1 block (.val []) (.val []) (.val []) (.val [])
+  let child := atFS.nextCall
+  let via := atFS.nextTag
+  let code := Callee.Read.Scoped.exit child (.pointer q.location via)
+  let t := withPendingBirth (.inl (seq code m.restFT), childAfterPeer atFT child)
+  let s := withPendingBirth (.inl (seq code m.restFS), childAfterPeer atFS child)
+  have held : LiveFrame m reborrowSite (fun _ => False) child via t.state s.state :=
+    ⟨live, fun _ impossible => impossible.elim, parent⟩
+  have atT : t.threads[0]? = some (.inl (seq code m.restFT)) := rfl
+  have atS : s.threads[0]? = some (.inl (seq code m.restFS)) := rfl
+  have caller : AtCaller (Local m reborrowSite (fun _ => False)) t s :=
+    ⟨_, _, atT, atS, .live .close held⟩
+  have policy : Policy m [[], []] := by
+    constructor
+    · intro j f found p mem
+      have bound := (List.getElem?_eq_some_iff.mp found).1
+      have casesJ : j = 0 ∨ j = 1 := by change j < 2 at bound; omega
+      rcases casesJ with rfl | rfl <;> simp_all
+    · intro i j a b fa fb apart p q pa qb
+      have bound := (List.getElem?_eq_some_iff.mp fa).1
+      have casesI : i = 0 ∨ i = 1 := by change i < 2 at bound; omega
+      rcases casesI with rfl | rfl <;> simp_all
+  have cert : Fork.Family.Certified m [[], []] 0 returningBirth t s :=
+    ⟨⟨rfl, by simp [returningBirth]⟩, rfl, rfl, .done, .done⟩
+  have forkT := Fork.fork_selected (program := m.targetProgram) cert.target
+  obtain ⟨_, _, bornS, birth, _, mainPeerT, mainPeerS⟩ :=
+    match_certified_birth policy cert rfl caller forkT
+  let bornT := Fork.replaceAndAppend t 1 (.inl (seq (.val [.poison]) returningBirth.parentT)) t.state [.val []]
+  have liveAfter : LiveFrame m reborrowSite (fun _ => False) child via bornT.state bornS.state := by
+    exact birth.states.2.symm ▸ held
+  have lookups := birth.oldLookups 0 (by change 0 < 3; decide) (by decide)
+  obtain ⟨closedT, closedS, closeT, closeS, resumed, released, ownerMap, unchanged⟩ :=
+    close_caller (borrow := reborrowSite) liveAfter (fun _ h => h.elim) (lookups.1.trans atT) (lookups.2.trans atS)
+  have returnT := Fork.Family.Spin.Tree.bind_selected (program := m.targetProgram) ((unchanged 1 (by decide)).1.trans mainPeerT)
+  have returnS := Fork.Family.Spin.Tree.bind_selected (program := m.sourceProgram) ((unchanged 1 (by decide)).2.trans mainPeerS)
+  let lastT := closedT.replace 1 (.inr (.val [])) closedT.state
+  let lastS := closedS.replace 1 (.inr (.val [])) closedS.state
+  have stays : AtCaller (Local m reborrowSite (fun _ => False)) lastT lastS := by
+    obtain ⟨a, b, aT, aS, phase⟩ := resumed
+    exact ⟨a, b, (List.getElem?_set_ne (by decide : 1 ≠ 0)).trans aT,
+      (List.getElem?_set_ne (by decide : 1 ≠ 0)).trans aS, phase⟩
+  refine ⟨m, child, via, t, s, bornT, bornS, lastT, lastS, held, forkT, birth.sourceStep, liveAfter,
+    .cons closeT (.cons returnT .refl), .cons closeS (.cons returnS .refl), released, ownerMap, stays, ?_⟩
+  intro i slot
+  have obs : PhaseScheduler.Peer.Adapter.Observes m i lastT (.val []) lastS (.val []) :=
+    ⟨rfl, rfl, fun zero => by rcases slot with rfl | rfl <;> omega⟩
+  rcases slot with rfl | rfl
+  · exact ⟨List.getElem?_set_self (List.getElem?_eq_some_iff.mp ((unchanged 1 (by decide)).1.trans mainPeerT)).1,
+      List.getElem?_set_self (List.getElem?_eq_some_iff.mp ((unchanged 1 (by decide)).2.trans mainPeerS)).1, obs⟩
+  · exact ⟨(List.getElem?_set_ne (by decide : 1 ≠ 3)).trans
+        ((unchanged 3 (by decide)).1.trans birth.childSlots.1),
+      (List.getElem?_set_ne (by decide : 1 ≠ 3)).trans
+        ((unchanged 3 (by decide)).2.trans birth.childSlots.2), obs⟩
+
+end ProtectedGrowthBridge
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools
