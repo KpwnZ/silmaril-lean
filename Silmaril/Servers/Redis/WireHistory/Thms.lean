@@ -50,6 +50,17 @@ theorem decode_iff (argv : List Bytes) (request : Request) :
     decode argv = .ok request ↔ Parses argv request :=
   Proofs.Servers.Redis.WireHistory.decode_iff argv request
 
+/-- Extension admission preserves the selected family's request injection. -/
+theorem routeWith_iff {Base Added Req BaseErr AddedErr : Type}
+    (base : List Bytes → Except BaseErr Base) (added : List Bytes → Option (Except AddedErr Added))
+    (ofBase : Base → Req) (ofAdded : Added → Req) (argv : List Bytes) (request : Req) :
+    routeWith base added ofBase ofAdded argv = .ok request ↔
+      (added argv = none ∧ ∃ command, base argv = .ok command ∧ ofBase command = request) ∨
+      (∃ command, added argv = some (.ok command) ∧ ofAdded command = request) := by
+  cases selected : added argv with
+  | none => cases inherited : base argv <;> simp [routeWith, selected, inherited, Except.map, Except.mapError]
+  | some result => cases result <;> simp [routeWith, selected, Except.map, Except.mapError]
+
 theorem stepWith_ofList (limits : Limits) (store : Data.Store)
     (request : Data.Lists.Request) (choice : List Bytes) :
     stepWith limits store (ofList request) choice =
@@ -123,6 +134,17 @@ theorem decodeLogWith_iff {Req Err : Type} {decodeArgv : List Bytes → Except E
 theorem decodeLog_iff (client : Nat) (bytes : Bytes) (slots : List Slot) (calls : History Request) :
     decodeLog client bytes slots = some calls ↔ Decodes client bytes slots calls :=
   Proofs.Servers.Redis.WireHistory.decodeLog_iff client bytes slots calls
+
+/-- A composed unbatched router and its typed handler admit the same identified
+logs, concrete replies and entire final stores. -/
+theorem wireOutcomesWith_iff {Req Err : Type} {decodeArgv : List Bytes → Except Err Req}
+    (step typed : State.Atomic Data.Store Req Response) (agrees : step = typed)
+    (initial : Data.Store) (clients : List ClientLog) (reply : Nat → Response)
+    (outcome : Outcome Req Response) :
+    (∃ choices, wireReplayWith decodeArgv step initial clients reply choices outcome) ↔
+      ∃ history, completeWith decodeArgv clients reply = some history ∧
+        Data.AdmissibleHistory.admissible typed initial history outcome :=
+  Proofs.Servers.Redis.WireHistory.wireOutcomesWith_iff step typed agrees initial clients reply outcome
 
 /-- For every scheduler choice list, replay keeps the same identified log, concrete replies
 and entire ending store as typed replay of the decoded completed history. -/

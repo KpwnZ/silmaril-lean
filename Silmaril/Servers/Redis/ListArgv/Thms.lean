@@ -14,6 +14,11 @@ theorem lookup_name_iff (word : Bytes) (name : Name) :
 
 open Data.Lists (Request)
 
+/-- Decimal spelling without imposing a machine width. -/
+theorem decimal_iff (word : Bytes) (value : Int) :
+    decimal? word = some value ↔ Grammar.Decimal word value :=
+  Proofs.Servers.Redis.ListArgv.decimal_iff word value
+
 /-- The signed conversion accepts precisely the bounded canonical decimal spellings. -/
 theorem signed_iff (word : Bytes) (value : Int) :
     signed? word = some value ↔ Grammar.Signed word value :=

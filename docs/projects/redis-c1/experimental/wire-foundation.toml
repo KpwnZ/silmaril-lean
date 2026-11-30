@@ -1,0 +1,59 @@
+schema = 1
+status = "experimental"
+release = "8.12.0"
+server_commit = "215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2"
+reference = "../reference.json"
+inventory = "../inventory.json"
+typed_family = "../data-bindings.toml"
+profile = "wire-foundation.md"
+upstream_refinement = "unproved"
+
+[forms]
+get = "GET key"
+set = "SET key value"
+del = "DEL key [key ...]"
+append = "APPEND key value"
+strlen = "STRLEN key"
+getrange = "GETRANGE key start end"
+setrange = "SETRANGE key offset value"
+mget = "MGET key [key ...]"
+mset = "MSET key value [key value ...]"
+
+[counts]
+added_mixed_forms = 9
+added_mixed_names = 8
+first_byte_routes = ["append", "strlen", "getrange", "setrange", "mget", "mset"]
+mixed_unbatched_names = 69
+mixed_clean_exec_names_with_controls = 71
+
+[model]
+framing = "Silmaril.Servers.Redis.Wire.readFrame"
+argv = "Silmaril.Servers.Redis.FoundationArgv.decode"
+router = "Silmaril.Servers.Redis.WireHistory.Foundation.decode"
+handler = "Silmaril.Servers.Redis.Data.step"
+unbatched = "Silmaril.Servers.Redis.WireHistory.Foundation.wireReplay"
+clean_exec = "Silmaril.Servers.Redis.WireExec.Foundation.wireReplay"
+reuses = ["Syntax.parse", "ListArgv.decimal?", "StringArgv.Internal.readPairs", "WireExec.replay_execWith"]
+exclusions = [
+  "Noncanonical range integers and malformed argv in clean logs",
+  "SET options outside the inherited StringArgv grammar, including expiry, KEEPTTL and repeated GET",
+  "WATCH, DISCARD, dirty queues, expiry, Cluster, ACLs, response encoding, network transport and VM execution",
+]
+
+[evidence]
+router = "Silmaril/Servers/Redis/WireHistory/Foundation/Thms.lean"
+exec = "Silmaril/Servers/Redis/WireExec/Foundation/Thms.lean"
+checks = "Silmaril/Servers/Redis/WireExec/Foundation/Checks.lean"
+axioms = "tests/servers/redis-data/WireFoundationAxioms.lean"
+witnesses = ["execReplay", "unbatchedReplay", "fifoOccurrences", "rejectionBoundaries"]
+
+[empirical]
+fixture = "tests/servers/redis-data/WireFoundationDifferential.lean"
+runner = "tests/servers/redis-data/check_wire_foundation.py"
+runtime_pin = "../reference.json#runtime.image"
+observations = [
+  "Exact Lean-generated multibulk and inline requests, RESP2 replies, complete finite fixture store and DBSIZE",
+  "Plain SET overwrite, retained SET XX GET, binary payloads, duplicate MGET/MSET/DEL and range error precedence",
+  "Malformed SET arity/options, Redis-only repeated GET and KEEPTTL, odd MSET pairs and noncanonical range operands",
+  "Exact Lean frame suffix and the pinned Redis follow-up GET after each excluded form",
+]

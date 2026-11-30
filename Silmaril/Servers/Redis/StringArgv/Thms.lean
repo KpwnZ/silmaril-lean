@@ -8,6 +8,11 @@ public section
 
 namespace Silmaril.Servers.Redis.StringArgv
 
+/-- Reading an even-length tail preserves pair order and multiplicity. -/
+theorem pairs_iff {args : List Bytes} {pairs : List (Key × Bytes)} :
+    Internal.readPairs args [] = some pairs ↔ Grammar.Pairs args pairs :=
+  Proofs.Servers.Redis.StringArgv.pairs_iff
+
 /-- The decoder accepts exactly the grammatical argv for the returned typed command. -/
 theorem decode_iff (argv : List Bytes) (request : Data.Strings.Command) :
     decode argv = .ok request ↔ Parses argv request :=
