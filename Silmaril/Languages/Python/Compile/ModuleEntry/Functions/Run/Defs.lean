@@ -292,8 +292,8 @@ def tupleBinding (session : Session) : Option Core.Module.TupleDispatch.TypeBind
     | .none => .noneValue
     | .int _ | .bool _ | .float64 _ | .text _ | .tuple _ | .tupleObject _
     | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObject _ => .nonCallable
-    | .linkedInstance _ => .nonCallable
-    | .exceptionClass _ | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper => .outsideProfile
+    | .linkedInstance _ | .tupleIterator _ | .tupleIteratorData _ => .nonCallable
+    | .exceptionClass _ | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper | .stockIterator _ => .outsideProfile
 
 def tupleLookup (session : Session) : TupleChain.Lookup :=
   ⟨fun _ => tupleBinding session, fun name => (session.globals name).map TupleChain.Compared.ofClosure⟩
@@ -423,7 +423,7 @@ def Completion.isPythonError : Completion → Bool
 def raiseValue : Value → ExceptionalTry.RaiseValue
   | .exceptionClass kind => .stockClass kind
   | .exceptionInstance value => .exceptionInstance value
-  | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper => .otherCallable
+  | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper | .stockIterator _ => .otherCallable
   | _ => .nonCallable
 
 def raiseText? : Value → Option Core.Text

@@ -254,6 +254,7 @@ def exceptionTypeName : ExceptionClass → String
   | .zeroDivisionError => "ZeroDivisionError"
   | .overflowError => "OverflowError"
   | .runtimeError => "RuntimeError"
+  | .stopIteration => "StopIteration"
 
 def valueTypeName (heap : Heap) : Value → Option String
   | .int _ => some "int"
@@ -265,13 +266,14 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .boundMethod _ => some "method"
   | .tuple _ | .tupleObject _ => some "tuple"
   | .dictionary _ => some "dict"
-  | .stockHasattr | .stockIsinstance => some "builtin_function_or_method"
+  | .stockHasattr | .stockIsinstance | .stockIterator _ => some "builtin_function_or_method"
+  | .tupleIterator _ => some "tuple_iterator"
   | .stockObject _ => some "object"
   | .stockObjectClass | .stockTypeClass | .stockStrClass | .linkedClass _ | .exceptionClass _ => some "type"
   | .linkedInstance instanceValue => (instanceParts heap instanceValue).toOption.map
       fun (definition, _, _) => definition.name
   | .exceptionInstance exception => some (exceptionTypeName exception.classify)
-  | .dictionaryData _ | .linkedInstanceData .. => none
+  | .dictionaryData _ | .linkedInstanceData .. | .tupleIteratorData _ => none
 
 def finishInitializer (heap : Heap) (instanceValue : LinkedInstance) :
     Value → Except Failure Value

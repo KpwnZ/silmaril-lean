@@ -56,11 +56,10 @@ inductive Identity where
 fresh allocation stores its payload. A closed origin stores its descriptor. -/
 def identify (heap : Heap) : Value → Option Identity
   | .tuple [] | .tupleObject ⟨none, []⟩ => some .empty
-  | .tupleObject (descriptor@⟨some address, first :: rest⟩) =>
-    match heap.lookup ⟨address⟩ with
-    | some (some (.tuple stored)) => if stored = first :: rest then some (.allocated address) else none
-    | some (some (.tupleObject saved)) => if saved = descriptor then some (.origin address) else none
-    | _ => none
+  | .tupleObject (descriptor@⟨some address, _ :: _⟩) =>
+    (heap.tupleWitness? descriptor).map fun
+      | .allocated => .allocated address
+      | .origin => .origin address
   | _ => none
 
 /-- A saved origin proves only positive identity. Separate origin

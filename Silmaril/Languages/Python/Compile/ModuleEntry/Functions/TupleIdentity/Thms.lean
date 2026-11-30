@@ -13,17 +13,17 @@ theorem identify_empty (heap : Heap) : identify heap (.tuple []) = some .empty :
 theorem identify_allocation (heap : Heap) (head : Core.Module.TupleDispatch.Element) (tail : List Core.Module.TupleDispatch.Element) :
     let (cell, reached) := heap.allocate (.tuple (head :: tail))
     identify reached (.tupleObject ⟨some cell.address, head :: tail⟩) = some (.allocated cell.address) := by
-  simp [identify, Heap.allocate, Heap.lookup, Heap.reserve]
+  simp [identify, Heap.tupleWitness?, Heap.allocate, Heap.lookup, Heap.reserve]
 
 theorem identify_savedOrigin (heap : Heap) (head : Core.Module.TupleDispatch.Element) (tail : List Core.Module.TupleDispatch.Element) :
     let (descriptor, reached) := heap.saveTupleOrigin head tail
     identify reached (.tupleObject descriptor) = some (.origin heap.next) := by
-  simp [Heap.saveTupleOrigin, identify, Heap.allocate, Heap.lookup, Heap.reserve]
+  simp [Heap.saveTupleOrigin, identify, Heap.tupleWitness?, Heap.allocate, Heap.lookup, Heap.reserve]
 
 theorem identify_missing {heap : Heap} {address : Nat} (head : Core.Module.TupleDispatch.Element) (tail : List Core.Module.TupleDispatch.Element)
     (missing : heap.lookup ⟨address⟩ = none) :
     identify heap (.tupleObject ⟨some address, head :: tail⟩) = none := by
-  simp [identify, missing]
+  simp [identify, Heap.tupleWitness?, missing]
 
 theorem compare_identified (heap : Heap) (left right : Operand) (operator : Core.Module.IdentityOperator)
     {first second : Value} {one two : Identity}

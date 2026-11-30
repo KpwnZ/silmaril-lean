@@ -180,11 +180,11 @@ def truth (value : Value) (heap : Heap := .empty) : Bool :=
   | .listObject object => !object.contents.isEmpty
   | .exceptionClass _ | .exceptionInstance _ | .helper _ | .builtin _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ => true
   | .function closure => (Core.Closure.Value.function closure).truth heap
-  | .boundMethod _ => true
+  | .boundMethod _ | .tupleIterator _ => true
   | .returnedTuple items => !items.isEmpty
   | .tupleObject object => !object.contents.isEmpty
   | .dictionary object => (Core.Closure.Value.dictionary object).truth heap
-  | .dictionaryData _ | .linkedInstanceData .. => false
+  | .dictionaryData _ | .linkedInstanceData .. | .tupleIteratorData _ => false
 
 def assertTruthAs (expected : Bool) (value : Value) (heap : Heap := .empty) : Except Failure Unit :=
   if truth value heap = expected then .ok () else .error (.raised (.assertionError .empty))
@@ -239,7 +239,8 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .tupleObject object => some (.tupleObject object)
   | .dictionary object => some (.dictionary object)
   | .dictionaryData entries => some (.dictionaryData entries)
-  | .linkedInstanceData .. => none
+  | .linkedInstanceData .. | .tupleIteratorData _ => none
+  | .tupleIterator identity => some (.tupleIterator identity)
   | .stockObjectClass => some .stockObjectClass
   | .stockTypeClass => some .stockTypeClass
   | .stockObject identity => some (.stockObject identity)
@@ -256,6 +257,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .builtin .hasattr => some .stockHasattr
   | .builtin .isinstance => some .stockIsinstance
   | .builtin .str => some .stockStrClass
+  | .builtin (.iterator operation) => some (.stockIterator operation)
   | .helper _ | .builtin _ | .listObject _ => none
 
 def seededValue : Core.Closure.Value → Value
@@ -286,6 +288,9 @@ def seededValue : Core.Closure.Value → Value
   | .stockHasattr => .builtin .hasattr
   | .stockIsinstance => .builtin .isinstance
   | .stockStrClass => .builtin .str
+  | .stockIterator operation => .builtin (.iterator operation)
+  | .tupleIterator identity => .tupleIterator identity
+  | .tupleIteratorData remaining => .tupleIteratorData remaining
 
 /-- Project only the builtin table entry used by LOAD_BUILD_CLASS. -/
 def classBuilder (space : Namespace) : Core.Closure.Class.Builder :=
@@ -400,10 +405,21 @@ def invokeCallback (space : Namespace) (context : CallContext)
   let invocation := callbackInvocation space context.heap closure
   observeCallback space expectation (invocation.runPrefix context.table context.fuel).2.state
 
+def invokeStockIterator (heap : Heap) (operation : Core.Closure.IteratorOperation)
+    (arguments : List Value) : CallObservation × Heap :=
+  match arguments.mapM ordinaryValue? with
+  | none => (⟨.error .unsupported, none⟩, heap)
+  | some values =>
+    match Core.Closure.Executor.invokeImmediate .ordinary heap values (.stockIterator operation) with
+    | .ok value reached => (⟨.ok (seededValue value), none⟩, reached)
+    | .error (.defined error) reached => (⟨.error (.raised (.runtime error)), none⟩, reached)
+    | .error _ reached => (⟨.error .unsupported, none⟩, reached)
+
 /-- A stock text conversion materializes one tuple element per stored
 Python code point. Scalar helper dispatch keeps its existing receipts. -/
 def invokeDescriptor (heap : Heap) (callee : Value) (arguments : List Value) : CallObservation × Heap :=
   match callee, arguments with
+  | .builtin (.iterator operation), values => invokeStockIterator heap operation values
   | .builtin .tuple, [.text text] =>
     let (value, reached) := heap.materializeFreshTuple (text.singletons.map .text)
     (⟨.ok (seededValue value), none⟩, reached)
@@ -494,6 +510,8 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok .stockTypeClass) | .finished heap (.ok .stockHasattr) | .finished heap (.ok .stockIsinstance)
   | .finished heap (.ok .assertFalseHelper) | .finished heap (.ok .assertFailHelper)
   | .finished heap (.ok (.linkedClass _)) | .finished heap (.ok (.linkedInstance _))
+  | .finished heap (.ok (.stockIterator _)) | .finished heap (.ok (.tupleIterator _))
+  | .finished heap (.ok (.tupleIteratorData _))
   | .finished heap (.ok .stockStrClass) | .finished heap (.ok .assertInHelper)
   | .finished heap (.ok (.boundMethod _)) =>
     (.ok ⟨.error .unsupported, none⟩, heap)
@@ -969,7 +987,8 @@ def tupleBinding (space : Namespace) : Option Core.Module.TupleDispatch.TypeBind
     | .builtin .tuple => .stockTuple
     | .none => .noneValue
     | .int _ | .bool _ | .float64 _ | .text _ | .returnedTuple _ | .listObject _
-    | .tupleObject _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _ => .nonCallable
+    | .tupleObject _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _
+    | .tupleIterator _ | .tupleIteratorData _ => .nonCallable
     | .exceptionClass _ | .helper _ | .builtin _ | .function _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .linkedClass _ => .outsideProfile
 
 def tupleLookup (space : Namespace) : TupleChain.Lookup :=

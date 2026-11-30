@@ -231,7 +231,7 @@ private theorem rejected_eq (rejected : Rejects table args heap callee failure) 
   | nonCallableFloat value => rfl
   | nonCallableText value => rfl
   | nonCallableTuple items | nonCallableTupleObject items | nonCallableDictionary items | dictionaryData items => rfl
-  | linkedInstanceData _ _ => rfl
+  | linkedInstanceData _ _ | nonCallableIterator _ | tupleIteratorData _ => rfl
   | unsupportedCallable kind | nonCallableInstance value | nonCallableStockObject value => rfl
   | missing fn absent => simp [Dispatch.dispatch, Dispatch.resolve_missing absent]
   | mismatch fn entry found different => simp [Dispatch.dispatch, Dispatch.resolve_layout_mismatch found different]
@@ -291,11 +291,19 @@ private theorem rejected_rule (native : callee.nativeCallable? = none)
     simp [Dispatch.dispatch] at rejected
     subst failure
     exact .dictionaryData entries
+  | tupleIterator identity =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .nonCallableIterator identity
+  | tupleIteratorData items =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .tupleIteratorData items
   | linkedInstanceData instanceValue dictionary =>
     simp [Dispatch.dispatch] at rejected
     subst failure
     exact .linkedInstanceData instanceValue dictionary
-  | linkedClass _ | stockObjectClass | stockTypeClass | assertEqualHelper | assertTrueHelper | assertFalseHelper | assertFailHelper | stockHasattr | stockIsinstance | stockStrClass | assertInHelper => simp [Value.nativeCallable?] at native
+  | linkedClass _ | stockObjectClass | stockTypeClass | assertEqualHelper | assertTrueHelper | assertFalseHelper | assertFailHelper | stockHasattr | stockIsinstance | stockStrClass | assertInHelper | stockIterator _ => simp [Value.nativeCallable?] at native
   | linkedInstance _ | boundMethod _ => simp [Value.nativeCallable?] at native
   | stockObject identity =>
     simp [Dispatch.dispatch] at rejected

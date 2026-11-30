@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Languages.Python.Core.Closure.Dispatch.Defs
-public import Silmaril.Languages.Python.Core.Closure.Class.Defs
+public import Silmaril.Languages.Python.Core.Closure.Iterator.Defs
 public import Silmaril.Languages.Python.Core.Closure.Try.Defs
 public import Silmaril.Languages.Python.Core.Text.Slice.Defs
 
@@ -232,8 +232,9 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
       | some names => .ok names
       | none => .error (field.unavailable fn.code definition)
   | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .tuple _ | .tupleObject _
+  | .tupleIterator _ | .tupleIteratorData _ => .error .nonFunction
   | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
-  | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper => .error .nonFunction
+  | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper | .stockIterator _ => .error .nonFunction
 
 abbrev readFreevars := readMetadata .freevars
 abbrev readCellvars := readMetadata .cellvars
@@ -360,6 +361,18 @@ def linkedHasattrWith {H : Type} (ops : Preparation H) (heap : H)
   else withHeap heap ((Class.instanceAttribute (ops.project heap) instanceValue name).map
     fun (_, value) => .bool value.isSome)
 
+def applyIteratorAction {H : Type} (ops : Preparation H) (heap : H) :
+    Except Failure Iterator.Action → EStateM.Result Failure H Value
+  | .error failure => .error failure heap
+  | .ok (.reuse identity) => .ok (.tupleIterator identity) heap
+  | .ok (.allocate items) =>
+    let identity : CellId := ⟨(ops.project heap).next⟩
+    .ok (.tupleIterator identity) (ops.allocate heap (.tupleIteratorData items))
+  | .ok (.advance identity first rest) =>
+    match ops.write heap identity (.tupleIteratorData rest) with
+    | some reached => .ok (Value.ofTupleElement first) reached
+    | none => .error .unsupportedPreparedCall heap
+
 /-- Immediate natives may materialize a stock instance dictionary without
 entering a Python frame. -/
 def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : List Value) :
@@ -369,6 +382,7 @@ def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : Lis
     | some (instanceValue, name) => linkedHasattrWith ops heap instanceValue name
     | none => withHeap heap (invokeStockHasattr (ops.project heap) arguments)
   | .stockIsinstance => withHeap heap (Class.invokeStockIsinstance (ops.project heap) arguments)
+  | .stockIterator operation => applyIteratorAction ops heap (Iterator.prepare (ops.project heap) operation arguments)
   | native => withHeap heap (native.invokePure (ops.project heap) arguments)
 
 def invokePrepared {H : Type} (ops : Preparation H) (heap : H) (callee : Value)
@@ -872,6 +886,10 @@ inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
       Rejects table arguments heap (.exceptionInstance value) (.call (.defined .notCallable))
   | nonCallableStockObject (identity : CellId) :
       Rejects table arguments heap (.stockObject identity) (.call (.defined .notCallable))
+  | nonCallableIterator (identity : CellId) :
+      Rejects table arguments heap (.tupleIterator identity) (.call (.defined .notCallable))
+  | tupleIteratorData (items : Iterator.Elements) :
+      Rejects table arguments heap (.tupleIteratorData items) (.call (.defined .notCallable))
   | dictionaryData (entries : List Core.Module.Dictionary.Entry) :
       Rejects table arguments heap (.dictionaryData entries) (.call (.defined .notCallable))
   | linkedInstanceData (instanceValue : LinkedInstance) (dictionary : Option Core.Module.Dictionary.Object) :
