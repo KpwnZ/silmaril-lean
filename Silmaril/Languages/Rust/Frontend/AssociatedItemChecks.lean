@@ -4,6 +4,7 @@ meta import Lean.Elab.Tactic.Cbv
 import all Silmaril.Languages.Rust.Frontend.Items
 import all Silmaril.Languages.Rust.Grammar.Attribute
 import all Silmaril.Languages.Rust.Grammar.Defs
+import all Silmaril.Languages.Rust.Grammar.Generics
 import all Silmaril.Languages.Rust.Grammar.ItemSequence
 import all Silmaril.Languages.Rust.Grammar.Items
 import all Silmaril.Languages.Rust.Grammar.Parser
@@ -84,7 +85,7 @@ private def isParseError (source : String) : Bool :=
   "trait T { fn f() {} ; }", "trait T;", "trait T { #[a] }",
   "impl S { fn f() {} #![a] }", "trait T { #[a] #![b] fn f(); }",
   "trait T { fn f(&self); }", "impl S { fn f(self: S) {} }",
-  "trait T { fn f<T>(); }", "trait T<A> {}", "trait T: Super {}", "trait T where T: B {}",
+  "trait T { fn f<T>(); }", "trait T: Super {}",
   "impl<T> S {}", "impl S<> {}", "impl a::S<T> {}", "impl Tr<> for S {}", "impl Tr for a<A>::S {}",
   "impl &S {}", "impl () {}", "impl ::S {}", "impl crate::S {}", "impl Tr for {}", "impl S where S: T {}",
   "unsafe impl T for S {}", "unsafe trait T {}", "impl !T for S {}",
