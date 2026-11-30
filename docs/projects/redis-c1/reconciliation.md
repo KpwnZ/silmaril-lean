@@ -1,5 +1,12 @@
 # Redis C1 coverage reconciliation (post-#6305 / #6349 / #6379 / #6404)
 
+[A2 Phase 4](experimental/wire-bitmaps-extended.md) extends the snapshot below
+with two byte routes and thirteen scoped argv shapes. The latest cumulative
+dense profile covers 81 unbatched names, 83 clean EXEC names including
+`MULTI`/`EXEC`, and 95 raw argv names across the reconciled profiles. The
+84 cumulative typed names and the sequential binding counts still apply.
+The Phase 4 profile and its evidence shard give the exact dense scope.
+
 Reconciles the pinned Redis Open Source **8.12.0 GA** baseline ([reference.json](reference.json), [inventory.json](inventory.json), [coverage.toml](coverage.toml)) against `origin/main` after A1 [#6305](https://github.com/hiloopai/silmaril-lean/pull/6305) (`WireExec.Strings`) and cumulative A2 phases [#6349](https://github.com/hiloopai/silmaril-lean/pull/6349) (`WireHistory.Foundation` / `WireExec.Foundation`), [#6379](https://github.com/hiloopai/silmaril-lean/pull/6379) (`WireHistory.Keyspace` / `WireExec.Keyspace`), and [#6404](https://github.com/hiloopai/silmaril-lean/pull/6404) (`WireHistory.Bitmaps` / `WireExec.Bitmaps`), updating the prior [#6294](https://github.com/hiloopai/silmaril-lean/pull/6294) reconciliation baseline (`2e1b672474`, post-#6042/#6257).
 
 For the layer-by-layer architecture, consistency taxonomy (`SCOrder` vs. real-time `concurrent`, `Transaction`/`Script`, `Lifetime`/`TimedWatch`, `Replication`/`Ack`/`Recovery`), and baseline composition narrative, see [experimental/architecture-and-coverage.md](experimental/architecture-and-coverage.md) (recorded at `a5d72da9e9b3db36652f44ec875b54abded27368`, [#6151](https://github.com/hiloopai/silmaril-lean/pull/6151)). This document supersedes both the #6151 and #6294 coverage snapshots and records every slice landed through #6404. Earlier baseline counts such as `44/41` or `245/286` refer only to commit `6ad0931ba1`, before counted expiry-free hashes ([data-bindings-hash-counted.toml](data-bindings-hash-counted.toml)), packed bitfields ([data-bindings-packed-bitfields.toml](data-bindings-packed-bitfields.toml)), LCS ([data-bindings-lcs.toml](data-bindings-lcs.toml)), and the subsequent data shards landed; treat old blanket tickets for those families as stale and consult the exact form boundaries in their landed shards.
