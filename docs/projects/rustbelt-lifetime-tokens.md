@@ -507,6 +507,40 @@ before ending the lifetime and recovering the original creation receipt.
 | [`lifetime/frac_borrow.v`][source-bor-fracture] | `3a666623bdf8076e30c2b4666cdad5e3496d5c04022317f7c71be356f3130f07` |
 | [`lifetime/model/faking.v`][source-bor-fake] | `e998770690c7447e7568182bf95d30ca310e6514df337afa3b021e372d8d8e9f` |
 
+## Dereferencing a shared reference to a unique reference
+
+The frozen `type_deref_shr_uniq_instr` consumes the hasty path for
+`&shr{κ}(&uniq{κ'} ty)` and reads it with the non-atomic load. The result
+is `&shr{κ} ty`. The external and local contexts entail aliveness of `κ`
+and inclusion `κ ⊑ κ'`. The `let` form also uses a closed body and hasty
+extraction, preserving the extracted context tail.
+[Frozen instruction and let][source-shr-uniq-deref] · [Lean rules][shared-nested-thms]
+
+`uniqShared` implements the shared arm of the unique reference with a
+fractured pointer-cell loan and a delayed sharing accessor at `κ' ⊓ κ`.
+`share_uniq` creates both from an ordinary borrow of the unique pointer's
+payload. The sharing invariant at `shrN` retains either the exclusive
+stored index or the initialized persistent sharing. Its first access
+unnests the indexed borrow, spends one step outside `↑shrN`, and invokes
+the pointee's sharing law. Later accesses close with the cached sharing.
+[Frozen shared arm][source-uniq-shared-arm] · [Frozen delayed sharing][source-delay-sharing]
+
+The dereference lends one half of the original lifetime fraction to the
+pointer-cell accessor and transports the other to `κ' ⊓ κ`. The load
+provides the step under the reduced sharing mask. The proof returns the
+same points-to fraction and both token halves, restores the local context,
+and shortens the shared result to `κ`. The non-atomic pool stays framed.
+The typed integer client installs the sharing from an ordinary nested
+unique input and performs the load with a singleton local context.
+[Lean client][shared-nested-checks]
+
+| Frozen source | SHA-256 |
+| --- | --- |
+| [`typing/borrow.v`][source-shr-uniq-deref] | `ccb48ed2fe9afdac94a34a0d52aaae0b821690ce32be3c69d82e3f5413e0f41f` |
+| [`typing/uniq_bor.v`][source-uniq-shared-arm] | `c38d5b37b6cea2ba9dba2a74affca46bb9c667d06e6c2540ab92d818cb84abea` |
+| [`typing/shr_bor.v`][source-shr-owned-arm] | `c8fc37ba42c25ec9b7827467b3e64830eb9fa85ebe7fbaac60b3c3f339df5074` |
+| [`typing/util.v`][source-delay-sharing] | `d627144cbccd8651def54a8482d9f5ad952e9bcbd5174a9cf29390a085d6b65d` |
+
 ## Remaining lifetime rules and adequacy
 
 - The CPS model has a WP adequacy bridge and closed soundness from semantic
@@ -524,6 +558,7 @@ lake build --wfail +Silmaril.Semantics.Rust.RustBelt.Lifetime.Checks \
   +Silmaril.Semantics.Rust.RustBelt.Lifetime.NestedChecks \
   +Silmaril.Semantics.Rust.RustBelt.Lifetime.ReborChecks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.Fracture.Checks \
+  +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.Nested.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Checks
 scripts/check-layout.sh
@@ -578,6 +613,12 @@ scripts/check-layout.sh
 [reference-typing]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/borrow.v#L15-195
 [source-tctx-borrow]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/borrow.v#L15-24
 [source-nested-deref]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/borrow.v#L142-172
+[source-shr-uniq-deref]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/borrow.v#L174-203
+[source-uniq-shared-arm]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/uniq_bor.v#L11-32
+[source-shr-owned-arm]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/shr_bor.v#L10-17
+[source-delay-sharing]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/util.v#L50-71
+[shared-nested-thms]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Shared/Nested/Thms.lean
+[shared-nested-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Shared/Nested/Checks.lean
 [source-rebor]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L156-167
 [source-bor-unnest]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L169-180
 [source-bor-sep]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/borrow_sep.v#L13-73
