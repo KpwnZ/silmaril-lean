@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.RustBelt.Lifetime.Defs
+import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Accessors
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Entries
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.OrderedDeath
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Reborrow
@@ -394,6 +395,18 @@ theorem recursive_lifetime_create (γa γ : GName) (E : CoPset) (hE : ↑lftN �
       □ (lft_tok γa 1 ({a} : Lft) ={↑lftN}[∅]▷=∗ lft_dead γa ({a} : Lft)) :=
   Proofs.Semantics.Rust.RustBelt.Lifetime.recursive_lifetime_create γa γ E hE
 
+/-- Open an exclusive borrow with a fractional lifetime token. Its close
+wand stores the delayed replacement and its delayed empty-mask death
+obligation, returns the replacement borrow and recovers the caller's original
+fraction (`model/accessors.v:149–213`). -/
+theorem bor_acc_strong (γa γ : GName) (κ : Lft) (P : IProp GF) (q : Qp)
+    (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ bor γa γ κ P -∗ lft_tok γa q κ ={E}=∗
+      ∃ κ' : Lft, lft_incl γa κ κ' ∗ ▷ P ∗
+        (∀ Q : IProp GF, ▷ (▷ Q -∗ lft_dead γa κ' ={∅}=∗ ▷ P) -∗
+          ▷ Q ={E}=∗ bor γa γ κ' Q ∗ lft_tok γa q κ) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.bor_acc_strong γa γ κ P q E hE
+
 end Entry
 
 variable {GF : BundledGFunctors} [ElemG GF (constOF (Auth AtomicMap))]
@@ -437,6 +450,21 @@ theorem lft_dead_static (γ : GName) : ⊢ lft_dead γ static -∗ False :=
   Proofs.Semantics.Rust.RustBelt.Lifetime.lft_dead_static γ
 
 variable {hlc : HasLC} [InvGS_gen hlc GF]
+
+instance lft_incl_persistent (γa : GName) (κ κ' : Lft) :
+    Persistent (lft_incl (GF := GF) γa κ κ') :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.lft_incl_persistent γa κ κ'
+
+theorem lft_incl_refl (γa : GName) (κ : Lft) : ⊢ lft_incl (GF := GF) γa κ κ :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.lft_incl_refl γa κ
+
+/-- Lend a fraction at the included lifetime and recover the original token
+when it is returned (`model/primitive.v:308–316`). -/
+theorem lft_incl_acc (γa : GName) (κ κ' : Lft) (q : Qp) (E : CoPset)
+    (hE : ↑lftN ⊆ E) :
+    ⊢ lft_incl γa κ κ' -∗ lft_tok γa q κ ={E}=∗ ∃ q' : Qp,
+      lft_tok γa q' κ' ∗ (lft_tok γa q' κ' ={E}=∗ lft_tok γa q κ) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.lft_incl_acc γa κ κ' q E hE
 
 instance atomic_ctx_persistent (γ : GName) : Persistent (atomic_ctx (GF := GF) γ) :=
   Proofs.Semantics.Rust.RustBelt.Lifetime.atomic_ctx_persistent γ
