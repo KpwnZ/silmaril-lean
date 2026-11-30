@@ -1,5 +1,10 @@
 # Redis C1 coverage reconciliation (post-#6305 / #6349 / #6379 / #6404)
 
+[A2 Phase 5](experimental/wire-sorted-sets.md) extends Phase 4 with five
+sorted-set byte routes and six argv shapes. The cumulative profile covers
+86 unbatched names and 88 clean EXEC names including `MULTI`/`EXEC`.
+The sorted-set binding counts describe the existing typed handlers.
+
 [A2 Phase 4](experimental/wire-bitmaps-extended.md) extends the snapshot below
 with two byte routes and thirteen scoped argv shapes. The latest cumulative
 dense profile covers 81 unbatched names, 83 clean EXEC names including

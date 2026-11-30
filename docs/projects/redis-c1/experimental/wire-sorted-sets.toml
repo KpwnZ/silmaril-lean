@@ -1,0 +1,87 @@
+schema = 1
+status = "experimental"
+phase = 5
+release = "8.12.0"
+server_commit = "215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2"
+reference = "../reference.json"
+inventory = "inventory.json"
+typed_family = "sorted-set-bindings.toml"
+inherits = "wire-bitmaps-extended.toml"
+profile = "wire-sorted-sets.md"
+upstream_refinement = "unproved"
+
+[forms.zcard]
+shapes = ["ZCARD key"]
+handler = "zcardCommand"
+registry_arity = 2
+
+[forms.zrem]
+shapes = ["ZREM key member [member ...]"]
+handler = "zremCommand"
+registry_arity = -3
+
+[forms.zrank]
+shapes = ["ZRANK key member"]
+handler = "zrankCommand"
+registry_arity = -3
+
+[forms.zrevrank]
+shapes = ["ZREVRANK key member"]
+handler = "zrevrankCommand"
+registry_arity = -3
+
+[forms.zrange]
+shapes = ["ZRANGE key start stop", "ZRANGE key start stop REV"]
+handler = "zrangeCommand"
+registry_arity = -4
+
+[counts]
+added_typed_commands = 0
+first_byte_routes = 5
+added_argv_shapes = 6
+added_frame_encodings = 0
+added_mixed_names = 5
+mixed_unbatched_names = 86
+mixed_clean_exec_names_with_controls = 88
+
+[model]
+argv = "Silmaril.Servers.Redis.SortedSetArgv.decode"
+framing = "Silmaril.Servers.Redis.Wire.readFrame"
+router = "Silmaril.Servers.Redis.WireHistory.SortedSets.decode"
+handler = "Silmaril.Servers.Redis.Data.SortedSets.atomic"
+unbatched = "Silmaril.Servers.Redis.WireHistory.SortedSets.wireReplay"
+clean_exec = "Silmaril.Servers.Redis.WireExec.SortedSets.wireReplay"
+numeric_lexicon = "ListArgv.Grammar.Signed (canonical signed LP64)"
+bitmap_default_roaring = false
+
+[exclusions]
+other_typed_names = ["zadd", "zcount", "zmscore", "zscore"]
+options = ["WITHSCORE", "WITHSCORES", "BYSCORE", "BYLEX", "LIMIT"]
+other = [
+  "All other sorted-set names, score lexical decoding and score formatting",
+  "Noncanonical or overflowing integer tokens, NUL-suffixed names and REV options",
+  "Timing, expiry, WATCH, DISCARD, dirty or aborted transactions, RESP3, response encoding, transport and VM execution",
+]
+
+[evidence]
+argv = "Silmaril/Servers/Redis/SortedSetArgv/Thms.lean"
+history = "Silmaril/Servers/Redis/WireHistory/SortedSets/Thms.lean"
+exec = "Silmaril/Servers/Redis/WireExec/SortedSets/Thms.lean"
+checks = "Silmaril/Servers/Redis/WireExec/SortedSets/Checks.lean"
+axioms = "tests/servers/redis-data/WireSortedSetsAxioms.lean"
+
+[empirical]
+fixture = "tests/servers/redis-data/WireSortedSetsDifferential.lean"
+runner = "tests/servers/redis-data/check_wire_sorted_sets.py"
+runtime_pin = "../reference.json#runtime.image"
+encodings = { listpack = 128, btree = 0 }
+proto_max_bulk_len = 1048576
+unbatched_frame_replies = 26
+exec_frame_replies = 28
+exec_fifo_replies = 26
+observer_reads = 2
+store_rows = 6
+final_present_keys = 4
+sample_pairs = 2
+boundary_pipelines = 28
+excluded_transactions = 1
