@@ -56,7 +56,8 @@ try {
         "the Summary also links to the project documentation on GitHub at the source commit");
     }
     await docs.click();
-    await settle();
+    await p.waitForFunction(() => window.explore.view === "docs" && !window.explore.busy &&
+      window.explore.hash === location.hash);
     check(await p.evaluate(() => window.explore.view === "docs" && /Projects/.test(document.querySelector("#doc-content h1")?.textContent || "")),
       "clicking Project documentation opens the inline project docs index");
   } else if (source?.repo.toLowerCase() === "https://github.com/hiloopai/silmaril-lean") {
