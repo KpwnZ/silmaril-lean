@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Defs
 
 public section
 
@@ -89,6 +90,33 @@ private theorem local_ctx_extract (q : Qp) (L : LocalCtx) {κ : Lft} {parents : 
       iintro Hentry
       iframe Hx
       iapply Hput $$ Hentry
+
+private theorem lft_intersect_list_elem_of_incl (parents : List Lft) (parent : Lft)
+    (mem : parent ∈ parents) :
+    ⊢ lft_incl (GF := GF) G.atomicName (parents.foldr lft_intersect static) parent := by
+  induction parents with
+  | nil => cases mem
+  | cons first tail ih =>
+    rw [List.foldr_cons]
+    rcases List.mem_cons.mp mem with rfl | mem
+    · exact lft_intersect_incl_l G.atomicName parent (tail.foldr lft_intersect static)
+    · iapply lft_incl_trans G.atomicName _ (tail.foldr lft_intersect static) parent
+      · iapply lft_intersect_incl_r G.atomicName first (tail.foldr lft_intersect static)
+      · exact ih mem
+
+theorem lctx_lft_incl_local (E : ExternalCtx) (L : LocalCtx) (κ parent : Lft) (parents : List Lft)
+    (entry : (κ, parents) ∈ L) (mem : parent ∈ parents) :
+    Borrow.LocalLifetimeIncl (GF := GF) E L κ parent := by
+  intro q
+  iintro HL
+  icases local_ctx_extract q L entry $$ HL with ⟨Hentry, _⟩
+  iunfold localLifetimeAt at Hentry
+  icases Hentry with ⟨%fresh, %shape, _, _⟩
+  subst κ
+  iintro !> _
+  iapply lft_incl_trans G.atomicName _ (parents.foldr lft_intersect static) parent
+  · iapply lft_intersect_incl_l G.atomicName (parents.foldr lft_intersect static) fresh
+  · iapply lft_intersect_list_elem_of_incl (GF := GF) parents parent mem
 
 private theorem common_fraction (q r : Qp) :
     ∃ p q' r' : Qp, p + q' = q ∧ p + r' = r := by
