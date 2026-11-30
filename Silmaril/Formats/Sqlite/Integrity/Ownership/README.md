@@ -171,8 +171,12 @@ establish these premises. They are not proved here:
 3. **Role extraction.** `Claims.chains` has one `ChainClaim` per cell with a
    spilled payload, on table leaves, index leaves and index interiors, with
    the pages its links reach. `Claims.freelist` is
-   `FreelistClaim.ofFile fl` for `File.freelist? image = some fl`, which
-   `freelist?_claim` already justifies.
+   `FreelistClaim.ofFile fl` for `File.freelist? image = some fl`.
+   `freelist?_claim` partly justifies this: the claim is distinct, in
+   bounds, unreserved, `freelistCount` pages, and complete from trunk to
+   leaf. That `trunks` is exactly the chain `checkList` walks, from the
+   header's `freelistTrunk` through each trunk's `next`, holds by the
+   definition of `File.freelistAux?`. No theorem states it yet.
 4. **Termination before claims.** The extraction must succeed (finite links,
    readable pages) before `scan` runs. If it fails, the result is no claim,
    never `invalid`.
@@ -183,8 +187,11 @@ Under 1–3 the claims are exactly the page references stock's
 `checkRef` sees on a clean file. So `classify … = .owned` stands in for
 "stock's ownership checks report nothing". The existing
 `Integrity.Ownership` rule (`Physical/Defs.lean`, roots only, no freelist) is
-the special case of single-page trees, no chains and an empty freelist. This
-topic does not rewire it.
+the special case of single-page trees, no chains and an empty freelist, and
+only when no lock-byte or pointer-map page is in range, since that rule has
+no reserved-page exclusion. This topic does not rewire it. Note that
+`Silmaril.Formats.Sqlite.Integrity.Ownership` now names both that `def` and
+this topic's namespace. That is legal, but avoid opening both together.
 
 ## Fixtures
 
@@ -209,7 +216,10 @@ A separate Python script (`data/README.md`) extracted the claims, and
   overflow, out-of-range links, a dropped freelist, a claimed pointer-map
   page. Only claim lists change; no file is edited. A 65536-byte-page frame
   shows the lock page (16385) unclaimed and clean, and claimed as a second
-  reference.
+  reference. A second abstract auto-vacuum frame (1024-byte pages, 250
+  reserved bytes, so the pointer-map stride is 155) has its pointer-map
+  candidate at the lock page 1048577. It pins `ptrmapPageno`'s skip: the lock
+  page is not a pointer-map page, page 1048578 is, and the sweep is clean.
 
 ## Commands
 

@@ -141,4 +141,29 @@ example : bigFrame.lockPage = 16385 := by decide
 #guard scan bigFrame (bigClaims []) == []
 #guard scan bigFrame (bigClaims [16385]) == [.secondReference 16385]
 
+/-! ## The lock page at a pointer-map candidate
+
+With 1024-byte pages and 250 reserved bytes the pointer-map stride is
+774 / 5 + 1 = 155. `(1048577 - 2) % 155 = 0`, so the candidate for the lock
+page's group is the lock page itself, and `ptrmapPageno` moves it to the next
+page (`ret++`, line 73798). This frame is abstract and auto-vacuum. -/
+
+def skipFrame : Frame :=
+  { ownedFrame with
+    header := { ownedFrame.header with
+      pageSize := 1024, reserved := 250, largestRoot := 3, rawPageCount := 1048600 }
+    pageCount := 1048600 }
+
+def skipClaims (extra : List Nat) : Claims :=
+  ⟨[⟨1, ((List.range' 2 1048599).filter fun page => !decide (skipFrame.Reserved page)) ++
+    extra⟩], [], ⟨[], []⟩⟩
+
+example : skipFrame.lockPage = 1048577 := by decide
+#guard skipFrame.Admitted
+#guard !skipFrame.pointerMap 1048577 && skipFrame.pointerMap 1048578
+#guard scan skipFrame (skipClaims []) == []
+#guard classify skipFrame (skipClaims []) == .unsupported .pointerMapEntries
+#guard scan skipFrame (skipClaims [1048578]) == [.pointerMapReferenced 1048578]
+#guard scan skipFrame (skipClaims [1048577]) == [.secondReference 1048577]
+
 end Silmaril.Formats.Sqlite.Integrity.Ownership.Examples
