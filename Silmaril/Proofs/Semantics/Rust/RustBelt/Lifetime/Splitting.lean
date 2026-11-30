@@ -3,6 +3,7 @@ module
 public import Silmaril.Semantics.Rust.RustBelt.Lifetime.Defs
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Accessors
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.BorrowCreation
+import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Inclusion
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.OrderedDeath
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Rebor
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Reborrow
@@ -239,5 +240,96 @@ theorem bor_exists {α : Type} [Inhabited α] (γa γ : GName) (κ : Lft) (Φ : 
   unfold bor
   iexists backing
   iframe Hincl Hraw
+
+private theorem combine_live (γa γ : GName) (κ : Lft) (n : IntersectionNames)
+    (i j : SliceName) (P Q Pstored Qstored : IProp GF) (E : CoPset) (hE : ↑borN ⊆ E) :
+    ⊢ intersection_registered γ κ n -∗ ▷ recursive_entry_alive γa γ κ n -∗
+      full_fragment n i .stored -∗ slice borN i Pstored -∗ ▷ □ (Pstored ↔ P) -∗
+      full_fragment n j .stored -∗ slice borN j Qstored -∗ ▷ □ (Qstored ↔ Q) ={E}=∗
+      ▷ recursive_entry_alive γa γ κ n ∗ raw_bor γ κ iprop(P ∗ Q) := by
+  rw [recursive_entry_alive_unfold]
+  unfold recursive_entry_alive_body
+  iintro #Hn ⟨%B, %Pb, %Pi, %count, Hbor, HC, Hshift, Hinh⟩ Hi #HsP #HeqP Hj #HsQ #HeqQ
+  imod remove_stored_slice γa γ κ n B i Pstored Pb E hE $$ Hbor Hi HsP with
+    ⟨%restP, HP, #HboxP, Hbor⟩
+  imod remove_stored_slice γa γ κ n (delete B i) j Qstored restP E hE $$ Hbor Hj HsQ with
+    ⟨%rest, HQ, #HboxQ, Hbor⟩
+  ihave HP := translate_payload P Pstored $$ HeqP HP
+  ihave HQ := translate_payload Q Qstored $$ HeqQ HQ
+  ihave HPQ := later_sep.mpr $$ [$HP $HQ]
+  imod insert_stored_slice γa γ κ n (delete (delete B i) j) iprop(P ∗ Q) rest E hE $$
+    Hn Hbor HPQ with ⟨%B', Hbor, Hraw⟩
+  imodintro
+  iframe Hraw
+  inext
+  iexists B', iprop((P ∗ Q) ∗ rest), Pi, count
+  iframe Hbor HC Hinh
+  iunfold recursive_death_shift at Hshift
+  unfold recursive_death_shift
+  iintro %I HI Hlive HB Hnew Hd
+  iapply Hshift $$ %I HI Hlive HB [Hnew] Hd
+  inext
+  irewrite [HboxP]
+  · exact ⟨fun _ _ _ H => H⟩
+  irewrite [HboxQ]
+  · exact ⟨fun _ _ _ H => sep_ne.ne .rfl H⟩
+  icases Hnew with ⟨⟨HP, HQ⟩, Hrest⟩
+  icases intuitionistically_elim $$ HeqP with ⟨_, #HbackP⟩
+  icases intuitionistically_elim $$ HeqQ with ⟨_, #HbackQ⟩
+  iframe Hrest
+  isplitl [HP]
+  · iapply HbackP $$ HP
+  · iapply HbackQ $$ HQ
+
+theorem bor_combine (γa γ : GName) (κ : Lft) (P Q : IProp GF) (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ bor γa γ κ P -∗ bor γa γ κ Q ={E}=∗
+      bor γa γ κ iprop(P ∗ Q) := by
+  unfold bor
+  iintro #Hctx ⟨%κP, #HinclP, HP⟩ ⟨%κQ, #HinclQ, HQ⟩
+  let backing := lft_intersect κP κQ
+  have hQ : κQ ⊆ backing := by
+    change κQ ⊆ κP ⊎ κQ
+    rw [disjUnion_comm]
+    exact disjUnion_subset_left
+  imod raw_bor_shorten γa γ κP backing P E hE disjUnion_subset_left $$ Hctx HP with HP
+  imod raw_bor_shorten γa γ κQ backing Q E hE hQ $$ Hctx HQ with HQ
+  iunfold raw_bor at HP HQ
+  icases HP with ⟨%i, Hi, %Pstored, #HeqP, #HsP⟩
+  icases HQ with ⟨%j, Hj, %Qstored, #HeqQ, #HsQ⟩
+  iunfold indexed_borrow_own at Hi Hj
+  icases Hi with ⟨%n, #Hn, Hi⟩
+  icases Hj with ⟨%m, #Hm, Hj⟩
+  icases intersection_registered_agree γ backing n m $$ Hn Hm with %heq
+  subst m
+  imod registered_entry_acc γa γ backing n E (nclose_subseteq' "mgmt" hE) $$ Hctx Hn with
+    ⟨%A, HA, Hentry, Hclose⟩
+  iunfold recursive_lifetime_entry at Hentry
+  ihave #Hincl := lft_incl_glb γa κ κP κQ $$ HinclP HinclQ
+  icases Hentry with (⟨Hentry, >%hlive⟩ | ⟨Hentry, >%hdead⟩)
+  · imod combine_live γa γ backing n i j P Q Pstored Qstored _
+      (mask_under_management hE "bor" (by decide)) $$ Hn Hentry Hi HsP HeqP Hj HsQ HeqQ with
+      ⟨Hentry, Hraw⟩
+    imod Hclose $$ HA [Hentry] with _
+    · unfold recursive_lifetime_entry
+      inext
+      ileft
+      iframe Hentry %hlive
+    imodintro
+    iexists backing
+    iframe Hincl Hraw
+  · iunfold entry_dead at Hentry
+    icases Hentry with ⟨%Pi, Hbor, HC, Hinh⟩
+    imod raw_bor_fake γ backing n iprop(P ∗ Q) _ $$ Hn Hbor with ⟨Hbor, Hraw⟩
+    imod Hclose $$ HA [Hbor HC Hinh] with _
+    · unfold recursive_lifetime_entry
+      inext
+      iright
+      iframe %hdead
+      unfold entry_dead
+      iexists Pi
+      iframe Hbor HC Hinh
+    imodintro
+    iexists backing
+    iframe Hincl Hraw
 
 end Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime

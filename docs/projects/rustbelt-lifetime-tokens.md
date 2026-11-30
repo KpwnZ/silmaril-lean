@@ -362,7 +362,7 @@ public intersection, static backing, and an already-dead outer lifetime.
 [Ordinary rule][source-bor-unnest] · [Coq Iris pin][coq-iris-pin] ·
 [Step mask notation][coq-step-mask] · [Clients][nested-checks]
 
-## Splitting and existential extraction
+## Splitting, combining, and existential extraction
 
 `bor_sep` splits a borrow of `P ∗ Q` into borrows of `P` and `Q` at the
 same public lifetime. Opening management locates the original full stored
@@ -374,6 +374,16 @@ proof adds two empty slices to the dead entry. Both phases preserve the
 original inclusion and restore the caller's mask `E`, which contains
 `↑lftN`. The rule takes the borrow and lifetime context as its premises.
 [Frozen split][source-bor-sep] · [Lean statements][thms]
+
+`bor_combine` takes two ordinary borrows at one public lifetime and
+returns a borrow of their separating conjunction. The proof shortens both
+raw borrows to the intersection of their backing keys. In the live entry it
+removes both filled slices and their full fragments, then stores the actual
+delayed conjunction with a fresh fragment. The death shift reconstructs the
+old aggregate so both original creation receipts can recover their payloads.
+The dead entry supplies an empty slice. Both branches close management at
+the original mask `E`, which contains `↑lftN`.
+[Frozen combination][source-bor-combine] · [Lean statement][thms]
 
 `bor_exists` turns a borrow of `∃ x, Φ x` into `∃ x, bor … (Φ x)` at the
 same public lifetime. It chooses the witness from the delayed live payload
@@ -387,7 +397,10 @@ The clients check simultaneous access to both split borrows using half
 tokens, close them, end the lifetime with the recovered full token, and
 retrieve the original conjunction from its creation receipt. They also
 check live extraction and recovery of the original existential, and both
-operations after death. [Lean clients][split-checks]
+operations after death. The combining clients use live backing keys of
+different sizes, open and close the conjunction with a half-token, and
+recover both original payloads. A second client combines after the
+lifetime has ended. [Lean clients][split-checks]
 
 | Frozen source | SHA-256 |
 | --- | --- |
@@ -396,7 +409,7 @@ operations after death. [Lean clients][split-checks]
 
 ## Remaining lifetime rules and adequacy
 
-- `bor_combine`, `bor_persistent_tok`, and the atomic and shared accessor
+- `bor_persistent_tok` and the atomic and shared accessor
   rules remain separate. [Lifetime signatures][borrow-sig]
 - The CPS model has a WP adequacy bridge and closed soundness from semantic
   typing of `main`. Semantic typing proofs for the remaining language rules,
@@ -467,6 +480,7 @@ scripts/check-layout.sh
 [source-rebor]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L156-167
 [source-bor-unnest]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L169-180
 [source-bor-sep]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/borrow_sep.v#L13-73
+[source-bor-combine]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/borrow_sep.v#L75-140
 [source-bor-exists]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/lifetime.v#L76-85
 [split-checks]: ../../Silmaril/Semantics/Rust/RustBelt/Lifetime/SplittingChecks.lean
 [source-raw-transfer]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/reborrow.v#L16-99

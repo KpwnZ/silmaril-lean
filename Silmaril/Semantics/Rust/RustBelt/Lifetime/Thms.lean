@@ -524,6 +524,13 @@ theorem bor_sep (γa γ : GName) (κ : Lft) (P Q : IProp GF) (E : CoPset) (hE : 
       bor γa γ κ P ∗ bor γa γ κ Q :=
   Proofs.Semantics.Rust.RustBelt.Lifetime.bor_sep γa γ κ P Q E hE
 
+/-- Combine two ordinary borrows at the same public lifetime by moving their
+slices to the intersection of their backing keys (`model/borrow_sep.v:75–140`). -/
+theorem bor_combine (γa γ : GName) (κ : Lft) (P Q : IProp GF) (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx γa γ -∗ bor γa γ κ P -∗ bor γa γ κ Q ={E}=∗
+      bor γa γ κ iprop(P ∗ Q) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.bor_combine γa γ κ P Q E hE
+
 /-- Extract the witness from a borrow of an existential (`lifetime.v:76–85`).
 Inhabitedness supplies a witness when the backing lifetime is dead. -/
 theorem bor_exists {α : Type} [Inhabited α] (γa γ : GName) (κ : Lft) (Φ : α → IProp GF)
