@@ -26,6 +26,19 @@ structure Instruction (Q Γ : Type) where
 structure Machine (Q Γ : Type) where
   transition : Q → Γ → Option (Instruction Q Γ)
 
+/-- A finite machine AST with arbitrary positive state and alphabet dimensions. The maxima
+are zero-based indices. -/
+structure Program where
+  maxState : Nat
+  maxSymbol : Nat
+  machine : Machine (Fin (maxState + 1)) (Fin (maxSymbol + 1))
+
+/-- Materialize the finite table in state-row and read-symbol order. -/
+def Program.rows (p : Program) :
+    Vector (Vector (Option (Instruction (Fin (p.maxState + 1)) (Fin (p.maxSymbol + 1))))
+      (p.maxSymbol + 1)) (p.maxState + 1) :=
+  Vector.ofFn fun q => Vector.ofFn (p.machine.transition q)
+
 /-- The tape is relative to its head. `head` records the absolute cell index. -/
 structure Config (Q Γ : Type) [Inhabited Γ] where
   state : Q
