@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Rust.Grammar.ExternBlock.Defs
 import all Silmaril.Languages.Rust.Grammar.ExternBlock.Defs
 import all Silmaril.Languages.Rust.Grammar.ExternBlock
+import Silmaril.Languages.Rust.Grammar.ExternBlock.Abi.Thms
 import Silmaril.Languages.Rust.Grammar.ItemSequence
 import Silmaril.Languages.Rust.Grammar.Parser
 import all Silmaril.Languages.Rust.Grammar.SimplePath
@@ -540,7 +541,7 @@ theorem parseExternBlockPrefix_sound {eofByte : Nat} {trees rest : List TokenTre
             cases h
             obtain ⟨tokens, writtenAbi, rfl⟩ := parseAbi_sound parsedAbi
             obtain ⟨members, body, rfl⟩ := parseForeignItems_sound parsedBody
-            exact .block writtenAbi body
+            exact .block writtenAbi supportsForeignVariadicAbi_iff body
         · contradiction
     · contradiction
   · contradiction
@@ -549,8 +550,9 @@ theorem parseExternBlockPrefix_complete {eofByte : Nat} {trees rest : List Token
     {block : ExternBlock} (h : ExternBlockPrefix productionForeignMemberGrammar trees block rest) :
     parseExternBlockPrefix eofByte trees = .ok (block, rest) := by
   cases h with
-  | block writtenAbi body =>
-    simp [parseExternBlockPrefix, parseAbi_complete writtenAbi, parseForeignItems_complete body [],
+  | block writtenAbi eligibility body =>
+    have allowed := Bool.eq_iff_iff.mpr (supportsForeignVariadicAbi_iff.trans eligibility.symm)
+    simp [parseExternBlockPrefix, parseAbi_complete writtenAbi, allowed, parseForeignItems_complete body [],
       bind, Except.bind, pure, Except.pure]
 
 end Silmaril.Proofs.Languages.Rust.Grammar

@@ -1,5 +1,6 @@
 """Check Rust 1.85.0 Edition 2024 extern-member syntax without linking."""
 
+import argparse
 import json
 import os
 from pathlib import Path
@@ -12,24 +13,28 @@ RUSTC_COMMIT = "4d91de4e48198da2e33413efdcd9cd2cc0c46688"
 MODES = ["-Zparse-crate-root-only", "-Zno-analysis", "--emit=metadata"]
 
 
-def probe(name, source, output, parse_error=None, later_error=None, metadata_error=None):
+def probe(name, source, output, parse_error=None, later_error=None, metadata_error=None,
+          target="x86_64-unknown-linux-gnu"):
     print(f"{name}: {source}")
     expected_errors = (parse_error, later_error or parse_error, metadata_error or later_error or parse_error)
     for mode, expected in zip(MODES, expected_errors):
         env = os.environ | {"RUSTC_BOOTSTRAP": "1"} if mode.startswith("-Z") else None
         result = subprocess.run(
             RUSTC
-            + ["--edition=2024", "--crate-type=lib", "--crate-name=probe",
+            + ["--edition=2024", "--target", target, "--crate-type=lib", "--crate-name=probe", "-A", "dead_code",
                "--error-format=json", mode, "-o", str(output), "-"],
             input=source, text=True, capture_output=True, env=env,
         )
         diagnostics = []
+        warnings = []
         for line in result.stderr.splitlines():
             if line.startswith("{"):
                 diag = json.loads(line)
                 if diag["level"] == "error" and not diag["message"].startswith("aborting due"):
                     code = (diag["code"] or {}).get("code")
                     diagnostics.append(f"{code}: {diag['message']}" if code else diag["message"])
+                if diag["level"] == "warning" and not diag["message"].endswith("warning emitted"):
+                    warnings.append(diag["message"])
         if expected is None:
             passed = result.returncode == 0
         else:
@@ -37,6 +42,8 @@ def probe(name, source, output, parse_error=None, later_error=None, metadata_err
         if not passed:
             raise RuntimeError(f"{name} ({mode}) expected {expected!r}\n{result.stderr}")
         print(f"  {mode}: {'accepted' if result.returncode == 0 else '; '.join(diagnostics)}")
+        for warning in warnings:
+            print(f"    warning: {warning}")
 
 
 def probe_parameters(output):
@@ -155,7 +162,64 @@ def probe_variadics(output):
         probe(case, f'unsafe extern "C" {{ fn f({params}); }}', output, parse_error=error)
 
 
+def probe_abi_literals(output, cross_targets):
+    literals = [
+        ('"C"', None, None, None),
+        ('r##"C"##', None, None, None),
+        (r'"\x43"', None, None, None),
+        (r'"\u{43}"', None, None, None),
+        (r'"\u{0_043}"', None, None, None),
+        ('"\\\n  C"', None, None, None),
+        ('"C-unwind"', None, None, None),
+        ('r#"C-unwind"#', None, None, None),
+        (r'"\x43\u{2D}unw\x69nd"', None, None, None),
+        ('"cdecl"', None, None, None),
+        ('r#"cdecl"#', None, None, None),
+        (r'"\x63de\u{63}l"', None, None, None),
+        ('"cdecl-unwind"', None, None, None),
+        ('r"cdecl-unwind"', None, None, None),
+        (r'"cdecl\x2dunwind"', None, None, None),
+        ('"system"', None, None, "E0658"),
+        ('"sysv64"', None, None, "E0658"),
+        ('"stdcall"', None, "E0570", "E0570"),
+        ('"Fictional"', None, "E0703", "E0703"),
+        ('"é"', None, "E0703", "E0703"),
+        (r'r#"\x43"#', None, "E0703", "E0703"),
+        ('"C"suffix', "suffixes on string literals are invalid", None, None),
+        ('r#"C"#suffix', "suffixes on string literals are invalid", None, None),
+        (r'"\x4G"', "invalid character in numeric character escape", None, None),
+        (r'"\x4"', "numeric character escape is too short", None, None),
+        (r'"\xC3"', "out of range hex escape", None, None),
+        (r'"\u{D800}"', "invalid unicode character escape", None, None),
+        (r'"\u{110000}"', "invalid unicode character escape", None, None),
+        (r'"\u{}"', "empty unicode escape", None, None),
+        (r'"\q"', "unknown character escape", None, None),
+        ('b"C"', "non-string ABI literal", None, None),
+    ]
+    for literal, parse_error, fixed_error, variadic_error in literals:
+        for params, expected in [("x: i32", fixed_error), ("x: i32, args: ...", variadic_error)]:
+            probe(f"ABI spelling {literal!r}", f"unsafe extern {literal} {{ fn f({params}); }}", output,
+                  parse_error=parse_error, metadata_error=expected)
+
+    if cross_targets:
+        for target in ["i686-pc-windows-msvc", "wasm32-unknown-unknown"]:
+            for literal in ['"C"', '"C-unwind"', '"cdecl"', '"cdecl-unwind"', r'"\x63decl"', '"stdcall"']:
+                for params in ["x: i32", "x: i32, ..."]:
+                    expected = None
+                    if literal == '"stdcall"':
+                        if target == "wasm32-unknown-unknown":
+                            expected = "E0570"
+                        elif "..." in params:
+                            expected = "E0045"
+                    probe(f"{target} ABI {literal}", f"unsafe extern {literal} {{ fn f({params}); }}",
+                          output, metadata_error=expected, target=target)
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cross-targets", action="store_true",
+                        help="also probe i686-pc-windows-msvc and wasm32-unknown-unknown")
+    args = parser.parse_args()
     version = subprocess.check_output(RUSTC + ["-vV"], text=True)
     if f"commit-hash: {RUSTC_COMMIT}" not in version.splitlines():
         raise RuntimeError(f"unexpected rustc version:\n{version}")
@@ -196,6 +260,7 @@ def main():
             probe(name, f"unsafe extern {{ {member} }}", output, parse_error=error)
         probe_parameters(output)
         probe_variadics(output)
+        probe_abi_literals(output, args.cross_targets)
 
 
 if __name__ == "__main__":

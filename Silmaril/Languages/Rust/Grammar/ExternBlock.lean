@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Languages.Rust.Syntax.ExternBlock
+public import Silmaril.Languages.Rust.Grammar.ExternBlock.Abi
 import Silmaril.Languages.Rust.Grammar.ItemSequence
 import Silmaril.Languages.Rust.Grammar.Parser
 import Silmaril.Languages.Rust.Grammar.SimplePath
@@ -34,21 +34,6 @@ private def parseAbi (trees : List TokenTree) :
       return (some ⟨span, spelling⟩, rest)
     throw (unsupported span "an extern ABI string cannot have a suffix")
   | _ => .ok (none, trees)
-
-/-- The admitted ABI spellings for variadic declarations. An omitted ABI
-uses the extern block's C default. Explicit spellings are literal `C` and
-`C-unwind`, ordinary or raw. This test does not decode escapes or validate
-ABIs on other declarations. -/
-public def supportsForeignVariadicAbi : Option ExternAbi → Bool
-  | none => true
-  | some abi =>
-    let c := "\"C\"".toList
-    let cUnwind := "\"C-unwind\"".toList
-    match abi.spelling.toList with
-    | 'r' :: raw =>
-      let (hashes, body) := raw.span (· == '#')
-      body == c ++ hashes || body == cUnwind ++ hashes
-    | ordinary => ordinary == c || ordinary == cUnwind
 
 private def parseForeignParamPattern (eofByte : Nat) :
     List TokenTree → Except Diagnostic (ForeignParamPattern × List TokenTree)
@@ -124,7 +109,7 @@ private def checkForeignVariadicAbi (allowVariadic : Bool) : Option ForeignVaria
   | none => .ok ()
   | some marker =>
     if allowVariadic then .ok ()
-    else .error (unsupported marker.span "variadic parameters require a supported C or C-unwind ABI")
+    else .error (unsupported marker.span "variadic parameters require a supported C-family ABI spelling")
 
 private def parseForeignFunction (allowVariadic : Bool) (eofByte : Nat) (keywordSpan : Span)
     (trees : List TokenTree) :
