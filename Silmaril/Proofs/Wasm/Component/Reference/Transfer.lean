@@ -54,6 +54,7 @@ theorem view_φ {H : Type} (c : I.Store H) : E.view (S.φ c) = (E.withStore I).v
   congr 1
   · funext v; exact S.externType? c v
   · funext f ft; rw [S.funcType?]
+  · funext f; rw [S.funcType?]
   · funext m; exact S.memAddrType? c m
   · funext m; exact S.memSize? c m
   · funext m st len; exact S.memRead? c m st len

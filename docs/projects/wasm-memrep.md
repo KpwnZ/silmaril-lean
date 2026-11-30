@@ -27,7 +27,7 @@ The check stores at 64 scattered addresses of a 1 MiB memory, then loads one bac
 | representation | result | wall | peak RSS |
 |---|---|---|---|
 | `KMem` | passes | 6 s | 0.9 GB |
-| `ByteArray` (Core's `Memory.store` on `main`) | `(kernel) deterministic timeout` | 179 s | 24.7 GB |
+| `ByteArray` (before the kernel-friendly write path) | `(kernel) deterministic timeout` | 179 s | 24.7 GB |
 
 ## Core over a representation (step 2)
 
@@ -181,14 +181,16 @@ take 5.2 s and 1.40 GB.
 | `core3 neverFail` (`ByteArray`) | `runHi = true` | `(kernel) deep recursion detected` | 13.8 s | 3.42 GB |
 | `core3 neverFail` (`ByteArray`), `maxRecDepth 1000000` | `runHi = true` | `decide` fails to reduce | 223 s | 31.5 GB |
 
-Both checks use `decide +kernel`. The `ByteArray` rows are this branch's `ByteArray` memory
-operations, without the separate `writeSlice` change of #707.
+The checks use `decide +kernel`. The `ByteArray` rows are historical: they predate
+[`Memory.writeSlice`](wasm-kernel-memory.md), which now supports the direct kernel check
+`hi_mem_direct` on the same fixture. These measurements do not compare the updated write path
+against `KMem`.
 
 ## REF over `E.withStore I` and REF over `E` (step 5)
 
-`acceptedK_hi` is about REF over `core3K neverFail`. `refBytesSystem` (and `hi_mem_of_runHi`)
+`acceptedK_hi` is about REF over `core3K neverFail`. `bytesSystemUntyped` (and `hi_mem_of_runHi`)
 use `core3 neverFail`. This step proves a REF-level simulation and discharges its hypotheses, so
-`"hi!"` is in `refBytesSystem` over `core3 neverFail` with no hypothesis (`hi_mem`).
+`"hi!"` is in `bytesSystemUntyped` over `core3 neverFail` with no hypothesis (`hi_mem`).
 
 * **Component data indexed by the static part** (`Engine/Static/Defs.lean`). `CoreEngine.Static`
   has the module, extern and address types of an engine, and `CoreEngine.toStatic` (reducible, also
@@ -235,11 +237,13 @@ use `core3 neverFail`. This step proves a REF-level simulation and discharges it
 * **Acceptance** (`Wasi/Component/Accept/Ref/Transfer/Thms.lean`). `accepted_of_withStore` (given
   related dispatchers and instantiation programs), `dispatchRel_dispatch` and
   `progRel_acceptLinkedProg` (both by `prog_rel_refl`, for every `E` and `I`), and
-  `accepted_of_storeSim`: `Accepted` over `E.withStore I` gives `Accepted` over `E`.
-* **`"hi!"`** (`Ref/KMem/Examples.lean`). `hi_mem : refBytesSystem first.prof acceptHiBytes hi`
+  `accepted_of_storeSim`: `Accepted` over `E.withStore I` gives `Accepted` over `E` under the
+  untyped acceptance policy. The default `bytesSystem` uses `AcceptedTyped`.
+* **`"hi!"`** (`Ref/KMem/Examples.lean`). `hi_mem : bytesSystemUntyped first.prof acceptHiBytes hi`
   over `core3 neverFail`, from `acceptedK_hi` (the kernel run `runHiK_true`) and
   `accepted_of_storeSim (core3Sim neverFail KMem)`. `hi_mem_of_progRel` is kept.
-  `Ref.Examples.hi_mem_of_runHi` (hypothesis: the native `#guard runHi`) is kept and superseded.
+  `Ref.Examples.hi_mem_direct` proves the same membership by evaluating the `ByteArray` run
+  in the kernel with `Memory.writeSlice`.
 * `Reference/Canon/Transfer/Thms.lean`: the former pilot (`rel_ptrType`, `rel_memLen`,
   `rel_readMem`, `rel_writeMem`), now by `prog_rel_refl`.
 
@@ -359,9 +363,9 @@ listed keeps its shape.
 ### Trust boundary
 
 * No new `axiom`, no `sorry`, no `native_decide`, and no `@[csimp]`, `@[implemented_by]` or
-  `@[extern]` in the stack. `#print axioms` on `hi_mem`, `runHiK_true`, `acceptedK_hi`,
+  `@[extern]` in the stack. `#print axioms` on `hi_mem_direct`, `hi_mem`, `runHiK_true`, `acceptedK_hi`,
   `accepted_of_storeSim`, `Machine.Transfer.steps_sim`, `stepI_toBytes`, `runI_toBytes`,
-  `core3On_steps` and `KMem.lawful` gives `[propext, Classical.choice, Quot.sound]` (some a subset).
+  `core3On_steps` and `Silmaril.Wasm.Execution.instLawfulMemRepKMem` gives `[propext, Classical.choice, Quot.sound]` (some a subset).
 * `runHiK_true` and the `MemRep` examples use `decide +kernel`: the kernel evaluates the
   `Decidable` instance.
 * Two tactics only assign a term whose type check is left to the kernel. `prog_rel_refl` (and its
@@ -369,19 +373,20 @@ listed keeps its shape.
   `ProgRel S p' p`; the kernel checks that `p'` and `p` agree up to unfolding. `kernel_rfl`
   (`Verify.Kernel`, already on `main`) adds `Eq.refl` as an auxiliary lemma checked by the
   kernel. Neither adds an axiom or a trusted evaluation.
-* `hi_mem` is about the `ByteArray` engine `core3 neverFail`; its only computation is the kernel
-  run over `KMem`, carried over by proved simulations. The native `#guard runHi` is still in
-  `Ref/Examples.lean` as a regression test, but no theorem depends on it any more except
-  `hi_mem_of_runHi` (kept, superseded).
+* `hi_mem` transfers the kernel run over `KMem` to the `ByteArray` engine `core3 neverFail`.
+  `hi_mem_direct` checks that engine directly with `Memory.writeSlice`. Both prove
+  `bytesSystemUntyped` membership at `first.prof` for one accepting run of the fixed logging
+  host. The native `#guard runHi` in `Ref/Examples.lean` is a separate regression.
 
 ### Benchmark (end to end)
 
 `benchmarks/kmem-kernel/bench.py` runs `lake env lean` on
 `Wasi/Component/Accept/Ref/KMem/Examples.lean` and on a generated file that checks
 `runHi = true` (the same run over the `ByteArray` engine) by `decide +kernel`. It records wall time
-and peak RSS. The `ByteArray` case is expected to fail; CI does not run the script.
+and peak RSS. Both are measurements, not CI checks.
 
-One run on a 2-vCPU sandbox (raw output in `benchmarks/kmem-kernel/results-2026-11-16.tsv`):
+One run before `Memory.writeSlice` on a 2-vCPU sandbox (raw output in
+`benchmarks/kmem-kernel/results-2026-11-16.tsv`):
 
 | case | check | result | wall | peak RSS |
 |---|---|---|---:|---:|

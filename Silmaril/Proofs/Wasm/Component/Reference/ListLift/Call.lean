@@ -258,6 +258,7 @@ theorem specQ_mainBody {c : ListComp} {I : Silmaril.Wasm.Game.ScalarInstance} (h
   have hcs₃ : cmap m₁.core = I.store := by
     rw [hcore₁]
     exact hcs
+  unfold liftArgumentsBody
   rw [paramTypes_liftedFtL]
   refine SpecQ.bind (SpecQ.ofSpec (spec_lowerParams hcx _ (by simpa using hflat) htop vs hvs hinv₃))
     fun fl m₄ ⟨hi₄, hg₄, hp₄⟩ _ hres₄ => ?_

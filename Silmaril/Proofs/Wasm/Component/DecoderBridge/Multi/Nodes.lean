@@ -214,6 +214,15 @@ theorem sruns_tau {E : CoreEngine} {σ : Type} {dispatch : Call E → P E σ (Re
       · rfl
       · exact hq l hl⟩
   | emit _ _ => intro he; cases he
+  | readCore _ ih | memWrite _ ih | allocHost _ ih | prepare _ ih =>
+    intro he
+    obtain ⟨tr, hr, hq⟩ := ih he
+    refine ⟨.tau :: tr, ?_, ?_⟩
+    · first | exact .readCore hr | exact .memWrite hr | exact .allocHost hr | exact .prepare hr
+    · intro label member
+      rcases List.mem_cons.mp member with rfl | member
+      · rfl
+      · exact hq label member
 
 /-! ## The definitions other than core instantiations -/
 
@@ -221,7 +230,7 @@ theorem LaterInv.frame {pre : RefComponent} {sc sc' : Scope (core3 neverFail)}
     {M : Machine.Config (core3 neverFail) Σh} (h : LaterInv pre sc M)
     (hm : sc'.frame.coreModules = sc.frame.coreModules)
     (hi : sc'.frame.coreInstances = sc.frame.coreInstances) : LaterInv pre sc' M :=
-  h.congr hm hi (fs := []) (by simp)
+  h.congr hm hi (fs := []) (by simp) rfl
 
 theorem getElem?_some_of_len {α β : Type} {l : List α} {l' : List β} (hl : l.length = l'.length)
     {i : Nat} {b : β} (h : l'[i]? = some b) : ∃ a, l[i]? = some a :=
@@ -290,7 +299,7 @@ theorem nonCore_step {pre : RefComponent} {R R' : RSt}
       erw [instDef_lift sc ha hx]
       refine ⟨_, _, (TRuns.allocObj ArenaField.funcs (fun _ _ => rfl) _ M).bind (TRuns.pure _ _),
         ⟨hF.rmods, hF.types_len, hF.types_func, by simp [hF.funcs_len], hF.cf_len, hF.ci⟩,
-        hL.congr rfl rfl (fs := [_]) rfl, rfl⟩
+        hL.congr rfl rfl (fs := [_]) rfl rfl, rfl⟩
     | _ => simp [postDefOk] at hpost
   | export_ nm si ty =>
     obtain ⟨srt, k⟩ := si
@@ -346,12 +355,12 @@ def LaterCoreStep' : Prop :=
 
 /-- **`FirstK`, with the frame related to the symbolic reading** of the definitions up to and
 including the first core instantiation. -/
-def FirstK' : Prop :=
+def FirstKAt (fragment : RefComponent → Prop) : Prop :=
   ∀ (b : ByteArray) (c : Comp Binary.CoreMod) (r : RefComponent)
     (p : Binary.CoreMod × List Impl) (ps : List (Binary.CoreMod × List Impl))
     (t₀ : List (Σ _ : sigU.Op, Option Payload)) (pre : RefComponent) (mi : Nat)
     (cargs : List (String × Nat)) (post : RefComponent),
-    Binary.parseComponent b = .ok c → decodeRef b = .ok r → MultiImpFrag r →
+    Binary.parseComponent b = .ok c → decodeRef b = .ok r → fragment r →
     c.imports = hostI → c.nodes = coreNodes (p :: ps) → (∀ x ∈ t₀, x.2 = InstTests.unitV) →
     NodeCalls hostI.length .ready p.1 p.2 t₀ →
     firstCore? r = some (pre, mi, cargs, post) →
@@ -359,6 +368,8 @@ def FirstK' : Prop :=
       ∀ R₀, (pre ++ [Syntax.Definition.coreInstance (.instantiate mi cargs)]).foldlM refStep
           ({ env := (r.filter isFuncImport).length } : RSt) = some R₀ →
         FrameRel (coreMods pre) R₀ sc
+
+def FirstK' : Prop := FirstKAt MultiImpFrag
 
 /-! ## Core instantiations in the symbolic reading -/
 
@@ -529,9 +540,10 @@ theorem later_run (h2 : LaterCoreStep') {pre : RefComponent} :
       have hY0 := hY₁' hi
       subst hY0
       obtain ⟨tr₂, M₂, d₂, hn₂, hctl, hlock, hhost, hobs⟩ :=
-        later_run h2 ds R₁ Rf sc₁ { M₁ with ctl := _ } K L ps ts hfold hpost
+        later_run h2 ds R₁ Rf sc₁ { M₁ with ctl := [.ofProg none
+          (ds.foldlM (instantiateDef callRecurse ⟨0⟩ [] (importArgs hostI)) sc₁ >>= K)] } K L ps ts hfold hpost
           ⟨X, by rw [hX, hY₁, List.append_nil], hW⟩ hok hNC hu hF₁
-          (hL₁.congr rfl rfl (fs := []) (by simp)) hK rfl (by rw [← hh, ← hh₁])
+          (hL₁.congr rfl rfl (fs := []) (by simp) rfl) hK rfl (by rw [← hh, ← hh₁])
       refine ⟨tr₁ ++ tr₂, M₂, d₁.trans d₂, ?_, hctl, hlock, hhost, ?_⟩
       · intro ev hev
         rcases List.mem_append.mp hev with h | h

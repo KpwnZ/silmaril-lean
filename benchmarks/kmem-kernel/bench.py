@@ -10,8 +10,8 @@ Cases:
 * `kmem`: `Silmaril/Wasi/Component/Accept/Ref/KMem/Examples.lean` (`runHiK_true` by
   `decide +kernel` over `core3K neverFail`, then `acceptedK_hi`, `hi_mem_of_progRel`, `hi_mem`).
 * `bytearray`: a generated file checking `runHi = true` (the same run over the `ByteArray`
-  engine `core3 neverFail`) by `decide +kernel`. It is expected to fail: the kernel gives up on
-  the 64 KiB `ByteArray` memory. It is a measurement, not a test; CI does not run it.
+  engine `core3 neverFail`) by `decide +kernel`. The historical baseline predates
+  `Memory.writeSlice`. It is a measurement, not a test; CI does not run it.
 
 Prints one TSV row per case: case, exit code, wall seconds, peak RSS (GB, the largest
 resident set of the `lake`/`lean` process tree, from `getrusage(RUSAGE_CHILDREN)`), status.
