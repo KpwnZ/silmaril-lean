@@ -151,12 +151,14 @@ lake build --wfail +Silmaril.SSA.SeaOfNodes.GCM.SCCP.Global.Solver.Thms \
 
 ## Conditional-arm pruning
 
-`Global.Prune.pruneChecked` calls `solveChecked` on the original CFG and returns
-a rewritten typed CFG with a source-slot map. At the entry and every labelled
-block, a conditional with exactly one recorded slot becomes a jump carrying
-that original edge, including its typed operands. The map sends the emitted
-`.jump` to the original `.onTrue` or `.onFalse`. With zero or two recorded
-slots, the conditional and its slot identities are preserved.
+`Global.Prune.pruneChecked` calls `solveChecked` on the original CFG. Its
+`Option` result is `none` when the inventory fails the successor-closure
+check and `some` with a rewritten typed CFG and a source-slot map when the
+check passes. At the entry and every labelled block, a conditional with
+exactly one recorded slot becomes a jump carrying that original edge,
+including its typed operands. The map sends the emitted `.jump` to the
+original `.onTrue` or `.onFalse`. With zero or two recorded slots, the
+conditional and its slot identities are preserved.
 [Rewrite definitions][prune-defs]
 
 For any input covered by the seed, every conditional reached by concrete
