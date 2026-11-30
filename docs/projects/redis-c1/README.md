@@ -17,6 +17,9 @@ documentation, image and module identities are in [reference.json](reference.jso
   implementation batches. `server`, `docs` and `modules` paths are relative to
   the repositories and commits in [reference.json](reference.json). The ledger
   gives the criteria for claiming coverage of a named profile.
+- [Standalone direct-channel Pub/Sub](pubsub.md) describes the experimental
+  decoded RESP2/RESP3 model, its proof boundary and pinned multi-client probe.
+  [Coverage shard](pubsub-coverage.toml)
 
 ## Inventory scope
 
