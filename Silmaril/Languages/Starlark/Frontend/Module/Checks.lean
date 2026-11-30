@@ -25,6 +25,7 @@ public inductive Observation where
   | requiredAfterDefault (name : String)
   | uninitializedGlobal (name : String)
   | uninitializedLocal (name : String)
+  | bindingCollision (name : String)
   | invalidStar | invalidStarStar
   | notIterable | integerHasNoLength
   | unpackArity (expected supplied : Nat)
@@ -91,6 +92,7 @@ private def observe (source : String) : Option Observation :=
   | .ok (.error (.runtime (.duplicateKey (.string key))) _) => some (.duplicateKey key)
   | .ok (.error (.runtime (.uninitialized ⟨.global, name⟩)) _) => some (.uninitializedGlobal name)
   | .ok (.error (.runtime (.uninitialized ⟨.local, name⟩)) _) => some (.uninitializedLocal name)
+  | .error (.validation (.validation (.bindingCollision name))) => some (.bindingCollision name)
   | .error (.validation (.validation (.syntax .breakOutsideLoop))) => some (.loopControlOutside "break")
   | .error (.validation (.validation (.syntax .continueOutsideLoop))) => some (.loopControlOutside "continue")
   | .error (.validation (.validation (.syntax (.duplicateExplicitKeyword name)))) =>

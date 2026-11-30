@@ -53,8 +53,8 @@ private theorem compatible (f : signature.Instr) (x : value (instrSrc f)) :
   rcases x with x | x <;> cases x <;> rfl
 
 set_option backward.isDefEq.respectTransparency false in
-theorem observe_eq_of_eqv_proof {r s : Region signature.Instr}
-    (h : Eqv false [Bit] r s Exits) (g : Bool) :
+theorem observe_eq_of_valid_proof {r s : Region signature.Instr}
+    {hr : HasType [Bit] r Exits} {hs : HasType [Bit] s Exits} (h : Valid hr hs) (g : Bool) :
     observe r g = observe s g := by
   let typed := Semantics.Categorical.ofMonadicInstructionModel
     (τ := Ty Empty) (Φ := signature.Instr) (ε := Bool) (m := Trace)
@@ -66,10 +66,14 @@ theorem observe_eq_of_eqv_proof {r s : Region signature.Instr}
     cases i with
     | zero => cases Option.some.inj hi; rfl
     | succ i => simp [At] at hi
-  obtain ⟨hr, hs⟩ := h.typed
-  have den := h.sound false J T (fun _ _ => ⟨rfl, rfl⟩) hr hs
+  have den := h J T (fun _ _ => ⟨rfl, rfl⟩)
   rw [observe, observe, ← Semantics.Erasure.denoteRegion_encoded raw failure failure compatible
     hr input env encodes, ← Semantics.Erasure.denoteRegion_encoded raw failure failure compatible
     hs input env encodes, den]
+
+theorem observe_eq_of_eqv_proof {r s : Region signature.Instr}
+    (h : Eqv false [Bit] r s Exits) (g : Bool) :
+    observe r g = observe s g :=
+  observe_eq_of_valid_proof (valid_of_eqv false h h.typed.1 h.typed.2) g
 
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll

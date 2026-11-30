@@ -60,14 +60,46 @@ retain their existing contracts.
   only the written syntax. The parser reads no module files and interprets no
   `path` attributes. The `unsafe mod` forms are outside this fragment.
   [Rust Reference, modules](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/modules.md)
-- Simple `use` declarations preserve the path, optional `as` alias and
-  semicolon. They use the same `SimplePath` grammar as attributes and macro
-  paths, with an optional initial `::`, one or more identifier or
-  `crate`/`self`/`super` segments, and joint `::` separators. Segments retain
-  their written spelling, including `r#`, and their span. An alias can be an
-  identifier with its raw-name flag or `_`.
-  Braced and glob imports and the macro-only `$crate` segment are outside this
-  fragment.
+- Implementations support `impl TypePath { … }` and
+  `impl TraitPath for TypePath { … }`. Both paths use the existing signature
+  type parser, restricted here to identifier segments without angle arguments.
+  The AST retains the keyword spans, the path syntax and, in trait impls, the
+  span of `for`. Ordinary `trait Name { … }` declarations retain their keyword
+  and name. Impl and trait bodies retain both braces, any leading inner
+  attributes and an ordered, possibly empty list of decorated functions.
+  [Rust Reference, implementations](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/implementations.md)
+  [Rust Reference, traits](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/traits.md)
+- Associated functions share the legacy productions for named typed parameters,
+  return types and block contents. Their AST also records `fn`, both parameter
+  parentheses, the return arrow when written, and either both body braces or
+  the declaration semicolon. Trait declarations admit both forms. Impl
+  functions require blocks in this fragment, although rustc 1.85 parses a
+  semicolon there before rejecting the missing body during validation. The
+  fragment excludes receivers, associated constants, associated types,
+  associated macro invocations, qualifiers such as `const fn` and `unsafe fn`,
+  generic parameters, bounds, `where` clauses, and unsafe and negative impls.
+  [Rust Reference, associated items](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/associated-items.md)
+  [Rust Reference, functions](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/functions.md)
+- Impl items and associated functions retain visibility through the shared
+  decoration grammar. Rust 1.85 parses visibility on impl blocks and on
+  functions in trait declarations and trait impls, then rejects those placements
+  during validation (E0449). Visibility on a trait declaration or an inherent
+  associated function is ordinary written visibility.
+  [Rust Reference, items](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items.md)
+- Simple `use` declarations produce `Item.useItem` with the path, optional
+  `as` alias and required semicolon. A top-level brace group or glob produces
+  `Item.useTreeItem`. Groups preserve both braces, the ordered recursive
+  branches, and each written comma, including a trailing comma. Empty groups
+  are allowed. A group or glob can be bare, preceded by root-only `::`, or
+  preceded by a simple path and a final `::`. Each prefix and terminal retains
+  its own spans. Only simple paths may have an alias, which can be an identifier
+  with its raw-name flag or `_`. Both forms require the item semicolon.
+  All paths use the same `SimplePath` segment rules as attributes and macros,
+  including an optional leading `::`, joint separators, and verbatim `r#`
+  spelling. Generic arguments, `Self`, and macro-only `$crate` are outside
+  this path grammar. The parser admits syntactic forms such as `use *;`,
+  `use ::*;`, and `use {self};` that Rust 1.85.0 rejects during import resolution.
+  The tree records each local prefix as written.
   [Rust Reference, use declarations](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/use-declarations.md)
   [Rust Reference, simple paths](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/paths.md#simple-paths)
 - Macro invocation items use `Item.macroItem : MacroItem → Item`. Its
@@ -81,11 +113,27 @@ retain their existing contracts.
   prefixes are rejected. The shared `SimplePath` accepts raw identifiers and
   the path keywords `crate`, `self`, and `super`, with an optional leading `::`.
   [Rust Reference, macro invocation](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/macros.md#macro-invocation)
-- Visibility supports `pub`, `pub(crate)`, `pub(self)`, and `pub(super)`, with
-  a span for each written token. `pub(in …)` is outside this fragment. A
-  parenthesis group after `pub` commits to parsing a restriction. Malformed
-  and unsupported restrictions yield a parse diagnostic.
-  [Rust Reference, visibility and privacy](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/visibility-and-privacy.md)
+- Visibility supports `pub`, `pub(crate)`, `pub(self)`, `pub(super)`, and
+  `pub(in SimplePath)`. The explicit form records the spans of `pub`, `(`,
+  `in`, the path and its segments and separators, and `)` in
+  `Visibility.restrictedIn`. The path must start with the written keyword
+  `crate`, `self`, or `super` in Edition 2024. The shared path grammar admits
+  raw and Unicode identifiers in later segments and requires joint `::`.
+  The path consumes all children after `in` within the parenthesis group,
+  leaving the enclosing sibling list intact. Malformed restrictions yield
+  a parse diagnostic. A parenthesis group following `pub` commits to a
+  restriction, with the existing tuple-field handling of bare `pub ()`.
+  [Pinned Rust Reference](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/visibility-and-privacy.md#pubin-path-pubcrate-pubsuper-and-pubself)
+
+The Edition 2024 leading rule is enforced in the visibility parser.
+Rust 1.85.0 parses the path before resolution. With Edition 2024 it diagnoses
+bare relative roots and attempts external-crate resolution for leading `::`.
+Later segments follow the shared source `SimplePath` syntax, including path
+keywords. The parser leaves positional restrictions on those keywords,
+whether the path names an ancestor through directly named modules, and the
+resulting visibility and privacy semantics to later stages.
+[Rust 1.85.0 visibility parser](https://github.com/rust-lang/rust/blob/1.85.0/compiler/rustc_parse/src/parser/mod.rs#L1458-L1520)
+and [resolver](https://github.com/rust-lang/rust/blob/1.85.0/compiler/rustc_resolve/src/build_reduced_graph.rs#L302-L368)
 
 The parser operates at file and inline module scope. Names, types, imports
 and visibility scopes remain unresolved. Import normalization, duplicate-name
@@ -93,8 +141,9 @@ checks on new items, variants and fields, and attribute interpretation are
 outside this fragment. In particular, `cfg` and `cfg_attr` are retained as
 attributes and every decorated item, variant, and field must still parse.
 Macro definitions, non-item macro placements, expansion, hygiene, and lowering
-are outside this fragment. Other excluded forms include items in function
-blocks and item families such as `impl`, `trait`, `type`, `const`, and `static`.
+are outside this fragment, as are trait conformance, trait solving, method
+lookup and type checking. Other excluded forms include items in function
+blocks and item families such as `type`, `const`, and `static`.
 Invocations inherit the existing lexer profile, including Unicode identifiers,
 raw strings, and unsuffixed base-prefixed integers. Path segments keep their
 original spelling and byte ranges. [Unicode identifier profile](rust-unicode-identifiers.md)
@@ -121,13 +170,24 @@ as the standalone `Silmaril.Languages.Rust.Frontend.Macro` APIs. In that facade,
 suffix, and `Frontend.parseMacroInvocation` requires the source to end after
 the bare invocation and any trivia.
 
+The dispatcher recognizes the exact words `impl` and `trait` before its macro
+fallback. Raw spellings such as `r#impl!{}` remain macro paths. A `!` following
+an impl header path is outside the admitted type-path grammar. The closing
+brace of a trait or impl ends its prefix, leaving all later siblings for the
+caller. The associated body uses the shared attribute-sequence driver and
+passes its closing brace's start byte to the function parser. Free and
+associated functions both use one header parser and the same block parser.
+
 `Silmaril.Languages.Rust.Grammar.Visibility.Thms` exposes soundness and
 completeness for the optional grouped-token visibility production called by
 the item and field parsers. The independent `VisibilityPrefix` relation
 specifies the exact result, including the written spans and the unconsumed
-suffix. Completeness assumes a derivation in that relation. It requires no
-fuel bound or name-resolution assumptions. The correspondence covers this
-production only.
+suffix. Its explicit restriction rule uses the independent `VisibilityPath`
+and `VisibilityPathTail` rules for a complete path inside the group.
+Completeness assumes a derivation in that relation. The correspondence covers
+the grouped visibility production. The grouped-token contract supplies
+lexical validity, spacing and source ranges, and compiler validation and
+resolution are outside the theorem statements.
 
 `Silmaril.Languages.Rust.Grammar.ModuleBody.Thms` proves correspondence for
 the module body production used by that dispatcher. The independent
@@ -137,9 +197,15 @@ group's contents at the closing brace's byte offset. The theorem assumes
 correspondence for that contents parser. The nested source regressions
 exercise its executable wiring into the recursive item grammar.
 
+The associated-item fixtures check the exact AST and grouped-token suffix for
+representative declarations, plus nested items, attribute placement and
+rejection boundaries. They exercise the parser by reduction on concrete
+inputs.
+
 ```sh
 lake build --wfail \
   +Silmaril.Languages.Rust.Frontend.ItemChecks \
+  +Silmaril.Languages.Rust.Frontend.AssociatedItemChecks \
   +Silmaril.Languages.Rust.Frontend.MacroChecks \
   +Silmaril.Languages.Rust.Frontend.AttributeChecks \
   +Silmaril.Languages.Rust.Grammar.Visibility.Thms \

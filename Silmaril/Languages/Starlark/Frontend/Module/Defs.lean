@@ -31,6 +31,7 @@ structure LocatedCommand where
 def LocatedCommand.application (command : LocatedCommand) : Option ApplicationSpans :=
   match command.command with
   | .assign _ (.list _) | .eval (.list _) | .assign _ (.tuple _) | .eval (.tuple _) => none
+  | .assignTarget _ (.call ..) => command.applications.head?
   | .assign .. | .eval .. => command.applications.head?
   | _ => none
 
@@ -302,7 +303,8 @@ private def lowerFunction (fn : LocatedFunction FunctionStmt) :
       (LoweredBody.sequence body),
     (positional ++ keywordOnly).flatMap Prod.snd ++ body.flatMap LoweredBody.applications)
 
-private def lowerCommand (source : LocatedFileCommand) :
+/-- Lower a located file command, erasing empty statements. -/
+def lowerCommand (source : LocatedFileCommand) :
     Except Diagnostic (Option LocatedCommand) := do
   let located (command : Modules.Resolve.Command) : Option LocatedCommand :=
     some { span := source.span, command }
@@ -323,6 +325,16 @@ private def lowerCommand (source : LocatedFileCommand) :
     return some ⟨source.span, .eval call.expression, call.applications⟩
   | .load label imports =>
     return located (.load label.text (imports.map fun item => ⟨item.exported.text, item.localName.text⟩))
+  | .assignTarget target value =>
+    let rhs ← lowerOperand value
+    return some ⟨source.span, .assignTarget (lowerTarget target) rhs.expression, rhs.applications⟩
+
+/-- Module pattern assignment keeps the RHS applications in order. -/
+theorem lowerCommand_assignTarget (span : Span) (target : TargetPattern) (value : CallOperand) :
+    lowerCommand ⟨span, .assignTarget target value⟩ = (do
+      let rhs ← lowerOperand value
+      return some ⟨span, .assignTarget (lowerTarget target) rhs.expression, rhs.applications⟩) := by
+  rw [lowerCommand]
 
 private def lowerCommands (source : List LocatedFileCommand) : Except Diagnostic ParsedModule := do
   return ⟨(← source.mapM lowerCommand).filterMap id⟩
@@ -346,7 +358,7 @@ inductive IntakeError where
 
 /-- Frontend and validation failures precede the runtime result. Runtime failure
 carries the existing residual state and no publication. -/
-def runUtf8 (source : ByteArray) : Except IntakeError (Modules.Result Published) := do
+@[expose] def runUtf8 (source : ByteArray) : Except IntakeError (Modules.Result Published) := do
   let parsed ← (parseUtf8 source).mapError .frontend
   parsed.run.mapError .validation
 

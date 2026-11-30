@@ -82,10 +82,13 @@ inductive PreparedArgumentTranslation {layout : Layout} :
   | name {source target} (read : NameReadTranslation source target) :
       PreparedArgumentTranslation source (.name target)
   | text (value : Core.Text) : PreparedArgumentTranslation (.text value) (.text value)
+  | nullaryCall {source target} (callee : NameReadTranslation source target) :
+      PreparedArgumentTranslation (.call source []) (.nullaryCall target)
 
 def preparedArgument? {layout : Layout} : (source : Body.Expr layout) →
     Option {target // PreparedArgumentTranslation source target}
   | .text value => some ⟨.text value, .text value⟩
+  | .call callee [] => (nameRead? callee).map fun read => ⟨.nullaryCall read.val, .nullaryCall read.property⟩
   | source => (nameRead? source).map fun read => ⟨.name read.val, .name read.property⟩
 
 inductive PreparedArgumentsTranslation {layout : Layout} :
