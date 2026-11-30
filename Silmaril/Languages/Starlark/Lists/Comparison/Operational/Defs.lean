@@ -119,6 +119,10 @@ inductive ContainsAt (heap : Heap) (depth : Nat) (needle target : Value) : Excep
   | dictionary {address : Address} {out : Except Error (Option Entry)} :
       MembershipTarget.ofValue target = .dictionary address → DictionaryLookup heap address needle out →
       ContainsAt heap depth needle target (Option.isSome <$> out)
+  | string {text : String} : MembershipTarget.ofValue target = .string text →
+      ContainsAt heap depth needle target (stringContains text needle)
+  | range {span : RangeValue} : MembershipTarget.ofValue target = .range span →
+      ContainsAt heap depth needle target (rangeContains span needle)
 
 /-- Operator rules yield either a Boolean or the error from the reached test. -/
 inductive Tests (heap : Heap) (left right : Value) : ComparisonOp → Except Error Bool → Prop where

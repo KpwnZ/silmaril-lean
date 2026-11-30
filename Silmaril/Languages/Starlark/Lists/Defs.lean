@@ -47,6 +47,12 @@ def RangeValue.length (span : RangeValue) : Nat :=
 def RangeValue.atOffset (span : RangeValue) (offset : Int) : Int :=
   span.start + offset * span.step
 
+/-- Test whether the value has an exact nonnegative stride offset below the length. -/
+def RangeValue.contains (span : RangeValue) (value : Int) : Bool :=
+  let distance := value - span.start
+  let offset := distance / span.step
+  decide (distance % span.step = 0 ∧ 0 ≤ offset ∧ offset < (span.length : Int))
+
 /-- Compose a range with its normalized slice offsets without enumerating either. -/
 def RangeValue.slice (span offsets : RangeValue) : RangeValue :=
   ⟨span.atOffset offsets.start, span.atOffset offsets.stop, offsets.step * span.step,
@@ -184,6 +190,8 @@ inductive Error where
   | unhashableKey (value : Value)
   | comparisonType (left right : Value)
   | membershipTarget (value : Value)
+  | stringMembershipNeedle (value : Value)
+  | rangeMembershipNeedle (value : Value)
   | comparisonDepth
   | missingKey (key : Value)
   | duplicateKey (key : Value)

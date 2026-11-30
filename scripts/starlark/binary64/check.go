@@ -493,6 +493,41 @@ func checkDictionaryMembership() {
 	fmt.Println("PASS Go dictionary membership, operand effects, numeric keys, and raw lookup error suppression")
 }
 
+func checkRangeMembership() {
+	target, err := starlark.Eval(&starlark.Thread{}, "range-membership.star", "range(-2, 3)", nil)
+	require(err == nil, fmt.Sprint(err))
+	for _, tc := range []struct {
+		name string
+		bits uint64
+		want starlark.Bool
+		fail bool
+	}{
+		{"integral", 0x3ff0000000000000, true, false},
+		{"negative start", 0xc000000000000000, true, false},
+		{"negative zero", 0x8000000000000000, true, false},
+		{"exclusive stop", 0x4008000000000000, false, false},
+		{"positive fraction truncates", 0x3ffc000000000000, true, false},
+		{"negative fraction truncates", 0xbffc000000000000, true, false},
+		{"positive infinity", 0x7ff0000000000000, false, true},
+		{"negative infinity", 0xfff0000000000000, false, true},
+		{"NaN", 0x7ff8000000000021, false, true},
+	} {
+		for _, op := range []syntax.Token{syntax.IN, syntax.NOT_IN} {
+			result, err := starlark.Binary(op, fromBits(tc.bits), target)
+			want := tc.want
+			if op == syntax.NOT_IN {
+				want = !want
+			}
+			if tc.fail {
+				require(err != nil && strings.Contains(err.Error(), "left operand, not float"), fmt.Sprint(err))
+			} else {
+				require(err == nil && result == want, fmt.Sprintf("%s %s: %v (%v)", tc.name, op, result, err))
+			}
+		}
+	}
+	fmt.Println("PASS Go range membership truncates finite floats and rejects infinities and NaN")
+}
+
 func main() {
 	checkUnary()
 	checkEqualityAndKeys()
@@ -502,5 +537,6 @@ func main() {
 	checkListComparison()
 	checkDictionaryComparison()
 	checkDictionaryMembership()
+	checkRangeMembership()
 	checkConversionOverflow()
 }

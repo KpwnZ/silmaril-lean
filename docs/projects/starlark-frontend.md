@@ -827,18 +827,18 @@ effect on negation.
 | --- | --- |
 | `==`, `!=` | Scalars, strings, and recursive lists, tuples and dictionaries supported by the existing equality profile |
 | `<`, `<=`, `>`, `>=` | Numeric pairs, Boolean pairs, and string pairs |
-| `in`, `not in` | Lists and tuples through element equality, dictionaries through canonical key lookup |
+| `in`, `not in` | Lists and tuples through element equality, dictionaries through canonical key lookup, strings through contiguous substring search, and ranges through exact integer offsets |
 
 The concrete numeric text profile supplies integers. The normalized
-comparator also handles existing binary64 values. A missing dictionary
-key gives a Boolean absence result. An unhashable key reaches a checked
-error. Default Go discards the mapping lookup error and observes a miss,
-which negated membership complements. Go also provides lexicographic
-list and tuple ordering, range and string membership, and additional
-carrier behavior.
-Those extensions remain outside this checked layer. Shared sources check
-the common observations and distinguish these Go results from the
-checked errors.
+comparator also handles existing binary64 values. String and range
+membership reject wrong needle types after both operands succeed. Shared
+sources check UTF-8 substrings, signed strides, exclusive stops, wide needles
+and reached operand effects. The byte-fragment fixture reaches a slice error
+in Lean and a substring hit in pinned Go. The wide range needle hits in Lean
+and misses in pinned Go. The checked dictionary profile reports unhashable
+key use as an error. Go discards the mapping lookup error and observes a miss.
+Lexicographic list and tuple ordering remains outside this checked layer.
+[String and range policies](starlark-lists.md#string-and-range-membership) · [Dictionary lookup profiles](starlark-lists.md#dictionary-membership-and-lookup-profiles)
 
 Unary `+` and `-` on integer literals lower as signed constants.
 General arithmetic, other unary operations, shifts and bitwise operators

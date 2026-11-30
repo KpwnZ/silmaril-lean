@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Lists.Defs
+public import Init.Data.String.Search
 
 @[expose] public section
 
@@ -31,10 +32,14 @@ def SequenceKind.locate : Value → Option (SequenceKind × Address)
 inductive MembershipTarget where
   | sequence (kind : SequenceKind) (address : Address)
   | dictionary (address : Address)
+  | string (text : String)
+  | range (span : RangeValue)
   | unsupported
 
 def MembershipTarget.ofValue : Value → MembershipTarget
   | .dict address => .dictionary address
+  | .string text => .string text
+  | .range span => .range span
   | value =>
     match SequenceKind.locate value with
     | some (kind, address) => .sequence kind address
@@ -155,14 +160,27 @@ def probeKeys (heap : Heap) (depth : Nat) (key : Value) (candidates : List Entry
     Except Error (Option Entry) :=
   probe (fun entry => equalAt heap depth key entry.key) candidates
 
-/-- Sequences test their elements in order. Dictionaries test key presence
-and retain the checked lookup error. -/
+def stringContains (text : String) : Value → Except Error Bool
+  | .string needle => .ok (text.contains needle)
+  | needle => .error (.stringMembershipNeedle needle)
+
+/-- Range members are integers. A binary64 needle can match only by exact
+numeric equality with such an integer. -/
+def rangeContains (span : RangeValue) : Value → Except Error Bool
+  | .scalar (.int value) => .ok (span.contains value)
+  | .scalar (.float bits) => .ok ((Binary64.decode bits).exactInt?.any span.contains)
+  | needle => .error (.rangeMembershipNeedle needle)
+
+/-- Lists and tuples scan their elements. Dictionaries retain checked key
+errors. Strings and ranges use their value-level membership operations. -/
 def containsAt (heap : Heap) (depth : Nat) (needle target : Value) : Except Error Bool :=
   match MembershipTarget.ofValue target with
   | .sequence kind address => do
     let fields ← kind.elements heap address
     scan (fun field => equalAt heap depth field needle) true fields
   | .dictionary address => Option.isSome <$> lookupDictionary heap address needle
+  | .string text => stringContains text needle
+  | .range span => rangeContains span needle
   | .unsupported => .error (.membershipTarget target)
 
 /-- Scalar order shares the exact numeric and Boolean comparator. Strings
