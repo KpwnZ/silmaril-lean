@@ -6,6 +6,7 @@ import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseSchedule
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Activation.Trace.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.AfterG.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Prefix.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Suffix.Thms
@@ -29,7 +30,7 @@ private theorem preserve_cell {s s' : Sparse.State} {loc : Location} {tag : Spar
   · rw [blocks]
     exact cell.root
 
-private theorem preserve_site {m : Model} {t s t' s' : Sparse.State}
+theorem preserve_site {m : Model} {t s t' s' : Sparse.State}
     (site : Activation.Site m.cell m.loc m.root m.via m.call t s)
     (kept : PreservesCaller m.view m.owners m.loc t s t' s') :
     Activation.Site m.cell m.loc m.root m.via m.call t' s' :=
@@ -61,7 +62,7 @@ private theorem activation_ready {m : Model} {t s : Sparse.State}
       m.cell.location m.loc (.reserved false) t s)
     (site : Activation.Site m.cell m.loc m.root m.via m.call t s) :
     Phase m (asThread m.restFT, t) (asThread m.restFS, s) := by
-  obtain ⟨target, source, activated, owned, cleanup, zero⟩ := Activation.activate_after_f
+  obtain ⟨target, source, activated, owned, cleanup, zero⟩ := Activation.activate_after_f_trace
     (programT := m.targetProgram) (programS := m.sourceProgram) m.argGT m.argGS world.framed site
   exact .activating (n := 3) .copy target source
     ⟨⟨activated, fun p h => writes_activate (world.writes p h) (programs.otherBlock p h)⟩,
@@ -159,7 +160,7 @@ theorem phase_progress {m : Model} (programs : RelatedPrograms m) {t s : Slot} {
   | activating _ run _ _ =>
     rw [running] at run
     cases run with
-    | cons step _ => exact ⟨_, _, step⟩
+    | cons step _ => exact ⟨_, _, Activation.trace_step step⟩
   | active pending state =>
     cases running
     exact Callee.framed_callee_progress programs.tables pending state.world (sourceReady rfl)
@@ -201,13 +202,13 @@ theorem phase_step {m : Model} (programs : RelatedPrograms m) {t s : Slot} {e : 
     rw [running] at shape runT
     cases runT with
     | cons planned tail =>
-      obtain ⟨nextShape, nextEq, nextState⟩ := Steps.activation_step shape (rest := m.atGT) rfl step planned
+      obtain ⟨nextShape, nextEq, nextState⟩ := Steps.activation_step shape (rest := m.atGT) rfl step (Activation.trace_step planned)
       subst next
       subst t'
       obtain ⟨sourceThread, sourceState⟩ := s
       cases runS with
       | cons sourceStep tailS =>
-        refine ⟨1, _, _, .cons sourceStep .refl, ?_, nofun⟩
+        refine ⟨1, _, _, .cons (Activation.trace_step sourceStep) .refl, ?_, nofun⟩
         cases n with
         | zero =>
           cases tail
