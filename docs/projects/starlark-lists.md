@@ -20,6 +20,7 @@ denotation and operational rules. Resolved expressions cover the following famil
 - [List and tuple equality and membership](#list-and-tuple-equality-and-membership) over the admitted recursive value profile.
 - [Dictionary equality](#dictionary-equality) by canonical keys and live values.
 - [Dictionary membership](#dictionary-membership-and-lookup-profiles) by checked key lookup.
+- [String and range membership](#string-and-range-membership) by substring search and exact stride offsets.
 
 The statement forms are name and subscript assignment, evaluation for effects,
 `pass`, and sequencing. `Lists.Iteration.Thms` adds function-body conditionals,
@@ -84,7 +85,7 @@ after evaluating both operands. A fixture compares and looks up separately
 allocated nested tuples with equal numeric leaves, and checks that their
 canonical key encodings agree. Comparison reads the actual fields, independently
 of the dictionary cache. Ordering covers numeric, Boolean and string pairs.
-Aggregate ordering and membership in other containers remain open.
+Aggregate ordering remains open.
 [Theorems](../../Silmaril/Languages/Starlark/Lists/Comparison/Thms.lean) · [Lean fixtures](../../Silmaril/Languages/Starlark/Lists/Comparison/Checks.lean) · [UTF-8 coverage](starlark-frontend.md#comparison-membership-and-negation)
 
 The comparison budget models the pinned Go default of 10. Every reached
@@ -99,6 +100,31 @@ or field mismatch can leave the cycle unreached. The spec gives no depth
 limit. Go’s limit is configurable. The dictionary key cache has its own
 unbounded key-match policy.
 [Go list membership and comparison][go-list-compare] · [Go sequence fields][go-slice-compare] · [Go tuple membership][go-tuple-has] · [Go depth check][go-depth] · [Paired Go controls](../../scripts/starlark/binary64/check.go) · [Dictionary key policy](starlark-builtins.md#numeric-dictionary-keys)
+
+## String and range membership
+
+String membership recognizes contiguous substrings, including the empty
+substring, and rejects a nonstring needle. `stringContains_true_iff` states
+the result in terms of the exact character sequence. Lean strings are valid
+UTF-8 and the search applies no Unicode normalization. Pinned Go uses byte
+substring search. Valid UTF-8 inputs yield the same matches. Go can also
+match an isolated byte fragment obtained by slicing through a code point.
+The Lean slice reports an error before that membership test.
+[Spec membership][membership] · [String theorem](../../Silmaril/Languages/Starlark/Lists/Comparison/Thms.lean) · [Pinned Go string membership](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L606-L612)
+
+Range membership checks that the needle's distance from `start` is divisible
+by the nonzero stride and that the quotient lies in `[0, length)`. It uses
+exact integers without enumerating elements. `RangeValue.contains_iff`
+characterizes a hit as equality with a valid offset, for either stride sign
+and an exclusive stop. The pinned spec describes membership as numeric
+equality to a member. The normalized rule therefore accepts an integral
+binary64 needle at its exact integer value, treats fractional and nonfinite
+numbers as misses, and rejects nonnumbers. Pinned Go truncates finite floats
+toward zero, errors on NaN or infinity, and treats any converted needle
+outside signed 32-bit bounds as a miss. Its range descriptor also uses host
+`int` arithmetic. The UTF-8 module grammar supplies integer literals. The
+binary64 oracle exercises float needles directly.
+[Spec range](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#range) · [Range theorem](../../Silmaril/Languages/Starlark/Lists/Thms.lean) · [Pinned Go range membership](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L919-L949) · [Paired binary64 controls](../../scripts/starlark/binary64/check.go)
 
 ## Dictionary equality
 
@@ -144,7 +170,8 @@ cycles. `dictionaryLookup_iff` proves agreement for the raw lookup, and
 `containsAt_iff` and `eval_iff_denote` cover the Boolean operation and the
 exact reached state. The spec identifies dictionary members as keys and
 describes unhashable key use as a dynamic error. The checked profile applies
-that error policy to membership.
+that error policy to membership, preserving the same key validation used
+for indexed lookup.
 [Spec membership][membership] · [Spec dictionary keys][dicts] · [Lookup rules](../../Silmaril/Languages/Starlark/Lists/Comparison/Operational/Defs.lean)
 
 Pinned Go `Get` hashes the query first, even for an empty table. It then

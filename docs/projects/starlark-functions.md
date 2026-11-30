@@ -581,8 +581,9 @@ state after scratch projection. Normalized source and Lean quotation use
 ordinary calls and subscripts. Range truth, length and type are available.
 The `list` and `tuple` built-ins materialize ranges through the same cursor
 as loops, and `*` materializes their elements as positional arguments.
-Range comparison, membership and formatting remain open.
-[Range materialization](starlark-builtins.md#materializing-ranges) · [Argument binding](#argument-binding)
+Range membership tests exact stride offsets. Range equality, ordering and
+formatting remain outside the checked expression profile.
+[Range membership](starlark-lists.md#string-and-range-membership) · [Range materialization](starlark-builtins.md#materializing-ranges) · [Argument binding](#argument-binding)
 [Pinned range spec][range] · [Pinned subscripts][subscript] · [Go range construction and indexing][go-range] · [Go index validation][go-index] · [Lean fixtures](../../Silmaril/Languages/Starlark/Functions/Expressions/CollectionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/nested-expressions/check.go)
 
 ### List and tuple slice reads

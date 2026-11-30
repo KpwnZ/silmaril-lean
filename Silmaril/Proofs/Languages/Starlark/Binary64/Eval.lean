@@ -8,6 +8,29 @@ namespace Silmaril.Proofs.Languages.Starlark.Binary64
 
 open Silmaril.Languages.Starlark.Binary64
 
+private theorem exactQuotient_eq_some_iff (units scale value : Int) (nonzero : scale ≠ 0) :
+    (if units % scale = 0 then some (units / scale) else none) = some value ↔ units = value * scale := by
+  constructor
+  · intro converted
+    split at converted
+    · rename_i aligned
+      injection converted with quotient
+      rw [← quotient, Int.ediv_mul_cancel_of_emod_eq_zero aligned]
+    · contradiction
+  · intro equal
+    rw [equal]
+    simp [Int.mul_ediv_cancel _ nonzero]
+
+theorem exactInt?_eq_some_iff (number : Number) (value : Int) :
+    number.exactInt? = some value ↔ number = Number.ofInt value := by
+  cases number with
+  | finite units =>
+    have nonzero : (2 : Int) ^ 1074 ≠ 0 := Int.pow_ne_zero (by decide)
+    simpa only [Number.exactInt?, Number.ofInt, Number.finite.injEq] using
+      exactQuotient_eq_some_iff units (2 ^ 1074) value nonzero
+  | negativeInfinity | positiveInfinity | nan =>
+    simp only [Number.exactInt?, Number.ofInt, reduceCtorEq]
+
 private theorem abs_magnitude (input : UInt64) : (abs input).toNat = input.toNat % 2 ^ 63 := by
   rw [abs, UInt64.toNat_and]
   exact Nat.and_two_pow_sub_one_eq_mod input.toNat 63

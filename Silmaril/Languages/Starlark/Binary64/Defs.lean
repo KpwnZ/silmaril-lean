@@ -30,6 +30,13 @@ inductive Number where
 
 def Number.ofInt (value : Int) : Number := .finite (value * 2 ^ 1074)
 
+/-- Return an integer only when it has the same numeric observation. -/
+def Number.exactInt? : Number → Option Int
+  | .finite units =>
+    let scale : Int := 2 ^ 1074
+    if units % scale = 0 then some (units / scale) else none
+  | _ => none
+
 structure Fields where
   negative : Bool
   exponent : Nat
