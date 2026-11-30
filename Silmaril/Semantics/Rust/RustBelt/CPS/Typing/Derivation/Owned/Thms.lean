@@ -14,7 +14,7 @@ namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation
 open Iris Iris.BI Iris.ProgramLogic Lifetime
 
 /-- Every derived body is closed under its declared CPS variable scope. -/
-theorem body_closed {ret returnL scope T e localCont L returnTy} (derivation : Body ret returnL scope T e localCont L returnTy) : e.Closed scope :=
+theorem body_closed {ret returnL scope T e localCont L returnTy required} (derivation : Body ret returnL scope T e localCont L returnTy required) : e.Closed scope :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.body_closed derivation
 
 section
@@ -119,12 +119,25 @@ theorem typed_body_lifetime_incl (E : ExternalCtx) {L U : LocalCtx} (incl : Loca
     typedBody E U C T e ⊢ typedBody E L C T e :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.typed_body_lifetime_incl E incl C T e
 
+/-- A finite lifetime witness lends a semantic token and returns the local fraction. -/
+theorem call_lifetime_interp (E : ExternalCtx) {required : ExternalCtx} {L : LocalCtx} {κ : Lft}
+    (available : required ⊆ E) (proof : CallLifetime L κ required) :
+    LocalLifetimeAlive (GF := GF) E L κ :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.call_lifetime_interp E available proof
+
+/-- The frozen caller's fresh-to-local edges satisfy the signature's fresh-to-input edges. -/
+theorem call_external_sat {n : Nat} (signature : FunctionSignature n) (E : ExternalCtx) (L : LocalCtx)
+    (inputsLive : signature.borrowLifetimes ⊆ L.map Prod.fst) (fresh : Lft) :
+    Packed.ExternalCtxSat (GF := GF) (callExternal E (L.map Prod.fst) fresh) L (signature.external fresh) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.call_external_sat signature E L inputsLive fresh
+
 /-- Interpret a body under its ordered lexical continuation context. -/
-theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy} (derivation : Body ret returnL scope T e localCont L returnTy)
+theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy required} (derivation : Body ret returnL scope T e localCont L returnTy required)
     (E : ExternalCtx) (C : ContCtx GF) (env : Environment) (names : env.names.Perm scope)
-    (matching : ContinuationsInterp returnL ret env localCont C returnTy) (pathsBound : ∀ a ∈ T, PathBound scope a.1) :
+    (matching : ContinuationsInterp returnL ret env localCont C returnTy) (pathsBound : ∀ a ∈ T, PathBound scope a.1)
+    (available : required ⊆ E := by simp) :
     ⊢ typedBody E L C (Context.interp env T) (env.close e) :=
-  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.body_typed_with_locals derivation E C env
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.body_typed_with_locals derivation E available C env
     names matching pathsBound
 
 /-- Theorem 7.1 for the owned derivation fragment. Interpret the exact variable

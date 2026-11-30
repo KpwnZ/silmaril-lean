@@ -7,6 +7,7 @@ public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Construction.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Thms
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Product.Owned.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Function.LetCall.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.UniqueRef.Thms
 
 /-!
 Syntax derivations for owning-pointer rules of the RustBelt
@@ -56,20 +57,44 @@ mutual
     | ty :: rest => ty.width + totalWidth rest
 end
 
-/-- The two forms of pointee in an owned context entry. -/
+/-- The pointee of an owning context entry. A boxed unique view occupies one cell. -/
 inductive Contents where
   | uninit (width : Nat)
   | initialized (layout : Layout)
+  | unique (lifetime : Lft) (pointee : Layout)
 
 def Contents.width : Contents → Nat
   | .uninit n => n
   | .initialized ty => ty.width
+  | .unique .. => 1
 
-/-- A first-order function takes boxed layouts in order and returns a boxed layout.
-Its external lifetime constraints are empty. -/
+/-- Frozen function arguments are boxed. The borrowed form contains a unique
+reference to a lifetime-free pointee layout. -/
+inductive FunctionArgument where
+  | owned (layout : Layout)
+  | unique (lifetime : Lft) (pointee : Layout)
+
+def FunctionArgument.contents : FunctionArgument → Contents
+  | .owned ty => .initialized ty
+  | .unique κ ty => .unique κ ty
+
+def FunctionArgument.lifetime : FunctionArgument → Option Lft
+  | .owned _ => none
+  | .unique κ _ => some κ
+
+/-- First-order boxed inputs in order and one lifetime-free boxed result. -/
 structure FunctionSignature (n : Nat) where
-  args : Vector Layout n
+  args : Vector FunctionArgument n
   result : Layout
+
+def FunctionSignature.borrowLifetimes {n : Nat} (signature : FunctionSignature n) : List Lft :=
+  signature.args.toList.filterMap FunctionArgument.lifetime
+
+/-- The [`FP_wf`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L13-16)
+constraints for the supported types. Each [unique argument](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/uniq_bor.v#L45-46)
+contributes an edge from the fresh call lifetime. -/
+def FunctionSignature.external {n : Nat} (signature : FunctionSignature n) (call : Lft) : ExternalCtx :=
+  signature.borrowLifetimes.map fun κ => (call, κ)
 
 /-- Owning paths, borrowing views, blocked owners, and known functions. -/
 inductive Slot where
@@ -157,13 +182,15 @@ def argumentContext {n : Nat} (names : Vector String n) (slots : Vector Slot n) 
   (names.zipWith (fun name slot => (Expr.var name, slot)) slots).toList
 
 def FunctionSignature.slots {n : Nat} (signature : FunctionSignature n) : Vector Slot n :=
-  signature.args.map (fun ty => .whole (.initialized ty))
+  signature.args.map (fun arg => .whole arg.contents)
 
-/-- The supported local-liveness derivation follows declared parent entries.
-The caller's list contains each local lifetime that the frozen call lends. -/
-inductive CallLifetime (L : LocalCtx) : Lft → Prop where
-  | fromParents {κ parents} : (κ, parents) ∈ L →
-      (∀ parent ∈ parents, CallLifetime L parent) → CallLifetime L κ
+/-- A finite liveness witness follows declared local parents and external
+inclusion edges. An external edge lends from its left lifetime to its right. -/
+inductive CallLifetime (L : LocalCtx) : Lft → (external : ExternalCtx := []) → Prop where
+  | fromParents {κ parents external} : (κ, parents) ∈ L →
+      (∀ parent ∈ parents, CallLifetime L parent external) → CallLifetime L κ external
+  | fromExternal {κ target external} : (κ, target) ∈ external →
+      CallLifetime L κ external → CallLifetime L target external
 
 /-- The active local name and the ordered slots of its argument contract. -/
 structure LocalTarget where
@@ -225,172 +252,195 @@ def caseContext (p : Expr) (owner : Slot) (types : List Layout) (payload : Layou
 continuation expecting a boxed layout and a lexical list of local targets.
 Local targets have arbitrary arities and an explicit entry lifetime context.
 Each body has its own return contract. Local continuations keep the enclosing
-function's return contract. Parameter and let binders are fresh and named. -/
+function's return contract and external lifetime requirements. Parameter
+and let binders are fresh and named. -/
 inductive Body : (ret : String) → (returnL : LocalCtx) →
     List String → Context → Expr → (localCont : LocalTargets := []) →
-    (current : LocalCtx := returnL) → (returnTy : Layout := .unit) → Prop where
+    (current : LocalCtx := returnL) → (returnTy : Layout := .unit) →
+    (external : ExternalCtx := []) → Prop where
   /-- Frozen allocation and let. The new box has uninitialized contents. -/
-  | new {ret returnL returnTy current localCont scope T x n next} (fresh : x ∉ scope)
-      (tail : Body ret returnL (x :: scope) ((.var x, .whole (.uninit n)) :: T) next localCont current returnTy) :
-      Body ret returnL scope T (.letIn (.named x) (newExpr (n : Int)) next) localCont current returnTy
+  | new {ret returnL returnTy external current localCont scope T x n next} (fresh : x ∉ scope)
+      (tail : Body ret returnL (x :: scope) ((.var x, .whole (.uninit n)) :: T) next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn (.named x) (newExpr (n : Int)) next) localCont current returnTy external
   /-- Frozen letpath, consuming exactly the extracted entry and renaming its path. -/
-  | letpath {ret returnL returnTy current localCont scope T rest x p slot next} (fresh : x ∉ scope) (bound : PathBound scope p)
+  | letpath {ret returnL returnTy external current localCont scope T rest x p slot next} (fresh : x ∉ scope) (bound : PathBound scope p)
       (take : Extract p slot T rest)
-      (tail : Body ret returnL (x :: scope) ((.var x, slot) :: rest) next localCont current returnTy) :
-      Body ret returnL scope T (.letIn (.named x) p next) localCont current returnTy
+      (tail : Body ret returnL (x :: scope) ((.var x, slot) :: rest) next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn (.named x) p next) localCont current returnTy external
   /-- Frozen deletion of an exactly sized whole box. -/
-  | delete {ret returnL returnTy current localCont scope T rest p ty next} (bound : p ∈ scope)
-      (take : Extract (.var p) (.whole ty) T rest) (tail : Body ret returnL scope rest next localCont current returnTy) :
-      Body ret returnL scope T (.letIn .anon (deleteExpr (ty.width : Int) (.var p)) next) localCont current returnTy
+  | delete {ret returnL returnTy external current localCont scope T rest p ty next} (bound : p ∈ scope)
+      (take : Extract (.var p) (.whole ty) T rest) (tail : Body ret returnL scope rest next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn .anon (deleteExpr (ty.width : Int) (.var p)) next) localCont current returnTy external
   /-- Frozen unit injection. Retype the destination while its unwritten tail
   becomes padding. -/
-  | sumUnit {ret returnL returnTy current localCont scope T rest p variants next} {tag : Nat} (bound : p ∈ scope)
+  | sumUnit {ret returnL returnTy external current localCont scope T rest p variants next} {tag : Nat} (bound : p ∈ scope)
       (lookup : variants[tag]? = some .unit)
       (take : T.Perm ((.var p, .whole (.uninit (Layout.sum variants).width)) :: rest))
-      (tail : Body ret returnL scope ((.var p, .whole (.initialized (.sum variants))) :: rest) next localCont current returnTy) :
-      Body ret returnL scope T (.letIn .anon (sumUnitExpr (tag : Int) (.var p)) next) localCont current returnTy
+      (tail : Body ret returnL scope ((.var p, .whole (.initialized (.sum variants))) :: rest) next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn .anon (sumUnitExpr (tag : Int) (.var p)) next) localCont current returnTy external
   /-- Frozen sum payload memcpy with an owning move source. The source
   keeps its allocation and becomes uninitialized. -/
-  | sumMove {ret returnL returnTy current localCont scope T rest dst src payload variants next} {tag : Nat}
+  | sumMove {ret returnL returnTy external current localCont scope T rest dst src payload variants next} {tag : Nat}
       (dstBound : dst ∈ scope) (srcBound : src ∈ scope)
       (lookup : variants[tag]? = some payload)
       (take : T.Perm ((.var dst, .whole (.uninit (Layout.sum variants).width)) ::
         (.var src, .whole (.initialized payload)) :: rest))
       (tail : Body ret returnL scope ((.var dst, .whole (.initialized (.sum variants))) ::
-        (.var src, .whole (.uninit payload.width)) :: rest) next localCont current returnTy) :
+        (.var src, .whole (.uninit payload.width)) :: rest) next localCont current returnTy external) :
       Body ret returnL scope T (.letIn .anon (sumMemcpyExpr (tag : Int) (payload.width : Int)
-        (.var dst) (.var src)) next) localCont current returnTy
+        (.var dst) (.var src)) next) localCont current returnTy external
   /-- Frozen memcpy using read_own_move and write_own on whole boxes. -/
-  | move {ret returnL returnTy current localCont scope T rest dst src ty next}
+  | move {ret returnL returnTy external current localCont scope T rest dst src ty next}
       (dstBound : dst ∈ scope) (srcBound : src ∈ scope)
       (take : T.Perm ((.var dst, .whole (.uninit ty.width)) :: (.var src, .whole ty) :: rest))
-      (tail : Body ret returnL scope ((.var dst, .whole ty) :: (.var src, .whole (.uninit ty.width)) :: rest) next localCont current returnTy) :
-      Body ret returnL scope T (.letIn .anon (memcpyExpr (.var dst) (.lit (.int ty.width)) (.var src)) next) localCont current returnTy
+      (tail : Body ret returnL scope ((.var dst, .whole ty) :: (.var src, .whole (.uninit ty.width)) :: rest) next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn .anon (memcpyExpr (.var dst) (.lit (.int ty.width)) (.var src)) next) localCont current returnTy external
   /-- Frozen owned case. The same index selects the layout, expression, and
   choice of branch context. Branches may choose either context independently. -/
-  | caseOwn {ret returnL returnTy current localCont scope T rest p owner variants} (arms : List (Expr × CaseMode))
+  | caseOwn {ret returnL returnTy external current localCont scope T rest p owner variants} (arms : List (Expr × CaseMode))
       (bound : PathBound scope p)
       (sum : owner.contents = .initialized (.sum variants))
       (take : Extract p owner T rest)
       (length : variants.length = arms.length)
       (branches : ∀ (i : Nat) payload e mode, variants[i]? = some payload →
         arms[i]? = some (e, mode) →
-        Body ret returnL scope (caseContext p owner variants payload rest mode) e localCont current returnTy)
+        Body ret returnL scope (caseContext p owner variants payload rest mode) e localCont current returnTy external)
       (owning : owner.isOwner := by rfl) :
-      Body ret returnL scope T (.case (.read .na1 p) (arms.map Prod.fst)) localCont current returnTy
+      Body ret returnL scope T (.case (.read .na1 p) (arms.map Prod.fst)) localCont current returnTy external
   /-- Frozen context borrowing for an initialized whole box at the same path. -/
-  | borrowBox {ret returnL returnTy current localCont scope T rest p ty κ e} (bound : PathBound scope p)
+  | borrowBox {ret returnL returnTy external current localCont scope T rest p ty κ e} (bound : PathBound scope p)
       (take : Extract p (.whole (.initialized ty)) T rest)
       (tail : Body ret returnL scope ((p, .unique κ ty) :: (p, .blockedBox κ ty) :: rest)
-        e localCont current returnTy) : Body ret returnL scope T e localCont current returnTy
-  /-- Whole-borrow arm of frozen unique case, for a live local with no parents. -/
-  | caseUnique {ret returnL returnTy current localCont scope T rest p κ variants} (arms : List Expr)
-      (bound : PathBound scope p) (live : (κ, []) ∈ current)
+        e localCont current returnTy external) : Body ret returnL scope T e localCont current returnTy external
+  /-- Whole-borrow arm of frozen unique case, using a syntactic liveness witness. -/
+  | caseUnique {ret returnL returnTy external current localCont scope T rest p κ variants} (arms : List Expr)
+      (bound : PathBound scope p) (live : CallLifetime current κ external)
       (take : Extract p (.unique κ (.sum variants)) T rest)
       (length : variants.length = arms.length)
       (branches : ∀ (i : Nat) payload e, variants[i]? = some payload → arms[i]? = some e →
-        Body ret returnL scope ((p, .unique κ (.sum variants)) :: rest) e localCont current returnTy) :
-      Body ret returnL scope T (.case (.read .na1 p) arms) localCont current returnTy
+        Body ret returnL scope ((p, .unique κ (.sum variants)) :: rest) e localCont current returnTy external) :
+      Body ret returnL scope T (.case (.read .na1 p) arms) localCont current returnTy external
   /-- Affine weakening discharges the view; the blocked owner's death wand remains. -/
-  | releaseUnique {ret returnL returnTy current localCont scope T rest p κ ty e}
+  | releaseUnique {ret returnL returnTy external current localCont scope T rest p κ ty e}
       (take : Extract p (.unique κ ty) T rest)
-      (tail : Body ret returnL scope rest e localCont current returnTy) :
-      Body ret returnL scope T e localCont current returnTy
+      (tail : Body ret returnL scope rest e localCont current returnTy external) :
+      Body ret returnL scope T e localCont current returnTy external
   /-- Rejoin the three slices of a whole allocation as uninitialized cells
   and delete at the original base. The tag requires no type information. -/
-  | deleteParts {ret returnL returnTy current localCont scope T rest p variants payload next} (bound : PathBound scope p)
+  | deleteParts {ret returnL returnTy external current localCont scope T rest p variants payload next} (bound : PathBound scope p)
       (variant : payload ∈ variants)
       (take : T.Perm (caseParts p (Layout.sum variants).width variants payload ++ rest))
-      (tail : Body ret returnL scope rest next localCont current returnTy) :
-      Body ret returnL scope T (.letIn .anon (deleteExpr ((Layout.sum variants).width : Int) p) next) localCont current returnTy
+      (tail : Body ret returnL scope rest next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn .anon (deleteExpr ((Layout.sum variants).width : Int) p) next) localCont current returnTy external
   /-- The contextual instance of F-consequence for checked product changes. -/
-  | productContext {ret returnL returnTy current localCont scope T U e} (changeCtx : ProductContext T U) (tail : Body ret returnL scope U e localCont current returnTy) :
-      Body ret returnL scope T e localCont current returnTy
+  | productContext {ret returnL returnTy external current localCont scope T U e} (changeCtx : ProductContext T U) (tail : Body ret returnL scope U e localCont current returnTy external) :
+      Body ret returnL scope T e localCont current returnTy external
   /-- The continuation-context component of frozen F-consequence. -/
-  | contContext {ret returnL returnTy current localCont required scope T e} (incl : LocalTargets.Incl localCont required)
-      (tail : Body ret returnL scope T e required current returnTy) : Body ret returnL scope T e localCont current returnTy
+  | contContext {ret returnL returnTy external current localCont required scope T e} (incl : LocalTargets.Incl localCont required)
+      (tail : Body ret returnL scope T e required current returnTy external) : Body ret returnL scope T e localCont current returnTy external
   /-- Reorder the complete local lifetime context before the body. -/
-  | lifetimeContext {ret returnL returnTy current required localCont scope T e} (incl : LocalLifetimeIncl current required)
-      (tail : Body ret returnL scope T e localCont required returnTy) : Body ret returnL scope T e localCont current returnTy
+  | lifetimeContext {ret returnL returnTy external current required localCont scope T e} (incl : LocalLifetimeIncl current required)
+      (tail : Body ret returnL scope T e localCont required returnTy external) : Body ret returnL scope T e localCont current returnTy external
   /-- Begin a lifetime, with the tail derivation uniform in the fresh index. -/
-  | newLifetime {ret returnL returnTy current localCont scope T next} (parents : List Lft)
-      (tail : ∀ κ : Lft, Body ret returnL scope T next localCont ((κ, parents) :: current) returnTy) :
-      Body ret returnL scope T (.letIn .anon newLifetimeExpr next) localCont current returnTy
+  | newLifetime {ret returnL returnTy external current localCont scope T next} (parents : List Lft)
+      (tail : ∀ κ : Lft, Body ret returnL scope T next localCont ((κ, parents) :: current) returnTy external) :
+      Body ret returnL scope T (.letIn .anon newLifetimeExpr next) localCont current returnTy external
   /-- End the head lifetime and restore its matching blocked owners. -/
-  | endLifetime {ret returnL returnTy current localCont scope T next κ parents}
-      (tail : Body ret returnL scope (unblockContext κ T) next localCont current returnTy) :
-      Body ret returnL scope T (.letIn .anon endLifetimeExpr next) localCont ((κ, parents) :: current) returnTy
+  | endLifetime {ret returnL returnTy external current localCont scope T next κ parents}
+      (tail : Body ret returnL scope (unblockContext κ T) next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn .anon endLifetimeExpr next) localCont ((κ, parents) :: current) returnTy external
   /-- Frozen unary jump consuming the singleton boxed unit input. The
   zero-width uninitialized box is admissible by the frozen unit equivalence. -/
-  | jump {ret returnL localCont scope T p ty} (retBound : ret ∈ scope) (bound : p ∈ scope)
+  | jump {ret returnL external localCont scope T p ty} (retBound : ret ∈ scope) (bound : p ∈ scope)
       (unit : ty = .initialized .unit ∨ ty = .uninit 0) (take : T.Perm [(.var p, .whole ty)]) :
-      Body ret returnL scope T (.app (.var ret) [.var p]) localCont returnL .unit
+      Body ret returnL scope T (.app (.var ret) [.var p]) localCont returnL .unit external
 
   /-- Frozen nonrecursive continuation definition. The continuation can capture
   surrounding values. Its linear context consists solely of the declared
   arguments. The body sees the earlier targets, and the new target is
   scoped to the remainder. -/
-  | letCont {ret returnL returnTy current entryL localCont n scope T label cont next} (params : Vector String n) (slots : Vector Slot n)
+  | letCont {ret returnL returnTy external current entryL localCont n scope T label cont next} (params : Vector String n) (slots : Vector Slot n)
       (labelFresh : label ∉ scope) (distinct : params.toList.Nodup)
       (paramFresh : ∀ p ∈ params.toList, p ∉ label :: scope)
-      (continuation : Body ret returnL (params.toList ++ scope) (argumentContext params slots) cont localCont entryL returnTy)
-      (tail : Body ret returnL (label :: scope) T next (⟨label, entryL, n, slots⟩ :: localCont) current returnTy) :
-      Body ret returnL scope T (.letCont (.named label) (params.toList.map Binder.named) cont next) localCont current returnTy
+      (continuation : Body ret returnL (params.toList ++ scope) (argumentContext params slots) cont localCont entryL returnTy external)
+      (tail : Body ret returnL (label :: scope) T next (⟨label, entryL, n, slots⟩ :: localCont) current returnTy external) :
+      Body ret returnL scope T (.letCont (.named label) (params.toList.map Binder.named) cont next) localCont current returnTy external
   /-- Frozen recursive continuation definition. The body has the declared
   argument resources and can jump to its own contract or an earlier target. -/
-  | letContRec {ret returnL returnTy current entryL localCont n scope T label cont next} (params : Vector String n) (slots : Vector Slot n)
+  | letContRec {ret returnL returnTy external current entryL localCont n scope T label cont next} (params : Vector String n) (slots : Vector Slot n)
       (labelFresh : label ∉ scope) (distinct : params.toList.Nodup)
       (paramFresh : ∀ p ∈ params.toList, p ∉ label :: scope)
       (continuation : Body ret returnL (label :: (params.toList ++ scope)) (argumentContext params slots)
-        cont (⟨label, entryL, n, slots⟩ :: localCont) entryL returnTy)
-      (tail : Body ret returnL (label :: scope) T next (⟨label, entryL, n, slots⟩ :: localCont) current returnTy) :
-      Body ret returnL scope T (.letCont (.named label) (params.toList.map Binder.named) cont next) localCont current returnTy
+        cont (⟨label, entryL, n, slots⟩ :: localCont) entryL returnTy external)
+      (tail : Body ret returnL (label :: scope) T next (⟨label, entryL, n, slots⟩ :: localCont) current returnTy external) :
+      Body ret returnL scope T (.letCont (.named label) (params.toList.map Binder.named) cont next) localCont current returnTy external
   /-- Frozen jump to a lexical local target, with the full ordered input context. -/
-  | jumpLocal {ret returnL returnTy current entryL localCont n scope T label} {slots : Vector Slot n} (args : Vector String n)
+  | jumpLocal {ret returnL returnTy external current entryL localCont n scope T label} {slots : Vector Slot n} (args : Vector String n)
       (bound : ∀ p ∈ args.toList, p ∈ scope)
       (targetBound : label ∈ scope) (target : LocalTargets.Lookup localCont label entryL slots)
       (lifetimes : LocalLifetimeIncl current entryL)
       (take : ExtractInputs T (argumentContext args slots)) :
-      Body ret returnL scope T (.app (.var label) (args.toList.map Expr.var)) localCont current returnTy
+      Body ret returnL scope T (.app (.var label) (args.toList.map Expr.var)) localCont current returnTy external
+
+  /-- Move a unique value into an uninitialized one-cell argument box. -/
+  | packUnique {ret returnL returnTy external current localCont scope T rest dst src κ ty next}
+      (dstBound : dst ∈ scope) (srcBound : src ∈ scope)
+      (take : T.Perm ((.var dst, .whole (.uninit 1)) :: (.var src, .unique κ ty) :: rest))
+      (tail : Body ret returnL scope ((.var dst, .whole (.unique κ ty)) :: rest)
+        next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn .anon (.write .na1 (.var dst) (.var src)) next)
+        localCont current returnTy external
+
+  /-- Move a unique value out of the argument box. The now-uninitialized
+  allocation retains its freeability. -/
+  | unpackUnique {ret returnL returnTy external current localCont scope T rest p x κ ty next}
+      (fresh : x ∉ scope) (bound : p ∈ scope)
+      (take : Extract (.var p) (.whole (.unique κ ty)) T rest)
+      (tail : Body ret returnL (x :: scope)
+        ((.var x, .unique κ ty) :: (.var p, .whole (.uninit 1)) :: rest)
+        next localCont current returnTy external) :
+      Body ret returnL scope T (.letIn (.named x) (.read .na1 (.var p)) next)
+        localCont current returnTy external
 
   /-- Return the boxed result of a known function at its exact layout. -/
-  | returnBox {ret returnL returnTy localCont scope T p}
+  | returnBox {ret returnL returnTy external localCont scope T p}
       (retBound : ret ∈ scope) (bound : p ∈ scope)
       (take : Extract (.var p) (.whole (.initialized returnTy)) T []) :
-      Body ret returnL scope T (.app (.var ret) [.var p]) localCont returnL returnTy
+      Body ret returnL scope T (.app (.var ret) [.var p]) localCont returnL returnTy external
 
   /-- Capture-free frozen function introduction. The anonymous self binder
   makes the body nonrecursive. Its only ownership comes from its parameters. -/
-  | letFunction {ret returnL returnTy current localCont n scope T name calleeRet fn next}
+  | letFunction {ret returnL returnTy external current localCont n scope T name calleeRet fn next}
       (params : Vector String n) (signature : FunctionSignature n)
       (fresh : name ∉ scope) (distinct : params.toList.Nodup) (returnFresh : calleeRet ∉ params.toList)
       (callee : ∀ κ : Lft, Body calleeRet [(κ, [])] (calleeRet :: params.toList)
-        (argumentContext params signature.slots) fn [] [(κ, [])] signature.result)
+        (argumentContext params signature.slots) fn [] [(κ, [])] signature.result (signature.external κ))
       (tail : Body ret returnL (name :: scope) ((.var name, .function signature) :: T) next
-        localCont current returnTy) :
+        localCont current returnTy external) :
       Body ret returnL scope T
         (.letIn (.named name) (.recursive .anon (.named calleeRet :: (params.toList.map Binder.named)) fn) next)
-        localCont current returnTy
+        localCont current returnTy external
 
   /-- Frozen letcall installs a unary result continuation and calls the known
   callee. The continuation receives the boxed result plus the exact residual context. -/
-  | letCall {ret returnL returnTy current localCont n scope T rest fn out next}
+  | letCall {ret returnL returnTy external current localCont n scope T rest fn out next}
       (signature : FunctionSignature n) (args : Vector String n)
       (fresh : out ∉ scope) (labelFresh : "_k" ∉ scope) (distinct : out ≠ "_k") (fnBound : fn ∈ scope)
       (bound : ∀ p ∈ args.toList, p ∈ scope)
       (known : (.var fn, .function signature) ∈ T)
-      (live : ∀ κ ∈ current.map Prod.fst, CallLifetime current κ)
+      (live : ∀ κ ∈ current.map Prod.fst, CallLifetime current κ external)
+      (inputsLive : signature.borrowLifetimes ⊆ current.map Prod.fst)
       (take : ExtractInputs T (argumentContext args signature.slots) rest)
       (tail : Body ret returnL (out :: scope) ((.var out, .whole (.initialized signature.result)) :: rest)
-        next localCont current returnTy) :
+        next localCont current returnTy external) :
       Body ret returnL scope T (Typing.letCall (.var fn) (args.toList.map Expr.var) (.named out) next)
-        localCont current returnTy
+        localCont current returnTy external
 
   /-- Frozen weakening for a persistent function value. -/
-  | forgetFunction {ret returnL returnTy current localCont n scope T rest p e}
+  | forgetFunction {ret returnL returnTy external current localCont n scope T rest p e}
       {signature : FunctionSignature n} (take : Extract p (.function signature) T rest)
-      (tail : Body ret returnL scope rest e localCont current returnTy) :
-      Body ret returnL scope T e localCont current returnTy
+      (tail : Body ret returnL scope rest e localCont current returnTy external) :
+      Body ret returnL scope T e localCont current returnTy external
 
 /-- A closed main is derivable at each call lifetime supplied by the frozen function type. -/
 abbrev MainDerivation (ret : String) (e : Expr) : Prop :=
@@ -420,12 +470,17 @@ mutual
     | ty :: rest => ty.interp :: interpVariants rest
 end
 
+noncomputable def FunctionArgument.interp : FunctionArgument → PackedType GF
+  | .owned ty => ty.interp
+  | .unique κ ty => Shared.UniqueRef.packedUniqueRef κ ty.interp
+
 noncomputable def FunctionSignature.interp {n : Nat} (signature : FunctionSignature n) : FunctionParams GF n :=
-  ⟨fun _ => [], signature.args.map Layout.interp, signature.result.interp⟩
+  ⟨signature.external, signature.args.map FunctionArgument.interp, signature.result.interp⟩
 
 noncomputable def Contents.own : Contents → Ownership GF
   | .uninit n => uninitOwnership n
   | .initialized ty => ty.interp.own
+  | .unique κ ty => uniqOwnership κ ty.interp.own
 
 noncomputable def Slot.own : Slot → Ownership GF
   | .whole ty => boxOwnership ty.width ty.own

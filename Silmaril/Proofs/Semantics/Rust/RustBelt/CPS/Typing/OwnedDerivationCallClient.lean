@@ -16,7 +16,7 @@ theorem ordinary_call_derived : MainDerivation "return" ordinaryCallBody := by
   apply Body.new (n := 2) (by decide)
   apply Body.letFunction #v["input"] moveBoxSignature (by decide) (by decide) (by decide)
   · intro κ
-    simp [moveBoxSignature, FunctionSignature.slots, argumentContext]
+    simp [moveBoxSignature, FunctionSignature.slots, FunctionArgument.contents, argumentContext]
     unfold moveBoxFunctionBody
     apply Body.new (n := 1) (by decide)
     apply Body.move (dst := "moved") (src := "input") (ty := .initialized (.sum [.unit]))
@@ -39,11 +39,72 @@ theorem ordinary_call_derived : MainDerivation "return" ordinaryCallBody := by
         cases List.mem_singleton.mp member
         exact parentLive
       · exact parentLive
-    · simpa [moveBoxSignature, FunctionSignature.slots, argumentContext] using
+    · simp [moveBoxSignature, FunctionSignature.borrowLifetimes, FunctionArgument.lifetime]
+    · simpa [moveBoxSignature, FunctionSignature.slots, FunctionArgument.contents, argumentContext] using
         (ExtractInputs.cons (.perm ((List.Perm.cons _ (.swap _ _ _)).trans (.swap _ _ _))) .nil :
           ExtractInputs _ [(.var "arg", .whole (.initialized (.sum [.unit])))] _)
     · apply Body.endLifetime
       apply Body.forgetFunction (p := .var "moveBox") (signature := moveBoxSignature) (.perm (.swap _ _ _))
+      apply Body.delete (ty := .initialized (.sum [.unit])) (by decide) (.perm (.refl _))
+      apply Body.delete (ty := .uninit 2) (by decide) (.perm (.refl _))
+      apply Body.new (n := 0) (by decide)
+      exact Body.jump (ty := .uninit 0) (by decide) (by decide) (.inr rfl) (.refl _)
+
+theorem borrowed_call_derived : MainDerivation "return" borrowedCallBody := by
+  intro parent
+  unfold borrowedCallBody
+  apply Body.new (n := 1) (by decide)
+  apply Body.sumUnit (variants := [.unit]) (tag := 0) (by decide) rfl (.refl _)
+  apply Body.new (n := 2) (by decide)
+  apply Body.newLifetime []
+  intro child
+  let sig := borrowedBoxSignature child
+  apply Body.letFunction #v["input"] sig (by decide) (by decide) (by decide)
+  · intro call
+    simp [sig, borrowedBoxSignature, FunctionSignature.slots, FunctionArgument.contents, argumentContext]
+    unfold borrowedBoxFunctionBody
+    apply Body.unpackUnique (κ := child) (ty := .sum [.unit]) (by decide) (by decide) (.perm (.refl _))
+    apply Body.delete (ty := .uninit 1) (by decide) (.perm (.swap _ _ _))
+    have live : CallLifetime [(call, [])] child (sig.external call) :=
+      .fromExternal (κ := call) (by
+        simp [sig, borrowed_box_signature_external])
+        (.fromParents List.mem_cons_self (by simp))
+    apply Body.caseUnique (κ := child) (variants := [.unit]) [borrowedBoxReturn]
+      (.var (by decide)) live (.perm (.refl _)) rfl
+    intro i payload e lookup arm
+    cases i with
+    | zero =>
+      cases Option.some.inj arm
+      apply Body.releaseUnique (κ := child) (.perm (.refl _))
+      unfold borrowedBoxReturn
+      apply Body.new (n := 1) (by decide)
+      apply Body.sumUnit (variants := [.unit]) (tag := 0) (by decide) rfl (.refl _)
+      exact Body.returnBox (by decide) (by decide) (.perm (.refl _))
+    | succ i => simp at lookup
+  · apply Body.new (n := 1) (by decide)
+    apply Body.borrowBox (κ := child) (ty := .sum [.unit]) (.var (by decide))
+      (.perm (List.perm_middle (l₁ := [(.var "argument", .whole (.uninit 1)),
+        (.var "readBox", .function sig), (.var "frame", .whole (.uninit 2))]) (l₂ := [])))
+    apply Body.packUnique (κ := child) (ty := .sum [.unit]) (by decide) (by decide)
+      ((List.Perm.cons _ (.swap _ _ _)).trans (.swap _ _ _))
+    apply Body.letCall
+      (rest := [(.var "owner", .blockedBox child (.sum [.unit])), (.var "readBox", .function sig),
+        (.var "frame", .whole (.uninit 2))])
+      sig #v["argument"] (by decide) (by decide) (by decide) (by simp) (by simp) (by simp)
+    · intro κ member
+      have found : κ = child ∨ κ = parent := by simpa using member
+      rcases found with rfl | rfl
+      · exact .fromParents List.mem_cons_self (by simp)
+      · exact .fromParents (List.mem_cons_of_mem _ List.mem_cons_self) (by simp)
+    · simp [sig, borrowedBoxSignature, FunctionSignature.borrowLifetimes, FunctionArgument.lifetime]
+    · simpa [sig, borrowedBoxSignature, FunctionSignature.slots, FunctionArgument.contents, argumentContext] using
+        (ExtractInputs.cons (.perm (.refl _)) .nil :
+          ExtractInputs _ [(.var "argument", .whole (.unique child (.sum [.unit])))] _)
+    · apply Body.endLifetime
+      simp [unblockContext, Slot.unblock]
+      apply Body.forgetFunction (p := .var "readBox") (signature := sig)
+        (.perm ((List.Perm.cons _ (.swap _ _ _)).trans (.swap _ _ _)))
+      apply Body.delete (ty := .initialized (.sum [.unit])) (by decide) (.perm (.refl _))
       apply Body.delete (ty := .initialized (.sum [.unit])) (by decide) (.perm (.refl _))
       apply Body.delete (ty := .uninit 2) (by decide) (.perm (.refl _))
       apply Body.new (n := 0) (by decide)
