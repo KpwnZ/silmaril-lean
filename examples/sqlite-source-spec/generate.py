@@ -203,7 +203,7 @@ def expression(node, formals):
         require(ref["kind"] == "DeclRefExpr" and not children(ref), "unsupported lvalue read")
         decl = ref["referencedDecl"]
         key = decl["id"]
-        require(key in formals, "read outside initialized scalar bindings")
+        require(key in formals, "read of a non-formal outside initialized local bindings")
         slot, name, var_ty, var_kind = formals[key]
         require(decl["kind"] == var_kind and decl["name"] == name
                 and scalar(ref) == scalar(decl) == var_ty == ty, "binding reference type mismatch")

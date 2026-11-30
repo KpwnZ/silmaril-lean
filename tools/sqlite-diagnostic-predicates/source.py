@@ -142,7 +142,7 @@ def check_rejections(build, pin):
     rejects(lambda: extract(nodes, "probe", release_asserts=True), "exactly (void)0")
     for body, reason in (
         ("u16 c; if (op) c = 1; return c;", "assignment must cover both branches"),
-        ("u16 c; c = c; return c;", "read outside initialized scalar bindings"),
+        ("u16 c; c = c; return c;", "outside initialized local bindings"),
         ("u16 c; op = 1; return c;", "assignment target differs"),
         ("static u16 c = 1; return c;", "unsupported local declaration"),
         ("u16 c = 1; return c + op;", "unsupported integer conversion"),
