@@ -11,7 +11,8 @@ import runpy
 import subprocess
 from tempfile import TemporaryDirectory
 
-from source import HERE, ROOT, SYMBOLS, TOPIC as SOURCE
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
 
 # Reuse the landed fixture validation and the same ELF and census readers as Batch B.
 BATCH_B = runpy.run_path(str(HERE.parent / "sqlite-pure-batch-b/replay.py"))
@@ -19,12 +20,14 @@ PROFILES = BATCH_B["PROFILES"]
 AUDIT = BATCH_B["AUDIT"]
 Elf, scan = (BATCH_B[k] for k in ("Elf", "scan"))
 TOPIC = "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates"
+SOURCE = "Silmaril.Compiler.C.PureSpec.Sqlite.DiagnosticPredicates"
 SLICES = ROOT / TOPIC.replace(".", "/") / "Slices.lean"
 DEFERRED = ("operatorMask", "countLeadingZeros")
 ROWS = {
     "isFatalError": ("fatal", (8, 9)),
     "allowedOp": ("allowed", (14, 15)),
 }
+SYMBOLS = tuple(ROWS)
 
 
 def extract(build, llvm):
