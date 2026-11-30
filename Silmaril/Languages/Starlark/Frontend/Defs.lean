@@ -154,6 +154,7 @@ inductive FileCommand where
   | assignCall (target : String) (value : CallOperand)
   | evalCall (value : CallOperand)
   | load (label : LocatedString) (imports : List LocatedImport)
+  | assignTarget (target : TargetPattern) (value : CallOperand)
 
 structure LocatedFileCommand where
   span : Span
@@ -821,6 +822,15 @@ private def parsePatternRhs (fuel : Nat) (s : Stream) : Except Diagnostic (CallO
     return (.tuple ⟨s.peek.span.start, rest.lastEnd⟩ elements, rest)
   return (first, rest)
 
+private def parsePatternAssignment (fuel : Nat) (s : Stream) :
+    Except Diagnostic (Option (TargetPattern × CallOperand × Stream)) := do
+  -- Commit to a pattern only at the statement's assignment marker.
+  if let .ok (target, marker) := parseTargetPattern fuel s then
+    if marker.peek.kind = .symbol "=" then
+      let (value, rest) ← parsePatternRhs fuel marker.pop
+      return some (target, value, rest)
+  return none
+
 private def parseFunctionSmall (exprFuel : Nat) (inFunction : Bool) (s : Stream) :
     Except Diagnostic (FunctionStmt × Stream) := do
   if inFunction then
@@ -832,11 +842,8 @@ private def parseFunctionSmall (exprFuel : Nat) (inFunction : Bool) (s : Stream)
       if let some (value, rest) ← parseRootCall exprFuel s.pop.pop then
         return (.assignCall target value, rest)
     | _ =>
-      -- Commit to a pattern only at the statement's assignment marker.
-      if let .ok (target, marker) := parseTargetPattern exprFuel s then
-        if marker.peek.kind = .symbol "=" then
-          let (value, rest) ← parsePatternRhs exprFuel marker.pop
-          return (.assignTarget target value, rest)
+      if let some (target, value, rest) ← parsePatternAssignment exprFuel s then
+        return (.assignTarget target value, rest)
       if let some (value, rest) ← parseRootCall exprFuel s then
         return (.evalCall value, rest)
   let (stmt, rest) ← parseSmallStmt exprFuel inFunction s
@@ -864,6 +871,8 @@ private def parseFileSmall (exprFuel : Nat) (s : Stream) : Except Diagnostic (Fi
     let (stmt, rest) ← parseSmallStmt exprFuel false s
     return (.simple stmt, rest)
   | _ =>
+    if let some (target, value, rest) ← parsePatternAssignment exprFuel s then
+      return (.assignTarget target value, rest)
     if let some (value, rest) ← parseRootCall exprFuel s then
       return (.evalCall value, rest)
     let (stmt, rest) ← parseSmallStmt exprFuel false s
