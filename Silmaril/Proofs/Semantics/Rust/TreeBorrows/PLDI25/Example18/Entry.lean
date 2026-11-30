@@ -778,6 +778,47 @@ theorem retag_reserved_runtime {s next : Sparse.State} {loc : Location} {call : 
 
 -- Paired call opening and preservation of the old protector witnesses.
 
+theorem retag_common_root {rel : OpenCall.ScalarRel} {view : HeapletView}
+    {owners : CallMap} {t s : Sparse.State} {loc : Location} {call : CallId}
+    {old : Sparse.NumericTag} {root : Sparse.Item}
+    (related : StateRel rel view owners t s) (wfT : Source.StateWF t) (wfS : Source.StateWF s)
+    (lookupT : t.blocks loc.1 = some [root]) (lookupS : s.blocks loc.1 = some [root])
+    (rootTag : root.info.tag = old) (allocated : (s.heap loc).isSome = true)
+    (opened : FreshEntryCall owners s call) (freshT : NoProtector t call)
+    (bound : OwnersBelow owners s.nextTag) :
+    let t' := retagRoot t loc old call root
+    let s' := retagRoot s loc old call root
+    let path := [old, s.nextTag]
+    retag t loc old call = some t' ∧ retag s loc old call = some s' ∧
+    StateRel rel view (ownCall owners call [(path, loc)]) t' s' ∧
+    Source.StateWF t' ∧ Source.StateWF s' ∧
+    ReservedRetag t' call path loc ∧ ReservedRetag s' call path loc ∧
+    root.info.path = [old] ∧ root.info.protector = none ∧
+    root.entries loc.2 = some ⟨.initialized, .active⟩ := by
+  have liveT := related.live call [] opened.empty
+  have liveS := related.calls.symm ▸ liveT
+  obtain ⟨ancestry, protector, _⟩ := root_info wfS lookupS
+  have path : root.info.path = [old] := by simp [Sparse.ItemInfo.path, ancestry, rootTag]
+  have allocT := (related.heapDomain loc).symm.trans allocated
+  have stable : ∀ item ∈ ([] : Sparse.Tree), StableAliasAt item loc.2 := by simp
+  have runT := retag_root_aliases wfT liveT allocT lookupT rootTag ancestry stable
+  have runS := retag_root_aliases wfS liveS allocated lookupS rootTag ancestry stable
+  have wfT' := retagged_wf_aliases wfT lookupT ancestry allocT liveT stable
+  have wfS' := retagged_wf_aliases wfS lookupS ancestry allocated liveS stable
+  have next := retagged_related related opened.empty bound
+    (paired_roots related wfT wfS lookupT lookupS rfl)
+  have found : [root].find? (fun item => item.info.tag == old) = some root := by simp [rootTag]
+  have fpT := retag_reserved_runtime lookupT found freshT runT
+  have fpS := retag_reserved_runtime lookupS found opened.fresh runS
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, path, protector, root_entry wfS lookupS ancestry allocated⟩
+  · simpa only [retagged, retagRoot, path, List.cons_append, List.nil_append] using runT
+  · simpa only [retagged, retagRoot, path, List.cons_append, List.nil_append] using runS
+  · simpa only [retagged, retagRoot, path, List.cons_append, List.nil_append] using next
+  · simpa only [retagged, retagRoot, path, List.cons_append, List.nil_append] using wfT'
+  · simpa only [retagged, retagRoot, path, List.cons_append, List.nil_append] using wfS'
+  · simpa only [retagged, retagRoot, path, ← related.nextTag, List.cons_append, List.nil_append] using fpT
+  · simpa only [retagged, retagRoot, path, List.cons_append, List.nil_append] using fpS
+
 theorem next_call_no_protector {s : Sparse.State} (wf : Source.StateWF s) : NoProtector s s.nextCall := by
   intro b tree lookup item mem prot
   have below := ((wf.metadata.treeValid _ _ (layout_at lookup)).2.2.2 item.info

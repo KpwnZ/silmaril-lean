@@ -56,6 +56,28 @@ theorem retag_reserved_runtime {s next : Sparse.State} {loc : Location} {call : 
     ReservedRetag next call (parent.info.path ++ [s.nextTag]) loc :=
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.retag_reserved_runtime lookup found fresh run
 
+/-- Replay the paired one-scalar retag on a common root, before any
+pointer writeback. The returned runtime footprint is exact on both sides. -/
+theorem retag_common_root {rel : OpenCall.ScalarRel} {view : HeapletView}
+    {owners : CallMap} {t s : Sparse.State} {loc : Location} {call : CallId}
+    {old : Sparse.NumericTag} {root : Sparse.Item}
+    (related : StateRel rel view owners t s) (wfT : Source.StateWF t) (wfS : Source.StateWF s)
+    (lookupT : t.blocks loc.1 = some [root]) (lookupS : s.blocks loc.1 = some [root])
+    (rootTag : root.info.tag = old) (allocated : (s.heap loc).isSome = true)
+    (opened : FreshEntryCall owners s call) (freshT : NoProtector t call)
+    (bound : OwnersBelow owners s.nextTag) :
+    let t' := retagRoot t loc old call root
+    let s' := retagRoot s loc old call root
+    let path := [old, s.nextTag]
+    retag t loc old call = some t' ∧ retag s loc old call = some s' ∧
+    StateRel rel view (ownCall owners call [(path, loc)]) t' s' ∧
+    Source.StateWF t' ∧ Source.StateWF s' ∧
+    ReservedRetag t' call path loc ∧ ReservedRetag s' call path loc ∧
+    root.info.path = [old] ∧ root.info.protector = none ∧
+    root.entries loc.2 = some ⟨.initialized, .active⟩ :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.retag_common_root
+    related wfT wfS lookupT lookupS rootTag allocated opened freshT bound
+
 /-- Realized ancestry and the fresh numeric tag identify all retained items
 after the root and new child as cousins of the new child. -/
 theorem retag_replay_cousins {before after : Sparse.State} {loc : Location}

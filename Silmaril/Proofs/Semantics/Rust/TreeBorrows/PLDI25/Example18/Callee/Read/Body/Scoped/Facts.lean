@@ -44,8 +44,8 @@ theorem empty_cover {s : Sparse.State} {child : CallId} (empty : NoProtector s c
 theorem empty_access (s : Sparse.State) (child : CallId) :
     accessAll s.blocks s.calls child emptyPlan = some s.blocks := rfl
 
-theorem write_closed {s : Sparse.State} {child : CallId} {p : Sparse.Place} {tree : Sparse.Tree}
-    (empty : NoProtector s child) (lookup : s.blocks p.location.1 = some tree) :
+theorem write_filter_call {s : Sparse.State} {child : CallId} {p : Sparse.Place} {tree : Sparse.Tree}
+    (empty : ∀ item ∈ tree, item.info.protector.map Protector.call ≠ some child) :
     ProtectedWrite.write tree (closed s child).calls p = ProtectedWrite.write tree s.calls p := by
   have itemEq (via : Tag) (item : Sparse.Item) (member : item ∈ tree) :
       ProtectedWrite.writeItem (closed s child).calls via p.offsets item =
@@ -53,7 +53,7 @@ theorem write_closed {s : Sparse.State} {child : CallId} {p : Sparse.Place} {tre
     have access (off : Int) : ProtectedWrite.writeAt (closed s child).calls via item off =
         ProtectedWrite.writeAt s.calls via item off := by
       unfold ProtectedWrite.writeAt
-      rw [closed, active_closed (empty _ _ lookup item member)]
+      rw [closed, active_closed (empty item member)]
     simp only [ProtectedWrite.writeItem, access]
   have scan (via : Tag) (items : Sparse.Tree) (part : ∀ i ∈ items, i ∈ tree) :
       items.mapM (ProtectedWrite.writeItem (closed s child).calls via p.offsets) =
@@ -70,18 +70,35 @@ theorem write_closed {s : Sparse.State} {child : CallId} {p : Sparse.Place} {tre
     | none => rfl
     | some accessed => exact scan accessed.info.path tree (fun _ mem => mem)
 
-theorem wf_closed {s : Sparse.State} {child : CallId} (empty : NoProtector s child)
+theorem write_closed {s : Sparse.State} {child : CallId} {p : Sparse.Place} {tree : Sparse.Tree}
+    (empty : NoProtector s child) (lookup : s.blocks p.location.1 = some tree) :
+    ProtectedWrite.write tree (closed s child).calls p = ProtectedWrite.write tree s.calls p :=
+  write_filter_call (empty _ _ lookup)
+
+theorem wf_remove_call {s : Sparse.State} {child : CallId}
     (wf : Source.StateWF s) : Source.StateWF (closed s child) := by
+  have active {prot : Option Protector} (h : protectorActive (closed s child).calls prot = true) :
+      protectorActive s.calls prot = true := by
+    cases prot with
+    | none => cases h
+    | some p =>
+      have member : p.call ∈ (closed s child).calls := by simpa [protectorActive] using h
+      simpa [protectorActive] using (List.mem_filter.mp member).1
   refine { wf with metadata := ?_, protectedParents := ?_, noActiveCousins := ?_ }
   · exact ⟨wf.metadata.blocksFinite, wf.metadata.heapFinite, wf.metadata.callsUnique.filter _,
       fun call live => wf.metadata.callsFresh call ((List.mem_filter.mp live).1),
       wf.metadata.treeValid, wf.metadata.tagsUnique, wf.metadata.sameBlocks⟩
   · intro b tree lookup parent hp current hc path off initialized guarded
-    apply wf.protectedParents b tree lookup parent hp current hc path off initialized
-    simpa only [closed, active_closed (empty b tree lookup current hc)] using guarded
-  · intro b tree lookup first hf second hs cousin off active
+    exact wf.protectedParents b tree lookup parent hp current hc path off initialized (active guarded)
+  · intro b tree lookup first hf second hs cousin off marked
     apply wf.noActiveCousins b tree lookup first hf second hs cousin off
-    simpa only [Source.activeOrProtectedInit, closed, active_closed (empty b tree lookup first hf)] using active
+    rcases marked with wasActive | ⟨permission, init⟩
+    · exact .inl wasActive
+    · exact .inr ⟨permission.imp active id, init⟩
+
+theorem wf_closed {s : Sparse.State} {child : CallId} (_empty : NoProtector s child)
+    (wf : Source.StateWF s) : Source.StateWF (closed s child) :=
+  wf_remove_call wf
 
 theorem peer_closed {s : Sparse.State} {child : CallId} {p : Sparse.Place} (permit : StablePermit p s) :
     StablePermit p (closed s child) :=
@@ -103,8 +120,8 @@ theorem heap_private {owners : CallMap} {view : HeapletView} {child : CallId} {l
       cases mem
     · simpa [ownCall, same] using token
 
-theorem restored_owners {owners : CallMap} {child : CallId} (absent : owners child = none) :
-    (ownCall owners child []).erase child = owners := by
+theorem restored_owners {owners : CallMap} {child : CallId} {payload : List (Tag × Location)}
+    (absent : owners child = none) : (ownCall owners child payload).erase child = owners := by
   funext call
   by_cases eq : call = child
   · subst call

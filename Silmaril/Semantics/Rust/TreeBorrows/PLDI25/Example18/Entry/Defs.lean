@@ -101,6 +101,12 @@ original lazy Reserved default. -/
   { newChild parent fresh call with
     entries := fun o => if o = off then some ⟨.initialized, .reserved false⟩ else none }
 
+/-- The exact successful mutable reborrow of a singleton root allocation. -/
+@[expose] def retagRoot (s : Sparse.State) (loc : Location) (old : Sparse.NumericTag)
+    (call : CallId) (root : Sparse.Item) : Sparse.State :=
+  { s with blocks := replaceBlock s.blocks loc.1 [root, reservedChild [old] s.nextTag call loc.2]
+           nextTag := s.nextTag + 1 }
+
 /-- Exact before/after replay of the retained nodes of the selected block. -/
 structure RetagReplay (before after : Sparse.State) (loc : Location) (old via : Sparse.NumericTag)
     (call : CallId) : Prop where

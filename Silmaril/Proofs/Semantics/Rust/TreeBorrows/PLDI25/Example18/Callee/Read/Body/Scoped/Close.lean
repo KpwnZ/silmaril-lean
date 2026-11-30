@@ -16,15 +16,17 @@ open Entry.Scheduled (Step Head)
 open OpenCall (Program ScalarRel)
 open ProtectorEnd
 
-theorem close_focus {program : Program} {s : Sparse.State} {child : CallId}
-    (empty : NoProtector s child) (live : child ∈ s.calls) (frames : List Source.Frame) :
+theorem close_focus_with {program : Program} {s : Sparse.State} {child : CallId}
+    {plan : EndPlan} {blocks : Sparse.Blocks} (live : child ∈ s.calls)
+    (covers : plan.Covers s.blocks child) (access : accessAll s.blocks s.calls child plan = some blocks)
+    (frames : List Source.Frame) :
     Step program s (Source.fill frames (.endCall (.val [.callId child])))
-      (asThread (Source.fill frames (.val [.poison]))) (closed s child) ∧
+      (asThread (Source.fill frames (.val [.poison]))) { closed s child with blocks } ∧
     ∀ {next after}, Step program s (Source.fill frames (.endCall (.val [.callId child]))) next after →
-      next = asThread (Source.fill frames (.val [.poison])) ∧ after = closed s child := by
-  have planned : Head program (.endCall (.val [.callId child])) s (.val [.poison]) (closed s child) [] :=
+      next = asThread (Source.fill frames (.val [.poison])) ∧ after = { closed s child with blocks } := by
+  have planned : Head program (.endCall (.val [.callId child])) s (.val [.poison]) { closed s child with blocks } [] :=
     Or.inr (Or.inl (Or.inr (.headImpure (.endCallBS child)
-      (.endCallIS live (empty_cover empty) (empty_access s child)))))
+      (.endCallIS live covers access))))
   refine ⟨⟨_, ⟨frames, _, _, rfl, rfl, planned⟩, rfl⟩, ?_⟩
   rintro next after ⟨_, ⟨context, a, b, input, rfl, rule⟩, rfl⟩
   obtain ⟨rfl, rfl⟩ := Entry.Scheduled.focus_unique planned rule input
@@ -40,10 +42,18 @@ theorem close_focus {program : Program} {s : Sparse.State} {child : CallId}
       cases e
       cases bor with
       | endCallIS _ cover run =>
-        have eq := accessAll_eq_of_covers cover (empty_cover empty) run (empty_access s child)
+        have eq := accessAll_eq_of_covers cover covers run access
         cases eq
         exact ⟨rfl, rfl⟩
   · cases h with | copyBind cb => cases cb
+
+theorem close_focus {program : Program} {s : Sparse.State} {child : CallId}
+    (empty : NoProtector s child) (live : child ∈ s.calls) (frames : List Source.Frame) :
+    Step program s (Source.fill frames (.endCall (.val [.callId child])))
+      (asThread (Source.fill frames (.val [.poison]))) (closed s child) ∧
+    ∀ {next after}, Step program s (Source.fill frames (.endCall (.val [.callId child]))) next after →
+      next = asThread (Source.fill frames (.val [.poison])) ∧ after = closed s child :=
+  close_focus_with live (empty_cover empty) (empty_access s child) frames
 
 private theorem drop_blocks {t s : Sparse.State} {child : CallId}
     (active : child ∈ s.calls) (calls : s.calls = t.calls) (empty : NoProtector s child)
