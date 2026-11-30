@@ -3777,7 +3777,11 @@ section ProtectedGrowthBridge
 
 
 open Fork.Family.Spin.Tree.ProtectedBridge
-open Readers.Loop.Scoped.Protected (LiveFrame Local)
+open Readers.Loop.Scoped.Protected (LiveFrame Local ChildMode)
+open Callee.Read.Scoped (inside closed)
+open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped (checked dispatch_plan bind_value)
+open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body (dispatch_head)
+open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Adequacy (append_steps)
 
 private def returningBirth : Fork.Family.Plan :=
   ⟨[], [], .val [], .val [], .val [], .val []⟩
@@ -3785,12 +3789,144 @@ private def returningBirth : Fork.Family.Plan :=
 private def withPendingBirth (main : PhaseScheduler.Slot) : Example18.Pool :=
   pool main [.inl (seq (.fork returningBirth.childT) returningBirth.parentT), .inl Readers.Loop.call]
 
--- Start at the exact live read-compatible heap of the checked aliased client.
+private def pointerChild : OpenCall.Function :=
+  ⟨"id", ChildMode.body .pointer reborrowSite (.var "id")⟩
+
+private def emptyG : OpenCall.Function := ⟨"unused", .val []⟩
+
+private def pointerProgram : OpenCall.Program := fun name =>
+  if name = "h" then some pointerChild
+  else if name = "g" then some emptyG
+  else reborrowProgram name
+
+private theorem pointer_applies (child : CallId) :
+    pointerChild.apply (.val [.callId child]) =
+      Callee.Read.Scoped.Protected.redex q.location q.tag child := by
+  simp [pointerChild, OpenCall.Function.apply, ChildMode.body, reborrowSite,
+    Callee.Read.Scoped.Protected.redex, Expr.subst.eq_12, Expr.subst.eq_17, Expr.subst.eq_1, Result.toExpr]
+
+private def pointerStart (side : Bool) : Example18.Pool :=
+  withPendingBirth (Scheduled.initial aliased (1, 0) 1 (.val []) (.val []) side)
+
+private def pointerLivePool (rest : Source.Expr) (atF : Sparse.State) (child : CallId)
+    (via : Sparse.NumericTag) : Example18.Pool :=
+  withPendingBirth (.inl (seq (Callee.Read.Scoped.exit child (.pointer q.location via)) rest),
+    taggedChildState atF child)
+
+private theorem pointer_to_close {side : Bool} {block : Block} {atF : Sparse.State} {rest : Source.Expr}
+    {child : CallId} {via : Sparse.NumericTag}
+    (entryRun : Prefix pointerProgram 1 block 12 (Scheduled.initial aliased (1, 0) 1 (.val []) (.val []) side)
+      (.inl (seq (OpenCall.callExpr "f" (.val [])) rest), atF))
+    (opened : Scheduled.Step pointerProgram atF (seq Readers.Loop.Scoped.Protected.entry rest)
+      (.inl (seq (.letE (some "childCall") (.val [.callId child]) (reborrowBody (.var "childCall"))) rest))
+      (Entry.initCall atF))
+    (tagged : Scheduled.Step pointerProgram (Entry.initCall atF)
+      (seq (inside child (Callee.Read.Scoped.Protected.redex q.location q.tag child)) rest)
+      (.inl (seq (inside child (.val [.pointer q.location via])) rest)) (taggedChildState atF child)) :
+    Fork.Finite.Steps pointerProgram (pointerStart side) (List.replicate 18 0)
+      (pointerLivePool rest atF child via) := by
+  have outer {a b : Source.Expr} {s s' : Sparse.State}
+      (plan : Source.PrimStep (Allocation.Head pointerProgram) a s b s' []) :
+      Scheduled.Step pointerProgram s (seq a rest) (.inl (seq b rest)) s' :=
+    (checked [.letRhs none rest] plan).1
+  have callF := outer (dispatch_head (s := atF) (show pointerProgram "f" = some reborrowParent from rfl)
+    (arg := .val []))
+  rw [reborrow_parent_applies] at callF
+  have bindId := outer (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.bind_id
+    (Entry.initCall atF) child)
+  have callH := outer (dispatch_plan (program := pointerProgram) (s := Entry.initCall atF)
+    (child := child) (arg := .val [.callId child]) (fn := pointerChild) rfl)
+  rw [pointer_applies] at callH
+  have bound := outer (bind_value (program := pointerProgram) (taggedChildState atF child) child
+    (.pointer q.location via))
+  apply Fork.Finite.of_scheduled
+  change PoolSteps (Scheduled.Step pointerProgram) _ (List.replicate 12 0 ++ [0, 0, 0, 0, 0, 0]) _
+  apply append_steps (prefix_pool entryRun _)
+  exact .cons (.run rfl callF) (.cons (.run rfl opened) (.cons (.run rfl bindId)
+    (.cons (.run rfl callH) (.cons (.run rfl tagged) (.cons (.run rfl bound) .refl)))))
+
+private theorem literal_pointer_reborrow :
+    ∃ block atFT atFS,
+      let m := Scheduled.model pointerProgram pointerProgram (fun _ => False) Eq Eq view owners aliased
+        (1, 0) 1 block (.val []) (.val []) (.val []) (.val [])
+      let child := atFS.nextCall
+      let via := atFS.nextTag
+      let t := pointerLivePool m.restFT atFT child via
+      let s := pointerLivePool m.restFS atFS child via
+      Fork.Finite.Steps m.targetProgram (pointerStart true) (List.replicate 18 0) t ∧
+      Fork.Finite.Steps m.sourceProgram (pointerStart false) (List.replicate 18 0) s ∧
+      LiveFrame m reborrowSite (fun _ => False) child via t.state s.state ∧
+      ReplayNoFork m.sourceProgram ((.inl (seq (Callee.Read.Scoped.exit child (.pointer q.location via)) m.restFS)), s.state) := by
+  obtain ⟨block, atFT, atFS, fresh, preT, preS, reserved, _⟩ :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Init.literal_alias_prefixes
+      (programT := pointerProgram) (programS := pointerProgram) (resultRel := Eq) (allowed := fun _ => False)
+      (argFT := .val []) (argFS := .val []) (argGT := .val []) (argGS := .val [])
+      aliased_related aliased_wf aliased_wf incoming incoming (byte (1, 0))
+      (fun _ _ _ _ impossible => nomatch impossible) (fun _ impossible => impossible.elim)
+      (fun _ impossible => impossible.elim)
+  let m := Scheduled.model pointerProgram pointerProgram (fun _ => False) Eq Eq view owners aliased
+    (1, 0) 1 block (.val []) (.val []) (.val []) (.val [])
+  obtain ⟨oldQ, heapQ⟩ := store_permit.allocated
+  have away := Nat.ne_of_lt (fresh.above q.location (by decide))
+  have separate : q.location.1 ≠ m.loc.1 := by change q.location.1 ≠ 1; decide
+  have keptT := (transport (v := .poison) separate away heapQ preT).2
+  have keptS := (transport (v := .poison) separate away heapQ preS).2
+  have common : aliased.blocks q.location.1 = some [childRoots] := by
+    rw [alias_blocks_other (by decide)]
+    rfl
+  have publicByte : ¬ m.view.privateAt m.owners q.location := by
+    have cellAway : q.location ≠ (Allocation.cell aliased block).location := fun eq => away (congrArg Prod.fst eq)
+    simp [m, Scheduled.model, Allocation.localView, HeapletView.privateAt, view, cellAway]
+  have actualByte : atFS.heap q.location = some oldQ := keptS.heap.trans heapQ
+  have site : Callee.Read.Scoped.Protected.Site m q.location q.tag childRoots atFT atFS :=
+    ⟨separate, away, publicByte, by rw [actualByte]; rfl,
+      keptT.tree.trans common, keptS.tree.trans common, rfl, fun _ impossible => impossible.elim⟩
+  let openFrames (rest : Source.Expr) := [.letRhs (some "childCall") (reborrowBody (.var "childCall")),
+    Source.Frame.letRhs none rest]
+  obtain ⟨openT, _, openS, empty, wfT, site', _⟩ :=
+    Callee.Read.Scoped.Protected.open_child reserved.world reserved.targetWF site
+      (openFrames m.restFT) (openFrames m.restFS)
+  let child := atFS.nextCall
+  let via := atFS.nextTag
+  let childFrames (rest : Source.Expr) :=
+    [Source.Frame.letRhs (some "nested") (seq (.endCall (.val [.callId child])) (.var "nested")),
+      .letRhs none rest]
+  have bound := single_parent_bound (s := atFS) (block := block) reserved.world.framed
+  obtain ⟨tagT, _, tagS, live⟩ :=
+    Callee.Read.Scoped.Protected.acquire empty wfT site' bound (childFrames m.restFT) (childFrames m.restFS)
+  obtain ⟨_, _, _, parent, closeWF, _, _⟩ := Callee.Read.Scoped.Protected.close live [] []
+  have memory (state : Sparse.State) :
+      Callee.Read.Scoped.Protected.ParentMemory m state (closed (taggedChildState state child) child) := by
+    refine ⟨?_, ?_, fun _ => rfl⟩
+    · simp [closed, taggedChildState, Entry.initCall, Entry.retagRoot, replaceBlock, Ne.symm separate]
+    · have pointerBlock : m.cell.location.1 ≠ q.location.1 := Ne.symm away
+      simp [closed, taggedChildState, Entry.initCall, Entry.retagRoot, replaceBlock, pointerBlock]
+  have restored := Callee.Read.Scoped.Protected.resume_reserved reserved parent closeWF (memory atFT) (memory atFS)
+  have held : LiveFrame m reborrowSite (fun _ => False) child via
+      (taggedChildState atFT child) (taggedChildState atFS child) :=
+    ⟨live, fun _ impossible => impossible.elim, restored⟩
+  have programs : Readers.Loop.Scoped.Protected.Programs m reborrowSite (fun _ => False) := by
+    refine ⟨⟨reborrowParent, reborrowParent, rfl, rfl, reborrow_parent_applies, reborrow_parent_applies⟩,
+      ⟨pointerChild, pointerChild, .pointer, rfl, rfl, fun c => ⟨pointer_applies c, pointer_applies c⟩⟩,
+      .inr ⟨emptyG, emptyG, rfl, rfl, by simp [emptyG, OpenCall.Function.apply, Expr.subst.eq_17],
+        by simp [emptyG, OpenCall.Function.apply, Expr.subst.eq_17]⟩, ?_, ?_, rfl⟩
+    all_goals exact fun _ impossible => impossible.elim
+  let code := Callee.Read.Scoped.exit child (.pointer q.location via)
+  have phase : Readers.Loop.Scoped.Protected.Phase m reborrowSite (fun _ => False)
+      (.inl (seq code m.restFT), taggedChildState atFT child)
+      (.inl (seq code m.restFS), taggedChildState atFS child) :=
+    .inl (.live .close held)
+  exact ⟨block, atFT, atFS, pointer_to_close preT openT tagT, pointer_to_close preS openS tagS,
+    held, phase_replay_no_fork programs phase⟩
+
+-- Replay from literal aliased InitCall to the live pointer reborrow.
 -- The fork is selected while the protector is live, then main closes before
 -- the parent peer discards the fork result. Both peer returns are observable.
 private theorem protected_birth_client :
     ∃ (m : PhaseScheduler.Model) (child : CallId) (via : Sparse.NumericTag)
       (t s bornT bornS lastT lastS : Example18.Pool),
+      Fork.Finite.Steps m.targetProgram (pointerStart true) (List.replicate 18 0) t ∧
+      Fork.Finite.Steps m.sourceProgram (pointerStart false) (List.replicate 18 0) s ∧
       LiveFrame m reborrowSite (fun _ => False) child via t.state s.state ∧
       Fork.Step m.targetProgram t 1 [.val []] bornT ∧ Fork.Step m.sourceProgram s 1 [.val []] bornS ∧
       LiveFrame m reborrowSite (fun _ => False) child via bornT.state bornS.state ∧
@@ -3802,16 +3938,14 @@ private theorem protected_birth_client :
       ∀ i, i = 1 ∨ i = 3 →
         lastT.threads[i]? = some (.inr (.val [])) ∧ lastS.threads[i]? = some (.inr (.val [])) ∧
         PhaseScheduler.Peer.Adapter.Observes m i lastT (.val []) lastS (.val []) := by
-  obtain ⟨block, atFT, atFS, _, _, live, parent, _, _, _⟩ := reborrow_client
-  let m := Scheduled.model reborrowProgram reborrowProgram (fun _ => False) Eq Eq view owners aliased
+  obtain ⟨block, atFT, atFS, prefixT, prefixS, held, _⟩ := literal_pointer_reborrow
+  let m := Scheduled.model pointerProgram pointerProgram (fun _ => False) Eq Eq view owners aliased
     (1, 0) 1 block (.val []) (.val []) (.val []) (.val [])
   let child := atFS.nextCall
   let via := atFS.nextTag
   let code := Callee.Read.Scoped.exit child (.pointer q.location via)
-  let t := withPendingBirth (.inl (seq code m.restFT), childAfterPeer atFT child)
-  let s := withPendingBirth (.inl (seq code m.restFS), childAfterPeer atFS child)
-  have held : LiveFrame m reborrowSite (fun _ => False) child via t.state s.state :=
-    ⟨live, fun _ impossible => impossible.elim, parent⟩
+  let t := pointerLivePool m.restFT atFT child via
+  let s := pointerLivePool m.restFS atFS child via
   have atT : t.threads[0]? = some (.inl (seq code m.restFT)) := rfl
   have atS : s.threads[0]? = some (.inl (seq code m.restFS)) := rfl
   have caller : AtCaller (Local m reborrowSite (fun _ => False)) t s :=
@@ -3845,7 +3979,7 @@ private theorem protected_birth_client :
     obtain ⟨a, b, aT, aS, phase⟩ := resumed
     exact ⟨a, b, (List.getElem?_set_ne (by decide : 1 ≠ 0)).trans aT,
       (List.getElem?_set_ne (by decide : 1 ≠ 0)).trans aS, phase⟩
-  refine ⟨m, child, via, t, s, bornT, bornS, lastT, lastS, held, forkT, birth.sourceStep, liveAfter,
+  refine ⟨m, child, via, t, s, bornT, bornS, lastT, lastS, prefixT, prefixS, held, forkT, birth.sourceStep, liveAfter,
     .cons closeT (.cons returnT .refl), .cons closeS (.cons returnS .refl), released, ownerMap, stays, ?_⟩
   intro i slot
   have obs : PhaseScheduler.Peer.Adapter.Observes m i lastT (.val []) lastS (.val []) :=
