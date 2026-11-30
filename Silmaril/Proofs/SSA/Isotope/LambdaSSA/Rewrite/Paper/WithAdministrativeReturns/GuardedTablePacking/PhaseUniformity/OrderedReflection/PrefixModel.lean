@@ -11,7 +11,7 @@ open _root_.Silmaril.Isotope.LambdaSSA.Semantics (Env extend)
 open _root_.Silmaril.Isotope.LambdaSSA.Semantics.Interaction.Typed (AtomValues typeModel EncodesEnv)
 open Paper.WithCaseBind.BitQuery (signature Trace)
 open BitLoop.Prefix (prefixModel)
-open TwoExitPoll (Atoms failure encodeBit)
+open TwoExitPoll (Atoms failure encodeBit encodeAnswer)
 open _root_.Silmaril.Isotope.LambdaSSA.Semantics.Erasure (Primitive region)
 open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Reply.Payload (Bit Answer bit)
 open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Kleisli (value)
@@ -56,6 +56,24 @@ theorem erased_eq_of_valid_with {M : Type → Type}
     (fun _ _ => ⟨rfl, rfl⟩)
   rw [← Semantics.Erasure.denoteRegion_encoded raw badTerm badRegion compatible hr _ _ (input_encodes g),
     ← Semantics.Erasure.denoteRegion_encoded raw badTerm badRegion compatible hs _ _ (input_encodes g), den]
+
+theorem erased_eq_of_valid_requests_proof {M : Type → Type}
+    [Monad M] [LawfulMonad M] [Iterate M] [LawfulElgotMonad M]
+    {r s : Region signature.Instr} {L : LCtx (Ty Empty)}
+    {hr : HasType [Bit] r L} {hs : HasType [Bit] s L} (valid : Valid hr hs) (q : Bool)
+    (request : Bool → value Bit → M (value Answer))
+    (raw : Primitive M signature.Instr (Sigma Atoms))
+    (badTerm : M (Value (Sigma Atoms))) (badRegion : M TwoExitPoll.Result)
+    (compatible : ∀ opcode b, raw (.ask opcode) (encodeBit (bit b)) =
+      request opcode (bit b) >>= pure ∘ encodeAnswer) :
+    region badTerm badRegion raw (extend (fun _ => .unit) (encodeBit (bit q))) r =
+      region badTerm badRegion raw (extend (fun _ => .unit) (encodeBit (bit q))) s := by
+  let run : (f : signature.Instr) → value (instrSrc f) → M (value (instrTrg f))
+    | .ask op => request op
+  refine erased_eq_of_valid_with valid q run raw badTerm badRegion ?_
+  rintro ⟨op⟩ (v | v) <;> cases v
+  · exact compatible op false
+  · exact compatible op true
 
 theorem erased_eq_of_valid {r s : Region signature.Instr} {L : LCtx (Ty Empty)}
     {hr : HasType [Bit] r L} {hs : HasType [Bit] s L} (h : Valid hr hs) (g : Bool)
