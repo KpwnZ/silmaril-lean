@@ -95,7 +95,9 @@ private def identifier (c : Cursor) : Except Diagnostic (Parsed Ident) :=
 private def lifetime (c : Cursor) : Except Diagnostic (Parsed Lifetime) :=
   match c.trees with
   | .leaf openSpan (.punct '\'' .joint) :: .leaf nameSpan (.word text) :: rest =>
+    -- Reference types retain the previously lexable ASCII lifetime spellings.
     if !text.isEmpty && (rawIdentText text).isNone &&
+        text.toList.all (fun c => c.toNat < 128) &&
         (text == "static" || !isRust2024Reserved text) then
       .ok (⟨⟨openSpan.startByte, nameSpan.endByte⟩, text⟩, { c with trees := rest })
     else .error (expected c "reference lifetime")
