@@ -103,6 +103,52 @@ theorem iterate_stepArrow (hp : ValueBranches [A] p [A, B]) :
     exact .refl (stepFeedback_typed hp).hasType
   | succ i => simp [At] at hi
 
+private def localSequence (hq : ValueBranches [A] q [A, B]) :
+    (N).obj ((single A).append (single B)) ⟶ (N).obj ((single A).append (single B)) :=
+  toHom (Φ := Φ) (Γ := []) ⟨regionLocalMap q, regionLocalMap_valueFamily hq⟩
+
+@[reassoc]
+private theorem sequence_repeat (hq : ValueBranches [A] q [A, B]) :
+    (N).map ((single A).appendInl (single B)) ≫ localSequence hq = Paper.singletonArrow hq := by
+  apply (toHom_eq_iff (Φ := Φ) (Γ := [])).mpr
+  intro i T hi
+  change At [A] i T at hi
+  cases i with
+  | zero =>
+    cases Option.some.inj hi
+    change Paper.Eqv [A] (compLSubst labelId (regionLocalMap q) 0) q [A, B]
+    rw [compLSubst_id_left]
+    exact .refl hq.hasType
+  | succ i => simp [At] at hi
+
+@[reassoc]
+private theorem sequence_outward (hq : ValueBranches [A] q [A, B]) :
+    (N).map ((single A).appendInr (single B)) ≫ localSequence hq =
+      (N).map ((single A).appendInr (single B)) := by
+  apply (toHom_eq_iff (Φ := Φ) (Γ := [])).mpr
+  intro i T hi
+  change At [B] i T at hi
+  change Paper.Eqv [T] (compLSubst labelId (regionLocalMap q) (1 + i))
+    (labelId (1 + i)) [A, B]
+  rw [compLSubst_id_left, Nat.one_add]
+  exact .refl (.br (ℓ := i + 1) hi (.var (i := 0) rfl))
+
+private theorem pack_sequence (hq : ValueBranches [A] q [A, B]) :
+    localSequence hq ≫ packStepExits A B =
+      packStepExits A B ≫ (F).map (coprod.desc coprod.inl (stepArrow hq)) := by
+  apply Paper.append_hom_ext (single A) (single B)
+  · rw [sequence_repeat_assoc, pack_repeat_assoc, ← (F).map_comp, coprod.inr_desc]
+    rfl
+  · rw [sequence_outward_assoc, pack_outward, pack_outward_assoc, ← (F).map_comp, coprod.inl_desc]
+
+theorem stepArrow_thenLocal (hp : ValueBranches [A] p [A, B]) (hq : ValueBranches [A] q [A, B]) :
+    stepArrow (thenLocal_typed hp hq) = stepArrow hp ≫ coprod.desc coprod.inl (stepArrow hq) := by
+  apply (F).map_injective
+  rw [(F).map_comp]
+  change (Paper.singletonArrow hp ≫ localSequence hq) ≫ packStepExits A B =
+    (Paper.singletonArrow hp ≫ packStepExits A B) ≫ _
+  simp only [Category.assoc, pack_sequence]
+
 private theorem widenReturn (hr : ValueBranches [A] r [D]) : ValueBranches [A] r [D, B] := by
   have labels : LSubst.ValueFamily [A] [D] [D, B] (labelId : Nat → Region Φ) := by
     intro i T hi
