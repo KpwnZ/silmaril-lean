@@ -15,6 +15,8 @@ import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministr
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.FiniteFibers.Example.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedReflection.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedReflection.Prefix.Example.Thms
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.RequestTrees.Thms
+meta import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.RequestTrees.Thms
 
 namespace Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll.Tests
 
@@ -429,5 +431,86 @@ example (q : Bool) : (.error false, loopWord q) ∈ (prefixObserve (written fals
 example : ¬ Nonempty (CommonReachable (table false) (table true)) := no_common
 
 end PrefixReflection
+
+namespace RequestTreeOutlining
+
+open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RequestTrees
+  (Tree Table Allocates)
+open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable
+  (NTable NLeaf)
+open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.NTable.ClosedTail.Example
+  (small nextRow pruned cycleWord cycle_mem UnitExits exitRoute exitRoute_typed)
+open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.NTable
+  (RowSimulation FiniteFibers.valid_withExit)
+open Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.NTable.OrderedReflection
+  (prefix_eq_of_valid)
+
+/-- A first request can return or issue a second request in the same
+row. The second request can jump back to the original header. -/
+private def nested : Table 0 where
+  start := 0
+  label := fun _ => false
+  arm := fun _ tag => if tag then .leaf .exit else .ask true (.leaf (.goto 0)) (.leaf .exit)
+
+private def flat : NTable 1 where
+  start := 1
+  label i := decide (i = 0)
+  branch i tag := if tag then .exit else .goto (nextRow i)
+
+#guard nested.compile.1 == 1
+#guard nested.compile.2.1.start.val == 1
+#guard (nested.compile.2.1.branch 1 false).idx == 0
+#guard (nested.compile.2.1.branch 0 false).idx == 1
+
+private theorem allocated : Allocates nested flat := by
+  apply Allocates.outline (i := 0) (tag := false) (opcode := true)
+    (l := .leaf (.goto 0)) (r := .leaf .exit) rfl
+  have written : nested.outline 0 false true (.leaf (.goto 0)) (.leaf .exit) =
+      Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RequestTrees.NTable.trees flat := by
+    refine congrArg₂ (fun label arm => Table.mk label arm (1 : Fin 2)) ?_ ?_
+    · funext i
+      fin_cases i <;> rfl
+    · funext i tag
+      fin_cases i <;> cases tag <;> rfl
+  rw [written]
+  exact .done flat
+
+example : flat.start = 1 ∧ flat.branch 1 false = .goto 0 ∧ flat.branch 0 false = .goto 1 :=
+  ⟨rfl, rfl, rfl⟩
+
+example : WithPhaseUniformity.Eqv false [Bit] nested.withExit (flat.withExit exitRoute) UnitExits :=
+  allocated.replay_withExit
+
+private theorem swap_simulation : RowSimulation flat small nextRow := by
+  refine ⟨rfl, ?_, ?_⟩
+  · intro i
+    fin_cases i <;> rfl
+  · intro i tag
+    fin_cases i <;> cases tag <;> rfl
+
+private theorem swap_onto : Function.Surjective nextRow := by
+  intro i
+  fin_cases i
+  · exact ⟨1, rfl⟩
+  · exact ⟨0, rfl⟩
+
+private theorem same_outward_trace (q : Bool) : observe nested.withExit q = observe pruned q :=
+  (observe_eq_of_valid (WithPhaseUniformity.valid_of_eqv false allocated.replay_withExit
+    nested.withExit_typed.hasType (flat.withExit_typed exitRoute_typed).hasType) q).trans
+    (observe_eq_of_valid (FiniteFibers.valid_withExit swap_simulation swap_onto exitRoute_typed) q)
+
+example (out : Bool) :
+    (.ok ((if out then 1 else 0), .unit), cycleWord out) ∈ (observe nested.withExit false).outcomes := by
+  rw [same_outward_trace]
+  exact cycle_mem out
+
+example : WithGuardedTablePacking.Valid nested.withExit_typed.hasType
+    (Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RequestTrees.NTable.trees small).withExit_typed.hasType :=
+  (Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RequestTrees.prefix_eq_iff_valid
+    (t := nested) (u := Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RequestTrees.NTable.trees small)).1
+    (fun q => (allocated.prefix q).trans
+      (prefix_eq_of_valid (FiniteFibers.valid_withExit swap_simulation swap_onto exitRoute_typed) q))
+
+end RequestTreeOutlining
 
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.TwoExitPoll.Tests

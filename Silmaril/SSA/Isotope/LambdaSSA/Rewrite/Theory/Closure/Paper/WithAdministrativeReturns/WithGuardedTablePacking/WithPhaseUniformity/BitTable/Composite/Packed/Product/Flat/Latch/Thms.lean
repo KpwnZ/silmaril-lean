@@ -203,4 +203,22 @@ theorem latchSource_eqv_pairSource_iff (l l' : Bool) :
     Eqv false [Pair] (latchSource l) (pairSource l') [Bit] ↔ l = l' :=
   Tables.latch_header_iff l l'
 
+/-- The capture-routing tail drops the capture at an outward leaf. -/
+theorem dropCase_return {Γ : VCtx (Ty Empty)} {i : Nat} {X B A : Ty Empty} {d : Tm signature.Instr}
+    (hi : At Γ i X) (hd : Tm.BranchValue Γ d B) :
+    Paper.Eqv Γ
+      (.let₂ (.pair (.var i) (.inl d))
+        (.case (.var 0) (.br 0 (.inl (.var 0))) (.br 0 (.inr (.pair (.var 2) (.var 0))))))
+      (.br 0 (.inl d)) [Silmaril.coprod B (Silmaril.product X A)] :=
+  Tables.drop_inl hi hd
+
+/-- The capture-routing tail carries the old capture along a local edge. -/
+theorem dropCase_jump {Γ : VCtx (Ty Empty)} {i : Nat} {X B A : Ty Empty} {t : Tm signature.Instr}
+    (hi : At Γ i X) (ht : Tm.BranchValue Γ t A) :
+    Paper.Eqv Γ
+      (.let₂ (.pair (.var i) (.inr t))
+        (.case (.var 0) (.br 0 (.inl (.var 0))) (.br 0 (.inr (.pair (.var 2) (.var 0))))))
+      (.br 0 (.inr (.pair (.var i) t))) [Silmaril.coprod B (Silmaril.product X A)] :=
+  Tables.drop_inr hi ht
+
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable

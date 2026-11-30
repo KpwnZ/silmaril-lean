@@ -143,6 +143,18 @@ theorem toStatesN_tag (i : Fin (K + 1)) :
     ofRegion (bitTag_typed i) ≫ toStatesN K = ofRegion (rowState_typed i) :=
   Tables.toStatesN_tag i
 
+theorem requestBranches_typed {E : Ty Empty} {l r : Region signature.Instr} (op : Bool)
+    (hl : ValueBranches [Bit] l [E]) (hr : ValueBranches [Bit] r [E]) :
+    ValueBranches [Bit] (requestBranches op l r) [E] :=
+  Tables.askCase_typed op hl hr
+
+/-- Factor a literal request from its two continuations in default Paper. -/
+theorem requestBranches_factor {E : Ty Empty} {l r : Region signature.Instr} (op : Bool)
+    (hl : ValueBranches [Bit] l [E]) (hr : ValueBranches [Bit] r [E]) :
+    ofRegion (requestBranches_typed op hl hr) =
+      ofRegion (requestReply_typed op) ≫ ofRegion (caseValueBranches hl hr) :=
+  Tables.ask_factor op hl hr
+
 namespace NTable
 
 variable (d : NTable K) (d' : NTable K')

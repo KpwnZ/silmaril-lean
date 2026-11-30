@@ -180,4 +180,18 @@ def cycleN (l : Bool) : NTable 2 where
     | true => .goto (cycNext i)
   start := 0
 
+/-- Run a request and send its two replies to capture-free continuations. -/
+def requestBranches (op : Bool) (l r : Region signature.Instr) : Region signature.Instr :=
+  (Region.case (.op (.ask op) (.var 0)) (.br 0 (.var 0)) (.br 1 (.var 0))).lsubst
+    (fun | 0 => l.renameVars (lift Nat.succ) | _ + 1 => r.renameVars (lift Nat.succ))
+
+/-- The same request with its tagged reply at a single exit. -/
+def requestReply (op : Bool) : Region signature.Instr :=
+  .case (.op (.ask op) (.var 0)) (.br 0 (.inl (.var 0))) (.br 0 (.inr (.var 0)))
+
+theorem requestReply_typed (op : Bool) :
+    ValueBranches [Bit] (requestReply op) [Silmaril.coprod Bit Bit] :=
+  .case (A := Bit) (B := Bit) (.op (.var (i := 0) rfl))
+    (.br rfl (.inl (.var (i := 0) rfl))) (.br rfl (.inr (.var (i := 0) rfl)))
+
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable
