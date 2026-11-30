@@ -173,9 +173,14 @@ structure Wsat (r : Res) (src tgt : State) : Prop where
   callInv : CallInv r tgt
   stateRel : StateRel r src tgt
 
-/-- Call exit requires ownership of the call with an empty protection map. -/
+/-- Frozen [`end_call_sat`](https://gitlab.mpi-sws.org/FP/stacked-borrows/blob/1e98a4b8b70684247390b3cfee5c68b1a889ab30/theories/sim/invariant.v#L104-107).
+Call exit requires ownership of the call with an empty protection map. -/
 def EndCallSat (r : Res) (call : CallId) : Prop :=
   get? r.2 call = some (.excl (DiscreteO.mk (∅ : TagLocations)))
+
+/-- The resource returned by the frozen `EndCall` case, with the call entry removed. -/
+def eraseCall (r : Res) (call : CallId) : Res :=
+  (r.1, delete r.2 call)
 
 end Res
 end Silmaril.Semantics.Rust.StackedBorrows.POPL20
