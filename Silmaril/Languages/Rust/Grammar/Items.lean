@@ -39,14 +39,14 @@ private def parseComma (eofByte : Nat) (trees : List TokenTree) (context : Strin
   | .leaf commaSpan (.punct ',' _) :: rest => .ok (some commaSpan, rest)
   | _ => .error (expectedItemSyntax eofByte trees (", or end of " ++ context))
 
-private def parseNamedField (eofByte : Nat) (trees : List TokenTree) :
+private def parseNamedField (context : String) (eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (Decorated StructField × List TokenTree) := do
   let (decoration, rest) ← parseItemDecorationPrefix eofByte trees
   let (name, rest) ← parseIdentPrefix eofByte rest
   let .leaf colonSpan (.punct ':' _) :: afterColon := rest
     | throw (expectedItemSyntax eofByte rest ":")
   let (ty, rest) ← parseTyPrefix eofByte afterColon
-  let (comma, rest) ← parseComma eofByte rest "struct fields"
+  let (comma, rest) ← parseComma eofByte rest context
   let declarationSpan : Span := ⟨name.span.startByte, ty.span.endByte⟩
   return (⟨decoration, ⟨declarationSpan, name, colonSpan, ty, comma⟩⟩, rest)
 
@@ -89,7 +89,7 @@ private def parseStruct (eofByte : Nat) (keywordSpan : Span) (trees : List Token
   let (name, rest) ← parseIdentPrefix eofByte trees
   match rest with
   | .group .brace openSpan closeSpan children :: rest =>
-    let fields ← parseGroupList parseNamedField closeSpan children
+    let fields ← parseGroupList (parseNamedField "struct fields") closeSpan children
     return (⟨⟨keywordSpan.startByte, closeSpan.endByte⟩, keywordSpan, name,
       .named openSpan closeSpan fields⟩, rest)
   | .leaf semiSpan (.punct ';' _) :: rest =>
@@ -106,7 +106,7 @@ private def parseVariant (eofByte : Nat) (trees : List TokenTree) :
       let fields ← parseGroupList parseTupleField closeSpan children
       pure (EnumVariantBody.tuple openSpan closeSpan fields, closeSpan.endByte, rest)
     | .group .brace openSpan closeSpan children :: rest => do
-      let fields ← parseGroupList parseNamedField closeSpan children
+      let fields ← parseGroupList (parseNamedField "struct fields") closeSpan children
       pure (EnumVariantBody.named openSpan closeSpan fields, closeSpan.endByte, rest)
     | _ => pure (.unit, name.span.endByte, rest)
   if let .leaf span (.punct '=' _) :: _ := rest then
@@ -125,6 +125,17 @@ private def parseEnum (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTr
   | .leaf span (.punct '<' _) :: _ | .leaf span (.word "where") :: _ =>
     throw ⟨.parse, .unsupported, span, none, "enum generics and where clauses are outside this fragment"⟩
   | _ => throw (expectedItemSyntax eofByte rest "enum variant braces")
+
+private def parseUnion (eofByte : Nat) (keywordSpan : Span) (name : Ident)
+    (trees : List TokenTree) : Except Diagnostic (UnionItem × List TokenTree) := do
+  match trees with
+  | .group .brace openSpan closeSpan children :: rest =>
+    let fields ← parseGroupList (parseNamedField "union fields") closeSpan children
+    return (⟨⟨keywordSpan.startByte, closeSpan.endByte⟩, keywordSpan, name,
+      openSpan, closeSpan, fields⟩, rest)
+  | .leaf span (.punct '<' _) :: _ | .leaf span (.word "where") :: _ =>
+    throw ⟨.parse, .unsupported, span, none, "union generics and where clauses are outside this fragment"⟩
+  | _ => throw (expectedItemSyntax eofByte trees "union field braces")
 
 private def parseUseAlias (eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (Option UseAlias × List TokenTree) := do
@@ -295,10 +306,15 @@ private def parseItemBody (eofByte : Nat)
   | .leaf span (.word "macro_rules") :: .leaf bangSpan (.punct '!' _) :: (name@(.leaf _ (.word _)) :: rest) =>
     (parseMacroRulesItem eofByte visibility span bangSpan (name :: rest)).map
       fun (item, rest) => (.macroRulesItem item, rest)
-  | .leaf _ (.word _) :: _ | .leaf _ (.punct ':' _) :: _ =>
+  | .leaf _ (.word _) :: _ | .leaf _ (.punct ':' _) :: _ => do
+    -- Rust 1.85 commits to a union only after the unraw keyword and an identifier.
+    if let .leaf span (.word "union") :: afterKeyword := trees then
+      if let .ok (name, afterName) := parseIdentPrefix eofByte afterKeyword then
+        let (item, rest) ← parseUnion eofByte span name afterName
+        return (.unionItem item, rest)
     (parseMacroItem eofByte visibility trees).map fun (item, rest) => (.macroItem item, rest)
   | _ => .error (expectedItemSyntax eofByte trees
-      "fn, struct, use, enum, mod, impl, trait, macro invocation, or macro_rules definition")
+      "fn, struct, use, enum, union, mod, impl, trait, macro invocation, or macro_rules definition")
 
 private def parseDecoratedItem (eofByte : Nat) :
     Nat → List Attribute → List TokenTree → Except Diagnostic (Decorated Item × List TokenTree)

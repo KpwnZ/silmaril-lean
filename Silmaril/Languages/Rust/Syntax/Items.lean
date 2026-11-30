@@ -97,6 +97,17 @@ structure EnumItem where
   variants : List (Decorated EnumVariant)
   deriving Repr
 
+/-- A union declaration from `union` through its closing brace. The written
+field list may be empty at the syntax stage. -/
+structure UnionItem where
+  span : Span
+  keywordSpan : Span
+  name : Ident
+  openSpan : Span
+  closeSpan : Span
+  fields : List (Decorated StructField)
+  deriving Repr
+
 /-- The written rename target, including the anonymous `_` target. -/
 inductive UseAliasTarget where
   | ident (name : Ident)
@@ -239,6 +250,7 @@ inductive Item where
   | implItem (item : ImplItem)
   | traitItem (item : TraitItem)
   | macroRulesItem (item : MacroRulesItem)
+  | unionItem (item : UnionItem)
 
 def Item.span : Item → Span
   | .fnItem item => item.span
@@ -251,6 +263,7 @@ def Item.span : Item → Span
   | .implItem item => item.span
   | .traitItem item => item.span
   | .macroRulesItem item => item.span
+  | .unionItem item => item.span
 
 /-- A complete source file. Its span includes trivia. Inner attributes precede
 every item and all lists retain source order. -/

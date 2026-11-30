@@ -130,9 +130,7 @@ example : ["r#macro_rules!{}", "::macro_rules!{}", "scope::macro_rules!{}"].all
 
 example : issue (parseFile "macro_rules! m {}") = some (.parse, .expected, ⟨0, 11⟩, none) := by cbv
 
--- These rustc-accepted productions still reach parser boundaries in this profile.
-example : issue (itemPrefix "/*λ*/ union U { x: u8 } next!{}") =
-    some (.parse, .expected, ⟨13, 14⟩, none) := by cbv
+-- The rustc-accepted extern block still reaches a parser boundary in this profile.
 example : issue (itemPrefix "/*λ*/ unsafe extern \"C\" { safe fn f(); safe static X: u8; } next!{}") =
     some (.parse, .expected, ⟨7, 13⟩, none) := by cbv
 
