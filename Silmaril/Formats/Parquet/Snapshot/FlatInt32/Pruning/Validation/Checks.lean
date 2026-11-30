@@ -19,6 +19,20 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 #print axioms Checked.inputSound
 
 /--
+info: 'Silmaril.Formats.Parquet.Snapshot.FlatInt32.Pruning.Validation.Checked.checkEOF_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms Checked.checkEOF_sound
+
+/--
+info: 'Silmaril.Formats.Parquet.Snapshot.FlatInt32.Pruning.Validation.Checked.prunedSource_spec'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms Checked.prunedSource_spec
+
+/--
 info: 'Silmaril.Formats.Parquet.Snapshot.FlatInt32.Pruning.Validation.Checked.scan_equivalent'
 depends on axioms: [propext, Classical.choice, Quot.sound]
 -/

@@ -76,22 +76,46 @@ predecessor `entry_death_shift` over those fixed registry maps. That shift
 must yield the delayed inheritance payload and the previous count fragment.
 [Cross-entry contract][continuation] · [Source ordering][pass]
 
+## Recursive intersection death
+
+The recursive model keeps both authorities under `mgmtN`. Its registry relates
+each entry's phase to the same atomic map. `recursive_entry_alive` is a
+well-founded Lean definition by proper submultiset inclusion, matching Coq's
+`Fix_F` rather than requiring a guarded Iris proposition fixpoint. The
+predecessor wand quantifies over the registry at the time it runs and owns the
+live entries of all registered strict subintersections. It returns these
+resources and the same registry authority, along with the dead borrow storage,
+delayed inheritance payload and matching count fragment. The borrow and
+inheritance payloads retain their source laters. [Recursive definitions][continuation]
+· [Coq unfolding and non-expansiveness][unfolding]
+
+| Lean declaration in [Thms.lean][thms] | Checked rule and source |
+| --- | --- |
+| `recursive_entry_alive_unfold`, `smaller_live_entries_filter` | Unfold the live entry at one key and identify the proof-indexed smaller-entry resource with the exact strict-subintersection submap. |
+| `recursive_entry_alive_init`, `recursive_lifetime_ctx_init` | Allocate the empty live entry and its initial zero-count continuation, or initialize the combined invariant with empty authorities. [Entry resources][phase] · [Context initialization][init] |
+| `recursive_death_shift_reborrow` | Extend a predecessor continuation for every registry. Use the indexed fragment to locate the smaller entry, restore its slot, return it to the live collection, pass the full stored fragment under a later to the predecessor, and add the recovered ticket to the predecessor's count fragment. [Source reborrow][reborrow] |
+| `recursive_lifetime_entry_kill` | Source `lft_kill` at the resource level. Given a live entry, its death witness, live strict subintersections and processed strict supersets, apply the recursive continuation, reset the count and fill the inheritance box. The surrounding resources are returned. [One-entry rule][kill] |
+| `recursive_intersection_kill_ordered` | Kill an upward-closed registered submap with a death witness per key. A maximal pending key gets its zero counts from processed supersets. Its live phase implies the live phase of every strict subintersection, and the order keeps those keys available. The pass threads their returned resources through the remaining entries, including keys outside the kill set. [Source pass][pass] |
+| `recursive_lifetime_end_singleton`, `recursive_lifetime_create` | End a singleton through one later under the empty inner mask, run the pass under the borrow and inheritance namespaces while management is open, and close management at the new atomic phase. Fresh singleton creation returns a boxed wand for that ending rule. [Source creation and ending][creation] |
+
 ## Remaining lifetime rules and adequacy
 
 - Port the persistent inclusion rules and the token accessor for
   intersections with unequal fractions. [Inclusion and intersection signatures][inclusion]
-- Full `lft_kill` needs the well-founded alive entry family whose continuation
-  ranges over the current registry and its live strict subintersections.
-  The atomic ending pass must supply and thread that family across all
-  affected keys. The standalone pass still uses the local death wand.
-  [Cross-entry contract][continuation] · [Ordered source pass][pass]
-- Source creation and registration need atomic-authority phase selection,
-  dead-entry allocation, and inheritance extension and extraction. The
-  checked indexed insertion covers the live borrow box and fragment.
-  [Registration phase selection][phase] · [Borrow creation][borrow]
+- Source registration (`ilft_create`) still needs atomic-authority phase
+  selection for arbitrary intersections, including inserting a dead atomic
+  constituent when one is absent, and allocating and registering the empty
+  dead entry. Inheritance extension and extraction and the full
+  `raw_bor_unnest` operation under the management invariant also remain.
+  The recursive predecessor construction operates on the indexed resources
+  furnished by the low-level rules. [Registration and faking][phase] ·
+  [Source reborrow creation][reborrow-creation]
 - The strong accessor needs lifetime inclusion, fraction-accounted indexed
-  open and close, and a close wand that rebuilds the borrow with the caller's
-  replacement proposition and delayed obligation and returns the fraction.
+  open and close, and a close wand. That wand consumes the caller's delayed
+  replacement proposition and delayed empty-mask obligation from the
+  replacement to the original payload under a death witness, then returns a
+  borrow of the replacement and the original fraction. The checked
+  restoration uses the same slice and payload and recovers a count ticket.
   [Strong accessor and close proof][accessors] · [Pinned Iris Boxes][boxes]
 - RB-1's operational theorem takes Iris adequacy as a premise. The
   λRust heap interpretation and WP adequacy bridge, semantic typing rules
@@ -139,3 +163,6 @@ scripts/check-layout.sh
 [rb1]: https://github.com/hiloopai/silmaril-lean/pull/5755
 [adequacy]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lang/adequacy.v#L20-32
 [soundness]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/soundness.v#L63-70
+
+[unfolding]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/definitions.v#L230-301
+[reborrow-creation]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/reborrow.v#L11-69
