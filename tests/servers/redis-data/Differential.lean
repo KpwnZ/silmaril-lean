@@ -31,6 +31,7 @@ private def jsonReply : Reply → Json
   | .null => .null
   | .bulk value => Json.mkObj [("bulk", jsonBytes value)]
   | .integer value => toJson value
+  | .score value => Json.mkObj [("binary64", toJson value.bits.toNat)]
   | .array items => toJson (items.attach.map fun ⟨item, _⟩ => jsonReply item)
 
 private def jsonError : Error → String
@@ -38,6 +39,11 @@ private def jsonError : Error → String
   | .invalidInteger => "ERR value is not an integer or out of range"
   | .offsetOutOfRange => "ERR offset is out of range"
   | .stringTooLarge => "ERR string exceeds maximum allowed size (proto-max-bulk-len)"
+  | .invalidScore => "ERR value is not a valid float"
+  | .nanScoreResult => "ERR resulting score is not a number (NaN)"
+  | .zaddNXAndXX => "ERR XX and NX options at the same time are not compatible"
+  | .zaddNXGTOrLT => "ERR GT, LT, and/or NX options at the same time are not compatible"
+  | .zaddIncrArity => "ERR INCR option supports a single increment-element pair"
 
 private def jsonResponse : Response → Json
   | .ok reply => jsonReply reply
@@ -47,6 +53,8 @@ private def jsonValue : Option Value → Json
   | none => .null
   | some (.string value) => Json.mkObj [("string", jsonBytes value)]
   | some (.list head tail) => Json.mkObj [("list", toJson ((head :: tail).map jsonBytes))]
+  | some (.sortedSet value) => Json.mkObj [("sortedSet", toJson (value.entries.map fun entry =>
+      Json.mkObj [("member", jsonBytes entry.member), ("binary64", toJson entry.score.bits.toNat)]))]
 
 private def k : Key := [0, 255]
 private def l : Key := []

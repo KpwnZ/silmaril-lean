@@ -42,7 +42,8 @@ class Client:
                     raise ValueError("incomplete Redis bulk reply")
                 return {"bulk": list(value)}
             case b"*":
-                return [self.read_reply() for _ in range(int(data))]
+                size = int(data)
+                return None if size == -1 else [self.read_reply() for _ in range(size)]
             case _:
                 raise ValueError(f"unexpected Redis reply: {line!r}")
 
