@@ -17,7 +17,7 @@ open Silmaril.Semantics.Rust.TreeBorrows.PLDI25
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18
 open Example18.Entry (RootWithAliases OwnersBelow)
 open Example18.Entry
-open Example18.Entry.Interleaved.FinitePools (Footprint Frames Policy pool simulationWith)
+open Example18.Entry.Interleaved.FinitePools (Footprint Frames FramesFor RelatedUsing Policy pool simulationWith)
 open Example18.Entry
 open Example18.Entry.Interleaved.FinitePools.Readers
 open Example18.Entry.Scheduled (model initial)
@@ -30,6 +30,46 @@ open Concurrent (PoolSafe)
     (programs : Programs m pF pG) (policy : Policy m footprints) :
     PoolSimulation (Scheduled.Step m.targetProgram) (Scheduled.Step m.sourceProgram) (Observes m) :=
   simulationWith m (Phase m pF pG) FinitePoolCode footprints (by exact admission programs.source) (by exact caller programs) policy
+
+theorem literal_relatedUsing {peerRel : Footprint → Thread → Thread → Prop} {grammar : Pool → Prop}
+    {programT programS : OpenCall.Program}
+    {rel : OpenCall.ScalarRel} {view : HeapletView} {owners : CallMap} {t s : Sparse.State}
+    {loc : Location} {old : Sparse.NumericTag} {pF pG : Sparse.Place}
+    {argFT argFS argGT argGS : Source.Result}
+    {footprints : List Footprint} {peersT peersS : List Thread}
+    (related : StateRel rel view owners t s) (wfT : Source.StateWF t) (wfS : Source.StateWF s)
+    (rootT : RootWithAliases t loc old) (rootS : RootWithAliases s loc old)
+    (publicByte : PublicAt rel t.heap s.heap loc) (bounds : OwnersBelow owners s.nextTag)
+    (readerF : PublicRead view owners loc t s pF) (readerG : PublicRead view owners loc t s pG)
+    (zero : rel (.integer 0) (.integer 0))
+    (frames : FramesFor peerRel footprints (pool (initial t loc old argFT argGT true) peersT)
+      (pool (initial s loc old argFS argGS false) peersS))
+    (publicPeers : ∀ {j : Nat} {footprint : Footprint}, footprints[j]? = some footprint →
+      ∀ {p : Sparse.Place}, p ∈ footprint → p.location.1 ≠ loc.1 ∧ ¬ view.privateAt owners p.location)
+    (pairwise : ∀ {i j : Nat} {left right : Footprint}, footprints[i]? = some left →
+      footprints[j]? = some right → i ≠ j →
+      ∀ {p q : Sparse.Place}, p ∈ left → q ∈ right → p.location.1 ≠ q.location.1) :
+    ∃ block,
+      let m := model (installReaders programT pF pG) (installReaders programS pF pG) (fun _ => False)
+        rel Eq view owners s loc old block argFT argFS argGT argGS
+      let target := pool (initial t loc old argFT argGT true) peersT
+      let source := pool (initial s loc old argFS argGS false) peersS
+      Policy m footprints ∧ Programs m pF pG ∧ RelatedUsing m peerRel (Phase m pF pG) grammar footprints target source := by
+  obtain ⟨block, _, _, fresh, preT, preS, held, keep⟩ :=
+    Interleaved.Init.literal_alias_prefixes (programT := installReaders programT pF pG)
+      (programS := installReaders programS pF pG) (allowed := fun _ => False) (resultRel := Eq)
+      (argFT := argFT) (argFS := argFS) (argGT := argGT) (argGS := argGS)
+      related wfT wfS rootT rootS publicByte bounds (fun _ no => no.elim) (fun _ no => no.elim)
+  refine ⟨block, ⟨?_, pairwise⟩,
+    ⟨Scheduled.Read.installed_tables programT pF pG, Scheduled.Read.installed_tables programS pF pG,
+      fun _ no => no.elim, zero⟩,
+    _, _, rfl, rfl, frames, .inl ⟨11, .pair preT preS
+      (.f .dispatch ⟨held, ⟨keep pF readerF.store readerF.separate, readerF.separate⟩,
+        ⟨keep pG readerG.store readerG.separate, readerG.separate⟩⟩)⟩⟩
+  intro j footprint atPeer p member
+  obtain ⟨_, _, _, _, _, _, permit⟩ := frames.atPeer atPeer
+  obtain ⟨outside, publicByte⟩ := publicPeers atPeer member
+  exact Interleaved.Client.entry_policy fresh (permit p member) outside publicByte (fun _ never => never.elim)
 
 theorem literal_related {programT programS : OpenCall.Program}
     {rel : OpenCall.ScalarRel} {view : HeapletView} {owners : CallMap} {t s : Sparse.State}
@@ -53,22 +93,8 @@ theorem literal_related {programT programS : OpenCall.Program}
         rel Eq view owners s loc old block argFT argFS argGT argGS
       let target := pool (initial t loc old argFT argGT true) peersT
       let source := pool (initial s loc old argFS argGS false) peersS
-      Policy m footprints ∧ Programs m pF pG ∧ Related m pF pG footprints target source := by
-  obtain ⟨block, _, _, fresh, preT, preS, held, keep⟩ :=
-    Interleaved.Init.literal_alias_prefixes (programT := installReaders programT pF pG)
-      (programS := installReaders programS pF pG) (allowed := fun _ => False) (resultRel := Eq)
-      (argFT := argFT) (argFS := argFS) (argGT := argGT) (argGS := argGS)
-      related wfT wfS rootT rootS publicByte bounds (fun _ no => no.elim) (fun _ no => no.elim)
-  refine ⟨block, ⟨?_, pairwise⟩,
-    ⟨Scheduled.Read.installed_tables programT pF pG, Scheduled.Read.installed_tables programS pF pG,
-      fun _ no => no.elim, zero⟩,
-    _, _, rfl, rfl, frames, .inl ⟨11, .pair preT preS
-      (.f .dispatch ⟨held, ⟨keep pF readerF.store readerF.separate, readerF.separate⟩,
-        ⟨keep pG readerG.store readerG.separate, readerG.separate⟩⟩)⟩⟩
-  intro j footprint atPeer p member
-  obtain ⟨_, _, _, _, _, _, permit⟩ := frames.atPeer atPeer
-  obtain ⟨outside, publicByte⟩ := publicPeers atPeer member
-  exact Interleaved.Client.entry_policy fresh (permit p member) outside publicByte (fun _ never => never.elim)
+      Policy m footprints ∧ Programs m pF pG ∧ Related m pF pG footprints target source :=
+  literal_relatedUsing related wfT wfS rootT rootS publicByte bounds readerF readerG zero frames publicPeers pairwise
 
 theorem scheduler_adequacy {m : Model} {pF pG : Sparse.Place} {footprints : List Footprint} {target source : Pool}
     (programs : Programs m pF pG) (policy : Policy m footprints)

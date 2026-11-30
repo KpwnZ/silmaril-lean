@@ -128,10 +128,10 @@ theorem ordinary_admission {m : Model} (programs : RelatedPrograms m) :
   closes grammar run := (Interleaved.transport_suffix programs grammar run).2
   restrictSafe grammar safe := Interleaved.source_handoff_safe programs .refl grammar safe
 
-theorem at_prefixWith {m : Model} {grammar : Example18.Pool → Prop} {phase : Slot → Slot → Prop} {footprints : List Footprint} {t s : Example18.Pool}
-    (admission : Admission m grammar) {mt ms : Thread} {n : Nat} (lookupT : t.threads[0]? = some mt) (lookupS : s.threads[0]? = some ms)
-    (frames : Frames m.scalarRel footprints t s) (pre : PrefixPairFor m phase n (mt, t.state) (ms, s.state)) :
-    RelatedWith m phase grammar footprints t s := by
+theorem at_prefixUsing {m : Model} {peerRel : Footprint → Thread → Thread → Prop} {grammar : Example18.Pool → Prop} {phase : Slot → Slot → Prop} {footprints : List Footprint} {t s : Example18.Pool}
+    (admission : CallerAdmission m peerRel grammar) {mt ms : Thread} {n : Nat} (lookupT : t.threads[0]? = some mt) (lookupS : s.threads[0]? = some ms)
+    (frames : FramesFor peerRel footprints t s) (pre : PrefixPairFor m phase n (mt, t.state) (ms, s.state)) :
+    RelatedUsing m peerRel phase grammar footprints t s := by
   refine ⟨mt, ms, lookupT, lookupS, frames, ?_⟩
   cases n with
   | succ n => exact .inl ⟨n, pre⟩

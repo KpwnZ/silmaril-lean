@@ -45,13 +45,15 @@ inductive PeerRelated (r : OpenCall.ScalarRel) (footprint : Footprint) : Thread 
 
 /-- A peer frame tracks the actual thread at its index and its current
 write permits for all places in each of the two shared states. -/
-structure Frames (scalarRel : OpenCall.ScalarRel) (footprints : List Footprint) (target source : Pool) : Prop where
+structure FramesFor (peerRel : Footprint → Thread → Thread → Prop) (footprints : List Footprint) (target source : Pool) : Prop where
   targetLength : target.threads.length = footprints.length + 1
   sourceLength : source.threads.length = footprints.length + 1
   atPeer : ∀ {j : Nat} {footprint : Footprint}, footprints[j]? = some footprint →
     ∃ t s, target.threads[j + 1]? = some t ∧ source.threads[j + 1]? = some s ∧
-      PeerRelated scalarRel footprint t s ∧
+      peerRel footprint t s ∧
       Permits footprint target.state ∧ Permits footprint source.state
+
+abbrev Frames (scalarRel : OpenCall.ScalarRel) := FramesFor (PeerRelated scalarRel)
 
 inductive PrefixPairFor (m : Model) (phase : Slot → Slot → Prop) : Nat → Slot → Slot → Prop where
   | pair {n t s atFT atFS} :
@@ -63,12 +65,15 @@ inductive PrefixPairFor (m : Model) (phase : Slot → Slot → Prop) : Nat → S
 abbrev PrefixPair (m : Model) := PrefixPairFor m (Phase m)
 
 /-- The caller and each peer are read from the original physical pools. -/
-@[expose] def RelatedWith (m : Model) (phase : Slot → Slot → Prop) (grammar : Pool → Prop)
+@[expose] def RelatedUsing (m : Model) (peerRel : Footprint → Thread → Thread → Prop) (phase : Slot → Slot → Prop) (grammar : Pool → Prop)
     (footprints : List Footprint) (target source : Pool) : Prop :=
   ∃ t s, target.threads[0]? = some t ∧ source.threads[0]? = some s ∧
-    Frames m.scalarRel footprints target source ∧
+    FramesFor peerRel footprints target source ∧
     ((∃ n, PrefixPairFor m phase (n + 1) (t, target.state) (s, source.state)) ∨
       phase (t, target.state) (s, source.state) ∧ grammar source)
+
+@[expose] def RelatedWith (m : Model) (phase : Slot → Slot → Prop) (grammar : Pool → Prop) :=
+  RelatedUsing m (PeerRelated m.scalarRel) phase grammar
 
 @[expose] def RelatedFor (m : Model) (phase : Slot → Slot → Prop) :=
   RelatedWith m phase (SourceGrammar m)

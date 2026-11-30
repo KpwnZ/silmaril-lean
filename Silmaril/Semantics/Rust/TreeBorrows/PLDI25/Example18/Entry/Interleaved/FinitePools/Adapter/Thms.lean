@@ -56,23 +56,23 @@ theorem returnsFor {m : Model} {phase : Slot → Slot → Prop} {footprints : Li
 
 /-- The fixed-pool scheduler accepts any number of listed peers. The
 per-slot rank is that of the original physical target expression. -/
-@[expose] def simulationWith (m : Model) (phase : Slot → Slot → Prop) (grammar : Example18.Pool → Prop)
+@[expose] def simulationUsing (m : Model) (peerRel : Footprint → Thread → Thread → Prop) (phase : Slot → Slot → Prop) (grammar : Example18.Pool → Prop)
     (footprints : List Footprint)
-    (admission : Admission m grammar) (caller : Caller m phase) (policy : Policy m footprints) :
+    (peers : PeerMachine m peerRel) (admission : CallerAdmission m peerRel grammar) (caller : Caller m phase) (policy : Policy m footprints) :
     PoolSimulation (Scheduled.Step m.targetProgram) (Scheduled.Step m.sourceProgram) (Observes m) where
-  related := RelatedWith m phase grammar footprints
+  related := RelatedUsing m peerRel phase grammar footprints
   rank t _ i := physicalRank t i
   length := by
     intro _ _ h
-    exact Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.lengthWith h
+    exact Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.lengthUsing h
   progress := by
     intro _ _ _ _ h safe found
-    exact Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.progressWith admission caller h (fun _ => safe) found
+    exact Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.progressUsing peers admission caller h (fun _ => safe) found
   matchStep := by
     intro _ _ _ i related safe edge
     obtain ⟨n, last, run, after, keep, rank⟩ :=
-      Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.match_stepWith
-        admission caller policy related (fun _ => safe) edge
+      Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.match_stepUsing
+        peers admission caller policy related (fun _ => safe) edge
     refine ⟨n, last, run, after, ?_⟩
     intro j omitted
     by_cases selected : j = i
@@ -84,21 +84,30 @@ per-slot rank is that of the original physical target expression. -/
   observeResult := by
     intro _ _ _ _ _ related _ foundT foundS
     obtain ⟨_, same, observed⟩ :=
-      Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.returnsWith
-        caller.returned related foundT
+      Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.returnsUsing
+        peers caller.returned related foundT
     rw [foundS] at same
     cases same
     exact observed
   finish := by
     intro _ _ _ _ _ related _ foundT foundS
     obtain ⟨_, done, _⟩ :=
-      Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.returnsWith
-        caller.returned related foundT
+      Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.returnsUsing
+        peers caller.returned related foundT
     rw [foundS] at done
     cases done
 
 /-- The fixed-pool scheduler accepts any number of listed peers. The
 per-slot rank is that of the original physical target expression. -/
+@[expose] def simulationWith (m : Model) (phase : Slot → Slot → Prop) (grammar : Example18.Pool → Prop)
+    (footprints : List Footprint)
+    (admission : Admission m grammar) (caller : Caller m phase) (policy : Policy m footprints) :
+    PoolSimulation (Scheduled.Step m.targetProgram) (Scheduled.Step m.sourceProgram) (Observes m) :=
+  simulationUsing m (PeerRelated m.scalarRel) phase grammar footprints
+    (by exact Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.finite_peer)
+    (by exact Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.caller_admission admission)
+    caller policy
+
 @[expose] def simulationFor (m : Model) (phase : Slot → Slot → Prop) (footprints : List Footprint)
     (programs : RelatedPrograms m) (caller : Caller m phase) (policy : Policy m footprints) :
     PoolSimulation (Scheduled.Step m.targetProgram) (Scheduled.Step m.sourceProgram) (Observes m) :=
