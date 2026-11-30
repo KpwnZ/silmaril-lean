@@ -8,16 +8,22 @@ import Silmaril.Languages.Rust.Grammar.SimplePath
 /-!
 # Recursive descent over grouped Rust tokens
 
-The loop fragment accepts plain and labeled `loop`, `while` with an expression
-condition, and `for` with a single unmodified identifier and an iterator
-expression. Each uses a brace-delimited body. `break` and `continue` optionally
+The loop fragment accepts plain and labeled `loop`, `while`, `while let`,
+and `for`. A `for` takes a single unmodified identifier and an iterator
+expression. Each loop uses a brace-delimited body. `break` and `continue` optionally
 take a written target. `break` also accepts an optional expression from this
 profile. A semicolon, argument comma, group end or input end terminates the
 break or its value. In a loop header a following brace group can start the
 body, including after a `break` with no value.
 Labels and jump targets are unresolved, and break values are unchecked.
 The block grammar requires a semicolon before a following statement or tail.
-`while let`, additional `for` patterns, and labeled blocks are outside the fragment.
+
+A `while let` takes one pattern and one scrutinee from the expression fragment.
+A top-level scrutinee assignment needs parentheses. The pattern prefix admits `_`, a bare
+unresolved name, `mut name`, and recursively comma-separated tuple-struct fields
+headed by a single identifier. It preserves any trailing comma. Qualified,
+rooted and generic pattern paths, other binding modifiers, alternatives, and
+let chains are outside the fragment, as are additional `for` patterns and labeled blocks.
 
 The [Rust Reference loop grammar](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/expressions/loop-expr.md)
 specifies the label syntax. Rust 1.85.0 Edition 2024 rejects unraw `'_` and
@@ -191,6 +197,28 @@ private def withFollowingComma {α : Type} (parse : Cursor → Except Diagnostic
 private def groupList {α : Type} (parse : Cursor → Except Diagnostic (Parsed α))
     (fuel : Nat) (c : Cursor) : Except Diagnostic (List α) :=
   (commaList (·.trees.isEmpty) "," parse fuel c).map Prod.fst
+
+private def checkPatternPath (c : Cursor) : Except Diagnostic Unit := do
+  if (colonColon c).isSome || (punct '<' c).isSome then
+    throw (diagnostic .unsupported c.span "pattern paths are limited to a single identifier")
+
+private def parsePattern : Nat → Cursor → Except Diagnostic (Parsed Pattern)
+  | 0, c => .error (exhausted c)
+  | fuel + 1, c => do
+    if let some (span, rest) := word "_" c then return (.wildcard span, rest)
+    if let some (mutSpan, rest) := word "mut" c then
+      let (name, rest) ← identifier rest
+      checkPatternPath rest
+      return (.mutIdent mutSpan name, rest)
+    checkPatternPath c
+    let (head, rest) ← identifier c
+    checkPatternPath rest
+    let some (openParen, closeParen, inside, rest) := groupTokens .paren rest
+      | return (.ident head, rest)
+    let fields ← groupList (withFollowingComma (parsePattern fuel)) fuel inside
+    return (.tupleStruct head openParen (fields.map Prod.fst) (fields.filterMap Prod.snd) closeParen,
+      rest)
+termination_by structural fuel _ => fuel
 
 private def angleList {α : Type} (parse : Cursor → Except Diagnostic (Parsed α)) (fuel : Nat) (c : Cursor) :
     Except Diagnostic (List α × Span × Cursor) := do
@@ -371,7 +399,7 @@ private def breakEnd (context : ExprContext) (c : Cursor) : Bool :=
     (context == .loopHead && (group .brace c).isSome)
 
 private def isLoopExpr : Expr → Bool
-  | .loopExpr .. | .whileExpr .. | .forExpr .. => true
+  | .loopExpr .. | .whileExpr .. | .whileLet .. | .forExpr .. => true
   | _ => false
 
 private def bracedBlock (parseContents : Cursor → Except Diagnostic (List Stmt × Option Expr))
@@ -463,6 +491,15 @@ private def parseAtom : Nat → ExprContext → Cursor → Except Diagnostic (Pa
       return (⟨.loopExpr (loopSpan closeBrace) writtenLabel keyword openBrace closeBrace body,
         trivial⟩, rest)
     if let some (keyword, afterKeyword) := word "while" start then
+      if let some (letSpan, rest) := word "let" afterKeyword then
+        let (pattern, rest) ← parsePattern fuel rest
+        let (equalsSpan, rest) ← require (equals rest) rest "= after while let pattern"
+        -- In this profile only assignment has lower precedence than the scrutinee.
+        let (scrutinee, rest) ← parsePrefix fuel .loopHead rest
+        let ((openBrace, closeBrace, body), rest) ←
+          bracedBlock (parseBlockContents fuel) "brace group after while let scrutinee" rest
+        return (⟨.whileLet (loopSpan closeBrace) writtenLabel keyword letSpan pattern
+          equalsSpan scrutinee.val openBrace closeBrace body, trivial⟩, rest)
       let (condition, rest) ← parseExpr fuel .loopHead afterKeyword
       let ((openBrace, closeBrace, body), rest) ←
         bracedBlock (parseBlockContents fuel) "brace group after while condition" rest
@@ -645,6 +682,14 @@ public def identPrefix (eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (Ident × List TokenTree) := do
   let (name, rest) ← identifier ⟨trees, eofByte⟩
   return (name, rest.trees)
+
+/-- Parse one pattern in the while-let fragment, leaving the original siblings.
+Each tuple-struct field group must contain a complete comma-separated pattern
+list. Use the source EOF byte or the enclosing closing delimiter's start byte. -/
+public def patternPrefix (eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (Pattern × List TokenTree) := do
+  let (pattern, rest) ← parsePattern (budget eofByte) ⟨trees, eofByte⟩
+  return (pattern, rest.trees)
 
 /-- Use the shared unqualified path production at the front of grouped siblings. -/
 public def pathPrefix (context : PathContext) (eofByte : Nat) (trees : List TokenTree) :

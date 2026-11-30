@@ -169,7 +169,7 @@ def callParts (expr : Expr) : Except SourceError (Ident × List Expr) :=
     | .qualifiedPath path => .error ⟨path.span, .unsupportedPath⟩
     | .rawBorrow span .. => .error ⟨span, .unsupportedRawBorrow⟩
     | .numericLit span .. => .error ⟨span, .unsupportedNumericLiteral⟩
-    | .loopExpr span .. | .whileExpr span .. | .forExpr span ..
+    | .loopExpr span .. | .whileExpr span .. | .whileLet span .. | .forExpr span ..
     | .breakExpr span .. | .continueExpr span ..
     | .unlabeledBreak span .. | .unlabeledContinue span =>
       .error ⟨span, .unsupportedControlFlow⟩
@@ -178,7 +178,7 @@ def callParts (expr : Expr) : Except SourceError (Ident × List Expr) :=
   | .qualifiedPath path => .error ⟨path.span, .unsupportedPath⟩
   | .rawBorrow span .. => .error ⟨span, .unsupportedRawBorrow⟩
   | .numericLit span .. => .error ⟨span, .unsupportedNumericLiteral⟩
-  | .loopExpr span .. | .whileExpr span .. | .forExpr span ..
+  | .loopExpr span .. | .whileExpr span .. | .whileLet span .. | .forExpr span ..
   | .breakExpr span .. | .continueExpr span ..
   | .unlabeledBreak span .. | .unlabeledContinue span =>
     .error ⟨span, .unsupportedControlFlow⟩
@@ -197,7 +197,7 @@ def readOperand (locals : Locals) (expr : Expr) : Except SourceError Value :=
   | .qualifiedPath path => .error ⟨path.span, .unsupportedPath⟩
   | .rawBorrow span .. => .error ⟨span, .unsupportedRawBorrow⟩
   | .numericLit span .. => .error ⟨span, .unsupportedNumericLiteral⟩
-  | .loopExpr span .. | .whileExpr span .. | .forExpr span ..
+  | .loopExpr span .. | .whileExpr span .. | .whileLet span .. | .forExpr span ..
   | .breakExpr span .. | .continueExpr span ..
   | .unlabeledBreak span .. | .unlabeledContinue span =>
     .error ⟨span, .unsupportedControlFlow⟩

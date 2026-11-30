@@ -65,6 +65,24 @@ structure Binder where
   mutability : Mutability
   deriving DecidableEq, Repr
 
+/-- A source pattern in the wildcard, identifier and tuple-struct fragment.
+A bare name can resolve as a binding or a path. A tuple-struct head is a single
+identifier as written. The comma spans include any trailing comma. -/
+inductive Pattern where
+  | wildcard (span : Span)
+  | ident (name : Ident)
+  | mutIdent (mutSpan : Span) (name : Ident)
+  | tupleStruct (head : Ident) (openParen : Span) (fields : List Pattern)
+      (commas : List Span) (closeParen : Span)
+  deriving Repr
+
+/-- The pattern range from its first to its last significant token. -/
+def Pattern.span : Pattern → Span
+  | .wildcard span => span
+  | .ident name => name.span
+  | .mutIdent mutSpan name => ⟨mutSpan.startByte, name.span.endByte⟩
+  | .tupleStruct head _ _ _ closeParen => ⟨head.span.startByte, closeParen.endByte⟩
+
 /-- A written angle argument clause. `turbofish` records the preceding `::`
 when present. `commas` contains all comma spans in order, including a trailing
 comma when written. A segment can carry an explicit clause with zero arguments. -/
@@ -211,6 +229,9 @@ inductive Expr where
       (inSpan : Span) (iterator : Expr) (openBrace closeBrace : Span) (body : Block)
   | unlabeledBreak (span keywordSpan : Span) (value : Option Expr)
   | unlabeledContinue (keywordSpan : Span)
+  | whileLet (span : Span) (label : Option LoopLabel) (whileSpan letSpan : Span)
+      (pattern : Pattern) (equalsSpan : Span) (scrutinee : Expr) (openBrace closeBrace : Span)
+      (body : Block)
 
 /-- A statement with a written semicolon. A `let` may omit its type annotation
 and has an initializer in this fragment. -/
@@ -244,7 +265,7 @@ def Expr.span : Expr → Span
   | .deref span .. | .assign span .. | .call span .. | .methodCall span .. | .multiPath span ..
   | .rawBorrow span .. | .numericLit span .. | .loopExpr span ..
   | .breakExpr span .. | .continueExpr span .. | .unlabeledBreak span .. | .unlabeledContinue span
-  | .whileExpr span .. | .forExpr span .. => span
+  | .whileExpr span .. | .forExpr span .. | .whileLet span .. => span
   | .sourcePath source => source.span
   | .qualifiedPath qualified => qualified.span
   | .block body => body.span
