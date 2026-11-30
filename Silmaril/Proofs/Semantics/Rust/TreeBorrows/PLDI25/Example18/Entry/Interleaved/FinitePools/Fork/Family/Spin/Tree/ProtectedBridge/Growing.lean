@@ -27,172 +27,14 @@ open Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected (Prog
 open Example18.Entry.Interleaved.FinitePools.Readers (ReadSites)
 open Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped (GCertificate)
 open PhaseScheduler (Model Slot)
-open PhaseScheduler.Peer (Keeps StablePermit)
-open PhaseScheduler.Peer.Adapter (physicalRank Observes)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge
-open Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree (viewFor_length viewFor_state)
-
-private theorem site_policy {m : Model} {site : Option Site} {p : Sparse.Place}
-    (policy : PhaseScheduler.Peer.Policy m p) : PhaseScheduler.Peer.Policy (runtime m site) p :=
-  ⟨⟨policy.pointerBlock, policy.protectedBlock, policy.publicByte⟩, policy.callees⟩
-
-theorem positioned_transport_in {m : Model} {site : Option Site} {borrow : Reborrow} {reads : Sparse.Place → Prop}
-    (programs : Programs (runtime m site) borrow reads) :
-    FrameTransport m (PositionedFrames (runtime m site) borrow reads) where
-  frames := PositionedFrames.peers
-  effect := by
-    intro fs t s j f nextT nextS stateT stateS policy before found next effect
-    obtain ⟨frames, keeps⟩ := frame_peer_effect before.peers policy found next effect
-    obtain ⟨_, _, _, _, _, pt, ps⟩ := before.peers.atPeer found
-    obtain ⟨a, b, atT, atS, caller⟩ := before.caller
-    have lookup := keeps.1 0 (Nat.zero_ne_add_one j)
-    have paired := positioned_effect programs
-      (fun p member => ⟨site_policy (policy.permit found member), before.sites found member⟩)
-      pt ps caller effect
-    exact ⟨⟨frames, ⟨a, b, lookup.1.trans atT, lookup.2.trans atS, paired⟩, before.sites⟩, keeps⟩
-  append := by
-    intro fs t s j parent child pt ps ct cs before split parentPair childPair
-    obtain ⟨a, b, atT, atS, caller⟩ := before.caller
-    have lookup (p : Pool) (thread next : Thread) (spawn : Source.Expr)
-        (found : p.threads[0]? = some thread) :
-        (replaceAndAppend p (j + 1) next p.state [spawn]).threads[0]? = some thread := by
-      have bound := (List.getElem?_eq_some_iff.mp found).1
-      rw [replaceAndAppend, Concurrent.Pool.replace, List.getElem?_append_left (by simpa using bound),
-        List.getElem?_set_ne (Nat.succ_ne_zero j)]
-      exact found
-    exact ⟨frames_append (m := m) before.peers split parentPair childPair,
-      ⟨a, b, lookup t a pt ct atT, lookup s b ps cs atS, caller⟩,
-      fun {_ _ p} atSite member => split_sites (admit := fun q => q.location.1 ≠ borrow.location.1)
-        (fun {_ _} atOld {_} inside => before.sites atOld inside) split atSite member⟩
-
-private theorem slot_zero_length {t t' : Pool} {a a' : Thread}
-    (found : t.threads[0]? = some a) (found' : t'.threads[0]? = some a')
-    (other : ∀ i, i ≠ 0 → t'.threads[i]? = t.threads[i]?) :
-    t'.threads.length = t.threads.length := by
-  cases ht : t.threads with
-  | nil => simp [ht] at found
-  | cons hd tl =>
-    cases ht' : t'.threads with
-    | nil => simp [ht'] at found'
-    | cons hd' tl' =>
-      have eq : tl' = tl := by
-        apply List.ext_getElem?
-        intro i
-        simpa only [ht, ht', List.getElem?_cons_succ] using other (i + 1) (Nat.succ_ne_zero _)
-      simp only [eq, List.length_cons]
-
-private theorem view_other (site : Site) (plans : Plans) {t t' : Pool}
-    (len : t'.threads.length = t.threads.length) (other : ∀ i, i ≠ 0 → t'.threads[i]? = t.threads[i]?)
-    {i : Nat} (apart : i ≠ 0) :
-    (view site plans t').threads[i]? = (view site plans t).threads[i]? := by
-  rw [view, view, Family.mask_lookup, Family.mask_lookup]
-  congr 1
-  change (t'.threads.set (site.peer + 1) _)[i]? = (t.threads.set (site.peer + 1) _)[i]?
-  by_cases selected : i = site.peer + 1
-  · subst i
-    by_cases old : site.peer + 1 < t.threads.length
-    · rw [List.getElem?_set_self old, List.getElem?_set_self (len.symm ▸ old)]
-    · have outside := Nat.le_of_not_gt old
-      have current : t'.threads.length ≤ site.peer + 1 := len.symm ▸ outside
-      rw [List.getElem?_eq_none (by simpa using current),
-        List.getElem?_eq_none (by simpa using outside)]
-  · rw [List.getElem?_set_ne (Ne.symm selected), List.getElem?_set_ne (Ne.symm selected), other _ apart]
-
-private theorem view_position_in {phase : Slot → Slot → Prop} (site : Option Site)
-    (plans : Plans) (t s : Pool) :
-    AtCaller phase (viewFor site plans t) (viewFor site plans s) ↔ AtCaller phase t s := by
-  cases site with
-  | some loop => exact view_position loop plans t s
-  | none =>
-    change AtCaller phase (Family.mask (maskPlans plans) t) (Family.mask (maskPlans plans) s) ↔ _
-    unfold AtCaller
-    rw [Family.mask_visible _ rfl, Family.mask_visible _ rfl]
-    rfl
-
-private theorem view_other_in (site : Option Site) (plans : Plans) {t t' : Pool}
-    (len : t'.threads.length = t.threads.length) (other : ∀ i, i ≠ 0 → t'.threads[i]? = t.threads[i]?)
-    {i : Nat} (apart : i ≠ 0) :
-    (viewFor site plans t').threads[i]? = (viewFor site plans t).threads[i]? := by
-  cases site with
-  | some loop => exact view_other loop plans len other apart
-  | none =>
-    change (Family.mask (maskPlans plans) t').threads[i]? = (Family.mask (maskPlans plans) t).threads[i]?
-    rw [Family.mask_lookup, Family.mask_lookup, other i apart]
-
-private theorem positioned_frames_after {m : Model} {site : Option Site} {borrow : Reborrow} {reads : Sparse.Place → Prop}
-    {fs : List Footprint} {plans : Plans} {t s t' s' : Pool}
-    (before : PositionedFrames (runtime m site) borrow reads fs (viewFor site plans t) (viewFor site plans s))
-    (after : AtCaller (Position (runtime m site) borrow reads) t' s')
-    (other : ∀ i, i ≠ 0 → t'.threads[i]? = t.threads[i]? ∧ s'.threads[i]? = s.threads[i]?)
-    (keeps : ∀ {j : Nat} {fp : Footprint}, fs[j]? = some fp → ∀ {p : Sparse.Place}, p ∈ fp →
-      Keeps p t.state t'.state ∧ Keeps p s.state s'.state) :
-    t'.threads.length = t.threads.length ∧
-    PositionedFrames (runtime m site) borrow reads fs (viewFor site plans t') (viewFor site plans s') := by
-  obtain ⟨a, b, atT, atS, _⟩ := (view_position_in site plans t s).mp before.caller
-  obtain ⟨a', b', atT', atS', afterPhase⟩ := after
-  have lenT := slot_zero_length atT atT' (fun i neq => (other i neq).1)
-  have lenS := slot_zero_length atS atS' (fun i neq => (other i neq).2)
-  refine ⟨lenT, ⟨?_, (view_position_in site plans t' s').mpr ⟨a', b', atT', atS', afterPhase⟩, before.sites⟩⟩
-  constructor
-  · rw [viewFor_length, lenT, ← viewFor_length site plans t]
-    exact before.peers.targetLength
-  · rw [viewFor_length, lenS, ← viewFor_length site plans s]
-    exact before.peers.sourceLength
-  · intro j footprint found
-    obtain ⟨x, y, peerT, peerS, related, pt, ps⟩ := before.peers.atPeer found
-    have sameT := view_other_in site plans lenT (fun i neq => (other i neq).1) (Nat.succ_ne_zero j)
-    have sameS := view_other_in site plans lenS (fun i neq => (other i neq).2) (Nat.succ_ne_zero j)
-    exact ⟨x, y, sameT.trans peerT, sameS.trans peerS, related,
-      fun p member => PhaseScheduler.Peer.Reciprocal.preserve_permit
-        (by rw [viewFor_state, viewFor_state]; exact (keeps found member).1) (pt p member),
-      fun p member => PhaseScheduler.Peer.Reciprocal.preserve_permit
-        (by rw [viewFor_state, viewFor_state]; exact (keeps found member).2) (ps p member)⟩
+open Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree (viewFor_state)
 
 theorem growing_operations_in {m : Model} {site : Option Site} {borrow : Reborrow} {reads : Sparse.Place → Prop}
     (programs : Programs (runtime m site) borrow reads)
     (tables : site.elim True (fun loop => Tables (installed m loop) loop)) :
-    OperationsFor m site (PositionedFrames (runtime m site) borrow reads) where
-  transport := positioned_transport_in programs
-  loopTables := tables
-  callerProgress := by
-    intro fs plans t s e framed safe found
-    exact positioned_progress programs
-      ((view_position_in site plans t s).mp framed.caller) safe found
-  callerStep := by
-    intro fs plans t s t' spawned policy before cycle safe actual
-    obtain ⟨empty, n, s', run, caller, rank, other, frame⟩ := positioned_step
-      programs ((view_position_in site plans t s).mp before.caller) safe actual
-    have keeps {j : Nat} {footprint : Footprint} (found : fs[j]? = some footprint)
-        {p : Sparse.Place} (member : p ∈ footprint) : Keeps p t.state t'.state ∧ Keeps p s.state s'.state := by
-      obtain ⟨_, _, _, _, _, pt, ps⟩ := before.peers.atPeer found
-      have targetPermit : StablePermit p t.state := by simpa only [viewFor_state] using pt p member
-      have sourcePermit : StablePermit p s.state := by simpa only [viewFor_state] using ps p member
-      exact frame p (before.sites found member) (site_policy (policy.permit found member)) targetPermit sourcePermit
-    obtain ⟨length, after⟩ := positioned_frames_after before caller other keeps
-    have next : LoopCycle site t' s' := by
-      cases site with
-      | none => trivial
-      | some loop =>
-        have lookup := other (loop.peer + 1) (Nat.succ_ne_zero _)
-        change Cycling loop _ _
-        rw [lookup.1, lookup.2]
-        exact cycle
-    exact ⟨empty, length, n, s', run, after, next, rank, keeps⟩
-  returned := by
-    intro fs t s i v framed found
-    cases i with
-    | zero =>
-      obtain ⟨atSource, observed⟩ := positioned_returns programs framed.caller found
-      exact ⟨_, atSource, observed⟩
-    | succ j =>
-      have bound := (List.getElem?_eq_some_iff.mp found).1
-      rw [framed.peers.targetLength] at bound
-      obtain ⟨fp, atPeer⟩ : ∃ fp, fs[j]? = some fp :=
-        ⟨_, List.getElem?_eq_some_iff.mpr ⟨by omega, rfl⟩⟩
-      obtain ⟨_, _, atT, atS, peer, _, _⟩ := framed.peers.atPeer atPeer
-      cases Option.some.inj (atT.symm.trans found)
-      obtain ⟨rfl, rfl⟩ := (finite_machine (m := runtime m site)).returned peer
-      exact ⟨_, atS, rfl, rfl, fun impossible => (Nat.succ_ne_zero j impossible).elim⟩
+    OperationsFor m site (PositionedFrames (runtime m site) borrow reads) :=
+  caller_operations (protected_caller programs) tables
 
 theorem growing_operations {m : Model} {site : Site} {borrow : Reborrow} {reads : Sparse.Place → Prop}
     (programs : Programs m borrow reads) (values : m.scalarRel site.targetValue site.sourceValue) :
@@ -314,16 +156,13 @@ theorem growing_literal_related_in {programT programS : OpenCall.Program}
     rcases position with ⟨_, pre⟩ | ⟨phase, _⟩
     · exact .entry pre
     · exact .phase phase
-  refine ⟨block, policy, basePrograms, peers.length, ⟨peers.frames, ⟨a, b, atT, atS, paired⟩, ?_⟩,
-    peers.loopPlace, peers.loopOrdinary, peers.loop, ?_⟩
+  have main := (caller_at_view site plans target source).mp ⟨a, b, atT, atS, paired⟩
+  refine ⟨block, policy, basePrograms, assemble_initial peers main ?_ ?_⟩
   · exact fun found mem => (publicPeers found mem).2.2.1
-  · intro j plan found
-    have cert := peers.atPending found
-    refine ⟨cert, ?_⟩
-    intro p mem value byte
+  · intro j fp p found mem value byte
     change t.heap p.location = some value at byte
     have initialByte := related.heap p.location (by rw [byte]; rfl)
-    exact (initialByte.resolve_right (publicPeers cert.footprint mem).2.1) value byte
+    exact (initialByte.resolve_right (publicPeers found mem).2.1) value byte
 
 theorem growing_literal_related {programT programS : OpenCall.Program}
     {rel : OpenCall.ScalarRel} {heapView : HeapletView} {owners : CallMap} {t s : Sparse.State}

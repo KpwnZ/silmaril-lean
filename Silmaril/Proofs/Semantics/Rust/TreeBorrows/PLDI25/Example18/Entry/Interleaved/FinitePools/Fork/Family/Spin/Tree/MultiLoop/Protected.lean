@@ -16,7 +16,7 @@ open Example18.Entry.Scheduled (initial model)
 open Example18.Entry.Interleaved.FinitePools
 open Example18.Entry.Interleaved.FinitePools.Fork
 open Example18.Entry.Interleaved.FinitePools.Fork.Family
-open Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge (PositionedFrames growing_literal_related_in growing_operations_in)
+open Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge (PositionedFrames growing_literal_related_in protected_caller)
 open Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.MultiLoop
 open Example18.Entry.Interleaved.FinitePools.Readers (ReadSites)
 open Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped (GCertificate)
@@ -126,7 +126,7 @@ theorem protected_literal_adequacy {programT programS : OpenCall.Program}
   obtain ⟨block, policy, programs, linked⟩ :=
     protected_literal_related related wfT wfS rootT rootS publicByte bounds childSite bodyF bodyH bodyG
       sites readApart stores otherBlocks zero peers cycles targetBound sourceBound publicPeers pairwise
-  exact ⟨block, adequacy_for (growing_operations_in (site := none) programs True.intro)
+  exact ⟨block, caller_adequacy (protected_caller programs)
     ⟨fun found => (tables found).1, fun found => (tables found).2.1, fun found => (tables found).2.2⟩
     policy linked safe⟩
 

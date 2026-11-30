@@ -103,3 +103,41 @@ infinite fair runs under physical source safety.
 The scope is a finite layout of initially present scripts, the supported
 single-protector caller, and certified finite fork trees. See the
 [multi-loop theorem header](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/FinitePools/Fork/Family/Spin/Tree/MultiLoop/Thms.lean).
+
+## Caller interface and finite CPS plans
+
+`Tree.Caller` relates the current slot-zero computations and shared
+states. Its progress and step clauses use reachable source
+`Finite.Safe`. A step matches the selected index, preserves source
+length and the admitted peer bytes and trees, and decreases the physical
+target slot-zero rank if it omits the source selection. The remaining
+clauses transport the position across a certified paired overwrite and
+observe a physical slot-zero return.
+
+`Tree.caller_operations` supplies the other-slot and length facts from
+the actual schedules. It preserves frames through ordinary peer
+replacements. A peer append keeps slot zero and the shared states, and
+the certified footprint split inherits the caller's site restriction.
+`Tree.caller_with_entry` adds a positive `PrefixPairFor` countdown for
+any supplied continuation phase. Each literal entry edge matches a real
+source edge, and disjoint writes transport the checked prefix and its
+endpoint. The checked single-protector literal interface is a
+specialization of `MultiLoop.caller_adequacy`.
+
+`MultiLoop.CPS.literal_related` derives the original mixed-pool entry
+relation from the finite CPS initializer and its incoming-scope
+certificates. It keeps the caller's `CPS.Away plan` condition on peer
+footprints, including later splits. `MultiLoop.CPS.adequacy_of_replay`
+checks the rest of the conversion from this relation, the existing CPS
+physical caller, and `Finite.Safe` for the original growing source
+pool. Its extra premise is the following caller-local replay closure.
+
+```lean
+∀ {a b : Slot}, CPS.Phase m plan reads a b → ReplayNoFork m.sourceProgram b
+```
+
+The CPS adapter checks finite local reductions and a fork while three
+scopes are live. The missing replay lemma must close every source
+singleton continuation, including helper dispatch and the activation
+tail, before a full literal-entry CPS adequacy theorem and its mixed
+fixture can use this conversion. [CPS caller adapter](pldi25-example18-cps-growing-caller.md)
