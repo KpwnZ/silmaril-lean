@@ -49,6 +49,9 @@ documentation, image and module identities are in [reference.json](reference.jso
   traces binary framing through typed handlers to client histories, compares
   consistency and composition boundaries, and records a reproducible coverage
   snapshot.
+- [Experimental dense bitmaps](data-bindings-bitmaps.toml) covers decoded
+  GETBIT, SETBIT, BITCOUNT, BITPOS and BITOP on the shared store with
+  `bitmap-default-roaring no`.
 
 ## Inventory scope
 

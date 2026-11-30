@@ -11,6 +11,7 @@ import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Gua
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Handled.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Handled.Versioned.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Handled.NamedSSA.Thms
+import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Handled.NamedSSA.Callers.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.State.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Verdict.Thms
@@ -1676,6 +1677,94 @@ example :
       ¬ (lexical false).observe seedStore prim s noSelection ≤ (lexical true).observe seedStore prim s noSelection :=
   (lexical false).rejection_witness (lexical true) configurations leftBit replies seedStore seedStore
     noSelection noSelection rfl rfl (by decide +kernel)
+
+-- Only the left caller can poll and reach the differing ordered field.
+-- These tables write all their own lexical bindings and packet operands.
+private def callerLexicalSource (last : Bool) : CFG Reg Labels signature.Instr :=
+  ⟨.term (.br (keys 0) (.pair (.var .seed) .unit)),
+    [(keys 0, ⟨.arg, .let2 .again .alt (.val (.var .arg))
+      (.let1 .rest (.app (.literal false) .unit)
+        (.term (.case (.val (.var .again))
+          .left (.br (keys 1) (.pair (.var .rest) .unit))
+          .right (.br (keys 2) (.pair (.var .again) .unit)))))⟩),
+     (keys 1, ⟨.arg, .let2 .again .alt (.val (.var .arg))
+      (.term (.case (.app .poll (.var .again))
+        .left (.br (keys 2) (.pair (.var .left) .unit))
+        .rest (.case (.val (.var .rest))
+          .left (.br (keys 3) (.pair (.var .left) .unit))
+          .tail (.case (.val (.var .tail))
+            .right (.br (keys 3) (.pair (.var .right) .unit))
+            .impossible (.br (keys 3) (.pair .unit .unit))))))⟩),
+     (keys 2, ⟨.arg, .let2 .again .alt (.val (.var .arg))
+       (.let1 .rest (.app (.literal false) .unit)
+         (.term (.br (keys 4) (.pair .unit (.pair (.var .again) (.pair (.var .rest) .unit))))))⟩),
+     (keys 3, ⟨.arg, .let2 .again .alt (.val (.var .arg))
+       (.let1 .left (.app (.literal true) .unit)
+         (.let1 .right (.app (.literal last) .unit)
+           (.term (.br (keys 5) (.pair .unit (.pair (.var .left) (.pair (.var .right) .unit)))))))⟩)]⟩
+
+private def admitCallerLexical (last : Bool) :=
+  LiveOutList.admitLexical? (P := signature) (slots := slots) (seed := Reg.seed) (names := keys)
+    (callerLexicalSource last) literalValues 2
+
+private def callerLexical (last : Bool) : LiveOutList.LexicalChecked
+    (P := signature) (slots := slots) (seed := Reg.seed) (names := keys)
+    (callerLexicalSource last) literalValues 2 :=
+  (admitCallerLexical last).get (by cases last <;> decide +kernel)
+
+private def callerStores : LiveOutList.CallerStores Reg := fun caller reg => input caller (reg, 0)
+private def selectSecond : Tag → Bool := fun i => i == 1
+
+private def wholeVerdict (rightStores : LiveOutList.CallerStores Reg) (selected : Tag → Bool) :=
+  LiveOutList.compareLexicalCallers? (some (callerLexical false)) (some (callerLexical true))
+    configurations replies callerStores rightStores noSelection selected
+
+private theorem rejectsLeft : wholeVerdict callerStores noSelection = some false := by decide +kernel
+
+private theorem agreesRight :
+    (callerLexical false).profile.machine.checkProduct configurations rightBit
+      (callerLexical true).profile.machine replies noSelection noSelection = true := by decide +kernel
+
+-- The left caller alone would reject, but the right caller has an invalid
+-- target seed, so the combined lexical comparison is unknown.
+example : wholeVerdict (fun _ => callerStores leftBit) noSelection = none := by decide +kernel
+
+example : LiveOutList.compareLexicalCallers? (admitCallerLexical false) (admitLexical false true)
+    configurations replies callerStores callerStores noSelection noSelection = none := by
+  decide +kernel
+
+example :
+    let cutoff := LiveOutList.lexicalCallersCutoff (callerLexical false) (callerLexical true)
+      configurations replies noSelection noSelection
+    ∃ (prim : Syntax.Primitives signature.Instr cutoff) (s : Fin cutoff),
+      ¬ (callerLexical false).observe (callerStores leftBit) prim s noSelection ≤
+        (callerLexical true).observe (callerStores leftBit) prim s noSelection := by
+  obtain ⟨caller, prim, s, failed, _, bad⟩ := LiveOutList.compareLexicalCallers_rejection_witness
+    (callerLexical false) (callerLexical true) configurations callerStores callerStores
+    noSelection noSelection replies rejectsLeft
+  have chosen : caller = leftBit := by
+    obtain ⟨value, typed⟩ := caller
+    cases typed with
+    | inl h => cases h; rfl
+    | inr h =>
+      cases h
+      change (callerLexical false).profile.machine.checkProduct configurations rightBit
+        (callerLexical true).profile.machine replies noSelection noSelection = false at failed
+      rw [agreesRight] at failed
+      cases failed
+  subst caller
+  exact ⟨prim, s, bad⟩
+
+-- Selecting the differing target return gives guarded satisfaction at
+-- both callers throughout the shared finite cutoff.
+example (caller : Syntax.Payload Bit)
+    (handler : Syntax.Primitives signature.Instr
+      (LiveOutList.lexicalCallersCutoff (callerLexical false) (callerLexical true)
+        configurations replies noSelection selectSecond)) :
+    (CodedModel.mk _ caller handler).Sat
+      (LiveOutList.lexicalRefinementSentence (callerLexical false) (callerLexical true) noSelection selectSecond) :=
+  ((LiveOutList.compareLexicalCallers_cutoff_satisfies_iff (callerLexical false) (callerLexical true)
+    configurations callerStores callerStores noSelection selectSecond replies).mp (by decide +kernel)).2 caller handler
 
 end IndependentSSA
 

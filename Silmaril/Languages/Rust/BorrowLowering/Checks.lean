@@ -168,4 +168,20 @@ private def nonIdentity : FnItem :=
      write Fixtures.readDeref (call "id" [u8Ty] [byte "1"])]) none) ==
   some .expectedIdentityCall
 
+private def rooted (name : String) : SourcePath Ty :=
+  ⟨⟨10, 16⟩, some ⟨10, 12⟩, ⟨.ident ⟨⟨12, 16⟩, name, false⟩, none⟩, []⟩
+
+private def selfPath : Expr :=
+  .sourcePath ⟨⟨10, 14⟩, none, ⟨.keyword ⟨10, 14⟩ .self, none⟩, []⟩
+
+#guard lowerError [] (afterPrefix (write (.sourcePath (rooted "cell")) (byte "1"))) ==
+  some ⟨.unsupportedPath, ⟨10, 16⟩⟩
+#guard lowerError [] (store selfPath) == some ⟨.unsupportedPath, ⟨10, 14⟩⟩
+#guard lowerError [] (afterPrefix (.exprSemi synthetic (.deref synthetic selfPath))) ==
+  some ⟨.unsupportedPath, ⟨10, 14⟩⟩
+#guard lowerError identityItems (store (.call synthetic (.sourcePath (rooted "echo")) [byte "1"])) ==
+  some ⟨.unsupportedPath, ⟨10, 16⟩⟩
+#guard lowerError identityItems (store (call "id" [.sourcePath (rooted "u8")] [byte "1"])) ==
+  some ⟨.expectedByteTypeArgument, ⟨10, 16⟩⟩
+
 end Silmaril.Languages.Rust.BorrowLowering

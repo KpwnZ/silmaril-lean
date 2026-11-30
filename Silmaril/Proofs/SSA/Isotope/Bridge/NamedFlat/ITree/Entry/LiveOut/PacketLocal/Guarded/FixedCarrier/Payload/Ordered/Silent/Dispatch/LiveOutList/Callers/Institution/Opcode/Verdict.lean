@@ -63,9 +63,9 @@ local notation "newSeeds" => (seedsMatch seed renamedStores && seedsMatch seed r
 
 theorem verdict_eq_iff : oldVerdict = newVerdict ↔ oldSeeds = newSeeds := by
   have oldNone : oldVerdict = none ↔ oldSeeds = false := by
-    cases h : oldSeeds <;> simp [compareCallers?, h]
+    cases h : oldSeeds <;> simp [compareCallers?, compareMachineCallers?, h]
   have newNone : newVerdict = none ↔ newSeeds = false := by
-    cases h : newSeeds <;> simp [compareCallers?, h]
+    cases h : newSeeds <;> simp [compareCallers?, compareMachineCallers?, h]
   refine ⟨fun eq => ?_, fun agree => ?_⟩
   · have sameNone : oldVerdict = none ↔ newVerdict = none := by rw [eq]
     have sameFalse := oldNone.symm.trans (sameNone.trans newNone)

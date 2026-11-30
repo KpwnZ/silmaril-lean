@@ -34,7 +34,8 @@ def Value.sort : Value → ValueType
   | .unit => .unit
 
 /-- Closed type interpretation for `&Cell<i32>`, `&i32`, `i32`, and `()`.
-Explicit lifetimes and `&mut` are excluded. The caller supplies the Rust
+Named types must be unrooted single identifiers. Explicit lifetimes and
+`&mut` are excluded. The caller supplies the Rust
 name-resolution assumption that `Cell` denotes `core::cell::Cell` and `i32` the
 primitive. -/
 def ValueType.ofTy : Ty → Option ValueType
@@ -95,6 +96,7 @@ inductive ErrorCode where
   | wrongEntryArity
   | wrongEntryType
   | unsupportedStatement
+  | unsupportedPath
   | expectedDirectCall
   | unexpectedTypeArguments
   | shadowedImport
@@ -160,7 +162,9 @@ def callParts (expr : Expr) : Except SourceError (Ident × List Expr) :=
     match ungroup callee with
     | .path _ name [] => .ok (name, operands)
     | .path span _ (_ :: _) => .error ⟨span, .unexpectedTypeArguments⟩
+    | .sourcePath path => .error ⟨path.span, .unsupportedPath⟩
     | _ => .error ⟨callee.span, .expectedDirectCall⟩
+  | .sourcePath path => .error ⟨path.span, .unsupportedPath⟩
   | _ => .error ⟨expr.span, .expectedDirectCall⟩
 
 /-- Operands are bare parameter paths, unit, or nonnegative decimal `i32`
@@ -172,6 +176,7 @@ def readOperand (locals : Locals) (expr : Expr) : Except SourceError Value :=
     | some value => .ok value
     | none => .error ⟨name.span, .unresolvedOperand⟩
   | .unit _ => .ok .unit
+  | .sourcePath path => .error ⟨path.span, .unsupportedPath⟩
   | .natLit span digits =>
     let decimal := if digits.toList.head?.any Char.isDigit then
         (String.ofList (digits.toList.filter (· != '_'))).toNat?

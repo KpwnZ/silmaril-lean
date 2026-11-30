@@ -65,6 +65,8 @@ inductive Error where
   | invalidPositionCount
   | invalidMaxLen
   | setLimitOutOfRange
+  | invalidBitValue
+  | invalidBitOpSourceCount
   deriving DecidableEq, Repr
 
 /-- Logical reply, distinguishing a null scalar, a null array, and empty values. -/
