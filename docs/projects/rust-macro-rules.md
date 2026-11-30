@@ -31,13 +31,14 @@ surrounding item AST. [Entry point](../../Silmaril/Languages/Rust/Grammar/MacroR
   concern.
 - Both sides support nested groups and `$(...) sep? op` repetitions with
   `*`, `+` or `?`. A separator is a single grouped leaf such as `,`, `;`
-  or a word, one lifetime token, or `=>`, `*=` or `+=`.
+  or a word, one lifetime token, or `=>`, `*=`, `+=`, `..`, `...` or `..=`.
   `MacroRepetitionSeparator.leaf` carries
   the original leaf and span. `.lifetime` carries the apostrophe and name
   spans and the written name, including any `r#` marker. This form requires
   a joint apostrophe, a following word and adjacent byte ranges. The optional
-  operator `?` takes no separator. `.compound` carries the kind, both leaf
-  spans and the second leaf's spacing. Dollar and other compound-punctuation
+  operator `?` takes no separator. `.compound` carries the kind, each leaf
+  span and the final leaf's spacing. Its `middleSpan` is present for a
+  three-leaf compound. Dollar and other compound-punctuation
   separators are outside this slice. Joint `*=` and `+=` are distinct from repetition
   operators. A matcher repetition requires a nonempty body. A transcriber
   repetition may have an empty body at this stage.
@@ -53,7 +54,7 @@ recursive step decreases that budget and either consumes a sibling or descends
 into children. Diagnostics refer to the offending token or group, or to a
 zero-width position at the current closer when a required token is missing.
 For a separator before `?`, the separator is the primary span and the operator
-is the related span. A lifetime or compound's primary span covers both leaves.
+is the related span. A lifetime or compound's primary span covers all of its leaves.
 Lifetime leaves in ordinary positions and character literal separators retain
 their grouped representation. [Source-to-AST and diagnostic checks](../../Silmaril/Languages/Rust/Frontend/MacroRulesChecks.lean)
 
@@ -124,15 +125,18 @@ correspondence theorems.
 
 ### Grouped compound punctuation
 
-`parseCompoundPunctuationPrefix` recognizes `=>`, `*=` and `+=` at the
-start of a sibling list. It inspects at most two leaves. The first must be
-`joint` and the second can have either spacing. Each recognized spelling is
-two glyphs with a distinct first glyph, so there is at most one longest
-recognized spelling at that boundary. The correspondence theorems preserve
-the exact kind, both original spans, the second leaf's spacing and the
-untouched suffix on success, and exclude all three written prefixes on
-failure. The checked arm boundary requires the `=>` kind from the same
-recognizer. [Grouped-punctuation theorem interface](../../Silmaril/Languages/Rust/Token/CompoundPunctuation/Thms.lean)
+`parseCompoundPunctuationPrefix` recognizes `=>`, `*=`, `+=`, `..`,
+`...` and `..=` at the start of a sibling list. It inspects at most three
+leaves. Every nonfinal leaf must be joint. The independent
+`CompoundPunctuationPrefix` relation allows `..` only when there is no
+joint dot or equals continuation. The final leaf can have either spacing.
+`parseCompoundPunctuationPrefix_iff` preserves the kind, each original span,
+the final spacing and the untouched suffix. Its failure counterpart
+excludes the declared prefixes, and `compoundPunctuationPrefix_width`
+gives the exact number of consumed siblings. The existing arm boundary
+requires `=>` from this recognizer. The repetition parser uses a recognized
+compound as one separator and passes the remainder to the operator parser.
+[Grouped-punctuation theorem interface](../../Silmaril/Languages/Rust/Token/CompoundPunctuation/Thms.lean)
 
 The source grouper projects punctuation to individual leaves. Its joint flag
 typically records adjacent punctuation, as in the source-facing
@@ -140,11 +144,14 @@ typically records adjacent punctuation, as in the source-facing
 as a joint apostrophe and a word. A joint flag alone does not establish a
 compound spelling. In `=>+`, the `>` is joint and the `+` remains a
 sibling. At the selected macro boundaries the pinned compiler glues `=`
-with `>` and a binary `*` or `+` with `=`. Its `FatArrow` and
-`BinOpEq` kinds have no further glue continuation. Other spellings, such
-as `::` and `>>=`, use different compiler glue rules. The recognizer
-specifies the three declared prefixes at the caller's boundary, with no
-general retokenization or Rust parity claim.
+with `>`, binary `*` or `+` with `=`, and `..` with a joint dot or
+equals. Its `FatArrow`, `BinOpEq`, `DotDotDot` and `DotDotEq` kinds
+have no further glue continuation. For example, `..=+=` contains two
+adjacent compounds, and `....` starts with `...` and leaves one dot.
+Whitespace or a comment splits the corresponding joint boundary.
+Other spellings, such as `::` and `>>=`, use different compiler glue
+rules. The recognizer specifies the declared family at a caller-supplied
+token boundary. General retokenization and Rust parity are outside its scope.
 [Pinned compiler glue](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_ast/src/token.rs#L971-L1030)
 [Pinned proc_macro spacing](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/library/proc_macro/src/lib.rs)
 
@@ -214,6 +221,25 @@ those rejected during macro definition processing.
 | `($($x:ident)=>>+) => {}` or `($($x:ident)=>+=) => {}` | Pass | Fail because the following token is not an operator |
 | `($($x:ident)::+) => {}` | Pass | Pass. This compound is outside the checked separator slice |
 | `($($x:expr)*=*) => {}` | Pass | Fail the fragment follow set. The checked grammar captures the separator structurally |
+
+### Dotted separator probes
+
+Run the [pinned probe script](rust-macro-rules-dot-probe.sh) with Rust
+1.85.0 installed through rustup. It checks the compiler hash and the
+statuses for crate-root-only parsing, parsing and expansion without
+analysis, and metadata emission.
+
+| Cases | Crate-root only | Without analysis and with metadata |
+| --- | --- | --- |
+| `..`, `...` and `..=` as separators for `*` or `+` in matchers and transcribers | Pass | Pass for the probed definitions |
+| Space between the first two dots, a comment between the second and third dots, or space before `=` in `..=` | Pass | Fail when the next token cannot serve as the operator |
+| `....+`, `...=+` and `..=+=` after a repetition group | Pass | Fail on the token after the first separator |
+| `..=?` | Pass | Fail because `?` takes no separator |
+| `...` after an `expr` capture | Pass | Fail the matcher follow set |
+| `<<=` and `>>=` as separators | Pass | Pass. Shift punctuation is outside this recognizer |
+
+The successful separator probes exercise unused definitions. Expression
+range syntax, matcher validation and macro expansion are outside this grammar.
 
 Reproduce the stage distinction by replacing the source in this script with
 the desired case. The shell prints the three exit statuses.

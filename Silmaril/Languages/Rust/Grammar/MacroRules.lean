@@ -153,7 +153,7 @@ private def parseRuleGroup (side : MacroRuleSide) (endByte : Nat) (what : String
 private def parseRule (endByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (MacroRule × List TokenTree) := do
   let (matcher, afterMatcher) ← parseRuleGroup .matcher endByte "a grouped macro matcher" trees
-  let some (⟨.fatArrow, eqSpan, gtSpan, _⟩, afterArrow) := parseCompoundPunctuationPrefix afterMatcher
+  let some (⟨.fatArrow, eqSpan, gtSpan, _, none⟩, afterArrow) := parseCompoundPunctuationPrefix afterMatcher
     | throw (expected endByte afterMatcher "joint `=>` after the macro matcher")
   let (transcriber, rest) ← parseRuleGroup .transcriber endByte "a grouped macro transcriber" afterArrow
   return (⟨matcher, eqSpan, gtSpan, transcriber⟩, rest)
