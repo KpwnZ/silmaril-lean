@@ -30,15 +30,26 @@ inductive Spacing where
   | joint
   deriving DecidableEq, Repr
 
-/-- Literal kinds carried with their spelling. A string suffix, when present,
-is part of that spelling. Unsuffixed decimal integers have dedicated raw and
-grouped constructors. -/
+/-- The radix of an integer token, independent of what its suffix means in an expression. -/
+inductive IntegerBase where
+  | decimal
+  | binary
+  | octal
+  | hexadecimal
+  deriving DecidableEq, Repr
+
+/-- Literal kinds carried with their full spelling, including any suffix.
+Unsuffixed integers use the dedicated decimal, binary, octal, and hexadecimal
+cases. Numeric kinds also record the verbatim suffix when present. Float
+tokens have a decimal point or exponent in their primary spelling. -/
 inductive LiteralKind where
   | string
   | rawString
   | binary
   | octal
   | hexadecimal
+  | suffixedInteger (base : IntegerBase) (suffix : String)
+  | decimalFloat (suffix : Option String)
   | char
   | byteChar
   | byteString
@@ -81,7 +92,7 @@ structure RawStream where
 
 /-- A significant leaf. Words retain original spelling, including any `r#`.
 Literal leaves carry the complete token spelling, including quotes, escapes,
-raw string hash markers, string suffixes, and integer base prefixes and separators.
+raw string hash markers, numeric base prefixes, separators, and suffixes.
 Ordinary punctuation is joint if the next raw lexeme at the same level is
 punctuation with an adjacent byte range. Trivia and physical delimiters break
 this adjacency. The lifetime projection emits a joint apostrophe followed by
