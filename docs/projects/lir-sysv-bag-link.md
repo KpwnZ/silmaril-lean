@@ -11,6 +11,46 @@ single-valued for the logical request, `Spec.observations_agree` gives equality
 of the sets of observed returns. The logical request can include the initial
 abstract state. [Public theorems](../../Silmaril/Machine/Link/SysVBag/Thms.lean)
 
+## Proof handoff from a higher-level bag
+
+The proof ladder starts from a client contract and an abstract bag that meets
+it. Concrete high-level bags refine the abstract behavior. An optional typed
+driver IR can give the caller's control and action imports their own model.
+Its import environment supplies the replies, ordered effects, and world
+updates that each continuation assumes. Use `Refines.trans` to chain behavioral
+refinements and `Contract.Correct.of_refines` to transfer the client contract.
+The machine layer consumes the resulting low-level method proof for the
+installed Lir bag. [Driver refinement](../../Silmaril/Machine/DriverBag/Thms.lean) ·
+[Typed driver and action imports](sqlite-lemon-driver-bags.md)
+
+`Canonical.Contract.of_refinement` requires coverage in the admission
+direction. For **every** memory admitted by `Canonical.pre req mem`, supply a
+related upstream input satisfying its logical precondition. The upstream
+validation then supplies `Lir.Bag.MethodContract` for the exact installed
+function, watch table, and encoded arguments. Its postcondition may be
+relational. For each actual Lir receipt sequence, result and final memory,
+show that the upstream postcondition entails the guarantee for
+`Canonical.observe`. The driver instance uses `LirValidation.sound` once
+the represented state meets `spec.requires`. The checked handoff applies
+`Compiles.sound` to the resulting `Canonical.Contract`. [Machine theorem](../../Silmaril/Machine/Link/SysVBag/Thms.lean) ·
+[Checked driver handoff](../../Silmaril/Machine/Link/SysVBag/Handoff/Checks.lean)
+
+The proof dependencies run from the contract towards assembly. Return
+refinement matches lower returns to higher returns, in the opposite direction.
+Progress carries a higher admitted total call to a represented lower entry
+using each layer's separate progress proof. A compiler lowers concrete syntax
+from a higher IR to Lir and assembly. A validator checks a selected pair of
+artifacts against the corresponding semantic relation. Either path can
+supply the same refinement evidence.
+
+Logical import semantics justify the permitted replies and effects. The Lir
+installation separately binds watched calls to actual provider functions and
+preserves ordered receipts. At SysV, `Compiles.entry` relates the machine
+arguments and memory to the admitted Lir input, `ExportAt` binds the placed
+entry, and `Spec.Sub` checks that a concrete provider satisfies the required
+call contract. The ABI, loading, frame, and provider discharge proofs belong to
+the machine deployment. [SysV interface](../../Silmaril/Machine/Link/SysVBag/Defs.lean)
+
 ## Bind the two deployments
 
 - `FunctionBag.LinkWitness` supplies the structural cut and its discharged
@@ -43,8 +83,7 @@ arguments and memory to Lir, establishes concrete target progress from a
 canonical run, and relates every admitted target return to an actual canonical
 return. The view projects the result, ordered events, and data observations
 chosen by the application. The existing Lemon `Validation.sound` and this
-validation share `Lir.Bag.MethodContract.transfer`. Lemon's old import paths,
-declaration names, and entry contracts remain available. [Transfer interface](../../Silmaril/Machine/CBackend/Lir/Bag/Translation/Defs.lean) · [Lemon validation](sqlite-lemon-validation.md)
+validation share `Lir.Bag.MethodContract.transfer`. Existing Lemon callers can use their original import paths and entry contracts. [Transfer interface](../../Silmaril/Machine/CBackend/Lir/Bag/Translation/Defs.lean) · [Lemon validation](sqlite-lemon-validation.md)
 
 The separate deployment supplies `Unit.TU.TotalAt` for each unit at its actual
 placement. The local proof receives its relocated section slice in the common
@@ -52,8 +91,7 @@ context and may use total contracts only for its declared import assumptions.
 `Total.Linked.compose` uses the linker’s per-unit image and symbol theorems,
 then inducts on provider rank to derive every export contract. A recursive SCC
 can be packaged within one ranked unit with its own body-level termination
-proof. `Contract.link_compose` remains the step-indexed safety theorem for
-cyclic units. [Total composition](../../Silmaril/Machine/Link/Total/Thms.lean) · [Step-indexed contracts](../../Silmaril/Machine/Link/Contract/Thms.lean)
+proof. `Contract.link_compose` supplies step-indexed safety for cyclic units. [Total composition](../../Silmaril/Machine/Link/Total/Thms.lean) · [Step-indexed contracts](../../Silmaril/Machine/Link/Contract/Thms.lean)
 
 `Spec.Total.invoke` uses a provider's total guarantee after the decoded call
 retires and its return slot and arguments satisfy the concrete ABI. It
@@ -86,7 +124,7 @@ returns and checks RIP, RSP, and RAX. The Lir fixture proves that hiding the
 corresponding kind of boundary preserves the return and drops its receipt.
 
 ```sh
-targets='+Silmaril.Machine.Link.SysVBag.Checks +Silmaril.Machine.Link.SysVBag.Audit +Silmaril.Machine.CBackend.Lir.Bag.Checks'
+targets='+Silmaril.Machine.Link.SysVBag.Checks +Silmaril.Machine.Link.SysVBag.Audit +Silmaril.Machine.Link.SysVBag.Handoff.Checks +Silmaril.Machine.CBackend.Lir.Bag.Checks'
 lake build --wfail $targets
 lake env lean -DwarningAsError=true -DautoImplicit=false Silmaril/Machine/Link/SysVBag/Audit.lean
 make check CHECK_TARGETS="$targets"

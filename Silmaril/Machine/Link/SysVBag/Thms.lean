@@ -49,6 +49,24 @@ theorem Spec.Admitted.loaded_of_writesWithin {Request Hook : Type} {spec : Spec 
 variable {Request Method R IRHook Hook Obs : Type} [DecidableEq R]
   {ir : Canonical Request Method R IRHook Obs}
 
+/-- Lift an upstream Lir refinement result into the canonical method contract.
+Every admitted Lir input must represent an admissible upstream input. Each
+refined return must justify the public observation from that same Lir run. -/
+theorem Canonical.Contract.of_refinement {HighInput : Type}
+    {represents : Request → Lir.Memory → HighInput → Prop}
+    {post : Request → Lir.Memory → HighInput → List (Lir.Receipt IRHook) →
+      List Lir.Word → Lir.Memory → Prop}
+    (installed : ir.bag.Installed ir.installation)
+    (imports : ∀ req, ir.bag.Imports ir.installation (ir.watch req))
+    (entry : ∀ req mem, ir.pre req mem → ∃ input, represents req mem input)
+    (refined : ∀ req mem input, represents req mem input →
+      ∃ f, ir.bag.entry ir.method = some f ∧
+        ir.bag.MethodContract ir.installation (ir.watch req) f (ir.args req) mem (post req mem input))
+    (observes : ∀ req mem input calls values out, represents req mem input →
+      post req mem input calls values out → ir.guarantee req (ir.observe req mem calls values out)) :
+    ir.Contract :=
+  Proofs.ofRefinement installed imports entry refined observes
+
 /-- The canonical body proof is reused for an independently placed native artifact. -/
 theorem Compiles.sound {view : View Request Hook Obs} {address : Nat} {image : Image}
     (validation : Compiles ir view address image) (correct : ir.Contract) :
