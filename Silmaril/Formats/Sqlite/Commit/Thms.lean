@@ -4,15 +4,20 @@ import Silmaril.Proofs.Formats.Sqlite.Commit
 
 /-! # What survives a crash
 
-* `super_atomic`: under the super-journal protocol, in every crash state all
-  participants recover `old` or all recover `new`; `super_outside`: other
-  files are untouched.
-* `file_atomic` and `file_mixed`: when each file commits on its own (no
-  super-journal: one rollback participant, a `:memory:` or temporary main
-  database, or WAL), each file recovers `old` or `new`, but a crash can leave
-  one file `new` and another `old`. `wal_atomic` and `wal_mixed` say the same
-  for WAL files. This is the caveat of `lang_attach.html`.
-* `usesSuperJournal_*`: when `vdbeCommit` does not use a super-journal.
+* `super_atomic`: when the super-journal protocol runs and every participant
+  is an on-disk file in `DELETE`, `PERSIST` or `TRUNCATE` mode with sync on
+  (`Writer.superSupported`), in every crash state all participants recover
+  `old` or all recover `new`; `super_outside`: other files are untouched.
+  Mixed-mode transactions (a WAL, `MEMORY` or `OFF` participant beside them)
+  are unsupported: nothing is claimed.
+* `file_atomic` and `file_mixed`: when each rollback file commits on its own
+  with ordered durability (journal synced before the database is written;
+  not `synchronous=OFF`), each file recovers `old` or `new`, but a crash can
+  leave one file `new` and another `old`. `wal_atomic` and `wal_mixed` say the
+  same for WAL files. This is the caveat of `lang_attach.html`.
+* `usesSuperJournal_*`: SQLite's choice of protocol, kept separate: these
+  say when `vdbeCommit` does not use a super-journal and do not feed the
+  protocol theorems.
 * Sidecar roles: `-shm` is transient (`recover_shm`: recovery ignores it),
   `-wal` holds committed data until checkpointed (`wal_needed`), and
   `-journal` is needed until the commit point (`journal_needed`). -/
@@ -20,6 +25,7 @@ public section
 namespace Silmaril.Formats.Sqlite.Commit
 
 theorem super_atomic {ι : Type} [DecidableEq ι] {p : ι → Bool} {s : RState ι}
+    (writers : ι → Writer) (_supported : ∀ i, p i = true → (writers i).superSupported = true)
     (h : SuperReachable p s) :
     (∀ i, p i = true → s.recover i = .old) ∨ (∀ i, p i = true → s.recover i = .new) :=
   Proofs.Formats.Sqlite.Commit.super_atomic h

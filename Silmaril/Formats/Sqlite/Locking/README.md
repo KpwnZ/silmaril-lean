@@ -36,6 +36,15 @@ for hashes) and `lockingv3.html` from `sqlite-doc-3540100.zip`, SHA-256
 
 ## Not modelled
 
+* The transient `PENDING_BYTE` read lock taken while acquiring `SHARED`.
+  Each upgrade is one atomic step: the lock is checked as part of the request
+  (`shared_blocked_iff`) but never held, so its brief window, in which it can
+  make a concurrent `PENDING` request fail, is not modelled.
+* One database file only. Locks are per file, and so is the hot-journal
+  recovery they guard (a hot journal needs no `RESERVED` holder on *that*
+  file). Nothing orders locks across attached files, and transactions over
+  several files get no locking guarantee here.
+
 * Connections in one process: POSIX locks are per process, and SQLite's
   `unixInodeInfo` sharing (`nShared`, the `SQLITE_BUSY` at 42684) is not
   modelled; each connection here is its own process.

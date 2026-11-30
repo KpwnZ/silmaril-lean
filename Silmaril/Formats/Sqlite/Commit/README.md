@@ -25,25 +25,40 @@ unless main is `:memory:` or the journal mode is WAL).
 
 ## Proven (`Thms.lean`)
 
-* `super_atomic`: with a super-journal, every reachable crash state recovers
-  all participants `old` or all `new`; `super_outside`: other files stay
-  `old`.
-* `file_atomic`, `wal_atomic`: without one (single rollback participant,
-  `:memory:`/temporary main, `synchronous=OFF`, or WAL), each file recovers
-  `old` or `new`; `file_mixed`, `wal_mixed`: some crash state recovers one
-  file `new` and another `old`.
-* `usesSuperJournal_unnamed`, `usesSuperJournal_wal`,
-  `usesSuperJournal_single`: the cases with no super-journal.
+* `super_atomic`: once the super-journal protocol runs, and every participant
+  is an on-disk file in `DELETE`, `PERSIST` or `TRUNCATE` mode with sync on
+  (`Writer.superSupported`), every reachable crash state recovers all
+  participants `old` or all `new`. `super_outside`: other files stay `old`.
+* `file_atomic`, `wal_atomic`: when each file commits on its own, each file
+  recovers `old` or `new`. For rollback files this assumes ordered
+  durability, with the journal synced before the database is written; nothing
+  is claimed under `synchronous=OFF`. `file_mixed`, `wal_mixed`: some crash
+  state recovers one file `new` and another `old`.
+* Selection, kept separate from the protocol theorems:
+  `usesSuperJournal_unnamed`, `usesSuperJournal_wal` and
+  `usesSuperJournal_single` give the cases where `vdbeCommit` uses no
+  super-journal. No theorem derives atomicity from `usesSuperJournal`.
 * Sidecar roles: `recover_shm` (`-shm` is never read by recovery),
   `wal_needed` (losing `-wal` after commit, mid-checkpoint, leaves a torn
   database), `journal_needed` (losing a hot journal leaves a torn database).
 * `stock_paths`: the names observed in the stock fixture
   ([`../Attach/Fixtures/README.md`](../Attach/Fixtures/README.md), j1/w1).
 
+## Scope of recovery
+
+Recovery is per file. Each opener plays back its own file's hot journal or
+WAL. A rollback journal that names a super-journal is played back exactly
+while that super-journal exists, and that existence is the only coupling
+between files. Locks are per file too (`../Locking`).
+
 ## Open
 
+* Unsupported: mixed-mode transactions, `synchronous=OFF`, and `:memory:` or
+  temporary participants. Nothing is claimed about them.
+
 * Mixed transactions: a WAL, `MEMORY` or `OFF` participant in a super-journal
-  commit commits in phase one, outside the super-journal; not modelled.
+  commit commits in phase one, outside the super-journal. This is not
+  modelled and is unsupported.
 * `PERSIST` and `TRUNCATE` invalidate the journal instead of deleting it; one
   abstract commit step stands for all three.
 * Sync and directory-sync semantics, sector size, `IOCAP_*`, torn writes

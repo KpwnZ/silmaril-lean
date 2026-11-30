@@ -21,7 +21,12 @@ reads after hot-journal rollback or WAL recovery.
   journal naming a super-journal that no longer exists is not rolled back
   (`pager_playback`, 61855–61863).
 * `FileStep` is the simple case, used otherwise: each file commits on its
-  own by invalidating its own journal.
+  own by invalidating its own journal. It assumes ordered durability: the
+  journal is synced before database pages are overwritten (`writeDb` needs a
+  hot journal), which `synchronous=OFF` does not provide.
+* Recovery is per file: each opener plays back its own file's hot journal or
+  WAL; nothing recovers several files together except through the
+  super-journal's existence.
 * `WalStep` is one WAL file: frames are appended to `-wal`, a commit frame
   commits, checkpoints copy frames into the database, and `-shm` holds only
   the reconstructible wal-index.
@@ -91,7 +96,15 @@ deriving DecidableEq, Repr
 def nTrans (ws : List Writer) : Nat :=
   (ws.filter fun w => !w.syncOff && w.mode.superCandidate && !w.memdb).length
 
-/-- Whether `vdbeCommit` takes the super-journal branch. `mainNamed` is
+/-- The configurations `super_atomic` covers: an on-disk database in
+`DELETE`, `PERSIST` or `TRUNCATE` journal mode with `synchronous` on. Other
+modes in the same transaction (mixed-mode commits) are not supported by the
+theorem. -/
+def Writer.superSupported (w : Writer) : Bool :=
+  w.mode.superCandidate && !w.syncOff && !w.memdb
+
+/-- Whether `vdbeCommit` takes the super-journal branch. This is SQLite's
+selection only; the protocol theorems below do not depend on it. `mainNamed` is
 `sqlite3BtreeGetFilename(db->aDb[0].pBt)` being non-empty: false for
 `:memory:` and temporary main databases. -/
 def usesSuperJournal (mainNamed : Bool) (ws : List Writer) : Bool :=

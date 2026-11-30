@@ -439,4 +439,55 @@ theorem eval_attach {c c' : Conn} {src : Source} {n : String} {x : Schema} {q : 
   rw [eval_qualified hl hr, eval_qualified hl hr, locateQualified_attach wf h hi,
     locateQualified_attach wf h hk]
 
+/-! ## Committed writes propagate to same-file aliases -/
+
+theorem commit_getElem? {c : Conn} {j : Nat} {s : Slot} (f : Schema → Schema)
+    (hs : c.slots[j]? = some s) (k : Nat) :
+    (c.commit j f).slots[k]? = (c.slots[k]?).map fun t =>
+      if s.sameFile t then { t with schema := f s.schema } else t := by
+  simp [Conn.commit, hs, List.getElem?_map]
+
+theorem commit_alias {c : Conn} {j k : Nat} {s t : Slot} (f : Schema → Schema)
+    (hs : c.slots[j]? = some s) (ht : c.slots[k]? = some t) (h : s.sameFile t = true) :
+    (c.commit j f).slots[k]? = some { t with schema := f s.schema } := by
+  simp [commit_getElem? f hs, ht, h]
+
+theorem commit_other {c : Conn} {j k : Nat} {s t : Slot} (f : Schema → Schema)
+    (hs : c.slots[j]? = some s) (ht : c.slots[k]? = some t) (h : s.sameFile t = false) :
+    (c.commit j f).slots[k]? = some t := by
+  simp [commit_getElem? f hs, ht, h]
+
+theorem schemaIndex?_commit (c : Conn) (j : Nat) (f : Schema → Schema) (db : String) :
+    (c.commit j f).schemaIndex? db = c.schemaIndex? db := by
+  unfold Conn.commit
+  split
+  · rfl
+  · rename_i s _
+    have hn : (c.slots.map fun t => if s.sameFile t then { t with schema := f s.schema } else t).map
+        Slot.name = c.slots.map Slot.name := by
+      rw [List.map_map]; apply List.map_congr_left; intro t _; simp only [Function.comp]; split <;> rfl
+    have he : (c.slots.map fun t => if s.sameFile t then { t with schema := f s.schema } else t).isEmpty
+        = c.slots.isEmpty := by simp
+    unfold Conn.schemaIndex?
+    simp only
+    rw [hn, he]
+
+theorem locateQualified_commit {c : Conn} {db t : String} {i j : Nat} {s : Slot}
+    (f : Schema → Schema) (hi : c.schemaIndex? db = some i) (hs : c.slots[j]? = some s)
+    (hn : ∀ u, c.slots[i]? = some u → s.sameFile u = false) :
+    (c.commit j f).locateQualified db t = c.locateQualified db t := by
+  rw [Conn.locateQualified, Conn.locateQualified, schemaIndex?_commit, hi]
+  cases hu : c.slots[i]? with
+  | none => simp [commit_getElem? f hs, hu]
+  | some u => simp [commit_other f hs hu (hn u hu), hu]
+
+theorem eval_commit {c : Conn} {q : JoinQuery} {dl dr : String} {i k j : Nat} {s : Slot}
+    (f : Schema → Schema) (hl : q.left.schema = some dl) (hr : q.right.schema = some dr)
+    (hi : c.schemaIndex? dl = some i) (hk : c.schemaIndex? dr = some k)
+    (hs : c.slots[j]? = some s) (hni : ∀ u, c.slots[i]? = some u → s.sameFile u = false)
+    (hnk : ∀ u, c.slots[k]? = some u → s.sameFile u = false) :
+    JoinQuery.eval (c.commit j f) q = JoinQuery.eval c q := by
+  rw [eval_qualified hl hr, eval_qualified hl hr, locateQualified_commit f hi hs hni,
+    locateQualified_commit f hk hs hnk]
+
 end Silmaril.Proofs.Formats.Sqlite.Attach

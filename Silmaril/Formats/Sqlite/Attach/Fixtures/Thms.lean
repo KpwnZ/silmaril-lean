@@ -14,11 +14,11 @@ theorem ok_of_toOption {ε : Type} {e : Except ε Conn} {c : Conn} (h : e.toOpti
     e = .ok c := by
   cases e <;> simp_all [Except.toOption]
 
-theorem step₁ : attach c₀ (.file "aux1.db") "aux" [auxT, auxU] = .ok c₁ :=
+theorem step₁ : attach c₀ (.file "aux1.db" 1) "aux" [auxT, auxU] = .ok c₁ :=
   ok_of_toOption (by decide +kernel)
-theorem step₂ : attach c₁ (.file "aux2.db") "aux2" [aux2U] = .ok c₂ :=
+theorem step₂ : attach c₁ (.file "aux2.db" 2) "aux2" [aux2U] = .ok c₂ :=
   ok_of_toOption (by decide +kernel)
-theorem step₃ : attach c₂ (.file "aux1.db") "again" [auxT, auxU] = .ok conn :=
+theorem step₃ : attach c₂ (.file "aux1.db" 1) "again" [auxT, auxU] = .ok conn :=
   ok_of_toOption (by decide +kernel)
 
 theorem conn_wf : conn.WF :=
@@ -52,10 +52,46 @@ theorem again_distinct : conn.schemaIndex? "aux" = some 2 ∧ conn.schemaIndex? 
     (conn.slots[2]?.map (·.source)) = (conn.slots[4]?.map (·.source)) ∧
     (conn.slots[2]?.map (·.handle)) ≠ (conn.slots[4]?.map (·.handle)) := by decide +kernel
 
+/-- `aux` and `again` are distinct slots on one physical file. -/
+theorem again_sameFile : (conn.slots[2]?.bind fun a => conn.slots[4]?.map a.sameFile) = some true :=
+  by decide +kernel
+
+/-- A committed write through `aux` is visible through `again`: same-file
+aliases share physical scope. -/
+theorem commit_shared :
+    JoinQuery.eval committedAux (joinOn { schema := "aux", table := "t" }
+      { schema := "again", table := "u" }) =
+    some [[.text "aux-1", .text "u1"], [.text "aux-1", .text "u1b"]] := by decide +kernel
+
+/-- The same write leaves a join over other files unchanged, by `eval_commit`. -/
+theorem commit_separate :
+    JoinQuery.eval committedAux (joinOn { schema := "main", table := "t" }
+      { schema := "aux2", table := "u" }) =
+    JoinQuery.eval conn (joinOn { schema := "main", table := "t" }
+      { schema := "aux2", table := "u" }) := by
+  cases h2 : conn.slots[2]? with
+  | none => exact absurd h2 (by decide +kernel)
+  | some s =>
+    refine eval_commit addU rfl rfl (i := 0) (k := 3) (by decide +kernel) (by decide +kernel) h2
+      (fun t ht => ?_) (fun t ht => ?_)
+    · have : (conn.slots[2]?.bind fun a => conn.slots[0]?.map a.sameFile) = some false := by
+        decide +kernel
+      rw [h2, ht] at this; simpa using this
+    · have : (conn.slots[2]?.bind fun a => conn.slots[3]?.map a.sameFile) = some false := by
+        decide +kernel
+      rw [h2, ht] at this; simpa using this
+
+/-- Slot-local replacement does not reach the alias: `again` still reads the
+old contents, so `setSchema` is not a model of a committed write. -/
+theorem replace_local :
+    JoinQuery.eval replacedAux (joinOn { schema := "aux", table := "t" }
+      { schema := "again", table := "u" }) = some [[.text "aux-1", .text "u1"]] := by
+  decide +kernel
+
 /-- e1–e3 (lines 26–28): "database … is already in use". -/
-theorem e1 : errorOf (attach conn (.file "x.db") "main" []) = some .inUse := by decide +kernel
-theorem e2 : errorOf (attach conn (.file "x.db") "TEMP" []) = some .inUse := by decide +kernel
-theorem e3 : errorOf (attach conn (.file "x.db") "Aux" []) = some .inUse := by decide +kernel
+theorem e1 : errorOf (attach conn (.file "x.db" 9) "main" []) = some .inUse := by decide +kernel
+theorem e2 : errorOf (attach conn (.file "x.db" 9) "TEMP" []) = some .inUse := by decide +kernel
+theorem e3 : errorOf (attach conn (.file "x.db" 9) "Aux" []) = some .inUse := by decide +kernel
 
 /-- e4 (line 29): "cannot detach database main". -/
 theorem e4 : errorOf (detach conn "main") = some .cannotDetach := by decide +kernel

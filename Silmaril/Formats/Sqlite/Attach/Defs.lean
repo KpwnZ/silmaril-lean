@@ -14,8 +14,16 @@ page `lang_attach.html`. `README.md` lists the omissions.
   databases follow in attachment order, as `sqlite3CollapseDatabaseArray`
   (127381) keeps them.
 * Every slot has its own `handle`, standing for its `Btree`/`Pager`. Two
-  slots opened on the same file are distinct identities: outside shared-cache
-  mode stock SQLite opens a second pager on the same file.
+  slots opened on the same file are distinct handles: outside shared-cache
+  mode stock SQLite opens a second pager on the same file. They still share
+  one physical file, named by the identity token the VFS supplies
+  (`Source.file`'s `ident`, for example a device and inode pair), not by the
+  path string. `Conn.commit` propagates a committed write to every slot on
+  that file; `Conn.setSchema` replaces one slot's contents only.
+* A query reads one `Conn` value: the contents each slot holds at that
+  point. SQLite takes a read transaction on each database file separately,
+  when the statement first touches it; nothing here asserts a global instant
+  or that reads of different files are mutually consistent.
 * Schema names compare with ASCII case folding (`sqlite3StrICmp`), and slot 0
   also answers to `main` whatever its own name is (`sqlite3DbIsNamed`, 125905).
 * The temp database is opened lazily: until then its `Btree` pointer is null,
@@ -60,9 +68,10 @@ def Schema.find? (s : Schema) (t : String) : Option Table :=
   List.find? (fun x => nameEq x.name t) s
 
 /-- What `ATTACH` opened: a named file, `:memory:`, or `''` (a private
-temporary file). -/
+temporary file). A named file carries the physical identity the VFS reports
+for it; two paths with the same `ident` are the same file. -/
 inductive Source where
-  | file (path : String)
+  | file (path : String) (ident : Nat)
   | memory
   | anonymous
 deriving DecidableEq, Repr
@@ -152,8 +161,29 @@ def detach (c : Conn) (name : String) : Except DetachError Conn :=
     else if s.txn != .none || s.inBackup then .error .locked
     else .ok { c with slots := c.slots.eraseIdx i }
 
-/-- Replace the schema contents of slot `i` (a committed write to that
-database). -/
+/-- The physical file of a source, if it has one that others could share. -/
+def Source.fileId : Source → Option Nat
+  | .file _ ident => some ident
+  | _ => none
+
+/-- Two slots read the same physical file: the same handle, or named files
+with the same VFS identity. `:memory:` and private temporary databases are
+shared by nobody. -/
+def Slot.sameFile (s t : Slot) : Bool :=
+  s.handle == t.handle || (s.source.fileId.isSome && s.source.fileId == t.source.fileId)
+
+/-- A committed write through slot `i`: the file now holds `f` of the
+contents slot `i` read, and every slot on the same physical file reads the
+new contents (at its next read transaction). -/
+def Conn.commit (c : Conn) (i : Nat) (f : Schema → Schema) : Conn :=
+  match c.slots[i]? with
+  | none => c
+  | some s =>
+    { c with slots := c.slots.map fun t => if s.sameFile t then { t with schema := f s.schema } else t }
+
+/-- Abstract replacement of slot `i`'s contents alone, for example a snapshot
+that slot already captured. It is not a committed write when another slot
+shares the file: use `Conn.commit` for that. -/
 def Conn.setSchema (c : Conn) (i : Nat) (f : Schema → Schema) : Conn :=
   { c with slots := c.slots.modify i fun s => { s with schema := f s.schema } }
 

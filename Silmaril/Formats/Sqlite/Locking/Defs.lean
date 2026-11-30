@@ -21,7 +21,13 @@ the locks each upgrade requests, following `unixLock` (42520–42700):
 * `SHARED → EXCLUSIVE` (hot-journal rollback): a write lock on the shared
   range only.
 
-`posixUnlock` (42778) lowers to `SHARED` or `NONE`. Each connection here is a
+`posixUnlock` (42778) lowers to `SHARED` or `NONE`.
+
+Abstractions: an upgrade is one atomic step. In particular the transient
+`PENDING_BYTE` read lock held while acquiring `SHARED` is checked as part of
+the request but never appears in `held`, so the window in which it blocks a
+writer's `PENDING` request is not modelled. The model covers one database
+file; locks, and the hot-journal recovery they guard, are per file. Each connection here is a
 separate process: the per-inode bookkeeping that SQLite keeps between
 connections of one process (`unixInodeInfo`) is not modelled. -/
 @[expose] public section

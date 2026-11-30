@@ -8,13 +8,20 @@ import Silmaril.Proofs.Formats.Sqlite.Attach
   0, distinct fresh handles) holds after `sqlite3_open` and is kept by every
   successful `ATTACH` and `DETACH`.
 * Every attached slot gets a fresh handle, so attaching one file twice gives
-  two distinct identities (`attach_handle_fresh`).
+  two distinct handles (`attach_handle_fresh`) on one physical file.
 * `main` and `temp` can be neither attached over nor detached. While temp is
   unopened, `DETACH temp` is "no such database", as in stock SQLite.
 * `DETACH` undoes a successful `ATTACH` exactly.
-* Qualified lookup and the qualified equijoin depend only on the slots they
-  name: writing to another slot or attaching another database leaves them
-  unchanged. Unqualified lookup is not separated in that sense: a TEMP table
+* Committed writes (`Conn.commit`) reach every slot on the same physical
+  file (`commit_alias`) and nothing else (`commit_other`). A qualified lookup
+  or equijoin is unchanged by a committed write to a file that neither of its
+  slots is on (`eval_commit`); aliases of the written file do see it
+  (`Fixtures.commit_shared`).
+* `locateQualified_setSchema` and `eval_setSchema` are about abstract
+  replacement of one slot's contents (an already-captured snapshot), not
+  committed writes: `setSchema` does not reach same-file aliases
+  (`Fixtures.replace_local`).
+* Attaching another database leaves qualified lookups and joins unchanged. Unqualified lookup is not separated in that sense: a TEMP table
   shadows main (`Fixtures/Thms.lean` shows it), but an `ATTACH` never changes a
   lookup that already resolved (least recently attached wins).
 -/
@@ -61,6 +68,8 @@ theorem detach_attach {c c' : Conn} {src : Source} {n : String} {x : Schema} (wf
     (h : attach c src n x = .ok c') : detach c' n = .ok { c' with slots := c.slots } :=
   Proofs.Formats.Sqlite.Attach.detach_attach wf h
 
+/-- Abstract slot replacement only; see `locateQualified_commit` for committed
+writes. -/
 theorem locateQualified_setSchema {c : Conn} {db t : String} {i j : Nat} (f : Schema → Schema)
     (hi : c.schemaIndex? db = some i) (hj : j ≠ i) :
     (c.setSchema j f).locateQualified db t = c.locateQualified db t :=
@@ -100,6 +109,8 @@ theorem mem_join (q : JoinQuery) (l r : Table) (row : Row) :
 theorem sqlEq_null_left (v : Value) : Value.null.sqlEq v = false := by cases v <;> rfl
 theorem sqlEq_null_right (v : Value) : v.sqlEq .null = false := by cases v <;> rfl
 
+/-- Abstract slot replacement only (an already-captured snapshot); for
+committed writes see `eval_commit`. -/
 theorem eval_setSchema {c : Conn} {q : JoinQuery} {dl dr : String} {i k j : Nat}
     (f : Schema → Schema) (hl : q.left.schema = some dl) (hr : q.right.schema = some dr)
     (hi : c.schemaIndex? dl = some i) (hk : c.schemaIndex? dr = some k) (hji : j ≠ i)
@@ -112,5 +123,31 @@ theorem eval_attach {c c' : Conn} {src : Source} {n : String} {x : Schema} {q : 
     (hi : c.schemaIndex? dl = some i) (hk : c.schemaIndex? dr = some k) :
     JoinQuery.eval c' q = JoinQuery.eval c q :=
   Proofs.Formats.Sqlite.Attach.eval_attach wf h hl hr hi hk
+
+theorem commit_alias {c : Conn} {j k : Nat} {s t : Slot} (f : Schema → Schema)
+    (hs : c.slots[j]? = some s) (ht : c.slots[k]? = some t) (h : s.sameFile t = true) :
+    (c.commit j f).slots[k]? = some { t with schema := f s.schema } :=
+  Proofs.Formats.Sqlite.Attach.commit_alias f hs ht h
+
+theorem commit_other {c : Conn} {j k : Nat} {s t : Slot} (f : Schema → Schema)
+    (hs : c.slots[j]? = some s) (ht : c.slots[k]? = some t) (h : s.sameFile t = false) :
+    (c.commit j f).slots[k]? = some t :=
+  Proofs.Formats.Sqlite.Attach.commit_other f hs ht h
+
+theorem locateQualified_commit {c : Conn} {db t : String} {i j : Nat} {s : Slot}
+    (f : Schema → Schema) (hi : c.schemaIndex? db = some i) (hs : c.slots[j]? = some s)
+    (hn : ∀ u, c.slots[i]? = some u → s.sameFile u = false) :
+    (c.commit j f).locateQualified db t = c.locateQualified db t :=
+  Proofs.Formats.Sqlite.Attach.locateQualified_commit f hi hs hn
+
+/-- A committed write through slot `j` leaves a qualified join unchanged when
+neither of the join's slots is on `j`'s physical file. -/
+theorem eval_commit {c : Conn} {q : JoinQuery} {dl dr : String} {i k j : Nat} {s : Slot}
+    (f : Schema → Schema) (hl : q.left.schema = some dl) (hr : q.right.schema = some dr)
+    (hi : c.schemaIndex? dl = some i) (hk : c.schemaIndex? dr = some k)
+    (hs : c.slots[j]? = some s) (hni : ∀ u, c.slots[i]? = some u → s.sameFile u = false)
+    (hnk : ∀ u, c.slots[k]? = some u → s.sameFile u = false) :
+    JoinQuery.eval (c.commit j f) q = JoinQuery.eval c q :=
+  Proofs.Formats.Sqlite.Attach.eval_commit f hl hr hi hk hs hni hnk
 
 end Silmaril.Formats.Sqlite.Attach

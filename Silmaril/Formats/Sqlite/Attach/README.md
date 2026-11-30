@@ -36,15 +36,28 @@ atomicity).
   case-folded names, `main` only on slot 0, slots past temp opened, distinct
   handles below `nextHandle`) is invariant.
 * `attach_slots`, `attach_handle_fresh`: `ATTACH` appends one slot with a
-  fresh handle. Attaching the same file twice yields two identities.
+  fresh handle. Attaching the same file twice yields two handles (pagers) on
+  one physical file.
 * `attach_reserved`, `detach_main`, `detach_temp`: `main`/`temp` cannot be
   attached over or detached; `DETACH temp` is "no such database" until temp
   is opened.
 * `detach_attach`: `DETACH` exactly undoes `ATTACH`.
-* Separation: `locateQualified_setSchema`, `eval_setSchema` (writing another
-  slot leaves a qualified lookup or join unchanged); `schemaIndex?_attach`,
-  `locateQualified_attach`, `eval_attach` (attaching leaves resolved names
-  unchanged).
+* Physical identity: a named file carries the identity token its VFS reports
+  (`Source.file path ident`), and `Slot.sameFile` compares that, not path
+  strings or handles. `:memory:` and private temporary databases are never
+  shared.
+* Committed writes: `Conn.commit` writes through one slot and propagates to
+  every slot on the same physical file. `commit_alias`, `commit_other`;
+  `eval_commit`: a qualified join is unchanged by a committed write to a file
+  neither of its slots is on. In the fixtures, `commit_shared` shows a write
+  through `aux` seen through `again` (same file), `commit_separate` applies
+  `eval_commit`, and `replace_local` shows that `setSchema` does not
+  propagate.
+* Slot replacement: `locateQualified_setSchema` and `eval_setSchema` cover
+  abstract replacement of one slot's contents (an already-captured snapshot)
+  only. They are not committed-write theorems.
+* `schemaIndex?_attach`, `locateQualified_attach`, `eval_attach`: attaching
+  leaves resolved names unchanged.
 * Precedence: `locateUnqualified_temp`, `locateUnqualified_main`,
   `locateUnqualified_attach` (an `ATTACH` never changes an unqualified lookup
   that resolved).
@@ -55,7 +68,18 @@ atomicity).
   including `temp_shadows`: a TEMP table does change an unqualified lookup, so
   unqualified names are not separated.
 
+## Snapshot scope
+
+`JoinQuery.eval` reads one `Conn` value: whatever contents each slot holds.
+SQLite starts a read transaction on each database file separately, when the
+statement first touches it, and locks are per file. The model asserts no
+global instant, and no consistency between reads of different files under
+concurrent writers.
+
 ## Not modelled
+
+* How the VFS computes identity tokens (for example `unixFileId`) and their
+  correctness: the token is an input.
 
 * Shared-cache mode ("database is already attached", `SQLITE_CONSTRAINT` at
   126078), encoding mismatch (126084–126088), open failures, `KEY`, URI `vfs=`,
