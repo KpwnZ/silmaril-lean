@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Context.Thms
 
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Unique.LocalContext
@@ -20,6 +21,13 @@ local bi (IProp GF)
 theorem local_ctx_half (q : Qp) (L : LocalCtx) :
     localCtxAt (GF := GF) q L ⊣⊢ localCtxAt q.half L ∗ localCtxAt q.half L :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.local_ctx_half q L
+
+/-- Frozen [`lctx_lft_incl_local`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lft_contexts.v#L126-135).
+The local entry's witness gives inclusion in each listed parent. -/
+theorem lctx_lft_incl_local (E : ExternalCtx) (L : LocalCtx) (κ parent : Lft) (parents : List Lft)
+    (entry : (κ, parents) ∈ L) (mem : parent ∈ parents) :
+    Borrow.LocalLifetimeIncl (GF := GF) E L κ parent :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.lctx_lft_incl_local E L κ parent parents entry mem
 
 /-- Source [`lctx_lft_alive_local`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lft_contexts.v#L226-252).
 Split the caller's context between the fresh component and the parents, then

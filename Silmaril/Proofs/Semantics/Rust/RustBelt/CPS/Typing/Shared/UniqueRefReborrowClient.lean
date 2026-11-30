@@ -3,6 +3,9 @@ module
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.UniqueRef.Reborrow.Thms
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.EndLifetime.Defs
 
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.BeginLifetime.Defs
+
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.BeginLifetime.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Context.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.EndLifetime.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.Thms
@@ -91,18 +94,24 @@ private theorem integer_eqtype (L : LocalCtx) :
     ipureintro
     exact ⟨z, h.symm⟩
 
-theorem reborrow_write_end_read (parent : Lft) (fresh : AtomicLft) (p rhs k : Value)
-    (frame : TypeCtxEntry GF) :
-    let child := lft_intersect parent ({fresh} : Lft)
+private def reborrowBody (p rhs k : Value) : Expr :=
+  .letIn .anon (.write .na1 p.toExpr rhs.toExpr)
+    (.letIn .anon endLifetimeExpr
+      (.letIn (.named "result") (.read .na1 p.toExpr) (.app k.toExpr [.var "result"])))
+
+private theorem reborrow_body_closed (p rhs k : Value) : (reborrowBody p rhs k).Closed [] := by
+  have closedValue (w : Value) (scope : List String) : w.toExpr.isClosed scope = true :=
+    closed_weaken _ w.closed (by simp)
+  simp [reborrowBody, endLifetimeExpr, Expr.letIn, Expr.Closed, Expr.isClosed, Expr.areClosed,
+    Binder.names, Binder.name?, List.filterMap, closedValue]
+
+private theorem reborrow_write_end_read_child (parent child : Lft) (p rhs k : Value)
+    (frame : TypeCtx GF) :
     let original := TypeCtxEntry.hasty p.toExpr (uniqOwnership parent integerOwnership)
     let ret : ContCtxEntry GF := ⟨k, [(parent, [])], 1, fun args =>
-      [original, .hasty args[0].toExpr integerOwnership, frame]⟩
+      [original, .hasty args[0].toExpr integerOwnership] ++ frame⟩
     (⊢ typedBody [] [(child, [parent]), (parent, [])] [ret]
-      [frame, original, .hasty rhs.toExpr integerOwnership]
-      (.letIn .anon (.write .na1 p.toExpr rhs.toExpr)
-        (.letIn .anon endLifetimeExpr
-          (.letIn (.named "result") (.read .na1 p.toExpr) (.app k.toExpr [.var "result"]))))) := by
-  let child := lft_intersect parent ({fresh} : Lft)
+      (frame ++ [original, .hasty rhs.toExpr integerOwnership]) (reborrowBody p rhs k)) := by
   let P : LocalCtx := [(parent, [])]
   let L : LocalCtx := (child, [parent]) :: P
   let intTy := packPointee (copyLayoutSharing (integerLayout (GF := GF))) 1 integerLayout.own_size
@@ -115,7 +124,7 @@ theorem reborrow_write_end_read (parent : Lft) (fresh : AtomicLft) (p rhs k : Va
   let blocked : TypeCtxEntry GF := .blocked p.toExpr child parentOwn
   let argument : TypeCtxEntry GF := .hasty rhs.toExpr integerOwnership
   let ret : ContCtxEntry GF := ⟨k, P, 1, fun args =>
-    [original, .hasty args[0].toExpr integerOwnership, frame]⟩
+    [original, .hasty args[0].toExpr integerOwnership] ++ frame⟩
   let jump := Expr.app k.toExpr [.var "result"]
   let resume := Expr.letIn (.named "result") (.read .na1 p.toExpr) jump
   let endChild := Expr.letIn .anon endLifetimeExpr resume
@@ -129,10 +138,8 @@ theorem reborrow_write_end_read (parent : Lft) (fresh : AtomicLft) (p rhs k : Va
   have closedEnd : endChild.Closed [] := by
     simpa [endChild, endLifetimeExpr, Expr.Closed, Expr.isClosed, Expr.areClosed, Expr.letIn,
       Binder.names, Binder.name?, List.filterMap] using closedResume
-  have included : LocalLifetimeIncl (GF := GF) [] L child parent := by
-    intro q
-    iintro _ !> _
-    iapply lft_intersect_incl_l G.atomicName parent ({fresh} : Lft)
+  have included : LocalLifetimeIncl (GF := GF) [] L child parent :=
+    lctx_lft_incl_local [] L child parent [parent] (by simp [L]) (by simp)
   have childAlive : LocalLifetimeAlive (GF := GF) [] L child := by
     have parentAlive : LocalLifetimeAlive (GF := GF) [] L parent :=
       lctx_lft_alive_local [] L parent [] (by simp [L, P]) (by simp)
@@ -143,35 +150,44 @@ theorem reborrow_write_end_read (parent : Lft) (fresh : AtomicLft) (p rhs k : Va
   have same : eqtype [] L intTy convertedTy := integer_eqtype L
   have pointer := tctx_extract_hasty_reborrow [] L p.toExpr convertedTy intTy parent child [argument]
     included ⟨same.2, same.1⟩
-  have extractPtr : TypeCtxExtractHasty [] L p.toExpr childOwn [frame, original, argument]
-      [frame, blocked, argument] :=
-    tctx_extract_hasty_further [] L p.toExpr childOwn frame pointer
+  have extractPtr : TypeCtxExtractHasty [] L p.toExpr childOwn (frame ++ [original, argument])
+      (frame ++ [blocked, argument]) :=
+    tctx_extract_hasty_frame [] L p.toExpr childOwn frame pointer
   have argSubtype : OwnershipSubtype [] L integerOwnership reversedIntegerOwnership 1 1 :=
     subtype_ownership [] L intTy convertedTy same.1
   have extractArg : TypeCtxExtractHasty [] L rhs.toExpr reversedIntegerOwnership
-      [frame, blocked, argument] [frame, blocked] :=
-    tctx_extract_hasty_frame [] L rhs.toExpr reversedIntegerOwnership [frame, blocked]
-      (tctx_extract_hasty_here [] L rhs.toExpr rhs.toExpr integerOwnership reversedIntegerOwnership
-        [] rfl argSubtype)
+      (frame ++ [blocked, argument]) (frame ++ [blocked]) :=
+    tctx_extract_hasty_frame [] L rhs.toExpr reversedIntegerOwnership frame
+      (tctx_extract_hasty_further [] L rhs.toExpr reversedIntegerOwnership blocked
+        (tctx_extract_hasty_here [] L rhs.toExpr rhs.toExpr integerOwnership reversedIntegerOwnership
+          [] rfl argSubtype))
   have extract := tctx_extract_ctx_hasty [] L p.toExpr childOwn extractPtr
     (tctx_extract_ctx_hasty [] L rhs.toExpr reversedIntegerOwnership extractArg
-      (tctx_extract_ctx_nil [] L [frame, blocked]))
-  change ⊢ typedBody [] L [ret] [frame, original, argument]
+      (tctx_extract_ctx_nil [] L (frame ++ [blocked])))
+  change ⊢ typedBody [] L [ret] (frame ++ [original, argument])
     (.letIn .anon (.write .na1 p.toExpr rhs.toExpr) endChild)
-  iapply type_assign_uniq_extract [] L [ret] _ [frame, blocked] child reversedIntegerOwnership
+  iapply type_assign_uniq_extract [] L [ret] _ (frame ++ [blocked]) child reversedIntegerOwnership
     reversedIntegerLayout.own_size childAlive p.toExpr rhs.toExpr endChild closedEnd extract
-  have unblock : UnblockTctx child [borrowed, frame, blocked] [borrowed, frame, original] := by
-    dsimp only [blocked, original]
-    infer_instance
-  iapply type_endlft [] P [ret] [borrowed, frame, blocked] [borrowed, frame, original] child
-    [parent] resume closedResume unblock
+  have unblockTail (front : TypeCtx GF) :
+      UnblockTctx child (front ++ [blocked]) (front ++ [original]) := by
+    induction front with
+    | nil =>
+      change UnblockTctx child [blocked] [original]
+      dsimp only [blocked, original]
+      infer_instance
+    | cons entry tail ih =>
+      exact unblock_tctx_cons child entry (tail := ih)
+  iapply type_endlft [] P [ret] (borrowed :: (frame ++ [blocked])) (borrowed :: (frame ++ [original]))
+    child [parent] resume closedResume (unblock_tctx_cons child borrowed (tail := unblockTail frame))
   have parentAlive : LocalLifetimeAlive (GF := GF) [] P parent :=
     lctx_lft_alive_local [] P parent [] (by simp [P]) (by simp)
-  have extractParent : TypeCtxExtractHasty [] P p.toExpr parentOwn [borrowed, frame, original]
-      [borrowed, frame] :=
-    tctx_extract_hasty_frame [] P p.toExpr parentOwn [borrowed, frame]
+  have extractParent : TypeCtxExtractHasty [] P p.toExpr parentOwn
+      (borrowed :: (frame ++ [original])) (borrowed :: frame) := by
+    have extract := tctx_extract_hasty_frame [] P p.toExpr parentOwn frame
       (tctx_extract_hasty_here_eq [] P p.toExpr p.toExpr parentOwn [] rfl)
-  iapply type_deref_uniq_extract [] P [ret] _ [borrowed, frame] parent integerOwnership
+    rw [List.append_nil] at extract
+    exact tctx_extract_hasty_further [] P p.toExpr parentOwn borrowed extract
+  iapply type_deref_uniq_extract [] P [ret] _ (borrowed :: frame) parent integerOwnership
     integerOwnership_persistent integer_ownership_has_size parentAlive p.toExpr (.named "result")
     jump closedJump extractParent
   iintro %v
@@ -181,13 +197,76 @@ theorem reborrow_write_end_read (parent : Lft) (fresh : AtomicLft) (p rhs k : Va
     simp [jump, Expr.substBinder, Expr.subst, Expr.substEach, fixed]
   isimp only [bind]
   let result : TypeCtxEntry GF := .hasty v.toExpr integerOwnership
-  have keep : TypeCtxIncl [] P [original, result, borrowed, frame] [original, result, frame] := by
+  have keep : TypeCtxIncl [] P (original :: result :: borrowed :: frame) (original :: result :: frame) := by
     intro tid q
     simp only [typeCtx]
-    iintro _ _ HL ⟨Hparent, Hvalue, _, Hframe, _⟩
+    iintro _ _ HL ⟨Hparent, Hvalue, _, Hframe⟩
     imodintro
     iframe HL Hparent Hvalue Hframe
   iapply typed_body_tctx_incl [] P [ret] keep (.app k.toExpr [v.toExpr])
   exact typed_body_jump [] [ret] ret #v[v] List.mem_cons_self
+
+theorem reborrow_write_end_read (parent : Lft) (fresh : AtomicLft) (p rhs k : Value)
+    (frame : TypeCtxEntry GF) :
+    let child := lft_intersect parent ({fresh} : Lft)
+    let original := TypeCtxEntry.hasty p.toExpr (uniqOwnership parent integerOwnership)
+    let ret : ContCtxEntry GF := ⟨k, [(parent, [])], 1, fun args =>
+      [original, .hasty args[0].toExpr integerOwnership, frame]⟩
+    (⊢ typedBody [] [(child, [parent]), (parent, [])] [ret]
+      [frame, original, .hasty rhs.toExpr integerOwnership]
+      (.letIn .anon (.write .na1 p.toExpr rhs.toExpr)
+        (.letIn .anon endLifetimeExpr
+          (.letIn (.named "result") (.read .na1 p.toExpr) (.app k.toExpr [.var "result"]))))) :=
+  reborrow_write_end_read_child parent (lft_intersect parent ({fresh} : Lft)) p rhs k [frame]
+
+theorem newlft_reborrow_write_end_read (parent : Lft) (p k : Value) (n : Int)
+    (frame : TypeCtx GF) :
+    let original := TypeCtxEntry.hasty p.toExpr (uniqOwnership parent integerOwnership)
+    let ret : ContCtxEntry GF := ⟨k, [(parent, [])], 1, fun args =>
+      [original, .hasty args[0].toExpr integerOwnership] ++ frame⟩
+    (⊢ typedBody [] [(parent, [])] [ret] (frame ++ [original])
+      (.letIn .anon newLifetimeExpr
+        (.letIn .anon (.write .na1 p.toExpr (.lit (.int n)))
+          (.letIn .anon endLifetimeExpr
+            (.letIn (.named "result") (.read .na1 p.toExpr) (.app k.toExpr [.var "result"])))))) := by
+  let P : LocalCtx := [(parent, [])]
+  let original : TypeCtxEntry GF := .hasty p.toExpr (uniqOwnership parent integerOwnership)
+  let ret : ContCtxEntry GF := ⟨k, P, 1, fun args =>
+    [original, .hasty args[0].toExpr integerOwnership] ++ frame⟩
+  let rhs : Value := .lit (.int n)
+  let argument : TypeCtxEntry GF := .hasty rhs.toExpr integerOwnership
+  let body := reborrowBody p rhs k
+  change ⊢ typedBody [] P [ret] (frame ++ [original]) (.letIn .anon newLifetimeExpr body)
+  iapply type_newlft [] P [ret] (frame ++ [original]) [parent] body (reborrow_body_closed p rhs k)
+  iintro %child
+  let L : LocalCtx := (child, [parent]) :: P
+  have addLiteral : TypeCtxIncl [] L (frame ++ [original]) (frame ++ [original, argument]) := by
+    intro tid q
+    have literal : ⊢ typeCtxEntry tid argument := by
+      change ⊢ typeCtxEntry tid (.hasty rhs.toExpr integerOwnership)
+      iapply (tctx_hasty_val' tid rhs.toExpr rhs integerOwnership rfl).mpr
+      iunfold integerOwnership
+      ipureintro
+      exact ⟨n, rfl⟩
+    have add : typeCtx tid (frame ++ [original]) ⊢ typeCtx tid (frame ++ [original, argument]) := by
+      induction frame with
+      | nil =>
+        simp only [List.nil_append, typeCtx]
+        iintro ⟨Hparent, _⟩
+        iframe Hparent
+        isplitl []
+        · iapply literal
+        · itrivial
+      | cons entry tail ih =>
+        simp only [List.cons_append, typeCtx]
+        iintro ⟨Hentry, HT⟩
+        iframe Hentry
+        iapply ih $$ HT
+    iintro _ _ HL HT
+    imodintro
+    iframe HL
+    iapply add $$ HT
+  iapply typed_body_tctx_incl [] L [ret] addLiteral body
+  exact reborrow_write_end_read_child parent child p rhs k frame
 
 end Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Shared.UniqueRef
