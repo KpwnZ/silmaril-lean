@@ -251,6 +251,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .helper .assertEqual => some .assertEqualHelper
   | .helper .assertTrue => some .assertTrueHelper
   | .helper .assertFalse => some .assertFalseHelper
+  | .helper .assertFail => some .assertFailHelper
   | .builtin .hasattr => some .stockHasattr
   | .builtin .isinstance => some .stockIsinstance
   | .helper _ | .builtin _ | .listObject _ => none
@@ -278,6 +279,7 @@ def seededValue : Core.Closure.Value → Value
   | .assertEqualHelper => .helper .assertEqual
   | .assertTrueHelper => .helper .assertTrue
   | .assertFalseHelper => .helper .assertFalse
+  | .assertFailHelper => .helper .assertFail
   | .stockHasattr => .builtin .hasattr
   | .stockIsinstance => .builtin .isinstance
 
@@ -485,7 +487,7 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok .stockObjectClass) | .finished heap (.ok (.stockObject _))
   | .finished heap (.ok .assertEqualHelper) | .finished heap (.ok .assertTrueHelper)
   | .finished heap (.ok .stockTypeClass) | .finished heap (.ok .stockHasattr) | .finished heap (.ok .stockIsinstance)
-  | .finished heap (.ok .assertFalseHelper)
+  | .finished heap (.ok .assertFalseHelper) | .finished heap (.ok .assertFailHelper)
   | .finished heap (.ok (.linkedClass _)) | .finished heap (.ok (.linkedInstance _))
   | .finished heap (.ok (.boundMethod _)) =>
     (.ok ⟨.error .unsupported, none⟩, heap)
@@ -1123,6 +1125,66 @@ def runExceptionalTry {scope : Scope} (space : Namespace) (plan : ExceptionalTry
     ExceptionalTry.Outcome Namespace ModuleFailure :=
   ExceptionalTry.run (ExceptionalTry.runSuite (exceptionalStep heap)) ModuleFailure.isPythonError handlerOperations space plan
 
+def observeFlatCallIn (space : Namespace) (context : CallContext)
+    (destination : Core.Module.Functions.Destination) (name : String)
+    (arguments : List Core.Module.Functions.Operand) : Effect × Heap :=
+  match Core.Module.SeededCall.resolveCall space #v[] (.global name) (arguments.map lowerCallOperand) with
+  | .error error => (acceptObservation destination name ⟨.error error, none⟩, context.heap)
+  | .ok (callee, values) =>
+    let (observed, heap) := invokeFlatCall space context destination callee values
+    match observed with
+    | .ok result => (acceptObservation destination name result heap, heap)
+    | .error error => (⟨.error error, [], none⟩, heap)
+
+structure TryReached where
+  globals : Bindings
+  heap : Heap
+  escaped : List Function
+  calls : List CallEvent
+
+def TryReached.namespaceIn (before : TryReached) (space : Namespace) : Namespace :=
+  { space with moduleGlobals := before.globals }
+
+def settleTryCall (before : TryReached) (space : Namespace) (recordEscape : Bool)
+    (item : Effect) (heap : Heap) : ExceptionalTry.Outcome TryReached ModuleFailure :=
+  let reached := item.reachedNamespace space
+  let rest := { before with globals := reached.moduleGlobals, heap, calls := before.calls ++ item.calls }
+  match item.binding with
+  | .error error => ⟨rest, .error error⟩
+  | .ok binding =>
+    let escaped := match recordEscape, binding with
+      | true, some (_, .function closure) => closure :: rest.escaped
+      | _, _ => rest.escaped
+    ⟨{ rest with globals := (applyBinding reached binding).moduleGlobals, escaped }, .ok ()⟩
+
+def tryCallStep {scope : Scope} (space : Namespace) (context : CallContext) (before : TryReached) :
+    TryStep scope → ExceptionalTry.Outcome TryReached ModuleFailure :=
+  let current := before.namespaceIn space
+  let context := { context with heap := before.heap, escaped := before.escaped }
+  fun
+  | .plain action =>
+    match exceptionalStep before.heap current action with
+    | .ok next => ⟨{ before with globals := next.moduleGlobals }, .ok ()⟩
+    | .error error => ⟨before, .error error⟩
+  | .flat destination name arguments =>
+    let (item, heap) := observeFlatCallIn current context destination name arguments
+    settleTryCall before current true item heap
+  | .nested destination name arguments =>
+    let (item, heap) := observeNestedCallIn current context destination name arguments
+    settleTryCall before current false item heap
+
+def runTryCalls {scope : Scope} (space : Namespace) (context : CallContext)
+    (plan : ExceptionalTry.Plan (TryStep scope)) : ExceptionalTry.Outcome TryReached ModuleFailure :=
+  let operations : ExceptionalTry.HandlerOperations TryReached ModuleFailure :=
+    { testClass := fun before => matchHandler (before.namespaceIn space)
+      bindCaught := fun before name pending =>
+        (bindCaught (before.namespaceIn space) name pending).map
+          (fun reached => { before with globals := reached.moduleGlobals })
+      unbind := fun before name =>
+        { before with globals := ((before.namespaceIn space).unbindGlobal name).moduleGlobals } }
+  ExceptionalTry.run (ExceptionalTry.runReachedSuite (tryCallStep space context))
+    ModuleFailure.isPythonError operations ⟨space.moduleGlobals, context.heap, context.escaped, []⟩ plan
+
 def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruction : Instruction scope)
     (lists : ListHeap := .empty) : Effect × Heap :=
   match instruction with
@@ -1130,6 +1192,10 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .exceptionalTry plan =>
     let outcome := runExceptionalTry space plan context.heap
     (⟨outcome.completion.map (fun _ => none), [], some outcome.reached.moduleGlobals⟩, context.heap)
+  | .tryCalls plan =>
+    let outcome := runTryCalls space context plan
+    (⟨outcome.completion.map (fun _ => none), outcome.reached.calls, some outcome.reached.globals⟩,
+      outcome.reached.heap)
   | .bindText name value => (⟨.ok (some (name, .text value)), [], none⟩, context.heap)
   | .bindDictionary name display =>
     let (object, heap) := context.heap.materializeDictionary display
@@ -1162,14 +1228,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .publish name function =>
     let resolved := Core.Closure.Dispatch.resolve context.table function.ref
     (⟨(resolved.map fun _ => some (name, .function function.closure)).mapError .publicationFault, [], none⟩, context.heap)
-  | .call destination name arguments =>
-    match Core.Module.SeededCall.resolveCall space #v[] (.global name) (arguments.map lowerCallOperand) with
-    | .error error => (acceptObservation destination name ⟨.error error, none⟩, context.heap)
-    | .ok (callee, values) =>
-      let (observed, heap) := invokeFlatCall space context destination callee values
-      match observed with
-      | .ok result => (acceptObservation destination name result heap, heap)
-      | .error error => (⟨.error error, [], none⟩, heap)
+  | .call destination name arguments => observeFlatCallIn space context destination name arguments
   | .callTupleIdentity destination name test => observeTupleIdentityCall space context destination name test
   | .callTupleFromListDisplay destination contents outer =>
     (observeTupleFromListDisplayCall space context destination contents outer lists).1
@@ -1214,6 +1273,15 @@ def runInstructionsIn {scope : Scope} (space : Namespace) (context : CallContext
     (instructions : List (Instruction scope)) (lists : ListHeap := .empty) : Observation :=
   match instructions with
   | [] => ⟨space, .ok (), [], context.heap, lists⟩
+  | .tryCalls plan :: rest =>
+    let outcome := runTryCalls space context plan
+    let reached := outcome.reached
+    let residual := reached.namespaceIn space
+    match outcome.completion with
+    | .error error => ⟨residual, .error error, reached.calls, reached.heap, lists⟩
+    | .ok () =>
+      let tail := runInstructionsIn residual { context with heap := reached.heap, escaped := reached.escaped } rest lists
+      { tail with calls := reached.calls ++ tail.calls }
   | instruction :: rest =>
     let ((item, heap), updatedLists) := effectWithLists space context instruction lists
     let reached := item.reachedNamespace space

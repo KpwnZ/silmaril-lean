@@ -255,7 +255,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .float64 _ => some "float"
   | .text _ => some "str"
   | .none => some "NoneType"
-  | .function _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper => some "function"
+  | .function _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper => some "function"
   | .boundMethod _ => some "method"
   | .tuple _ | .tupleObject _ => some "tuple"
   | .dictionary _ => some "dict"

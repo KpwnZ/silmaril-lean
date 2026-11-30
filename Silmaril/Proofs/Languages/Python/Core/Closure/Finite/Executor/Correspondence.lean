@@ -440,6 +440,7 @@ private theorem invokeNative_project (rows : CodeRows) (heap : HeapTable) (calle
   | assertEqual => exact immediateCall_project heap caller stack arguments .assertEqual
   | assertTrue => exact immediateCall_project heap caller stack arguments .assertTrue
   | assertFalse => exact immediateCall_project heap caller stack arguments .assertFalse
+  | assertFail => exact immediateCall_project heap caller stack arguments .assertFail
   | stockHasattr => exact immediateCall_project heap caller stack arguments .stockHasattr
   | stockIsinstance => exact immediateCall_project heap caller stack arguments .stockIsinstance
 

@@ -44,9 +44,15 @@ inductive Argument where
   | attribute (read : Attribute)
   | attributeCall (read : Attribute) (arguments : List Core.Module.Functions.Operand)
 
+inductive TryStep (scope : Scope) where
+  | plain (step : ExceptionalTry.Step scope)
+  | flat (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Core.Module.Functions.Operand)
+  | nested (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Argument)
+
 inductive Instruction (scope : Scope) where
   | scalar (action : ModuleEntry.Action scope)
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
+  | tryCalls (plan : ExceptionalTry.Plan (TryStep scope))
   | bindText (name : String) (value : Core.Text)
   | bindDictionary (name : String) (display : List Core.Module.Dictionary.Entry)
   | readDictionary (name : String) (test : Core.Module.Dictionary.Get)
@@ -120,6 +126,15 @@ def destination {scope : Scope} : Functions.Destination scope → Core.Module.Fu
   | .store name _ => .bindGlobal name
   | .assertion => .assert
 
+def lowerTryStep {scope : Scope} : ExceptionalTry.CallStep scope → Except CompileError (TryStep scope)
+  | .plain step => .ok (.plain step)
+  | .flat target name _ operands =>
+    (operands.mapM callOperand?).elim (.error .callOperand) fun arguments =>
+      .ok (.flat (destination target) name arguments)
+  | .nested target name _ operands =>
+    (operands.mapM callArgument?).elim (.error .callOperand) fun arguments =>
+      .ok (.nested (destination target) name arguments)
+
 /-- The literal belongs to the function's linked entry. The zero-positional
 binder must succeed before this store initializes the keyword-only local. -/
 def initializeKeywordDefault {layout : Layout} (code : Compile.Closure.Body.Code layout) :
@@ -136,6 +151,10 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) : L
   | .exceptionalTry plan :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest
     return (.exceptionalTry plan :: instructions, blocks)
+  | .tryCalls plan :: rest => do
+    let lowered ← plan.mapM lowerTryStep
+    let (instructions, blocks) ← lowerInstructions tree next rest
+    return (.tryCalls lowered :: instructions, blocks)
   | .bindText name _ value :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest
     return (.bindText name value :: instructions, blocks)
@@ -274,7 +293,7 @@ def tupleBinding (session : Session) : Option Core.Module.TupleDispatch.TypeBind
     | .int _ | .bool _ | .float64 _ | .text _ | .tuple _ | .tupleObject _
     | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObject _ => .nonCallable
     | .linkedInstance _ => .nonCallable
-    | .exceptionClass _ | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr | .stockIsinstance => .outsideProfile
+    | .exceptionClass _ | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance => .outsideProfile
 
 def tupleLookup (session : Session) : TupleChain.Lookup :=
   ⟨fun _ => tupleBinding session, fun name => (session.globals name).map TupleChain.Compared.ofClosure⟩
@@ -366,9 +385,20 @@ def prepareChainedCall (session : Session) (destination : Core.Module.Functions.
   prepareNestedCallWith session destination arguments fun callee body =>
     .call callee (.readGlobal factory) (inputs.map Core.Module.Functions.Operand.lower) body
 
+inductive TryPhase (scope : Scope) where
+  | body (handlers : List (ExceptionalTry.Arm (TryStep scope))) (otherwise cleanup : List (TryStep scope))
+  | arm (cleanup : List (TryStep scope)) (target : Option String)
+  | cleanup (pending : Completion)
+
+inductive TryState (scope : Scope) where
+  | suite (session : Session) (steps : List (TryStep scope)) (phase : TryPhase scope)
+  | calling (invocation : Invocation) (steps : List (TryStep scope)) (phase : TryPhase scope)
+  | done (session : Session) (completion : Completion)
+
 inductive State (scope : Scope) where
   | ready (session : Session) (instructions : List (Instruction scope))
   | calling (invocation : Invocation) (remaining : List (Instruction scope))
+  | trying (progress : TryState scope) (remaining : List (Instruction scope))
   | finished (session : Session) (completion : Completion)
 
 def checkAssertion {scope : Scope} (session : Session) (operand : Operand scope)
@@ -393,7 +423,7 @@ def Completion.isPythonError : Completion → Bool
 def raiseValue : Value → ExceptionalTry.RaiseValue
   | .exceptionClass kind => .stockClass kind
   | .exceptionInstance value => .exceptionInstance value
-  | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr | .stockIsinstance => .otherCallable
+  | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance => .otherCallable
   | _ => .nonCallable
 
 def raiseText? : Value → Option Core.Text
@@ -432,6 +462,51 @@ def handlerOperations : ExceptionalTry.HandlerOperations Session Completion :=
 def runExceptionalTry {scope : Scope} (session : Session) (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope)) :
     ExceptionalTry.Outcome Session Completion :=
   ExceptionalTry.run (ExceptionalTry.runSuite exceptionalStep) Completion.isPythonError handlerOperations session plan
+
+def tryCleanup {scope : Scope} (session : Session) (completion : Completion)
+    (cleanup : List (TryStep scope)) : TryState scope :=
+  if !cleanup.isEmpty && (completion == .normal || completion.isPythonError) then
+    .suite session cleanup (.cleanup completion)
+  else .done session completion
+
+def finishTrySuite {scope : Scope} (session : Session) (completion : Completion) : TryPhase scope → TryState scope
+  | .body handlers otherwise cleanup =>
+    if completion == .normal then .suite session otherwise (.arm cleanup none)
+    else if completion.isPythonError then
+      match ExceptionalTry.selectHandler matchHandler session completion handlers with
+      | .ok none => tryCleanup session completion cleanup
+      | .error failure => tryCleanup session failure cleanup
+      | .ok (some selected) =>
+        let bound := selected.target.elim (.ok session) fun name => bindCaught session name completion
+        match bound with
+        | .ok before => .suite before selected.body (.arm cleanup selected.target)
+        | .error failure => tryCleanup session failure cleanup
+    else .done session completion
+  | .arm cleanup target => tryCleanup (target.elim session session.unbindGlobal) completion cleanup
+  | .cleanup pending => .done session (if completion == .normal then pending else completion)
+
+def advanceTry {scope : Scope} (table : CodeTable) : TryState scope → List Event × TryState scope
+  | .done session completion => ([], .done session completion)
+  | .suite session [] phase => ([], finishTrySuite session .normal phase)
+  | .suite session (step :: rest) phase =>
+    match step with
+    | .plain action =>
+      ([], match exceptionalStep session action with
+        | .ok reached => .suite reached rest phase
+        | .error failure => finishTrySuite session failure phase)
+    | .flat destination name arguments =>
+      ([], .calling (session.prepareCall destination (.readGlobal name) arguments) rest phase)
+    | .nested destination name arguments =>
+      ([], .calling (prepareNestedCall session destination name arguments) rest phase)
+  | .calling invocation rest phase =>
+    let (events, reached) := invocation.runPrefix table 1
+    (events, match reached.finish? with
+      | none => .calling reached rest phase
+      | some observed => match observed.completion with
+        | .returned _ => .suite observed.residual rest phase
+        | .raised error => finishTrySuite observed.residual (.raised error) phase
+        | .assertionError => finishTrySuite observed.residual .assertionError phase
+        | .fault fault => finishTrySuite observed.residual (.executorFault fault) phase)
 
 inductive VarNamesFailure where
   | unsupportedReceiver
@@ -563,6 +638,8 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
       ([], match outcome.completion with
         | .ok () => .ready outcome.reached rest
         | .error error => .finished outcome.reached error)
+    | .tryCalls plan =>
+      ([], .trying (.suite session plan.body (.body plan.handlers plan.otherwise plan.cleanup)) rest)
     | .bindText name value => ([], .ready (session.bindGlobal name (.text value)) rest)
     | .bindDictionary name display => ([], .ready (bindDictionary session name display) rest)
     | .readDictionary name test => ([], match Core.Closure.evalDictionaryGet session.heap session.globals test with
@@ -628,6 +705,12 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
       let invocation := prepareNestedCallWith session destination arguments fun callee body =>
         .store callee read.lower body
       ([], .calling invocation rest)
+  | .trying progress rest =>
+    let (events, reached) := advanceTry table progress
+    (events, match reached with
+      | .done session .normal => .ready session rest
+      | .done session failure => .finished session failure
+      | current => .trying current rest)
   | .calling invocation rest =>
     let (log, residual) := invocation.runPrefix table 1
     (log, match residual.finish? with

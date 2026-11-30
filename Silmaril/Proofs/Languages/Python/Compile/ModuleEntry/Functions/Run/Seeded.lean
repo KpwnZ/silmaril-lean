@@ -247,19 +247,23 @@ theorem preserves_builtins {scope : Languages.Python.Source.Scope} (space : Name
   induction instructions generalizing space context lists with
   | nil => rfl
   | cons instruction rest ih =>
-    have reached : ((effectWithLists space context instruction lists).1.1.reachedNamespace space).builtins =
-        space.builtins := by
-      simp only [Effect.reachedNamespace]
-      split <;> rfl
-    cases selected : (effectWithLists space context instruction lists).1.1.binding with
-    | error error => simpa [runInstructionsIn, selected] using reached
-    | ok binding =>
-      cases binding with
-      | none => simpa [runInstructionsIn, selected, ih, applyBinding] using reached
-      | some assignment =>
-        obtain ⟨name, value⟩ := assignment
-        simpa [runInstructionsIn, selected, ih, applyBinding, Namespace.bind_preserves_builtins] using reached
-
+    cases instruction <;> simp only [runInstructionsIn]
+    case tryCalls plan =>
+      split <;> simp [ih, TryReached.namespaceIn]
+    all_goals
+      split
+      · simp [Effect.reachedNamespace]
+        split <;> rfl
+      · rw [ih]
+        rename_i binding _
+        cases binding with
+        | none =>
+          simp [Effect.reachedNamespace]
+          split <;> rfl
+        | some pair =>
+          obtain ⟨name, value⟩ := pair
+          simp [Effect.reachedNamespace, Namespace.bind_preserves_builtins]
+          split <;> rfl
 
 theorem run_directDiscard {scope : Source.Scope} {space : Namespace} {context : CallContext}
     {name : String} {closure : Function} {rest : List (Instruction scope)}
@@ -277,7 +281,7 @@ theorem run_directDiscard {scope : Source.Scope} {space : Namespace} {context : 
       | .faulted heap _ fault => ⟨space, .error (.directCallFault fault), [], heap, Core.Module.ListHeap.empty⟩
       | .running heap .. | .delivering heap .. | .receiving heap .. =>
         ⟨space, .error .directCallFuelExhausted, [], heap, Core.Module.ListHeap.empty⟩ := by
-  simp [runInstructionsIn, effectWithLists, effect, Core.Module.SeededCall.resolveCall,
+  simp [runInstructionsIn, effectWithLists, effect, observeFlatCallIn, Core.Module.SeededCall.resolveCall,
     Core.Module.SeededCall.Operand.eval, found, Core.Module.SeededCall.Operand.evalList,
     Except.bind, Except.map, invokeFlatCall, admitted]
   generalize (callbackInvocation space context.heap closure |>.runPrefix context.table context.fuel).2.state =
@@ -292,7 +296,7 @@ theorem run_directDiscard_unsupported {scope : Source.Scope} {space : Namespace}
     (rejected : context.acceptsPublishedCall closure = false) :
     runInstructionsIn space context (.call .discard name [] :: rest) =
       ⟨space, .error .unsupported, [⟨name, ⟨.error .unsupported, none⟩⟩], context.heap, Core.Module.ListHeap.empty⟩ := by
-  simp [runInstructionsIn, effectWithLists, effect, Core.Module.SeededCall.resolveCall,
+  simp [runInstructionsIn, effectWithLists, effect, observeFlatCallIn, Core.Module.SeededCall.resolveCall,
     Core.Module.SeededCall.Operand.eval, found, Core.Module.SeededCall.Operand.evalList,
     Except.bind, Except.map, Except.mapError, invokeFlatCall, rejected, acceptObservation, ModuleFailure.ofCall]
 
@@ -358,7 +362,7 @@ theorem run_factory_unrecorded {scope : Source.Scope} {space : Namespace} {conte
   have deniedClass : context.classFactoryOrigin closure = .other := by
     simp [CallContext.classFactoryOrigin, unpublished]
   cases operands : factoryOperands values <;>
-    simp [runInstructionsIn, effectWithLists, effect, resolved, invokeFlatCall, operands, denied, deniedTuple, deniedClass,
+    simp [runInstructionsIn, effectWithLists, effect, observeFlatCallIn, resolved, invokeFlatCall, operands, denied, deniedTuple, deniedClass,
       invokePublishedFloat, unpublished, acceptObservation, ModuleFailure.ofCall, Except.bind, Except.mapError]
 
 theorem run_factory {scope : Source.Scope} {space : Namespace} {context : CallContext}
@@ -382,7 +386,7 @@ theorem run_factory {scope : Source.Scope} {space : Namespace} {context : CallCo
       | .faulted heap _ fault => ⟨space, .error (.directCallFault fault), [], heap, Core.Module.ListHeap.empty⟩
       | .running heap .. | .delivering heap .. | .receiving heap .. =>
         ⟨space, .error .directCallFuelExhausted, [], heap, Core.Module.ListHeap.empty⟩ := by
-  simp only [runInstructionsIn, effectWithLists, effect, resolved, invokeFlatCall, profile, admitted, ite_true]
+  simp only [runInstructionsIn, effectWithLists, effect, observeFlatCallIn, resolved, invokeFlatCall, profile, admitted, ite_true]
   generalize ordinaryCall space context closure operands = state
   cases state with
   | finished heap result =>
@@ -407,7 +411,7 @@ theorem run_class_factory {scope : Source.Scope} {space : Namespace} {context : 
       let tail := runInstructionsIn (space.bindGlobal target (.linkedClass definition))
         { context with heap } rest
       { tail with calls := ⟨name, ⟨.ok (.linkedClass definition), none⟩⟩ :: tail.calls } := by
-  simp only [runInstructionsIn, effectWithLists, effect, resolved, invokeFlatCall, profile, noClosure,
+  simp only [runInstructionsIn, effectWithLists, effect, observeFlatCallIn, resolved, invokeFlatCall, profile, noClosure,
     noTuple, Bool.false_eq_true, ite_false, origin, finished, observeClassFactory, live, ite_true]
   rfl
 
