@@ -31,6 +31,12 @@ theorem eval_prepared_call {layout : Layout} {globals : GlobalLookup} {heap : He
       | .error failure reached => .error failure reached :=
   Proofs.Languages.Python.Core.Closure.Executor.eval_prepared_call callee arguments
 
+theorem stepWith_iff {table : CodeTable} {globals : GlobalLookup} {builder : Class.Builder}
+    {source target : State} {label : Option Event} :
+    StepWith table globals builder source label target ↔ advanceWith table globals builder source = some (label, target) :=
+  ⟨Proofs.Languages.Python.Core.Closure.Executor.advance_of_step,
+    Proofs.Languages.Python.Core.Closure.Executor.step_of_advance⟩
+
 theorem stepIn_iff {table : CodeTable} {globals : GlobalLookup} {source target : State} {label : Option Event} :
     StepIn table globals source label target ↔ advanceIn table globals source = some (label, target) :=
   ⟨Proofs.Languages.Python.Core.Closure.Executor.advance_of_step,
@@ -44,10 +50,16 @@ theorem step_deterministic {table : CodeTable} {source left right : State} {a b 
     (first : Step table source a left) (second : Step table source b right) : (a, left) = (b, right) :=
   Option.some.inj ((step_iff.mp first).symm.trans (step_iff.mp second))
 
+theorem runWith_path (table : CodeTable) (globals : GlobalLookup) (builder : Class.Builder)
+    (fuel : Nat) (source : State) :
+    (labelledWith table globals builder).Path source
+      (runPrefixWith table globals builder fuel source).1 (runPrefixWith table globals builder fuel source).2 :=
+  Proofs.Languages.Python.Core.Closure.Executor.run_path table globals builder fuel source
+
 theorem runIn_path (table : CodeTable) (globals : GlobalLookup) (fuel : Nat) (source : State) :
     (labelledIn table globals).Path source
       (runPrefixIn table globals fuel source).1 (runPrefixIn table globals fuel source).2 :=
-  Proofs.Languages.Python.Core.Closure.Executor.run_path table globals fuel source
+  runWith_path table globals .missing fuel source
 
 theorem run_path (table : CodeTable) (fuel : Nat) (source : State) :
     (labelled table).Path source (runPrefix table fuel source).1 (runPrefix table fuel source).2 :=

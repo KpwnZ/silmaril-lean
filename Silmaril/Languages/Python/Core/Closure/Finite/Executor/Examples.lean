@@ -67,8 +67,8 @@ private def propagate : Closure.Executor.State := .delivering residual.project [
 private theorem deliveryRun :
     (semantic table.project).Execution deliver.project [some (.resume result), none]
       propagate [deliver.project, receive, propagate] :=
-  .stepL (Closure.Executor.StepIn.resume _ caller [older] result)
-    (.stepL (Closure.Executor.StepIn.receiveError _ caller [older] (.unboundLocal 1)) (.refl _))
+  .stepL (Closure.Executor.StepWith.resume _ caller [older] result)
+    (.stepL (Closure.Executor.StepWith.receiveError _ caller [older] (.unboundLocal 1)) (.refl _))
 
 example : ∃ final states,
     (presented table).Execution deliver [some (.resume result), none] final states ∧
