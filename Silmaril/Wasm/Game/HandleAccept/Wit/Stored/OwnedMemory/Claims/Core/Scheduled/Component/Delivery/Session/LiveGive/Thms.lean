@@ -63,7 +63,7 @@ theorem JournalInterleaving.live_stopped_give (site : PayloadRoot.Site grow sig 
       Steps profile ready (specDispatch ready (LiveDispatch.host bindings (hostWithComponent bindings callees)))
         (HostFrame.replace start incoming) (leading ++ installed ++ canonLabels) (HostFrame.replace reference after) ∧
       PayloadPrefix.visible (leading ++ entryLabels ++ checkLabels) = PayloadPrefix.visible (leading ++ installed ++ canonLabels) ∧
-      reached.store = (HostFrame.replace reference after).store :=
+      PayloadPrefix.storePair reached = PayloadPrefix.storePair (HostFrame.replace reference after) :=
   Silmaril.Proofs.Wasm.Game.HandleAccept.Wit.OwnedMemory.Claims.Delivery.LiveGive.stopped
     site linked between roots entry stop sameStore seen checked canonical agreement observes
 
@@ -128,7 +128,8 @@ theorem LiveSession.runs {incoming actions finish}
       Run profile ready (hostWithComponent bindings callees) start actions checkLabels finish ∧
       Steps profile ready (specDispatch ready (LiveDispatch.host bindings (hostWithComponent bindings callees)))
         (HostFrame.replace start incoming) canonLabels reference ∧
-      PayloadPrefix.visible checkLabels = PayloadPrefix.visible canonLabels ∧ finish.store = reference.store :=
+      PayloadPrefix.visible checkLabels = PayloadPrefix.visible canonLabels ∧
+      PayloadPrefix.storePair finish = PayloadPrefix.storePair reference :=
   Silmaril.Proofs.Wasm.Game.HandleAccept.Wit.OwnedMemory.Claims.Delivery.LiveGive.sessionRuns session
 
 end Silmaril.Wasm.Game.HandleAccept.Wit.Stored.OwnedMemory.Claims.Core.Scheduled.ComponentCall.Delivery.FiniteSession
