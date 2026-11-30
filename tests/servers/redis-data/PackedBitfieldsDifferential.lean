@@ -50,6 +50,7 @@ private def jsonReply : Reply → Json
   | .ok => .str "OK"
   | .null => .null
   | .nullArray => Json.mkObj [("nullArray", .bool true)]
+  | .status text => .str text
   | .bulk value => Json.mkObj [("bulk", jsonBytes value)]
   | .integer value => toJson value
   | .array items => toJson (items.attach.map fun ⟨item, _⟩ => jsonReply item)

@@ -91,6 +91,7 @@ inductive Error where
   | streamIDNotIncreasing
   | streamInvalidStart
   | streamInvalidEnd
+  | sameObject
   deriving DecidableEq, Repr
 
 /-- Logical reply, distinguishing a null scalar, a null array, and empty values. -/
@@ -102,6 +103,7 @@ inductive Reply where
   | array (items : List Reply)
   | nullArray
   | score (value : SortedSets.Score)
+  | status (text : String)
   deriving BEq, Repr
 
 abbrev Response := Except Error Reply
