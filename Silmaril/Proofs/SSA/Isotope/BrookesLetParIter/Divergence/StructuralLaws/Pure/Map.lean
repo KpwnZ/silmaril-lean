@@ -14,6 +14,7 @@ namespace Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.StructuralLaw
 open Silmaril.Isotope
 open Silmaril.Isotope.BrookesLetParIter
 open Silmaril.Isotope.BrookesLetParIter.Divergence
+open Lowered.MutuallySimulates (refl)
 open Silmaril.Isotope.LetIter.ProofRelevant.Semantics
 open Silmaril.Semantics.Brookes.Divergence
 
@@ -29,12 +30,13 @@ private theorem map_at_return {R S : Type} (p : Lowered R) (f : R → S) :
 Only the dispatches after a return need to be erased. -/
 private theorem map_schedule {R S T V : Type} (p : Lowered R) (q : Lowered S)
     (f : R → T) (g : S → V) :
-    (parallel (p.bind fun a => .returning (f a)) (q.bind fun b => .returning (g b))).MutuallySimulates
-      ((parallel p q).bind fun ab => .returning (f ab.1, g ab.2)) :=
-  trans (parallel_congr (map_at_return p f) (map_at_return q g))
-    (symm (q := parallel (mapReturn p f) (mapReturn q g))
-      (Machine.compare_return_extension (Machine.parallel_map_return_iso p.machine q.machine f g)
-        (fun ab => Machine.SilentReturn.returning (f ab.1, g ab.2)) (p.entry, q.entry)))
+    ((p.bind fun a => .returning (f a)).parallel (q.bind fun b => .returning (g b))).MutuallySimulates
+      ((p.parallel q).bind fun ab => .returning (f ab.1, g ab.2)) := by
+  have joined : ((p.parallel q).bind fun ab => .returning (f ab.1, g ab.2)).MutuallySimulates
+      ((mapReturn p f).parallel (mapReturn q g)) :=
+    Machine.compare_return_extension (Machine.parallel_map_return_iso p.machine q.machine f g)
+      (fun ab => Machine.SilentReturn.returning (f ab.1, g ab.2)) (p.entry, q.entry)
+  exact ((map_at_return p f).parallel (map_at_return q g)).trans joined.symm
 
 variable {ν : Type} [DecidableEq ν] {Γ : Ctx ν SCType} {n : Nat} {β : BoundCtx SCType n}
   {A B C D : SCType}
@@ -74,7 +76,7 @@ theorem lower_map_of {a b : LetParIter.Tm ν Instr n} {f g : LetParIter.Tm ν In
   let joined (ab : value A × value B) :=
     (lower (LetParIter.Typing.leftResult (B := B) df) γ ((ρ, ab.1), ab.2)).bind fun c =>
       (lower (LetParIter.Typing.underBinder (X := A) dg) γ ((ρ, ab.1), ab.2)).bind fun d => .returning (c, d)
-  change (parallel (p.bind left) (q.bind right)).MutuallySimulates ((parallel p q).bind joined)
+  change ((p.bind left).parallel (q.bind right)).MutuallySimulates ((p.parallel q).bind joined)
   have leftReturns (a) : (left a).MutuallySimulates (.returning (f' a)) :=
     Classical.choose_spec (hf a)
   have rightReturns (b) : (right b).MutuallySimulates (.returning (g' b)) :=
@@ -82,8 +84,8 @@ theorem lower_map_of {a b : LetParIter.Tm ν Instr n} {f g : LetParIter.Tm ν In
   have joinedReturns (ab : value A × value B) :
       (joined ab).MutuallySimulates (.returning (f' ab.1, g' ab.2)) := by
     simp only [joined, lower_leftResult, lower_underBinder]
-    exact trans (bind_after_return (leftReturns ab.1) _) (bind_after_return (rightReturns ab.2) _)
-  exact trans (parallel_congr (bind_congr (refl p) leftReturns) (bind_congr (refl q) rightReturns))
-    (trans (map_schedule p q f' g') (symm (bind_congr (refl _) joinedReturns)))
+    exact (bind_after_return (leftReturns ab.1) _).trans (bind_after_return (rightReturns ab.2) _)
+  exact (((refl p).bind leftReturns).parallel ((refl q).bind rightReturns)).trans
+    ((map_schedule p q f' g').trans ((refl (p.parallel q)).bind joinedReturns).symm)
 
 end Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.StructuralLaws.Pure
