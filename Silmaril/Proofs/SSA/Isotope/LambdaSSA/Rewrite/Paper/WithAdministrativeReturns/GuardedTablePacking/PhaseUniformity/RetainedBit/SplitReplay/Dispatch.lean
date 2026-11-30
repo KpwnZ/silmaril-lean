@@ -84,6 +84,9 @@ private theorem const_comp {A B D : Ty Empty} {a b : Tm Instr}
   apply compose_eq _ _ _
   exact congrArg (Region.br 0) comm
 
+theorem dropUnit_idem : dropUnit (A := U) ≫ dropUnit = dropUnit :=
+  const_comp .unit .unit rfl .unit
+
 theorem choose_eq {A : Ty Empty} (b : Bool) : choose (A := A) b = dropUnit ≫ injectBit b := by
   cases b
   · exact branch_inl_arrow (B := U) (.unit : Tm.BranchValue [A] (.unit : Tm Instr) U)

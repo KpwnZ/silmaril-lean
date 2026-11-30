@@ -1,5 +1,6 @@
 module
 
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.Nested.Thms
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.Reflection.TwoExitPoll.MinimalRepair.Thms
@@ -860,6 +861,74 @@ example (q : Bool) : prefixObserve loop.source q = prefixObserve (loop.outlined 
   loop.prefix_outlined 0 q
 
 end FiniteRequestTrees
+
+namespace RankedSilent
+
+open RetainedBit.FiniteTrees (rootEntry push emptyHistory)
+open RetainedBit.FiniteTrees.Silent (Table)
+
+/-- Written order: silent entry, request, silent bit flip.
+The public inputs exercise a request entry and a direct ordered return. -/
+private def loop : RetainedBit.FiniteTrees.Silent.Table 0 1 3 where
+  layout := finSumFinEquiv.trans (Equiv.swap (0 : Fin 3) 1)
+  start := 0
+  opcode _ := true
+  query _ h := h 0
+  left _ := .stop fun h => .jump 2 (h 1)
+  right _ := .stop fun h => .exit (if h 0 then 0 else 1) (h 1)
+  silent i b := if i = 0 then
+    (if b then .exit 2 false else .jump 2 false)
+    else .jump 1 (!b)
+  rank s := if s.1 = 0 then 1 else 0
+  falls := by decide
+
+private theorem entry_pos : loop.layout.symm 0 = .inr 0 := by decide
+private theorem flip_pos : loop.layout.symm 2 = .inr 1 := by decide
+
+private theorem chase_flip (q : Bool) : loop.chase (1,q) = .jump 0 (!q) := by
+  rw [Table.chase.eq_def]
+  rfl
+
+private theorem first_false : loop.resolve (.jump 0 false) = .jump 0 true := by
+  rw [Table.resolve, entry_pos]
+  change loop.chase (0,false) = _
+  rw [Table.chase.eq_def]
+  change loop.chase (1,false) = _
+  exact chase_flip false
+
+private theorem first_true : loop.resolve (.jump 0 true) = .exit 2 false := by
+  rw [Table.resolve, entry_pos]
+  change loop.chase (0,true) = _
+  rw [Table.chase.eq_def]
+  rfl
+
+example : loop.seed 0 false = .jump (rootEntry loop.visible 0 true) := by
+  simp only [RetainedBit.FiniteTrees.Silent.Table.seed, first_false]
+example : loop.seed 0 true = .exit 2 false := by
+  simp only [RetainedBit.FiniteTrees.Silent.Table.seed, first_true]
+
+example : (loop.program 1).close (push emptyHistory true) = .ask true true
+    (.stop (.jump 2 true)) (.stop (.jump 2 true)) (.stop (.exit 1 true)) (.stop (.exit 0 true)) := rfl
+
+-- The original backedge enters the silent block with true. After
+-- forwarding, the first request instead resumes with false.
+example : loop.silent 1 true = .jump 1 false := by decide
+example : loop.visible.residual.action (rootEntry loop.visible 0 true) false false =
+    .jump (rootEntry loop.visible 0 false) := by
+  change loop.visible.route (.stop (loop.resolve (.jump 2 true))) = _
+  rw [Table.resolve, flip_pos]
+  change loop.visible.route (.stop (loop.chase (1,true))) = _
+  rw [chase_flip]
+  rfl
+example : loop.visible.residual.action (rootEntry loop.visible 0 false) true false = .exit 1 false := rfl
+
+example : WithGuardedTablePacking.Eqv false [Bit] loop.source (loop.normalized 0) (Bits 3) :=
+  loop.normalize_replay 0
+
+example (b : Bool) : prefixObserve loop.source b = prefixObserve (loop.normalized 0) b :=
+  loop.prefix_normalized 0 b
+
+end RankedSilent
 
 end RetainedBitSpecialization
 

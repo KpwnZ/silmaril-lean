@@ -73,10 +73,14 @@ theorem new_entry_typed (entry : Bool → Fin n) :
 noncomputable def oldReadback (t : Table K m) (i : Fin (K+1)) :=
   bitsReadback i t.dispatch_typed
 
+@[expose] noncomputable def unitsReadbackFor {entry : Region Instr}
+    (he : ValueBranches [Bit] entry (Units n ++ Bits m)) {blocks : Fin n → Region Instr}
+    (hb : ∀ j, ValueBranches [U,Bit] (blocks j) (Units n ++ Bits m)) :=
+  packedReadbackRep (unitParams n) (tagExits_entry (unitParams n) he) (tagExits_row (unitParams n) hb)
+
 @[expose] noncomputable def unitsReadback (entry : Bool → Fin n) {blocks : Fin n → Region Instr}
     (hb : ∀ j, ValueBranches [U,Bit] (blocks j) (Units n ++ Bits m)) :=
-  packedReadbackRep (unitParams n) (tagExits_entry (unitParams n) (new_entry_typed (m := m) entry))
-    (tagExits_row (unitParams n) hb)
+  unitsReadbackFor (new_entry_typed (m := m) entry) hb
 
 noncomputable def newReadback (t : Table K m) (i : Fin (K+1)) :=
   unitsReadback (fun q => residualIndex (i,q)) (fun j => t.splitBlock_typed (residualState j))
@@ -109,25 +113,28 @@ private theorem old_readback (t : Table K m) (i : Fin (K+1)) :
     ofRegion (oldReadback t i).property = bitTag i ≫ iterate (oldStep t) :=
   literal_bits_entry i (oldTree t) t.dispatch_typed (written_old t)
 
-private abbrev Capt (n : Nat) := Silmaril.product Bit (packedExitType (Units n))
+abbrev Capt (n : Nat) := Silmaril.product Bit (packedExitType (Units n))
 
 private noncomputable def newEntryArrow (entry : Bool → Fin n) (m : Nat) :
     Obj Bit ⟶ Obj (Silmaril.coprod (ResultTy m) (Capt n)) :=
   ofRegion (entry_route (unitParams n) (tagExits_entry (unitParams n) (new_entry_typed (m := m) entry)))
 
-private theorem new_readback_factor (entry : Bool → Fin n)
+theorem units_readback_factor {entry : Region Instr}
+    (he : ValueBranches [Bit] entry (Units n ++ Bits m))
     (rows : Fin n → Tree (Units n) m U) {blocks : Fin n → Region Instr}
     (hblocks : ∀ j, ValueBranches [U,Bit] (blocks j) (Units n ++ Bits m))
     (written : ∀ j, (rows j).written = blocks j) :
-    ofRegion (unitsReadback entry hblocks).property = newEntryArrow entry m ≫
+    ofRegion (unitsReadbackFor he hblocks).property =
+      ofRegion (entry_route (unitParams n) (tagExits_entry (unitParams n) he)) ≫
       sumDesc (𝟙 (Obj Y)) (productSnd (Obj Bit) (Obj (packedExitType (Units n))) ≫ iterate (unitsStep rows)) := by
   let hb := tagExits_row (unitParams n) hblocks
-  let he := tagExits_entry (unitParams n) (new_entry_typed (m := m) entry)
+  let hp := tagExits_entry (unitParams n) he
   let hd := (dispatcherRep Bit (Units n) (orderedRow (unitParams n) hb)).property
   let hi : ValueBranches [Y] (.br 0 (.var 0) : Region Instr) [Y] := .br rfl (.var rfl)
-  let entered := entry_route (unitParams n) he
+  let entered := entry_route (unitParams n) hp
   let branch := caseValueBranches hi (SyntacticCategory.iterateRegion_valueBranches hd)
-  have shape : ofRegion (unitsReadback entry hblocks).property = newEntryArrow entry m ≫ ofRegion branch :=
+  have shape : ofRegion (unitsReadbackFor he hblocks).property =
+      ofRegion (entry_route (unitParams n) (tagExits_entry (unitParams n) he)) ≫ ofRegion branch :=
     (ofRegion_comp entered branch (seqValueBranches entered branch)).symm
   have loop : iterate (ofRegion hd ≫ (sumIso (Φ := Instr) Y (Capt n)).hom) =
       ofRegion (SyntacticCategory.iterateRegion_valueBranches hd) := by
@@ -219,7 +226,7 @@ private theorem new_entry_selected (entry : Bool → Fin n) (b : Bool) :
     simpa [Region.substVars, Tm.subst, Tm.singleSubst, Tm.consSubst, subst_dense, constructorBit] using
       SubstitutionEquiv.letValue (.var (i := 0) rfl) (arm'_typed true)
 
-private theorem drop_entry (entry : Bool → Fin n) (b : Bool) :
+theorem drop_entry (entry : Bool → Fin n) (b : Bool) :
     emit (D := Capt n) (.pair (constructorBit_value b (.var (i := 0) rfl))
       (tag_value (SSA.FiniteSum.at_ofFn (unitParams n) (entry b)) .unit)) ≫
       productSnd (Obj Bit) (Obj (packedExitType (Units n))) = dropUnit ≫ tag (unitParams n) (entry b) := by
@@ -246,7 +253,8 @@ theorem literal_units_entry (entry : Bool → Fin n)
       tag (unitParams n) (entry b) ≫ unitsStep rows) :
     injectBit b ≫ ofRegion (unitsReadback entry hb).property =
       tag (unitParams n) (entry b) ≫ iterate (unitsStep rows) := by
-  rw [new_readback_factor entry rows hb written, ← Category.assoc, new_entry_selected, Category.assoc, sumInr_sumDesc,
+  rw [show ofRegion (unitsReadback entry hb).property = newEntryArrow entry m ≫ _ from
+    units_readback_factor (new_entry_typed (m := m) entry) rows hb written, ← Category.assoc, new_entry_selected, Category.assoc, sumInr_sumDesc,
     ← Category.assoc, drop_entry, Category.assoc]
   let k := coprod.desc (𝟙 (Obj Y)) (iterate (unitsStep rows))
   have unfolding : iterate (unitsStep rows) = unitsStep rows ≫ k := iterate_fixpoint (unitsStep rows)

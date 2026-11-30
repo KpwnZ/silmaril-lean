@@ -33,7 +33,7 @@ noncomputable abbrev posTag {N : Nat} (i : Fin (N+1)) := ClassMaps.tag (X := U) 
 private theorem unit_edge_written {N : Nat} (a : ResidualAction N m) : (unitEdge a).written = a.render := by
   cases a <;> simp [unitEdge, Edge.written, ResidualAction.render, SplitReplay.Payload.term, Units]
 
-private theorem unit_row_written {N : Nat} (g : ResidualGraph N m) (i : Fin (N+1)) :
+theorem unit_row_written {N : Nat} (g : ResidualGraph N m) (i : Fin (N+1)) :
     (unitRow g i).written = g.block i := by
   simp [SplitReplay.Tree.written, unitRow, fourReplyTree, SplitReplay.Tree.render, unit_edge_written, ResidualGraph.block]
 
