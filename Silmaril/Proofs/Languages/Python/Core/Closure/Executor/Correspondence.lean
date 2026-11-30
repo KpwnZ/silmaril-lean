@@ -48,26 +48,32 @@ private theorem name_read_eval (source : NameRead layout) :
     source.operand.evalIn globals heap frame = source.evalIn globals heap frame := by
   cases source <;> rfl
 
-private theorem name_arguments_eval (names : List (NameRead layout)) :
-    evalArgumentsIn globals heap frame (names.map NameRead.operand) =
-      names.mapM (NameRead.evalIn globals heap frame) := by
-  induction names with
+private theorem prepared_argument_eval (argument : PreparedArgument layout) :
+    argument.operand.evalIn globals heap frame = argument.evalIn globals heap frame := by
+  cases argument with
+  | name read => exact name_read_eval read
+  | text _ => rfl
+
+private theorem prepared_arguments_eval (arguments : List (PreparedArgument layout)) :
+    evalArgumentsIn globals heap frame (arguments.map PreparedArgument.operand) =
+      arguments.mapM (PreparedArgument.evalIn globals heap frame) := by
+  induction arguments with
   | nil => rfl
   | cons first rest ih =>
-    simp only [List.map_cons, evalArgumentsIn, List.mapM_cons, name_read_eval, ih]
-    cases NameRead.evalIn globals heap frame first with
+    simp only [List.map_cons, evalArgumentsIn, List.mapM_cons, prepared_argument_eval, ih]
+    cases PreparedArgument.evalIn globals heap frame first with
     | error _ => rfl
-    | ok _ => cases rest.mapM (NameRead.evalIn globals heap frame) <;> rfl
+    | ok _ => cases rest.mapM (PreparedArgument.evalIn globals heap frame) <;> rfl
 
-theorem eval_prepared_call (callee : NameRead layout) (arguments : List (NameRead layout)) :
+theorem eval_prepared_call (callee : NameRead layout) (arguments : List (PreparedArgument layout)) :
     evalPreparedCall globals heap frame callee arguments =
-      (evalCallIn globals heap frame callee.operand (arguments.map NameRead.operand)).bind
+      (evalCallIn globals heap frame callee.operand (arguments.map PreparedArgument.operand)).bind
         (fun (saved, values) => invokePrepared heap saved values) := by
-  rw [evalPreparedCall, evalCallIn, name_read_eval, name_arguments_eval]
+  rw [evalPreparedCall, evalCallIn, name_read_eval, prepared_arguments_eval]
   cases callee.evalIn globals heap frame with
   | error error => rfl
   | ok saved =>
-    cases arguments.mapM (NameRead.evalIn globals heap frame) <;> rfl
+    cases arguments.mapM (PreparedArgument.evalIn globals heap frame) <;> rfl
 
 private theorem eval_eq {operand : Operand layout} {result : Except Failure Value}
     (eval : EvaluatesIn globals heap frame operand result) : operand.evalIn globals heap frame = result := by
@@ -243,7 +249,7 @@ private theorem rejected_rule (native : callee.nativeCallable? = none)
     simp [Dispatch.dispatch] at rejected
     subst failure
     exact .dictionaryData entries
-  | stockObjectClass | stockTypeClass | assertEqualHelper | assertTrueHelper => simp [Value.nativeCallable?] at native
+  | stockObjectClass | stockTypeClass | assertEqualHelper | assertTrueHelper | assertFalseHelper | stockHasattr => simp [Value.nativeCallable?] at native
   | stockObject identity =>
     simp [Dispatch.dispatch] at rejected
     subst failure

@@ -9,10 +9,10 @@ namespace Silmaril.Proofs.Languages.Python.Compile.Closure.Run
 open Silmaril.Languages.Python
 open Silmaril.Languages.Python.Compile.Closure
 open Compile.Closure.Run (ArgumentTranslation ArgumentsTranslation Compiled ExecutorEntry
-  NameReadTranslation NameReadsTranslation OperandTranslation
-  TableTranslation Translation argument? arguments? executorEntry lowerCode nameRead? nameReads? operand?)
+  NameReadTranslation PreparedArgumentTranslation PreparedArgumentsTranslation OperandTranslation
+  TableTranslation Translation argument? arguments? executorEntry lowerCode nameRead? preparedArgument? preparedArguments? operand?)
 open Core.Closure (Layout)
-open Core.Closure.Executor (NameRead Operand)
+open Core.Closure.Executor (NameRead Operand PreparedArgument)
 open Core.Closure.Dispatch (Definition resolve resolve_iff)
 
 private theorem name_read_complete {layout : Layout} {source : Body.Expr layout} {target : NameRead layout}
@@ -28,17 +28,25 @@ private theorem operand_complete {layout : Layout} {source : Body.Expr layout} {
   | stockObjectNe first second => simp [operand?, name_read_complete first, name_read_complete second]
   | _ => rfl
 
-private theorem name_reads_complete {layout : Layout} {sources : List (Body.Expr layout)}
-    {targets : List (NameRead layout)} (translated : NameReadsTranslation sources targets) :
-    nameReads? sources = some ⟨targets, translated⟩ := by
+private theorem prepared_argument_complete {layout : Layout} {source : Body.Expr layout}
+    {target : PreparedArgument layout} (translated : PreparedArgumentTranslation source target) :
+    preparedArgument? source = some ⟨target, translated⟩ := by
+  cases translated with
+  | name read => cases read <;> rfl
+  | text _ => rfl
+
+private theorem prepared_arguments_complete {layout : Layout} {sources : List (Body.Expr layout)}
+    {targets : List (PreparedArgument layout)} (translated : PreparedArgumentsTranslation sources targets) :
+    preparedArguments? sources = some ⟨targets, translated⟩ := by
   induction translated with
   | nil => rfl
-  | cons first _ ih => simp [nameReads?, name_read_complete first, ih]
+  | cons first _ ih => simp [preparedArguments?, prepared_argument_complete first, ih]
 
 private theorem argument_complete {layout : Layout} {source : Body.Expr layout} {target : Operand layout}
     (translated : ArgumentTranslation source target) : argument? source = some ⟨target, translated⟩ := by
   cases translated with
-  | preparedCall callee inputs => simp [argument?, name_read_complete callee, name_reads_complete inputs]
+  | text _ => rfl
+  | preparedCall callee inputs => simp [argument?, name_read_complete callee, prepared_arguments_complete inputs]
   | operand checked =>
     have complete := operand_complete checked
     cases checked <;> simp [argument?, complete]

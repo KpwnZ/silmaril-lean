@@ -24,6 +24,11 @@ structure FreevarsTest (layout : Layout) where
   needle : List UInt32
   expected : Bool
 
+/-- A pure input to one prepared positional call. -/
+inductive PreparedArgument (layout : Layout) where
+  | name (read : NameRead layout)
+  | text (value : Core.Text)
+
 /-- Check that a literal is absent from the receiver's profiled cell tuple. -/
 structure CellvarsTest (layout : Layout) where
   receiver : NameRead layout
@@ -42,7 +47,7 @@ inductive Operand (layout : Layout) where
   | dictionaryGet (test : Core.Module.Dictionary.Get)
   | readStockClass (receiver : NameRead layout)
   | stockObjectNe (left right : NameRead layout)
-  | preparedCall (callee : NameRead layout) (arguments : List (NameRead layout))
+  | preparedCall (callee : NameRead layout) (arguments : List (PreparedArgument layout))
   | intTrueDiv (numerator divisor : Int)
   | floatDiv (operands : Core.Binary64.FloatOperands)
   | floatDivMod (op : Core.Binary64.FloatDivModOp) (operands : Core.Binary64.FloatOperands)
@@ -201,7 +206,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
       | none => .error (field.unavailable fn.code definition)
   | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .tuple _ | .tupleObject _
   | .dictionary _ | .dictionaryData _ | .stockObjectClass | .stockTypeClass | .stockObject _
-  | .assertEqualHelper | .assertTrueHelper => .error .nonFunction
+  | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => .error .nonFunction
 
 abbrev readFreevars := readMetadata .freevars
 abbrev readCellvars := readMetadata .cellvars
@@ -251,12 +256,21 @@ def invokePrepared (heap : Heap) (callee : Value) (arguments : List Value) : Exc
     | .function _ | .exceptionClass _ => .error .unsupportedPreparedCall
     | _ => .error (.defined .notCallable)
 
+def PreparedArgument.operand : PreparedArgument layout → Operand layout
+  | .name read => read.operand
+  | .text value => .literal (.text value)
+
+def PreparedArgument.evalIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout) :
+    PreparedArgument layout → Except Failure Value
+  | .name read => read.evalIn globals heap frame
+  | .text value => .ok (.text value)
+
 /-- Capture the inner callee before reading the inner arguments. The
 caller has already captured the outer callee before visiting this operand. -/
 def evalPreparedCall (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
-    (callee : NameRead layout) (arguments : List (NameRead layout)) : Except Failure Value := do
+    (callee : NameRead layout) (arguments : List (PreparedArgument layout)) : Except Failure Value := do
   let saved ← callee.evalIn globals heap frame
-  let values ← arguments.mapM (NameRead.evalIn globals heap frame)
+  let values ← arguments.mapM (PreparedArgument.evalIn globals heap frame)
   invokePrepared heap saved values
 
 def Operand.evalIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout) : Operand layout → Except Failure Value
@@ -442,7 +456,7 @@ inductive EvaluatesIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layo
       EvaluatesIn globals heap frame right.operand rhs →
       EvaluatesIn globals heap frame (.stockObjectNe left right)
         (lhs.bind fun a => rhs.bind (Value.stockObjectNe heap a))
-  | preparedCall (callee : NameRead layout) (arguments : List (NameRead layout)) :
+  | preparedCall (callee : NameRead layout) (arguments : List (PreparedArgument layout)) :
       EvaluatesIn globals heap frame (.preparedCall callee arguments)
         (evalPreparedCall globals heap frame callee arguments)
   | intTrueDiv (numerator divisor : Int) : EvaluatesIn globals heap frame (.intTrueDiv numerator divisor)
