@@ -19,6 +19,7 @@ import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Gua
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Compilation.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Composition.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Versioned.Thms
+import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Ordered.Silent.Dispatch.LiveOutList.Callers.Institution.Opcode.Mixed.Thms
 import Mathlib.Tactic.FinCases
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.LiveBit.Thms
 import Silmaril.SSA.Isotope.Bridge.NamedFlat.ITree.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.Payload.Recognize.Thms
@@ -1831,6 +1832,66 @@ example :
         ¬ mixedRTL.observe (callerStores caller) prim s firstSelected ≤
           mixedSSA.observe (callerStores caller) prim s noSelection :=
   LiveOutList.compareHandledCallers_rejection_witness mixedRTL mixedSSA configurations
+    callerStores callerStores firstSelected noSelection replies mixedRejects
+
+private abbrev swapPoll : Equiv.Perm Op := Equiv.swap .poll .flip
+private abbrev renamedSignature := LiveOutList.renameSignature signature swapPoll
+private instance : DecidableEq renamedSignature.Instr := inferInstanceAs (DecidableEq Op)
+private abbrev opcodeMap : signature.Instr ≃ renamedSignature.Instr := swapPoll
+
+private def renamedModel : CodedModel renamedSignature.Instr Bit :=
+  LiveOutList.reduct opcodeMap.symm (CodedModel.mk Nat leftBit handler)
+
+example : ((lexical false).renameOpcode opcodeMap).admitted.source =
+    (lexicalSource false).mapOp opcodeMap :=
+  ((lexical false).renameOpcode opcodeMap).source_eq
+
+example : (LiveOutList.admitLexical? (P := renamedSignature) (slots := slots)
+    (seed := Reg.seed) (names := keys) ((lexicalSource false).mapOp opcodeMap)
+    (literalValues ∘ opcodeMap.symm) 2).isSome = true := by
+  decide +kernel
+
+-- The renamed lexical runner still takes a visible reply and changes state
+-- before revisiting its lexical parameter and returning the ordered pair.
+example : (mixedSSA.renameOpcode opcodeMap).observe seedStore renamedModel.handler (0 : Nat) noSelection =
+    WithTop.some {Outcome.ret (0 : Tag) (projectedList [true, false]) (1 : Nat)} := by
+  refine (mixedSSA.observe_renameOpcode opcodeMap configurations noSelection renamedModel seedStore rfl (0 : Nat)).trans ?_
+  have back : (LiveOutList.reduct opcodeMap renamedModel).handler = handler := by
+    funext op arg state
+    change handler (opcodeMap.symm (opcodeMap op)) arg state = handler op arg state
+    rw [Equiv.symm_apply_apply]
+  rw [back]
+  exact returns false
+
+private def renamedReplies : ReplyEnumeration (Recognize.signature renamedSignature.Instr) :=
+  ⟨fun op => replies.packets (opcodeMap.symm op), fun op => replies.complete (opcodeMap.symm op)⟩
+
+private def renamedVerdict (left right : MixedEndpoint) (selected selected' : Tag → Bool) :=
+  letI : DecidableEq (LiveOutList.renameSignature signature opcodeMap).Instr := inferInstanceAs (DecidableEq Op)
+  LiveOutList.compareHandledCallers? (some (left.renameOpcode opcodeMap)) (some (right.renameOpcode opcodeMap))
+    configurations renamedReplies callerStores callerStores selected selected'
+
+example : renamedVerdict mixedSSA mixedRTL noSelection firstSelected = some true := by decide +kernel
+
+example : renamedVerdict mixedRTL mixedSSA firstSelected noSelection = some false := by decide +kernel
+
+example : renamedModel.Sat
+    (LiveOutList.handledRefinementSentence (mixedSSA.renameOpcode opcodeMap) (mixedRTL.renameOpcode opcodeMap)
+      noSelection firstSelected) :=
+  (LiveOutList.handledRefinementSentence_renameOpcode_sat_iff_handled mixedSSA mixedRTL opcodeMap
+    configurations callerStores callerStores noSelection firstSelected renamedModel rfl rfl).mpr
+    (LiveOutList.compareHandledCallers_acceptance_sound mixedSSA mixedRTL configurations
+      callerStores callerStores noSelection firstSelected replies mixedAccepts (LiveOutList.reduct opcodeMap renamedModel))
+
+example :
+    let cutoff := LiveOutList.handledCallersCutoff mixedRTL mixedSSA configurations replies firstSelected noSelection
+    ∃ (caller : Syntax.Payload Bit) (prim : Syntax.Primitives signature.Instr cutoff) (s : Fin cutoff),
+      let M := LiveOutList.reduct opcodeMap.symm (CodedModel.mk (Fin cutoff) caller prim)
+      ¬ M.Sat (LiveOutList.handledRefinementSentence (mixedRTL.renameOpcode opcodeMap) (mixedSSA.renameOpcode opcodeMap)
+          firstSelected noSelection) ∧
+        ¬ (mixedRTL.renameOpcode opcodeMap).observe (callerStores caller) M.handler s firstSelected ≤
+          (mixedSSA.renameOpcode opcodeMap).observe (callerStores caller) M.handler s noSelection :=
+  LiveOutList.compareHandledCallers_renameOpcode_countermodel mixedRTL mixedSSA opcodeMap configurations
     callerStores callerStores firstSelected noSelection replies mixedRejects
 
 end IndependentSSA
