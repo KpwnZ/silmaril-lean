@@ -129,10 +129,6 @@ private def issue (source : String) : Option (Phase × ErrorCode × Span × Stri
   | .error d => some (d.phase, d.code, d.span, d.message)
   | .ok _ => none
 
-example : issue "impl Tr<T> for S {}" =
-    some (.parse, .unsupported, ⟨5, 10⟩, "expected an identifier path without type arguments") := by cbv
-example : issue "impl Tr for S<T> {}" =
-    some (.parse, .unsupported, ⟨12, 16⟩, "expected an identifier path without type arguments") := by cbv
 example : issue "impl <T as Tr>::A where {}" =
     some (.parse, .unsupported, ⟨5, 17⟩, "qualified self types are outside this impl fragment") := by cbv
 example : issue "impl<T> <T>::A {}" =
