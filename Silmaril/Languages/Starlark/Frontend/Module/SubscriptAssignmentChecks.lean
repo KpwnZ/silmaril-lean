@@ -222,6 +222,41 @@ public def frozenNameAugmentControls : List StoreControl := [
     runStore "xs=value; xs += note(1,[9]); note(2,0)",
     .guardedValue true, .listValue [.inl 7], [1], false⟩]
 
+public def moduleIndexedControls : List StoreControl := [
+  ⟨"module-indexed-rhs-before-target", setup listTarget ++
+    "(note(2,alias)[note(3,1)]) = note(1,9)\nout=len(alias)",
+    .published 2, .list [7,9], [1,2,3], false⟩,
+  ⟨"module-indexed-dict-write-and-augmentation", setup dictTarget ++
+    "alias['c']=note(1,9); note(2,alias)['b'] *= note(3,4)\n" ++
+    "alias['a'] %= note(4,3)\nout=len(target)",
+    .published 3, .dict [("b",28),("a",2),("c",9)], [1,2,3,4], false⟩,
+  ⟨"module-indexed-rhs-error-preempts-target", setup listTarget ++
+    "def fail():\n  alias[0]=100\n  return len(note(1,9))\n" ++
+    "note(2,alias)[note(3,0)] = fail()\nalias[1]=99\nout=len(alias)",
+    .operandFailure, .list [100,8], [1], true⟩,
+  ⟨"module-indexed-augmented-read-error-preempts-rhs", setup dictTarget ++
+    "note(1,alias)['absent'] -= note(3,9)\nalias['b']=99\nout=len(alias)",
+    .missingKey "absent", dictContents, [1], true⟩,
+  ⟨"module-indexed-inner-extension-survives-write-error", boxedSetup "[value]" ++
+    "note(1,(value,))[note(2,0)] += note(3,[9])\nalias[0]=[99]\nout=len(value)",
+    .immutableTuple, .listValue [.inl 7, .inl 9], [1,2,3], true⟩]
+
+public def loadedModuleIndexedControls : List StoreControl := [
+  ⟨"module-indexed-publishes-mutated-copy", "load('pkg:frozen-store', imported='items')\n" ++
+    setup "list(imported)" ++
+    "note(2,alias)[note(3,1)] = note(1,9)\n" ++
+    "note(4,alias)[note(5,0)] //= note(6,2)\nout=len(alias)",
+    .published 2, .list [3,9], [1,2,3,4,5,6], false⟩,
+  ⟨"module-indexed-frozen-import-write", loadedSetup "items" ++
+    "note(2,alias)[note(3,0)] = note(1,9)\nnote(4,0)\nout=len(alias)",
+    .guarded true, listContents, [1,2,3], false⟩,
+  ⟨"module-indexed-frozen-import-augmented-write", loadedSetup "table" ++
+    "note(1,alias)['b'] += note(3,9)\nnote(4,0)\nout=len(alias)",
+    .guarded true, dictContents, [1,3], false⟩,
+  ⟨"module-indexed-operation-error-preempts-frozen-write", loadedSetup "items" ++
+    "note(1,alias)[0] //= note(3,0)\nnote(4,0)\nout=len(alias)",
+    .zeroDivisor .floorDiv, listContents, [1,3], false⟩]
+
 private def int (n : Int) : Lists.Value := .scalar (.int n)
 
 -- Each event stores the previous event chain alongside the new marker.
@@ -284,10 +319,11 @@ private def caller : State :=
   ({ heap := #[⟨.list [int 63], false⟩], iterators := [0] } : State).write (globalSlot "marker") (int 42)
 
 private def reached (control : StoreControl) (source : Modules.Source)
-    (outcome : Modules.Result Modules.Published) (initiallyFrozen : Bool) : Bool := Id.run do
+    (outcome : Modules.Result Modules.Published) (initiallyFrozen : Bool)
+    (entry : State := caller) : Bool := Id.run do
   let final := match outcome with
     | .ok _ state | .error _ state => state
-  let frame := { final with slots := (Modules.enter source caller).slots }
+  let frame := { final with slots := (Modules.enter source entry).slots }
   let .ok target := frame.bindingValue (globalSlot "target") | return false
   let .ok (.list events) := frame.bindingValue (globalSlot "events") | return false
   let some ⟨.list [history], _⟩ := final.heap[events]? | return false
@@ -297,7 +333,9 @@ private def reached (control : StoreControl) (source : Modules.Source)
   let payload := (frame.bindingValue (globalSlot "value")).toOption
   let agrees := match control.expected, outcome with
     | .published value, .ok published _ =>
-      published.exports.lookup "out" == some (int value) && targetMatches final target control.target true payload
+      published.exports.lookup "out" == some (int value) &&
+        published.exports.lookup "target" == some target && published.exports.lookup "alias" == some target &&
+        targetMatches final target control.target true payload
     | expected, .error (.runtime error) _ =>
       errorMatches target payload expected error && targetMatches final target control.target initiallyFrozen payload &&
         (frame.bindingValue (globalSlot "out")).toOption.isNone
@@ -320,10 +358,49 @@ private def runFrozen (control : StoreControl) : Bool := Id.run do
     return session.cache.map Prod.fst == [0] && reached control consumer.source (.error error session.runtime) true
   | _ => return false
 
+private def runLoadedModuleIndex (control : StoreControl) (preload : Bool) : Bool := Id.run do
+  let sources : Array Loader.TextEntry :=
+    #[⟨frozenStoreSource.toUTF8, []⟩, ⟨control.source.toUTF8, [(frozenStoreLabel, 0)]⟩]
+  let .ok prepared := Loader.prepare sources | return false
+  let some consumer := prepared.manifest[1]? | return false
+  let cold : Modules.Loader.Session := ⟨caller, []⟩
+  let start ← if preload then
+    match prepared.load 0 cold with
+    | .ok _ next => pure next
+    | .error .. => return false
+    else pure cold
+  let result := prepared.load 1 start
+  let session := match result with
+    | .ok _ session | .error _ session => session
+  let some dependency := session.cache.lookup 0 | return false
+  let importName := match control.target with
+    | .dict _ => "table"
+    | _ => "items"
+  let some imported := dependency.exports.lookup importName | return false
+  let frame := { session.runtime with slots := (Modules.enter consumer.source start.runtime).slots }
+  let importMatches := (frame.bindingValue (Modules.fileSlot "imported")).toOption == some imported &&
+    targetMatches session.runtime imported
+      (if importName = "table" then dictContents else listContents) true none
+  let cached := !preload || (start.cache.lookup 0).map Modules.Published.exports == some dependency.exports
+  return importMatches && cached && match result with
+    | .ok published next =>
+      next.cache.map Prod.fst == [1,0] &&
+        (next.cache.lookup 1).map Modules.Published.exports == some published.exports &&
+        (published.exports.lookup "imported").isNone &&
+        reached control consumer.source (.ok published next.runtime) false start.runtime
+    | .error (.initialization 1 error) next =>
+      next.cache.map Prod.fst == [0] &&
+        (frame.bindingValue (globalSlot "target")).toOption == some imported &&
+        reached control consumer.source (.error error next.runtime) true start.runtime
+    | .error .. => false
+
 #guard subscriptControls.all runPlain && frozenStoreControls.all runFrozen
 #guard addIndexControls.all runPlain && frozenAddIndexControls.all runFrozen
 #guard indexedArithmeticControls.all runPlain && frozenIndexedArithmeticControls.all runFrozen
 #guard nameAugmentControls.all runPlain && frozenNameAugmentControls.all runFrozen
+#guard moduleIndexedControls.all runPlain
+#guard loadedModuleIndexedControls.all fun control =>
+  runLoadedModuleIndex control false && runLoadedModuleIndex control true
 
 private def normalizedStore : Bool := Id.run do
   let .ok parsed := parseUtf8 "def f():\n  receive()[key()] = rhs()".toUTF8 | return false
@@ -338,14 +415,12 @@ private def normalizedStore : Bool := Id.run do
 
 /-- Boundary controls paired with pinned Go syntax acceptance. -/
 public def subscriptAssignmentSyntax : List (String × String × Bool) := [
-  ("subscript-module-store-outside-profile", "xs=[1]\nxs[0]=2", true),
   ("subscript-true-division-outside-profile", "def f(xs):\n  xs[0]/=2", true),
   ("subscript-bitwise-and-outside-profile", "def f(xs):\n  xs[0]&=2", true),
   ("subscript-bitwise-or-outside-profile", "def f(xs):\n  xs[0]|=2", true),
   ("subscript-bitwise-xor-outside-profile", "def f(xs):\n  xs[0]^=2", true),
   ("subscript-left-shift-outside-profile", "def f(xs):\n  xs[0]<<=2", true),
   ("subscript-right-shift-outside-profile", "def f(xs):\n  xs[0]>>=2", true),
-  ("subscript-module-augmented-outside-profile", "xs=[1]\nxs[0]+=2", true),
   ("name-module-augmented-outside-profile", "n=1\nn+=2", true),
   ("name-true-division-outside-profile", "def f(n):\n  n/=2", true),
   ("subscript-mixed-pattern-outside-profile", "def f(xs):\n  a,xs[0]=(1,2)", true),

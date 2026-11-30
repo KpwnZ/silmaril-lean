@@ -551,8 +551,7 @@ The same UTF-8 fixtures record a trace through aliasing stores, so both
 Lean and pinned Go check once-only effects, operand error order and
 reached contents. They also cover frozen imports, active list and
 dictionary iterators, and guard release after loop failure. The
-agreement assumes successful operand elaboration. Module-level stores,
-mixed patterns, attribute or slice targets, and
+agreement assumes successful operand elaboration. Mixed patterns, attribute or slice targets, and
 indexed reads in other text positions remain separate.
 [Store agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Normalized semantics](starlark-functions.md#simple-subscript-assignment) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Pinned Go write order](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/internal/compile/compile.go#L1247-L1276) · [Pinned Go write checks](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L719-L744)
 
@@ -585,10 +584,38 @@ arithmetic model and this text profile. Pinned Go also supports wider
 binary carriers, including sequence repetition and string and tuple
 concatenation, and its `|=` branch can update a dictionary in place.
 The checked profile retains the existing difference between exact Lean
-list indices and Go's `AsInt32` conversion. Module-level augmented text
-stores and additional target forms remain separate. The staged
-comprehension path still uses its integer addition rule.
+list indices and Go's `AsInt32` conversion. The staged comprehension path
+still uses its integer addition rule. Additional target forms remain separate.
 [UTF-8 agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Core operation and write-back](starlark-functions.md#integer-augmented-subscript-assignment) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Pinned Go binary dispatch](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L770-L1123)
+
+### Module-level indexed stores
+
+Module initialization accepts the same indexed target grammar, including
+`=` and the five checked augmented operators. The frontend lowers to
+`Command.setIndex` or `Command.augmentIndex`. These commands add no
+global declarations or file-local load aliases. Simple stores evaluate
+the RHS, receiver and index once in that order. Augmentation evaluates
+the receiver and index once, reads the old value, then evaluates the RHS,
+applies the shared operation and writes through the saved target.
+
+`setModuleIndex_agrees` and `augmentModuleIndex_agrees` connect successful
+operand elaboration to exact command outcomes. The existing initialization
+and loader theorems carry those outcomes through the remaining commands
+and publication. A successful module freezes the reached exported
+containers and preserves their alias identity. An error keeps the reached
+heap and successful dependency publications, skips later commands and
+restores the caller frame without publishing the failing module.
+Shared Lean and pinned Go sources exercise cold and genuine preload paths,
+frozen imports, mutable copies, and an inner list mutation that survives
+rejected write-back.
+
+The core specification treats `n += rhs` as a binding and rejects
+global-name augmentation. The UTF-8 frontend rejects this spelling at
+intake. Pinned Go accepts indexed mutation by default. For a name that is
+already bound, Go rejects augmentation by default and permits rebinding
+with `GlobalReassign`. An otherwise unbound `n += rhs` can resolve in
+default Go and then fails on the uninitialized global read.
+[Agreement and declaration preservation](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Pinned core name binding](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#name-binding-and-variables) · [Pinned Go target resolution](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/resolve/resolve.go#L607-L641)
 
 ### Lexical-name augmentation in function suites
 

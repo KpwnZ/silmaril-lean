@@ -57,6 +57,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
     StoreControl StoreResult subscriptControls frozenStoreControls addIndexControls frozenAddIndexControls
     indexedArithmeticControls frozenIndexedArithmeticControls
     nameAugmentControls frozenNameAugmentControls
+    moduleIndexedControls loadedModuleIndexedControls
     frozenStoreLabel frozenStoreSource
     subscriptAssignmentSyntax)
 
@@ -253,11 +254,14 @@ private def simpleStoreFixture (control : StoreControl) : Json :=
   Json.mkObj [("name", toJson control.name), ("source", toJson control.source), ("accepts", toJson true),
     ("module", Json.mkObj [("phase", toJson phase), ("want", toJson want), ("store", storeObservation control)])]
 
-private def frozenStoreFixture (control : StoreControl) : Json :=
+private def frozenStoreFixture (control : StoreControl) (preload : Bool := false) : Json :=
   let (phase, want) := storeExpected control.expected
-  let loader := loaderObservation phase want "" "" [(frozenStoreLabel, frozenStoreSource)] [frozenStoreLabel]
-    [("published", toJson [frozenStoreLabel]), ("store", storeObservation control)]
-  Json.mkObj [("name", toJson control.name), ("source", toJson control.source), ("accepts", toJson true),
+  let requests := if preload then [frozenStoreLabel, frozenStoreLabel] else [frozenStoreLabel]
+  let loader := loaderObservation phase want "" "" [(frozenStoreLabel, frozenStoreSource)] requests
+    [("published", toJson [frozenStoreLabel]), ("store", storeObservation control),
+      ("preload", toJson (if preload then frozenStoreLabel else ""))]
+  let name := if preload then control.name ++ "-preloaded" else control.name
+  Json.mkObj [("name", toJson name), ("source", toJson control.source), ("accepts", toJson true),
     ("loader", loader)]
 
 private def headerFixture (control : HeaderControl) : Json :=
@@ -280,7 +284,8 @@ public def main (args : List String) : IO Unit := do
   let modules := moduleControls.toArray.map fun control =>
     Json.mkObj [("name", toJson control.name), ("source", toJson control.source),
       ("accepts", toJson true), ("module", moduleObservation control.expected)]
-  let stores := subscriptControls ++ addIndexControls ++ indexedArithmeticControls ++ nameAugmentControls
+  let stores := subscriptControls ++ addIndexControls ++ indexedArithmeticControls ++ nameAugmentControls ++
+    moduleIndexedControls
   let modules := modules.push patternLoadCollisionFixture ++ stores.toArray.map simpleStoreFixture
   let frozenStores :=
     frozenStoreControls ++ frozenAddIndexControls ++ frozenIndexedArithmeticControls ++ frozenNameAugmentControls
@@ -295,7 +300,9 @@ public def main (args : List String) : IO Unit := do
     kwargsControls.toArray.flatMap (fun control => #[kwargsLoaderFixture control false, kwargsLoaderFixture control true]) ++
     liveSpreadControls.toArray.flatMap (fun control => #[liveSpreadLoaderFixture control false, liveSpreadLoaderFixture control true]) ++
     patternLoadControls.toArray.flatMap (fun control => #[patternLoadFixture control false, patternLoadFixture control true]) ++
-    frozenStores.toArray.map frozenStoreFixture
+    frozenStores.toArray.map (fun control => frozenStoreFixture control) ++
+    loadedModuleIndexedControls.toArray.flatMap
+      (fun control => #[frozenStoreFixture control, frozenStoreFixture control true])
   let moduleSyntax := (branchSyntaxControls ++ listSyntaxControls ++ tupleSyntaxControls ++ forSyntaxControls)
     |>.map fun (name, source, _, accepts) => (name, source, accepts)
   let moduleSyntax := (moduleSyntax ++ patternAssignmentSyntax ++ globalPatternSyntax ++ subscriptAssignmentSyntax).toArray.map

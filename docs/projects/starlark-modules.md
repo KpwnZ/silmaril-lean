@@ -178,6 +178,9 @@ Lambdas, general comprehension expression
 positions, field leaves, store leaves in loop and comprehension targets,
 and other augmented assignment forms remain outside this source fragment.
 The pinned Starlark spec rejects slice assignment targets.
+[UTF-8 indexed initialization](starlark-frontend.md#module-level-indexed-stores) uses
+the existing normalized simple and augmented indexed commands. These operands
+read the collected block and add no declarations.
 [Theorem header](../../Silmaril/Languages/Starlark/Modules/Resolve/Thms.lean) · [Lean source fixtures](../../Silmaril/Languages/Starlark/Modules/Resolve/Checks.lean)
 
 Pinned Starlark-Go checks cover static and dynamic name errors, captures,

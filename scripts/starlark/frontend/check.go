@@ -109,6 +109,23 @@ func checkReachedStore(globals starlark.StringDict, thread *starlark.Thread, con
 	return nil
 }
 
+func checkStorePublication(globals starlark.StringDict, want string) error {
+	if !isInteger(globals["out"], want) {
+		return fmt.Errorf("want out = %s, got %v", want, globals["out"])
+	}
+	var err error
+	switch target := globals["target"].(type) {
+	case *starlark.List:
+		err = target.Append(starlark.None)
+	case *starlark.Dict:
+		err = target.SetKey(starlark.String("probe"), starlark.None)
+	}
+	if err == nil || !strings.Contains(err.Error(), "frozen") {
+		return fmt.Errorf("want the published target to reject mutation as frozen, got %v", err)
+	}
+	return nil
+}
+
 type tupleControl struct {
 	AliasName      string
 	AliasPositions []int
@@ -300,6 +317,9 @@ func checkModule(file *syntax.File, control moduleControl) error {
 		return fmt.Errorf("unexpected runtime error: %w", err)
 	}
 	globals.Freeze()
+	if control.Store != nil {
+		return checkStorePublication(globals, control.Want)
+	}
 	if !isInteger(globals["out"], control.Want) {
 		return fmt.Errorf("want out to be integer %s, got %v", control.Want, globals["out"])
 	}
@@ -384,6 +404,9 @@ func checkLoader(file *syntax.File, parseError error, control loaderControl) err
 		return fmt.Errorf("unexpected runtime error: %w", err)
 	}
 	globals.Freeze()
+	if control.Store != nil {
+		return checkStorePublication(globals, control.Want)
+	}
 	wantCount := 1
 	if control.Wrapper != "" {
 		wantCount++

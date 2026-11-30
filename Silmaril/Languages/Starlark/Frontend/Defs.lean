@@ -162,6 +162,8 @@ inductive FileCommand where
   | evalCall (value : CallOperand)
   | load (label : LocatedString) (imports : List LocatedImport)
   | assignTarget (target : TargetPattern) (value : CallOperand)
+  | setIndex (receiver subscript value : CallOperand)
+  | augmentIndex (op : AugmentedOp) (receiver subscript value : CallOperand)
 
 structure LocatedFileCommand where
   span : Span
@@ -872,19 +874,27 @@ private def augmentedOp : TokenKind → Option AugmentedOp
   | .symbol "%=" => some .mod
   | _ => none
 
-private def assignmentTarget (marker : TokenKind) : CallOperand → Option (CallOperand → FunctionStmt)
+private def assignmentTarget {α : Type}
+    (indexed : Option AugmentedOp → CallOperand → CallOperand → CallOperand → α)
+    (named : Option (AugmentedOp → String → CallOperand → α))
+    (marker : TokenKind) : CallOperand → Option (CallOperand → α)
   | .index _ receiver subscript =>
-    if marker = .symbol "=" then some (FunctionStmt.setIndex receiver subscript)
-    else (augmentedOp marker).map fun op => .augmentIndex op receiver subscript
-  | .scalar ⟨_, .read name⟩ => (augmentedOp marker).map fun op => .augmentName op name
-  | .group _ value => assignmentTarget marker value
+    if marker = .symbol "=" then some (indexed none receiver subscript)
+    else (augmentedOp marker).map fun op => indexed (some op) receiver subscript
+  | .scalar ⟨_, .read name⟩ => do
+    let emit ← named
+    let op ← augmentedOp marker
+    return emit op name
+  | .group _ value => assignmentTarget indexed named marker value
   | _ => none
 
-private def parseTargetAssignment (fuel : Nat) (s : Stream) :
-    Except Diagnostic (Option (FunctionStmt × Stream)) := do
+private def parseTargetAssignment {α : Type} (fuel : Nat) (s : Stream)
+    (indexed : Option AugmentedOp → CallOperand → CallOperand → CallOperand → α)
+    (named : Option (AugmentedOp → String → CallOperand → α) := none) :
+    Except Diagnostic (Option (α × Stream)) := do
   let parse := parseCallOperand fuel true (4 * fuel)
   if let .ok (target, marker) := parse s then
-    if let some emit := assignmentTarget marker.peek.kind target then
+    if let some emit := assignmentTarget indexed named marker.peek.kind target then
       let (value, rest) ← parseAssignmentValue parse fuel marker.pop
       return some (emit value, rest)
   return none
@@ -902,7 +912,9 @@ private def parseFunctionSmall (exprFuel : Nat) (inFunction : Bool) (s : Stream)
     | _ =>
       if let some (target, value, rest) ← parsePatternAssignment exprFuel s then
         return (.assignTarget target value, rest)
-      if let some parsed ← parseTargetAssignment exprFuel s then return parsed
+      if let some parsed ← parseTargetAssignment exprFuel s
+          (fun op => op.elim FunctionStmt.setIndex FunctionStmt.augmentIndex) (some .augmentName) then
+        return parsed
       if let some (value, rest) ← parseRootCall exprFuel s then
         return (.evalCall value, rest)
   let (stmt, rest) ← parseSmallStmt exprFuel inFunction s
@@ -932,6 +944,9 @@ private def parseFileSmall (exprFuel : Nat) (s : Stream) : Except Diagnostic (Fi
   | _ =>
     if let some (target, value, rest) ← parsePatternAssignment exprFuel s then
       return (.assignTarget target value, rest)
+    if let some parsed ← parseTargetAssignment exprFuel s
+        (fun op => op.elim FileCommand.setIndex FileCommand.augmentIndex) then
+      return parsed
     if let some (value, rest) ← parseRootCall exprFuel s then
       return (.evalCall value, rest)
     let (stmt, rest) ← parseSmallStmt exprFuel false s
