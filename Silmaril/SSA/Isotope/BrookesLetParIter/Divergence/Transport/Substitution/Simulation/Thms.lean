@@ -28,6 +28,28 @@ theorem Lowered.SilentReturn.mutuallySimulates_returning {C : Type} {p : Lowered
 variable {ν : Type} [DecidableEq ν] {Γ : Ctx ν SCType} {n k : Nat}
   {β : BoundCtx SCType n} {δ : BoundCtx SCType k} {A B : SCType}
 
+/-- Lift any bilateral image simulations that return the values prescribed by
+the source environment through every constructor of the typed body. -/
+theorem lower_bsubst_mutuallySimulates_of {t : LetParIter.Tm ν Instr n}
+    {σ : Fin n → LetParIter.Tm ν Instr k}
+    (d : Parallel.Derivation Instr Γ β t A) (s : Subst (Γ := Γ) β δ σ)
+    (γ : CtxDen Γ) (ρ : BoundDen δ) (ξ : BoundDen β)
+    (h : ∀ i, (lower (s i) γ ρ).MutuallySimulates (Lowered.returning (BoundDen.get ξ i))) :
+    (lower (Typing.bsubst s d) γ ρ).MutuallySimulates (lower d γ ξ) :=
+  Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Substitution.Simulation.lower_bsubst_mutuallySimulates_of
+    d s γ ρ ξ h
+
+/-- Substituting images that each simulate their prescribed immediate result
+in both directions agrees with lowering at the environment of those values. -/
+theorem lower_bsubst_pullValue {t : LetParIter.Tm ν Instr n}
+    {σ : Fin n → LetParIter.Tm ν Instr k}
+    (d : Parallel.Derivation Instr Γ β t A) (s : Subst (Γ := Γ) β δ σ)
+    (γ : CtxDen Γ) (ρ : BoundDen δ) (v : (i : Fin n) → value (β.get i))
+    (h : ∀ i, (lower (s i) γ ρ).MutuallySimulates (Lowered.returning (v i))) :
+    (lower (Typing.bsubst s d) γ ρ).MutuallySimulates (lower d γ (pullValue v)) := by
+  exact lower_bsubst_mutuallySimulates_of d s γ ρ (pullValue v) fun i =>
+    (get_envOf β v i).symm ▸ h i
+
 /-- In any typed body, substituting total silent images gives the same
 observations as supplying their values in the bound environment. -/
 theorem lower_bsubst_mutuallySimulates {t : LetParIter.Tm ν Instr n}
