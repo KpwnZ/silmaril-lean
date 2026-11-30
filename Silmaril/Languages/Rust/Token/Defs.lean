@@ -38,6 +38,8 @@ inductive LiteralKind where
   | binary
   | octal
   | hexadecimal
+  | char
+  | byteChar
   deriving DecidableEq, Repr
 
 /-- Shape of an individual raw lexeme. Words include keywords and keep their

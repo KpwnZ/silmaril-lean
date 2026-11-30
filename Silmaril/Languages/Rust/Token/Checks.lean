@@ -95,7 +95,7 @@ private def hasError {α : Type} (result : Except Diagnostic α) (phase : Phase)
   | .ok _ => false
   | .error d => decide (d.phase = phase ∧ d.code = code)
 
-#guard ["'x'", "'\\n'", "b'x'", "b\"b\"", "br#\"b\"#", "c\"c\"", "cr#\"c\"#",
+#guard ["b\"b\"", "br#\"b\"#", "c\"c\"", "cr#\"c\"#",
     "2u32", "1.0", "1.", "1e+2", "'r#lt",
     "'a#", "word#tag", "word'life", "word\"s\"", "##", "#\"s\"#", "#!/usr/bin/env rustx",
     String.singleton (Char.ofNat 0xfeff) ++ "fn x() {}"].all fun source =>
@@ -136,6 +136,75 @@ private def unicodeSource := " \tr#東京9 é /*🦀*/é 𑎀 \r\n"
 #guard issue (lex "'aλ") = some (.lex, .unsupported, ⟨0, 4⟩, none)
 #guard issue (lex "'á") = some (.lex, .unsupported, ⟨0, 4⟩, none)
 #guard issue (lex "'r#λ") = some (.lex, .unsupported, ⟨0, 3⟩, none)
+
+private def charSource := "/*é*/('a''b,'_ '_','🦀',b'\\xff')\r\n"
+
+#guard rawView charSource = some (.rust2024V1, 37,
+  [⟨⟨0, 6⟩, .blockComment, "/*é*/"⟩, ⟨⟨6, 7⟩, .openDelim .paren, "("⟩,
+   ⟨⟨7, 10⟩, .literal .char, "'a'"⟩, ⟨⟨10, 12⟩, .lifetime, "'b"⟩,
+   ⟨⟨12, 13⟩, .punct ',', ","⟩, ⟨⟨13, 15⟩, .lifetime, "'_"⟩,
+   ⟨⟨15, 16⟩, .whitespace, " "⟩, ⟨⟨16, 19⟩, .literal .char, "'_'"⟩,
+   ⟨⟨19, 20⟩, .punct ',', ","⟩, ⟨⟨20, 26⟩, .literal .char, "'🦀'"⟩,
+   ⟨⟨26, 27⟩, .punct ',', ","⟩, ⟨⟨27, 34⟩, .literal .byteChar, "b'\\xff'"⟩,
+   ⟨⟨34, 35⟩, .closeDelim .paren, ")"⟩, ⟨⟨35, 37⟩, .whitespace, "\r\n"⟩])
+
+#guard (match (grouped charSource).toOption.map TokenStream.trees with
+  | some [.group .paren start stop leaves] =>
+    decide ((start, stop) = (⟨6, 7⟩, ⟨34, 35⟩)) && leafView leaves == some
+      [(⟨7, 10⟩, .literal .char "'a'"),
+       (⟨10, 11⟩, .punct '\'' .joint), (⟨11, 12⟩, .word "b"),
+       (⟨12, 13⟩, .punct ',' .alone),
+       (⟨13, 14⟩, .punct '\'' .joint), (⟨14, 15⟩, .word "_"),
+       (⟨16, 19⟩, .literal .char "'_'"), (⟨19, 20⟩, .punct ',' .alone),
+       (⟨20, 26⟩, .literal .char "'🦀'"), (⟨26, 27⟩, .punct ',' .alone),
+       (⟨27, 34⟩, .literal .byteChar "b'\\xff'")]
+  | _ => false)
+
+#guard (lex charSource).toOption.any fun raw =>
+  (String.join (raw.lexemes.map Lexeme.text)).toUTF8 == charSource.toUTF8
+
+-- These boundaries were checked against Rust 1.85.0, Edition 2024.
+#guard ["'a", "'_", "'static", "'name_0"].all fun source =>
+  rawView source == some (.rust2024V1, source.utf8ByteSize,
+    [⟨⟨0, source.utf8ByteSize⟩, .lifetime, source⟩])
+
+#guard ["'a'", "'_'", "'0'", "'/'", "'" ++ String.singleton (Char.ofNat 0x301) ++ "'",
+    "'é'", "'🦀'", "'\\u{0}'", "'\\u{1_0F_FFF__}'", "'\\x7f'"].all fun source =>
+  rawView source == some (.rust2024V1, source.utf8ByteSize,
+    [⟨⟨0, source.utf8ByteSize⟩, .literal .char, source⟩])
+
+#guard ["x00", "'", "\\", "\"", "n", "r", "t", "0"].all fun tail =>
+  let source := "'\\" ++ tail ++ "'"
+  rawView source == some (.rust2024V1, source.utf8ByteSize,
+    [⟨⟨0, source.utf8ByteSize⟩, .literal .char, source⟩]) &&
+  rawView ("b" ++ source) == some (.rust2024V1, source.utf8ByteSize + 1,
+    [⟨⟨0, source.utf8ByteSize + 1⟩, .literal .byteChar, "b" ++ source⟩])
+
+#guard ["b'a'", "b'/'", "b'\"'", "b'\\x80'", "b'\\xFF'"].all fun source =>
+  rawView source == some (.rust2024V1, source.utf8ByteSize,
+    [⟨⟨0, source.utf8ByteSize⟩, .literal .byteChar, source⟩])
+
+#guard rawView "'a''b'0" = some (.rust2024V1, 7,
+  [⟨⟨0, 3⟩, .literal .char, "'a'"⟩, ⟨⟨3, 6⟩, .literal .char, "'b'"⟩,
+   ⟨⟨6, 7⟩, .decimal, "0"⟩])
+
+#guard ["''", "'''", "'ab'", "'éλ'", "'é'", "'\\q'", "'\\x7'", "'\\xg0'", "'\\x80'",
+    "'\\xFF'", "'\\u{}'", "'\\u{_1}'", "'\\u{0000001}'", "'\\u{d800}'", "'\\u{110000}'",
+    "'\\u{1'", "'\n'", "'\r'", "'\r\n'", "'\t'", "'\\\n'", "'\\\r\n'", "b''", "b'ab'",
+    "b'é'", "b'🦀'", "b'\\x100'", "b'\\u{41}'", "b'\n'", "b'\r'", "b'\r\n'", "b'\t'"].all
+  fun source => issue (lex source) == some (.lex, .invalidLexeme, ⟨0, source.utf8ByteSize⟩, none)
+
+#guard [("'", 1), ("'\\", 2), ("'\\n", 3), ("'🦀", 5), ("b'", 2), ("b'a", 3),
+    ("b'a//rest", 3), ("b'a\nrest", 3)].all fun (source, stop) =>
+  issue (lex source) == some (.lex, .invalidLexeme, ⟨0, stop⟩, none)
+
+-- Rust macro token input accepts identifier suffixes except bare `_`.
+-- The source profile rejects all suffixes.
+#guard [("'a'custom", 9), ("'a'b'c'", 4), ("'é'λ_2", 8), ("'_'_", 4),
+    ("b'a'u8", 6), ("b'\\x80'λ9", 10)].all fun (source, stop) =>
+  issue (lex source) == some (.lex, .unsupported, ⟨0, stop⟩, none)
+
+#guard issue (lex "/*é*/b'🦀'") = some (.lex, .invalidLexeme, ⟨6, 13⟩, none)
 
 private def escapedString := "\"\\'\\\"\\\\\\n\\r\\t\\0\\x7f\\u{1_F980_}\""
 private def multilineString := "\"a\r\nb\\\r\n\tc\""
