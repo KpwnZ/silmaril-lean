@@ -220,6 +220,54 @@ theorem copy_elem_of_tctx_incl (E : ExternalCtx) (L : LocalCtx) (T : TypeCtx GF)
       exact tctx_extract_hasty_here_copy E L p p own T rfl copy
     · exact tctx_extract_hasty_further E L p own x (ih mem)
 
+-- The boxed subtype evidence can be derived from the local context while
+-- keeping that context at the very same fraction.
+private theorem subtype_tctx_incl_head (E : ExternalCtx) (L : LocalCtx) (p : Expr)
+    (source target : Ownership GF) {sourceSize targetSize : Nat} (rest : TypeCtx GF)
+    (sub : OwnershipSubtype E L source target sourceSize targetSize) :
+    TypeCtxIncl E L (.hasty p source :: rest) (.hasty p target :: rest) := by
+  intro tid q
+  simp only [typeCtx, typeCtxEntry]
+  iintro _ #HE HL ⟨⟨%v, %eval, Hown⟩, HT⟩
+  have retain := persistent_entails_right (wand_entails (sub q))
+  icases retain $$ HL with ⟨#Hsub, HL⟩
+  icases Hsub $$ HE with ⟨_, #HownSub⟩
+  imodintro
+  iframe HL HT
+  iexists v
+  isplitl []
+  · ipureintro
+    exact eval
+  iapply HownSub $$ %tid %([v]) Hown
+
+theorem subtype_tctx_incl (E : ExternalCtx) (L : LocalCtx) (p : Expr)
+    (source target : Ownership GF) {sourceSize targetSize : Nat}
+    (sub : OwnershipSubtype E L source target sourceSize targetSize) :
+    TypeCtxIncl E L [.hasty p source] [.hasty p target] :=
+  subtype_tctx_incl_head E L p source target [] sub
+
+theorem tctx_extract_hasty_here (E : ExternalCtx) (L : LocalCtx) (p p' : Expr)
+    (source target : Ownership GF) {sourceSize targetSize : Nat} (rest : TypeCtx GF)
+    (eq : p = p') (sub : OwnershipSubtype E L source target sourceSize targetSize) :
+    TypeCtxExtractHasty E L p target (.hasty p' source :: rest) rest :=
+  eq ▸ subtype_tctx_incl_head E L p source target rest sub
+
+theorem tctx_extract_hasty_here_copy_subtype (E : ExternalCtx) (L : LocalCtx) (p p' : Expr)
+    (source target : Ownership GF) {sourceSize targetSize : Nat} (rest : TypeCtx GF)
+    (eq : p = p') (copy : OwnershipCopy source)
+    (sub : OwnershipSubtype E L source target sourceSize targetSize) :
+    TypeCtxExtractHasty E L p target (.hasty p' source :: rest) (.hasty p' source :: rest) :=
+  eq ▸ tctx_incl_trans E L (copy_tctx_incl_head E L p source copy rest)
+    (subtype_tctx_incl_head E L p source target (.hasty p source :: rest) sub)
+
+theorem tctx_extract_hasty_frame (E : ExternalCtx) (L : LocalCtx) (p : Expr)
+    (own : Ownership GF) (front : TypeCtx GF) {T rest : TypeCtx GF}
+    (extract : TypeCtxExtractHasty E L p own T rest) :
+    TypeCtxExtractHasty E L p own (front ++ T) (front ++ rest) := by
+  induction front with
+  | nil => exact extract
+  | cons x front ih => exact tctx_extract_hasty_further E L p own x ih
+
 theorem tctx_extract_ctx_hasty (E : ExternalCtx) (L : LocalCtx) (p : Expr) (own : Ownership GF)
     {input T middle rest : TypeCtx GF}
     (head : TypeCtxExtractHasty E L p own T middle)

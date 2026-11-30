@@ -86,6 +86,44 @@ theorem copy_elem_of_tctx_incl (E : ExternalCtx) (L : LocalCtx) (T : TypeCtx GF)
     TypeCtxIncl E L T (.hasty p own :: T) :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.copy_elem_of_tctx_incl E L T p own copy mem
 
+/-- The ownership projection of source
+[`subtype_tctx_incl`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v#L217-223).
+Convert the ownership of the same evaluated value and return the local
+context at the caller's fraction. -/
+theorem subtype_tctx_incl (E : ExternalCtx) (L : LocalCtx) (p : Expr)
+    (source target : Ownership GF) {sourceSize targetSize : Nat}
+    (sub : OwnershipSubtype E L source target sourceSize targetSize) :
+    TypeCtxIncl E L [.hasty p source] [.hasty p target] :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.subtype_tctx_incl E L p source target sub
+
+/-- The ownership projection of source
+[`tctx_extract_hasty_here`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v#L241-245).
+Consume the source entry and extract the converted entry. -/
+theorem tctx_extract_hasty_here (E : ExternalCtx) (L : LocalCtx) (p p' : Expr)
+    (source target : Ownership GF) {sourceSize targetSize : Nat} (rest : TypeCtx GF)
+    (eq : p = p') (sub : OwnershipSubtype E L source target sourceSize targetSize) :
+    TypeCtxExtractHasty E L p target (.hasty p' source :: rest) rest :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.tctx_extract_hasty_here E L p p' source target rest eq sub
+
+/-- The ownership projection of source
+[`tctx_extract_hasty_here_copy`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v#L233-240).
+Copy the source entry, then convert the extracted copy and retain the original. -/
+theorem tctx_extract_hasty_here_copy_subtype (E : ExternalCtx) (L : LocalCtx) (p p' : Expr)
+    (source target : Ownership GF) {sourceSize targetSize : Nat} (rest : TypeCtx GF)
+    (eq : p = p') (copy : OwnershipCopy source)
+    (sub : OwnershipSubtype E L source target sourceSize targetSize) :
+    TypeCtxExtractHasty E L p target (.hasty p' source :: rest) (.hasty p' source :: rest) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.tctx_extract_hasty_here_copy_subtype
+    E L p p' source target rest eq copy sub
+
+/-- Iterate `tctx_extract_hasty_further` over a prefix, preserving every
+skipped entry in the residual context in its original order. -/
+theorem tctx_extract_hasty_frame (E : ExternalCtx) (L : LocalCtx) (p : Expr)
+    (own : Ownership GF) (front : TypeCtx GF) {T rest : TypeCtx GF}
+    (extract : TypeCtxExtractHasty E L p own T rest) :
+    TypeCtxExtractHasty E L p own (front ++ T) (front ++ rest) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.tctx_extract_hasty_frame E L p own front extract
+
 theorem tctx_extract_ctx_nil (E : ExternalCtx) (L : LocalCtx) (T : TypeCtx GF) :
     TypeCtxExtractCtx E L [] T T := tctx_incl_perm E L (List.Perm.refl _)
 

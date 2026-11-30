@@ -204,10 +204,26 @@ with the other half, and recombines them into the full token at `κ`.
   continuation that requires the retained path, the frame, and the
   original local context.
   [Source Copy extraction][source-copy-extract] · [Checked client][context-checks]
-- Extraction across different ownership predicates needs the source's
-  subtype entailment. Executable block operations use the separate
-  memcpy rules.
-  [Source extraction][source-extract] · [Source memcpy][source-memcpy]
+- `OwnershipSubtype` projects the source `subtype` judgment to size and
+  ownership. For every local fraction, that local context establishes a
+  boxed entailment from the external context, with size equality and a
+  boxed pointwise ownership wand. `subtype_tctx_incl` applies that wand
+  at the selected entry's evaluated value and returns the same local
+  context and fraction. `tctx_extract_hasty_here` consumes the source
+  entry. `tctx_extract_hasty_here_copy_subtype` uses `Copy` on the source
+  ownership to retain the original entry and convert its copy.
+  `tctx_extract_hasty_frame` extends either rule past a prefix in order.
+  [Source subtype][source-subtype] · [Source extraction][source-extract] ·
+  [Lean declarations][context-thms]
+- The checked `type_letpath` clients convert ownership of a fixed integer
+  literal to ownership of any singleton integer and exercise both
+  extraction rules. The Copy continuation receives the original entry
+  at the literal ownership as well as the converted value. Full source
+  subtyping also requires `□ ∀ κ tid l, ty₁.ty_shr κ tid l -∗ ty₂.ty_shr κ tid l`.
+  The current semantic types expose ownership and lack those sharing
+  projections. Executable block operations use the separate memcpy rules.
+  [Checked client][context-checks] · [Source subtype][source-subtype] ·
+  [Source memcpy][source-memcpy]
 - `uniq_mono` uses `bor_shorten` for the ownership arm and `bor_iff` to
   change the pointee proof. The shared arm uses intersection monotonicity
   and `lft_incl_acc`. `shr_type_incl` uses `ty_shr_mono` on the shared
@@ -363,6 +379,7 @@ scripts/check-layout.sh
 [context-thms]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Context/Thms.lean
 [source-path]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v#L25-106
 [source-extract]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v#L225-271
+[source-subtype]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type.v#L523-532
 [source-copy-extract]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/type_context.v#L204-240
 [context-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Context/Checks.lean
 [source-letpath]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/programs.v#L177-190
