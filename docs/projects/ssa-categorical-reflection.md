@@ -89,10 +89,24 @@ objects and a `Type` instruction signature, conditional on unrestricted
 universe transport. `eqv_of_valid_of_packed_readback` states the remaining
 readback comparison at arbitrary exact inputs and ordered exits. [Chosen value theorems][chosen-values-law] · [Exact model class][ssa-valid]
 
+`WithInstructionFreeDestructure` adds the schematic product-return rule
+for instruction-free bodies at exactly typed singleton inputs. Its seed
+soundness derives central diagonals from the shared tensor comparison
+already quantified by `Valid`. The least closure keeps the same
+instruction-free uniformity inference. `distributor_return` supplies the
+representative at arbitrary retained and summand types. The chosen value
+category therefore has distributivity, strong Elgot Freyd structure,
+central unit, and shared tensor without an extra representative
+hypothesis. In this opt-in presentation `denote_eq_of_valid` takes
+unrestricted region-typing coherence at the exact advertised universes.
+The corresponding object-universe transport and packed readback remain
+open. [Seed and soundness][destructure-return] · [Chosen model][destructure-model]
+
 ```sh
 lake build --wfail \
   +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.EntryLet.Obstruction.Categorical.Validity.Thms \
   +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.WithBoundEntryEta.WithInstructionFreeUniformity.Values.Thms \
+  +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.WithBoundEntryEta.WithInstructionFreeUniformity.WithInstructionFreeDestructure.Model.Thms \
   +Silmaril.SSA.Isotope.LetIter.Categorical.Equations.Thms \
   +Silmaril.SSA.Isotope.LetIter.Categorical.Empty.Validity.Thms \
   +Silmaril.SSA.Isotope.LetIter.AbortSequence.Intrinsic.Model.Default.Thms
@@ -119,3 +133,5 @@ lake build --wfail \
 [syntax-coherence]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/Extension/Singleton/StructuralValues/Freyd/Iteration/Coherence/Thms.lean
 [chosen-values]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/WithAdministrativeReturns/WithGuardedTablePacking/WithPhaseUniformity/WithBoundEntryEta/WithInstructionFreeUniformity/Values/Defs.lean
 [chosen-values-law]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/WithAdministrativeReturns/WithGuardedTablePacking/WithPhaseUniformity/WithBoundEntryEta/WithInstructionFreeUniformity/Values/Thms.lean
+[destructure-return]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/WithAdministrativeReturns/WithGuardedTablePacking/WithPhaseUniformity/WithBoundEntryEta/WithInstructionFreeUniformity/WithInstructionFreeDestructure/Thms.lean
+[destructure-model]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/WithAdministrativeReturns/WithGuardedTablePacking/WithPhaseUniformity/WithBoundEntryEta/WithInstructionFreeUniformity/WithInstructionFreeDestructure/Model/Thms.lean

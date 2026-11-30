@@ -1,10 +1,6 @@
 module
 
-public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.WithBoundEntryEta.WithInstructionFreeUniformity.Thms
-public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithCaseReturns.Distributor.Thms
-public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.UnaryReturn.Thms
-public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.Extension.Singleton.StructuralValues.Freyd.Iteration.Coherence.Thms
-import Silmaril.Proofs.SSA.Isotope.LambdaSSA.Rewrite.Paper.ChosenInstructionFreeSeeds
+public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.WithBoundEntryEta.WithInstructionFreeUniformity.Values.Presentation.Defs
 
 /-! # Chosen values for the instruction-free uniformity quotient -/
 
@@ -12,7 +8,6 @@ import Silmaril.Proofs.SSA.Isotope.LambdaSSA.Rewrite.Paper.ChosenInstructionFree
 
 namespace Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.WithBoundEntryEta.WithInstructionFreeUniformity.Values
 
-open Silmaril.Proofs.SSA.Isotope.LambdaSSA.Rewrite.Paper
 open CategoryTheory CategoryTheory.Limits
 open scoped MonoidalCategory
 open Paper.Extension.Singleton
@@ -32,61 +27,39 @@ local notation "Q" => Paper.Extension.Singleton.TypeCategory S
 local notation "π" => Paper.Extension.Singleton.projection S
 
 /-- Use the existing purity judgment with every instruction marked impure. -/
-abbrev noInstructions : HasEff Φ Bool := ⟨fun _ => true⟩
-
-/-- Projected instruction-free returns with the copying and discard certificates
-used by the existing Cartesian category of certified returns. -/
-abbrev HomProperty : MorphismProperty Q := @DiscardPreservingReturn τ _ Φ _ S Bool noInstructions false
-abbrev ValueCategory := WideSubcategory (HomProperty (τ := τ) (Φ := Φ) pe)
-/-- Include the chosen value arrows into the same computation quotient. -/
-abbrev inclusion : ValueCategory (τ := τ) (Φ := Φ) pe ⥤ Q :=
-  wideSubcategoryInclusion _
+abbrev noInstructions : HasEff Φ Bool := Presented.noInstructions
 
 set_option hygiene false in
-local notation "Val" => ValueCategory (τ := τ) (Φ := Φ) pe
-set_option hygiene false in
-local notation "inc" => inclusion (τ := τ) (Φ := Φ) pe
+local notation "p" => Presentation.joined (τ := τ) (Φ := Φ) pe
+
+abbrev HomProperty : MorphismProperty Q := Presented.HomProperty p
+abbrev ValueCategory := Presented.ValueCategory p
+abbrev inclusion : ValueCategory (τ := τ) (Φ := Φ) pe ⥤ Q := Presented.inclusion p
+
+noncomputable abbrev valueCartesian : CartesianMonoidalCategory (ValueCategory (τ := τ) (Φ := Φ) pe) :=
+  Presented.valueCartesian p
 
 local instance : HasEff Φ Bool := noInstructions
 
-noncomputable abbrev valueCartesian : CartesianMonoidalCategory Val :=
-  CartesianMonoidalCategory.ofChosenFiniteProducts
-    ⟨_, discardPreservingUnitIsTerminal S false (includesUnitEta pe)⟩
-    (fun A B => ⟨discardPreservingFan S false (by exact ChosenInstructionFreeSeeds.includeProjection pe)
-      A.obj.as B.obj.as, discardPreservingBinaryFanIsLimit S false A.obj.as B.obj.as
-        (by exact ChosenInstructionFreeSeeds.includeProjection pe)⟩)
+theorem copairPure : CopairPure S false := Presented.copairPure p
+theorem valueHasFiniteCoproducts : HasFiniteCoproducts (ValueCategory (τ := τ) (Φ := Φ) pe) :=
+  Presented.valueHasFiniteCoproducts p
 
-theorem copairPure : CopairPure S false :=
-  Paper.WithCaseReturns.copairPure_of_includesCaseReturn false S (ChosenInstructionFreeSeeds.includeCase pe)
+theorem inclusionPreservesFiniteCoproducts : PreservesFiniteCoproducts (inclusion (τ := τ) (Φ := Φ) pe) :=
+  Presented.inclusionPreservesFiniteCoproducts p
 
-theorem valueHasFiniteCoproducts : HasFiniteCoproducts Val :=
-  ValueCoproducts.valueHasFiniteCoproducts S false (copairPure pe)
-
-theorem inclusionPreservesFiniteCoproducts : PreservesFiniteCoproducts inc :=
-  ValueCoproducts.valuePreservesFiniteCoproducts S false (copairPure pe)
-
-noncomputable abbrev valueBraided [CartesianMonoidalCategory Val] : BraidedCategory Val :=
-  BraidedCategory.ofCartesianMonoidalCategory
+noncomputable abbrev valueBraided [CartesianMonoidalCategory (ValueCategory (τ := τ) (Φ := Φ) pe)] :
+    BraidedCategory (ValueCategory (τ := τ) (Φ := Φ) pe) :=
+  Presented.valueBraided p
 
 attribute [local instance] valueCartesian valueHasFiniteCoproducts
 
-local notation "Obj" => Paper.Extension.Singleton.ofType S
+abbrev DistributorReturns : Prop := Presented.DistributorReturns p
 
-/-- Instruction-free value distributivity requires the inverse of the retained-sum comparison. -/
-def DistributorReturns : Prop :=
-  ∀ X A B : τ, HomProperty pe
-    (((π).mapIso (Paper.RetainedCase.distributorIso X A B)).hom)
+noncomputable abbrev typeModel : TypeModel τ (ValueCategory (τ := τ) (Φ := Φ) pe) :=
+  Presented.typeModel p
 
-@[instance_reducible] noncomputable def typeModel : TypeModel τ Val where
-  obj A := ⟨Obj A⟩
-  productIso _ _ := Iso.refl _
-  unitIso := Iso.refl _
-  coprodIso A B := (valueSumIsColimit S false (copairPure pe) A B).coconePointUniqueUpToIso
-    (colimit.isColimit _)
-  emptyIsInitial := ValueCoproducts.valueEmptyIsInitial S false
+abbrev instructions : InstructionModel (inclusion (τ := τ) (Φ := Φ) pe) (typeModel pe) Φ :=
+  Presented.instructions p
 
-/-- Interpret each instruction by its original projected primitive return. -/
-@[instance_reducible] def instructions : InstructionModel inc (typeModel pe) Φ where
-  denote p := (π).map (Paper.TypeCategory.primitiveReturn p)
-
-end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.WithBoundEntryEta.WithInstructionFreeUniformity.Values
+end Values

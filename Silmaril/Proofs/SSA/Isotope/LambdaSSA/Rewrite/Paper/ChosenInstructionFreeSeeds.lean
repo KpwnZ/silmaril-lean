@@ -21,10 +21,10 @@ open Silmaril.Isotope.LetIter.Semantics.Categorical (TypeModel InstructionModel)
 universe u v w
 
 variable {τ : Type u} [TypeFormers τ] {Φ : Type v} [HasTy Φ τ]
-  {ε : Type w} [HasEff Φ ε] (pe : ε)
+  {ε : Type w} [HasEff Φ ε] {pe : ε} (p : Presentation (τ := τ) (Φ := Φ) pe)
 
 set_option hygiene false in
-local notation "S" => (Eqv (τ := τ) (Φ := Φ) pe)
+local notation "S" => p.Eqv
 
 private theorem caseReturns {Γ : VCtx τ} {L : LCtx τ} {r s : Region Φ}
     (h : Paper.WithCaseReturns.JoinedStep pe Γ r s L) :
@@ -38,14 +38,14 @@ private theorem unaryReturns {Γ : VCtx τ} {L : LCtx τ} {r s : Region Φ}
 theorem includeProjection {Γ : VCtx τ} {L : LCtx τ} {r s : Region Φ}
     (h : Paper.WithProjectionReturns.Step Γ r s L) : S Γ r s L := by
   cases h with
-  | fst A B => exact of_joined pe (.extra (returnRegion_typed (Paper.WithProjectionReturns.fstTerm A B)).hasType
-      (CfgEta.TypeCategory.productFstBranches A B).hasType (caseReturns pe (Paper.WithCaseReturns.includeProjection pe (.fst A B))))
-  | snd A B => exact of_joined pe (.extra (returnRegion_typed (Paper.WithProjectionReturns.sndTerm A B)).hasType
-      (CfgEta.TypeCategory.productSndBranches A B).hasType (caseReturns pe (Paper.WithCaseReturns.includeProjection pe (.snd A B))))
+  | fst A B => exact p.of_joined (.extra (returnRegion_typed (Paper.WithProjectionReturns.fstTerm A B)).hasType
+      (CfgEta.TypeCategory.productFstBranches A B).hasType (caseReturns (pe := pe) (Paper.WithCaseReturns.includeProjection pe (.fst A B))))
+  | snd A B => exact p.of_joined (.extra (returnRegion_typed (Paper.WithProjectionReturns.sndTerm A B)).hasType
+      (CfgEta.TypeCategory.productSndBranches A B).hasType (caseReturns (pe := pe) (Paper.WithCaseReturns.includeProjection pe (.snd A B))))
 
 theorem includeUnary {Γ : VCtx τ} {L : LCtx τ} {r s : Region Φ}
     (h : Paper.UnaryReturn.Step Γ r s L) : S Γ r s L :=
-  of_joined pe (.extra h.valueBranches.1.hasType h.valueBranches.2.hasType (unaryReturns pe h))
+  p.of_joined (.extra h.valueBranches.1.hasType h.valueBranches.2.hasType (unaryReturns (pe := pe) h))
 
 private theorem instructionFree_pure {a : Tm Φ} (h : Paper.BoundSimulation.InstructionFree a) :
     Tm.Pure pe a := by
@@ -68,8 +68,8 @@ theorem includeCase {Γ : VCtx τ} {L : LCtx τ} {r s : Region Φ}
     (h : Paper.WithCaseReturns.Step false Γ r s L) : S Γ r s L := by
   cases h with
   | split ha hb pa pb =>
-    have h' := Paper.WithCaseReturns.Step.split ha hb (instructionFree_pure pe pa) (instructionFree_pure pe pb)
-    refine of_joined pe (.extra ?_ ?_ (caseReturns pe (.inr h')))
+    have h' := Paper.WithCaseReturns.Step.split ha hb (instructionFree_pure (pe := pe) pa) (instructionFree_pure (pe := pe) pb)
+    refine p.of_joined (.extra ?_ ?_ (caseReturns (pe := pe) (.inr h')))
     · exact (returnRegion_typed (.case (.var (i := 0) rfl)
         (ha.rename (Ren.lift (Ren.wk _ _) _))
         (hb.rename (Ren.lift (Ren.wk _ _) _)))).hasType
