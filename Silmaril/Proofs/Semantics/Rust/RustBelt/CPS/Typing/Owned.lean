@@ -1,7 +1,9 @@
 module
 
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Owned.Defs
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Context.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Thms
+import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Context
 import Silmaril.Semantics.Rust.RustBelt.CPS.Operational.Iris.Lifting.Thms
 import Iris.ProgramLogic.Lifting
 
@@ -18,25 +20,6 @@ open Operational (Location)
 variable {GF : BundledGFunctors} [TypeG GF]
 local bi (IProp GF)
 
-private theorem wp_pure_head {e result : Expr} {post : Value → IProp GF}
-    (step : ∀ heap, HeadStep e heap result heap [])
-    (det : ∀ {heap r next children}, HeadStep e heap r next children →
-      next = heap ∧ r = result ∧ children = []) :
-    (▷ WP result {{ post }}) ⊢ WP e {{ post }} := by
-  letI : Inhabited Heap := ⟨Heap.empty⟩
-  have base (heap : Heap) : BaseStep.Reducible (e, heap) :=
-    ⟨[], result, heap, [], rfl, step heap⟩
-  refine .trans ?_ (wp_lift_pure_det_step_no_fork (E := ⊤) (s := .NotStuck) ⊤
-    (e₂ := result) (fun heap => EctxLanguage.primStep_reducible_of_baseStep_reducible (base heap)) ?_)
-  · iintro H
-    iapply step_fupd_intro LawfulSet.subset_refl
-    inext
-    iintro _
-    iexact H
-  · intro heap obs r next children h
-    obtain ⟨noObs, head⟩ := EctxLanguage.baseStep_of_primStep_of_baseStep_reducible (base heap) h
-    exact ⟨noObs, det head⟩
-
 private theorem wp_beta (f : Value) (args : List Expr) {self params body result}
     (fn : f.toExpr = .recursive self params body)
     (closed : body.Closed (Binder.names (self :: params)))
@@ -52,11 +35,6 @@ private theorem wp_beta (f : Value) (args : List Expr) {self params body result}
     | control h =>
       cases h with
       | beta _ _ hsubst => exact ⟨rfl, Option.some.inj (hsubst.symm.trans subst), rfl⟩
-
-private theorem wp_bind_item (frame : ContextItem) {e whole : Expr} (fills : frame.fill e = whole)
-    (post : Value → IProp GF) :
-    WP e {{ v, WP (frame.fill v.toExpr) {{ post }} }} ⊢ WP whole {{ post }} :=
-  fills ▸ wp_bind (EvContext.fill ([frame] : Context))
 
 private theorem wp_size_case (n : Int) (small large : Expr) (post : Value → IProp GF) :
     (▷ ▷ WP (if n ≤ 0 then small else large) {{ post }}) ⊢
@@ -92,105 +70,6 @@ private theorem wp_size_case (n : Int) (small large : Expr) (post : Value → IP
         cases step with
         | case _ atResult => exact ⟨rfl, Option.some.inj (atIndex.symm.trans atResult), rfl⟩
   · iexact H
-
-private theorem wp_offset (l : Location) (i : Int) (post : Value → IProp GF) :
-    (▷ post (.lit (.loc (l.shift i)))) ⊢
-      WP (Expr.binOp .offset (.lit (.loc l)) (.lit (.int i))) {{ post }} := by
-  iintro H
-  iapply wp_pure_head (result := .lit (.loc (l.shift i)))
-  · exact fun _ => .binOp (.offset l i)
-  · intro heap r next children h
-    cases h with
-    | control h => cases h
-    | binOp h => cases h; exact ⟨rfl, rfl, rfl⟩
-  inext
-  iapply wp_value (show Language.IntoVal (.lit (.loc (l.shift i))) (Value.lit (.loc (l.shift i))) from ⟨rfl⟩)
-  iexact H
-
-private theorem wp_eval_path (p : Expr) (v : Value) (eval : evalPath p = some v) :
-    ⊢ WP p {{ w, ⌜w = v⌝ }} := by
-  unfold evalPath at eval
-  split at eval
-  next lhs i =>
-    split at eval
-    next l base =>
-      obtain rfl := Option.some.inj eval
-      iapply wp_bind_item (.binOpL .offset (.lit (.int i))) (e := lhs)
-        (whole := .binOp .offset lhs (.lit (.int i))) rfl
-      have path := wp_eval_path lhs (.lit (.loc l)) base
-      ihave Hpath := path
-      iapply wp_wand $$ Hpath
-      iintro %w %eq
-      subst w
-      isimp only [ContextItem.fill, Value.toExpr]
-      iapply wp_offset
-      inext
-      ipureintro
-      rfl
-    next => cases eval
-  next =>
-    iapply wp_value (show Language.IntoVal p v from ⟨toExpr_of_toValue eval⟩)
-    ipureintro
-    rfl
-termination_by sizeOf p
-
-private theorem type_ctx_append (tid : NaInvPoolName) (T U : TypeCtx GF) :
-    typeCtx tid (T ++ U) ⊣⊢ typeCtx tid T ∗ typeCtx tid U := by
-  induction T with
-  | nil =>
-    change typeCtx tid U ⊣⊢ iprop(True ∗ typeCtx tid U)
-    constructor <;> iintro H
-    · isplitr [H]
-      · itrivial
-      · iexact H
-    · icases H with ⟨_, H⟩
-      iexact H
-  | cons a T ih =>
-    change iprop(typeCtxEntry tid a ∗ typeCtx tid (T ++ U)) ⊣⊢
-      iprop((typeCtxEntry tid a ∗ typeCtx tid T) ∗ typeCtx tid U)
-    exact (sep_congr .rfl ih).trans sep_assoc.symm
-
-private theorem type_ctx_perm (tid : NaInvPoolName) {T U : TypeCtx GF} (perm : T.Perm U) :
-    typeCtx tid T ⊣⊢ typeCtx tid U := by
-  induction perm with
-  | nil => exact .rfl
-  | cons a _ ih => exact sep_congr .rfl ih
-  | swap a b T =>
-    change iprop(typeCtxEntry tid b ∗ typeCtxEntry tid a ∗ typeCtx tid T) ⊣⊢
-      iprop(typeCtxEntry tid a ∗ typeCtxEntry tid b ∗ typeCtx tid T)
-    constructor
-    · iintro ⟨Hb, Ha, HT⟩
-      iframe
-    · iintro ⟨Ha, Hb, HT⟩
-      iframe
-  | trans _ _ ih₁ ih₂ => exact ih₁.trans ih₂
-
--- The exact-split instance of programs.v:type_let'.
-private theorem type_let_frame (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
-    (T input : TypeCtx GF) (output : Value → TypeCtx GF) (x : Binder) (rhs e : Expr)
-    (closed : e.Closed (Binder.names [x])) (instr : ⊢ typedInstruction E L input rhs output) :
-    (∀ v : Value, typedBody E L C (output v ++ T) (Expr.substBinder x v.toExpr e)) ⊢
-      typedBody E L C (input ++ T) (Expr.letIn x rhs e) := by
-  iunfold typedBody
-  iintro Hbody %tid #HLft #HE Htid HL HC HT
-  icases (type_ctx_append tid input T).mp $$ HT with ⟨Hin, HT⟩
-  let f : Value := .recursive .anon [x] e closed
-  iunfold Expr.letIn
-  iapply wp_bind_item (.appR f [] []) (e := rhs)
-    (whole := .app (.recursive .anon [x] e) [rhs]) rfl
-  ihave Hinstr := instr
-  iunfold typedInstruction at Hinstr
-  iapply wp_wand $$ (Hinstr $$ %tid HLft HE Htid HL Hin)
-  iintro %v ⟨Htid, HL, Hout⟩
-  isimp only [ContextItem.fill, List.map_nil, List.nil_append]
-  iapply wp_rec_one .anon x e closed v
-  inext
-  ihave Hbody := Hbody $$ %v
-  have instantiate : unaryBody .anon x e v = Expr.substBinder x v.toExpr e := rfl
-  isimp only [instantiate]
-  iapply Hbody $$ %tid HLft HE Htid HL HC [Hout HT]
-  iapply (type_ctx_append tid (output v) T).mpr
-  iframe
 
 theorem type_new_instr (E : ExternalCtx) (L : LocalCtx) (n : Int) (nonnegative : 0 ≤ n) :
     ⊢ typedInstruction (GF := GF) E L [] (newExpr n)
@@ -254,9 +133,9 @@ theorem type_new (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
       (Expr.substBinder x v.toExpr e)) ⊢
     typedBody E L C T (Expr.letIn x (newExpr n) e) := by
   simpa only [List.nil_append, List.singleton_append] using
-    type_let_frame E L C T []
+    type_let E L C T T []
       (fun v => [.hasty v.toExpr (boxOwnership n.toNat (uninitOwnership n.toNat))])
-      x (newExpr n) e closed (type_new_instr E L n nonnegative)
+      x (newExpr n) e closed (type_new_instr E L n nonnegative) (tctx_extract_ctx_nil E L T)
 
 theorem type_delete_instr (E : ExternalCtx) (L : LocalCtx)
     (size : Nat) (own : Ownership GF) (sized : OwnershipHasSize own size) (p : Expr) :
@@ -267,7 +146,7 @@ theorem type_delete_instr (E : ExternalCtx) (L : LocalCtx)
   iunfold deleteExpr
   iapply wp_bind_item (.appR deleteFn [.lit (.int (size : Int))] []) (e := p)
     (whole := .app deleteFn.toExpr [.lit (.int (size : Int)), p]) rfl
-  ihave Hpath := wp_eval_path p v eval
+  ihave Hpath := Typing.wp_eval_path ⊤ p v eval
   iapply wp_wand $$ Hpath
   iintro %w %eq
   subst w
@@ -322,20 +201,8 @@ theorem type_delete (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
     (extract : T.Perm (.hasty p (boxOwnership size own) :: rest)) :
     typedBody E L C rest e ⊢
       typedBody E L C T (Expr.letIn .anon (deleteExpr (size : Int) p) e) := by
-  have seq : (∀ _ : Value, typedBody E L C rest e) ⊢
-      typedBody E L C (.hasty p (boxOwnership size own) :: rest)
-        (Expr.letIn .anon (deleteExpr (size : Int) p) e) :=
-    type_let_frame E L C rest [.hasty p (boxOwnership size own)] (fun _ => [])
-      .anon (deleteExpr (size : Int) p) e closed (type_delete_instr E L size own sized p)
-  iintro Hbody
-  ihave Hcont : iprop(∀ _ : Value, typedBody E L C rest e) $$ [Hbody]
-  · iintro %_
-    iexact Hbody
-  ihave Hseq := seq $$ Hcont
-  iunfold typedBody at Hseq
-  iunfold typedBody
-  iintro %tid HLft HE Htid HL HC HT
-  iapply Hseq $$ %tid HLft HE Htid HL HC [HT]
-  iapply (type_ctx_perm tid extract).mp $$ HT
+  exact type_seq E L C T rest [.hasty p (boxOwnership size own)] []
+    (deleteExpr (size : Int) p) e closed (type_delete_instr E L size own sized p)
+    (tctx_extract_ctx_perm E L extract)
 
 end Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing

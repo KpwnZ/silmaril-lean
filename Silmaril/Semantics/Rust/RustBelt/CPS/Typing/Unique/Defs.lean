@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Owned.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Context.Defs
 
 /-!
 Ownership and access judgments for an existing unique reference in the frozen
@@ -16,18 +17,6 @@ open Operational (Location)
 
 variable {GF : BundledGFunctors} [G : TypeG GF]
 local bi (IProp GF)
-
-/-- The local entry and context of
-[`lft_contexts.v:43–60`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lft_contexts.v#L43-60).
-The fraction applies to the fresh token. The ending wand still requires a full token. -/
-noncomputable def localLifetimeAt (q : Qp) (κ : Lft) (parents : List Lft) : IProp GF :=
-  iprop(∃ fresh : Lft, ⌜κ = lft_intersect (parents.foldr lft_intersect static) fresh⌝ ∗
-    lft_tok G.atomicName q fresh ∗
-    □ (lft_tok G.atomicName 1 fresh ={↑lftN}[∅]▷=∗ lft_dead G.atomicName fresh))
-
-noncomputable def localCtxAt (q : Qp) : LocalCtx → IProp GF
-  | [] => iprop(True)
-  | (κ, parents) :: rest => iprop(localLifetimeAt q κ parents ∗ localCtxAt q rest)
 
 /-- The semantic aliveness premise `lctx_lft_alive`. It lends a positive
 fraction at the requested lifetime and restores the context at its original

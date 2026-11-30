@@ -2,7 +2,8 @@ module
 
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Defs
 
-import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Unique.LocalContext
+import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing.Context
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Context.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Operational.Iris.Lifting.Thms
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Thms
 
@@ -62,22 +63,26 @@ theorem read_uniq (E : ExternalCtx) (L : LocalCtx) (κ : Lft)
     iunfold uniqOwnership at Huniq
     icases Huniq with ⟨⟩
 
-theorem type_deref_uniq_instr (E : ExternalCtx) (L : LocalCtx) (κ : Lft)
+theorem type_deref_uniq_path_instr (E : ExternalCtx) (L : LocalCtx) (κ : Lft)
     (own : Ownership GF) (copy : OwnershipCopy own) (sized : OwnershipHasSize own 1)
-    (alive : LocalLifetimeAlive (GF := GF) E L κ) (p : Value) :
-    ⊢ typedInstruction E L [.hasty p.toExpr (uniqOwnership κ own)]
-      (.read .na1 p.toExpr) (fun v => [.hasty p.toExpr (uniqOwnership κ own), .hasty v.toExpr own]) := by
+    (alive : LocalLifetimeAlive (GF := GF) E L κ) (p : Expr) :
+    ⊢ typedInstruction E L [.hasty p (uniqOwnership κ own)]
+      (.read .na1 p) (fun v => [.hasty p (uniqOwnership κ own), .hasty v.toExpr own]) := by
   iunfold typedInstruction
-  iintro %tid #HLft #HE Hpool HL HT
-  ihave Hp := (type_ctx_value tid p (uniqOwnership κ own)).mp $$ HT
+  isimp only [typeCtx]
+  iintro %tid #HLft #HE Hpool HL ⟨Hp, _⟩
+  iapply wp_bind_item (.read .na1) (e := p) (whole := .read .na1 p) rfl
+  iapply Typing.wp_hasty ⊤ tid p (uniqOwnership κ own) _ $$ Hp
+  iintro %pv %eval Hp
+  isimp only [ContextItem.fill]
   iapply fupd_wp
   have mask : (↑lftN ∪ ↑lrustN : CoPset) ⊆ ⊤ := CoPset.subseteq_top
   isimp only [← local_ctx_at_one L] at HL
   ihave #Hread := read_uniq E L κ own copy alive
   iunfold typedRead at Hread
-  imod Hread $$ %p %tid %(⊤ : CoPset) %(1 : Qp) %mask HLft HE Hpool HL Hp with
+  imod Hread $$ %pv %tid %(⊤ : CoPset) %(1 : Qp) %mask HLft HE Hpool HL Hp with
     ⟨%l, %vs, %q, %address, Hcells, Hown, Hclose⟩
-  subst p
+  subst pv
   -- The size law gives a pure fact, which is timeless under the caller update.
   letI : Persistent (own tid vs) := copy tid vs
   ihave #Hown := Hown
@@ -109,45 +114,21 @@ theorem type_deref_uniq_instr (E : ExternalCtx) (L : LocalCtx) (κ : Lft)
   imodintro
   isimp only [local_ctx_at_one L] at HL
   iframe Hpool HL
-  iunfold typeCtx
-  have ref := (type_ctx_value tid (.lit (.loc l)) (uniqOwnership κ own)).mpr
-  rw [locExpr, typeCtx] at ref
-  ihave ⟨Hp, _⟩ := ref $$ Hp
-  iframe Hp
-  iapply (type_ctx_value tid old own).mpr $$ Hresult
+  isplitl [Hp]
+  · iapply (Typing.tctx_hasty_val' tid p (.lit (.loc l)) (uniqOwnership κ own) eval).mpr $$ Hp
+  · have result := (type_ctx_value tid old own).mpr
+    simp only [typeCtx] at result
+    iapply result $$ Hresult
 
-theorem type_deref_uniq (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
-    (T : TypeCtx GF) (κ : Lft) (own : Ownership GF) (copy : OwnershipCopy own)
+theorem type_deref_uniq_extract (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF)
+    (T rest : TypeCtx GF) (κ : Lft) (own : Ownership GF) (copy : OwnershipCopy own)
     (sized : OwnershipHasSize own 1) (alive : LocalLifetimeAlive (GF := GF) E L κ)
-    (p : Value) (x : Binder) (e : Expr) (closed : e.Closed (Binder.names [x])) :
-    (∀ v : Value, typedBody E L C (.hasty p.toExpr (uniqOwnership κ own) :: .hasty v.toExpr own :: T)
-      (Expr.substBinder x v.toExpr e)) ⊢
-    typedBody E L C (.hasty p.toExpr (uniqOwnership κ own) :: T)
-      (Expr.letIn x (.read .na1 p.toExpr) e) := by
-  simp only [typedBody, typeCtx]
-  iintro Hbody %tid #HLft #HE Hpool HL HC ⟨Hp, HT⟩
-  let f : Value := .recursive .anon [x] e closed
-  let frame : ContextItem := .appR f [] []
-  have fill : EvContext.fill ([frame] : Context) (.read .na1 p.toExpr) =
-      Expr.letIn x (.read .na1 p.toExpr) e := rfl
-  isimp only [← fill]
-  iapply wp_bind (EvContext.fill ([frame] : Context))
-  ihave Hinstr := type_deref_uniq_instr E L κ own copy sized alive p
-  iunfold typedInstruction at Hinstr
-  ihave Hwp := Hinstr $$ %tid HLft HE Hpool HL [Hp]
-  · isimp only [typeCtx]
-    iframe
-  iapply wp_wand $$ Hwp
-  iintro %v ⟨Hpool, HL, Hout⟩
-  have resume : EvContext.fill ([frame] : Context) (↑v : Expr) = .app f.toExpr [v.toExpr] := rfl
-  isimp only [resume]
-  isimp only [f]
-  iapply wp_rec_one .anon x e closed v
-  inext
-  have sub : unaryBody .anon x e v = Expr.substBinder x v.toExpr e := rfl
-  isimp only [sub]
-  isimp only [typeCtx] at Hout
-  icases Hout with ⟨Hp, Hv, _⟩
-  iapply Hbody $$ %v %tid HLft HE Hpool HL HC [$Hp $Hv $HT]
+    (p : Expr) (x : Binder) (e : Expr) (closed : e.Closed (Binder.names [x]))
+    (extract : TypeCtxExtractHasty E L p (uniqOwnership κ own) T rest) :
+    (∀ v : Value, typedBody E L C (.hasty p (uniqOwnership κ own) :: .hasty v.toExpr own :: rest)
+      (Expr.substBinder x v.toExpr e)) ⊢ typedBody E L C T (Expr.letIn x (.read .na1 p) e) :=
+  Typing.type_let E L C T rest [.hasty p (uniqOwnership κ own)]
+    (fun v => [.hasty p (uniqOwnership κ own), .hasty v.toExpr own]) x (.read .na1 p) e
+    closed (type_deref_uniq_path_instr E L κ own copy sized alive p) extract
 
 end Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Typing

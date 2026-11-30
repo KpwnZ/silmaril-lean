@@ -13,14 +13,6 @@ open Iris Iris.BI Iris.Std Lifetime
 variable {GF : BundledGFunctors} [G : TypeG GF]
 local bi (IProp GF)
 
-theorem local_ctx_at_one (L : LocalCtx) : localCtxAt (GF := GF) 1 L = localCtx L := by
-  induction L with
-  | nil => rfl
-  | cons a L ih =>
-    obtain ⟨κ, parents⟩ := a
-    simp only [localCtxAt, localCtx, ih]
-    rfl
-
 private instance local_lifetime_fractional (κ : Lft) (parents : List Lft) :
     Fractional (fun q => localLifetimeAt (GF := GF) q κ parents) where
   fractional q r := by

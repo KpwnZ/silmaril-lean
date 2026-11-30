@@ -151,6 +151,18 @@ def TypedMain (main : Value) : Prop :=
 abbrev ExternalCtx := List (Lft × Lft)
 abbrev LocalCtx := List (Lft × List Lft)
 
+/-- The local entry and context of
+[`lft_contexts.v:43–60`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lft_contexts.v#L43-60).
+The fraction applies to the fresh token. The ending wand still requires a full token. -/
+noncomputable def localLifetimeAt (q : Qp) (κ : Lft) (parents : List Lft) : IProp GF :=
+  iprop(∃ fresh : Lft, ⌜κ = lft_intersect (parents.foldr lft_intersect static) fresh⌝ ∗
+    lft_tok G.atomicName q fresh ∗
+    □ (lft_tok G.atomicName 1 fresh ={↑lftN}[∅]▷=∗ lft_dead G.atomicName fresh))
+
+noncomputable def localCtxAt (q : Qp) : LocalCtx → IProp GF
+  | [] => iprop(True)
+  | (κ, parents) :: rest => iprop(localLifetimeAt q κ parents ∗ localCtxAt q rest)
+
 /-- Frozen [`lifetime/model/definitions.v:187–190`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lifetime/model/definitions.v#L187-190).
 Inclusion transfers a live token to the larger lifetime with a restoration
 wand. Death propagates in the opposite direction. All updates use the lifetime mask. -/

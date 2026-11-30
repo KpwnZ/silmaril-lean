@@ -125,4 +125,65 @@ private theorem unique_int_reads (κ parent : Lft) (l : Location) (k : Value) :
   isimp only [bindSecond]
   exact typed_body_jump [] [ret] ret #v[p, second, first] List.mem_cons_self
 
+private def offsetPath (base : Location) : Expr :=
+  .binOp .offset (.binOp .offset (.lit (.loc base)) (.lit (.int 4))) (.lit (.int (-1)))
+
+-- Select the reference past two entries, consume the write operand, and read
+-- the reference again past the frame. The final continuation requires the
+-- frame first, then the reference at its original offset path.
+private theorem unique_offset_write_read (κ parent : Lft) (base : Location)
+    (frame : TypeCtxEntry GF) (k : Value) :
+    let p := offsetPath base
+    let ref := TypeCtxEntry.hasty p (uniqOwnership κ intOwn)
+    let rhs := Expr.lit (.int 37)
+    let ret : ContCtxEntry GF := ⟨k, lifetimes κ parent, 1, fun args =>
+      [frame, ref, .hasty args[0].toExpr intOwn]⟩
+    (⊢ typedBody [] (lifetimes κ parent) [ret] [frame, .hasty rhs intOwn, ref]
+      (.letIn .anon (.write .na1 p rhs)
+        (.letIn (.named "copy") (.read .na1 p) (.app k.toExpr [.var "copy"])))) := by
+  let L := lifetimes κ parent
+  let p := offsetPath base
+  let own := uniqOwnership (GF := GF) κ intOwn
+  let ref := TypeCtxEntry.hasty p own
+  let rhs := Expr.lit (.int 37)
+  let arg := TypeCtxEntry.hasty rhs (intOwn (GF := GF))
+  let ret : ContCtxEntry GF := ⟨k, L, 1, fun args => [frame, ref, .hasty args[0].toExpr intOwn]⟩
+  let jump := Expr.app k.toExpr [.var "copy"]
+  let read := Expr.letIn (.named "copy") (.read .na1 p) jump
+  change ⊢ typedBody [] L [ret] [frame, arg, ref] (.letIn .anon (.write .na1 p rhs) read)
+  have kClosed := closed_weaken _ k.closed (larger := ["copy"]) (by simp)
+  have jumpClosed : jump.Closed ["copy"] := by
+    simpa [jump, Expr.Closed, Expr.isClosed, Expr.areClosed] using kClosed
+  have readClosed : read.Closed [] := by
+    simpa [read, jump, p, offsetPath, Expr.letIn, Expr.Closed, Expr.isClosed, Expr.areClosed,
+      Binder.names, Binder.name?, List.filterMap] using kClosed
+  have takeRef : TypeCtxExtractHasty [] L p own [frame, arg, ref] [frame, arg] :=
+    tctx_extract_hasty_further [] L p own frame
+      (tctx_extract_hasty_further [] L p own arg (tctx_extract_hasty_here_eq [] L p p own [] rfl))
+  have takeArg : TypeCtxExtractHasty [] L rhs intOwn [frame, arg] [frame] :=
+    tctx_extract_hasty_further [] L rhs intOwn frame
+      (tctx_extract_hasty_here_eq [] L rhs rhs intOwn [] rfl)
+  have writeInputs : TypeCtxExtractCtx [] L [ref, arg] [frame, arg, ref] [frame] :=
+    tctx_extract_ctx_hasty [] L p own takeRef
+      (tctx_extract_ctx_hasty [] L rhs intOwn takeArg (tctx_extract_ctx_nil [] L [frame]))
+  iapply type_assign_uniq_extract [] L [ret] [frame, arg, ref] [frame] κ intOwn int_sized
+    (alive κ parent) p rhs read readClosed writeInputs
+  have restoreOrder : TypeCtxIncl [] L [ref, frame] [frame, ref] :=
+    tctx_incl_perm [] L (List.Perm.swap frame ref [])
+  iapply typed_body_tctx_incl [] L [ret] restoreOrder read
+  have readInput : TypeCtxExtractHasty [] L p own [frame, ref] [frame] :=
+    tctx_extract_hasty_further [] L p own frame (tctx_extract_hasty_here_eq [] L p p own [] rfl)
+  iapply type_deref_uniq_extract [] L [ret] [frame, ref] [frame] κ intOwn int_copy int_sized
+    (alive κ parent) p (.named "copy") jump jumpClosed readInput
+  iintro %v
+  have bindCopy : Expr.substBinder (.named "copy") v.toExpr jump = .app k.toExpr [v.toExpr] := by
+    have fixed := subst_eq_self_of_closed _ "copy" v.toExpr k.closed (by simp)
+    simp [jump, Expr.substBinder, Expr.subst, Expr.substEach, fixed]
+  isimp only [bindCopy]
+  have restoreFrame : TypeCtxIncl [] L
+      [ref, .hasty v.toExpr intOwn, frame] [frame, ref, .hasty v.toExpr intOwn] :=
+    tctx_incl_perm [] L (List.perm_append_singleton frame [ref, .hasty v.toExpr intOwn])
+  iapply typed_body_tctx_incl [] L [ret] restoreFrame _
+  exact typed_body_jump [] [ret] ret (Vector.singleton v) List.mem_cons_self
+
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing
