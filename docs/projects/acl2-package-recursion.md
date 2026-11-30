@@ -39,7 +39,7 @@ same resolved source as an ordinary core term in the extended signature
 and proves that it equals the recursive block's equation body. It then
 proves pointwise agreement with the admitted interpretation for every
 standard-object valuation. Changed import homes, self-call homes, arity,
-a qualified formal, a nondecreasing argument, the measure slot, and the
+a qualified formal reference, a nondecreasing argument, the measure slot, and the
 certificate path are covered by rejection tests.
 [Lean proof and regressions](../../tests/acl2/CheckPackageRecursion.lean)
 

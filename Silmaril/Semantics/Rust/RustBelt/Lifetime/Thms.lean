@@ -4,6 +4,7 @@ public import Silmaril.Semantics.Rust.RustBelt.Lifetime.Defs
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Entries
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.OrderedDeath
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Reborrow
+import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.RecursiveEntries
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Registry
 import Silmaril.Proofs.Semantics.Rust.RustBelt.Lifetime.Tokens
 
@@ -112,17 +113,6 @@ theorem atomic_end_update (A : AtomicMap) (a : AtomicLft) :
 section Entry
 
 open scoped Iris.Algebra.TimeReceipt
-
-/-- Every strict submultiset has smaller cardinality, counting repetitions.
-In the finite pass, strict supersets can be processed first by descending
-cardinality, leaving the still-live strict subsets for later steps
-(`model/creation.v:58–101`). -/
-theorem lft_strict_size {κ κ' : Lft} (h : lft_strict κ κ') :
-    FiniteMultiSet.size κ < FiniteMultiSet.size κ' :=
-  Proofs.Semantics.Rust.RustBelt.Lifetime.lft_strict_size h
-
-theorem lft_strict_wf : WellFounded lft_strict :=
-  Proofs.Semantics.Rust.RustBelt.Lifetime.lft_strict_wf
 
 /-- The affected domain contains every registered supermultiset of a selected
 key (`model/creation.v:155–156`). -/
@@ -314,6 +304,95 @@ theorem lifetime_end_singleton (γa γ : GName) (a : AtomicLft) :
     ⊢ atomic_ctx (GF := GF) γa -∗ intersection_ctx γ (lifetime_entry γa γ) -∗
       lft_tok γa 1 ({a} : Lft) ={↑lftN}[∅]▷=∗ lft_dead γa ({a} : Lft) :=
   Proofs.Semantics.Rust.RustBelt.Lifetime.lifetime_end_singleton γa γ a
+
+/-- A registry lookup under the proper-submultiset filter retains the original
+ghost names. -/
+theorem strict_subintersections_lookup (I : IntersectionMap) (κ k : Lft) (m : IntersectionNames) :
+    get? (strict_subintersections I κ) k = some m ↔ lft_strict k κ ∧ get? I k = some m :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.strict_subintersections_lookup I κ k m
+
+/-- Unfold the recursive live entry at one key. The recursive references are
+only to proper submultisets (`model/definitions.v:150–162`). -/
+theorem recursive_entry_alive_unfold (γa γ : GName) (κ : Lft) (n : IntersectionNames) :
+    recursive_entry_alive (GF := GF) γa γ κ n =
+      recursive_entry_alive_body γa γ κ (fun k _ => recursive_entry_alive γa γ k) n :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.recursive_entry_alive_unfold γa γ κ n
+
+/-- Allocate an empty live entry with a zero-count continuation. This allocates
+entry resources before registration (`model/faking.v:15–52`). -/
+theorem recursive_entry_alive_init (γa γ : GName) (κ : Lft) (E : CoPset) :
+    ⊢ |={E}=> ∃ n, recursive_entry_alive (GF := GF) γa γ κ n :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.recursive_entry_alive_init γa γ κ E
+
+theorem smaller_live_entries_filter (γa γ : GName) (κ : Lft) (I : IntersectionMap) :
+    smaller_live_entries (GF := GF) κ (fun k _ => recursive_entry_alive γa γ k) I ⊣⊢
+      intersection_entries (recursive_entry_alive γa γ) (strict_subintersections I κ) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.smaller_live_entries_filter γa γ κ I
+
+/-- Extend a predecessor continuation with a real indexed restoration. At
+the registry supplied when the wand runs, it restores the smaller entry,
+delays the returned stored fragment for the predecessor, and adds the
+recovered unit to the predecessor's count (`model/reborrow.v:70–98`). -/
+theorem recursive_death_shift_reborrow (γa γ : GName) (κ target : Lft) (n : IntersectionNames)
+    (i : SliceName) (P Pb Pi : IProp GF) (count : Nat) (hstrict : lft_strict κ target) :
+    ⊢ intersection_registered γ target n -∗
+      indexed_borrow_own γ κ i 1 (.reborrowed target) -∗ slice borN i P -∗
+      recursive_death_shift γa γ target n (fun k _ => recursive_entry_alive γa γ k)
+        iprop(indexed_borrow_own γ κ i 1 .stored ∗ Pb) Pi count -∗
+      recursive_death_shift γa γ target n (fun k _ => recursive_entry_alive γa γ k)
+        iprop(P ∗ Pb) Pi (count + 1) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.recursive_death_shift_reborrow γa γ κ target n i P Pb Pi count hstrict
+
+/-- Kill a live entry against the current registry, returning the strictly
+smaller live entries and the processed dead entries. The latter supply zero
+counts for all registered strict supersets (`model/creation.v:13–56`). -/
+theorem recursive_lifetime_entry_kill (γa γ : GName) (I D : IntersectionMap) (κ : Lft)
+    (n : IntersectionNames)
+    (covered : ∀ k m, lft_strict κ k → get? I k = some m → get? D k = some m) :
+    ⊢ own_intersections γ I -∗ intersection_entries (fun _ m => entry_dead m) D -∗
+      smaller_live_entries κ (fun k _ => recursive_entry_alive (GF := GF) γa γ k) I -∗
+      recursive_entry_alive γa γ κ n -∗ lft_dead γa κ ={↑borN ∪ ↑inhN}=∗
+      own_intersections γ I ∗ intersection_entries (fun _ m => entry_dead m) D ∗
+      smaller_live_entries κ (fun k _ => recursive_entry_alive γa γ k) I ∗ entry_dead n :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.recursive_lifetime_entry_kill γa γ I D κ n covered
+
+/-- Process an upward-closed submap with a death witness at each key. From
+the pre-update atomic phase and the descending order, each live step gets
+all registered strict subintersections and recovers them with any restored
+borrows. The complement retains its pre-update phase (`model/creation.v:58–101`). -/
+theorem recursive_intersection_kill_ordered (γa γ : GName) (A : AtomicMapF Bool) (I K : IntersectionMap)
+    (registered : K ⊆ I)
+    (upward : ∀ κ n k m, get? K κ = some n → lft_strict κ k → get? I k = some m → get? K k = some m) :
+    ⊢ (□ ∀ κ n (_ : get? K κ = some n), lft_dead (GF := GF) γa κ) -∗
+      own_intersections γ I -∗
+      intersection_entries (recursive_lifetime_entry γa γ A) I ={↑borN ∪ ↑inhN}=∗
+      own_intersections γ I ∗ intersection_entries (fun _ n => entry_dead n) K ∗
+      intersection_entries (recursive_lifetime_entry γa γ A) (PartialMap.difference I K) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.recursive_intersection_kill_ordered γa γ A I K registered upward
+
+instance recursive_lifetime_ctx_persistent (γa γ : GName) :
+    Persistent (recursive_lifetime_ctx (GF := GF) γa γ) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.recursive_lifetime_ctx_persistent γa γ
+
+/-- Allocate the initially empty combined management invariant
+(`model/primitive.v:21–32`). -/
+theorem recursive_lifetime_ctx_init (E : CoPset) :
+    ⊢ |={E}=> ∃ γa γ, recursive_lifetime_ctx (GF := GF) γa γ :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.recursive_lifetime_ctx_init E
+
+/-- Update the singleton authority, take one later step, run the recursive
+pass, and close the combined management invariant (`model/creation.v:128–178`). -/
+theorem recursive_lifetime_end_singleton (γa γ : GName) (a : AtomicLft) :
+    ⊢ recursive_lifetime_ctx (GF := GF) γa γ -∗
+      lft_tok γa 1 ({a} : Lft) ={↑lftN}[∅]▷=∗ lft_dead γa ({a} : Lft) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.recursive_lifetime_end_singleton γa γ a
+
+/-- Create a fresh singleton with a boxed ending wand that runs the recursive
+pass in the same management invariant (`model/creation.v:109–178`). -/
+theorem recursive_lifetime_create (γa γ : GName) (E : CoPset) (hE : ↑lftN ⊆ E) :
+    ⊢ recursive_lifetime_ctx (GF := GF) γa γ ={E}=∗ ∃ a : AtomicLft, lft_tok γa 1 ({a} : Lft) ∗
+      □ (lft_tok γa 1 ({a} : Lft) ={↑lftN}[∅]▷=∗ lft_dead γa ({a} : Lft)) :=
+  Proofs.Semantics.Rust.RustBelt.Lifetime.recursive_lifetime_create γa γ E hE
 
 end Entry
 
