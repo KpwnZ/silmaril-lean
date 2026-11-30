@@ -2,7 +2,9 @@ module
 
 public import Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Native.Renaming.Thms
 public import Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.StructuralLaws.Defs
-public import Silmaril.Semantics.Brookes.Divergence.Simulation.Thms
+public import Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.SequencingMachines
+public import Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.Congruence
+public import Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.NonFeedback
 
 public section
 
@@ -15,120 +17,6 @@ open Silmaril.Isotope.BrookesLetParIter.Divergence.Native
 open Silmaril.Isotope.LetIter.ProofRelevant.LocallyNameless (HasType)
 open Silmaril.Isotope.LetIter.ProofRelevant.Semantics
 open Silmaril.Semantics.Brookes.Divergence
-
-private theorem round_map_map {A B C : Type} (round : Round Store A) (f : A → B) (g : B → C) :
-    (round.map f).map g = round.map (fun a => g (f a)) := by
-  apply congrArg Round.mk
-  funext label c
-  apply propext
-  constructor
-  · rintro ⟨_, ⟨a, hs, rfl⟩, rfl⟩
-    exact ⟨a, hs, rfl⟩
-  · rintro ⟨a, hs, rfl⟩
-    exact ⟨f a, ⟨a, hs, rfl⟩, rfl⟩
-
-private theorem round_map_pure {A B : Type} (a : A) (f : A → B) :
-    (Round.pure (Store := Store) a).map f = Round.pure (f a) := by
-  apply congrArg Round.mk
-  funext label b
-  apply propext
-  constructor
-  · rintro ⟨_, ⟨rfl, rfl⟩, rfl⟩
-    exact ⟨rfl, rfl⟩
-  · rintro ⟨rfl, rfl⟩
-    exact ⟨a, ⟨rfl, rfl⟩, rfl⟩
-
-/-- The right-associated machine retains the first result in its final phase.
-The left-associated machine only retains the result used by that phase. -/
-private def flattenBind {A B C : Type} (p : Lowered A) (next : A → Lowered B)
-    (last : B → Lowered C) :
-    (p.bind fun a => (next a).bind last).Control → ((p.bind next).bind last).Control
-  | .inl x => .inl (.inl x)
-  | .inr ⟨a, .inl y⟩ => .inl (.inr ⟨a, y⟩)
-  | .inr ⟨_, .inr z⟩ => .inr z
-
-private theorem flattenBind_inspect {A B C : Type} (p : Lowered A)
-    (next : A → Lowered B) (last : B → Lowered C)
-    (x : (p.bind fun a => (next a).bind last).Control) :
-    ((p.bind next).bind last).machine.inspect (flattenBind p next last x) =
-      ((p.bind fun a => (next a).bind last).machine.inspect x).map id
-        (Round.map (flattenBind p next last)) := by
-  rcases x with x | ⟨a, y | ⟨b, z⟩⟩
-  · cases view : p.machine.inspect x with
-    | inl a =>
-      simp [flattenBind, Lowered.bind, Machine.bind, view, round_map_pure]
-      exact (round_map_pure (.inr ⟨a, .inl (next a).entry⟩) (flattenBind p next last)).symm
-    | inr r =>
-      simp [flattenBind, Lowered.bind, Machine.bind, view, round_map_map]
-      exact (round_map_map r Sum.inl (flattenBind p next last)).symm
-  · cases view : (next a).machine.inspect y with
-    | inl b =>
-      simp [flattenBind, Lowered.bind, Machine.bind, Machine.indexed, view, round_map_pure]
-      exact (round_map_pure (.inr ⟨a, .inr ⟨b, (last b).entry⟩⟩) (flattenBind p next last)).symm
-    | inr r =>
-      simp [flattenBind, Lowered.bind, Machine.bind, Machine.indexed, view, round_map_map]
-      exact (round_map_map r (fun v => .inr ⟨a, .inl v⟩) (flattenBind p next last)).symm
-  · cases view : (last b).machine.inspect z with
-    | inl c => simp [flattenBind, Lowered.bind, Machine.bind, Machine.indexed, view]
-    | inr r =>
-      simp [flattenBind, Lowered.bind, Machine.bind, Machine.indexed, view, round_map_map]
-      exact (round_map_map r (fun v => .inr ⟨a, .inr ⟨b, v⟩⟩) (flattenBind p next last)).symm
-
-/-- A control map whose inspection exposes exactly the mapped transitions
-gives store-uniform simulation in both directions. -/
-private theorem simulates_map {A : Type} (p q : Lowered A) (f : p.Control → q.Control)
-    (inspect : ∀ x, q.machine.inspect (f x) = (p.machine.inspect x).map id (Round.map f))
-    (start : f p.entry = q.entry) : p.MutuallySimulates q := by
-  let forward : Machine.WeakSimulation.{0, 0, 0, 0, 0} p.machine q.machine := {
-    Rank := Unit
-    decrease := fun _ _ => False
-    wellFounded := ⟨fun x => .intro x (fun _ h => h.elim)⟩
-    relates := fun _ x y => f x = y
-    step := by
-      rintro _ x _ next label s t rfl hs hr
-      have move : q.machine.Steps (f x) label (f next) := by
-        cases view : p.machine.inspect x with
-        | inl _ => simp only [Machine.Steps, view] at hs
-        | inr round =>
-          have source : round.step label next := by simpa only [Machine.Steps, view] using hs
-          rw [Machine.Steps, inspect, view]
-          exact ⟨next, source, rfl⟩
-      exact ⟨(), f next, [(label, (f next, t))], .cons move hr (.nil _),
-        List.append_nil _, rfl, by simp⟩
-    returns := by
-      rintro _ x _ a rfl returned s
-      exact ⟨f x, [], .nil _, rfl, (inspect x).trans (congrArg _ returned)⟩ }
-  let backward : Machine.WeakSimulation.{0, 0, 0, 0, 0} q.machine p.machine := {
-    Rank := Unit
-    decrease := fun _ _ => False
-    wellFounded := ⟨fun x => .intro x (fun _ h => h.elim)⟩
-    relates := fun _ y x => f x = y
-    step := by
-      rintro _ _ x next label s t rfl hs hr
-      rw [Machine.Steps, inspect] at hs
-      cases view : p.machine.inspect x with
-      | inl _ => simp [view] at hs
-      | inr round =>
-        obtain ⟨z, hz, hz'⟩ : ∃ z, round.step label z ∧ f z = next := by
-          simpa [view, Round.map] using hs
-        have move : p.machine.Steps x label z := by simpa only [Machine.Steps, view] using hz
-        exact ⟨(), z, [(label, (z, t))], .cons move hr (.nil _), List.append_nil _, hz',
-          by simp⟩
-    returns := by
-      rintro _ _ x a rfl returned s
-      rw [inspect] at returned
-      cases view : p.machine.inspect x with
-      | inr _ => simp [view] at returned
-      | inl b =>
-        have eq : b = a := by simpa [view] using returned
-        exact ⟨x, [], .nil _, rfl, eq ▸ view⟩ }
-  exact ⟨⟨forward, (), start⟩, ⟨backward, (), start⟩⟩
-
-private theorem mutual_bind_assoc {A B C : Type} (p : Lowered A) (next : A → Lowered B)
-    (last : B → Lowered C) :
-    ((p.bind next).bind last).MutuallySimulates (p.bind fun a => (next a).bind last) := by
-  have h := simulates_map _ _ (flattenBind p next last) (flattenBind_inspect p next last) rfl
-  exact ⟨h.2, h.1⟩
 
 variable {ν : Type} [DecidableEq ν] {Γ : Ctx ν SCType} {n : Nat} {β : BoundCtx SCType n}
   {A B C D : SCType}
@@ -185,5 +73,88 @@ theorem equivalent_bindLetCase {e : LetIter.LocallyNameless.Tm ν Instr n}
     funext fun e => by cases e <;> rfl
   exact (congrArg (fun k => ((p.bind next).bind last).MutuallySimulates (p.bind k)) h).mp
     (mutual_bind_assoc p next last)
+
+private theorem mutual_bind_map {A B C : Type} (p : Lowered A) (f : A → B) (next : B → Lowered C) :
+    ((p.bind fun a => Lowered.returning (f a)).bind next).MutuallySimulates
+      (p.bind fun a => next (f a)) :=
+  mutual_trans (mutual_bind_assoc p _ next)
+    (mutual_bind (mutual_refl p) fun a => mutual_bind_leftUnit (f a) next)
+
+theorem equivalent_caseBetaL {e : LetIter.LocallyNameless.Tm ν Instr n}
+    {l r : LetIter.LocallyNameless.Tm ν Instr (n + 1)}
+    (he : HasType Instr Γ β e A) (hl : HasType Instr Γ (.snoc β A) l C)
+    (hr : HasType Instr Γ (.snoc β B) r C) (γ : CtxDen Γ) (ρ : BoundDen β) :
+    (lowerNative (.case (.inl he) hl hr) γ ρ).MutuallySimulates (lowerNative (.let₁ he hl) γ ρ) :=
+  mutual_bind_map (lowerNative he γ ρ) (Sum.inl (β := value B)) fun
+    | .inl a => lowerNative hl γ (ρ, a)
+    | .inr b => lowerNative hr γ (ρ, b)
+
+theorem equivalent_caseBetaR {e : LetIter.LocallyNameless.Tm ν Instr n}
+    {l r : LetIter.LocallyNameless.Tm ν Instr (n + 1)}
+    (he : HasType Instr Γ β e B) (hl : HasType Instr Γ (.snoc β A) l C)
+    (hr : HasType Instr Γ (.snoc β B) r C) (γ : CtxDen Γ) (ρ : BoundDen β) :
+    (lowerNative (.case (.inr he) hl hr) γ ρ).MutuallySimulates (lowerNative (.let₁ he hr) γ ρ) :=
+  mutual_bind_map (lowerNative he γ ρ) (Sum.inr (α := value A)) fun
+    | .inl a => lowerNative hl γ (ρ, a)
+    | .inr b => lowerNative hr γ (ρ, b)
+
+theorem equivalent_pairBeta {a b : LetIter.LocallyNameless.Tm ν Instr n}
+    {c : LetIter.LocallyNameless.Tm ν Instr (n + 2)}
+    (ha : HasType Instr Γ β a A) (hb : HasType Instr Γ β b B)
+    (hc : HasType Instr Γ (.snoc (.snoc β A) B) c C) (γ : CtxDen Γ) (ρ : BoundDen β) :
+    (lowerNative (.let₂ (.pair ha hb) hc) γ ρ).MutuallySimulates
+      (lowerNative (.let₁ ha (.let₁ (hb.lift (B := A)) hc)) γ ρ) := by
+  let p : Lowered (value A) := lowerNative ha γ ρ
+  let q : Lowered (value B) := lowerNative hb γ ρ
+  let pairWith (x : value A) := q.bind fun y => Lowered.returning (x, y)
+  let body (xy : value A × value B) := lowerNative hc γ ((ρ, xy.1), xy.2)
+  simp only [lowerNative, lowerNative_lift]
+  exact mutual_trans (mutual_bind_assoc p pairWith body)
+    (mutual_bind (mutual_refl p) fun x => mutual_bind_map q (fun y => (x, y)) body)
+
+theorem equivalent_bindOp {f : Instr} {a : LetIter.LocallyNameless.Tm ν Instr n}
+    {c : LetIter.LocallyNameless.Tm ν Instr (n + 1)}
+    (ha : HasType Instr Γ β a (instrSrc f)) (hc : HasType Instr Γ (.snoc β (instrTrg f)) c C)
+    (γ : CtxDen Γ) (ρ : BoundDen β) :
+    (lowerNative (.let₁ (.op ha) hc) γ ρ).MutuallySimulates
+      (lowerNative (.let₁ ha (.let₁ (.op HasType.newest) hc.underBinder)) γ ρ) := by
+  let p : Lowered (value (instrSrc f)) := lowerNative ha γ ρ
+  let op (a : value (instrSrc f)) : Lowered (value (instrTrg f)) :=
+    ⟨_, none, Machine.once (instruction f a)⟩
+  let body (c : value (instrTrg f)) := lowerNative hc γ (ρ, c)
+  simp only [lowerNative, lowerNative_newest, lowerNative_underBinder]
+  refine mutual_trans (mutual_bind_assoc p op body) (mutual_bind (mutual_refl p) fun a => ?_)
+  have h := mutual_bind_leftUnit a op
+  exact mutual_bind ⟨h.2, h.1⟩ (fun c => mutual_refl (body c))
+
+theorem equivalent_bindPair {a : LetIter.LocallyNameless.Tm ν Instr n}
+    {c : LetIter.LocallyNameless.Tm ν Instr (n + 2)}
+    (ha : HasType Instr Γ β a (product A B))
+    (hc : HasType Instr Γ (.snoc (.snoc β A) B) c C)
+    (γ : CtxDen Γ) (ρ : BoundDen β) :
+    (lowerNative (.let₂ ha hc) γ ρ).MutuallySimulates
+      (lowerNative (.let₁ ha (.let₂ HasType.newest hc.underTwoBinders)) γ ρ) := by
+  let p : Lowered (value A × value B) := lowerNative ha γ ρ
+  let body (ab : value A × value B) := lowerNative hc γ ((ρ, ab.1), ab.2)
+  simp only [lowerNative, lowerNative_newest, lowerNative_underTwoBinders]
+  refine mutual_bind (mutual_refl p) (fun ab => ?_)
+  have h := mutual_bind_leftUnit ab body
+  exact ⟨h.2, h.1⟩
+
+theorem equivalent_bindCase {e : LetIter.LocallyNameless.Tm ν Instr n}
+    {l r : LetIter.LocallyNameless.Tm ν Instr (n + 1)}
+    (he : HasType Instr Γ β e (coprod A B))
+    (hl : HasType Instr Γ (.snoc β A) l C) (hr : HasType Instr Γ (.snoc β B) r C)
+    (γ : CtxDen Γ) (ρ : BoundDen β) :
+    (lowerNative (.case he hl hr) γ ρ).MutuallySimulates
+      (lowerNative (.let₁ he (.case HasType.newest hl.underBinder hr.underBinder)) γ ρ) := by
+  let p : Lowered (value A ⊕ value B) := lowerNative he γ ρ
+  let body : value A ⊕ value B → Lowered (value C) := fun
+    | .inl a => lowerNative hl γ (ρ, a)
+    | .inr b => lowerNative hr γ (ρ, b)
+  simp only [lowerNative, lowerNative_newest, lowerNative_underBinder]
+  refine mutual_bind (mutual_refl p) (fun e => ?_)
+  have h := mutual_bind_leftUnit e body
+  exact ⟨h.2, h.1⟩
 
 end Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native

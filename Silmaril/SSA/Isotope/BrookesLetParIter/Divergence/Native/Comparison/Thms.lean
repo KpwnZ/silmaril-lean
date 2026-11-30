@@ -6,13 +6,14 @@ public import Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.StructuralLaws.D
 public import Silmaril.Semantics.Brookes.Divergence.Composition.StructuralLaws.Defs
 import Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.NonFeedback
 import Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.Sequencing
+import Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.Substitution
 
 public section
 
 namespace Silmaril.Isotope.BrookesLetParIter.Divergence.Native
 
-open LetIter.LocallyNameless (Pure)
-open LetIter.ProofRelevant.LocallyNameless (HasType)
+open LetIter.LocallyNameless (Pure Tm)
+open LetIter.ProofRelevant.LocallyNameless (HasType TypedSubst)
 open LetIter.ProofRelevant.Semantics
 open Silmaril.Semantics.Brookes.Divergence
 
@@ -108,6 +109,75 @@ theorem equivalent_bindLetCase {e : LetIter.LocallyNameless.Tm ν Instr n}
       (lowerNative (.case he (.let₁ hl hd.underBinder) (.let₁ hr hd.underBinder)) γ ρ) :=
   Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.equivalent_bindLetCase he hl hr hd γ ρ
 
+theorem equivalent_caseBetaL {e : LetIter.LocallyNameless.Tm ν Instr n}
+    {l r : LetIter.LocallyNameless.Tm ν Instr (n + 1)}
+    (he : HasType Instr Γ β e A) (hl : HasType Instr Γ (.snoc β A) l C)
+    (hr : HasType Instr Γ (.snoc β B) r C) (γ : CtxDen Γ) (ρ : BoundDen β) :
+    (lowerNative (.case (.inl he) hl hr) γ ρ).MutuallySimulates (lowerNative (.let₁ he hl) γ ρ) :=
+  Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.equivalent_caseBetaL he hl hr γ ρ
+
+theorem equivalent_caseBetaR {e : LetIter.LocallyNameless.Tm ν Instr n}
+    {l r : LetIter.LocallyNameless.Tm ν Instr (n + 1)}
+    (he : HasType Instr Γ β e B) (hl : HasType Instr Γ (.snoc β A) l C)
+    (hr : HasType Instr Γ (.snoc β B) r C) (γ : CtxDen Γ) (ρ : BoundDen β) :
+    (lowerNative (.case (.inr he) hl hr) γ ρ).MutuallySimulates (lowerNative (.let₁ he hr) γ ρ) :=
+  Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.equivalent_caseBetaR he hl hr γ ρ
+
+theorem equivalent_pairBeta {a b : LetIter.LocallyNameless.Tm ν Instr n}
+    {c : LetIter.LocallyNameless.Tm ν Instr (n + 2)}
+    (ha : HasType Instr Γ β a A) (hb : HasType Instr Γ β b B)
+    (hc : HasType Instr Γ (.snoc (.snoc β A) B) c C) (γ : CtxDen Γ) (ρ : BoundDen β) :
+    (lowerNative (.let₂ (.pair ha hb) hc) γ ρ).MutuallySimulates
+      (lowerNative (.let₁ ha (.let₁ (hb.lift (B := A)) hc)) γ ρ) :=
+  Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.equivalent_pairBeta ha hb hc γ ρ
+
+theorem equivalent_bindOp {f : Instr} {a : LetIter.LocallyNameless.Tm ν Instr n}
+    {c : LetIter.LocallyNameless.Tm ν Instr (n + 1)}
+    (ha : HasType Instr Γ β a (instrSrc f)) (hc : HasType Instr Γ (.snoc β (instrTrg f)) c C)
+    (γ : CtxDen Γ) (ρ : BoundDen β) :
+    (lowerNative (.let₁ (.op ha) hc) γ ρ).MutuallySimulates
+      (lowerNative (.let₁ ha (.let₁ (.op HasType.newest) hc.underBinder)) γ ρ) :=
+  Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.equivalent_bindOp ha hc γ ρ
+
+theorem equivalent_bindPair {a : LetIter.LocallyNameless.Tm ν Instr n}
+    {c : LetIter.LocallyNameless.Tm ν Instr (n + 2)}
+    (ha : HasType Instr Γ β a (product A B))
+    (hc : HasType Instr Γ (.snoc (.snoc β A) B) c C)
+    (γ : CtxDen Γ) (ρ : BoundDen β) :
+    (lowerNative (.let₂ ha hc) γ ρ).MutuallySimulates
+      (lowerNative (.let₁ ha (.let₂ HasType.newest hc.underTwoBinders)) γ ρ) :=
+  Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.equivalent_bindPair ha hc γ ρ
+
+theorem equivalent_bindCase {e : LetIter.LocallyNameless.Tm ν Instr n}
+    {l r : LetIter.LocallyNameless.Tm ν Instr (n + 1)}
+    (he : HasType Instr Γ β e (coprod A B))
+    (hl : HasType Instr Γ (.snoc β A) l C) (hr : HasType Instr Γ (.snoc β B) r C)
+    (γ : CtxDen Γ) (ρ : BoundDen β) :
+    (lowerNative (.case he hl hr) γ ρ).MutuallySimulates
+      (lowerNative (.let₁ he (.case HasType.newest hl.underBinder hr.underBinder)) γ ρ) :=
+  Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.equivalent_bindCase he hl hr γ ρ
+
 end Sequencing
+
+section Substitution
+
+variable {k : Nat} {δ : BoundCtx SCType k} {σ : Fin n → Tm ν Instr k}
+
+/-- Substitution preserves comparison when each replacement compares to
+returning its corresponding source environment value. -/
+theorem lowerNative_bsubst {t : Tm ν Instr n} (d : HasType Instr Γ β t A)
+    (s : TypedSubst (Γ := Γ) β δ σ) (γ : CtxDen Γ)
+    (ρ : BoundDen β) (ρ' : BoundDen δ)
+    (h : ∀ i, (lowerNative (s i) γ ρ').MutuallySimulates (.returning (BoundDen.get ρ i))) :
+    (lowerNative (d.bsubst s) γ ρ').MutuallySimulates (lowerNative d γ ρ) :=
+  Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.lowerNative_bsubst d s γ ρ ρ' h
+
+theorem equivalent_letBeta {B : SCType} {a : Tm ν Instr n} {b : Tm ν Instr (n + 1)}
+    (hp : Pure (⊥ : Bool) a) (ha : HasType Instr Γ β a A)
+    (hb : HasType Instr Γ (.snoc β A) b B) (γ : CtxDen Γ) (ρ : BoundDen β) :
+    (lowerNative (.let₁ ha hb) γ ρ).MutuallySimulates (lowerNative (hb.instantiate ha) γ ρ) :=
+  Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.equivalent_letBeta hp ha hb γ ρ
+
+end Substitution
 
 end Silmaril.Isotope.BrookesLetParIter.Divergence.Native
