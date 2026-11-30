@@ -1,6 +1,8 @@
 module
 
 import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Shared.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Thms
+import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Thms
 
 namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing
 
@@ -74,5 +76,68 @@ private theorem integer_frac_two_loans (κ : Lft) (l : Location) (z : Int) (q : 
   imodintro
   iapply halves.mpr
   iframe Htok1 Htok2
+
+private def offsetPath (base : Location) : Expr :=
+  .binOp .offset (.lit (.loc base)) (.lit (.int 2))
+
+private def readSecond (base : Location) (k : Value) (first : Expr) : Expr :=
+  .letIn (.named "second") (.read .na1 (offsetPath base)) (.app k.toExpr [.var "second", first])
+
+-- Extract past a frame and read the non-value path twice. The jump requires
+-- both integer results, the same reference and frame, and the original lifetimes.
+private theorem shared_int_reads (κ parent : Lft) (base : Location)
+    (frame : TypeCtxEntry GF) (k : Value) :
+    let L : LocalCtx := [(κ, [parent]), (parent, [])]
+    let p := offsetPath base
+    let ref := TypeCtxEntry.hasty p (shrIntOwnership κ)
+    let ret : ContCtxEntry GF := ⟨k, L, 2, fun args =>
+      [ref, .hasty args[0].toExpr integerOwnership, .hasty args[1].toExpr integerOwnership, frame]⟩
+    (⊢ typedBody [] L [ret] [frame, ref]
+      (.letIn (.named "first") (.read .na1 p) (readSecond base k (.var "first")))) := by
+  let L : LocalCtx := [(κ, [parent]), (parent, [])]
+  let p := offsetPath base
+  let own := shrIntOwnership (GF := GF) κ
+  let ref := TypeCtxEntry.hasty p own
+  let ret : ContCtxEntry GF := ⟨k, L, 2, fun args =>
+    [ref, .hasty args[0].toExpr integerOwnership, .hasty args[1].toExpr integerOwnership, frame]⟩
+  change ⊢ typedBody [] L [ret] [frame, ref]
+    (.letIn (.named "first") (.read .na1 p) (readSecond base k (.var "first")))
+  have parentAlive : LocalLifetimeAlive (GF := GF) [] L parent :=
+    lctx_lft_alive_local [] L parent [] (by simp [L]) (by simp)
+  have alive : LocalLifetimeAlive (GF := GF) [] L κ := by
+    apply lctx_lft_alive_local [] L κ [parent] (by simp [L])
+    intro par mem
+    have eq : par = parent := by simpa using mem
+    exact eq ▸ parentAlive
+  have closedSecond : (readSecond base k (.var "first")).Closed ["first"] := by
+    have kClosed := closed_weaken _ k.closed (larger := ["second", "first"]) (by simp)
+    simpa [readSecond, offsetPath, Expr.letIn, Expr.Closed, Expr.isClosed, Expr.areClosed,
+      Binder.names, Binder.name?, List.filterMap] using kClosed
+  have extract : TypeCtxExtractHasty [] L p own [frame, ref] [frame] :=
+    tctx_extract_hasty_further [] L p own frame (tctx_extract_hasty_here_eq [] L p p own [] rfl)
+  iapply type_deref_shr_int_extract [] L [ret] [frame, ref] [frame] κ alive p
+    (.named "first") (readSecond base k (.var "first")) closedSecond extract
+  iintro %first
+  have fixed (v : Value) (name : String) (arg : Value) : v.toExpr.subst name arg.toExpr = v.toExpr :=
+    subst_eq_self_of_closed _ name arg.toExpr v.closed (by simp)
+  let tail := Expr.app k.toExpr [.var "second", first.toExpr]
+  have bindFirst : Expr.substBinder (.named "first") first.toExpr (readSecond base k (.var "first")) =
+      .letIn (.named "second") (.read .na1 p) tail := by
+    simp [readSecond, tail, p, offsetPath, Expr.letIn, Expr.substBinder, Expr.subst,
+      Expr.substEach, Binder.names, Binder.name?, fixed]
+  isimp only [bindFirst]
+  have closedTail : tail.Closed ["second"] := by
+    have kClosed := closed_weaken _ k.closed (larger := ["second"]) (by simp)
+    have firstClosed := closed_weaken _ first.closed (larger := ["second"]) (by simp)
+    simp [tail, Expr.Closed, Expr.isClosed, Expr.areClosed, kClosed, firstClosed]
+  let rest := [.hasty first.toExpr integerOwnership, frame]
+  iapply type_deref_shr_int_extract [] L [ret] (ref :: rest) rest κ alive p
+    (.named "second") tail closedTail (tctx_extract_hasty_here_eq [] L p p own rest rfl)
+  iintro %second
+  have bindSecond : Expr.substBinder (.named "second") second.toExpr tail =
+      .app k.toExpr [second.toExpr, first.toExpr] := by
+    simp [tail, Expr.substBinder, Expr.subst, Expr.substEach, fixed]
+  isimp only [bindSecond]
+  exact typed_body_jump [] [ret] ret #v[second, first] List.mem_cons_self
 
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing
