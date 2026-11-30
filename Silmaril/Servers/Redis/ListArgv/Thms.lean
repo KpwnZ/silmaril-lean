@@ -7,6 +7,11 @@ public section
 
 namespace Silmaril.Servers.Redis.ListArgv
 
+/-- Lookup recognizes exactly the uppercase byte token for the name. -/
+theorem lookup_name_iff (word : Bytes) (name : Name) :
+    name? word = some name ↔ word = name.token :=
+  Proofs.Servers.Redis.ListArgv.lookup_name_iff word name
+
 open Data.Lists (Request)
 
 /-- The signed conversion accepts precisely the bounded canonical decimal spellings. -/

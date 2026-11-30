@@ -17,6 +17,26 @@ private def result {α : Type} : Outcome α → Except Error α
   | .ok value _ => .ok value
   | .error error _ => .error error
 
+-- An integral binary64 is the same numeric value as the selected integer.
+-- Fractions and nonfinite floats fail to match, even in a nonempty range.
+#guard
+  let target := Value.range ⟨-2, 3, 1, by decide⟩
+  let has bits := evaluate #[] .mem (.scalar (.float bits)) target
+  let misses bits := evaluate #[] .notMem (.scalar (.float bits)) target
+  decide (has 0x3ff0000000000000 = .ok true ∧ has 0xc000000000000000 = .ok true ∧
+    has 0x8000000000000000 = .ok true ∧ has 0x4008000000000000 = .ok false ∧
+    misses 0x3ffc000000000000 = .ok true ∧ misses 0xbffc000000000000 = .ok true ∧
+    misses 0x7ff0000000000000 = .ok true ∧ misses 0xfff0000000000000 = .ok true ∧
+    misses 0x7ff8000000000021 = .ok true)
+
+-- The descriptor can exceed the host's integer width by orders of magnitude.
+#guard
+  let limit : Int := 10 ^ 50
+  let target := Value.range ⟨limit, -limit, -3, by decide⟩
+  decide (evaluate #[] .mem (int (limit - 3)) target = .ok true ∧
+    evaluate #[] .notMem (int (limit - 2)) target = .ok true ∧
+    evaluate #[] .notMem (int (-limit)) target = .ok true)
+
 -- Numeric normalization is lifted through separately allocated nested tuples.
 -- The equal pair also has the same canonical code and reaches the same dictionary entry.
 #guard

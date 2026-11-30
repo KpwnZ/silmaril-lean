@@ -16,6 +16,7 @@ public inductive StoreResult where
   | bounds (index : Int) (length : Nat)
   | sliceTarget | sliceStartType | sliceStopType | sliceStrideType | zeroSliceStride
   | mixedOrder | scalarMembershipTarget
+  | stringMembershipNeedle | rangeMembershipNeedle
   | missingKey (key : String)
   | additionFailure (previous : Int)
   | unboundLocal (name : String)
@@ -412,16 +413,47 @@ public def comparisonControls : List StoreControl := [
     .scalarMembershipTarget, listContents, [1,2], true⟩]
 
 private def unhashableMembership := "out=7 if [] not in {} else 0"
-private def rangeMembership := "out=7 if 2 in range(4) else 0"
-private def stringMembership := "out=7 if 'é' in 'aé' else 0"
 private def orderedLists := "out=7 if [1] < [2] else 0"
+private def wideRangeMembership := "out=7 if 2147483648 in range(2147483647,2147483649) else 0"
+private def byteFragmentMembership := "out=7 if 'é'[1:] in 'é' else 0"
 
-/-- Go succeeds on these sources. The checked profile reports the errors below. -/
+public def stringRangeMembershipControls : List StoreControl := [
+  ⟨"membership-string-contiguous-utf8", setup listTarget ++
+    "def pick():\n  return 7 if note(1,'é🙂') in note(2,'aé🙂z') and 'éz' not in 'é🙂z' else 0\nout=pick()",
+    .published 7, listContents, [1,2], false⟩,
+  ⟨"membership-string-empty-and-exact-text", setup listTarget ++
+    "out=7 if '' in '' and '' in '雪' and '雪' not in '' and 'é' not in 'é' else 0",
+    .published 7, listContents, [], false⟩,
+  ⟨"membership-range-positive-congruence", setup listTarget ++
+    "out=7 if -5 in range(-5,8,3) and 7 in range(-5,8,3) and 8 not in range(-5,8,3) " ++
+    "and 2 not in range(-5,8,3) and -8 not in range(-5,8,3) else 0",
+    .published 7, listContents, [], false⟩,
+  ⟨"membership-range-negative-and-empty", setup listTarget ++
+    "out=7 if 10 in range(10,2,-2) and 4 in range(10,2,-2) and 2 not in range(10,2,-2) " ++
+    "and 5 not in range(10,2,-2) and 12 not in range(10,2,-2) and 3 not in range(3,3) " ++
+    "and 2 not in range(2,9,-1) and 9 not in range(9,2,1) else 0",
+    .published 7, listContents, [], false⟩,
+  ⟨"membership-range-large-common-width", setup listTarget ++
+    "out=7 if note(1,2147483646) in note(2,range(2147483647)) and 2147483647 not in range(2147483647) " ++
+    "and -2147483646 in range(0,-2147483648,-2) and -2147483648 not in range(0,-2147483648,-2) else 0",
+    .published 7, listContents, [1,2], false⟩,
+  ⟨"membership-range-reached-sliced-carrier", setup listTarget ++
+    "out=7 if 9 in range(2,12)[1:-1:2][::-1] and 10 not in range(2,12)[1:-1:2][::-1] else 0",
+    .published 7, listContents, [], false⟩,
+  ⟨"membership-string-wrong-needle", setup listTarget ++
+    "out=7 if note(1,1) not in note(2,'') else 0\nalias[0]=99",
+    .stringMembershipNeedle, listContents, [1,2], true⟩,
+  ⟨"membership-range-wrong-needle", setup listTarget ++
+    "def rhs():\n  alias[0]=77\n  return note(2,range(0))\n" ++
+    "out=7 if note(1,True) not in rhs() else 0\nalias[1]=99",
+    .rangeMembershipNeedle, .list [77,8], [1,2], true⟩]
+
+/-- Pinned Go observations for the source-level differences checked below. -/
 public def comparisonProfileControls : List (String × String × String × String) := [
   ("comparison-go-dict-error-is-miss", unhashableMembership, "publication", "7"),
-  ("comparison-go-range-membership", rangeMembership, "publication", "7"),
-  ("comparison-go-string-membership", stringMembership, "publication", "7"),
-  ("comparison-go-list-order", orderedLists, "publication", "7")]
+  ("comparison-go-list-order", orderedLists, "publication", "7"),
+  ("membership-go-range-needle-width", wideRangeMembership, "publication", "0"),
+  ("membership-go-raw-byte-fragment", byteFragmentMembership, "publication", "7")]
 
 private def int (n : Int) : Lists.Value := .scalar (.int n)
 
@@ -476,6 +508,8 @@ private def errorMatches (target : Lists.Value) (value : Option Lists.Value)
   | .sliceStrideType, .sliceStrideType (.scalar (.bool true)) => true
   | .mixedOrder, .comparisonType (.scalar (.int 1)) (.scalar (.bool true)) => true
   | .scalarMembershipTarget, .membershipTarget (.scalar (.int 2)) => true
+  | .stringMembershipNeedle, .stringMembershipNeedle (.scalar (.int 1)) => true
+  | .rangeMembershipNeedle, .rangeMembershipNeedle (.scalar (.bool true)) => true
   | .missingKey want, .missingKey (.string actual) => actual == want
   | .additionFailure want, .integerAddType (.scalar (.int old)) (.scalar (.bool true)) => old == want
   | .unboundLocal name, .uninitialized slot => slot == Modules.fileSlot name
@@ -576,14 +610,14 @@ private def runLoadedModuleIndex (control : StoreControl) (preload : Bool) : Boo
 #guard subscriptReadControls.all runPlain
 #guard sliceReadControls.all runPlain
 #guard comparisonControls.all runPlain
+#guard stringRangeMembershipControls.all runPlain
 #guard match runUtf8 unhashableMembership.toUTF8 with
   | .ok (.error (.runtime (.unhashableKey (.list _))) _) => true
   | _ => false
-#guard match runUtf8 rangeMembership.toUTF8, runUtf8 stringMembership.toUTF8, runUtf8 orderedLists.toUTF8 with
-  | .ok (.error (.runtime (.membershipTarget (.range _))) _),
-    .ok (.error (.runtime (.membershipTarget (.string "aé"))) _),
-    .ok (.error (.runtime (.comparisonType (.list _) (.list _))) _) => true
-  | _, _, _ => false
+#guard match runUtf8 orderedLists.toUTF8, runUtf8 byteFragmentMembership.toUTF8 with
+  | .ok (.error (.runtime (.comparisonType (.list _) (.list _))) _),
+    .ok (.error (.runtime .invalidSliceUTF8) _) => true
+  | _, _ => false
 #guard match runUtf8 wideSubscript.toUTF8 with
   | .ok (.ok published _) => published.exports.lookup "out" == some (int 0)
   | _ => false
@@ -597,6 +631,7 @@ private def publishesInt (source : String) (result : Int) : Bool :=
   | _ => false
 
 #guard publishesInt wideSliceStart 0 && publishesInt wideSliceStride 1
+#guard publishesInt wideRangeMembership 7
 #guard match runUtf8 incompleteUTF8Slice.toUTF8 with
   | .ok (.error (.runtime .invalidSliceUTF8) _) => true
   | _ => false

@@ -8,6 +8,11 @@ public section
 
 namespace Silmaril.Servers.Redis.SetArgv
 
+/-- Lookup recognizes exactly the uppercase byte token for the name. -/
+theorem lookup_name_iff (word : Bytes) (name : Name) :
+    name? word = some name ↔ word = name.token :=
+  Proofs.Servers.Redis.SetArgv.lookup_name_iff word name
+
 /-- The decoder accepts exactly the grammatical argv for the returned typed command. -/
 theorem decode_iff (argv : List Bytes) (request : Data.Sets.Command) :
     decode argv = .ok request ↔ Parses argv request :=

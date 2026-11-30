@@ -2,10 +2,16 @@ module
 
 public import Silmaril.Languages.Starlark.Lists.Comparison.Operational.Defs
 import Silmaril.Proofs.Languages.Starlark.Lists.Comparison.Agreement
+import Init.Data.String.Lemmas.Pattern.Find.String
 
 public section
 
 namespace Silmaril.Languages.Starlark.Lists.Comparison
+
+/-- Membership recognizes a contiguous substring in the valid-string profile. -/
+theorem stringContains_true_iff (needle text : String) :
+    stringContains text (.string needle) = .ok true ↔ needle.toList <:+: text.toList := by
+  simp [stringContains]
 
 /-- Transfer ordered scans from a relational test to its exact result function. -/
 theorem scans_iff_scan {α : Type} {tests : α → Except Error Bool → Prop}

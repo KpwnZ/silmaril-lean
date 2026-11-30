@@ -14,16 +14,18 @@ open Silmaril.Servers.Redis.HashArgv.Grammar
 open Silmaril.Servers.Redis.ListArgv (ascii Keyword)
 open Silmaril.Servers.Redis.Data.Hash (Field)
 
-private theorem name_iff (word : Bytes) (name : Name) :
-    name? (foldName word) = some name ↔ Keyword word name.spelling := by
+theorem lookup_name_iff (word : Bytes) (name : Name) :
+    name? word = some name ↔ word = ascii name.spelling := by
   constructor
   · intro found
     exact of_decide_eq_true (List.find?_some
-      (p := fun candidate => decide (foldName word = ascii (Name.spelling candidate))) found)
-  · intro spelling
-    unfold Keyword at spelling
-    rw [spelling]
+      (p := fun candidate => decide (word = ascii (Name.spelling candidate))) found)
+  · rintro rfl
     cases name <;> decide
+
+private theorem name_iff (word : Bytes) (name : Name) :
+    name? (foldName word) = some name ↔ Keyword word name.spelling :=
+  lookup_name_iff _ _
 
 theorem readCount_iff (name : Name) (max : Int) (word : Bytes) (n : Nat) :
     readCount name max word = .ok n ↔ Count max word n := by

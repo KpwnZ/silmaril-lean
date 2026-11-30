@@ -11,10 +11,10 @@ namespace Silmaril.Proofs.Servers.Redis.SetArgv
 open Silmaril.Servers.Redis
 open Silmaril.Servers.Redis.SetArgv
 open Silmaril.Servers.Redis.SetArgv.Grammar
-open Silmaril.Servers.Redis.SetArgv.Internal
+open Silmaril.Servers.Redis.SetArgv.Internal (readInteger readLimits readCountedKeys)
 open ListArgv (Keyword)
 
-private theorem name_iff (word : Bytes) (name : Name) :
+theorem lookup_name_iff (word : Bytes) (name : Name) :
     name? word = some name ↔ word = name.token := by
   constructor
   · intro found
@@ -97,8 +97,8 @@ private theorem counted_complete {number key : Bytes} {keys : List Key} {tail li
     bind, Except.bind, pure, Except.pure]
 
 private theorem args_sound {name : Name} {args request}
-    (h : decodeArgs name args = .ok request) : Arguments name args request := by
-  unfold decodeArgs at h
+    (h : Internal.decodeArgs name args = .ok request) : Arguments name args request := by
+  unfold Internal.decodeArgs at h
   split at h
   all_goals
     first
@@ -118,18 +118,18 @@ private theorem args_sound {name : Name} {args request}
     | cases h
 
 private theorem args_complete {name : Name} {args request}
-    (h : Arguments name args request) : decodeArgs name args = .ok request := by
+    (h : Arguments name args request) : Internal.decodeArgs name args = .ok request := by
   cases h with
   | sdiffcard h =>
     cases h with
-    | keys num opts => simp [decodeArgs, counted_complete num opts, bind, Except.bind, pure, Except.pure]
+    | keys num opts => simp [Internal.decodeArgs, counted_complete num opts, bind, Except.bind, pure, Except.pure]
   | sintercard h =>
     cases h with
-    | keys num opts => simp [decodeArgs, counted_complete num opts, bind, Except.bind, pure, Except.pure]
+    | keys num opts => simp [Internal.decodeArgs, counted_complete num opts, bind, Except.bind, pure, Except.pure]
   | sunioncard h =>
     cases h with
-    | keys num opts => simp [decodeArgs, counted_complete num opts, bind, Except.bind, pure, Except.pure]
-  | _ => simp_all [decodeArgs, ← integer_iff, bind, Except.bind, pure, Except.pure]
+    | keys num opts => simp [Internal.decodeArgs, counted_complete num opts, bind, Except.bind, pure, Except.pure]
+  | _ => simp_all [Internal.decodeArgs, ← integer_iff, bind, Except.bind, pure, Except.pure]
 
 theorem decode_iff (argv : List Bytes) (request : Data.Sets.Command) :
     decode argv = .ok request ↔ Parses argv request := by
@@ -141,9 +141,9 @@ theorem decode_iff (argv : List Bytes) (request : Data.Sets.Command) :
       split
       · simp
       · rename_i found
-        exact fun h => .command ((name_iff ..).mp found) (args_sound h)
+        exact fun h => .command ((lookup_name_iff ..).mp found) (args_sound h)
   · rintro ⟨name, args⟩
-    simp [decode, (name_iff ..).mpr name, args_complete args]
+    simp [decode, (lookup_name_iff ..).mpr name, args_complete args]
 
 theorem driveFrame_executed_iff (store : Data.Store) (bytes rest : Bytes)
     (request : Data.Sets.Command) (reply : Data.Response) (next : Data.Store) :

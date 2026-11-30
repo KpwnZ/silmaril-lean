@@ -61,6 +61,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
     subscriptReadControls subscriptReadProfileControls
     sliceReadControls sliceReadProfileControls sliceTargetControls
     comparisonControls comparisonProfileControls comparisonSyntaxControls
+    stringRangeMembershipControls
     frozenStoreLabel frozenStoreSource
     subscriptAssignmentSyntax)
 
@@ -234,6 +235,8 @@ private def storeExpected : StoreResult → String × String
   | .zeroSliceStride => ("runtime", "zero is not a valid slice step")
   | .mixedOrder => ("runtime", "int < bool not implemented")
   | .scalarMembershipTarget => ("runtime", "unknown binary op: int in int")
+  | .stringMembershipNeedle => ("runtime", "'in <string>' requires string as left operand, not int")
+  | .rangeMembershipNeedle => ("runtime", "'in <range>' requires integer as left operand, not bool")
   | .missingKey key => ("runtime", s!"key {reprStr key} not in dict")
   | .additionFailure _ => ("runtime", "unknown binary op: int + bool")
   | .unboundLocal name => ("runtime", s!"local variable {name} referenced before assignment")
@@ -295,7 +298,8 @@ public def main (args : List String) : IO Unit := do
     Json.mkObj [("name", toJson control.name), ("source", toJson control.source),
       ("accepts", toJson true), ("module", moduleObservation control.expected)]
   let stores := subscriptControls ++ addIndexControls ++ indexedArithmeticControls ++ nameAugmentControls ++
-    moduleIndexedControls ++ subscriptReadControls ++ sliceReadControls ++ comparisonControls
+    moduleIndexedControls ++ subscriptReadControls ++ sliceReadControls ++ comparisonControls ++
+    stringRangeMembershipControls
   let profiles := subscriptReadProfileControls ++ sliceReadProfileControls ++ comparisonProfileControls
   let profileFixtures := profiles.toArray.map fun (name, source, phase, want) =>
     Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson true),

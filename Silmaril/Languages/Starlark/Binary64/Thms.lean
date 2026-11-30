@@ -7,6 +7,11 @@ public section
 
 namespace Silmaril.Languages.Starlark.Binary64
 
+/-- Exact conversion succeeds precisely at the matching integer observation. -/
+theorem Number.exactInt?_eq_some_iff (number : Number) (value : Int) :
+    number.exactInt? = some value ↔ number = Number.ofInt value :=
+  Proofs.Languages.Starlark.Binary64.exactInt?_eq_some_iff number value
+
 /-- The bit-mask implementation returns exactly the specified magnitude encoding. -/
 theorem absolute_iff_abs (input output : UInt64) : Absolute input output ↔ abs input = output :=
   Proofs.Languages.Starlark.Binary64.absolute_iff_abs input output
