@@ -47,9 +47,10 @@ type loaderControl struct {
 }
 
 type storeControl struct {
-	Trace    string
-	Contents string
-	Released bool
+	Trace      string
+	Contents   string
+	Released   bool
+	ValueAlias bool
 }
 
 func checkReachedStore(globals starlark.StringDict, thread *starlark.Thread, control *storeControl) error {
@@ -70,6 +71,24 @@ func checkReachedStore(globals starlark.StringDict, thread *starlark.Thread, con
 	if target != globals["alias"] || target.String() != control.Contents {
 		return fmt.Errorf("want target and alias to share %s, got %v and %v", control.Contents, target, globals["alias"])
 	}
+	var value *starlark.List
+	if control.ValueAlias {
+		var item starlark.Value
+		switch target := target.(type) {
+		case *starlark.List:
+			if target.Len() == 1 {
+				item = target.Index(0)
+			}
+		case *starlark.Dict:
+			if target.Len() == 1 {
+				item = target.Items()[0][1]
+			}
+		}
+		value, ok = item.(*starlark.List)
+		if !ok || value != globals["value"] {
+			return fmt.Errorf("want the target's value to alias %v, got %v", globals["value"], item)
+		}
+	}
 	if control.Released {
 		var err error
 		switch target := target.(type) {
@@ -80,6 +99,11 @@ func checkReachedStore(globals starlark.StringDict, thread *starlark.Thread, con
 		}
 		if err != nil {
 			return fmt.Errorf("store left an iterator guard active: %w", err)
+		}
+		if value != nil {
+			if err := value.Append(starlark.None); err != nil {
+				return fmt.Errorf("store left a list value's iterator guard active: %w", err)
+			}
 		}
 	}
 	return nil

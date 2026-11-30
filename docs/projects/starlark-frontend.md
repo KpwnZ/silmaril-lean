@@ -552,9 +552,30 @@ Lean and pinned Go check once-only effects, operand error order and
 reached contents. They also cover frozen imports, active list and
 dictionary iterators, and guard release after loop failure. The
 agreement assumes successful operand elaboration. Module-level stores,
-augmented stores, mixed patterns, attribute or slice targets, and
+mixed patterns, attribute or slice targets, and
 indexed reads in other text positions remain separate.
 [Store agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Normalized semantics](starlark-functions.md#simple-subscript-assignment) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Pinned Go write order](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/internal/compile/compile.go#L1247-L1276) · [Pinned Go write checks](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L719-L744)
+
+### Indexed `+=` in function suites
+
+The same function-suite target grammar accepts `receiver[index] += rhs`
+and emits `Statement.addIndex`. `addIndex_agrees` connects successful
+operand elaboration to exact operational and denotational outcomes.
+The receiver and raw index evaluate once. The old value is read before
+the RHS. Addition uses the saved value and write-back uses the saved
+target in the reached heap. A negative list index is normalized at both
+accesses, so RHS growth can change the element that receives the result.
+
+Integer slots use exact addition. A saved list extends in place over the
+admitted core iterables and retains its aliases. A failed read preempts
+the RHS, and a failure during RHS evaluation or addition preempts the
+write. A guard on a distinct outer container can reject write-back
+after the inner list changes. Shared Lean and pinned Go sources check
+these reached effects, saved identities, self-extension, missing keys,
+and frozen and active iteration guards. Go's wider binary fallback,
+other augmented operators, lexical-name augmentation in text, and
+module-level augmented text stores remain separate.
+[UTF-8 agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Core list extension](starlark-functions.md#in-place-list-values-in-indexed-augmentation) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean)
 
 ### Call expression statements
 

@@ -54,7 +54,8 @@ open Silmaril.Languages.Starlark.Frontend.Module
     tupleDisplayControls tupleSyntaxControls tupleSpanSource tupleDisplaySpans forControls forSyntaxControls
     patternAssignmentControls patternAssignmentSyntax globalPatternControls globalPatternSyntax
     PatternLoadControl patternProducerLabel patternProducer patternLoadControls patternLoadCollision
-    StoreControl StoreResult subscriptControls frozenStoreControls frozenStoreLabel frozenStoreSource
+    StoreControl StoreResult subscriptControls frozenStoreControls addIndexControls frozenAddIndexControls
+    frozenStoreLabel frozenStoreSource
     subscriptAssignmentSyntax)
 
 private def moduleObservation (expected : Observation) : Json :=
@@ -220,17 +221,25 @@ private def storeExpected : StoreResult → String × String
   | .indexType => ("runtime", "got list, want int")
   | .unhashableKey => ("runtime", "unhashable type: list")
   | .bounds index _ => ("runtime", s!"list index {index} out of range")
+  | .missingKey key => ("runtime", s!"key {reprStr key} not in dict")
+  | .additionFailure _ => ("runtime", "unknown binary op: int + bool")
   | .guarded frozen => ("runtime", if frozen then "frozen" else "during iteration")
+  | .guardedValue true => ("runtime", "cannot apply += to frozen list")
+  | .guardedValue false => ("runtime", "cannot apply += to list during iteration")
 
 private def storeObservation (control : StoreControl) : Json :=
   let trace := control.events.foldl (fun prior marker => s!"({prior}, {marker})") "0"
-  let contents := match control.target with
-    | .list values => "[" ++ String.intercalate ", " (values.map toString) ++ "]"
+  let list (values : List String) := "[" ++ String.intercalate ", " values ++ "]"
+  let item := Sum.elim (toString : Int → String) (reprStr : String → String)
+  let (contents, valueAlias) := match control.target with
+    | .list values => (list (values.map toString), false)
     | .dict entries =>
-      "{" ++ String.intercalate ", " (entries.map fun (entry : String × Int) =>
-        s!"{reprStr entry.1}: {entry.2}") ++ "}"
+      ("{" ++ String.intercalate ", " (entries.map fun (entry : String × Int) =>
+        s!"{reprStr entry.1}: {entry.2}") ++ "}", false)
+    | .listValue values => ("[" ++ list (values.map item) ++ "]", true)
+    | .dictValue key values => ("{" ++ reprStr key ++ ": " ++ list (values.map item) ++ "}", true)
   Json.mkObj [("trace", toJson ("[" ++ trace ++ "]")), ("contents", toJson contents),
-    ("released", toJson control.released)]
+    ("released", toJson control.released), ("valueAlias", toJson valueAlias)]
 
 private def simpleStoreFixture (control : StoreControl) : Json :=
   let (phase, want) := storeExpected control.expected
@@ -264,7 +273,8 @@ public def main (args : List String) : IO Unit := do
   let modules := moduleControls.toArray.map fun control =>
     Json.mkObj [("name", toJson control.name), ("source", toJson control.source),
       ("accepts", toJson true), ("module", moduleObservation control.expected)]
-  let modules := modules.push patternLoadCollisionFixture ++ subscriptControls.toArray.map simpleStoreFixture
+  let modules := modules.push patternLoadCollisionFixture ++
+    (subscriptControls ++ addIndexControls).toArray.map simpleStoreFixture
   let loaders := Silmaril.Languages.Starlark.Frontend.Module.Loader.controls.toArray.map loaderFixture ++
     keywordOnlyControls.toArray.map (keywordLoaderFixture keywordWrapper) ++
     requiredOnlyControls.toArray.map (keywordLoaderFixture requiredOnlyWrapper) ++
@@ -276,7 +286,7 @@ public def main (args : List String) : IO Unit := do
     kwargsControls.toArray.flatMap (fun control => #[kwargsLoaderFixture control false, kwargsLoaderFixture control true]) ++
     liveSpreadControls.toArray.flatMap (fun control => #[liveSpreadLoaderFixture control false, liveSpreadLoaderFixture control true]) ++
     patternLoadControls.toArray.flatMap (fun control => #[patternLoadFixture control false, patternLoadFixture control true]) ++
-    frozenStoreControls.toArray.map frozenStoreFixture
+    (frozenStoreControls ++ frozenAddIndexControls).toArray.map frozenStoreFixture
   let moduleSyntax := (branchSyntaxControls ++ listSyntaxControls ++ tupleSyntaxControls ++ forSyntaxControls)
     |>.map fun (name, source, _, accepts) => (name, source, accepts)
   let moduleSyntax := (moduleSyntax ++ patternAssignmentSyntax ++ globalPatternSyntax ++ subscriptAssignmentSyntax).toArray.map
