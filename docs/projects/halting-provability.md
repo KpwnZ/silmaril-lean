@@ -136,11 +136,22 @@ and equality reflexivity tests are primitive recursive and match the correspondi
 native rules on encoded contexts and goals. Reflexivity also checks the raw term index.
 [Formula validation](../../Silmaril/Logic/Halting/ZFC/Certificates/Godel/Effective/Formula/Thms.lean) · [Leaf rules](../../Silmaril/Logic/Halting/ZFC/Certificates/Godel/Effective/Leaf/Thms.lean)
 
-The remaining validator must handle numeric weakening and substitution, lowering and
-checking the named schema instances, and the other native rule checks. Its recursion across
-candidate subtrees must preserve the correspondence to the native decoder and checker, including
-under weakened contexts and discharged hypotheses. The end-to-end goal is
+Raw-code substitution, renaming, weakening and instantiation are primitive recursive.
+Because the native language has only variable terms, a finite list of variable images
+represents simultaneous substitution. Under a binder, the numeric operation fixes index
+zero and shifts the images. The agreement theorems cover every code accepted by the
+native formula decoder and establish scoping preservation for bounded images.
+[Numeric substitution and weakening](../../Silmaril/Logic/Halting/ZFC/Certificates/Godel/Effective/Substitution/Thms.lean)
+
+The numeric rule functions compute the local conclusion checks and premise codes for
+`allI`, `allE`, `exI`, `exE` and `eqSub` on encoded native inputs. For `allE` and `eqSub`,
+the exact acceptance equations combine the numeric conclusion test with the native
+premise checks. The remaining validator must implement the local axiom and schema
+checks and the other inference rules. It also needs a recursive certificate verifier
+and a proof that its acceptance agrees with the native decoder and checker. The
+end-to-end goal is
 `Computable (fun code : Nat => Godel.coding.check code)`.
+[Binding-rule premises](../../Silmaril/Logic/Halting/ZFC/Certificates/Godel/Effective/BindingRules/Thms.lean)
 
 `refutationSearch` minimizes the exact closed refutation check. Its domain is native
 refutability. Given the computability proof above, Lean already proves partial recursiveness
