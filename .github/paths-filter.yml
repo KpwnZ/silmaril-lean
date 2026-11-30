@@ -3,6 +3,7 @@ lean:
   - 'Silmaril/**'
   - '*.lean'
   - 'tools/**'
+  - 'tests/calculi/duoidal/**'
   - 'tests/languages/python/source-scope/check_intake.py'
   - 'tests/semantics/tla-acp-source-acceptance/**'
   - 'tests/formats/arrow-ipc/**'
