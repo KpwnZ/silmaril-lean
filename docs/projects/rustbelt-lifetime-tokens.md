@@ -811,18 +811,49 @@ result at its original index. This is a safety and partial-correctness
 proof for the composed CPS program.
 [Lean end-to-end client][spawn-box-checks]
 
+## Polymorphic boxed join typing
+
+`join_type (ty : PackedType GF) (wf : TyWf ty)` proves
+`TypedVal joinBoxFn (joinFunctionType ty wf).own` for the frozen
+`fn(∅; join_handle ty) → ty`. Its external field at the fresh lifetime
+`κ` concatenates the handle's well-formedness and outlives entries with
+the corresponding result entries. The handle inherits both metadata
+fields from `ty`. Join requires only `TyWf ty` at the type level. The
+function value has a guarded body contract and the frozen size-one
+simple-type sharing interpretation.
+[Frozen join typing][source-join-type] · [Frozen function signature][source-spawn-function-own] ·
+[Frozen unary notation][source-join-fn-notation] · [Lean join typing][spawn-typed-join]
+
+`wp_join_box_body` runs the substituted body with the box ownership
+still delayed. Its first read pays for the delayed exclusive handle and
+box freeability. The typed body consumes its boxed argument and passes
+the same pool and the local context required by the continuation along
+with the boxed result. The shared-integer client uses the typed value
+in a CPS call with a fresh lifetime. It derives both implicit outlives
+entries and supplies the original local context and static fraction to
+its result continuation, which is quantified over the receiving pool
+index by the existing application rule.
+[Lean body WP][spawn-box-thms] · [Lean shared-integer client][spawn-typed-join-checks]
+
+`spawn_call_once_external_sat` derives the child call's external
+requirements from the actual parent spawn signature at any parent and
+child call lifetimes. It preserves the two well-formedness lists and
+transports the two static outlives lists along the child lifetime's
+inclusion in `static`.
+[Frozen spawn typing][source-spawn-type] · [Lean child context][spawn-call-handoff]
+
 ## Remaining lifetime rules and adequacy
 
 - The source's recursive `Copy` instance remains open. Its limit step
   must preserve both persistent ownership and shared access with the
   layout-dependent masks, pool, and lifetime token.
   [Frozen Copy record][source-recursive-copy-judgment] · [Frozen Copy induction][source-fixpoint-traits]
-- The general `spawn_type` and `join_type` judgments still need to
-  relate their library function values to the checked wrapper
-  execution, with the combined outlives-static premises for spawn.
-  General call typing still needs path evaluation and loans for a
-  nonempty borrowed-lifetime list.
-  [Frozen library wrappers][source-spawn-library-wrappers]
+- General `spawn_type` still needs an arbitrary typed `call_once` value
+  in the actual allocating spawn wrapper, using the source's `Send`
+  premises to transfer the boxed environment to the child and publish
+  the boxed result at the parent index. General call typing still needs
+  path evaluation and loans for a nonempty borrowed-lifetime list.
+  [Frozen spawn typing][source-spawn-type]
 - The CPS model has a WP adequacy bridge and closed soundness from semantic
   typing of `main`. Semantic typing proofs for the remaining language rules,
   including lifetime creation and ending, are needed to cover the source
@@ -955,12 +986,17 @@ scripts/check-layout.sh
 [source-spawn-join-code]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lang/lib/spawn.v#L20-28
 [source-spawn-join-wp]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lang/lib/spawn.v#L97-116
 [source-spawn-library-wrappers]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lib/spawn.v#L75-145
+[source-spawn-type]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lib/spawn.v#L75-114
+[source-join-type]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lib/spawn.v#L116-138
+[source-join-fn-notation]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L139-142
 [source-spawn-handle-type]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lib/spawn.v#L13-29
 [source-spawn-language-code]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lang/lib/spawn.v#L9-14
 [source-spawn-language-spec]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lang/lib/spawn.v#L64-81
 [source-spawn-letalloc]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lang/lib/new_delete.v#L43-46
 [spawn-box-thms]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/Boxed/Thms.lean
 [spawn-box-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/Boxed/Checks.lean
+[spawn-typed-join]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/TypedJoin/Thms.lean
+[spawn-typed-join-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/TypedJoin/Checks.lean
 [spawn-join-thms]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/Join/Thms.lean
 [spawn-join-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/Join/Checks.lean
 [source-arc-traits]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lib/arc.v#L201-216

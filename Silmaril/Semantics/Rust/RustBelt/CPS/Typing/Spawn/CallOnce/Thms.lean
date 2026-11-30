@@ -9,10 +9,18 @@ public section
 
 namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing
 
-open Iris Iris.BI
+open Iris Iris.BI Lifetime Packed
 
 variable {GF : BundledGFunctors} [TypeG GF]
 local bi (IProp GF)
+
+/-- The worker's fresh call lifetime satisfies the frozen `call_once`
+signature under the parent spawn signature's external context. -/
+theorem spawn_call_once_external_sat (fty retty : PackedType GF) (fwf : TyWf fty)
+    (rwf : TyWf retty) (parent call : Lft) :
+    ExternalCtxSat (GF := GF) (spawnFunctionExternal fty retty fwf rwf parent) []
+      ((spawnCallOnceParams fty retty fwf rwf).external call) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.spawn_call_once_external_sat fty retty fwf rwf parent call
 
 /-- Run the frozen unary `call_once` shape inside an actual fork. The
 continuation applies `finish` to the handle and returned box after

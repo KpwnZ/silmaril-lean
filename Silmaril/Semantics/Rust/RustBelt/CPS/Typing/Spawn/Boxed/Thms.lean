@@ -35,6 +35,25 @@ theorem wp_spawn_box (E : ExternalCtx) (L : LocalCtx) (tid : NaInvPoolName)
         packedBox (joinHandleType ty) tid [b] ∗ frame }} :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.wp_spawn_box E L tid ty child frame
 
+/-- The actual beta substitution for the frozen boxed join closure. -/
+theorem join_box_body_subst (k box : Value) :
+    (joinBoxBody (.var "return") (.var "c")).substValues
+      [.anon, .named "return", .named "c"] [joinBoxFn, k, box] =
+        some (joinBoxBody k.toExpr box.toExpr) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.join_box_body_subst k box
+
+/-- The substituted join body starts with the delayed box ownership.
+Its first non-atomic read makes the exclusive handle and box freeability
+available for the protocol join and the outer delete. -/
+theorem wp_join_box_body (E : ExternalCtx) (L : LocalCtx) (tid : NaInvPoolName)
+    (ty : Packed.PackedType GF) (k box : Value) (post : Value → IProp GF) :
+    ⊢ lftCtx -∗ externalCtx E -∗ NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗
+      packedBox (joinHandleType ty) tid [box] -∗
+      (∀ v : Value, NonAtomicInvariant.own tid ⊤ -∗ localCtx L -∗ packedBox ty tid [v] -∗
+        WP (Expr.app k.toExpr [v.toExpr]) {{ post }}) -∗
+      WP (joinBoxBody k.toExpr box.toExpr) {{ post }} :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.wp_join_box_body E L tid ty k box post
+
 /-- The boxed join wrapper moves the handle out of its cell, consumes
 the protocol, deletes the now-uninitialized wrapper box, and invokes
 the caller's continuation with the result and original resources. -/

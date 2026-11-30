@@ -6,10 +6,24 @@ public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Function.Thms
 
 namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing
 
-open Iris Iris.BI
+open Iris Iris.BI Lifetime Packed
 
 variable {GF : BundledGFunctors} [TypeG GF]
 local bi (IProp GF)
+
+/-- The `FP_wf` signature of `fn(∅; fty) → retty` in frozen
+`typing/lib/spawn.v:84–87`. -/
+def spawnCallOnceParams (fty retty : PackedType GF) (fwf : TyWf fty) (rwf : TyWf retty) :
+    FunctionParams GF 1 :=
+  ⟨fun κ => fwf.wfE ++ ty_outlives_E fwf κ ++ rwf.wfE ++ ty_outlives_E rwf κ,
+    Vector.singleton fty, retty⟩
+
+/-- The external field of the frozen spawn signature, including the
+declared outlives-static constraints and the entries inserted by `FP_wf`.
+The returned `join_handle retty` inherits the metadata of `retty`. -/
+def spawnFunctionExternal (fty retty : PackedType GF) (fwf : TyWf fty) (rwf : TyWf retty)
+    (κ : Lft) : ExternalCtx :=
+  ty_outlives_E fwf static ++ ty_outlives_E rwf static ++ (spawnCallOnceParams fty retty fwf rwf).external κ
 
 /-- Frozen child's result continuation, `finish [c; r]` (`typing/lib/spawn.v:78–80`). -/
 def spawnFinishBody (finish handle : Value) : Expr :=
