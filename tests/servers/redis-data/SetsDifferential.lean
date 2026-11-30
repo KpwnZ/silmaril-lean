@@ -2,7 +2,11 @@ module
 
 import Lean.Data.Json.FromToJson
 import Lean.Data.Json.Parser
+import Silmaril.Servers.Redis.Data.Hash.Defs
+import Silmaril.Servers.Redis.Data.Lists.Defs
 import Silmaril.Servers.Redis.Data.Sets.Defs
+meta import Silmaril.Servers.Redis.Data.Hash.Defs
+meta import Silmaril.Servers.Redis.Data.Lists.Defs
 meta import Silmaril.Servers.Redis.Data.Sets.Defs
 
 open Lean (Json fromJson? toJson)
@@ -45,13 +49,14 @@ private def jsonReply : Reply → Json
   | .bulk value => Json.mkObj [("bulk", jsonBytes value)]
   | .integer value => toJson value
   | .array items => toJson (items.attach.map fun ⟨item, _⟩ => jsonReply item)
+  | .nullArray => Json.mkObj [("nullArray", .bool true)]
 
 private def jsonError : Error → String
   | .wrongType => "WRONGTYPE Operation against a key holding the wrong kind of value"
   | .invalidInteger => "ERR value is not an integer or out of range"
   | .setLimitOutOfRange => "ERR LIMIT can't be negative"
-  | .setPopCountOutOfRange => "ERR value is out of range, must be positive"
-  | .setRandCountOutOfRange =>
+  | .nonnegativeRequired => "ERR value is out of range, must be positive"
+  | .signedMagnitudeOutOfRange =>
     "ERR value is out of range, value must between -9223372036854775807 and 9223372036854775807"
   | reason => s!"unexpected set fixture error: {repr reason}"
 
@@ -63,6 +68,8 @@ private def jsonValue : Option Value → Json
   | none => .null
   | some (.string value) => Json.mkObj [("string", jsonBytes value)]
   | some (.list head tail) => Json.mkObj [("list", toJson ((head :: tail).map jsonBytes))]
+  | some (.hash value) => Json.mkObj [("hash", toJson (value.entries.map fun (field, item) =>
+      [jsonBytes field, jsonBytes item]))]
   | some (.memberSet value) => Json.mkObj [("set", toJson (value.members.map jsonBytes))]
 
 private def a : Key := [0, 255]
@@ -70,6 +77,7 @@ private def b : Key := []
 private def dest : Key := bytes "dest"
 private def wrong : Key := bytes "str"
 private def listKey : Key := bytes "list"
+private def hashKey : Key := bytes "hash"
 private def missing : Key := bytes "missing"
 private def one : Bytes := bytes "1"
 private def leadingZero : Bytes := bytes "01"
@@ -79,10 +87,14 @@ private def upper : Int := 9223372036854775807
 
 private inductive Request where
   | base (args : List Bytes) (command : Command)
+  | lists (args : List Bytes) (command : Lists.Command)
+  | hash (args : List Bytes) (command : Hash.Command)
   | sets (command : Sets.Command)
 
 private def Request.argv : Request → List Bytes
   | .base args _ => args
+  | .lists args _ => args
+  | .hash args _ => args
   | .sets command => setArgs command
 
 private def commands : List Request :=
@@ -123,8 +135,20 @@ private def commands : List Request :=
     .spop a none, .sadd dest one [], .smove dest a one, .smembers dest,
     .srem b [] [[], one, binary, binary], .scard b,
     .sadd b binary []] : List Sets.Command).map Request.sets ++
-  [.base [bytes "GET", b] (.get b),
-   .base [bytes "MGET", b, listKey, missing] (.mget b [listKey, missing]),
+  [.hash [bytes "HSET", hashKey, one, [], [], binary] (.hset hashKey (one, []) [([], binary)]),
+   .sets (.sadd hashKey one []),
+   .sets (.smove b hashKey [42]),
+   .lists [bytes "LPOP", missing, one] (.lpop missing 1),
+   .lists [bytes "LPOP", b, one] (.lpop b 1),
+   .sets (.spop missing (some 1)),
+   .hash [bytes "HSET", b, one, binary] (.hset b (one, binary) []),
+   .base [bytes "GET", b] (.get b),
+   .base [bytes "MGET", b, listKey, hashKey, missing] (.mget b [listKey, hashKey, missing]),
+   .sets (.sunionstore hashKey b [listKey]),
+   .hash [bytes "HGET", hashKey, []] (.hget hashKey []),
+   .sets (.sunionstore hashKey b []),
+   .hash [bytes "HGET", hashKey, one] (.hget hashKey one),
+   .sets (.smembers hashKey),
    .base [bytes "LPUSH", b, binary] (.lpush b binary []),
    .base [bytes "LPOP", b] (.lpop b),
    .base [bytes "DEL", b, b] (.del b [b]),
@@ -132,16 +156,22 @@ private def commands : List Request :=
    .base [bytes "SET", b, one] (.set b one),
    .sets (.smembers b)]
 
-private def keys : List Key := [a, b, dest, wrong, listKey, missing]
+private def keys : List Key := [a, b, dest, wrong, listKey, hashKey, missing]
 
 private def replay (choices : List (List Bytes)) : IO Unit := do
   unless choices.length = commands.length do
     throw (IO.userError "one choice is required for each request")
   let mut store := Store.empty
   for (request, choice) in commands.zip choices do
-    let result := match request with
-      | .base _ command => some (step Limits.default store command)
-      | .sets command => Sets.stepWith store command choice
+    let result ← match request with
+      | .base _ command => pure (some (step Limits.default store command))
+      | .lists _ command => pure (some (Lists.step Limits.default store (.inr command)))
+      | .hash _ command =>
+        match Hash.execute store command with
+        | .ok (.exact reply, next) => pure (some (.ok reply, next))
+        | .error reason => pure (some (.error reason, store))
+        | .ok _ => throw (IO.userError "mixed set fixtures require exact hash replies")
+      | .sets command => pure (Sets.stepWith store command choice)
     let some (reply, next) := result
       | throw (IO.userError s!"inadmissible choice {repr choice} for {repr request.argv}")
     store := next

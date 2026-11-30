@@ -44,6 +44,17 @@ theorem State.copy_frame (s next : State) (p : Place) (v : Value)
       next.calls = s.calls ∧ next.nextTag = s.nextTag ∧ next.nextCall = s.nextCall :=
   Proofs.Semantics.Rust.TreeBorrows.PLDI25.Sparse.copy_frame s next p v step
 
+/-- A successful copy returns the raw scalars at the requested addresses in order. -/
+theorem State.copy_value (s next : State) (p : Place) (v : Value)
+    (step : s.copy p = some (v, next)) : p.locations.mapM s.heap = some v :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Sparse.copy_value s next p v step
+
+/-- Exchange two successful copies, preserving both raw values and the full sparse state. -/
+theorem State.copy_pair_swap (s mid final : State) (a b : Place) (va vb : Value)
+    (stepA : s.copy a = some (va, mid)) (stepAB : mid.copy b = some (vb, final)) :
+    ∃ rev, s.copy b = some (vb, rev) ∧ rev.copy a = some (va, final) :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Sparse.copy_pair_swap s mid final a b va vb stepA stepAB
+
 /-- Both positive and zero copy commute with projection as partial operations.
 This covers the returned scalars in order, the resulting state and failure. -/
 theorem State.copy_project (s : State) (p : Place) :

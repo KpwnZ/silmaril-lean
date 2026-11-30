@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Servers.Redis.Defs
+public import Silmaril.Servers.Redis.Data.Hash.Value
 
 @[expose] public section
 
@@ -13,10 +14,11 @@ structure SetMembers where
   distinct : members.Nodup
   deriving DecidableEq, Repr
 
-/-- Logical values in a single database. Stored lists and sets are nonempty. -/
+/-- Logical values in a single database. Stored collections are nonempty. -/
 inductive Value where
   | string (bytes : Bytes)
   | list (head : Bytes) (tail : List Bytes)
+  | hash (value : HashValue)
   | memberSet (value : SetMembers)
   deriving DecidableEq, Repr
 
@@ -49,20 +51,30 @@ inductive Command where
 inductive Error where
   | wrongType
   | invalidInteger
+  | hashValueNotInteger
+  | incrementOverflow
+  | integerOutOfRange
   | offsetOutOfRange
   | stringTooLarge
+  | noSuchKey
+  | indexOutOfRange
+  | signedMagnitudeOutOfRange
+  | nonnegativeRequired
+  | positiveCountRequired
+  | zeroRank
+  | invalidPositionCount
+  | invalidMaxLen
   | setLimitOutOfRange
-  | setPopCountOutOfRange
-  | setRandCountOutOfRange
   deriving DecidableEq, Repr
 
-/-- Logical reply, with null distinct from an empty bulk string. -/
+/-- Logical reply, distinguishing a null scalar, a null array, and empty values. -/
 inductive Reply where
   | ok
   | null
   | bulk (bytes : Bytes)
   | integer (value : Int)
   | array (items : List Reply)
+  | nullArray
   deriving BEq, Repr
 
 abbrev Response := Except Error Reply

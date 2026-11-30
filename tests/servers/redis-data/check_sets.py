@@ -13,9 +13,15 @@ from check import C1, ROOT, TEST, Client, connect
 
 class SetClient(Client):
     def lookup(self, key):
-        if self.request(b"TYPE", key) == "set":
-            return {"set": sorted(item["bulk"] for item in self.request(b"SMEMBERS", key))}
-        return super().lookup(key)
+        match self.request(b"TYPE", key):
+            case "set":
+                return {"set": sorted(item["bulk"] for item in self.request(b"SMEMBERS", key))}
+            case "hash":
+                items = [item["bulk"] for item in self.request(b"HGETALL", key)]
+                return {"hash": sorted([field, value]
+                                       for field, value in zip(items[::2], items[1::2], strict=True))}
+            case _:
+                return super().lookup(key)
 
 
 def fixture(*args):
@@ -130,8 +136,10 @@ def main():
     for index, (argv, actual, expected) in enumerate(zip(requests, observations, modeled, strict=True), 1):
         for item in expected["store"]:
             value = item["value"]
-            if value is not None and "set" in value:
-                value["set"].sort()
+            if value is not None:
+                for kind in ("set", "hash"):
+                    if kind in value:
+                        value[kind].sort()
         assert actual == expected, (index, argv, actual, expected)
     print(f"Redis {reference['release']}: matched reply and logical store after {len(requests)} steps")
     print(f"Pin-bound {forms} forms across {commands} set commands and accounted for {gaps} excluded selectors")

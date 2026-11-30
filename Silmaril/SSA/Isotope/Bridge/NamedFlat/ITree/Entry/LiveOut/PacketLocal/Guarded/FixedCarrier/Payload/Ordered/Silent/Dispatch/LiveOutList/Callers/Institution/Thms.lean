@@ -24,6 +24,16 @@ attribute [local instance] requestTypes
 
 universe v
 
+/-- The installed packed entry has the exact stateful dispatcher observation
+from its typed incoming caller. -/
+theorem Profile.observe_codedEntry {Φ : Type} {slots : List Bool} {literals : Φ → Option Bool} {k : Nat}
+    (p : Profile slots literals k) (inventory : ConfigurationEnumeration (layout slots)) (selected : Tag → Bool)
+    (M : CodedModel.{0,v} Φ Bit) (s : M.store) :
+    LambdaSSA.UB.Overlay.denote (p.codedEntry selected).region (M.atEntry (p.codedEntry selected)) s =
+      p.machine.observeAt inventory M.caller ⟨0, M.caller⟩ M.handler s selected :=
+  Silmaril.Proofs.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.OrderedLiveOut.PacketDispatch.LiveOutList.Institution.packed_observes
+    p inventory selected M s
+
 variable {slots : List Bool} {κ V K : Type 1} [DecidableEq V] [DecidableEq K]
   {P : FlatInstitution.Signature.{0, 0} κ} [DecidableEq P.Instr]
   {seed : V} {names : Fin ((layout slots).length + 2) ≃ K}

@@ -65,10 +65,10 @@ example : stepWith mixed (.srandmember k (some 2)) [[], []] = none := rfl
 example : stepWith mixed (.srandmember k (some 1)) [[1]] = none := rfl
 
 example : stepWith mixed (.srandmember k (some (-9223372036854775808))) [] =
-    some (.error .setRandCountOutOfRange, mixed) := rfl
+    some (.error .signedMagnitudeOutOfRange, mixed) := rfl
 
 example : stepWith mixed (.spop dest (some (-1))) [] =
-    some (.error .setPopCountOutOfRange, mixed) := rfl
+    some (.error .nonnegativeRequired, mixed) := rfl
 
 example : stepWith mixed (.spop dest (some 0)) [] = some (.error .wrongType, mixed) := rfl
 

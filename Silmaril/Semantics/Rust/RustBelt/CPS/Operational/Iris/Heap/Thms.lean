@@ -1,11 +1,13 @@
 module
 
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Operational.Iris.Heap.Defs
+public import Iris.BI.Lib.Fractional
 
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Heap.Interpretation
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Heap.Access
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Heap.Allocation
 import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Heap.Deallocation
+import Silmaril.Proofs.Semantics.Rust.RustBelt.CPS.Heap.PointsTo
 
 public section
 
@@ -16,6 +18,44 @@ open Operational (Location LockState)
 
 variable {GF : BundledGFunctors}
 local bi (IProp GF)
+
+instance mapstoState_timeless [LRustG GF] (l : Location) (q : Qp) (lock : LockState) (v : Value) :
+    Timeless (mapstoState (GF := GF) l q lock v) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Heap.mapstoState_timeless l q lock v
+
+instance mapsto_timeless [LRustG GF] (l : Location) (q : Qp) (v : Value) :
+    Timeless (mapsto (GF := GF) l q v) := mapstoState_timeless l q (.rst 0) v
+
+instance mapstoVec_timeless [LRustG GF] (l : Location) (q : Qp) (vs : List Value) :
+    Timeless (mapstoVec (GF := GF) l q vs) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Heap.mapstoVec_timeless l q vs
+
+instance freeable_timeless [LRustG GF] (l : Location) (q : Qp) (n : Nat) :
+    Timeless (freeable (GF := GF) l q n) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Heap.freeable_timeless l q n
+
+/-! Fractional ownership and value agreement follow frozen
+[`heap.v`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lang/heap.v#L114-181). -/
+
+instance mapsto_fractional [LRustG GF] (l : Location) (v : Value) :
+    Fractional (fun q => mapsto (GF := GF) l q v) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Heap.mapsto_fractional l v
+
+instance mapstoVec_fractional [LRustG GF] (l : Location) (vs : List Value) :
+    Fractional (fun q => mapstoVec (GF := GF) l q vs) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Heap.mapstoVec_fractional l vs
+
+/-- Two read fragments at the same location agree on the closed value. -/
+theorem mapsto_agree [LRustG GF] (l : Location) (p q : Qp) (v w : Value) :
+    mapsto (GF := GF) l p v ∗ mapsto l q w ⊢ ⌜v = w⌝ :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Heap.mapsto_agree l p q v w
+
+/-- Coincident vectors of equal length agree and rejoin at the sum of their fractions. -/
+theorem mapstoVec_op [LRustG GF] (l : Location) (p q : Qp) {vs ws : List Value}
+    (length_eq : vs.length = ws.length) :
+    mapstoVec (GF := GF) l p vs ∗ mapstoVec l q ws ⊣⊢
+      ⌜vs = ws⌝ ∧ mapstoVec l (p + q) vs :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Heap.mapstoVec_op l p q length_eq
 
 /-- Allocate the full concrete heap and an empty block-freeability authority,
 as in frozen `adequacy.v`. No client heap fragments are issued. -/

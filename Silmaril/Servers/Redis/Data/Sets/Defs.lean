@@ -145,12 +145,12 @@ def execute (store : Store) (choice : List Bytes) (command : Command) :
   | .srandmember key count =>
     if let some n := count then
       checkInteger n
-      if n = -(2 ^ 63) then throw .setRandCountOutOfRange
+      if n = -(2 ^ 63) then throw .signedMagnitudeOutOfRange
     let members ← read key
     return sample store key members count false choice
   | .spop key count =>
     if let some n := count then
-      if n < 0 || 2 ^ 63 ≤ n then throw .setPopCountOutOfRange
+      if n < 0 || 2 ^ 63 ≤ n then throw .nonnegativeRequired
     let members ← read key
     return sample store key members count true choice
 

@@ -42,7 +42,8 @@ class Client:
                     raise ValueError("incomplete Redis bulk reply")
                 return {"bulk": list(value)}
             case b"*":
-                return [self.read_reply() for _ in range(int(data))]
+                size = int(data)
+                return {"nullArray": True} if size == -1 else [self.read_reply() for _ in range(size)]
             case _:
                 raise ValueError(f"unexpected Redis reply: {line!r}")
 
@@ -128,18 +129,19 @@ def check_model(cases, path, reference):
                 assert actual == expected, (index, argv, key, actual, expected)
 
 
-def main():
-    reference = json.loads((C1 / "reference.json").read_text())
-    runtime = reference["runtime"]
+def lean_cases(fixture):
     result = subprocess.run(
         [os.environ.get("LAKE", "lake"), "env", "lean", "-DwarningAsError=true", "--run",
-         TEST / "Differential.lean"],
+         TEST / fixture],
         stdout=subprocess.PIPE, text=True, cwd=ROOT,
     )
     if result.returncode:
         raise SystemExit(result.stdout or result.returncode)
-    cases = [json.loads(line) for line in result.stdout.splitlines()]
-    check_bindings(cases, reference)
+    return [json.loads(line) for line in result.stdout.splitlines()]
+
+
+def check_redis(cases, reference, *config):
+    runtime = reference["runtime"]
     with TemporaryDirectory(prefix="redis-data-") as directory:
         container = subprocess.check_output([
             "docker", "run", "--rm", "-d", "--network", "host",
@@ -148,12 +150,20 @@ def main():
             "--mount", f"type=bind,src={directory},dst=/probe", runtime["image"],
             "--port", "0", "--unixsocket", "/probe/redis.sock", "--unixsocketperm", "700",
             "--save", "", "--appendonly", "no", "--proto-max-bulk-len", "1048576",
+            *config,
         ], text=True).strip()
         try:
             check_model(cases, Path(directory) / "redis.sock", reference)
         finally:
             subprocess.run(["docker", "rm", "-f", container], check=True, stdout=subprocess.DEVNULL)
     print(f"Redis {reference['release']}: matched reply and logical store after {len(cases)} steps")
+
+
+def main():
+    reference = json.loads((C1 / "reference.json").read_text())
+    cases = lean_cases("Differential.lean")
+    check_bindings(cases, reference)
+    check_redis(cases, reference)
 
 
 if __name__ == "__main__":

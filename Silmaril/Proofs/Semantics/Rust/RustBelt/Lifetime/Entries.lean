@@ -13,23 +13,6 @@ open Iris Iris.Std Iris.Algebra Auth Iris.ORA Iris.BI Iris.ProofMode
 open LawfulPartialMap BigSepM
 open scoped Iris.Algebra.TimeReceipt
 
-theorem lft_strict_size {κ κ' : Lft} (h : lft_strict κ κ') :
-    FiniteMultiSet.size κ < FiniteMultiSet.size κ' := by
-  obtain ⟨hsub, hne⟩ := h
-  have hsplit := disjUnion_difference_of_subseteq hsub
-  have hpos : 0 < FiniteMultiSet.size (κ' \ κ) := by
-    apply Nat.pos_of_ne_zero
-    intro hz
-    rw [FiniteMultiSet.size_eq_zero_iff.mp hz, disjUnion_empty_right] at hsplit
-    exact hne hsplit.symm
-  have hs := congrArg FiniteMultiSet.size hsplit
-  rw [FiniteMultiSet.size_disjUnion] at hs
-  omega
-
-theorem lft_strict_wf : WellFounded lft_strict :=
-  Subrelation.wf (fun h => lft_strict_size h)
-    (InvImage.wf (FiniteMultiSet.size : Lft → Nat) Nat.lt_wfRel.wf)
-
 theorem intersection_kill_set_upward (I : IntersectionMap) (a : AtomicLft)
     {κ κ' : Lft} {n n' : IntersectionNames}
     (selected : get? (intersection_kill_set I a) κ = some n)

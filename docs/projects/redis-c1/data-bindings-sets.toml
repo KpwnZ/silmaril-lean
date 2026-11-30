@@ -19,7 +19,7 @@ observations = [
 ]
 assumptions = [
   "Ordinary requests after handler admission, with byte arguments admitted by transport and resource limits.",
-  "One finite logical database of strings, nonempty lists and nonempty sets, with no key or member deadlines, expiry sweeps, eviction, external mutation, or allocation failures.",
+  "One finite logical database of strings and nonempty lists, hashes and sets, with no key or member deadlines, expiry sweeps, eviction, external mutation, or allocation failures.",
   "Argument counts, set sizes and reply lengths fit the upstream representations. Numeric operands modeled as Int are canonical signed decimal arguments, including values that overflow signed 64-bit.",
 ]
 excluded_observations = [
@@ -52,6 +52,7 @@ initial_database = "empty"
 observations = [
   "RESP2 replies including error text, with observed unordered enumerations and random samples replayed as candidate choices",
   "Logical contents for each fixture key and total key count after each request",
+  "Shared list and hash type errors on set keys, set type errors on hash keys, null-array versus empty replies, and STORE preserving or replacing a hash destination",
 ]
 
 [[forms]]
