@@ -37,6 +37,12 @@ def maskGccSlice : Slice :=
 def maskGccObject := maskGccSlice.functionObject
 example : maskGccSlice.check gccArtifact = true := by decide
 
+def clzGccSlice : Slice :=
+  ⟨⟨gccArtifact.sha256, 26, 618, 12, 0x19350, 0x19350, 8⟩,
+    [0x48, 0x0f, 0xbd, 0xc7, 0x83, 0xf0, 0x3f, 0xc3], false⟩
+def clzGccObject := clzGccSlice.functionObject
+example : clzGccSlice.check gccArtifact = true := by decide
+
 def clangArtifact : Artifact :=
   ⟨"diagnostic-clang", "c4e727fbbcf703cf10bbcf9a0a1f4c65c749d4e234c8b6ec03f7edef69a96d5f", .shared⟩
 
@@ -64,4 +70,10 @@ def maskClangSlice : Slice :=
      0xb8, 0x01, 0x00, 0x00, 0x00, 0x0f, 0x45, 0xc1, 0xc3], false⟩
 def maskClangObject := maskClangSlice.functionObject
 example : maskClangSlice.check clangArtifact = true := by decide
+
+def clzClangSlice : Slice :=
+  ⟨⟨clangArtifact.sha256, 26, 88, 12, 0x1ee70, 0x1ee70, 8⟩,
+    [0x48, 0x0f, 0xbd, 0xc7, 0x83, 0xf0, 0x3f, 0xc3], false⟩
+def clzClangObject := clzClangSlice.functionObject
+example : clzClangSlice.check clangArtifact = true := by decide
 end Silmaril.Elf.Corpus.SqliteDiagnosticPredicates

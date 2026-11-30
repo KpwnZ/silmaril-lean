@@ -58,6 +58,14 @@
         ],
         "preprocessedDefinitionSha256": "70432ac6bae17b0cc9a971c6ae41f40be4f6e0ac8fc122cc948bc1d0f674ea2d",
         "typedTreeSha256": "3d0268d56ac2efac1e9ff27fd52ef709c16ac79157c6c59941f09d156fc844bd"
+      },
+      "countLeadingZeros": {
+        "bytes": [
+          1533671,
+          1534208
+        ],
+        "preprocessedDefinitionSha256": "1866472a86a15ee805561c02419c83ca69bc2653ed85e6d37dc4b2a3c0942d6a",
+        "typedTreeSha256": "b0363889dfe674079d6bb3dbe3a66efc2fce8c258f1d0a9a4132e549ee7b0a52"
       }
     }
   }

@@ -103,6 +103,9 @@ private theorem exec_xorEcx (s : State) (mem : Memory) :
     Ext9.exec (baseI (.alu .d .xor (.reg .rcx) .rcx)) s mem 2 =
       .ok (binary32 s .xor .rcx (low32 s .rcx) 2) mem := rfl
 
+private theorem exec_xorClz (s : State) (mem : Memory) :
+    Ext9.exec xorClz s mem 3 = .ok (binary32 s .xor .rax 63#32 3) mem := rfl
+
 private theorem exec_subEcx (s : State) (mem : Memory) :
     Ext9.exec (baseI (.aluI8 .d .sub (.reg .rcx) 0x80#8)) s mem 3 =
       .ok (binary32 s .sub .rcx 0xffffff80#32 3) mem := rfl
@@ -715,5 +718,38 @@ theorem maskClang_validates : MaskCorrect maskClangObject [.rax, .rcx, .rdi] mas
           Silmaril.Machine.RegisterFile.write, mov32, flags32, binary32, shift32, tick,
           Ext.Sz.write, Ext.writeByte, low32, Ext.ShiftOp.result, Ext.Count.raw, Ext.AluOp.resultN,
           byte]
+
+private theorem clz_validates {f : PureLeaf.FunctionObject} (ok : check f clzCode = true) :
+    ClzCorrect f clzEval := by
+  intro bias m exit mapped call nonzero
+  let scanned := { Ext.Sz.q.write (tick m.core 4) .rax
+    (BitVec.ofNat 64 (Ext9.bsrIndex (m.core.read .rdi))) with flags := Ext9.scanFlags }
+  let result := binary32 scanned .xor .rax 63#32 3
+  have scan : Ext9.exec bsrRdi m.core m.memory 4 = .ok scanned m.memory := by
+    simp [Ext9.exec, Ext9.execNew, Ext.readRM, Ext.Sz.read, Ext.Sz.bits, nonzero,
+      scanned, tick, Ext.retire, Ext.Sz.write, State.write]
+  have image := loaded mapped
+  refine ⟨result, ⟨rfl, ?_⟩, ?_, ?_⟩
+  · intro r other
+    simp [result, scanned, binary32, mov32, tick, Ext.Sz.write, State.read, State.write,
+      Silmaril.Machine.RegisterFile.write, other]
+  · simp [result, scanned, binary32, mov32, tick, low32, clzEval, Ext.Sz.write,
+      Ext.AluOp.resultN, State.read, State.write, Silmaril.Machine.RegisterFile.write]
+  · refine Silmaril.X86.PureLeaf.Listing.next (e := clzCode[0]) ok (List.getElem_mem (by decide))
+      image (by simpa [clzCode, base] using mapped.rip) (by exact id) rfl scan ?_
+    refine Silmaril.X86.PureLeaf.Listing.next (e := clzCode[1]) ok (List.getElem_mem (by decide))
+      image (by simpa [scanned, tick, clzCode, base] using congrArg (· + 4#64) mapped.rip)
+      (by exact id) rfl (exec_xorClz scanned m.memory) ?_
+    refine Silmaril.X86.PureLeaf.Listing.ret (e := clzCode[2]) ok (List.getElem_mem (by decide))
+      rfl image ?_ call ?_
+    · change (m.core.rip + 4#64) + 3#64 = base f bias + 7#64
+      rw [mapped.rip, BitVec.add_assoc]
+      rfl
+    · simp [result, scanned, binary32, mov32, tick, Ext.Sz.write, State.read, State.write,
+        Silmaril.Machine.RegisterFile.write]
+
+theorem clzGcc_validates : ClzCorrect clzGccObject clzEval := clz_validates clzGcc_syntax
+
+theorem clzClang_validates : ClzCorrect clzClangObject clzEval := clz_validates clzClang_syntax
 
 end Silmaril.Proofs.Elf.Corpus.SqliteDiagnosticPredicates

@@ -22,34 +22,34 @@ Elf, scan = (BATCH_B[k] for k in ("Elf", "scan"))
 TOPIC = "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates"
 SOURCE = "Silmaril.Compiler.C.PureSpec.Sqlite.DiagnosticPredicates"
 SLICES = ROOT / TOPIC.replace(".", "/") / "Slices.lean"
-DEFERRED = ("countLeadingZeros",)
 ROWS = {
     "isFatalError": ("fatal", (8, 9)),
     "allowedOp": ("allowed", (14, 15)),
     "operatorMask": ("mask", (10, 11)),
+    "countLeadingZeros": ("clz", (3, 3)),
 }
 SYMBOLS = tuple(ROWS)
+SAME_BYTES = "countLeadingZeros"
 
 
 def extract(build, llvm):
     pins = BATCH_B["fixture_profiles"]()
     profiles = {}
-    names = (*SYMBOLS, *DEFERRED)
     for index, profile in enumerate(PROFILES):
         label = ("Gcc", "Clang")[index]
         pin = pins[profile]
         path = build / pin["path"]
         artifact = {"id": profile, "sha256": pin["sha256"], "kind": "shared"}
         data = path.read_bytes()
-        symbols = Elf(data, artifact).symbols(names)
-        census = scan(path, names)
+        symbols = Elf(data, artifact).symbols(SYMBOLS)
+        census = scan(path, SYMBOLS)
         if census["elf_sha256"] != pin["sha256"]:
             raise ValueError(f"{profile}: census digest disagrees")
-        observed = {row["name"]: row for row in census["symbols"] if row["name"] in names}
-        if set(symbols) != set(names) or set(observed) != set(names):
+        observed = {row["name"]: row for row in census["symbols"] if row["name"] in ROWS}
+        if set(symbols) != set(ROWS) or set(observed) != set(ROWS):
             raise ValueError(f"{profile}: missing pinned symbol")
         rows = {}
-        for name in names:
+        for name, (prefix, bounds) in ROWS.items():
             found, source = observed[name], symbols[name]
             extent = source["extent"]
             body = bytes(source["bytes"])
@@ -63,35 +63,34 @@ def extract(build, llvm):
             if duplicates:
                 raise ValueError(f"{profile}: {name} shares its body with {duplicates}")
             BATCH_B["cross_check"](path, found, llvm)
+            theorem = prefix + label
             rows[name] = {
                 "extent": extent, "bodyHex": body.hex(), "bodySha256": found["body_sha256"],
                 "hasRelocation": False, "censusClass": found["category"],
                 "stream": BATCH_B["meaningful_stream"](found),
+                "maxRetirements": bounds[index], "theorem": f"DiagnosticPredicateResults.{theorem}",
+                "syntax": f"{TOPIC}.{theorem}_syntax", "validation": f"{TOPIC}.{theorem}_validates",
             }
-            if name in ROWS:
-                prefix, bounds = ROWS[name]
-                theorem = prefix + label
-                rows[name].update(
-                    maxRetirements=bounds[index], theorem=f"DiagnosticPredicateResults.{theorem}",
-                    syntax=f"{TOPIC}.{theorem}_syntax", validation=f"{TOPIC}.{theorem}_validates",
-                )
 
         for name in SYMBOLS:
             changed = bytearray(data)
             changed[rows[name]["extent"]["fileOffset"]] ^= 1
             BATCH_B["reject_digest"](changed, artifact)
         BATCH_B["reject_digest"](data, {**artifact, "sha256": pins[PROFILES[1 - index]]["sha256"]})
-        profiles[profile] = {"profile": pin, "rows": {name: rows[name] for name in SYMBOLS},
-                             "deferred": {name: rows[name] for name in DEFERRED}}
+        profiles[profile] = {"profile": pin, "rows": rows}
     for name in SYMBOLS:
         left, right = (profiles[p]["rows"][name] for p in PROFILES)
-        if left["stream"] == right["stream"]:
+        if name == SAME_BYTES:
+            if left["bodyHex"] != right["bodyHex"] or left["stream"] != right["stream"]:
+                raise ValueError(f"{name}: expected identical byte streams")
+        elif left["stream"] == right["stream"]:
             raise ValueError(f"{name}: expected separately lowered instruction streams")
     pairs = {
         name: {"source": f"{SOURCE}.{name}Contract",
                "sharedResultTheorem": f"DiagnosticPredicateResults.{prefix}Eval_sound"}
         for name, (prefix, _) in ROWS.items()
     }
+    pairs[SAME_BYTES]["streamRelation"] = "same-bytes"
     return {"schema": 1, "audit": AUDIT, "abi": "SysV AMD64", "profiles": profiles, "pairs": pairs}
 
 
@@ -141,13 +140,13 @@ def prove(out):
         print(error.stdout, end="", flush=True)
         raise
     print(compiled.stdout, end="", flush=True)
-    prefixes = ("fatal", "allowed", "mask")
+    prefixes = [prefix for prefix, _ in ROWS.values()]
     names = [f"{TOPIC}.{prefix}{cc}{suffix}" for prefix in prefixes for cc in ("Gcc", "Clang")
              for suffix in ("_syntax", "_validates")]
     names += [f"{SOURCE}.{prefix}_checked" for prefix in prefixes]
     names += [f"DiagnosticPredicateResults.{prefix}{suffix}" for prefix in prefixes
               for suffix in ("Source", "Eval_sound", "Gcc", "Clang")]
-    names += ["DiagnosticPredicateResults.maskDomain_iff"]
+    names += [f"DiagnosticPredicateResults.{prefix}Domain_iff" for prefix in ("mask", "clz")]
     for name in names:
         match = re.search(rf"'{re.escape(name)}' (does not depend on any axioms|"
                           r"depends on axioms: \[([^\]]*)\])", compiled.stdout)
@@ -186,21 +185,22 @@ def main():
     expected = BATCH_B["load"](HERE / "records.json")
     actual = extract(build, args.llvm)
     check_records(expected, actual)
-    changed = deepcopy(actual)
-    changed["profiles"]["diagnostic-clang"]["profile"]["recipe"] = "Clang -O2"
-    try:
-        check_records(expected, changed)
-    except ValueError:
-        pass
-    else:
-        raise ValueError("altered diagnostic profile was accepted")
+    for profile in PROFILES:
+        changed = deepcopy(actual)
+        changed["profiles"][profile]["profile"]["recipe"] = "-O2 without the diagnostic flags"
+        try:
+            check_records(expected, changed)
+        except ValueError:
+            pass
+        else:
+            raise ValueError(f"{profile}: altered diagnostic profile was accepted")
     if slices(actual) != SLICES.read_text():
         raise ValueError("Lean byte slices differ from the final ELF receipts")
-    print("Six exact extents and both diagnostic profile identities verified", flush=True)
+    print("Eight exact extents and both diagnostic profile identities verified", flush=True)
     BATCH_B["run"]("python3", "-B", HERE / "source.py", build)
     out.mkdir(parents=True, exist_ok=True)
     prove(out)
-    print("Three C-generated contracts, six checked machine bodies")
+    print("Four C-generated contracts, eight checked machine bodies")
 
 
 if __name__ == "__main__":

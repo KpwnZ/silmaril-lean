@@ -27,4 +27,10 @@ theorem maskGcc_validates : MaskCorrect maskGccObject [.rax, .rcx, .rdx] maskEva
 theorem maskClang_validates : MaskCorrect maskClangObject [.rax, .rcx, .rdi] maskEval 11 :=
   Proofs.Elf.Corpus.SqliteDiagnosticPredicates.maskClang_validates
 
+theorem clzGcc_validates : ClzCorrect clzGccObject clzEval :=
+  Proofs.Elf.Corpus.SqliteDiagnosticPredicates.clzGcc_validates
+
+theorem clzClang_validates : ClzCorrect clzClangObject clzEval :=
+  Proofs.Elf.Corpus.SqliteDiagnosticPredicates.clzClang_validates
+
 end Silmaril.Elf.Corpus.SqliteDiagnosticPredicates

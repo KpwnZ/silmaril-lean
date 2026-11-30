@@ -13,16 +13,16 @@ namespace Silmaril.Compiler.C.PureSpec
 open Silmaril.Compile.C.Sem
 
 inductive Scalar where
-  | i32 | u32 | i64 | u16
+  | i32 | u32 | i64 | u16 | u64
   deriving DecidableEq, Repr
 
 def Scalar.bytes : Scalar → Nat
   | .i32 | .u32 => 4
-  | .i64 => 8
+  | .i64 | .u64 => 8
   | .u16 => 2
 
 def Scalar.signed : Scalar → Bool
-  | .u32 | .u16 => false
+  | .u32 | .u16 | .u64 => false
   | _ => true
 
 def Scalar.inRange (ty : Scalar) (value : Int) : Bool :=
@@ -68,6 +68,8 @@ inductive Expr : List Scalar → Scalar → Type where
   | shl32 {scope : List Scalar} (value count : Expr scope .i32) : Expr scope .i32
   | shl64 {scope : List Scalar} (value : Expr scope .i64) (count : Expr scope .i32) : Expr scope .i64
   | or64 {scope : List Scalar} (lhs rhs : Expr scope .i64) : Expr scope .i64
+  /-- GCC and Clang `__builtin_clzll` for a 64-bit unsigned long long. -/
+  | clzll {scope : List Scalar} (value : Expr scope .u64) : Expr scope .i32
   | compare {scope : List Scalar} {ty : Scalar} (op : Comparison)
       (lhs rhs : Expr scope ty) : Expr scope .i32
   | and {scope : List Scalar} (lhs rhs : Expr scope .i32) : Expr scope .i32
@@ -93,6 +95,10 @@ def Expr.eval : {scope : List Scalar} → (args : List Int) →
   | _, args, _, .shl32 value count => do C0.arith .shl 4 true (← value.eval args) (← count.eval args)
   | _, args, _, .shl64 value count => do C0.arith .shl 8 true (← value.eval args) (← count.eval args)
   | _, args, _, .or64 lhs rhs => do C0.arith .bor 8 true (← lhs.eval args) (← rhs.eval args)
+  | _, args, _, .clzll value => do
+    let n ← value.eval args
+    if n = 0 then C0.ub "__builtin_clzll on zero"
+    else return Int.ofNat (63 - Nat.log2 n.toNat)
   | _, args, _, .compare op lhs rhs => do
     return if op.test (← lhs.eval args) (← rhs.eval args) then 1 else 0
   | _, args, _, .and lhs rhs => do

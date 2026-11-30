@@ -83,4 +83,26 @@ theorem mask_checked : operatorMaskContract.Checked operatorMaskBody where
     | [], impossible => False.elim impossible.1
     | _ :: _ :: _, impossible => False.elim impossible.1.2
 
+theorem clz_checked : countLeadingZerosContract.Checked countLeadingZerosBody where
+  evaluates
+    | [m], h => by
+      have fits := h.1.1
+      have nonzero := h.2
+      change Scalar.u64.inRange m = true at fits
+      change m ≠ 0 at nonzero
+      simp [countLeadingZerosBody, Body.run, Expr.eval, fits, nonzero,
+        countLeadingZerosContract, countLeadingZeros, Bind.bind, Except.bind, Pure.pure, Except.pure]
+    | [], impossible => False.elim impossible.1
+    | _ :: _ :: _, impossible => False.elim impossible.1.2
+  outputInRange
+    | [m], _ => by
+      change decide (-2147483648 ≤ Int.ofNat (63 - Nat.log2 m.toNat) ∧
+        Int.ofNat (63 - Nat.log2 m.toNat) < 2147483648) = true
+      have upper : Int.ofNat (63 - Nat.log2 m.toNat) ≤ 63 :=
+        Int.ofNat_le.mpr (Nat.sub_le _ _)
+      exact decide_eq_true ⟨le_trans (by decide : (-2147483648 : Int) ≤ 0) (Int.natCast_nonneg _),
+        lt_of_le_of_lt upper (by decide)⟩
+    | [], impossible => False.elim impossible.1
+    | _ :: _ :: _, impossible => False.elim impossible.1.2
+
 end Silmaril.Proofs.Compiler.C.PureSpec.DiagnosticPredicates

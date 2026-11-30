@@ -13,16 +13,17 @@ TOPIC = "Silmaril.Compiler.C.PureSpec.Sqlite.DiagnosticPredicates"
 OUTPUT = ROOT / TOPIC.replace(".", "/") / "Generated.lean"
 sys.path.insert(0, str(ROOT / "examples/sqlite-source-spec"))
 
-from generate import Rejected, ast, digest, extract, render, require, source_span
+from generate import Expr, Rejected, Return, ast, digest, extract, render, require, source_span
 from generate_timeout import profile_data
 
 COMPILERS = {"gcc": "gcc", "clang": "clang-19"}
 SOURCE_ARG = "../3.54.1/source/sqlite3.c"
-SYMBOLS = {"isFatalError": ("int", "i32"), "allowedOp": ("int", "i32"),
-           "operatorMask": ("u16", "u16")}
+SYMBOLS = {"isFatalError": ("int", "i32", "i32"), "allowedOp": ("int", "i32", "i32"),
+           "operatorMask": ("u16", "u16", "i32"), "countLeadingZeros": ("int", "i32", "u64")}
 MACROS = {
     "__x86_64__": "1", "__LP64__": "1", "__STDC_VERSION__": "201710L",
     "__CHAR_BIT__": "8", "__SIZEOF_SHORT__": "2", "__SIZEOF_INT__": "4",
+    "__SIZEOF_LONG_LONG__": "8",
     "ALWAYS(X)": "(X)", "NDEBUG": "1", "assert(expr)": "(__ASSERT_VOID_CAST (0))",
     "SQLITE_OK": "0", "SQLITE_BUSY": "5", "SQLITE_LOCKED": "6",
     "TK_IN": "50", "TK_ISNULL": "51", "TK_IS": "45", "TK_EQ": "54",
@@ -30,7 +31,8 @@ MACROS = {
     "WO_IN": "0x0001", "WO_EQ": "0x0002", "WO_IS": "0x0080", "WO_ISNULL": "0x0100",
 }
 ABSENT = ("SQLITE_DEBUG", "SQLITE_COVERAGE_TEST", "SQLITE_MUTATION_TEST",
-          "SQLITE_OMIT_AUXILIARY_SAFETY_CHECKS", "SQLITE_OMIT_AUTOMATIC_INDEX")
+          "SQLITE_OMIT_AUXILIARY_SAFETY_CHECKS", "SQLITE_OMIT_AUTOMATIC_INDEX",
+          "SQLITE_DISABLE_INTRINSIC")
 
 
 def check_macros(raw):
@@ -44,6 +46,12 @@ def check_macros(raw):
         require(macros.get(name) == value, f"unexpected diagnostic macro: {name}")
     for name in ABSENT:
         require(name not in macros, f"{name} must be absent")
+
+
+def typedef(text, name):
+    matches = re.findall(rf"(?m)^[ \t]*typedef [^;\n]+ {name};$", text)
+    require(len(matches) == 1, f"expected one preprocessed {name} alias")
+    return " ".join(matches[0].split())
 
 
 def collect(build, pin):
@@ -65,15 +73,17 @@ def collect(build, pin):
         }
         definitions[profile] = {}
         preprocessed = pp.decode()
-        for name, (result_c, _) in SYMBOLS.items():
-            matches = re.findall(rf"(?ms)^static {result_c} {name}\([^\n]*\)\s*\{{.*?^\}}",
-                                 preprocessed)
+        for name, (result_c, _, param_ty) in SYMBOLS.items():
+            matches = list(re.finditer(rf"(?ms)^static {result_c} {name}\([^\n]*\)\s*\{{.*?^\}}",
+                                       preprocessed))
             require(len(matches) == 1, f"expected one preprocessed definition of {name}")
-            definition = " ".join(matches[0].split())
+            definition = " ".join(matches[0][0].split())
+            prefix = preprocessed[:matches[0].start()]
             if result_c == "u16":
-                typedef = re.findall(r"(?m)^typedef [^;\n]+ u16;$", preprocessed)
-                require(len(typedef) == 1, "expected one preprocessed u16 alias")
-                definition = " ".join(typedef[0].split()) + "\n" + definition
+                definition = typedef(preprocessed, "u16") + "\n" + definition
+            if param_ty == "u64":
+                definition = "\n".join([typedef(prefix, "sqlite_uint64"),
+                                        typedef(prefix, "u64"), definition])
             definitions[profile][name] = definition
     require(definitions["gcc"] == definitions["clang"], "GCC and Clang definitions differ")
 
@@ -92,17 +102,23 @@ def sourceSpan (start stop : Nat) : Source :=
     "{observed['sourceSha256']}", start, stop,
     "{observed['profiles']['clang']['preprocessedSha256']}"⟩
 """]
-    for name, (result_c, result_ty) in SYMBOLS.items():
+    for name, (result_c, result_ty, param_ty) in SYMBOLS.items():
         definition = definitions["clang"][name].encode()
         options = dict(release_asserts=True, result_c=result_c, result_ty=result_ty)
         node, names, types, tree = extract(
             ast("clang-19", cwd, pin["flags"], SOURCE_ARG, name), name, **options)
-        require(node.get("storageClass") == "static" and types == ["i32"],
-                f"{name}: expected a static function of one int")
+        require(node.get("storageClass") == "static" and types == [param_ty],
+                f"{name}: expected a static function of one {param_ty}")
         span = source_span(node, source, SOURCE_ARG, name)
+        guard = None
         if name == "operatorMask":
             require(b"assert( allowedOp(op) );" in source[span[0]:span[1]],
                     "operatorMask token precondition changed")
+            guard = "fun | [op] => allowedOp op = 1 | _ => False"
+        if name == "countLeadingZeros":
+            require(tree == Return(Expr("i32", "clzll", (Expr("u64", "arg", (0,)),))),
+                    "countLeadingZeros: expected the builtin on the sole formal")
+            guard = "fun | [m] => m ≠ 0 | _ => False"
         stdin_flags = ("-std=gnu17", "-nostdinc", "-x", "c")
         _, pp_names, pp_types, pp_tree = extract(
             ast("clang-19", cwd, stdin_flags, "-", name, data=definition), name, **options)
@@ -113,8 +129,6 @@ def sourceSpan (start stop : Nat) : Source :=
             "preprocessedDefinitionSha256": digest(definition),
             "typedTreeSha256": digest(tree.lean(2).encode()),
         }
-        # The pinned SQLite debug assertion identifies the intended token domain.
-        guard = "fun | [op] => allowedOp op = 1 | _ => False" if name == "operatorMask" else None
         parts.append(render(name, names, types, tree, span, result_ty=result_ty, precondition=guard))
     parts.append(f"end {TOPIC}\n")
     return observed, "\n".join(parts)
@@ -152,6 +166,22 @@ def check_rejections(build, pin):
         nodes = ast("clang-19", cwd, ("-std=gnu17", "-nostdinc", "-x", "c"), "-", "probe", data=snippet)
         rejects(lambda: extract(nodes, "probe", release_asserts=True, result_c="u16", result_ty="u16"),
                 reason)
+    for snippet, reason in (
+        ("static int probe(unsigned long long m) { return __builtin_clzll(m >> 1); }",
+         "unsupported binary operator"),
+        ("static int probe(long long m) { return __builtin_clzll(m); }",
+         "unsupported integer conversion"),
+        ("static int probe(unsigned long long m) { return __builtin_clzl(m); }",
+         "expected direct __builtin_clzll call"),
+        ("static int probe(unsigned long long m) { return __builtin_popcountll(m); }",
+         "expected __builtin_clzll declaration"),
+        ("static int __builtin_clzll(unsigned long long m) { return 7; } "
+         "static int probe(unsigned long long m) { return __builtin_clzll(m); }",
+         "expected direct __builtin_clzll call"),
+    ):
+        nodes = ast("clang-19", cwd, ("-std=gnu17", "-nostdinc", "-x", "c"), "-", "probe",
+                    data=snippet.encode())
+        rejects(lambda: extract(nodes, "probe"), reason)
 
 
 def main():

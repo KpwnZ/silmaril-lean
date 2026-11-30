@@ -118,9 +118,7 @@
           "theorem": "DiagnosticPredicateResults.maskGcc",
           "syntax": "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.maskGcc_syntax",
           "validation": "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.maskGcc_validates"
-        }
-      },
-      "deferred": {
+        },
         "countLeadingZeros": {
           "extent": {
             "sha256": "3466c1e95e824cda0ac51cd4a350936aae50bcd9d7362e200eb66e4ac35e1f2d",
@@ -139,7 +137,11 @@
             "bsr rax,rdi",
             "xor eax,0x3f",
             "ret"
-          ]
+          ],
+          "maxRetirements": 3,
+          "theorem": "DiagnosticPredicateResults.clzGcc",
+          "syntax": "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.clzGcc_syntax",
+          "validation": "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.clzGcc_validates"
         }
       }
     },
@@ -262,9 +264,7 @@
           "theorem": "DiagnosticPredicateResults.maskClang",
           "syntax": "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.maskClang_syntax",
           "validation": "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.maskClang_validates"
-        }
-      },
-      "deferred": {
+        },
         "countLeadingZeros": {
           "extent": {
             "sha256": "c4e727fbbcf703cf10bbcf9a0a1f4c65c749d4e234c8b6ec03f7edef69a96d5f",
@@ -283,7 +283,11 @@
             "bsr rax,rdi",
             "xor eax,0x3f",
             "ret"
-          ]
+          ],
+          "maxRetirements": 3,
+          "theorem": "DiagnosticPredicateResults.clzClang",
+          "syntax": "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.clzClang_syntax",
+          "validation": "Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.clzClang_validates"
         }
       }
     }
@@ -300,6 +304,11 @@
     "operatorMask": {
       "source": "Silmaril.Compiler.C.PureSpec.Sqlite.DiagnosticPredicates.operatorMaskContract",
       "sharedResultTheorem": "DiagnosticPredicateResults.maskEval_sound"
+    },
+    "countLeadingZeros": {
+      "source": "Silmaril.Compiler.C.PureSpec.Sqlite.DiagnosticPredicates.countLeadingZerosContract",
+      "sharedResultTheorem": "DiagnosticPredicateResults.clzEval_sound",
+      "streamRelation": "same-bytes"
     }
   }
 }

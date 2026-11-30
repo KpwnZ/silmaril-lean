@@ -20,4 +20,7 @@ theorem mask_tokens (op : Int) : allowedOp op = 1 ↔
 theorem mask_checked : operatorMaskContract.Checked operatorMaskBody :=
   Proofs.Compiler.C.PureSpec.DiagnosticPredicates.mask_checked
 
+theorem clz_checked : countLeadingZerosContract.Checked countLeadingZerosBody :=
+  Proofs.Compiler.C.PureSpec.DiagnosticPredicates.clz_checked
+
 end Silmaril.Compiler.C.PureSpec.Sqlite.DiagnosticPredicates

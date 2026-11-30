@@ -19,8 +19,9 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 OUTPUT = ROOT / "Silmaril/Compiler/C/PureSpec/Sqlite/Generated.lean"
 IDENT = re.compile(r"[A-Za-z_][A-Za-z_0-9]*\Z")
-TYPES = {"int": "i32", "unsigned int": "u32", "long long": "i64", "unsigned short": "u16"}
-WIDTH = {"i32": 32, "u32": 32, "i64": 64, "u16": 16}
+TYPES = {"int": "i32", "unsigned int": "u32", "long long": "i64", "unsigned short": "u16",
+         "unsigned long long": "u64"}
+WIDTH = {"i32": 32, "u32": 32, "i64": 64, "u16": 16, "u64": 64}
 COMPARISONS = {"==": "eq", "!=": "ne", "<": "lt", "<=": "le", ">=": "ge", ">": "lt"}
 ENV = {"PATH": os.environ["PATH"], "LC_ALL": "C", "TZ": "UTC", "SOURCE_DATE_EPOCH": "0"}
 
@@ -169,6 +170,8 @@ class Expr:
             return f"(-{self.args[0].spec(names)})"
         if self.op == "narrow16":
             return f"({self.args[0].spec(names)} % 65536)"
+        if self.op == "clzll":
+            return f"(Int.ofNat (63 - Nat.log2 (Int.toNat ({self.args[0].spec(names)}))))"
         if self.op in {"sub32", "shl32"}:
             left, right = (arg.spec(names) for arg in self.args)
             if self.op == "sub32":
@@ -220,6 +223,21 @@ def expression(node, formals):
         arg = expression(tree[0], formals)
         require(arg.ty == ty == "i32" and not node["isPostfix"], "unsupported negation")
         return Expr(ty, "neg32", (arg,))
+    if kind == "CallExpr" and len(tree) == 2:
+        callee, operand = tree
+        refs = children(callee)
+        require(callee["kind"] == "ImplicitCastExpr"
+                and callee.get("castKind") == "BuiltinFnToFnPtr"
+                and ctype(callee) == "int (*)(unsigned long long)" and len(refs) == 1,
+                "expected direct __builtin_clzll call")
+        ref = refs[0]
+        decl = ref.get("referencedDecl", {})
+        require(ref["kind"] == "DeclRefExpr" and not children(ref)
+                and decl.get("kind") == "FunctionDecl" and decl.get("name") == "__builtin_clzll"
+                and ctype(decl) == "int (unsigned long long)", "expected __builtin_clzll declaration")
+        arg = expression(operand, formals)
+        require(arg.ty == "u64" and ty == "i32", "unexpected __builtin_clzll types")
+        return Expr(ty, "clzll", (arg,))
     if kind == "BinaryOperator" and len(tree) == 2:
         left, right = (expression(child, formals) for child in tree)
         opcode = node["opcode"]
