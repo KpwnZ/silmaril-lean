@@ -80,6 +80,12 @@ theorem Paired.set_store {left right : Config E Host} (paired : Paired changes l
   cases paired with
   | mk control blocked => exact .mk control blocked
 
+theorem Paired.set_core {left right : Config E Host} (paired : Paired changes left right)
+    (core : E.Store (CanonHost E)) :
+    Paired changes { left with core } { right with core } := by
+  cases paired with
+  | mk control blocked => exact .mk control blocked
+
 theorem Paired.clear_control {left right : Config E Host} (paired : Paired changes left right) :
     Paired changes { left with ctl := [] } { right with ctl := [] } := by
   cases paired with

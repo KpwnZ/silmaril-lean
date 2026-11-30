@@ -158,6 +158,11 @@ theorem Paired.set_store {left right : Config E Host} (paired : Paired changes l
     Paired changes { left with store } { right with store } :=
   ReturnFrame.Related.Paired.set_store paired store
 
+theorem Paired.set_core {left right : Config E Host} (paired : Paired changes left right)
+    (core : E.Store (CanonHost E)) :
+    Paired changes { left with core } { right with core } :=
+  ReturnFrame.Related.Paired.set_core paired core
+
 theorem Paired.clear_control {left right : Config E Host} (paired : Paired changes left right) :
     Paired changes { left with ctl := [] } { right with ctl := [] } :=
   ReturnFrame.Related.Paired.clear_control paired

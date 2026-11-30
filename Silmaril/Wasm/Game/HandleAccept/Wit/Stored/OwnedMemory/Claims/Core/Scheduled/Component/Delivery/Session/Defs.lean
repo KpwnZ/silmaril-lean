@@ -65,7 +65,7 @@ def GiveCutDispatch (profile : ProfileKind) (ready : HostReady (HostState sig)) 
     (callees : List (Callee sig)) {route : GiveEffectRoute} (site : PayloadRoot.Site grow sig route) : Prop :=
   ∀ {checkLabels canonLabels reached reference check phase},
     GiveStop site check phase canonLabels reached reference →
-    reached.store = reference.store → PayloadPrefix.visible checkLabels = PayloadPrefix.visible canonLabels →
+    PayloadPrefix.storePair reached = PayloadPrefix.storePair reference → PayloadPrefix.visible checkLabels = PayloadPrefix.visible canonLabels →
     Steps profile ready (Dispatch.coreOnly ready bindings) site.checked checkLabels reached →
     Steps profile ready (Dispatch.coreOnly ready bindings) (site.reference site.referenceReply) canonLabels reference →
     Dispatch.Compatible profile ready bindings callees site.checked checkLabels reached ∧
@@ -991,8 +991,8 @@ inductive Transition (profile : ProfileKind) (ready : HostReady (HostState sig))
         { state with ctl :=
             ⟨some site.thread, .core ((core3 grow).invoke args.callee flat) (stackfulTail args.task), segments⟩ :: rest }
   | lowerDirectCore {start reached} {site : OnStartSite start} {callee flat next read}
-      (focused : reached.ctl = ⟨some site.thread, .prog (.op .get read), site.segments⟩ :: site.rest)
-      (selected : read reached.store = .op (.callCore callee flat) next) :
+      (focused : reached.ctl = ⟨some site.thread, .prog (.op .readCore read), site.segments⟩ :: site.rest)
+      (selected : read ((core3 grow).view reached.core) = .op (.callCore callee flat) next) :
       Transition profile ready impl reached (.coreEnter site.thread) [.tau, .tau] (site.entered reached callee flat next)
   | lowerEmptyArgs {site : LiftSite grow sig} (handoff : LowerStart site) (empty : handoff.fnType.params = []) :
       Transition profile ready impl handoff.reading (.lowerEmptyArgs site.registeredTask.caller) [.tau, .tau, .tau]
@@ -1185,7 +1185,7 @@ inductive Transition (profile : ProfileKind) (ready : HostReady (HostState sig))
       (checked : Dispatch.Compatible profile ready bindings callees site.checked checkLabels reached)
       (canonical : Dispatch.Compatible profile ready bindings callees (site.reference site.referenceReply) canonLabels reference)
       (seen : PayloadPrefix.visible checkLabels = PayloadPrefix.visible canonLabels)
-      (store : reached.store = reference.store) (stopped : GiveStop site check phase canonLabels reached reference) :
+      (store : PayloadPrefix.storePair reached = PayloadPrefix.storePair reference) (stopped : GiveStop site check phase canonLabels reached reference) :
       Transition profile ready impl site.checked (.give route phase) checkLabels reached
   | giveRefusalReply {route reached check segments issue} (site : PayloadRoot.Site grow sig route)
       (control : reached.ctl = check.control (site.reply (.error issue)))
@@ -1213,7 +1213,7 @@ inductive GiveBodyCut (profile : ProfileKind) (ready : HostReady (HostState sig)
   | returned {value checkLabels canonLabels reached reference}
       (checked : Steps profile ready (Dispatch.coreOnly ready bindings) site.checked checkLabels reached)
       (canonical : Steps profile ready (Dispatch.coreOnly ready bindings) (site.reference site.referenceReply) canonLabels reference)
-      (seen : PayloadPrefix.visible checkLabels = PayloadPrefix.visible canonLabels) (store : reached.store = reference.store)
+      (seen : PayloadPrefix.visible checkLabels = PayloadPrefix.visible canonLabels) (store : PayloadPrefix.storePair reached = PayloadPrefix.storePair reference)
       (checkControl : reached.ctl = check.control (site.reply (.ok value)))
       (canonControl : reference.ctl = canon.control (site.referenceReply value)) :
       GiveBodyCut profile ready bindings callees site check canon
