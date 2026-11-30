@@ -40,7 +40,9 @@ private theorem after_ordinary {m : Model} {site : Site} {fs : List Footprint} {
     (framed : Example18.Entry.Interleaved.FinitePools.Aliases.Related m fs (view site plans t') (view site plans s'))
     (cycle : Cycling site t'.threads[site.peer + 1]? s'.threads[site.peer + 1]?)
     (actual : Step (installed m site).targetProgram t i [] t')
-    (source : Finite.Steps (installed m site).sourceProgram s (List.replicate n i) s') :
+    (source : Finite.Steps (installed m site).sourceProgram s (List.replicate n i) s')
+    (keeps : ∀ {j : Nat} {f : Footprint}, fs[j]? = some f → j + 1 ≠ i → ∀ {p : Sparse.Place}, p ∈ f →
+      PhaseScheduler.Peer.Keeps p t.state t'.state ∧ PhaseScheduler.Peer.Keeps p s.state s'.state) :
     Related m site fs plans t' s' := by
   refine ⟨rel.length, framed, rel.loopPlace, rel.loopOrdinary, cycle, ?_⟩
   intro j plan atPlan
@@ -54,9 +56,12 @@ private theorem after_ordinary {m : Model} {site : Site} {fs : List Footprint} {
     (by simpa using apart)
   have keepS := Fair.steps_other source (List.getElem?_eq_some_iff.mp activeS).1
     (fun member => apart (List.eq_of_mem_replicate member))
-  refine ⟨cert.certified, cert.footprint, ?_⟩
-  rw [keepT, keepS]
-  exact cert.code
+  refine ⟨⟨cert.certified, cert.footprint, ?_⟩, ?_⟩
+  · rw [keepT, keepS]
+    exact cert.code
+  · intro p member
+    obtain ⟨byteT, byteS⟩ := keeps cert.footprint apart member
+    simpa only [PublicAt, byteT.heap, byteS.heap] using cert.publicByte p member
 
 private theorem lookup_pending {plans : Plans} {j : Nat} {plan : Plan}
     (found : plans[j]?.join = some plan) : plans[j]? = some (some plan) := by
@@ -76,7 +81,9 @@ theorem match_caller {m : Model} {site : Site} {fs : List Footprint} {plans : Pl
           PhaseScheduler.Peer.Keeps p t.state t'.state ∧ PhaseScheduler.Peer.Keeps p s.state s'.state := by
   obtain ⟨rfl, length, n, s', run, framed, cycle, rank, keeps⟩ :=
     match_caller_framed programs policy rel.framed rel.loop safe actual
-  exact ⟨rfl, length, n, s', run, after_ordinary rel rfl framed cycle actual run, rank, keeps⟩
+  refine ⟨rfl, length, n, s', run, after_ordinary rel rfl framed cycle actual run ?_, rank, keeps⟩
+  intro j f found _ p member
+  exact keeps found member
 
 theorem ranked_match_step {m : Model} {site : Site} {fs : List Footprint} {plans : Plans} {t s t' : Pool}
     {i : Nat} {spawned : List Source.Expr} (programs : Programs m site) (policy : Policy m fs)
@@ -95,10 +102,10 @@ theorem ranked_match_step {m : Model} {site : Site} {fs : List Footprint} {plans
     cases atPlan : plans[j]?.join with
     | none =>
       have visible : Family.pendingAt (maskPlans plans) (j + 1) = none := by rw [pending_view, atPlan]; rfl
-      obtain ⟨rfl, length, s', edge, framed, cycle, _⟩ :=
+      obtain ⟨rfl, length, s', edge, framed, cycle, keeps⟩ :=
         match_peer_framed programs policy rel.framed rel.loopPlace rel.loop visible actual
       have run : Finite.Steps (installed m site).sourceProgram s (List.replicate 1 (j + 1)) s' := .cons edge .refl
-      exact ⟨1, fs, plans, s', run, policy, after_ordinary rel visible framed cycle actual run,
+      exact ⟨1, fs, plans, s', run, policy, after_ordinary rel visible framed cycle actual run keeps.2,
         congrArg (· + remaining plans) length, nofun⟩
     | some plan =>
       have found := lookup_pending atPlan

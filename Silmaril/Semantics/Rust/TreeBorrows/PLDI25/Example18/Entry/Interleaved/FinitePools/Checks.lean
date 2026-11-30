@@ -2987,12 +2987,15 @@ section ParentChildForks
 open Fork.Family.Spin
 
 private def parentPlan : Tree.Plan :=
-  .prefixed [.read q, .write q (.integer 31) (.integer 31)]
-    (.last [] [q] (.val []) (.val []) otherChild otherChild)
+  .prefixed [.write additional (.integer 31) (.integer 31), .readTo additional q]
+    (.last [additional] [q] (.val []) (.val []) otherChild otherChild)
 
-private def branchPlan : Tree.Plan := .branch parentPlan childPlan
+private def branchChildPlan : Tree.Plan :=
+  .last [] [] (.val []) (.val []) (.val []) (.val [])
+
+private def branchPlan : Tree.Plan := .branch parentPlan branchChildPlan
 private def branchPlans : Tree.Plans := [some branchPlan, none, none]
-private def branchFootprints : List Footprint := [[q, additional], [], [p]]
+private def branchFootprints : List Footprint := [[additional, q], [], [p]]
 
 private def branchStart (side : Bool) : Example18.Pool :=
   pool (Scheduled.initial aliased (1, 0) 1 (.val []) (.val []) side)
@@ -3003,7 +3006,7 @@ private theorem branch_place {j : Nat} {f : Footprint} {place : Sparse.Place}
     (j = 0 ∧ (place = q ∨ place = additional)) ∨ (j = 2 ∧ place = p) := by
   rcases j with _ | (_ | (_ | j))
   · cases Option.some.inj found
-    exact .inl ⟨rfl, by simpa using member⟩
+    exact .inl ⟨rfl, by simpa [or_comm] using member⟩
   · cases Option.some.inj found
     cases member
   · cases Option.some.inj found
@@ -3030,10 +3033,12 @@ private theorem branch_entry :
     · intro j plan found
       rcases j with _ | (_ | (_ | j))
       · cases Option.some.inj (Option.some.inj found)
-        refine ⟨⟨⟨?_, .done, by simp [Tree.Plan.Separate], .write (by simp) rfl .done⟩, ?_,
-          ⟨.done, by simp [Tree.Plan.Separate], .write (by simp) rfl .done⟩⟩, rfl, _, _, rfl, rfl, .ready⟩
-        · exact ⟨by simp [Tree.Plan.footprint, Tree.Plan.shallow, Tree.Plan.compile, Tree.CompiledPlan.ofFork],
-            by simp [Tree.Plan.footprint, Tree.Plan.shallow, Tree.Plan.compile, Tree.CompiledPlan.ofFork], rfl, trivial⟩
+        refine ⟨⟨⟨?_, .done, ?_, .write (by simp) rfl .done⟩, by simp [Tree.Plan.Separate, branchChildPlan,
+          Tree.Plan.footprint, Tree.Plan.shallow, Tree.Plan.compile, Tree.CompiledPlan.ofFork],
+          ⟨.done, by simp [Tree.Plan.Separate], .done⟩⟩, rfl, _, _, rfl, rfl, .ready⟩
+        · change additional ∈ ([additional, q] : Footprint) ∧ (.integer 31 : Sparse.Scalar) = .integer 31 ∧
+            additional ∈ ([additional, q] : Footprint) ∧ q ∈ ([additional, q] : Footprint) ∧ True
+          simp
         · intro left right l r
           obtain rfl := List.mem_singleton.mp l
           obtain rfl := List.mem_singleton.mp r
@@ -3054,14 +3059,14 @@ private theorem branch_entry :
 
 private def branchMid (main : PhaseScheduler.Slot) : Example18.Pool :=
   pool main [.inl (Tree.Plan.discard parentPlan.target), .inr (.val []),
-    .inl Readers.Loop.discard, .inl childPlan.target]
+    .inl Readers.Loop.discard, .inl branchChildPlan.target]
 
 private theorem branch_first_round :
     ∃ main : PhaseScheduler.Slot,
       Fork.Finite.Steps spinProgram (branchStart true) nestedFirstSchedule (branchMid main) ∧
       Fork.Fair.Covers (branchStart true) nestedFirstSchedule ∧
       (∃ e, main.1 = .inl e ∧ FiniteCode e) ∧ StablePermit additional main.2 ∧
-      StablePermit q main.2 ∧ main.2.heap q.location = some (.integer 3) := by
+      StablePermit q main.2 := by
   obtain ⟨block, _, _, fresh, entry, _, _, _⟩ :=
     Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Init.literal_alias_prefixes
       (programT := spinProgram) (programS := spinProgram) (allowed := fun _ => False) (resultRel := Eq)
@@ -3080,7 +3085,7 @@ private theorem branch_first_round :
   have readyQ := Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve keepsQ
     (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
       (before := aliased) ⟨rfl, rfl⟩ (family_permit (b := 3) (by decide) (by decide)))
-  refine ⟨_, ?_, ?_, ⟨_, rfl, ?_⟩, readyA, readyQ, keepsQ.heap.trans rfl⟩
+  refine ⟨_, ?_, ?_, ⟨_, rfl, ?_⟩, readyA, readyQ⟩
   · refine .cons (spin_dispatch rfl) (.cons (Fork.fork_selected (i := 1) rfl) ?_)
     exact .cons (spin_write rfl (family_permit (b := 2) (by decide) (by decide)))
       (Fork.Finite.of_scheduled (prefix_pool moved _))
@@ -3093,71 +3098,100 @@ private theorem branch_first_round :
 private def branchStartPrefix (p : Example18.Pool) : Example18.Pool :=
   p.replace 1 (.inl parentPlan.target) p.state
 
+private def parentLoad : Source.Expr :=
+  seq (Tree.bindStore q (.copy (.place additional))) parentPlan.forkTarget
+
+private def parentLoaded : Source.Expr :=
+  seq (Tree.bindStore q (.val [.integer 31])) parentPlan.forkTarget
+
 private def parentWrite : Source.Expr := seq (Callee.store q (.integer 31)) parentPlan.forkTarget
 
+private def prepared (p : Example18.Pool) : Sparse.State := overwrite p.state additional.location (.integer 31)
+
+private def branchPrepared (p : Example18.Pool) : Example18.Pool :=
+  p.replace 1 (.inl (Tree.Plan.discard parentLoad)) (prepared p)
+
+private def branchBeforeRead (p : Example18.Pool) : Example18.Pool :=
+  p.replace 1 (.inl parentLoad) (prepared p)
+
 private def branchAfterRead (p : Example18.Pool) : Example18.Pool :=
-  p.replace 1 (.inl (seq (.val [.integer 3]) parentWrite)) p.state
+  p.replace 1 (.inl parentLoaded) (prepared p)
 
 private def branchBeforeWrite (p : Example18.Pool) : Example18.Pool :=
-  p.replace 1 (.inl parentWrite) p.state
+  p.replace 1 (.inl parentWrite) (prepared p)
 
 private def branchAfterWrite (p : Example18.Pool) : Example18.Pool :=
-  p.replace 1 (.inl (Tree.Plan.discard parentPlan.forkTarget)) (overwrite p.state q.location (.integer 31))
+  p.replace 1 (.inl (Tree.Plan.discard parentPlan.forkTarget)) (overwrite (prepared p) q.location (.integer 31))
 
 private def branchAtFork (p : Example18.Pool) : Example18.Pool :=
-  p.replace 1 (.inl parentPlan.forkTarget) (overwrite p.state q.location (.integer 31))
+  p.replace 1 (.inl parentPlan.forkTarget) (overwrite (prepared p) q.location (.integer 31))
 
 private theorem branch_prefix_edges {program : OpenCall.Program} {p : Example18.Pool}
     (found : p.threads[1]? = some (.inl parentPlan.target))
-    (ready : StablePermit q p.state) (value : p.state.heap q.location = some (.integer 3)) :
-    Fork.Step program p 1 [] (branchAfterRead p) ∧
+    (readPermit : StablePermit additional p.state) (writePermit : StablePermit q p.state) :
+    Fork.Step program p 1 [] (branchPrepared p) ∧
+      Fork.Step program (branchPrepared p) 1 [] (branchBeforeRead p) ∧
+      Fork.Step program (branchBeforeRead p) 1 [] (branchAfterRead p) ∧
       Fork.Step program (branchAfterRead p) 1 [] (branchBeforeWrite p) ∧
       Fork.Step program (branchBeforeWrite p) 1 [] (branchAfterWrite p) ∧
       Fork.Step program (branchAfterWrite p) 1 [] (branchAtFork p) := by
   have within := (List.getElem?_eq_some_iff.mp found).1
-  have afterRead : (branchAfterRead p).threads[1]? = some (.inl (seq (.val [.integer 3]) parentWrite)) :=
+  have beforeRead : (branchPrepared p).threads[1]? = some (.inl (Tree.Plan.discard parentLoad)) :=
     List.getElem?_set_self within
-  have beforeWrite : (branchBeforeWrite p).threads[1]? = some (.inl parentWrite) :=
-    List.getElem?_set_self within
+  have atRead : (branchBeforeRead p).threads[1]? = some (.inl parentLoad) := List.getElem?_set_self within
+  have afterRead : (branchAfterRead p).threads[1]? = some (.inl parentLoaded) := List.getElem?_set_self within
+  have beforeWrite : (branchBeforeWrite p).threads[1]? = some (.inl parentWrite) := List.getElem?_set_self within
   have afterWrite : (branchAfterWrite p).threads[1]? = some (.inl (Tree.Plan.discard parentPlan.forkTarget)) :=
     List.getElem?_set_self within
-  have liveWrite : asThread parentWrite = .inl parentWrite := rfl
+  have liveLoad : asThread parentLoad = .inl parentLoad := rfl
   have liveFork : asThread parentPlan.forkTarget = .inl parentPlan.forkTarget := rfl
-  refine ⟨Tree.prefix_read_selected found ready value, ?_, ?_, ?_⟩
-  · simpa only [branchAfterRead, branchBeforeWrite, Concurrent.Pool.replace, List.set_set, liveWrite] using
-      (Tree.bind_selected (program := program) afterRead)
+  let preserve := @Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.overwrite_permit
+  refine ⟨Tree.prefix_write_selected found readPermit, ?_, ?_, ?_, ?_, ?_⟩
+  · simpa only [branchPrepared, branchBeforeRead, Concurrent.Pool.replace, List.set_set, liveLoad] using
+      (Tree.discard_selected (program := program) beforeRead)
+  · have heap : (branchBeforeRead p).state.heap additional.location = some (.integer 31) := by
+      simp [branchBeforeRead, Concurrent.Pool.replace, prepared, overwrite]
+    have edge := Tree.read_to_selected (program := program) atRead
+      (preserve readPermit additional.location (.integer 31)) heap
+    simpa only [branchBeforeRead, branchAfterRead, parentLoaded, Concurrent.Pool.replace, List.set_set] using edge
+  · simpa only [branchAfterRead, branchBeforeWrite, parentWrite, Concurrent.Pool.replace, List.set_set] using
+      (Tree.bind_store_selected (program := program) afterRead)
   · simpa only [branchBeforeWrite, branchAfterWrite, Concurrent.Pool.replace, List.set_set] using
-      (Tree.prefix_write_selected (program := program) beforeWrite ready)
+      (Tree.prefix_write_selected (program := program) beforeWrite (preserve writePermit additional.location (.integer 31)))
   · simpa only [branchAfterWrite, branchAtFork, Concurrent.Pool.replace, List.set_set, liveFork] using
       (Tree.discard_selected (program := program) afterWrite)
 
+private def branchBeforeBirth (main : PhaseScheduler.Slot) : Example18.Pool :=
+  spinDiscard (branchStartPrefix (branchMid main))
+
 private def branchChildBorn (main : PhaseScheduler.Slot) : Example18.Pool :=
-  bornPeer (spinDiscard (branchStartPrefix (branchMid main))) 4 (.val []) forkChild
+  bornPeer (branchBeforeBirth main) 4 (.val []) (.val [])
 
 private def branchBothBorn (main : PhaseScheduler.Slot) : Example18.Pool :=
   bornPeer (branchAtFork (branchChildBorn main)) 1 (.val []) otherChild
 
 private def branchPeersDone (main : PhaseScheduler.Slot) : Example18.Pool :=
-  let updated := overwrite (overwrite (overwrite main.2 q.location (.integer 31))
-    additional.location (.integer 40)) q.location (.integer 30)
+  let updated := overwrite (overwrite (prepared (branchChildBorn main)) q.location (.integer 31)) q.location (.integer 30)
   pool (main.1, updated) [.inr (.val []), .inr (.val []), .inl Readers.Loop.call,
     .inr (.val []), .inr (.val []), .inr (.val [])]
 
-private def branchPeerSchedule : List Nat := [1, 3, 4, 1, 1, 1, 1, 1, 1, 4, 5, 5, 6, 6]
+private def branchPeerSchedule : List Nat := [1, 3, 1, 1, 1, 4, 1, 1, 1, 1, 1, 4, 6, 6]
 
 private theorem branch_finish_peers (main : PhaseScheduler.Slot)
-    (readyA : StablePermit additional main.2) (readyQ : StablePermit q main.2)
-    (value : main.2.heap q.location = some (.integer 3)) :
+    (readyA : StablePermit additional main.2) (readyQ : StablePermit q main.2) :
     Fork.Finite.Steps spinProgram (branchMid main) branchPeerSchedule (branchPeersDone main) := by
   refine .cons (Tree.discard_selected (i := 1) rfl) (.cons (spin_discard rfl) ?_)
-  refine .cons (Fork.fork_selected (i := 4) rfl) ?_
-  obtain ⟨read, bindRead, write, bindWrite⟩ := branch_prefix_edges (p := branchChildBorn main) rfl readyQ value
-  refine .cons read (.cons bindRead (.cons write (.cons bindWrite (.cons (Fork.fork_selected (i := 1) rfl) ?_))))
+  obtain ⟨prepare, discard, read, _, _, _⟩ :=
+    branch_prefix_edges (p := branchBeforeBirth main) rfl readyA readyQ
+  obtain ⟨_, _, _, bindRead, write, bindWrite⟩ :=
+    branch_prefix_edges (p := branchChildBorn main) rfl readyA readyQ
+  have birth : Fork.Step spinProgram (branchAfterRead (branchBeforeBirth main)) 4 [.val []]
+      (branchAfterRead (branchChildBorn main)) := Fork.fork_selected (i := 4) rfl
+  refine .cons prepare (.cons discard (.cons read (.cons birth (.cons bindRead (.cons write
+    (.cons bindWrite (.cons (Fork.fork_selected (i := 1) rfl) ?_)))))))
   refine .cons (live_child_return (i := 1) rfl) (.cons (live_child_return (i := 4) rfl) ?_)
   let preserve := @Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.overwrite_permit
-  have readyA' := preserve readyA q.location (.integer 31)
-  refine .cons (live_child_store (i := 5) rfl readyA') (.cons (live_child_return (i := 5) rfl) ?_)
-  have readyQ' := preserve (preserve readyQ q.location (.integer 31)) additional.location (.integer 40)
+  have readyQ' := preserve (preserve readyQ additional.location (.integer 31)) q.location (.integer 31)
   exact .cons (live_child_store (i := 6) rfl readyQ') (.cons (live_child_return (i := 6) rfl) .refl)
 
 private theorem equal_peer_byte {fp : Footprint} {t s t' s' : Sparse.State}
@@ -3167,22 +3201,22 @@ private theorem equal_peer_byte {fp : Footprint} {t s t' s' : Sparse.State}
   | idle => exact equal
   | store _ values => cases values; simp [overwrite, equal]
 
-/-- Three births and the intervening access prefix match directly on the
-literal pools. Slot one changes the byte from 3 to 31 before its next fork. -/
+/-- Slot one stores 31 to block four, reloads it under a named let,
+and stores the copied value to block three before its next fork. -/
 private theorem branch_paired_births :
     ∃ block lastT lastS,
       let m := entrySpinModel block
-      let schedule := [1, 1, 4, 1, 1, 1, 1, 1]
+      let schedule := [1, 1, 4, 1, 1, 1, 1, 1, 1, 1]
       Fork.Finite.Steps (installed m spinSite).targetProgram (branchStart true) schedule lastT ∧
       Fork.Finite.Steps (installed m spinSite).sourceProgram (branchStart false) schedule lastS ∧
       lastT.state.heap q.location = some (.integer 31) ∧ lastS.state.heap q.location = some (.integer 31) ∧
-      lastT.threads[5]? = some (.inl forkChild) ∧ lastS.threads[5]? = some (.inl forkChild) ∧
+      lastT.threads[5]? = some (.inr (.val [])) ∧ lastS.threads[5]? = some (.inr (.val [])) ∧
       lastT.threads[6]? = some (.inl otherChild) ∧ lastS.threads[6]? = some (.inl otherChild) ∧
-      Tree.remaining (Tree.consume (Tree.consume (Tree.consume branchPlans 0 branchPlan) 3 childPlan) 0 parentPlan) = 0 := by
+      Tree.remaining (Tree.consume (Tree.consume (Tree.consume branchPlans 0 branchPlan) 3 branchChildPlan) 0 parentPlan) = 0 := by
   obtain ⟨block, policy, programs, related⟩ := branch_entry
   let m := entrySpinModel block
-  let firstT := bornPeer (branchStart true) 1 parentPlan.target childPlan.target
-  have first : Fork.Step (installed m spinSite).targetProgram (branchStart true) 1 [childPlan.target] firstT :=
+  let firstT := bornPeer (branchStart true) 1 parentPlan.target branchChildPlan.target
+  have first : Fork.Step (installed m spinSite).targetProgram (branchStart true) 1 [branchChildPlan.target] firstT :=
     Fork.fork_selected (i := 1) rfl
   obtain ⟨_, policy₁, firstS, pair₁, after₁, spent₁⟩ :=
     Tree.match_birth (j := 0) (plan := branchPlan) policy related rfl first (List.cons_ne_nil _ _)
@@ -3191,16 +3225,20 @@ private theorem branch_paired_births :
     Tree.discard_selected (p := firstT) (i := 1) (e := parentPlan.target) rfl
   obtain ⟨_, _, pairedDiscard, afterDiscard, _, discardEffect⟩ :=
     Tree.match_prefix (j := 0) (plan := parentPlan) programs policy₁ after₁ rfl discard
-  let secondT := bornPeer startT 4 (.val []) forkChild
-  have second : Fork.Step (installed m spinSite).targetProgram startT 4 [forkChild] secondT :=
+  let secondT := bornPeer startT 4 (.val []) (.val [])
+  have second : Fork.Step (installed m spinSite).targetProgram startT 4 [.val []] secondT :=
     Fork.fork_selected (i := 4) rfl
   obtain ⟨_, policy₂, secondS, pair₂, after₂, spent₂⟩ :=
-    Tree.match_birth (j := 3) (plan := childPlan) policy₁ afterDiscard rfl second (List.cons_ne_nil _ _)
-  obtain ⟨copy, bindCopy, write, bindWrite⟩ :=
+    Tree.match_birth (j := 3) (plan := branchChildPlan) policy₁ afterDiscard rfl second (List.cons_ne_nil _ _)
+  obtain ⟨prepare, bindPrepare, copy, bindCopy, write, bindWrite⟩ :=
     branch_prefix_edges (program := (installed m spinSite).targetProgram) (p := secondT) rfl
-      (family_permit (b := 3) (by decide) (by decide)) rfl
+      (family_permit (b := 4) (by decide) (by decide)) (family_permit (b := 3) (by decide) (by decide))
+  obtain ⟨_, _, prepareS, afterPrepare, keepPrepare, prepareEffect⟩ :=
+    Tree.match_prefix (j := 0) (plan := parentPlan) programs policy₂ after₂ rfl prepare
+  obtain ⟨_, _, bindPrepareS, beforeCopy, keepBindPrepare, bindPrepareEffect⟩ :=
+    Tree.match_prefix (j := 0) (plan := parentPlan) programs policy₂ afterPrepare rfl bindPrepare
   obtain ⟨_, _, copyS, afterCopy, keepCopy, copyEffect⟩ :=
-    Tree.match_prefix (j := 0) (plan := parentPlan) programs policy₂ after₂ rfl copy
+    Tree.match_prefix (j := 0) (plan := parentPlan) programs policy₂ beforeCopy rfl copy
   obtain ⟨_, _, bindCopyS, beforeWrite, keepBindCopy, bindCopyEffect⟩ :=
     Tree.match_prefix (j := 0) (plan := parentPlan) programs policy₂ afterCopy rfl bindCopy
   obtain ⟨_, _, writeS, afterWrite, keepWrite, writeEffect⟩ :=
@@ -3215,22 +3253,26 @@ private theorem branch_paired_births :
   have beforeDiscard : firstT.state.heap q.location = firstS.state.heap q.location := by
     rw [pair₁.states.1, pair₁.states.2]
     rfl
-  have beforeCopy : secondT.state.heap q.location = secondS.state.heap q.location := by
+  have beforePrepare : secondT.state.heap q.location = secondS.state.heap q.location := by
     rw [pair₂.states.1, pair₂.states.2]
     exact equal_peer_byte discardEffect beforeDiscard
   have finalHeap : lastT.state.heap q.location = lastS.state.heap q.location := by
     rw [pair₃.states.1, pair₃.states.2]
+    have ready := equal_peer_byte bindPrepareEffect (equal_peer_byte prepareEffect beforePrepare)
     exact equal_peer_byte bindWriteEffect
-      (equal_peer_byte writeEffect (equal_peer_byte bindCopyEffect (equal_peer_byte copyEffect beforeCopy)))
+      (equal_peer_byte writeEffect (equal_peer_byte bindCopyEffect (equal_peer_byte copyEffect ready)))
   have atFive := pair₂.childSlots.2
-  change secondS.threads[5]? = some (.inl forkChild) at atFive
-  have keptFive : atForkS.threads[5]? = some (.inl forkChild) :=
-    (keepBindWrite.1 5 (by decide)).2.trans ((keepWrite.1 5 (by decide)).2.trans
-      ((keepBindCopy.1 5 (by decide)).2.trans ((keepCopy.1 5 (by decide)).2.trans atFive)))
+  change secondS.threads[5]? = some (.inr (.val [])) at atFive
+  have keptFive : atForkS.threads[5]? = some (.inr (.val [])) := by
+    have ready := (keepBindPrepare.1 5 (by decide)).2.trans ((keepPrepare.1 5 (by decide)).2.trans atFive)
+    rw [(keepBindWrite.1 5 (by decide)).2, (keepWrite.1 5 (by decide)).2, (keepBindCopy.1 5 (by decide)).2,
+      (keepCopy.1 5 (by decide)).2]
+    exact ready
   refine ⟨block, lastT, lastS,
-    .cons first (.cons discard (.cons second (.cons copy (.cons bindCopy (.cons write (.cons bindWrite (.cons third .refl))))))),
-    .cons pair₁.sourceStep (.cons pairedDiscard (.cons pair₂.sourceStep
-      (.cons copyS (.cons bindCopyS (.cons writeS (.cons bindWriteS (.cons pair₃.sourceStep .refl))))))),
+    .cons first (.cons discard (.cons second (.cons prepare (.cons bindPrepare
+      (.cons copy (.cons bindCopy (.cons write (.cons bindWrite (.cons third .refl))))))))),
+    .cons pair₁.sourceStep (.cons pairedDiscard (.cons pair₂.sourceStep (.cons prepareS (.cons bindPrepareS
+      (.cons copyS (.cons bindCopyS (.cons writeS (.cons bindWriteS (.cons pair₃.sourceStep .refl))))))))),
     rfl, finalHeap.symm.trans rfl, rfl, (pair₃.oldLookups 5 (by decide) (by decide)).2.trans keptFive, rfl, pair₃.childSlots.2, ?_⟩
   change Tree.remaining (Tree.consume branchPlans 0 branchPlan) + 1 = 3 at spent₁
   omega
@@ -3259,10 +3301,10 @@ private theorem branch_literal_fair (safe : Fork.Finite.Safe spinProgram (branch
       Tree.match_steps programs policy related realSafe (eqT.symm ▸ run)
     exact (Tree.match_caller programs policy' after
       (Fork.Finite.reachable_safe realSafe sourceRun) (eqT.symm ▸ edge)).1
-  obtain ⟨main, first, firstFair, ⟨e, mainAt, code⟩, readyA, readyQ, oldByte⟩ := branch_first_round
+  obtain ⟨main, first, firstFair, ⟨e, mainAt, code⟩, readyA, readyQ⟩ := branch_first_round
   let middle := branchMid main
   let peersDone := branchPeersDone main
-  have peersRun := branch_finish_peers main readyA readyQ oldByte
+  have peersRun := branch_finish_peers main readyA readyQ
   have reached := Fork.Finite.append first peersRun
   have callerAt : peersDone.threads[0]? = some (.inl e) := congrArg some mainAt
   obtain ⟨n, last, v, tail, mainReturned, length, other⟩ :=

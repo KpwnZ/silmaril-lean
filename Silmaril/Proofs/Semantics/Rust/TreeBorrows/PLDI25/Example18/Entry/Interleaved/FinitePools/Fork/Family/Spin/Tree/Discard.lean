@@ -83,7 +83,7 @@ theorem match_discard {m : PhaseScheduler.Model} {site : Site} {fs : List Footpr
     exact rel.loop
   · intro k other found
     have cert := rel.atPending found
-    refine ⟨cert.certified, cert.footprint, ?_⟩
+    refine ⟨⟨cert.certified, cert.footprint, ?_⟩, cert.publicByte⟩
     by_cases same : k = j
     · subst k
       cases Option.some.inj (Option.some.inj (found.symm.trans atPlan))

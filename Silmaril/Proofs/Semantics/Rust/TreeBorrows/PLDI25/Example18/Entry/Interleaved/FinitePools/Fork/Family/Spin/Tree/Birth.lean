@@ -144,7 +144,13 @@ theorem match_ready_birth {m : Model} {site : Site} {fs : List Footprint} {plans
     · subst k
       rw [consume_child] at found
       rw [rel.length]
-      exact child_certificate cert.certified (Option.some.inj found) length.1 birth
+      have next := Option.some.inj found
+      have shape := (certified_split cert.certified).2.2
+      rw [next] at shape
+      obtain ⟨_, footprint, _, _⟩ := shape
+      refine ⟨child_certificate cert.certified next length.1 birth, ?_⟩
+      intro p member
+      exact cert.publicByte p (List.mem_append_right _ (footprint.symm ▸ member))
     · have old : k < plans.length := by omega
       by_cases selected : k = j
       · subst k
@@ -153,14 +159,20 @@ theorem match_ready_birth {m : Model} {site : Site} {fs : List Footprint} {plans
             some plan.shallow.parent := by
           have within : j < fs.length := by rwa [rel.length] at old
           rw [splitFootprints, List.getElem?_append_left (by simpa using within), List.getElem?_set_self within]
-        exact parent_certificate cert.certified (Option.some.inj found) footprint
+        have next := Option.some.inj found
+        have shape := (certified_split cert.certified).1
+        rw [next] at shape
+        obtain ⟨_, parentFootprint, _, _⟩ := shape
+        refine ⟨parent_certificate cert.certified next footprint
           (append_parent nextT plan.shallow.childT (List.getElem?_eq_some_iff.mp readyT).1)
-          (append_parent nextS plan.shallow.childS (List.getElem?_eq_some_iff.mp readyS).1)
+          (append_parent nextS plan.shallow.childS (List.getElem?_eq_some_iff.mp readyS).1), ?_⟩
+        intro p member
+        exact cert.publicByte p (List.mem_append_left _ (parentFootprint.symm ▸ member))
       · have previous := (consume_other plan old selected).symm.trans found
         have oldCert := rel.atPending previous
         have kept := oldLookups (k + 1) (by rw [rel.length] at old; omega)
           (fun eq => selected (Nat.succ.inj eq))
-        refine ⟨oldCert.certified, ?_, ?_⟩
+        refine ⟨⟨oldCert.certified, ?_, ?_⟩, oldCert.publicByte⟩
         · rw [splitFootprints, List.getElem?_append_left (by simpa [rel.length] using old),
             List.getElem?_set_ne (Ne.symm selected)]
           exact oldCert.footprint
@@ -177,7 +189,7 @@ theorem match_birth {m : Model} {site : Site} {fs : List Footprint} {plans : Pla
         Related m site (splitFootprints fs j plan.shallow.parent plan.shallow.child) (consume plans j plan) t' s' ∧
         remaining (consume plans j plan) + 1 = remaining plans := by
   obtain ⟨eT, eS, lookupT, lookupS, code⟩ := (rel.atPending atPlan).code
-  rcases pending_edges rel (rel.atPending atPlan).footprint code with ⟨rfl, rfl⟩ | ⟨_, _, _, _, edgeT, _⟩
+  rcases pending_edges rel (rel.atPending atPlan) code with ⟨rfl, rfl⟩ | ⟨_, _, _, _, edgeT, _⟩
   · exact match_ready_birth policy rel atPlan lookupT lookupS actual
   · exact (nonempty (selected_inv lookupT edgeT actual).1).elim
 

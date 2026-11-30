@@ -86,6 +86,22 @@ theorem prefix_read_selected {program : OpenCall.Program} {p : Pool} {i : Nat} {
     Step program p i [] (p.replace i (.inl (OpenCall.seq (.val [v]) rest)) p.state) :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.prefix_read_selected found permit heap
 
+/-- Copy the actual source byte under the named let for the store. -/
+theorem read_to_selected {program : OpenCall.Program} {p : Pool} {i : Nat} {src dst : Sparse.Place}
+    {rest : Source.Expr} {v : Sparse.Scalar}
+    (found : p.threads[i]? = some (.inl (OpenCall.seq (bindStore dst (.copy (.place src))) rest)))
+    (permit : PhaseScheduler.Peer.StablePermit src p.state) (heap : p.state.heap src.location = some v) :
+    Step program p i [] (p.replace i (.inl (OpenCall.seq (bindStore dst (.val [v])) rest)) p.state) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.read_to_selected found permit heap
+
+/-- Substitute the loaded byte in the store operand, with the continuation
+and shared state outside the let unchanged. -/
+theorem bind_store_selected {program : OpenCall.Program} {p : Pool} {i : Nat} {dst : Sparse.Place}
+    {rest : Source.Expr} {v : Sparse.Scalar}
+    (found : p.threads[i]? = some (.inl (OpenCall.seq (bindStore dst (.val [v])) rest))) :
+    Step program p i [] (p.replace i (.inl (OpenCall.seq (Callee.store dst v) rest)) p.state) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.bind_store_selected found
+
 /-- The scheduled store overwrites the admitted byte and yields poison. -/
 theorem prefix_write_selected {program : OpenCall.Program} {p : Pool} {i : Nat} {place : Sparse.Place}
     {rest : Source.Expr} {v : Sparse.Scalar}
