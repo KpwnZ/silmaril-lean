@@ -52,7 +52,8 @@ children = ["silmaril.selftest.truth", "silmaril.selftest.small", "silmaril.self
   "silmaril.compiles_to.all", "silmaril.compiler_explorer.all", "silmaril.selftest.languages",
   "formats.examples",
   "formats.catalogue", "silmaril.selftest.consequence", "silmaril.selftest.wasm_acceptors",
-  "silmaril.elf.cli", "silmaril.component_tests", "containers", "calculi.per_constraints.examples", "silmaril.wasm_wast"]
+  "silmaril.elf.cli", "silmaril.component_tests", "containers", "calculi.per_constraints.examples",
+  "silmaril.selftest.halting", "silmaril.selftest.beeping", "silmaril.wasm_wast"]
 
 [[group]]
 name = "calculi.per_constraints.examples"
@@ -124,7 +125,8 @@ children = ["silmaril.shapes.format.parses", "silmaril.shapes.format.agree",
   "silmaril.shapes.wasm.wast.terminates_all", "silmaril.shapes.wasm.wast.link.returns_only",
   "silmaril.shapes.wasm.wast.link.traps_only", "silmaril.shapes.wasm.wast.link.unlinkable",
   "silmaril.shapes.wasm.wast.link.uninstantiable", "silmaril.shapes.wasm.wast.host.returns_only",
-  "silmaril.shapes.wasm.wast.host.traps_only", "silmaril.shapes.wasm.wast.host.unlinkable",
+  "silmaril.shapes.wasm.wast.host.returns_matching", "silmaril.shapes.wasm.wast.host.traps_only",
+  "silmaril.shapes.wasm.wast.host.unlinkable",
   "silmaril.shapes.wasm.wast.host.uninstantiable", "silmaril.shapes.wasm.wast.host.log_is",
   "silmaril.shapes.graph.dominates",
   "silmaril.shapes.graph.dom_tree_exact", "silmaril.shapes.graph.dom_tree_sound",
