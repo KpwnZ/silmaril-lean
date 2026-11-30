@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Rust.Grammar.Visibility.Defs
 import Silmaril.Languages.Rust.Grammar.Defs
+import Silmaril.Languages.Rust.Grammar.Generics
 import Silmaril.Languages.Rust.Grammar.ItemSequence
 import Silmaril.Languages.Rust.Grammar.ModuleBody.Defs
 
@@ -67,7 +68,7 @@ private def parseTupleField (eofByte : Nat) (trees : List TokenTree) :
   let (comma, rest) ← parseComma eofByte rest "tuple fields"
   return (⟨decoration, ⟨ty.span, ty, comma⟩⟩, rest)
 
-private def parseList (eofByte : Nat) {α : Type}
+private def parseGroupEntries (eofByte : Nat) {α : Type}
     (parseEntry : Nat → List TokenTree → Except Diagnostic (α × List TokenTree)) :
     Nat → List TokenTree → List α → Except Diagnostic (List α)
   | _, [], entriesRev => .ok entriesRev.reverse
@@ -75,26 +76,34 @@ private def parseList (eofByte : Nat) {α : Type}
       trees.head?.elim ⟨eofByte, eofByte⟩ TokenTree.span, none, "parser recursion budget exhausted"⟩
   | fuel + 1, trees, entriesRev => do
     let (entry, rest) ← parseEntry eofByte trees
-    parseList eofByte parseEntry fuel rest (entry :: entriesRev)
+    parseGroupEntries eofByte parseEntry fuel rest (entry :: entriesRev)
 
 /-- Each entry consumes at least one sibling tree, including any following comma.
 The closing delimiter supplies the diagnostic location at the end of the list. -/
 private def parseGroupList {α : Type}
     (parseEntry : Nat → List TokenTree → Except Diagnostic (α × List TokenTree))
     (closeSpan : Span) (children : List TokenTree) : Except Diagnostic (List α) :=
-  parseList closeSpan.startByte parseEntry children.length children []
+  parseGroupEntries closeSpan.startByte parseEntry children.length children []
 
 private def parseStruct (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTree) :
-    Except Diagnostic (StructItem × List TokenTree) := do
+    Except Diagnostic (Item × List TokenTree) := do
   let (name, rest) ← parseIdentPrefix eofByte trees
-  match rest with
-  | .group .brace openSpan closeSpan children :: rest =>
+  let (generics, rest) ← parseGenericParamsPrefix eofByte rest
+  let (whereClause, rest) ← parseWhereClausePrefix eofByte rest
+  match rest, generics.isSome || whereClause.isSome with
+  | .group .brace openSpan closeSpan children :: rest, hasClauses =>
     let fields ← parseGroupList (parseNamedField "struct fields") closeSpan children
-    return (⟨⟨keywordSpan.startByte, closeSpan.endByte⟩, keywordSpan, name,
-      .named openSpan closeSpan fields⟩, rest)
-  | .leaf semiSpan (.punct ';' _) :: rest =>
-    return (⟨⟨keywordSpan.startByte, semiSpan.endByte⟩, keywordSpan, name, .unit semiSpan⟩, rest)
-  | _ => throw (expectedItemSyntax eofByte rest "struct field braces or ;")
+    let span : Span := ⟨keywordSpan.startByte, closeSpan.endByte⟩
+    let item := if hasClauses then
+      Item.genericStructItem ⟨span, keywordSpan, name, generics, whereClause, openSpan, closeSpan, fields⟩
+    else
+      Item.structItem ⟨span, keywordSpan, name, .named openSpan closeSpan fields⟩
+    return (item, rest)
+  | .leaf semiSpan (.punct ';' _) :: rest, false =>
+    return (.structItem ⟨⟨keywordSpan.startByte, semiSpan.endByte⟩, keywordSpan, name, .unit semiSpan⟩, rest)
+  | _, hasClauses =>
+    let expected := if hasClauses then "struct field braces" else "struct field braces or ;"
+    throw (expectedItemSyntax eofByte rest expected)
 
 private def parseVariant (eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (Decorated EnumVariant × List TokenTree) := do
@@ -289,7 +298,7 @@ private def parseItemBody (eofByte : Nat)
   | .leaf _ (.word "fn") :: _ =>
     (parseFnPrefix eofByte trees).map fun (item, rest) => (.fnItem item, rest)
   | .leaf span (.word "struct") :: rest =>
-    (parseStruct eofByte span rest).map fun (item, rest) => (.structItem item, rest)
+    parseStruct eofByte span rest
   | .leaf span (.word "use") :: rest =>
     parseUse eofByte span rest
   | .leaf span (.word "enum") :: rest =>

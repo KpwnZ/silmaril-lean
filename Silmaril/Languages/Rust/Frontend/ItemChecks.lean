@@ -5,6 +5,7 @@ import all Init.Data.Array.BinSearch
 import all Silmaril.Languages.Rust.Frontend.Items
 import all Silmaril.Languages.Rust.Grammar.Attribute
 import all Silmaril.Languages.Rust.Grammar.Defs
+import all Silmaril.Languages.Rust.Grammar.Generics
 import all Silmaril.Languages.Rust.Grammar.Items
 import all Silmaril.Languages.Rust.Grammar.ItemSequence
 import all Silmaril.Languages.Rust.Grammar.MacroInvocation

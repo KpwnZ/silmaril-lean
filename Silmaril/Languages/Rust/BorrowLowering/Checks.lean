@@ -211,6 +211,8 @@ private def sourceError (source : String) : Option ErrorKind :=
   | some (.ok plan) => plan.initial == 1 && plan.actions.isEmpty
   | _ => false
 
+#guard (sourcePlan "struct S<T> {} fn test() { let mut cell = 1; }").isNone
+
 #guard ["(u8)", "(u8,)", "[u8]", "[u8; 1]", "*const u8", "*mut u8", "<T as Tr>::Byte"].all fun ty =>
   sourceError ("fn test() { let mut cell: " ++ ty ++ " = 1; }") == some .expectedCell &&
   sourceError ("fn id<T>(x: T) -> T { x } fn test() { let mut cell = id::<" ++ ty ++ ">(1); }") ==

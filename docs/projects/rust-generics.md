@@ -66,16 +66,101 @@ open Silmaril.Languages.Rust
     Except Diagnostic (BoundsClause GenericBound × List TokenTree))
 ```
 
-For named-field structs, call `parseGenericParamsPrefix` on the siblings after
-the struct name, then call `parseWhereClausePrefix` on its suffix. Store the
-returned `Option GenericParams` and `Option WhereClause` on the named struct
-header. Pass the next brace group to the existing named-field production.
 Each parser returns `none` and the original list when its introducer is
 absent, and propagates a diagnostic when a written clause is malformed.
 The item production determines whether the final suffix is legal in that
 position. The two bounds parsers begin at a required colon and accept EOF or
 the caller's terminal sibling as the boundary. They leave that sibling
 unconsumed.
+
+## Named-field struct integration
+
+`Frontend.parseItemFile` and `Grammar.parseItemPrefix` use the same struct
+production at file scope and in inline modules. After the name it calls
+`parseGenericParamsPrefix`, then calls `parseWhereClausePrefix` on that
+suffix. If either clause was written, the next sibling must be the field
+brace group. `Item.genericStructItem` stores the two optional ASTs, the struct
+keyword and name, both brace spans and the decorated named fields. The item
+decoration carries the outer attributes and visibility. `Item.span` runs
+from the keyword through the closing brace. The prefix returns the original
+siblings after that brace. An explicit `<>` and a `where` with no predicates
+each count as a written clause. Rust 1.85.0 also parses a populated `where`
+clause without angle parameters.
+
+`Item.structItem` still represents the existing named and unit forms without
+either clause. Tuple and generic unit structs, generic unions, and new
+generic forms on functions and other items are outside this integration. The
+existing free-function productions still accept their bare type parameter
+lists. The legacy `Frontend.parseFile` remains a free-function parser, and
+the Cell and Borrow lowering adapters still consume their existing function
+AST fragment. Validation and name resolution remain separate from parsing.
+[General file items](rust-general-items.md#accepted-syntax)
+
+The following probes use the same pinned parser as the standalone tests
+below. They cover a decorated struct with all three parameter kinds and
+mixed bounds and predicates, where-only forms, nesting, malformed syntax,
+and scope boundaries.
+[Rust 1.85.0 item parser](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_parse/src/parser/item.rs)
+
+```sh
+set -eu
+rustup toolchain install 1.85.0 --profile minimal
+rustup run 1.85.0 rustc -vV |
+  grep -qx 'commit-hash: 4d91de4e48198da2e33413efdcd9cd2cc0c46688'
+probe() {
+  printf '%s\n' "$1" | RUSTC_BOOTSTRAP=1 rustup run 1.85.0 rustc \
+    --edition=2024 --crate-type=lib -Zunpretty=ast-tree -
+}
+
+# Both parsers admit these item files.
+while IFS= read -r source; do probe "$source" >/dev/null; done <<'RS'
+#[a] pub(crate) struct r#gen<'a:'static,T:(?Tr)+'a,const N:Box<Vec<T>>,> where T:Tr+'a,'a:'static+, { #[f] pub β: Box<T>, }
+struct Empty<> {} mod m { struct W where u8: Copy, {} struct Tail; } struct Last {}
+struct W where {}
+struct Q<T> where Box<<T as Tr>::Assoc>: Tr { f: Box<<T as Tr>::Assoc> }
+mod m { #[a] pub struct S<'a, T, const N: usize> where T: 'a { f: &'a T } }
+struct S<T> {} fn f<T>() {}
+RS
+
+# Rustc parses these forms, which the shared Lean item grammar defers.
+while IFS= read -r source; do probe "$source" >/dev/null; done <<'RS'
+struct S<T>(T);
+struct S<T>;
+struct S where u8: Copy;
+union U<T> { f: T }
+enum E<T> { A(T) }
+fn f<T: Tr>() {}
+fn f<T>() where T: Tr {}
+impl<T> S<T> {}
+trait Tr<T> {}
+fn f() { struct S<T> { f: T } }
+struct S<T = u8> {}
+struct S<T> where for<'a> T: Tr {}
+RS
+
+# Both parsers reject these item files.
+while IFS= read -r source; do
+  if probe "$source" >/dev/null 2>&1; then
+    printf 'unexpected rustc parser success: %s\n' "$source" >&2
+    exit 1
+  fi
+done <<'RS'
+struct S<T,,U> {}
+struct S<T> where T: Tr U: Tr {}
+struct S<T> where , {}
+struct S<T> where T: Tr
+mod m { struct S<T> where T: Tr }
+struct S<T> {
+struct S<T> { f: T g: T }
+struct S<T>> {}
+struct S<T> {};
+RS
+```
+
+The integration regressions check exact header, field and decoration ASTs,
+original siblings, and diagnostics at source EOF and the module's closing
+brace. The test module is
+`Silmaril.Languages.Rust.Frontend.GenericStructChecks`.
 
 ## Pinned grammar and parser evidence
 
@@ -156,5 +241,6 @@ The Lean regressions use kernel-checked reduction over grouped source to check
 exact ASTs, original suffixes, and diagnostics.
 
 ```sh
-lake build --wfail +Silmaril.Languages.Rust.Grammar.GenericsChecks
+lake build --wfail +Silmaril.Languages.Rust.Grammar.GenericsChecks \
+  +Silmaril.Languages.Rust.Frontend.GenericStructChecks
 ```
