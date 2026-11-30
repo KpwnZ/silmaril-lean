@@ -54,6 +54,20 @@ theorem productive_or_eventually_silent (run : machine.InfiniteRun x initial) :
     | silent => rfl
     | visible edge => exact (hn ⟨k, hk, edge, he⟩).elim
 
+theorem noBehavior_of_observationsLE {p : Machine Store X A} {q : Machine Store Y A}
+    {y : Y} (h : p.ObservationsLE x q y) (hq : q.NoBehavior y initial) :
+    p.NoBehavior x initial := by
+  constructor
+  · rintro ⟨final, result, returned⟩
+    exact hq.1 ⟨final, result, h.1 returned⟩
+  · rintro ⟨run⟩
+    rcases productive_or_eventually_silent run with hp | ⟨n, hs⟩
+    · obtain ⟨other, _, _⟩ := h.2.1 initial (fun trace => ∃ n, run.prefix n = trace)
+        ⟨run, hp, fun _ => Iff.rfl⟩
+      exact hq.2 ⟨other⟩
+    · obtain ⟨other, _, _, _⟩ := h.2.2 initial (run.prefix n) ⟨run, n, rfl, hs⟩
+      exact hq.2 ⟨other⟩
+
 theorem parallel_steps_iff {pair next : X × Y} {label : Label Store} :
     (left.parallel right).Steps pair label next ↔
       (left.Steps pair.1 label next.1 ∧ next.2 = pair.2) ∨

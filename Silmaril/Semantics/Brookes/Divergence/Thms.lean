@@ -52,6 +52,17 @@ theorem Machine.InfiniteRun.productive_or_eventually_silent (run : machine.Infin
     run.Productive ∨ ∃ n, ∀ k ≥ n, run.label k = .silent :=
   Proofs.Semantics.Brookes.Divergence.productive_or_eventually_silent run
 
+/-- The finite projection preserves may refinement in the Brookes inclusion order. -/
+theorem Machine.ObservationsLE.completed_le {p : Machine Store X A} {q : Machine Store Y A}
+    {y : Y} (h : p.ObservationsLE x q y) : p.completed x ≤ q.completed y :=
+  h.1
+
+/-- Absence of behavior passes from the upper machine to the lower machine. -/
+theorem Machine.ObservationsLE.noBehavior_of {p : Machine Store X A} {q : Machine Store Y A}
+    {y : Y} (h : p.ObservationsLE x q y) (hq : q.NoBehavior y initial) :
+    p.NoBehavior x initial :=
+  Proofs.Semantics.Brookes.Divergence.noBehavior_of_observationsLE h hq
+
 theorem Machine.parallel_steps_iff {left : Machine Store X A} {right : Machine Store Y B}
     {pair next : X × Y} {label : Label Store} :
     (left.parallel right).Steps pair label next ↔

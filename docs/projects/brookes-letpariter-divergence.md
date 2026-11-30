@@ -42,6 +42,46 @@ starve an enabled branch and there is no fairness or must-termination
 condition. Different runs of one nondeterministic machine can yield different
 kinds of observation.
 
+## May refinement and interchange
+
+Write `p ≤ q` when every observation of `p` is also an observation of `q`.
+An implementation refines a specification by sitting below it. Lean's
+`Machine.ObservationsLE` compares pointed machines of the same result type.
+It includes complete open word and result observations, complete productive
+prefix families at each initial store, and visible prefixes with silent tails
+at each initial store. List-prefix order describes growth within one run.
+The refinement relation compares sets of whole observations. `NoBehavior`
+expresses absence, so it passes in the opposite direction, from the upper
+machine to the lower one.
+
+`Machine.ObservationsLE.completed_le` preserves this orientation under the
+finite projection. Its codomain order is the existing Brookes inclusion
+order on accepted open words and results. The singleton closed observations
+inherit that inclusion. Both diverging loop regressions project to finite
+bottom.
+
+The [ordered Freyd guide][ordered-freyd] describes structural `χ` in the
+inclusion poset of finite trace languages. With concatenation `·` and shuffle
+`∥`, it is a morphism between two language objects.
+
+```text
+χ : (A ∥ B) · (C ∥ D) ⊆ (A · C) ∥ (B · D)
+```
+
+The ordered arrow contract `lax_comp` compares two computations in the same
+hom preorder. With left-to-right composition, the staged arrow
+`P(f,g) ; P(h,k)` lies below the independent arrow `P(f ; h,g ; k)`.
+Both have the same tensor input and output. [Ordered arrow contract][ordered-freyd]
+
+`Behavior.interchange_inclusion` checks this direction for finite Brookes
+behaviors with value-dependent continuations. The reverse fails on a closed
+singleton observation by `Behavior.shared_store_interchange_strict`. The
+interchange evidence is for the finite model. The divergence bridge compares
+the finite projection of a single iteration, and its parallel theorem
+requires a finite return from each branch for a pair. An interchange
+comparison on productive and silent observations is outside these checked
+results. [Finite Brookes interchange][finite-interchange]
+
 ## Finite agreement and scope
 
 `Machine.completed_iterate` proves that the independently generated finite
@@ -55,10 +95,7 @@ result at that interface, hence also singleton store observations.
 
 Round presentations are supplied at the semantic boundary. A body that takes
 several primitive steps per call generally needs richer control than a
-single round. The scheduler composes machines and the parallel theorem
-checks the return requirement. The finite agreement theorem is for the
-iteration boundary. There is no new generic syntax interpreter, equation
-soundness theorem, or Elgot instance.
+single round.
 
 The [regressions][regression] check a typed load loop with arbitrarily many
 visible reads, a typed pure feedback loop with an empty visible prefix,
@@ -81,6 +118,8 @@ and `Quot.sound`.
 
 [bridge]: ../../Silmaril/SSA/Isotope/BrookesLetParIter/Divergence/Thms.lean
 [finite]: brookes-letpariter.md
+[finite-interchange]: sc-brookes-iteration.md#closed-observations-and-interchange
 [machine]: ../../Silmaril/Semantics/Brookes/Divergence/Defs.lean
+[ordered-freyd]: letpariter-ordered-freyd.md
 [regression]: ../../Silmaril/Proofs/SSA/Isotope/BrookesLetParIter/Divergence/Regression.lean
 [audit]: ../../Silmaril/Proofs/SSA/Isotope/BrookesLetParIter/Divergence/Axioms.lean

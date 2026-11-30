@@ -137,4 +137,12 @@ def Machine.NoBehavior (machine : Machine Store X A) (x : X) (initial : Store) :
   (¬∃ final a, (machine.completed x).completes initial final a) ∧
     ¬Nonempty (machine.InfiniteRun x initial)
 
+/-- May refinement orders pointed machines by inclusion. The lower machine
+admits only observations admitted by the upper machine. -/
+def Machine.ObservationsLE (p : Machine Store X A) (x : X) (q : Machine Store Y A) (y : Y) :
+    Prop :=
+  (∀ ⦃trace result⦄, (p.completed x).accepts trace result → (q.completed y).accepts trace result) ∧
+    (∀ initial prefixes, p.Productive x initial prefixes → q.Productive y initial prefixes) ∧
+    (∀ initial visible, p.SilentDivergence x initial visible → q.SilentDivergence y initial visible)
+
 end Silmaril.Semantics.Brookes.Divergence

@@ -25,6 +25,8 @@ public meta def auditAxioms : CommandElabM Unit := do
     ``Machine.InfiniteRun.prefix_mono,
     ``Machine.InfiniteRun.prefix_runs,
     ``Machine.InfiniteRun.productive_or_eventually_silent,
+    ``Machine.ObservationsLE.completed_le,
+    ``Machine.ObservationsLE.noBehavior_of,
     ``Machine.parallel_steps_iff,
     ``Machine.parallel_finishes,
     ``instruction_completed,
