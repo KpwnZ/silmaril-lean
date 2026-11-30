@@ -92,6 +92,7 @@ private def jsonValue : Option Value → Json
   | some (.list head tail) => Json.mkObj [("list", toJson ((head :: tail).map jsonBytes))]
   | some (.hash hash) => Json.mkObj [("hash", toJson (hash.entries.map fun (field, value) =>
       [jsonBytes field, jsonBytes value]))]
+  | some value => Json.mkObj [("unexpectedValue", .str (reprStr value))]
 
 private def a : Key := [0, 255]
 private def b : Key := []
