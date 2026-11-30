@@ -1707,10 +1707,25 @@ state and differ only at the third Bit. The renamed handler faults on
 the old opcode and replies on its image. Selecting the target exit as UB
 yields satisfaction in the same renamed model.
 
-The square concerns satisfaction after successful admission and exact
-readback. It leaves executable verdict naturality and maps that change
-reply codes or identify opcodes outside the proved profile.
 [Opcode rebinding for named refinement sentences][ssa-ub-named-dispatch-opcode]
+
+`compareCallers_rebindOpcode_eq_iff` connects that satisfaction square
+to the executable verdict. For two exactly paired admitted endpoints,
+the `Option Bool` verdicts coincide precisely when the aggregate
+caller-seed checks agree. With valid seeds, acceptance characterizes
+validity in the coded deterministic models and any rejection supplies
+a model on its side's existing cutoff. The opcode reduct and inverse
+rebind identify the two validity statements. This compares verdict
+tags and permits distinct exhaustive inventories on the two sides.
+Witnesses and cutoff counts can depend on those inventories.
+
+Both failed seed checks give unknown. A failed seed check on just one
+side, or an absent admission while the other side is admitted and has
+valid seeds, gives different verdicts. The poll/flip fixture exercises
+acceptance, rejection, and both of these unmatched-input scenarios.
+Maps that change reply codes or identify opcodes lie outside this
+theorem.
+[Whole-input verdict under opcode rebinding][ssa-ub-named-dispatch-opcode-verdict]
 
 ## Coverage and gaps
 
@@ -1889,6 +1904,7 @@ lake build --wfail +Silmaril.SSA.Isotope.Institution.UndefinedBehaviour.LambdaSS
 [ssa-ub-named-ordered-liveout-silent]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Thms.lean
 [ssa-ub-named-ordered-identity]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Identity/Thms.lean
 [ssa-ub-open-guarded-silent]: ../../Silmaril/SSA/Isotope/Institution/UndefinedBehaviour/LambdaSSA/Overlay/Shape/Separation/DependentRequestTree/Native/OpenOperands/Step/Silent/Thms.lean
+[ssa-ub-named-dispatch-opcode-verdict]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Opcode/Verdict/Thms.lean
 [ssa-ub-named-dispatch-opcode]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Opcode/Thms.lean
 [ssa-ub-named-dispatch-state]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/State/Thms.lean
 [ssa-ub-named-dispatch-sentence]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Thms.lean
