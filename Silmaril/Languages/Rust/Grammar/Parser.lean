@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Rust.Grammar.Rules
 public import Silmaril.Languages.Rust.Token.Defs
 public import Silmaril.Languages.Rust.Syntax.AssociatedFunction.Defs
+import Silmaril.Languages.Rust.Grammar.SimplePath
 
 /-! # Recursive descent over grouped Rust tokens -/
 
@@ -50,6 +51,9 @@ private def jointPair (first second : Char) (c : Cursor) : Option (Span × Curso
     else none
   | _ => none
 
+private def colonColon (c : Cursor) : Option (Span × Cursor) :=
+  (splitSimplePathSeparator c.trees).map fun (span, rest) => (span, { c with trees := rest })
+
 private def require {α : Type} (value : Option α) (c : Cursor) (what : String) :
     Except Diagnostic α :=
   match value with
@@ -60,7 +64,7 @@ private def requirePunct (ch : Char) (c : Cursor) : Except Diagnostic (Parsed Sp
   require (punct ch c) c (toString ch)
 
 private def colon (c : Cursor) : Option (Span × Cursor) :=
-  if (jointPair ':' ':' c).isSome then none else punct ':' c
+  if (colonColon c).isSome then none else punct ':' c
 
 private def equals (c : Cursor) : Option (Span × Cursor) :=
   if (jointPair '=' '=' c).isSome || (jointPair '=' '>' c).isSome then none
@@ -136,15 +140,22 @@ private def angleList {α : Type} (parse : Cursor → Except Diagnostic (Parsed 
   let (closeSpan, rest) ← requirePunct '>' rest
   return (items, closeSpan, rest)
 
-private def pathName (c : Cursor) : Except Diagnostic (Parsed Ident) := do
-  if let .leaf span (.word spelling) :: _ := c.trees then
-    if ["crate", "self", "super", "Self"].contains spelling then
-      throw (diagnostic .unsupported span "keyword path segments are outside this profile")
+private def pathKeyword : String → Option PathKeyword
+  | "crate" => some .crate
+  | "self" => some .self
+  | "super" => some .super
+  | "Self" => some .selfType
+  | _ => none
+
+private def pathName (c : Cursor) : Except Diagnostic (Parsed PathName) := do
+  if let .leaf span (.word spelling) :: rest := c.trees then
+    if let some keyword := pathKeyword spelling then
+      return (.keyword span keyword, { c with trees := rest })
   if let some (dollar, rest) := punct '$' c then
     if let some (name, _) := word "crate" rest then
       throw (diagnostic .unsupported ⟨dollar.startByte, name.endByte⟩
-        "keyword path segments are outside this profile")
-  identifier c
+        "$crate is outside this source profile")
+  (identifier c).map fun (name, rest) => (.ident name, rest)
 
 private def pathArgument (parse : Cursor → Except Diagnostic (Parsed Ty))
     (c : Cursor) : Except Diagnostic (Parsed (Ty × Option Span)) := do
@@ -161,16 +172,16 @@ private def pathArgument (parse : Cursor → Except Diagnostic (Parsed Ty))
   return ((ty, (punct ',' rest).map Prod.fst), rest)
 
 private def pathSegment (parse : Cursor → Except Diagnostic (Parsed Ty))
-    (fuel : Nat) (typePosition : Bool) (c : Cursor) :
-    Except Diagnostic (Parsed (PathSegment Ty)) := do
+    (fuel : Nat) (context : PathContext) (c : Cursor) :
+    Except Diagnostic (Parsed (PathSegment Ty PathName)) := do
   let (name, rest) ← pathName c
-  let (turbofish, argsStart) := match jointPair ':' ':' rest with
+  let (turbofish, argsStart) := match colonColon rest with
     | some (span, after) => (some span, after)
     | none => (none, rest)
-  if typePosition && (group .paren argsStart).isSome then
+  if context == .ty && (group .paren argsStart).isSome then
     throw (diagnostic .unsupported argsStart.span
       "parenthesized type path arguments are outside this profile")
-  if typePosition || turbofish.isSome then
+  if context == .ty || turbofish.isSome then
     if let some (openAngle, inside) := punct '<' argsStart then
       let (items, closing) ← commaList (fun c => (punct '>' c).isSome) ", or >"
         (pathArgument parse) fuel inside
@@ -179,39 +190,52 @@ private def pathSegment (parse : Cursor → Except Diagnostic (Parsed Ty))
         items.filterMap Prod.snd, closeAngle⟩⟩, rest)
   return (⟨name, none⟩, rest)
 
-private def pathSteps (parse : Cursor → Except Diagnostic (Parsed Ty)) (typePosition : Bool)
-    (argFuel : Nat) : Nat → Cursor → Except Diagnostic (Parsed (List (PathStep Ty)))
+private def pathSteps (parse : Cursor → Except Diagnostic (Parsed Ty)) (context : PathContext)
+    (argFuel : Nat) : Nat → Cursor → Except Diagnostic (Parsed (List (PathStep Ty PathName)))
   | fuel, c => do
-    let some (separator, after) := jointPair ':' ':' c | return ([], c)
+    let some (separator, after) := colonColon c | return ([], c)
     match fuel with
     | 0 => throw (exhausted c)
     | fuel + 1 =>
-      let (segment, rest) ← pathSegment parse argFuel typePosition after
-      let (steps, rest) ← pathSteps parse typePosition argFuel fuel rest
+      let (segment, rest) ← pathSegment parse argFuel context after
+      let (steps, rest) ← pathSteps parse context argFuel fuel rest
       return (⟨separator, segment⟩ :: steps, rest)
 
-private def segmentEnd (segment : PathSegment Ty) : Nat :=
+private def segmentEnd (segment : PathSegment Ty PathName) : Nat :=
   segment.arguments.elim segment.name.span.endByte (·.closeAngle.endByte)
 
-private def parsePath {α : Type} (single : Span → Ident → List Ty → α)
-    (multiple : Span → MultiSegmentPath Ty → α) (typePosition : Bool)
+private def parsePath (context : PathContext)
     (parse : Cursor → Except Diagnostic (Parsed Ty)) (fuel : Nat) (c : Cursor) :
-    Except Diagnostic (Parsed α) := do
-  if let some (span, _) := jointPair ':' ':' c then
-    throw (diagnostic .unsupported span "root-qualified paths are outside this profile")
+    Except Diagnostic (Parsed (SourcePath Ty)) := do
   if (punct '<' c).isSome then
     throw (diagnostic .unsupported c.span "qualified paths are outside this profile")
-  if !typePosition && (punct '$' c).isNone &&
+  let (leading, c) := match colonColon c with
+    | some (span, rest) => (some span, rest)
+    | none => (none, c)
+  if context == .expr && leading.isNone && (punct '$' c).isNone &&
       (match c.trees with | .leaf _ (.word _) :: _ => false | _ => true) then
     throw (expected c "expression")
-  let (first, rest) ← pathSegment parse fuel typePosition c
-  let (steps, rest) ← pathSteps parse typePosition fuel fuel rest
-  let start := first.name.span.startByte
+  let (first, rest) ← pathSegment parse fuel context c
+  let (steps, rest) ← pathSteps parse context fuel fuel rest
+  let start := leading.elim first.name.span.startByte Span.startByte
+  let last := steps.getLast?.elim first (·.segment)
+  return (⟨⟨start, segmentEnd last⟩, leading, first, steps⟩, rest)
+
+private def identSegment (segment : PathSegment Ty PathName) : Option (PathSegment Ty) := do
+  let .ident name := segment.name | none
+  return ⟨name, segment.arguments⟩
+
+private def pathAs {α : Type} (single : Span → Ident → List Ty → α)
+    (multiple : Span → MultiSegmentPath Ty → α) (source : SourcePath Ty → α)
+    (path : SourcePath Ty) : α := Id.run do
+  if path.leadingColonColon.isSome then return source path
+  let some first := identSegment path.first | return source path
+  let some steps := path.rest.mapM (fun step =>
+      (identSegment step.segment).map (⟨step.separator, ·⟩ : PathSegment Ty → PathStep Ty))
+    | return source path
   match steps with
-  | [] => return (single ⟨start, segmentEnd first⟩ first.name (first.arguments.elim [] (·.args)), rest)
-  | second :: following =>
-    let last := (following.getLastD second).segment
-    return (multiple ⟨start, segmentEnd last⟩ ⟨first, second, following⟩, rest)
+  | [] => return single path.span first.name (first.arguments.elim [] (·.args))
+  | second :: rest => return multiple path.span ⟨first, second, rest⟩
 
 private def parseTy : Nat → Cursor → Except Diagnostic (Parsed Ty)
   | 0, c => .error (exhausted c)
@@ -227,7 +251,8 @@ private def parseTy : Nat → Cursor → Except Diagnostic (Parsed Ty)
     if let some (span, inside, rest) := group .paren c then
       finish inside
       return (.unit span, rest)
-    parsePath Ty.path Ty.multiPath true (parseTy fuel) fuel c
+    let (path, rest) ← parsePath .ty (parseTy fuel) fuel c
+    return (pathAs Ty.path Ty.multiPath Ty.sourcePath path, rest)
 termination_by structural fuel _ => fuel
 
 private abbrev Operand := { expr : Expr // IsNonAssignment expr }
@@ -278,7 +303,7 @@ private def parsePostfix : Nat → Operand → Cursor → Except Diagnostic (Par
     let some (dotSpan, rest) := methodDot c | return (receiver, c)
     let (method, rest) ← identifier rest
     let (typeArgs, rest) ←
-      if let some (colons, rest) := jointPair ':' ':' rest then do
+      if let some (colons, rest) := colonColon rest then do
         let (types, close, rest) ← angleList (parseTy fuel) fuel rest
         pure (some (Span.mk colons.startByte close.endByte, types), rest)
       else pure (none, rest)
@@ -301,8 +326,10 @@ private def parseAtom : Nat → Cursor → Except Diagnostic (Parsed Operand)
       return (⟨.block block, trivial⟩, rest)
     if let .leaf span (.decimal digits) :: rest := c.trees then
       return (⟨.natLit span digits, trivial⟩, { c with trees := rest })
-    parsePath (fun span name args => ⟨.path span name args, trivial⟩)
-      (fun span path => ⟨.multiPath span path, trivial⟩) false (parseTy fuel) fuel c
+    let (path, rest) ← parsePath .expr (parseTy fuel) fuel c
+    return (pathAs (fun span name args => ⟨.path span name args, trivial⟩)
+      (fun span path => ⟨.multiPath span path, trivial⟩)
+      (fun path => ⟨.sourcePath path, trivial⟩) path, rest)
 termination_by structural fuel _ => fuel
 
 private def parseBlock : Nat → Cursor → Except Diagnostic (Parsed Block)
@@ -433,6 +460,13 @@ public def identPrefix (eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (Ident × List TokenTree) := do
   let (name, rest) ← identifier ⟨trees, eofByte⟩
   return (name, rest.trees)
+
+/-- Use the shared general path production at the front of grouped siblings. -/
+public def pathPrefix (context : PathContext) (eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (SourcePath Ty × List TokenTree) := do
+  let fuel := budget eofByte
+  let (path, rest) ← parsePath context (parseTy fuel) fuel ⟨trees, eofByte⟩
+  return (path, rest.trees)
 
 /-- Use the existing type grammar with the source-sized budget. -/
 public def typePrefix (eofByte : Nat) (trees : List TokenTree) :

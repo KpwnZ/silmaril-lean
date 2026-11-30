@@ -14,12 +14,14 @@ the caller. Explicit tree inputs are also useful for fixtures.
 
 Free functions have ordered type parameters and named term parameters. Types
 include unit, references (with optional ordinary, static, or placeholder
-lifetimes), and identifier paths with direct or turbofish angle type arguments
-on each segment. Expression paths use turbofish arguments. A multi-segment path
-preserves each joint `::`, written argument punctuation, and the distinction
-between omitted and empty argument clauses. Single-identifier paths retain
-their original span, identifier, and argument list. Calls retain either path
-as their unresolved callee. Other expressions include decimal leaves, unit and parentheses,
+lifetimes), and paths with direct or turbofish angle type arguments on each
+segment. Expression paths require turbofish arguments. Both path productions
+admit a leading joint `::` and `crate`, `self`, `super`, and `Self` as segments.
+Rooted paths and paths with keyword segments use `SourcePath`. It preserves the
+root, connectors, keyword category, and punctuation for every written angle
+clause. Unrooted identifier-only paths retain their original single- or
+multi-segment AST. Calls retain the unresolved callee. Other expressions
+include decimal leaves, unit and parentheses,
 postfix calls and method calls (with optional `::<...>` type arguments),
 blocks, shared and mutable borrows, dereferences, and plain
 right-associative assignment. A block admits empty statements, initialized
@@ -30,14 +32,16 @@ The profile leaves out semicolon-free block statements before another statement
 or tail, generalized patterns, qualifiers, attributes, bounds, where clauses,
 lifetime/const parameters and arguments, raw lifetimes and raw borrows, field
 access, and other type/expression forms. Path parsing reports `unsupported` for
-leading `::`, `<...>` qualification, keyword path segments, parenthesized type
-path arguments, and recognizable lifetime and const argument spellings.
+`<...>` qualification, `$crate`, parenthesized type path arguments, and
+recognizable lifetime and const argument spellings.
 An identifier used as a generic argument remains type-shaped syntax. Resolving
 whether it names a type or a const requires name resolution. Associated argument
 bindings and bounds, macro suffixes, and other unrecognized syntax fail through
-the normal expected-token or trailing-input diagnostics. Name resolution, Unicode
-equivalence for names, type checking, and assignment place validation belong to
-later stages. Parameter lists reject repeated spellings after stripping `r#`.
+the normal expected-token or trailing-input diagnostics. Keyword position,
+root legality, and generic arguments on keywords are preserved as written.
+Their legality, Unicode equivalence for names, type checking, and assignment
+place validation belong to later stages. Parameter lists reject repeated
+spellings after stripping `r#`.
 
 Grammar references use the Rust 1.85.0 Reference snapshot pinned in
 `Source.Defs`, particularly the chapters on identifiers, keywords, functions,
@@ -74,6 +78,14 @@ following sibling trees unconsumed. -/
 def parseIdentPrefix (eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (Ident × List TokenTree) :=
   Parser.identPrefix eofByte trees
+
+/-- Parse one general source path and return its original remaining siblings.
+The context controls angle argument syntax. A following macro suffix or an
+expression call group stays in the suffix. Use the original EOF byte or the
+closing delimiter's start byte. -/
+def parsePathPrefix (context : PathContext) (eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (SourcePath Ty × List TokenTree) :=
+  Parser.pathPrefix context eofByte trees
 
 /-- Parse one type in the same fragment as function signatures, leaving its
 following sibling trees unconsumed. Use the original EOF byte at file level or
