@@ -4,6 +4,7 @@ public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interle
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.Bridge
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.Replay
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.Handoff
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.Growing
 
 public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge
@@ -226,5 +227,58 @@ theorem view_position {phase : Slot → Slot → Prop} (site : Family.Spin.Site)
     AtCaller phase (Family.Spin.Tree.view site plans t) (Family.Spin.Tree.view site plans s) ↔
       AtCaller phase t s :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.view_position site plans t s
+
+/-- The protected caller discharges the shared tree operations, including
+physical readiness, ranked matching, and peer frame transport. -/
+theorem growing_operations {m : Model} {site : Family.Spin.Site} {borrow : Reborrow} {reads : Sparse.Place → Prop}
+    (programs : Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Programs m borrow reads) (values : m.scalarRel site.targetValue site.sourceValue) :
+    Operations m site (PositionedFrames (Family.Spin.Entry.installed m site) borrow reads) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.growing_operations programs values
+
+/-- Combine the literal caller certificate with the existing initial tree peers,
+retaining the caller in the finite view. -/
+theorem growing_initial {m : Model} {site : Family.Spin.Site} {borrow : Reborrow} {reads : Sparse.Place → Prop}
+    {fs : List Footprint} {plans : Plans} {t s : Pool} {a b : Thread} {n : Nat}
+    (peers : InitialPeers m.scalarRel site fs plans t s) (sites : PeerSites borrow fs)
+    (atT : t.threads[0]? = some a) (atS : s.threads[0]? = some b)
+    (pre : PrefixPairFor (Family.Spin.Entry.installed m site) (Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Phase (Family.Spin.Entry.installed m site) borrow reads) n
+      (a, t.state) (b, s.state))
+    (publicBytes : ∀ {j : Nat} {fp : Footprint}, fs[j]? = some fp → ∀ p ∈ fp,
+      PublicAt m.scalarRel t.state.heap s.state.heap p.location) :
+    GrowingRelated m site borrow reads fs plans t s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.growing_initial peers sites atT atS pre publicBytes
+
+/-- Safety, observations, and fair transfer on the actual growing pools
+under reachable physical source safety. -/
+theorem growing_adequacy {m : Model} {site : Family.Spin.Site} {borrow : Reborrow} {reads : Sparse.Place → Prop}
+    {fs : List Footprint} {plans : Plans} {t s : Pool}
+    (programs : Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Programs m borrow reads) (values : m.scalarRel site.targetValue site.sourceValue)
+    (policy : Policy m fs) (rel : GrowingRelated m site borrow reads fs plans t s)
+    (safe : Finite.Safe (Family.Spin.Entry.installed m site).sourceProgram s) :
+    GrowingAdequacy m site borrow reads plans t s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.growing_adequacy programs values policy rel safe
+
+/-- The unified interface from literal aliased InitCall and a checked entry
+prefix, with certified finite tree peers and a disjoint loop. -/
+theorem growing_literal_adequacy {m : Model} {site : Family.Spin.Site} {borrow : Reborrow}
+    {reads : Sparse.Place → Prop} {fs : List Footprint} {plans : Plans} {t s : Sparse.State}
+    {old : Sparse.NumericTag} {peersT peersS : List Thread}
+    (programs : Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Programs m borrow reads) (values : m.scalarRel site.targetValue site.sourceValue)
+    (policy : Policy m fs) (sites : PeerSites borrow fs)
+    (pre : PrefixPairFor (Family.Spin.Entry.installed m site) (Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Phase (Family.Spin.Entry.installed m site) borrow reads) 12
+      (Example18.Entry.Scheduled.initial t m.loc old m.argFT m.argGT true)
+      (Example18.Entry.Scheduled.initial s m.loc old m.argFS m.argGS false))
+    (peers : InitialPeers m.scalarRel site fs plans
+      (pool (Example18.Entry.Scheduled.initial t m.loc old m.argFT m.argGT true) peersT)
+      (pool (Example18.Entry.Scheduled.initial s m.loc old m.argFS m.argGS false) peersS))
+    (publicBytes : ∀ {j : Nat} {fp : Footprint}, fs[j]? = some fp → ∀ p ∈ fp,
+      PublicAt m.scalarRel t.heap s.heap p.location)
+    (safe : Finite.Safe (Family.Spin.Entry.installed m site).sourceProgram
+      (pool (Example18.Entry.Scheduled.initial s m.loc old m.argFS m.argGS false) peersS)) :
+    GrowingAdequacy m site borrow reads plans
+      (pool (Example18.Entry.Scheduled.initial t m.loc old m.argFT m.argGT true) peersT)
+      (pool (Example18.Entry.Scheduled.initial s m.loc old m.argFS m.argGS false) peersS) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.growing_literal_adequacy programs values policy sites pre peers publicBytes safe
+
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge
