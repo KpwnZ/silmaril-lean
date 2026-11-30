@@ -12,6 +12,7 @@ open Lists (State)
 
 public inductive StoreResult where
   | published (value : Int)
+  | publishedFloat (bits : UInt64)
   | operandFailure | invalidReceiver | indexType | unhashableKey
   | bounds (index : Int) (length : Nat)
   | sliceTarget | sliceStartType | sliceStopType | sliceStrideType | zeroSliceStride
@@ -455,14 +456,89 @@ public def arithmeticExpressionControls : List StoreControl := [
     "out=note(1,True) + len(note(2,9))\nalias[0]=99",
     .operandFailure, listContents, [1,2], true⟩]
 
-private def trueDivisionExpression := "out=7 if 3 / 2 == 1.5 else 0"
-private def floatingExpression := "out=7 if -1.5 + +2.0 * 0.5 < 0.0 else 0"
 private def collectionArithmeticExpression := "out=7 if [1] + [2] == [1,2] else 0"
 
 public def arithmeticExpressionProfileControls : List (String × String × String × String) := [
-  ("arithmetic-go-true-division", trueDivisionExpression, "publication", "7"),
-  ("arithmetic-go-binary64", floatingExpression, "publication", "7"),
-  ("arithmetic-go-list-concatenation", collectionArithmeticExpression, "publication", "7")]
+  ("arithmetic-go-list-concatenation", collectionArithmeticExpression, "publication", "7"),
+  ("arithmetic-go-tiny-decimal-outside-checked-budget", "out=7 if 1e-5000 == 0 else 0", "publication", "7")]
+
+private def hugeFloatInput := "huge=(1<<400)<<400<<300\n"
+private def floatOverflowMidpoint := "midpoint=((1<<400)<<400<<224)-((1<<400)<<400<<170)\n"
+
+public def floatExpressionControls : List StoreControl := [
+  ⟨"float-decimal-addition-rounds-once", setup listTarget ++ "out=0.1+.2",
+    .publishedFloat 0x3fd3333333333334, listContents, [], false⟩,
+  ⟨"float-mixed-subtraction", setup listTarget ++ "out=3.25-1",
+    .publishedFloat 0x4002000000000000, listContents, [], false⟩,
+  ⟨"float-mixed-coercion-nearest-even", setup listTarget ++ "out=9007199254740993+0.0",
+    .publishedFloat 0x4340000000000000, listContents, [], false⟩,
+  ⟨"float-coercion-just-below-overflow-midpoint", setup listTarget ++ floatOverflowMidpoint ++
+    "out=(midpoint-1)+0.0", .publishedFloat 0x7fefffffffffffff, listContents, [], false⟩,
+  ⟨"float-coercion-overflow-midpoint", setup listTarget ++ floatOverflowMidpoint ++
+    "out=0.0-note(1,midpoint)\nalias[0]=99",
+    .expressionArithmetic (.floatConversionOverflow ((1 <<< 1024) - (1 <<< 970)))
+      "int too large to convert to float", listContents, [1], true⟩,
+  ⟨"float-integer-division-converts-separately", setup listTarget ++ "out=9007199254740993/9007199254740992",
+    .publishedFloat 0x3ff0000000000000, listContents, [], false⟩,
+  ⟨"float-division-rounds-exact-quotient", setup listTarget ++ "out=7/3",
+    .publishedFloat 0x4002aaaaaaaaaaab, listContents, [], false⟩,
+  ⟨"float-exponent-and-multiplicative-precedence", setup listTarget ++
+    "def pick():\n  return note(1,+.5) + note(2,2) / note(3,2.E+0) * note(4,4)\nout=pick()",
+    .publishedFloat 0x4012000000000000, listContents, [1,2,3,4], false⟩,
+  ⟨"float-gradual-underflow", setup listTarget ++ "out=-2.2250738585072014e-308 * .5",
+    .publishedFloat 0x8008000000000000, listContents, [], false⟩,
+  ⟨"float-underflow-tie-to-negative-zero", setup listTarget ++ "out=-5e-324 * .5",
+    .publishedFloat 0x8000000000000000, listContents, [], false⟩,
+  ⟨"float-add-two-negative-zeros", setup listTarget ++ "out=-0.0 + -0.0",
+    .publishedFloat 0x8000000000000000, listContents, [], false⟩,
+  ⟨"float-finite-operand-overflow-to-infinity", setup listTarget ++ "out=1.7976931348623157e308 * 2",
+    .publishedFloat 0x7ff0000000000000, listContents, [], false⟩,
+  ⟨"float-divide-by-infinity-keeps-sign", setup listTarget ++ "inf=1e308*2\nout=-2/inf",
+    .publishedFloat 0x8000000000000000, listContents, [], false⟩,
+  ⟨"float-invalid-infinity-quotient-is-nan", setup listTarget ++ "inf=1e308*2\nout=inf/inf",
+    .publishedFloat 0x7ff8000000000000, listContents, [], false⟩,
+  ⟨"float-floor-after-quotient-rounding", setup listTarget ++ "out=1.0//0.1",
+    .publishedFloat 0x4024000000000000, listContents, [], false⟩,
+  ⟨"float-floor-negative-mixed-quotient", setup listTarget ++ "out=-7.5//2",
+    .publishedFloat 0xc010000000000000, listContents, [], false⟩,
+  ⟨"float-floor-retains-negative-zero", setup listTarget ++ "out=-0.0//2.0",
+    .publishedFloat 0x8000000000000000, listContents, [], false⟩,
+  ⟨"float-remainder-adjust-to-positive-divisor", setup listTarget ++ "out=-7.5%2",
+    .publishedFloat 0x3fe0000000000000, listContents, [], false⟩,
+  ⟨"float-remainder-adjust-to-negative-divisor", setup listTarget ++ "out=7%-2.5",
+    .publishedFloat 0xbfe0000000000000, listContents, [], false⟩,
+  ⟨"float-exact-zero-remainder-keeps-dividend-sign", setup listTarget ++ "out=-4.0%2",
+    .publishedFloat 0x8000000000000000, listContents, [], false⟩,
+  ⟨"float-remainder-infinite-divisor-adjustment", setup listTarget ++ "inf=1e308*2\nout=-1.0%inf",
+    .publishedFloat 0x7ff0000000000000, listContents, [], false⟩,
+  ⟨"float-division-zero-keeps-reached-state", setup listTarget ++
+    "def rhs():\n  alias[0]=77\n  return note(2,-0.0)\nout=note(1,9)/rhs()+note(3,1)\nalias[1]=99",
+    .expressionArithmetic (.zeroDivisor .div) "floating-point division by zero", .list [77,8], [1,2], true⟩,
+  ⟨"float-floor-zero-beats-NaN-result", setup listTarget ++
+    "inf=1e308*2\nout=note(1,inf-inf)//note(2,0)\nalias[0]=99",
+    .expressionArithmetic (.zeroDivisor .floorDiv) "floored division by zero", listContents, [1,2], true⟩,
+  ⟨"float-remainder-zero-divisor", setup listTarget ++ "out=note(1,3.0)%note(2,0)\nalias[0]=99",
+    .expressionArithmetic (.zeroDivisor .mod) "floating-point modulo by zero", listContents, [1,2], true⟩,
+  ⟨"float-coercion-overflow-beats-zero", setup listTarget ++ hugeFloatInput ++
+    "out=note(1,huge)/note(2,-0.0)\nalias[0]=99",
+    .expressionArithmetic (.floatConversionOverflow (1 <<< 1100)) "int too large to convert to float",
+    listContents, [1,2], true⟩,
+  ⟨"float-division-converts-left-before-type-error", setup listTarget ++ hugeFloatInput ++
+    "out=note(1,huge)/note(2,True)\nalias[0]=99",
+    .expressionArithmetic (.floatConversionOverflow (1 <<< 1100)) "int too large to convert to float",
+    listContents, [1,2], true⟩,
+  ⟨"float-division-converts-left-before-collection-type-error", setup listTarget ++ hugeFloatInput ++
+    "out=note(1,huge)/note(2,alias)\nalias[0]=99",
+    .expressionArithmetic (.floatConversionOverflow (1 <<< 1100)) "int too large to convert to float",
+    listContents, [1,2], true⟩,
+  ⟨"float-invalid-left-type-suppresses-right-coercion", setup listTarget ++ hugeFloatInput ++
+    "out=note(1,True)/note(2,huge)\nalias[0]=99",
+    .expressionArithmetic (.binaryType .div) "unknown binary op: bool / int", listContents, [1,2], true⟩,
+  ⟨"float-left-operand-error-skips-right-operand", setup listTarget ++
+    "out=len(note(1,9))/note(2,0.0)\nalias[0]=99", .operandFailure, listContents, [1], true⟩,
+  ⟨"float-operand-error-beats-coercion-overflow", setup listTarget ++ hugeFloatInput ++
+    "out=note(1,huge)/len(note(2,9))\nalias[0]=99",
+    .operandFailure, listContents, [1,2], true⟩]
 
 public def bitwiseExpressionControls : List StoreControl := [
   ⟨"bitwise-signed-complement-and-binary-operators", setup listTarget ++
@@ -548,6 +624,12 @@ example : (match assignmentExpression "out=8 // 4 * 3 % 5" with
       .scalarOp (.binary .mul) [.scalarOp (.binary .floorDiv) [.scalar (.int dividend), .scalar (.int divisor)],
         .scalar (.int factor)], .scalar (.int modulus)]) =>
     dividend == 8 && divisor == 4 && factor == 3 && modulus == 5
+  | _ => false) = true := by decide +kernel
+
+example : (match assignmentExpression "out=a + 8 / 4 * 3" with
+  | some (.scalarOp (.binary .add) [.scalar (.read "a"),
+      .scalarOp (.binary .mul) [.scalarOp (.binary .div) [.scalar (.int 8), .scalar (.int 4)],
+        .scalar (.int 3)]]) => true
   | _ => false) = true := by decide +kernel
 
 example : (match assignmentExpression "out=4 if not 1 + 2 < 3 * 4 and True else 5" with
@@ -729,11 +811,12 @@ private def reached (control : StoreControl) (source : Modules.Source)
     (final.bindingValue (globalSlot "marker")).toOption == some (int 42)
   let sameAlias := (frame.bindingValue (globalSlot "alias")).toOption == some target
   let payload := (frame.bindingValue (globalSlot "value")).toOption
+  let publishes (published : Modules.Published) (value : Lists.Value) :=
+    published.exports.lookup "out" == some value && published.exports.lookup "target" == some target &&
+      published.exports.lookup "alias" == some target && targetMatches final target control.target true payload
   let agrees := match control.expected, outcome with
-    | .published value, .ok published _ =>
-      published.exports.lookup "out" == some (int value) &&
-        published.exports.lookup "target" == some target && published.exports.lookup "alias" == some target &&
-        targetMatches final target control.target true payload
+    | .published value, .ok published _ => publishes published (int value)
+    | .publishedFloat bits, .ok published _ => publishes published (.scalar (.float bits))
     | expected, .error (.runtime error) _ =>
       errorMatches target payload expected error && targetMatches final target control.target initiallyFrozen payload &&
         (frame.bindingValue (globalSlot "out")).toOption.isNone
@@ -805,15 +888,14 @@ private def runLoadedModuleIndex (control : StoreControl) (preload : Bool) : Boo
 #guard stringRangeMembershipControls.all runPlain
 #guard sequenceOrderingControls.all runPlain
 #guard arithmeticExpressionControls.all runPlain
+#guard floatExpressionControls.all runPlain
 #guard bitwiseExpressionControls.all runPlain
 #guard match runUtf8 dictUnionExpression.toUTF8 with
   | .ok (.error (.runtime (.scalarOperation (.binaryType .bitOr))) _) => true
   | _ => false
-#guard match runUtf8 trueDivisionExpression.toUTF8, runUtf8 floatingExpression.toUTF8,
-    runUtf8 collectionArithmeticExpression.toUTF8 with
-  | .error (.frontend ⟨.unsupported .operator, _⟩), .error (.frontend ⟨.unsupported .floatLiteral, _⟩),
-    .ok (.error (.runtime (.scalarOperation (.binaryType .add))) _) => true
-  | _, _, _ => false
+#guard match runUtf8 collectionArithmeticExpression.toUTF8, runUtf8 "out=1e-5000".toUTF8 with
+  | .ok (.error (.runtime (.scalarOperation (.binaryType .add))) _), .error (.frontend ⟨.invalidFloat, _⟩) => true
+  | _, _ => false
 #guard match runUtf8 unhashableMembership.toUTF8 with
   | .ok (.error (.runtime (.unhashableKey (.list _))) _) => true
   | _ => false

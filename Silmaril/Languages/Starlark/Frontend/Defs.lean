@@ -237,6 +237,7 @@ private def infixOperator (s : Stream) : Option Infix :=
   | .symbol "+" => some (.binary 9 .add)
   | .symbol "-" => some (.binary 9 .sub)
   | .symbol "*" => some (.binary 10 .mul)
+  | .symbol "/" => some (.binary 10 .div)
   | .symbol "//" => some (.binary 10 .floorDiv)
   | .symbol "%" => some (.binary 10 .mod)
   | _ => none
@@ -300,6 +301,7 @@ private def parseExprWith {Expr : Type} (grammar : ExprGrammar Expr) :
         match s.peek.kind with
         | .name name => pure (scalar (.read name) next)
         | .integer value => pure (scalar (.int (Int.ofNat value)) next)
+        | .float bits => pure (scalar (.float bits) next)
         | .symbol "(" => do
           if next.peek.kind = .symbol ")" then
             let some tuple := grammar.tuple | failAt (.unsupported .tuple) s
@@ -373,7 +375,6 @@ private def parseInfixWith {Expr : Type} (grammar : ExprGrammar Expr) :
     | .symbol "(" => failAt (.unsupported .call) s
     | .symbol "[" => failAt (.unsupported .subscript) s
     | .symbol "." => failAt (.unsupported .attribute) s
-    | .symbol "/" => failAt (.unsupported .operator) s
     | _ => return (left, s)
 
 end
@@ -677,7 +678,6 @@ def parseFunctionUtf8 (source : ByteArray) : Except Diagnostic ParsedFunction :=
 private def hasExprSuffix (s : Stream) : Bool :=
   (infixOperator s).isSome || match s.peek.kind with
     | .keyword "if" | .symbol "(" | .symbol "[" | .symbol "." | .symbol ","
-    | .symbol "/" => true
     | _ => false
 
 private def parseMappingEntry {Operand : Type} (parse : Stream → Except Diagnostic (Operand × Stream))
@@ -857,7 +857,7 @@ private def parseModuleDefault : DefaultParser := fun fuel s => do
 private def parseNonScalarModuleExpr (exprFuel : Nat) (s : Stream) :
     Except Diagnostic (Option (CallOperand × Stream)) := do
   match s.peek.kind with
-  | .name _ | .integer _ | .plainString _ | .symbol "(" | .symbol "[" | .symbol "{"
+  | .name _ | .integer _ | .float _ | .plainString _ | .symbol "(" | .symbol "[" | .symbol "{"
   | .symbol "+" | .symbol "-" | .symbol "~" | .keyword "not" =>
     let (value, rest) ← parseModuleExpr exprFuel s
     if let .scalar _ := value then return none

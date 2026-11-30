@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Languages.Starlark.Binary64.Arithmetic.Defs
 public import Silmaril.Languages.Starlark.Binary64.Defs
 public import Silmaril.Languages.Starlark.IntegerBits.Defs
 
@@ -20,7 +21,7 @@ inductive UnaryOp where
   deriving DecidableEq, Repr
 
 inductive BinaryOp where
-  | add | sub | mul | floorDiv | mod
+  | add | sub | mul | div | floorDiv | mod
   | shiftLeft | shiftRight | bitAnd | bitXor | bitOr
   | eq | ne | lt | le | gt | ge
   deriving DecidableEq, Repr
@@ -59,6 +60,7 @@ inductive LogicalOp where
 
 inductive Expr (ref : Type) where
   | int (value : Int)
+  | float (bits : UInt64)
   | read (name : ref)
   | unary (op : UnaryOp) (arg : Expr ref)
   | binary (op : BinaryOp) (left right : Expr ref)
@@ -119,6 +121,7 @@ inductive RuntimeError where
   | unaryType (op : UnaryOp)
   | binaryType (op : BinaryOp)
   | zeroDivisor (op : BinaryOp)
+  | floatConversionOverflow (value : Int)
   | shiftCountOutOfRange (count : Int)
   | negativeShiftCount (count : Int)
   | leftShiftTooLarge (count : Nat)
@@ -130,6 +133,8 @@ def applyUnary : UnaryOp → Value → Result Value
   | .not, v => .ok (.bool (!v.truth))
   | .positive, .int n => .ok (.int n)
   | .negative, .int n => .ok (.int (-n))
+  | .positive, .float bits => .ok (.float bits)
+  | .negative, .float bits => .ok (.float (Binary64.neg bits))
   | .complement, .int n => .ok (.int (~~~n))
   | op, _ => .error (.unaryType op)
 
@@ -169,6 +174,39 @@ def checkedShiftCount (count : Int) : Result Nat :=
   else if count < 0 then .error (.negativeShiftCount count)
   else .ok count.toNat
 
+def coerceFloat (value : Int) : Result UInt64 :=
+  (Binary64.intToFinite? value).elim (.error (.floatConversionOverflow value)) .ok
+
+def checkedFloatDivisor (op : BinaryOp) (compute : UInt64 → UInt64 → UInt64)
+    (left right : UInt64) : Result Value :=
+  if Binary64.truth right then .ok (.float (compute left right)) else .error (.zeroDivisor op)
+
+def floatOperation : BinaryOp → Option (UInt64 → UInt64 → Result Value)
+  | .add => some fun left right => .ok (.float (Binary64.add left right))
+  | .sub => some fun left right => .ok (.float (Binary64.sub left right))
+  | .mul => some fun left right => .ok (.float (Binary64.mul left right))
+  | .div => some (checkedFloatDivisor .div Binary64.div)
+  | .floorDiv => some (checkedFloatDivisor .floorDiv Binary64.floorDiv)
+  | .mod => some (checkedFloatDivisor .mod Binary64.mod)
+  | _ => none
+
+def applyFloatOperation (op : BinaryOp) (left right : Value) : Result Value := do
+  let some compute := floatOperation op | .error (.binaryType op)
+  let coerce : Value → Result UInt64
+    | .float bits => .ok bits
+    | .int value => coerceFloat value
+    | _ => .error (.binaryType op)
+  compute (← coerce left) (← coerce right)
+
+/-- Go converts an integer dividend even when the reached divisor has the
+wrong type. `none` denotes a reached divisor outside the scalar carrier. -/
+def applyIntDivision (dividend : Int) (divisor : Option Value) : Result Value := do
+  let left ← coerceFloat dividend
+  match divisor with
+  | some (.int right) => checkedFloatDivisor .div Binary64.div left (← coerceFloat right)
+  | some (.float right) => checkedFloatDivisor .div Binary64.div left right
+  | _ => .error (.binaryType .div)
+
 def applyBinary : BinaryOp → Value → Value → Result Value
   | op@(.eq), lhs, rhs | op@(.ne), lhs, rhs | op@(.lt), lhs, rhs
   | op@(.le), lhs, rhs | op@(.gt), lhs, rhs | op@(.ge), lhs, rhs =>
@@ -176,6 +214,7 @@ def applyBinary : BinaryOp → Value → Value → Result Value
   | .add, .int lhs, .int rhs => .ok (.int (lhs + rhs))
   | .sub, .int lhs, .int rhs => .ok (.int (lhs - rhs))
   | .mul, .int lhs, .int rhs => .ok (.int (lhs * rhs))
+  | .div, .int lhs, rhs => applyIntDivision lhs (some rhs)
   | .floorDiv, .int lhs, .int rhs =>
     if rhs = 0 then .error (.zeroDivisor .floorDiv) else .ok (.int (lhs.fdiv rhs))
   | .mod, .int lhs, .int rhs =>
@@ -188,6 +227,8 @@ def applyBinary : BinaryOp → Value → Value → Result Value
   | .bitAnd, .int lhs, .int rhs => .ok (.int (IntegerBits.bitAnd lhs rhs))
   | .bitXor, .int lhs, .int rhs => .ok (.int (IntegerBits.bitXor lhs rhs))
   | .bitOr, .int lhs, .int rhs => .ok (.int (IntegerBits.bitOr lhs rhs))
+  | op, lhs@(.float _), rhs@(.float _) | op, lhs@(.int _), rhs@(.float _)
+  | op, lhs@(.float _), rhs@(.int _) => applyFloatOperation op lhs rhs
   | op, _, _ => .error (.binaryType op)
 
 /-- Absent entries include declared bindings that have yet to receive a value. -/

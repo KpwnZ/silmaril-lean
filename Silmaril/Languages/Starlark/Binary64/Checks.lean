@@ -70,7 +70,7 @@ example (input : Numeric.Ieee754.F64) :
   negZero ≠ posZero ∧ posNaN ≠ negNaN ∧ Builtin.resolve "float" = none ∧
     applyBinary .eq negZero posZero = .ok (.bool true) ∧
     applyBinary .eq posNaN negNaN = .ok (.bool true) ∧
-    applyBinary .add negZero posZero = .error (.binaryType .add)
+    applyBinary .add negZero posZero = .ok posZero
 
 private def compareInBody (op : BinaryOp) (lhs rhs : Value) : Except Failure Value :=
   runFunctionBody [] [("x", lhs), ("y", rhs)] (.ret (some (.binary op (.read "x") (.read "y"))))

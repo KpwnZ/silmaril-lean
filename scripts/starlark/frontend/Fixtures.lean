@@ -63,6 +63,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
     comparisonControls comparisonProfileControls comparisonSyntaxControls
     stringRangeMembershipControls sequenceOrderingControls
     arithmeticExpressionControls arithmeticExpressionProfileControls
+    floatExpressionControls
     bitwiseExpressionControls bitwiseExpressionProfileControls
     frozenStoreLabel frozenStoreSource
     subscriptAssignmentSyntax)
@@ -225,6 +226,7 @@ private def patternLoadCollisionFixture : Json :=
 
 private def storeExpected : StoreResult → String × String
   | .published value => ("publication", toString value)
+  | .publishedFloat _ => ("publication", "")
   | .operandFailure => ("runtime", "len: value of type int has no len")
   | .invalidReceiver => ("runtime", "int value does not support item assignment")
   | .indexType => ("runtime", "got list, want int")
@@ -270,8 +272,12 @@ private def storeObservation (control : StoreControl) : Json :=
 
 private def simpleStoreFixture (control : StoreControl) : Json :=
   let (phase, want) := storeExpected control.expected
+  let extra := match control.expected with
+    | .publishedFloat bits =>
+      [("floatBits", toJson (if bits == 0x7ff8000000000000 then "nan" else toString bits.toNat))]
+    | _ => []
   Json.mkObj [("name", toJson control.name), ("source", toJson control.source), ("accepts", toJson true),
-    ("module", Json.mkObj [("phase", toJson phase), ("want", toJson want), ("store", storeObservation control)])]
+    ("module", Json.mkObj ([("phase", toJson phase), ("want", toJson want), ("store", storeObservation control)] ++ extra))]
 
 private def frozenStoreFixture (control : StoreControl) (preload : Bool := false) : Json :=
   let (phase, want) := storeExpected control.expected
@@ -305,7 +311,8 @@ public def main (args : List String) : IO Unit := do
       ("accepts", toJson true), ("module", moduleObservation control.expected)]
   let stores := subscriptControls ++ addIndexControls ++ indexedArithmeticControls ++ nameAugmentControls ++
     moduleIndexedControls ++ subscriptReadControls ++ sliceReadControls ++ comparisonControls ++
-    stringRangeMembershipControls ++ sequenceOrderingControls ++ arithmeticExpressionControls ++ bitwiseExpressionControls
+    stringRangeMembershipControls ++ sequenceOrderingControls ++ arithmeticExpressionControls ++ bitwiseExpressionControls ++
+    floatExpressionControls
   let profiles := subscriptReadProfileControls ++ sliceReadProfileControls ++ comparisonProfileControls ++
     arithmeticExpressionProfileControls ++ bitwiseExpressionProfileControls
   let profileFixtures := profiles.toArray.map fun (name, source, phase, want) =>

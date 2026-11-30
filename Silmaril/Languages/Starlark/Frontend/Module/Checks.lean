@@ -120,12 +120,18 @@ private theorem startsWith_eq_prefix (source pattern : String) :
 
 attribute [local cbv_eval] Modules.Resolve.compileBody.eq_def readExpr_eq startsWith_eq_prefix
 
--- Reduce through actual UTF-8 parsing, normalization, checked resolution, and publication.
-example : observe success = some (.exportedInt 7) := by cbv
-example : observe runtimeFailure = some (.missingArgument "x") := by cbv
-example : observe validationFailure = some (.undefinedName "missing") := by cbv
-example : observe defaultExport = some (.exportedInt 7) := by cbv
-example : observe namedCollision = some (.multipleValues "x") := by cbv
+-- Reduce the parser structurally before using equations for well-founded
+-- resolution and execution. This avoids generating parser matcher equations.
+local macro "checkModuleSource" : tactic => `(tactic|
+  (unfold observe runUtf8 parseUtf8
+   conv in (parseFileUtf8 _) => reduce
+   cbv))
+
+example : observe success = some (.exportedInt 7) := by checkModuleSource
+example : observe runtimeFailure = some (.missingArgument "x") := by checkModuleSource
+example : observe validationFailure = some (.undefinedName "missing") := by checkModuleSource
+example : observe defaultExport = some (.exportedInt 7) := by checkModuleSource
+example : observe namedCollision = some (.multipleValues "x") := by checkModuleSource
 
 end
 
@@ -150,8 +156,7 @@ private def frontendDiagnostic (source : String) : Option Diagnostic :=
   | .error (.frontend diagnostic) => some diagnostic
   | _ => none
 
-example : frontendDiagnostic "out = f(1 / 2)" =
-    some ⟨.unsupported .operator, ⟨⟨10, 1, 11⟩, ⟨11, 1, 12⟩⟩⟩ := by decide +kernel
+example : frontendDiagnostic "out = f(1 / 2)" = none := by decide +kernel
 
 example : frontendDiagnostic "out = f(x=7, 8)" =
     some ⟨.callOrder .positionalAfterNamed, ⟨⟨13, 1, 14⟩, ⟨14, 1, 15⟩⟩⟩ := by decide +kernel

@@ -60,6 +60,7 @@ private def lowerExpr (span : Span) : SourceExpr →
     return .conditional (← lowerExpr span test) (← lowerExpr span yes) (← lowerExpr span no)
   | .logical op left right => return .logical op (← lowerExpr span left) (← lowerExpr span right)
   | .int value => pure (.scalar (.int value))
+  | .float bits => pure (.scalar (.float bits))
   | .read name => pure (.scalar (.read name))
 
 private def lowerStmt (span : Span) : SourceStmt → Except Diagnostic Modules.Resolve.Statement

@@ -848,16 +848,16 @@ alias. The normalized binary64 controls cover NaNs through both carriers.
 
 [Agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Value profiles](starlark-lists.md#list-and-tuple-equality-and-membership) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Pinned Go precedence](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/syntax/parse.go#L644-L692)
 
-### Integer arithmetic expressions
+### Integer and binary64 arithmetic expressions
 
 Ordinary module and function expressions admit the following levels, from
 strongest to weakest. Parentheses can group subexpressions at any level.
 
 | Level | Operators | Checked operands |
 | --- | --- | --- |
-| Unary | `+x`, `-x`, `~x` | An integer |
-| Multiplicative | `*`, `//`, `%` | Two integers |
-| Additive | `+`, `-` | Two integers |
+| Unary | `+x`, `-x`, `~x` | An integer or float for signs, an integer for complement |
+| Multiplicative | `*`, `/`, `//`, `%` | Two numeric operands |
+| Additive | `+`, `-` | Two numeric operands |
 | Shift | `<<`, `>>` | An integer and a checked integer count |
 | Bitwise AND | `&` | Two integers |
 | Bitwise XOR | `^` | Two integers |
@@ -869,7 +869,8 @@ in the table bind more tightly than comparisons, membership, `not`, `and`,
 `or` and conditional expressions. Kernel-checked frontend controls inspect
 the normalized trees for these groupings. Literal signs retain their
 constant lowering. The standalone scalar parser shares these operator levels.
-Module parameter defaults retain their existing checked profile.
+Module defaults retain their existing grammar for calls and also share the
+expanded scalar expressions.
 [Frontend controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Go precedence](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/syntax/parse.go#L628-L698)
 
 `scalarOp_agrees` connects ordered operand lowering and lexical resolution
@@ -896,16 +897,41 @@ arbitrary width. The checked evaluator records a type error for a noninteger
 count. Go gives a count-specific diagnostic when the left operand is an integer.
 [Core arithmetic spec](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#arithmetic-operations) · [Go count and resource checks](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1097-L1114) · [Signed bit lemmas](../../Silmaril/Languages/Starlark/IntegerBits/Thms.lean) · [Shift formulas](../../Silmaril/Languages/Starlark/Thms.lean)
 
-Float literals and `/` remain outside the text profile. Go also provides
-binary64 arithmetic, converts mixed integer operands to binary64 and can
-reject an integer too large for that
-conversion. Checked ordinary arithmetic excludes float operands, string and
-collection concatenation and repetition, string `%` formatting, and the set
-and dictionary carriers of Go's bitwise tokens. Arithmetic over strings
-or collections can parse with the admitted tokens and reaches a type error
-after operand evaluation. Indexed
-and name augmentation retain their own rules, including in-place list `+=`.
-[Core spec](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#arithmetic-operations) · [Pinned Go operators](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L748-L1025) · [Binary64 profile](starlark-builtins.md#resolved-binary64-values)
+A decimal float literal may use a leading or trailing point and an optional
+signed `e` or `E` exponent. The lexer constructs an exact rational from its
+coefficient and exponent, then rounds once to binary64, nearest with ties to
+even. It rejects literals that round to infinity, as pinned Go does. For
+nonzero coefficients the checked lexer additionally requires the absolute
+decimal exponent, after adjusting for fractional digits, to be at most
+4096. For example, pinned Go accepts `1e-5000` as positive zero and the
+checked lexer rejects it. Unary minus flips the sign bit, including on zero.
+
+`/` returns a float for every numeric operand pair. The other five arithmetic
+operators produce an integer for two integer operands and a float when either
+operand is a float. Before floating arithmetic, each integer is converted
+independently to nearest-even binary64. Conversion rejects magnitudes at or
+above the overflow midpoint, while arithmetic on finite operands can produce
+infinity. For integer-left `/`, pinned Go checks that conversion even when
+the reached right value has the wrong type. All three division/remainder
+operators reject either sign of zero in the divisor after coercion.
+`//` floors the rounded binary64 quotient. `%` first uses an exact
+truncating dyadic remainder, then adds the divisor with nearest-even rounding
+when the remainder is nonzero and the operands are on opposite sides of zero.
+An exact zero remainder keeps the dividend sign.
+
+The numeric proofs characterize the conversion cutoff, results of finite
+addition, subtraction, multiplication and division, the floor of a reached
+finite quotient, and the remainder adjustment. The operator agreement
+theorem includes NaNs, infinities and the exact reached state for operand,
+coercion, type and zero-divisor errors. The pinned Go controls compare all
+non-NaN results as raw 64-bit encodings, including signed zeros and
+subnormals. They compare NaNs by classification because the checked model
+uses a canonical encoding for arithmetic and Go's NaN sign and payload
+can differ. String and collection concatenation and repetition, string
+`%` formatting, and set and dictionary carriers of bitwise tokens are
+outside this scalar matrix. Indexed and name augmentation keep their
+integer and in-place list rules.
+[Core spec](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#arithmetic-operations) · [Pinned Go operators](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L748-L1025) · [Pinned Go remainder](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L534-L552) · [Numeric proofs](../../Silmaril/Languages/Starlark/Binary64/Arithmetic/Thms.lean) · [Binary64 value profile](starlark-builtins.md#resolved-binary64-values)
 
 ### Calls in list displays
 
@@ -1063,8 +1089,8 @@ open. [Loader theorem](../../Silmaril/Languages/Starlark/Frontend/Module/Loader/
 | --- | --- |
 | Module statements | Name assignment, including a parenthesized name target, `pass`, and scalar expression statements. Newlines and semicolons separate simple statements. A final semicolon is allowed. |
 | Function statements | The same simple statements, bare and valued `return`, and nested multiline `if`, `elif`, and `else` suites. Missing `else` lowers to `pass`. The module entry rejects top-level `if` and `return`. |
-| Operands | ASCII names, parenthesized scalar expressions, and arbitrary-precision decimal, `0o`/`0O` octal, and `0x`/`0X` hexadecimal integers. Lexical resolution handles the names `None`, `True`, and `False`. |
-| Precedence | Strongest first are unary `+`/`-`/`~`, `*`/`//`/`%`, `+`/`-`, `<<`/`>>`, `&`, `^`, `\|`, comparisons, unary `not`, `and`, `or`, and `a if test else b`. Arithmetic, bitwise and logical binaries associate left, comparisons are non-associative, and conditionals associate right in the `else` branch. |
+| Operands | ASCII names, parenthesized scalar expressions, and arbitrary-precision decimal, `0o`/`0O` octal, and `0x`/`0X` hexadecimal integers, plus checked decimal binary64 literals. Lexical resolution handles the names `None`, `True`, and `False`. |
+| Precedence | Strongest first are unary `+`/`-`/`~`, `*`, `/`, `//`, `%`, `+`/`-`, `<<`/`>>`, `&`, `^`, `\|`, comparisons, unary `not`, `and`, `or`, and `a if test else b`. Arithmetic, bitwise and logical binaries associate left, comparisons are non-associative, and conditionals associate right in the `else` branch. |
 
 `unsupported feature` identifies a boundary such as an inline suite, parameter
 with a default, nested definition, or a call suffix. Later syntax in that
@@ -1149,8 +1175,9 @@ reports those errors at its source boundary.
 - Extend the expression profile with attributes, the remaining operator
   levels, additional comparison carriers, comprehensions and lambdas.
 - Finish literal validation and decoding for strings, bytes, escapes, and
-  floats. Add Unicode letter and decimal-digit classification for identifiers
-  and carry nested source locations through the eventual module adapter.
+  decimal literal spellings beyond the checked exponent budget. Add Unicode
+  letter and decimal-digit classification for identifiers and carry nested
+  source locations through the eventual module adapter.
 
 [spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#lexical-elements
 [layout-spec]: https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#special-tokens

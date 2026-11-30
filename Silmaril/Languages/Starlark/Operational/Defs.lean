@@ -9,6 +9,7 @@ namespace Silmaril.Languages.Starlark
 /-- Big-step evaluation with explicit failure and short-circuit rules. -/
 inductive Eval (frame : Frame) : ResolvedExpr → Result Value → Prop where
   | int {n : Int} : Eval frame (.int n) (.ok (.int n))
+  | float {bits : UInt64} : Eval frame (.float bits) (.ok (.float bits))
   | read {ref : Ref} : Eval frame (.read ref) (frame.read ref)
   | unary {op : UnaryOp} {arg : ResolvedExpr} {a : Value} :
       Eval frame arg (.ok a) → Eval frame (.unary op arg) (applyUnary op a)
