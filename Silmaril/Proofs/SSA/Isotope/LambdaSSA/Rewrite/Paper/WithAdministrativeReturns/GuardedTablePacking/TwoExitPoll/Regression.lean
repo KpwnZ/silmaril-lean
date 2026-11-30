@@ -1,6 +1,8 @@
 module
 
 
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Thms
+
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Outline.Thms
 
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Thms
@@ -1451,6 +1453,91 @@ example (q : Bool) (r : Except Pending.RequestTag TwoExitPoll.Result) (w : Word)
   change (r,w) ∉ (Pending.plan (nestedClosed q).row (spinPlan 4 3)).outcomes
   rw [spinPlan, Pending.plan_stop, unitAction, Pending.spin_empty _ rfl]
   exact Set.notMem_empty _
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+private def nestedUnit (q : Bool) : Pending.UnitTable 3 3 where
+  opcode i := i == 2
+  query i := if i == 2 then q else true
+  reply i tag pl := if i == 2 then .jump 0 else if tag then .exit 2 pl else .jump 3
+
+private def nestedSeed (b : Bool) : RetainedBit.ResidualAction 3 3 :=
+  .jump (if b then 2 else 1)
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+private def outlinedUnit (q : Bool) : Pending.UnitTable 4 3 where
+  opcode i := i == 0 || i == 3
+  query i := if i == 0 || i == 3 then q else true
+  reply i tag pl := if i == 0 || i == 3 then .jump 0 else if tag then .exit 2 pl else .jump 1
+
+private def outlinedSeed (b : Bool) : RetainedBit.ResidualAction 4 3 :=
+  .jump (if b then 3 else 2)
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example (q : Bool) : WithPhaseUniformity.Eqv false [Bit] (nestedProbe q).source
+    ((nestedUnit q).enter nestedSeed) (Bits 3) := by
+  let rows := (nestedClosed q).row
+  let initial (b : Bool) : RetainedBit.ResidualAction 4 3 := .jump ((nestedClosed q).index (0,b))
+  let f : Fin 4 → Fin (Pending.Outline.size rows+1) :=
+    Fin.cases 0 (fun i => if i = 2 then Pending.Outline.workerTag rows
+      (Pending.Outline.index rows (lastRequest q))
+      else Pending.Outline.baseTag rows ((nestedClosed q).index (0,i == 1)))
+  exact ((nestedClosed q).collapse_replay 0).trans
+    ((WithPhaseUniformity.ofTablePacking false (Pending.Outline.outline_replay rows initial)).trans
+      (Pending.selected_map_replay f (nestedUnit q).row
+        (fun j => (Pending.Outline.flat rows j).plan) (by intro j; fin_cases j <;> cases q <;> rfl)
+        nestedSeed (fun b => (initial b).map (Pending.Outline.baseTag rows))
+        (by intro b; cases b <;> rfl)).symm)
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example (q : Bool) : WithPhaseUniformity.Eqv false [Bit] (outlinedProbe q).source
+    ((outlinedUnit q).enter outlinedSeed) (Bits 3) := by
+  let c := outlinedClosed q
+  let f : Fin 5 → Fin 7 := Fin.cases 0
+    (fun i => if i == 0 || i == 3 then c.index (1,false) else c.index (0,i == 2))
+  exact (c.collapse_replay 0).trans
+    (Pending.selected_map_replay f (outlinedUnit q).row c.row
+      (by intro j; fin_cases j <;> cases q <;> rfl) outlinedSeed (fun b => .jump (c.index (0,b)))
+      (by intro b; cases b <;> rfl)).symm
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : Pending.Check.compare (nestedUnit false) (outlinedUnit false) nestedSeed outlinedSeed = true := by
+  decide
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : Pending.Check.compare (nestedUnit false) (outlinedUnit true) nestedSeed outlinedSeed = false := by
+  decide
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : Pending.Check.compare (nestedUnit false) (outlinedUnit false) nestedSeed
+    (fun b => if b then .exit 1 false else outlinedSeed b) = false := by decide
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+private def revisits : Pending.UnitTable 1 3 where
+  opcode _ := true
+  query _ := true
+  reply _ tag pl := if tag then .exit 2 pl else .jump 1
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : Pending.Check.compare revisits revisits (fun _ => .jump 1) (fun _ => .jump 1) = true := by decide
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+private def changedQueryWitness : Pending.Check.Witness 3 :=
+  ⟨false,FreeMonoid.of (event false true (false,false)),.pending true false,true⟩
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : Pending.Check.counterexample (nestedUnit false) (outlinedUnit true) nestedSeed outlinedSeed =
+    some changedQueryWitness := rfl
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : changedQueryWitness.Distinguishes (nestedUnit false) (outlinedUnit true) nestedSeed outlinedSeed :=
+  Pending.Check.counterexample_sound rfl
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : Pending.Check.counterexample revisits revisits (fun _ => .jump 0) (fun _ => .exit 2 true) =
+    some ⟨false,1,.returned 2 true,false⟩ := rfl
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : Pending.Check.counterexample revisits revisits (fun _ => .jump 1) (fun _ => .jump 1) = none := rfl
 
 end MixedSilentCycles
 
