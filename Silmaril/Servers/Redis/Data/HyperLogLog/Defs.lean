@@ -188,9 +188,16 @@ private def addAll (sparseMaxBytes : Nat) (registers : Registers) (elements : Li
 
 private def emptyString : Bytes := magic ++ [1] ++ List.replicate 11 0 ++ [127, 255]
 
-private def validHeader (bytes : Bytes) : Bool :=
+/-- The HLL string header check, including the exact length for dense encoding. -/
+@[no_expose]
+def validHeader (bytes : Bytes) : Bool :=
   headerBytes ≤ bytes.length && bytes.take 4 == magic &&
     (bytes[4]? == some 1 || (bytes[4]? == some 0 && bytes.length == headerBytes + denseBytes))
+
+/-- Sparse opcodes must consume the payload and span exactly 16384 registers. -/
+@[no_expose]
+def validSparsePayload (payload : Bytes) : Bool :=
+  (decodeSparse registerCount [] payload).isSome
 
 private def pfadd (sparseMaxBytes : Nat) (store : Store) (key : Key) (elements : List Bytes) :
     Option (Response × Store) :=

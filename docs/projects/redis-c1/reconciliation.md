@@ -1,5 +1,8 @@
 # Redis C1 coverage reconciliation (post-#6503 / #6527 / #6541)
 
+The [PFADD wire profile](experimental/wire-hyperloglog.md) records the
+subsequent increment, current cumulative counts and the LCS boundary.
+
 Reconciles the pinned Redis Open Source **8.12.0 GA** baseline ([reference.json](reference.json), [inventory.json](inventory.json), [coverage.toml](coverage.toml)) against `origin/main` (`618a17eccf`; last Redis merge `#6541` at `64a869059d`) after three cumulative A2 increments merged on top of the [#6494](https://github.com/hiloopai/silmaril-lean/pull/6494) reconciliation (`b5acfa25cf`):
 
 - **A2 Phase 7 — [#6503](https://github.com/hiloopai/silmaril-lean/pull/6503)** (`Data.ResponseAdapter`, `ArrayArgv`, `WireHistory.Arrays`, `WireExec.Arrays`): response-error adapter seam + bounded sparse arrays `ARSET`/`ARMSET`/`ARGET`/`ARMGET`/`ARGETRANGE`/`ARDEL`/`ARDELRANGE`/`ARLEN`/`ARCOUNT` (+9 first-byte routes, +9 argv shapes, +9 typed entries).
