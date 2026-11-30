@@ -19,7 +19,7 @@ open OpenCall (seq overwrite)
 
 /-- Freshness also keeps the peer outside the new local heaplet.
 Only the new token and local cell can add private facts. -/
-private theorem entry_policy {programT programS : OpenCall.Program} {allowed : Sparse.Place → Prop}
+theorem entry_policy {programT programS : OpenCall.Program} {allowed : Sparse.Place → Prop}
     {scalarRel : OpenCall.ScalarRel} {resultRel : OpenCall.ResultRel} {view : HeapletView}
     {owners : CallMap} {s : Sparse.State} {loc : Location} {old : Sparse.NumericTag}
     {block : Block} {argFT argFS argGT argGS : Source.Result} {p : Sparse.Place}

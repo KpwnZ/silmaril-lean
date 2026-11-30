@@ -58,18 +58,59 @@ post-`f` activation and later phases.
 [Source safety transport](https://github.com/hiloopai/silmaril-lean/pull/6338)
 [Physical adapter](pldi25-example18-two-slot-adapter.md)
 
-For safety and return matching from the initial pools under all mixed
-schedules, the next proof needs a relation retaining the paired
-remaining prefixes and the remaining related peer script. It must
-match each physical selection while deriving target readiness from
-source safety. In particular it must cover a peer that binds or
-returns before the main reaches Reserved. For fair-divergence
-transfer from literal entry, the match must also cover each active
-source slot across the round containing the handoff and connect the
-remaining selections to the adapter's contiguous round alignment.
-The scope here is singleton-root entry and a finite, no-fork peer
-on a disjoint block. Alias-aware activation, arbitrary peers,
-Iris, and contextual refinement are outside this result.
+## Matching every physical selection
+
+`PrefixPools` holds the paired remaining literal prefixes and their
+Reserved endpoints, the remaining related peer script, and both
+operational permits. `literal_paired` derives this invariant at the
+two InitCall pools with twelve main selections remaining. It obtains
+the disjointness policy from the initial public view, the already
+allocated peer byte, and the callee write policy.
+
+`prefix_step` inverts an actual `Scheduled.Step` at the selected slot.
+A main selection consumes one certified head on each side. A peer
+store uses the actual store inversion, replays the remaining prefixes
+after the respective overwrites, and updates their Reserved endpoint
+relation. A poison-discard let advances to the next store or to the
+empty return without changing shared state. The peer may return while
+the main is still in entry. Every such selection is matched at the
+same index by one physical source step.
+
+At zero remaining main selections, `safe_handoff` derives the
+adapter relation and its source safety from any matched source
+schedule and the initial combined-runtime safety premise.
+`physicalSimulation` joins the two cases in a single simulation on
+`Scheduled.Step`. During entry, the unselected slot retains its
+rank. After entry, the source continuation grammar converts
+combined-runtime safety to Activation safety. The adapter's readiness
+and the combined-step inversion identify actual target steps as
+Activation steps. Matched source steps lift back to the combined
+runtime and preserve the source grammar. The post-entry per-slot
+rank therefore supplies the strict decrease on a stutter.
+
+The simulation matches every finite mixed target schedule in order
+with `MatchesSchedule`. `init_call_adequacy` derives target pool safety
+from literal source pool safety and matches returns in either slot
+without further source completion. At slot zero the observation
+includes the published byte and call erasure. At slot one it observes
+the empty return.
+
+`match_fair_rounds` applies the physical round theorem to the same
+relation from literal entry. A source round selects every slot active
+at its start, and corresponds to a contiguous nonempty interval of
+target rounds starting from round zero. A round can include the entry
+handoff. Synchronous returns and the per-slot rank allow the coverage
+proof to continue across the handoff without projecting either slot
+away. This yields the fair-divergence implication in
+`init_call_adequacy`.
+
+The scope is singleton-root entry, related installed straight-line
+callees, and one finite no-fork peer script over a disjoint public
+byte. The initial source pool safety and the operational write
+permits are explicit premises. Alias-aware activation, arbitrary
+peers, Iris, and contextual refinement are outside this result.
+[Simulation statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/Simulation/Thms.lean)
+[Literal entry statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/Simulation/Init/Thms.lean)
 
 ## Frozen artifact
 
