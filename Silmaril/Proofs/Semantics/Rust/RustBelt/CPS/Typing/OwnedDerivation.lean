@@ -736,7 +736,7 @@ theorem extract_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
     rw [product_slot_own layout owning]
     exact tctx_extract_merge_own_prod E L (env.close p) owner.allocation packed _ _ packedNonempty components
 
-private theorem extract_inputs_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
+theorem extract_inputs_interp (E : ExternalCtx) (L : LocalCtx) (env : Environment)
     {T inputs : OwnedDerivation.Context} (take : ExtractInputs T inputs) :
     TypeCtxIncl E L (Context.interp (GF := GF) env T) (Context.interp env inputs) := by
   induction take with
@@ -747,6 +747,15 @@ private theorem extract_inputs_interp (E : ExternalCtx) (L : LocalCtx) (env : En
     have all := tctx_extract_ctx_hasty E L (env.close p) slot.own (extract_interp E L env head) tail
     rw [hasty_interp_cons _ _ _ _ (extract_hasty head)]
     simpa only [TypeCtxExtractCtx, List.append_nil] using all
+  | @blocked p κ ty T rest inputs take _ ih =>
+    let entry : TypeCtxEntry GF := (Slot.blockedBox κ ty).entry (env.close p)
+    have perm : (Context.interp env T).Perm (entry :: Context.interp env rest) :=
+      interp_perm env take
+    have moveToEnd (tail : TypeCtx GF) : (entry :: tail).Perm (tail ++ [entry]) :=
+      List.perm_append_comm (l₁ := [entry]) (l₂ := tail)
+    exact tctx_incl_trans E L (tctx_incl_perm E L (perm.trans (moveToEnd _)))
+      (tctx_incl_trans E L (tctx_incl_frame_r E L [entry] ih)
+        (tctx_incl_perm E L (moveToEnd _).symm))
 
 private theorem argument_paths {n : Nat} {scope : List String} (names : Vector String n)
     (slots : Vector Slot n) (bound : ∀ p ∈ names.toList, p ∈ scope) :
@@ -757,7 +766,7 @@ private theorem argument_paths {n : Nat} {scope : List String} (names : Vector S
     Vector.mem_toList_iff.mpr (Vector.mem_iff_getElem.mpr ⟨i, hi, rfl⟩)
   simpa using PathBound.var (bound _ memberName)
 
-private theorem interp_arguments {n : Nat} (env : Environment) (names : Vector String n)
+theorem argument_context_interp {n : Nat} (env : Environment) (names : Vector String n)
     (slots : Vector Slot n) (args : Vector Value n)
     (values : ∀ (i : Nat) (hi : i < n), env.close (.var names[i]) = args[i].toExpr) :
     Context.interp (GF := GF) env (argumentContext names slots) = ownedInputs slots args := by
@@ -1244,7 +1253,7 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L} (derivation :
         fun p hp mem => paramFresh p hp (List.mem_cons_of_mem _ (names.mem_iff.mp mem))
       have typed := contIH C (env ++ bindings) (extended_argument_names env params args names)
         (continuations_extend matching bindings) (argument_paths params slots (fun p hp => List.mem_append_left _ hp))
-      rw [interp_arguments _ params slots args (close_parameter env params args distinct fresh)] at typed
+      rw [argument_context_interp _ params slots args (close_parameter env params args distinct fresh)] at typed
       rw [← instantiate_continuation_norec env label params cont k args closedParam] at typed
       exact typed
   | @letContRec L entryL localCont n scope T label cont next params slots labelFresh distinct paramFresh contDeriv nextDeriv contIH nextIH =>
@@ -1273,7 +1282,7 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L} (derivation :
       have typed := contIH (ownedEntry entryL slots k :: C) (env ++ bindings ++ [(label, k)])
         (extended_names (env ++ bindings) label k argNames) provides
         (argument_paths params slots (fun p hp => List.mem_cons_of_mem _ (List.mem_append_left _ hp)))
-      rw [interp_arguments _ params slots args values, ← instantiate_continuation env label params cont k args] at typed
+      rw [argument_context_interp _ params slots args values, ← instantiate_continuation env label params cont k args] at typed
       exact typed
   | @jumpLocal L entryL localCont n scope T label slots vars bound _ lookup lifetimes take =>
     obtain ⟨k, targetValue, present⟩ := continuation_lookup_interp matching lookup
@@ -1286,7 +1295,7 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L} (derivation :
       simpa using values i hi
     rw [close_app, targetValue, code]
     have extract := extract_inputs_interp (GF := GF) E entryL env take
-    rw [interp_arguments env vars slots args values] at extract
+    rw [argument_context_interp env vars slots args values] at extract
     iapply typed_body_lifetime_incl E lifetimes C
     iapply typed_body_tctx_incl E entryL C extract
     exact typed_body_jump E C (ownedEntry entryL slots k) args present
