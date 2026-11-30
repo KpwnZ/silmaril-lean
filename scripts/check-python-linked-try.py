@@ -268,7 +268,7 @@ def cases(upstream):
     lines = raw.splitlines(keepends=True)
     yield "".join(lines[:9]) + "\n" + lines[-1], "#guard (compile pythonSource).isOk"
     yield "".join(lines[:16]) + "\n" + lines[-1], "#guard (compile pythonSource).isOk"
-    yield raw, "#guard !(compile pythonSource).isOk"
+    yield raw, "#guard (compile pythonSource).isOk"
 
 
 if __name__ == "__main__":
@@ -284,4 +284,4 @@ if __name__ == "__main__":
         STOCK["INTAKE"]["check_lean_batch"](fixture_path, fixture_path.with_suffix(".lean"), fixtures, LEAN,
                                             extra_imports=STOCK["IMPORTS"])
     print(json.dumps({"cpython": "3.13.5", "controls": len(fixtures) - 3,
-                      "compiled_pin_prefix": 16, "full_pin_admitted": False}))
+                      "compiled_pin_prefix": 16, "full_pin_admitted": True}))

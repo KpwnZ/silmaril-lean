@@ -49,7 +49,7 @@ theorem entrySize {α β : Type} [SizeOf α] [SizeOf β] {entries : List (α × 
 /-- Check explicit keyword names at every call, including unreachable operands. -/
 @[expose] def Expr.validateCalls : Expr → Except CallStaticError Unit
   | .atom _ => .ok ()
-  | .list elements | .tuple elements => elements.attach.forM fun element => do
+  | .list elements | .tuple elements | .scalarOp _ elements => elements.attach.forM fun element => do
     have := List.sizeOf_lt_of_mem element.property
     element.val.validateCalls
   | .dict entries => entries.attach.forM fun ⟨(key, value), member⟩ => do
@@ -76,7 +76,7 @@ theorem entrySize {α β : Type} [SizeOf α] [SizeOf β] {entries : List (α × 
     test.validateCalls
     yes.validateCalls
     no.validateCalls
-  | .logical _ left right => do
+  | .logical _ left right | .compare _ left right => do
     left.validateCalls
     right.validateCalls
 termination_by expression => sizeOf expression

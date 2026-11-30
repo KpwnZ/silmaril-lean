@@ -331,6 +331,7 @@ func checkListComparison() {
 	}
 	nine, nineFloat := wrap(zero), wrap(negZero)
 	ten, tenFloat := starlark.Tuple{nine}, starlark.Tuple{nineFloat}
+	nan, otherNaN, infinity := fromBits(0x7ff8000000000021), fromBits(0xfff0000000000001), fromBits(0x7ff0000000000000)
 	checkComparisonCases([]comparisonCase{
 		{"numeric aliases through list and tuple", syntax.EQL, left, right, true, false},
 		{"mixed nested list membership", syntax.IN, left, list(list(), right), true, false},
@@ -350,6 +351,11 @@ func checkListComparison() {
 		{"first mismatch skips depth exhaustion", syntax.EQL, list(zero, ten), list(one, tenFloat), false, false},
 		{"list membership restarts the budget", syntax.IN, nineFloat, list(nine), true, false},
 		{"negated list membership preserves depth error", syntax.NOT_IN, tenFloat, list(ten), false, true},
+		{"equal NaNs skip to the first difference", syntax.LT, list(nan, zero), list(otherNaN, one), true, false},
+		{"aliased NaN list reaches its equal length", syntax.LE, ints, ints, true, false},
+		{"selected NaN orders above infinity", syntax.GT, starlark.Tuple{nan}, starlark.Tuple{infinity}, true, false},
+		{"nested order at the limit", syntax.LT, nine, wrap(one), true, false},
+		{"ordering prefix exceeds recursion budget", syntax.LT, ten, tenFloat, false, true},
 	})
 
 	actual, expected := list(one), list(one, two)
@@ -358,7 +364,7 @@ func checkListComparison() {
 		`actual == (actual.append(2), expected)[1]`, starlark.StringDict{"actual": actual, "expected": expected})
 	require(err == nil && value == starlark.True && actual.Len() == 2 && actual.Index(1) == two,
 		fmt.Sprintf("comparison after right operand mutation: %v (%v)", value, err))
-	fmt.Println("PASS list equality and membership, mixed nesting, live mutation, and cycle depth including aliases")
+	fmt.Println("PASS list equality, membership and ordering, mixed nesting, live mutation, NaN, and cycle depth including aliases")
 }
 
 func checkDictionaryComparison() {
@@ -493,6 +499,41 @@ func checkDictionaryMembership() {
 	fmt.Println("PASS Go dictionary membership, operand effects, numeric keys, and raw lookup error suppression")
 }
 
+func checkRangeMembership() {
+	target, err := starlark.Eval(&starlark.Thread{}, "range-membership.star", "range(-2, 3)", nil)
+	require(err == nil, fmt.Sprint(err))
+	for _, tc := range []struct {
+		name string
+		bits uint64
+		want starlark.Bool
+		fail bool
+	}{
+		{"integral", 0x3ff0000000000000, true, false},
+		{"negative start", 0xc000000000000000, true, false},
+		{"negative zero", 0x8000000000000000, true, false},
+		{"exclusive stop", 0x4008000000000000, false, false},
+		{"positive fraction truncates", 0x3ffc000000000000, true, false},
+		{"negative fraction truncates", 0xbffc000000000000, true, false},
+		{"positive infinity", 0x7ff0000000000000, false, true},
+		{"negative infinity", 0xfff0000000000000, false, true},
+		{"NaN", 0x7ff8000000000021, false, true},
+	} {
+		for _, op := range []syntax.Token{syntax.IN, syntax.NOT_IN} {
+			result, err := starlark.Binary(op, fromBits(tc.bits), target)
+			want := tc.want
+			if op == syntax.NOT_IN {
+				want = !want
+			}
+			if tc.fail {
+				require(err != nil && strings.Contains(err.Error(), "left operand, not float"), fmt.Sprint(err))
+			} else {
+				require(err == nil && result == want, fmt.Sprintf("%s %s: %v (%v)", tc.name, op, result, err))
+			}
+		}
+	}
+	fmt.Println("PASS Go range membership truncates finite floats and rejects infinities and NaN")
+}
+
 func main() {
 	checkUnary()
 	checkEqualityAndKeys()
@@ -502,5 +543,6 @@ func main() {
 	checkListComparison()
 	checkDictionaryComparison()
 	checkDictionaryMembership()
+	checkRangeMembership()
 	checkConversionOverflow()
 }

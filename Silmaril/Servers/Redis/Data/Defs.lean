@@ -1,16 +1,36 @@
 module
 
 public import Silmaril.Servers.Redis.Defs
+public import Silmaril.Servers.Redis.Data.Hash.Value
+public import Silmaril.Servers.Redis.Data.SortedSets.Value.Defs
 public import Silmaril.Servers.Redis.Data.Stream.Value
 
 @[expose] public section
 
 namespace Silmaril.Servers.Redis.Data
 
-/-- Logical values in a single database. A stored list has a leftmost element. -/
+/-- An enumeration of the members of a stored set. Enumeration order is unobservable. -/
+structure SetMembers where
+  members : List Bytes
+  nonempty : members ≠ []
+  distinct : members.Nodup
+  deriving DecidableEq, Repr
+
+/-- Occupied slots of a logical sparse array, in strictly increasing index order.
+Stored arrays have at least one slot, and each index is below `2 ^ 64 - 1`.
+An empty byte string is an occupied slot. -/
+structure SparseArray where
+  entries : List (Nat × Bytes)
+  deriving DecidableEq, Repr
+
+/-- Logical values in a single database. A stored stream can have no live entries. -/
 inductive Value where
   | string (bytes : Bytes)
   | list (head : Bytes) (tail : List Bytes)
+  | hash (value : HashValue)
+  | memberSet (value : SetMembers)
+  | sortedSet (value : SortedSets.SortedSet)
+  | array (value : SparseArray)
   | stream (value : Stream.Value)
   deriving DecidableEq, Repr
 
@@ -43,6 +63,9 @@ inductive Command where
 inductive Error where
   | wrongType
   | invalidInteger
+  | hashValueNotInteger
+  | incrementOverflow
+  | integerOutOfRange
   | offsetOutOfRange
   | stringTooLarge
   | noSuchKey
@@ -53,6 +76,16 @@ inductive Error where
   | zeroRank
   | invalidPositionCount
   | invalidMaxLen
+  | setLimitOutOfRange
+  | invalidBitValue
+  | invalidBitOpSourceCount
+  | decrementOverflow
+  | invalidHyperLogLogString
+  | invalidScore
+  | nanScoreResult
+  | zaddNXAndXX
+  | zaddNXGTOrLT
+  | zaddIncrArity
   | streamZeroID
   | streamIDExhausted
   | streamIDNotIncreasing
@@ -68,6 +101,7 @@ inductive Reply where
   | integer (value : Int)
   | array (items : List Reply)
   | nullArray
+  | score (value : SortedSets.Score)
   deriving BEq, Repr
 
 abbrev Response := Except Error Reply

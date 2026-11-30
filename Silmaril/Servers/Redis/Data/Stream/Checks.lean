@@ -1,6 +1,7 @@
 module
 
 import Silmaril.Servers.Redis.Data.Stream.Thms
+import Silmaril.Servers.Redis.Data.Arrays.Defs
 
 namespace Silmaril.Servers.Redis.Data.Stream
 
@@ -88,5 +89,28 @@ example : Data.step Limits.default live (.lpop key) = (.error .wrongType, live) 
 example : (Data.step Limits.default live (.set key [])).2 key = some (.string []) := rfl
 
 example : (Data.step Limits.default retained (.del key [key])).1 = .ok (.integer 1) := rfl
+
+private def rejectsOtherType (value : Data.Value) : Prop :=
+  let store := empty.write key (some value)
+  step store (.xadd key first true) = (.error .wrongType, store) ∧
+  step store (.xlen key) = (.error .wrongType, store) ∧
+  step store (.xrange key .minimum .maximum (some 0)) = (.error .wrongType, store) ∧
+  step store (.xrevrange key .maximum .minimum) = (.error .wrongType, store) ∧
+  step store (.xdel key first.id []) = (.error .wrongType, store)
+
+example : rejectsOtherType (.hash ⟨[([], [])], by decide, by decide⟩) :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+example : rejectsOtherType (.memberSet ⟨[[]], by decide, by decide⟩) :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+example : rejectsOtherType (.sortedSet ⟨[⟨[], ⟨0, by decide, by decide⟩⟩], by decide, by decide⟩) :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+example : rejectsOtherType (.array ⟨[(2, []), (4, [255])]⟩) := ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+example : Arrays.step retained (.arget key 0) = (.error .wrongType, retained) := rfl
+
+example : Arrays.step retained (.arset key 0 [] []) = (.error .wrongType, retained) := rfl
 
 end Silmaril.Servers.Redis.Data.Stream

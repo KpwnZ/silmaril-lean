@@ -1,0 +1,45 @@
+schema = 1
+status = "experimental"
+release = "8.12.0"
+server_commit = "215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2"
+reference = "reference.json"
+inventory = "inventory.json"
+typed_families = ["data-bindings-hash.toml", "data-bindings-hash-counted.toml"]
+profile = "experimental/hash-argv.md"
+upstream_refinement = "unproved"
+
+[model]
+defs = "Silmaril/Servers/Redis/HashArgv/Defs.lean"
+theorems = "Silmaril/Servers/Redis/HashArgv/Thms.lean"
+kernel_examples = "Silmaril/Servers/Redis/HashArgv/Checks.lean"
+framing = "Silmaril.Servers.Redis.Wire.readFrame"
+grammar = "Silmaril.Servers.Redis.HashArgv.Parses"
+decoder = "Silmaril.Servers.Redis.HashArgv.decode"
+driver = "Silmaril.Servers.Redis.HashArgv.driveFrame"
+handlers = ["Silmaril.Servers.Redis.Data.Hash.execute", "Silmaril.Servers.Redis.Data.Hash.Counted.step"]
+
+[empirical]
+kind = "shared Wire parser and typed handler compared to the pinned binary"
+runtime_pin = "reference.json#runtime.image"
+runner = "tests/servers/redis-data/check_hash_argv.py"
+model_observer = "tests/servers/redis-data/HashArgvDifferential.lean"
+command = "python3 -B tests/servers/redis-data/check_hash_argv.py"
+encodings = ["listpack", "hashtable"]
+observations = ["RESP2 replies including rejection text", "logical type and contents of fixture keys", "total key count"]
+lean_checks = ["operation identifiers", "exact unconsumed byte suffix"]
+
+[forms]
+hset = "HSET key field value [field value ...]"
+hmset = "HMSET key field value [field value ...]"
+hsetnx = "HSETNX key field value"
+hget = "HGET key field"
+hmget = "HMGET key field [field ...]"
+hexists = "HEXISTS key field"
+hdel = "HDEL key field [field ...]"
+hlen = "HLEN key"
+hstrlen = "HSTRLEN key field"
+hgetall = "HGETALL key"
+hkeys = "HKEYS key"
+hvals = "HVALS key"
+hgetdel = "HGETDEL key FIELDS numfields field [field ...]"
+hsetex = "HSETEX key [options] FIELDS numfields field value [field value ...] [options], with at most one FNX/FXX and one KEEPTTL across both positions"

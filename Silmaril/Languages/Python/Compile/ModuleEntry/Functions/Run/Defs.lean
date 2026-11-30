@@ -19,11 +19,30 @@ open Core.Closure (CodeRef Frame Heap Layout RuntimeError Slot Value)
 open Core.Closure.Executor (Body CodeTable Event)
 open Core.Module.Functions (Invocation Session TopFunction)
 
+structure Attribute where
+  receiver : String
+  field : String
+
+def Attribute.lower {layout : Layout} (read : Attribute) : Core.Closure.Executor.Operand layout :=
+  .readAttribute (.global read.receiver) read.field
+
+def Attribute.read (heap : Heap) (globals : Core.Closure.Executor.GlobalLookup) (read : Attribute) :
+    Except Core.Closure.Failure Value := do
+  let some receiver := globals read.receiver | throw (.defined (.nameError read.receiver))
+  Core.Closure.Class.readAttribute heap receiver read.field
+
+def Attribute.name (read : Attribute) : String := read.receiver ++ "." ++ read.field
+
+def lowerAttribute {scope : Scope} (read : AttributeRead scope) : Attribute :=
+  ⟨read.receiver, read.field⟩
+
 inductive Argument where
   | scalar (operand : Core.Module.Functions.Operand)
   | dictionaryGet (test : Core.Module.Dictionary.Get)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
   | call (name : String) (arguments : List Core.Module.Functions.Operand)
+  | attribute (read : Attribute)
+  | attributeCall (read : Attribute) (arguments : List Core.Module.Functions.Operand)
 
 inductive Instruction (scope : Scope) where
   | scalar (action : ModuleEntry.Action scope)
@@ -50,6 +69,10 @@ inductive Instruction (scope : Scope) where
   /-- The source plan places this call immediately after the matching publication. -/
   | adjacentKeywordDiscard (name : String) (value : Int)
   | nestedCall (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Argument)
+  | chainedCall (destination : Core.Module.Functions.Destination) (factory : String)
+      (inputs : List Core.Module.Functions.Operand) (arguments : List Argument)
+  | bindAttribute (name : String) (read : Attribute)
+  | attributeCall (destination : Core.Module.Functions.Destination) (read : Attribute) (arguments : List Argument)
 
 abbrev Instruction.assertSequenceLength {scope : Scope} (test : SequenceLengthTest scope) : Instruction scope :=
   .assertIntegerBuiltin test.toIntegerBuiltin
@@ -89,6 +112,8 @@ def callArgument? {scope : Scope} : CallArgument scope → Option Argument
   | .value (.scalar .none_) => some (.scalar (.literal .none))
   | .value operand => (callValue? operand).map .scalar
   | .call name _ operands => (operands.mapM callValue?).map (.call name)
+  | .attribute read => some (.attribute (lowerAttribute read))
+  | .attributeCall read operands => (operands.mapM callValue?).map (.attributeCall (lowerAttribute read))
 
 def destination {scope : Scope} : Functions.Destination scope → Core.Module.Functions.Destination
   | .discard => .discard
@@ -168,6 +193,18 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) : L
     let some arguments := operands.mapM callArgument? | throw .callOperand
     let (instructions, blocks) ← lowerInstructions tree next rest
     return (.nestedCall (destination target) name arguments :: instructions, blocks)
+  | .chainedCall target factory _ inputs operands :: rest => do
+    let some first := inputs.mapM callValue? | throw .callOperand
+    let some arguments := operands.mapM callArgument? | throw .callOperand
+    let (instructions, blocks) ← lowerInstructions tree next rest
+    return (.chainedCall (destination target) factory first arguments :: instructions, blocks)
+  | .bindAttribute name _ read :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest
+    return (.bindAttribute name (lowerAttribute read) :: instructions, blocks)
+  | .attributeCall target read operands :: rest => do
+    let some arguments := operands.mapM callArgument? | throw .callOperand
+    let (instructions, blocks) ← lowerInstructions tree next rest
+    return (.attributeCall (destination target) (lowerAttribute read) arguments :: instructions, blocks)
   | .define name _ child parameters code keywordDefault :: rest => do
     let layout := frameLayout child.scope
     if captures : layout.captures = 0 then
@@ -218,7 +255,7 @@ def embed : Core.Module.Value → Value
   | .none => .none
 
 def seed (globals : Core.Module.Globals) (heap : Heap := .empty) : Session :=
-  ⟨fun name => (globals.lookup name).map embed, heap, .empty⟩
+  ⟨fun name => (globals.lookup name).map embed, heap, .empty, .missing⟩
 
 inductive Completion where
   | normal
@@ -235,8 +272,9 @@ def tupleBinding (session : Session) : Option Core.Module.TupleDispatch.TypeBind
   (session.globals "tuple").map fun
     | .none => .noneValue
     | .int _ | .bool _ | .float64 _ | .text _ | .tuple _ | .tupleObject _
-    | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .stockObject _ => .nonCallable
-    | .exceptionClass _ | .function _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => .outsideProfile
+    | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObject _ => .nonCallable
+    | .linkedInstance _ => .nonCallable
+    | .exceptionClass _ | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => .outsideProfile
 
 def tupleLookup (session : Session) : TupleChain.Lookup :=
   ⟨fun _ => tupleBinding session, fun name => (session.globals name).map TupleChain.Compared.ofClosure⟩
@@ -298,11 +336,15 @@ def Argument.emit {layout : Layout} (destination : Fin layout.locals) (next : Bo
   | .dictionaryDisplay entries => .storeDictionary destination entries next
   | .call name arguments => .call (.local destination) (.readGlobal name)
       (arguments.map Core.Module.Functions.Operand.lower) next
+  | .attribute read => .store (.local destination) read.lower next
+  | .attributeCall read arguments => .call (.local destination) read.lower
+      (arguments.map Core.Module.Functions.Operand.lower) next
 
 /-- Save the outer callable first and evaluate each argument once in source
 order. The scratch slots are private to this frame and use no shared cells. -/
-def prepareNestedCall (session : Session) (destination : Core.Module.Functions.Destination)
-    (name : String) (arguments : List Argument) : Invocation :=
+def prepareNestedCallWith (session : Session) (destination : Core.Module.Functions.Destination)
+    (arguments : List Argument)
+    (prepare : {layout : Layout} → Slot layout → Body layout → Body layout) : Invocation :=
   let layout : Layout := ⟨arguments.length + 2, 0, 0⟩
   let callee : Slot layout := .local ⟨0, by change 0 < arguments.length + 2; omega⟩
   let result : Slot layout := .local ⟨1, by change 1 < arguments.length + 2; omega⟩
@@ -311,7 +353,18 @@ def prepareNestedCall (session : Session) (destination : Core.Module.Functions.D
   let invoke := Body.call result (.read callee) (slots.map fun slot => .read (.local slot)) (.ret (.read result))
   let body := (slots.zip arguments).foldr (fun (slot, argument) next => argument.emit slot next) invoke
   let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
-  ⟨session.globals, destination, .running session.heap frame (.store callee (.readGlobal name) body) [], session.lists⟩
+  ⟨session.globals, destination, .running session.heap frame (prepare callee body) [],
+    session.lists, session.classBuilder⟩
+
+def prepareNestedCall (session : Session) (destination : Core.Module.Functions.Destination)
+    (name : String) (arguments : List Argument) : Invocation :=
+  prepareNestedCallWith session destination arguments fun callee body => .store callee (.readGlobal name) body
+
+/-- Finish the factory call into the private callee slot before any outer operands. -/
+def prepareChainedCall (session : Session) (destination : Core.Module.Functions.Destination)
+    (factory : String) (inputs : List Core.Module.Functions.Operand) (arguments : List Argument) : Invocation :=
+  prepareNestedCallWith session destination arguments fun callee body =>
+    .call callee (.readGlobal factory) (inputs.map Core.Module.Functions.Operand.lower) body
 
 inductive State (scope : Scope) where
   | ready (session : Session) (instructions : List (Instruction scope))
@@ -340,7 +393,7 @@ def Completion.isPythonError : Completion → Bool
 def raiseValue : Value → ExceptionalTry.RaiseValue
   | .exceptionClass kind => .stockClass kind
   | .exceptionInstance value => .exceptionInstance value
-  | .function _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => .otherCallable
+  | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => .otherCallable
   | _ => .nonCallable
 
 def raiseText? : Value → Option Core.Text
@@ -441,6 +494,7 @@ def operandFailure : Core.Closure.Failure → Completion
   | .unsupportedStockAttributeStore => .executorFault .unsupportedStockAttributeStore
   | .unsupportedAssertionMessage => .executorFault .unsupportedAssertionMessage
   | .unsupportedCallable => .executorFault .unsupportedCallable
+  | .unsupportedClass => .executorFault .unsupportedClass
 
 def bindTuple (session : Session) (name : String) (items : List Core.Closure.GlobalTupleItem)
     (trackClosed : Bool := false) : Except Completion Session :=
@@ -564,6 +618,16 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
       ([], .calling (session.prepareCall .discard (.readGlobal name) [.literal (.int value)]) rest)
     | .nestedCall destination name arguments =>
       ([], .calling (prepareNestedCall session destination name arguments) rest)
+    | .chainedCall destination factory inputs arguments =>
+      ([], .calling (prepareChainedCall session destination factory inputs arguments) rest)
+    | .bindAttribute name read =>
+      ([], match read.read session.heap session.globals with
+      | .ok value => .ready (session.bindGlobal name value) rest
+      | .error failure => .finished session (operandFailure failure))
+    | .attributeCall destination read arguments =>
+      let invocation := prepareNestedCallWith session destination arguments fun callee body =>
+        .store callee read.lower body
+      ([], .calling invocation rest)
   | .calling invocation rest =>
     let (log, residual) := invocation.runPrefix table 1
     (log, match residual.finish? with

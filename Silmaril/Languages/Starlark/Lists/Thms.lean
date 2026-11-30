@@ -7,6 +7,7 @@ public import Silmaril.Languages.Starlark.Lists.Operational.Defs
 import Silmaril.Proofs.Languages.Starlark.Lists.Dictionary
 import Silmaril.Proofs.Languages.Starlark.Lists.Eval
 import Silmaril.Proofs.Languages.Starlark.Lists.Freeze
+import Silmaril.Proofs.Languages.Starlark.Lists.Range
 
 public section
 
@@ -22,6 +23,11 @@ theorem eval_iff_denote {α : Type} (code : Code α) (state : State) (out : Outc
 theorem RangeValue.slice_atOffset (span offsets : RangeValue) (index : Int) :
     (span.slice offsets).atOffset index = span.atOffset (offsets.atOffset index) := by
   simp only [RangeValue.atOffset, RangeValue.slice, Int.add_mul, Int.mul_assoc, Int.add_assoc]
+
+/-- Congruence and bounds select exactly the integers exposed by valid range offsets. -/
+theorem RangeValue.contains_iff (span : RangeValue) (value : Int) :
+    span.contains value = true ↔ ∃ offset : Nat, offset < span.length ∧ span.atOffset offset = value :=
+  Proofs.Languages.Starlark.Lists.range_contains_iff span value
 
 /-- Freezing is the unique pointwise update prescribed by live graph reachability. -/
 theorem freezes_iff_freeze (heap : Heap) (roots : List Address) (after : Heap) :

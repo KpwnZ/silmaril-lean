@@ -1,0 +1,61 @@
+name: Life universality source check
+
+on:
+  pull_request:
+    paths: &life_paths
+      - '.github/workflows/life-universality.yml'
+      - 'Silmaril/Automata/CA/**'
+      - 'Silmaril/Proofs/Automata/CA/**'
+      - 'tests/automata/life-universality/**'
+      - 'lakefile.toml'
+      - 'lake-manifest.json'
+      - 'lean-toolchain'
+  push:
+    branches: [main]
+    paths: *life_paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    # A cache-free build on the standard runner took about 90 minutes.
+    timeout-minutes: 150
+    env:
+      LEAN_NUM_THREADS: 2
+      LAKE_ARTIFACT_CACHE: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            Silmaril/Automata/CA
+            Silmaril/Proofs/Automata/CA
+            tests/automata/life-universality
+      - uses: leanprover/lean-action@f061402b660e0c34644504b324e830f2991d4865 # v1.6.1
+        with:
+          auto-config: "false"
+          build: "false"
+          test: "false"
+          lint: "false"
+          use-mathlib-cache: "false"
+          use-github-cache: "false"
+      - name: Verify the retained source pin
+        shell: bash
+        run: |
+          url=$(jq -er '.packages[] | select(.name == "LeanTheory") | .url' lake-manifest.json)
+          rev=$(jq -er '.packages[] | select(.name == "LeanTheory") | .rev' lake-manifest.json)
+          tag=refs/tags/lean-theory-life-72c23d1-silmaril.1
+          retained=$(git ls-remote --exit-code "$url" "$tag^{}" | cut -f1)
+          test "$retained" = "$rev"
+          test ! -e .lake/packages/LeanTheory
+          lake env true
+          test "$(git -C .lake/packages/LeanTheory rev-parse HEAD)" = "$rev"
+          test ! -e .lake/packages/LeanTheory/.lake/build
+          echo "Fetched LeanTheory source $rev (retained by $tag)."
+      - name: Build exact Life universality from source
+        run: lake build --no-cache --wfail +Silmaril.Automata.CA.Life.Universality.Thms
+      - name: Audit private declaration bodies
+        run: lake env lean -DautoImplicit=false -DwarningAsError=true tests/automata/life-universality/Audit.lean

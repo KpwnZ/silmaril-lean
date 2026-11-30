@@ -47,6 +47,12 @@ def RangeValue.length (span : RangeValue) : Nat :=
 def RangeValue.atOffset (span : RangeValue) (offset : Int) : Int :=
   span.start + offset * span.step
 
+/-- Test whether the value has an exact nonnegative stride offset below the length. -/
+def RangeValue.contains (span : RangeValue) (value : Int) : Bool :=
+  let distance := value - span.start
+  let offset := distance / span.step
+  decide (distance % span.step = 0 ∧ 0 ≤ offset ∧ offset < (span.length : Int))
+
 /-- Compose a range with its normalized slice offsets without enumerating either. -/
 def RangeValue.slice (span offsets : RangeValue) : RangeValue :=
   ⟨span.atOffset offsets.start, span.atOffset offsets.stop, offsets.step * span.step,
@@ -172,6 +178,9 @@ inductive Error where
   | invalidSliceUTF8
   | assignmentTarget
   | integerAddType (left right : Value)
+  | augmentedType (op : AugmentedOp) (left right : Value)
+  | augmentedArithmetic (error : Starlark.RuntimeError)
+  | scalarOperation (error : Starlark.RuntimeError)
   | appendTarget
   | frozen (address : Address)
   | activeIteration (address : Address)
@@ -182,6 +191,8 @@ inductive Error where
   | unhashableKey (value : Value)
   | comparisonType (left right : Value)
   | membershipTarget (value : Value)
+  | stringMembershipNeedle (value : Value)
+  | rangeMembershipNeedle (value : Value)
   | comparisonDepth
   | missingKey (key : Value)
   | duplicateKey (key : Value)
@@ -345,6 +356,21 @@ def fromExcept {α : Type} : Except Error α → Meaning α
   | .ok value => pure value
   | .error error => throw error
 
+/-- The shared scalar operations lifted to the value and error types of the heap language. -/
+inductive ScalarOp where
+  | unary (op : UnaryOp)
+  | binary (op : BinaryOp)
+  deriving DecidableEq, Repr
+
+def ScalarOp.eval : ScalarOp → List Value → Starlark.Result Starlark.Value
+  | .unary op, [.scalar operand] => Starlark.applyUnary op operand
+  | .unary op, _ => .error (.unaryType op)
+  | .binary op, [.scalar left, .scalar right] => Starlark.applyBinary op left right
+  | .binary op, _ => .error (.binaryType op)
+
+def ScalarOp.apply (op : ScalarOp) (operands : List Value) : Meaning Value :=
+  fromExcept (((op.eval operands).map Value.scalar).mapError Error.scalarOperation)
+
 /-- The string profile only admits well-formed UTF-8. -/
 def decodeString (bytes : ByteArray) (invalid : Error) : Except Error Value :=
   match String.fromUTF8? bytes with
@@ -493,6 +519,7 @@ def appendAt (address : Address) (value : Value) : Meaning Value := do
 
 inductive ComparisonOp where
   | eq | ne | mem | notMem
+  | ordered (op : OrderOp)
   deriving DecidableEq, Repr
 
 /-- Resolved syntax indexed by the type of its result. The list element spine,
@@ -513,6 +540,7 @@ inductive Code : Type → Type where
   | index (receiver index : Code Value) : Code Value
   | slice (operands : Code (List Value)) : Code Value
   | compare (op : ComparisonOp) (left right : Code Value) : Code Value
+  | scalarOp (op : ScalarOp) (operands : Code (List Value)) : Code Value
   | append (receiver argument : Code Value) : Code Value
   | pass : Code Unit
   | eval (expr : Code Value) : Code Unit

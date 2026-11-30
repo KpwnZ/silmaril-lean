@@ -2,7 +2,9 @@ module
 
 import Lean.Data.Json.FromToJson
 import Silmaril.Servers.Redis.Data.Stream.Defs
+import Silmaril.Servers.Redis.Data.Arrays.Defs
 meta import Silmaril.Servers.Redis.Data.Stream.Defs
+meta import Silmaril.Servers.Redis.Data.Arrays.Defs
 
 open Lean (Json toJson)
 open Silmaril.Servers.Redis (Bytes Key)
@@ -40,6 +42,7 @@ private def jsonReply : Reply → Json
   | .integer value => toJson value
   | .array items => toJson (items.attach.map fun ⟨item, _⟩ => jsonReply item)
   | .nullArray => Json.mkObj [("nullArray", .bool true)]
+  | .score value => Json.mkObj [("binary64", toJson value.bits.toNat)]
 
 private def jsonError : Error → String
   | .wrongType => "WRONGTYPE Operation against a key holding the wrong kind of value"
@@ -59,19 +62,42 @@ private def jsonValue : Option Value → Json
   | none => .null
   | some (.string value) => Json.mkObj [("string", jsonBytes value)]
   | some (.list head tail) => Json.mkObj [("list", toJson ((head :: tail).map jsonBytes))]
-  | some (.stream value) => Json.mkObj [
-    ("stream", toJson (value.entries.map (jsonReply ∘ Stream.Entry.reply))),
-    ("lastGenerated", .str value.lastGenerated.token)]
+  | some (.hash hash) => Json.mkObj [("hash", toJson (hash.entries.map fun (field, value) =>
+      [jsonBytes field, jsonBytes value]))]
+  | some (.memberSet set) => Json.mkObj [("set", toJson (set.members.map jsonBytes))]
+  | some (.sortedSet zset) => Json.mkObj [("sortedSet", toJson (zset.entries.map fun entry =>
+      [Json.mkObj [("bulk", jsonBytes entry.member)],
+       Json.mkObj [("binary64", toJson entry.score.bits.toNat)]]))]
+  | some (.array array) => Json.mkObj [("array", toJson (array.entries.map fun (index, slot) =>
+      [toJson index, jsonBytes slot]))]
+  | some (.stream stream) => Json.mkObj [
+      ("stream", toJson (stream.entries.map fun entry =>
+        (entry.id.token, entry.fields.map fun (field, value) => (jsonBytes field, jsonBytes value)))),
+      ("lastGenerated", .str stream.lastGenerated.token)]
 
 private structure Sample where
   args : List Bytes
-  step : Store → Response × Store
+  step : Store → Json × Store
+
+private def dataSample (args : List Bytes) (handle : Store → Response × Store) : Sample :=
+  ⟨args, fun store =>
+    let (reply, next) := handle store
+    (jsonResponse reply, next)⟩
 
 private def stream (command : Stream.Command) : Sample :=
-  ⟨argv command, (Stream.step · command)⟩
+  dataSample (argv command) (Stream.step · command)
 
 private def legacy (args : List Bytes) (command : Command) : Sample :=
-  ⟨args, (step Limits.default · command)⟩
+  dataSample args (step Limits.default · command)
+
+private def array (args : List Bytes) (command : Arrays.Command) : Sample :=
+  ⟨args, fun store =>
+    let (reply, next) := Arrays.step store command
+    let encoded := match reply with
+      | .ok value => jsonReply value
+      | .error .wrongType => jsonResponse (.error .wrongType)
+      | .error reason => .str s!"unexpected array fixture error: {repr reason}"
+    (encoded, next)⟩
 
 private def key : Key := [0, 255]
 private def other : Key := []
@@ -95,8 +121,8 @@ private def samples : List Sample := [
   stream (.xrange other (.id .max true) .maximum (some (2 ^ 63))),
   stream (.xrevrange other (.id .min true) .minimum),
   stream (.xadd key first), stream (.xadd key second true),
-  ⟨[bytes "XADD", key, bytes "1", bytes "field", bytes "value"],
-    (Stream.step · (.xadd key third))⟩,
+  dataSample [bytes "XADD", key, bytes "1", bytes "field", bytes "value"]
+    (Stream.step · (.xadd key third)),
   stream (.xadd key fourth), stream (.xadd key fourth), stream (.xadd key second),
   stream (.xlen key), stream (.xrange key .minimum .maximum),
   stream (.xrange key .minimum .maximum (some 1)), stream (.xrange key .minimum .maximum (some 0)),
@@ -111,7 +137,7 @@ private def samples : List Sample := [
   legacy [bytes "GET", key] (.get key), legacy [bytes "MGET", key, other] (.mget key [other]),
   legacy [bytes "LPUSH", key, bytes "v"] (.lpush key (bytes "v") []),
   stream (.xdel key fourth.id [fourth.id, .min]),
-  ⟨[bytes "XDEL", key, bytes "1"], (Stream.step · (.xdel key third.id []))⟩,
+  dataSample [bytes "XDEL", key, bytes "1"] (Stream.step · (.xdel key third.id [])),
   stream (.xadd key fourth), stream (.xdel key first.id [second.id, first.id]),
   stream (.xlen key), stream (.xrange key .minimum .maximum),
   stream (.xrevrange key .maximum .minimum (some 0)), stream (.xadd key fourth true),
@@ -120,7 +146,17 @@ private def samples : List Sample := [
   stream (.xrevrange key .maximum (.id .max true)), stream (.xdel key largest.id [largest.id]),
   stream (.xadd key first), stream (.xadd key { first with id := .min }),
   legacy [bytes "DEL", key, key] (.del key [key]), stream (.xadd key first),
-  legacy [bytes "SET", key, bytes "str"] (.set key (bytes "str")), stream (.xlen key)]
+  legacy [bytes "SET", key, bytes "str"] (.set key (bytes "str")), stream (.xlen key),
+  legacy [bytes "DEL", other] (.del other []),
+  array [bytes "ARMSET", other, bytes "2", [], bytes "4", [255]]
+    (.armset other 2 [] [(4, [255])]),
+  stream (.xadd other first true), stream (.xlen other),
+  stream (.xrange other .minimum .maximum (some 0)),
+  stream (.xrevrange other .maximum .minimum), stream (.xdel other first.id []),
+  legacy [bytes "DEL", key] (.del key []), stream (.xadd key first),
+  stream (.xdel key first.id []),
+  array [bytes "ARGET", key, bytes "0"] (.arget key 0),
+  array [bytes "ARSET", key, bytes "0", []] (.arset key 0 [] [])]
 
 public def main : IO Unit := do
   let mut store := Store.empty
@@ -129,7 +165,7 @@ public def main : IO Unit := do
     store := next
     IO.println <| (Json.mkObj [
       ("argv", toJson (sample.args.map jsonBytes)),
-      ("reply", jsonResponse reply),
+      ("reply", reply),
       ("store", toJson ([key, other].map fun k =>
         Json.mkObj [("key", jsonBytes k), ("value", jsonValue (store k))]))
     ]).compress

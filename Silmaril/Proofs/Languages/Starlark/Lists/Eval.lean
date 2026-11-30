@@ -67,6 +67,7 @@ theorem eval_denote {α : Type} (code : Code α) (state : State) :
     | ok value next =>
       simpa [denote, runBind, Outcome.resume, h] using Eval.index (h ▸ ihReceiver state) (ihIndex next)
   | slice operands ih => simpa [denote, runBind] using Eval.slice (ih state)
+  | scalarOp op operands ih => simpa [denote, runBind] using Eval.scalarOp (op := op) (ih state)
   | compare op left right ihLeft ihRight =>
     cases leftRun : denote left state with
     | error error next =>

@@ -70,31 +70,42 @@ inductive Exec (program : Program) : List DeclarationId → State → Body → O
       {receiver subscript rhs : Lowering.Expr} {error : Error} :
       ExecExpr program available s rhs (.error error t) →
       Exec program available s (.setIndexExpr receiver subscript rhs) (.error error t)
-  | addIndexExpr {available : List DeclarationId} {s t u v : State}
+  | augmentIndexExpr {available : List DeclarationId} {s t u v : State} {op : AugmentedOp}
       {receiver subscript rhs : Lowering.Expr} {target index previous : Lists.Value} {out : Outcome Lists.Value} :
       ExecExpr program available s receiver (.ok target t) →
       ExecExpr program available t subscript (.ok index u) →
       readIndex target index u = .ok previous v →
       ExecExpr program available v rhs out →
-      Exec program available s (.addIndexExpr receiver subscript rhs)
+      Exec program available s (.augmentIndexExpr op receiver subscript rhs)
         (Outcome.resume out fun value next =>
-          Outcome.resume (fromExcept (applyIntegerAdd previous value) next) fun sum next =>
-            Outcome.resume (writeIndex target index sum next) fun _ => pure .next)
-  | addIndexExprReadError {available : List DeclarationId} {s t u v : State}
+          Outcome.resume (applyIndexedAugment op previous value next) fun result next =>
+            Outcome.resume (writeIndex target index result next) fun _ => pure .next)
+  | augmentIndexExprReadError {available : List DeclarationId} {s t u v : State} {op : AugmentedOp}
       {receiver subscript rhs : Lowering.Expr} {target index : Lists.Value} {error : Error} :
       ExecExpr program available s receiver (.ok target t) →
       ExecExpr program available t subscript (.ok index u) →
       readIndex target index u = .error error v →
-      Exec program available s (.addIndexExpr receiver subscript rhs) (.error error v)
-  | addIndexExprSubscriptError {available : List DeclarationId} {s t u : State}
+      Exec program available s (.augmentIndexExpr op receiver subscript rhs) (.error error v)
+  | augmentIndexExprSubscriptError {available : List DeclarationId} {s t u : State} {op : AugmentedOp}
       {receiver subscript rhs : Lowering.Expr} {target : Lists.Value} {error : Error} :
       ExecExpr program available s receiver (.ok target t) →
       ExecExpr program available t subscript (.error error u) →
-      Exec program available s (.addIndexExpr receiver subscript rhs) (.error error u)
-  | addIndexExprReceiverError {available : List DeclarationId} {s t : State}
+      Exec program available s (.augmentIndexExpr op receiver subscript rhs) (.error error u)
+  | augmentIndexExprReceiverError {available : List DeclarationId} {s t : State} {op : AugmentedOp}
       {receiver subscript rhs : Lowering.Expr} {error : Error} :
       ExecExpr program available s receiver (.error error t) →
-      Exec program available s (.addIndexExpr receiver subscript rhs) (.error error t)
+      Exec program available s (.augmentIndexExpr op receiver subscript rhs) (.error error t)
+  | augmentNameExpr {available : List DeclarationId} {s t : State} {op : AugmentedOp}
+      {target : Binding} {rhs : Lowering.Expr} {previous : Lists.Value} {out : Outcome Lists.Value} :
+      s.read (.bound target) = .ok previous t →
+      ExecExpr program available t rhs out →
+      Exec program available s (.augmentNameExpr op target rhs)
+        (Outcome.resume out fun value next =>
+          Outcome.resume (applyAugmented op previous value next) fun result next => .ok .next (next.write target result))
+  | augmentNameExprReadError {available : List DeclarationId} {s t : State} {op : AugmentedOp}
+      {target : Binding} {rhs : Lowering.Expr} {error : Error} :
+      s.read (.bound target) = .error error t →
+      Exec program available s (.augmentNameExpr op target rhs) (.error error t)
   | assignIntegerAdd {available : List DeclarationId} {s : State} {target left right : Binding} :
       Exec program available s (.assignIntegerAdd target left right) (assignIntegerAdd target left right s)
   | evalExpr {available : List DeclarationId} {s : State} {value : Lowering.Expr}

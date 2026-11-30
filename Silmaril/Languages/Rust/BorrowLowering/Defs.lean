@@ -27,6 +27,7 @@ inductive ErrorKind where
   | duplicateLocal
   | unsupportedStatement
   | unsupportedBorrow
+  | unsupportedPath
   | expectedIdentityCall
   | unknownFunction
   | ambiguousFunction
@@ -100,7 +101,7 @@ def Plan.replayTree (plan : Plan) :
     Except TreeBorrows.Fault (TreeBorrows.State × List TreeBorrows.Observation) :=
   plan.treeInitial.run plan.treeActions
 
-/-- Resolve the built-in byte type in the closed type namespace of this fragment. -/
+/-- Resolve the built-in byte type from an unrooted single identifier. -/
 def isByteType : Ty → Bool
   | .path _ name [] => name.text == "u8" && !name.raw
   | _ => false
@@ -117,6 +118,9 @@ private def resolveReference (ctx : Context) (expr : Expr) : Except Error TreeBo
     | some (.reference tag) => .ok tag
     | some .cell => .error ⟨.expectedPlace, expr.span⟩
     | none => .error ⟨.unknownLocal, name.span⟩
+  | .sourcePath path => .error ⟨.unsupportedPath, path.span⟩
+  | .qualifiedPath path => .error ⟨.unsupportedPath, path.span⟩
+  | .rawBorrow span .. => .error ⟨.unsupportedBorrow, span⟩
   | _ => .error ⟨.expectedPlace, expr.span⟩
 
 /-- Resolve the cell itself or the dereference of a bound mutable reference. -/
@@ -128,6 +132,9 @@ def resolvePlace (ctx : Context) (expr : Expr) : Except Error TreeBorrows.Tag :=
     | some (.reference _) => .error ⟨.expectedPlace, expr.span⟩
     | none => .error ⟨.unknownLocal, name.span⟩
   | .deref _ operand => resolveReference ctx operand
+  | .sourcePath path => .error ⟨.unsupportedPath, path.span⟩
+  | .qualifiedPath path => .error ⟨.unsupportedPath, path.span⟩
+  | .rawBorrow span .. => .error ⟨.unsupportedBorrow, span⟩
   | _ => .error ⟨.expectedPlace, expr.span⟩
 
 private def namesTypeParam (param : Ident) : Ty → Bool
@@ -148,8 +155,12 @@ def isIdentity (item : FnItem) : Bool :=
 
 private def checkIdentityCall (items : List FnItem) (ctx : Context) (callee : Expr) :
     Except Error Unit := do
-  let .path span name typeArgs := unparen callee
-    | throw ⟨.expectedIdentityCall, callee.span⟩
+  let (span, name, typeArgs) ← match unparen callee with
+    | .path span name typeArgs => pure (span, name, typeArgs)
+    | .sourcePath path => throw ⟨.unsupportedPath, path.span⟩
+    | .qualifiedPath path => throw ⟨.unsupportedPath, path.span⟩
+    | .rawBorrow span .. => throw ⟨.unsupportedBorrow, span⟩
+    | _ => throw ⟨.expectedIdentityCall, callee.span⟩
   if (ctx.lookup name).isSome then
     throw ⟨.expectedIdentityCall, name.span⟩
   match items.filter (fun item => item.name.text == name.text) with
@@ -175,6 +186,9 @@ def scalar (items : List FnItem) (ctx : Context) : Expr → Except Error UInt8
     checkIdentityCall items ctx callee
     scalar items ctx arg
   | .call span _ _ => .error ⟨.expectedOneArgument, span⟩
+  | .sourcePath path => .error ⟨.unsupportedPath, path.span⟩
+  | .qualifiedPath path => .error ⟨.unsupportedPath, path.span⟩
+  | .rawBorrow span .. => .error ⟨.unsupportedBorrow, span⟩
   | expr => .error ⟨.expectedByte, expr.span⟩
 
 /-- The first statement must declare the sole cell. The optional annotation,

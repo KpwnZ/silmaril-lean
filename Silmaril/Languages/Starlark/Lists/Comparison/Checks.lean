@@ -17,6 +17,26 @@ private def result {α : Type} : Outcome α → Except Error α
   | .ok value _ => .ok value
   | .error error _ => .error error
 
+-- An integral binary64 is the same numeric value as the selected integer.
+-- Fractions and nonfinite floats fail to match, even in a nonempty range.
+#guard
+  let target := Value.range ⟨-2, 3, 1, by decide⟩
+  let has bits := evaluate #[] .mem (.scalar (.float bits)) target
+  let misses bits := evaluate #[] .notMem (.scalar (.float bits)) target
+  decide (has 0x3ff0000000000000 = .ok true ∧ has 0xc000000000000000 = .ok true ∧
+    has 0x8000000000000000 = .ok true ∧ has 0x4008000000000000 = .ok false ∧
+    misses 0x3ffc000000000000 = .ok true ∧ misses 0xbffc000000000000 = .ok true ∧
+    misses 0x7ff0000000000000 = .ok true ∧ misses 0xfff0000000000000 = .ok true ∧
+    misses 0x7ff8000000000021 = .ok true)
+
+-- The descriptor can exceed the host's integer width by orders of magnitude.
+#guard
+  let limit : Int := 10 ^ 50
+  let target := Value.range ⟨limit, -limit, -3, by decide⟩
+  decide (evaluate #[] .mem (int (limit - 3)) target = .ok true ∧
+    evaluate #[] .notMem (int (limit - 2)) target = .ok true ∧
+    evaluate #[] .notMem (int (-limit)) target = .ok true)
+
 -- Numeric normalization is lifted through separately allocated nested tuples.
 -- The equal pair also has the same canonical code and reaches the same dictionary entry.
 #guard
@@ -160,6 +180,37 @@ private def result {α : Type} : Outcome α → Except Error α
       evaluate state.heap .eq earlyLeft earlyRight] state
   result (action {}) = .ok [.ok true, .error .comparisonDepth, .ok true, .error .comparisonDepth, .ok false]
 
+-- NaNs of different payloads compare equal, so a later pair can decide.
+-- A selected NaN orders above infinity, including inside a tuple field.
+#guard
+  let nan := Value.scalar (.float 0x7ff8000000000021)
+  let otherNaN := Value.scalar (.float 0xfff0000000000001)
+  let infinity := Value.scalar (.float 0x7ff0000000000000)
+  let action : Meaning (List (Except Error Bool)) := do
+    let left ← allocate [nan, int 0]
+    let right ← allocate [otherNaN, int 1]
+    let nanTuple ← allocateTuple [nan]
+    let infTuple ← allocateTuple [infinity]
+    fun state => .ok [evaluate state.heap (.ordered .lt) left right,
+      evaluate state.heap (.ordered .le) left left,
+      evaluate state.heap (.ordered .gt) nanTuple infTuple] state
+  result (action {}) = .ok [.ok true, .ok true, .ok true]
+
+-- Nine levels leave one comparison for the decisive scalar. Extra sibling
+-- fields do not consume that budget, and a tenth descent fails when reached.
+#guard
+  let wrap := fun count field => (List.range count).foldlM (fun field _ => allocate [field]) field
+  let action : Meaning (List (Except Error Bool)) := do
+    let left ← allocate [int 0, int 0, int 0]
+    let right ← allocate [int 0, int 0, int 1]
+    let nineLeft ← wrap 8 left
+    let nineRight ← wrap 8 right
+    let tenLeft ← allocateTuple [nineLeft]
+    let tenRight ← allocateTuple [nineRight]
+    fun state => .ok [evaluate state.heap (.ordered .lt) nineLeft nineRight,
+      evaluate state.heap (.ordered .lt) tenLeft tenRight] state
+  result (action {}) = .ok [.ok true, .error .comparisonDepth]
+
 private def events : Binding := ⟨.global, "events"⟩
 private def output : Binding := ⟨.global, "output"⟩
 
@@ -235,5 +286,15 @@ example :
     denote (.compare .eq receiver right) initial = .error .comparisonDepth
       { initial with heap := #[⟨.list [.list 0], false⟩, ⟨.tuple [.scalar .none, .list 0] none, false⟩] } :=
   rfl
+
+-- A reached cycle also fails during ordering's prefix equality test. The
+-- strict order rule preserves the exact heap produced by the right operand.
+example :
+    let receiver : Expr := .read (.bound events)
+    let right : Expr := .index (.tuple (.cons (.append receiver receiver) (.cons receiver .empty)))
+      (.scalar (.int 1))
+    Eval initial (.compare (.ordered .lt) receiver right) (.error .comparisonDepth
+      { initial with heap := #[⟨.list [.list 0], false⟩, ⟨.tuple [.scalar .none, .list 0] none, false⟩] }) :=
+  (eval_iff_denote ..).mpr rfl
 
 end Silmaril.Languages.Starlark.Lists.Comparison

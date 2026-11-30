@@ -23,6 +23,34 @@ inductive BinaryOp where
   | eq | ne | lt | le | gt | ge
   deriving DecidableEq, Repr
 
+inductive OrderOp where
+  | lt | le | gt | ge
+  deriving DecidableEq, Repr
+
+def OrderOp.binaryOp : OrderOp → BinaryOp
+  | .lt => .lt
+  | .le => .le
+  | .gt => .gt
+  | .ge => .ge
+
+def OrderOp.test : OrderOp → Ordering → Bool
+  | .lt, order => order == .lt
+  | .le, order => order != .gt
+  | .gt, order => order == .gt
+  | .ge, order => order != .lt
+
+/-- Arithmetic operators admitted by the checked augmented-assignment path. -/
+inductive AugmentedOp where
+  | add | sub | mul | floorDiv | mod
+  deriving DecidableEq, Repr
+
+def AugmentedOp.binaryOp : AugmentedOp → BinaryOp
+  | .add => .add
+  | .sub => .sub
+  | .mul => .mul
+  | .floorDiv => .floorDiv
+  | .mod => .mod
+
 inductive LogicalOp where
   | and | or
   deriving DecidableEq, Repr
@@ -123,10 +151,10 @@ def comparisonResult (op : BinaryOp) (lhs rhs : Value) (order : Option Ordering)
   | .ne, some order => .ok (.bool (order != .eq))
   | .eq, none => .ok (.bool (lhs.isNone && rhs.isNone))
   | .ne, none => .ok (.bool (!(lhs.isNone && rhs.isNone)))
-  | .lt, some order => .ok (.bool (order == .lt))
-  | .le, some order => .ok (.bool (order != .gt))
-  | .gt, some order => .ok (.bool (order == .gt))
-  | .ge, some order => .ok (.bool (order != .lt))
+  | .lt, some order => .ok (.bool (OrderOp.lt.test order))
+  | .le, some order => .ok (.bool (OrderOp.le.test order))
+  | .gt, some order => .ok (.bool (OrderOp.gt.test order))
+  | .ge, some order => .ok (.bool (OrderOp.ge.test order))
   | _, _ => .error (.binaryType op)
 
 def applyBinary : BinaryOp → Value → Value → Result Value

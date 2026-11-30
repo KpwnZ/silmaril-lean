@@ -2,10 +2,37 @@ module
 
 public import Silmaril.Languages.Starlark.Lists.Comparison.Operational.Defs
 import Silmaril.Proofs.Languages.Starlark.Lists.Comparison.Agreement
+import Silmaril.Proofs.Languages.Starlark.Lists.Comparison.Ordering
+import Init.Data.String.Lemmas.Pattern.Find.String
 
 public section
 
 namespace Silmaril.Languages.Starlark.Lists.Comparison
+
+/-- A successfully equal prefix of paired fields can be dropped before ordering. -/
+theorem lexicographic_equal_prefix {α : Type} (op : OrderOp)
+    (equal order : α → α → Except Error Bool) (xs ys leftTail rightTail : List α)
+    (lengths : xs.length = ys.length)
+    (prefixEqual : ∀ pair ∈ xs.zip ys, equal pair.1 pair.2 = .ok true) :
+    lexicographic op equal order (xs ++ leftTail) (ys ++ rightTail) =
+      lexicographic op equal order leftTail rightTail :=
+  Proofs.Languages.Starlark.Lists.Comparison.lexicographic_equal_prefix
+    op equal order xs ys leftTail rightTail lengths prefixEqual
+
+/-- The first unequal pair is ordered without consulting either remaining tail. -/
+theorem lexicographic_first_difference {α : Type} (op : OrderOp)
+    (equal order : α → α → Except Error Bool) (xs ys leftTail rightTail : List α) (x y : α)
+    (lengths : xs.length = ys.length)
+    (prefixEqual : ∀ pair ∈ xs.zip ys, equal pair.1 pair.2 = .ok true)
+    (different : equal x y = .ok false) :
+    lexicographic op equal order (xs ++ x :: leftTail) (ys ++ y :: rightTail) = order x y := by
+  rw [lexicographic_equal_prefix op equal order xs ys _ _ lengths prefixEqual]
+  simp [lexicographic, different]
+
+/-- Membership recognizes a contiguous substring in the valid-string profile. -/
+theorem stringContains_true_iff (needle text : String) :
+    stringContains text (.string needle) = .ok true ↔ needle.toList <:+: text.toList := by
+  simp [stringContains]
 
 /-- Transfer ordered scans from a relational test to its exact result function. -/
 theorem scans_iff_scan {α : Type} {tests : α → Except Error Bool → Prop}
@@ -71,6 +98,12 @@ theorem containsAt_iff (heap : Heap) (depth : Nat) (needle target : Value)
     (out : Except Error Bool) :
     ContainsAt heap depth needle target out ↔ containsAt heap depth needle target = out :=
   Proofs.Languages.Starlark.Lists.Comparison.containsAt_iff heap depth needle target out
+
+/-- Bounded heap ordering agrees with the independent prefix traversal rules. -/
+theorem orderedAt_iff (heap : Heap) (op : OrderOp) (depth : Nat) (left right : Value)
+    (out : Except Error Bool) :
+    OrderedAt heap op depth left right out ↔ orderedAt heap op depth left right = out :=
+  Proofs.Languages.Starlark.Lists.Comparison.orderedAt_iff heap op depth left right out
 
 theorem tests_iff_evaluate (heap : Heap) (left right : Value) (op : ComparisonOp)
     (out : Except Error Bool) :

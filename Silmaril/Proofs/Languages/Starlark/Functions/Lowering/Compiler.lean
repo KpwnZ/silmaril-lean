@@ -59,7 +59,7 @@ private theorem advances_emit (expr : Expr) (target : Binding) :
   | atom atom =>
     rw [emit]
     exact advances_pure _
-  | list elements =>
+  | list elements | scalarOp _ elements =>
     rw [emit]
     apply advances_bind
     · apply advances_many
@@ -88,7 +88,7 @@ private theorem advances_emit (expr : Expr) (target : Binding) :
       exact advances_entry dictionary (advances_emit key) (advances_emit value)
     · intro _
       exact advances_pure _
-  | index receiver subscript =>
+  | index receiver subscript | compare _ receiver subscript =>
     rw [emit]
     refine advances_bind (advances_stage (advances_emit receiver)) ?_
     rintro ⟨_, _⟩
@@ -227,6 +227,15 @@ theorem emit_index (receiver subscript : Expr) (target : Binding) (start : Nat) 
   simp only [stages_cons]
   rfl
 
+theorem emit_compare (op : Languages.Starlark.Lists.ComparisonOp) (left right : Expr) (target : Binding) (start : Nat) :
+    ((emit (.compare op left right) target).run start).1 =
+    let parts := ((stages [left, right]).run start).1
+    let next := ((emit left (temporary start)).run (start + 1)).2
+    (parts.map Prod.fst).foldr Body.seq (assign target (.compare op (scratchRead start) (scratchRead next))) := by
+  rw [emit]
+  simp only [stages_cons]
+  rfl
+
 theorem emit_slice (receiver start stop stride : Expr) (target : Binding) (base : Nat) :
     ((emit (.slice receiver start stop stride) target).run base).1 =
     let parts := ((stages [receiver, start, stop, stride]).run base).1
@@ -238,6 +247,15 @@ theorem emit_slice (receiver start stop stride : Expr) (target : Binding) (base 
   rw [← List.mapM_map]
   change ((operands.attach.unattach.mapM stageOne >>= _) base).1 = _
   rw [List.unattach_attach]
+  rfl
+
+theorem emit_scalarOp (op : Languages.Starlark.Lists.ScalarOp) (operands : List Expr)
+    (target : Binding) (base : Nat) :
+    ((emit (.scalarOp op operands) target).run base).1 =
+    let parts := ((stages operands).run base).1
+    (parts.map Prod.fst).foldr Body.seq (assign target (.scalarOp op (operandList (parts.map Prod.snd)))) := by
+  rw [emit]
+  rw [List.mapM_subtype (g := fun expr : Expr => stage (emit expr)) (fun _ _ => rfl), List.unattach_attach]
   rfl
 
 theorem emit_call (callee : Expr) (positional : List Expr) (keywords : List (String × Expr))

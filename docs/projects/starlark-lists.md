@@ -18,8 +18,10 @@ denotation and operational rules. Resolved expressions cover the following famil
   slice reads from lists, tuples, ranges and valid UTF-8 strings, and the one-argument
   list method `append`.
 - [List and tuple equality and membership](#list-and-tuple-equality-and-membership) over the admitted recursive value profile.
+- [List and tuple ordering](#list-and-tuple-ordering) by equality along the common prefix and the first unequal pair.
 - [Dictionary equality](#dictionary-equality) by canonical keys and live values.
 - [Dictionary membership](#dictionary-membership-and-lookup-profiles) by checked key lookup.
+- [String and range membership](#string-and-range-membership) by substring search and exact stride offsets.
 
 The statement forms are name and subscript assignment, evaluation for effects,
 `pass`, and sequencing. `Lists.Iteration.Thms` adds function-body conditionals,
@@ -54,18 +56,18 @@ no address literal.
 
 ## List and tuple equality and membership
 
-`Code.compare` admits `==`, `!=`, `in` and `not in` as resolved collection
-expressions. Both operands are evaluated left to right, and an operand failure
-retains its reached state. `AtomSafe.compare` admits a comparison of two
-call-free atoms to the existing function lowering theorem. The text and checked
-module source profiles have their own operator admission rules.
+`Code.compare` admits equality, membership and ordered comparisons. Both
+operands evaluate left to right, and an operand failure retains its
+reached state. `AtomSafe.compare` admits a comparison of two call-free
+atoms. The native expression rule supports general operands, including
+calls, and the lowering theorem stages these operands once.
 [Comparisons][comparisons] · [Membership][membership] · [Resolved code](../../Silmaril/Languages/Starlark/Lists/Defs.lean)
 
 An equality test admits nested lists, tuples and dictionaries, strings and scalar values
 (`None`, Booleans, exact integers and binary64). Scalar leaves use the exact
 numeric comparator, including mixed int/float and Boolean distinctions.
 When both values belong to this profile, different types other than mixed
-numbers compare unequal. Two sequences of the same kind read their live cells
+numbers compare unequal. Equality on two sequences of the same kind reads their live cells
 left to right, check length, then test corresponding fields in order. Sequence
 membership tests each field as the left operand of equality with the needle.
 Length mismatch, first unequal field and first
@@ -83,9 +85,8 @@ operators. `eval_iff_denote` covers the exact result and whole reached state
 after evaluating both operands. A fixture compares and looks up separately
 allocated nested tuples with equal numeric leaves, and checks that their
 canonical key encodings agree. Comparison reads the actual fields, independently
-of the dictionary cache. Aggregate ordering, membership in other containers
-and source admission for these operators remain open.
-[Theorems](../../Silmaril/Languages/Starlark/Lists/Comparison/Thms.lean) · [Lean fixtures](../../Silmaril/Languages/Starlark/Lists/Comparison/Checks.lean)
+of the dictionary cache.
+[Theorems](../../Silmaril/Languages/Starlark/Lists/Comparison/Thms.lean) · [Lean fixtures](../../Silmaril/Languages/Starlark/Lists/Comparison/Checks.lean) · [UTF-8 coverage](starlark-frontend.md#comparison-membership-and-negation)
 
 The comparison budget models the pinned Go default of 10. Every reached
 equality comparison needs a positive budget, and each nested pair of sequence
@@ -99,6 +100,64 @@ or field mismatch can leave the cycle unreached. The spec gives no depth
 limit. Go’s limit is configurable. The dictionary key cache has its own
 unbounded key-match policy.
 [Go list membership and comparison][go-list-compare] · [Go sequence fields][go-slice-compare] · [Go tuple membership][go-tuple-has] · [Go depth check][go-depth] · [Paired Go controls](../../scripts/starlark/binary64/check.go) · [Dictionary key policy](starlark-builtins.md#numeric-dictionary-keys)
+
+## List and tuple ordering
+
+The core spec admits lexicographic order for same-type lists and same-type
+tuples. The checked operation reads their live cells left to right after
+both source operands evaluate. It tests corresponding fields for equality
+along the common prefix, then applies the requested operator to the first
+unequal pair. Equal paired fields leave the lengths to decide. This permits
+equal fields without an ordering, such as `None` and equal dictionaries.
+A selected unequal, incomparable pair raises a type error. A reached
+equality error propagates before an ordering can be selected. The scan
+skips all later fields after a decision and uses the existing equality
+profile, including its dictionary key policy.
+[Core comparison spec][comparisons] · [Go prefix and length rules][go-slice-compare] · [Dictionary lookup profiles](#dictionary-membership-and-lookup-profiles)
+
+Every reached pair needs a positive comparison budget. A containing sequence
+passes its budget minus one to both the field equality test and any selected
+field ordering. Each sibling uses that same reduced budget. Prefix traversal
+recurs structurally on the remaining fields. Address identity gives no
+shortcut, so recursive comparisons that follow a cycle to the budget limit
+raise a depth error. An earlier differing field or an exhausted side can
+leave a cycle unread. These rules model Go's default budget of ten.
+NaNs compare equal regardless of payload, and a selected NaN orders above
+positive infinity. The numeric controls check this through lists and tuples.
+[Go depth rule][go-depth] · [Go float comparison](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L495-L517) · [Paired Go controls](../../scripts/starlark/binary64/check.go)
+
+`lexicographic_equal_prefix` drops any successfully equal paired prefix.
+`lexicographic_first_difference` identifies the exact result of the selected
+pair for arbitrary remaining tails. `orderedAt_iff` links the independent
+traversal rules to the bounded executable operation. The existing
+`eval_iff_denote` and frontend `compare_agrees` theorems carry those results
+through operand effects, including RHS mutation visible through a left alias.
+[Ordering theorems](../../Silmaril/Languages/Starlark/Lists/Comparison/Thms.lean) · [Exact state controls](../../Silmaril/Languages/Starlark/Lists/Comparison/Checks.lean) · [UTF-8 coverage](starlark-frontend.md#comparison-membership-and-negation)
+
+## String and range membership
+
+String membership recognizes contiguous substrings, including the empty
+substring, and rejects a nonstring needle. `stringContains_true_iff` states
+the result in terms of the exact character sequence. Lean strings are valid
+UTF-8 and the search applies no Unicode normalization. Pinned Go uses byte
+substring search. Valid UTF-8 inputs yield the same matches. Go can also
+match an isolated byte fragment obtained by slicing through a code point.
+The Lean slice reports an error before that membership test.
+[Spec membership][membership] · [String theorem](../../Silmaril/Languages/Starlark/Lists/Comparison/Thms.lean) · [Pinned Go string membership](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L606-L612)
+
+Range membership checks that the needle's distance from `start` is divisible
+by the nonzero stride and that the quotient lies in `[0, length)`. It uses
+exact integers without enumerating elements. `RangeValue.contains_iff`
+characterizes a hit as equality with a valid offset, for either stride sign
+and an exclusive stop. The pinned spec describes membership as numeric
+equality to a member. The normalized rule therefore accepts an integral
+binary64 needle at its exact integer value, treats fractional and nonfinite
+numbers as misses, and rejects nonnumbers. Pinned Go truncates finite floats
+toward zero, errors on NaN or infinity, and treats any converted needle
+outside signed 32-bit bounds as a miss. Its range descriptor also uses host
+`int` arithmetic. The UTF-8 module grammar supplies integer literals. The
+binary64 oracle exercises float needles directly.
+[Spec range](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#range) · [Range theorem](../../Silmaril/Languages/Starlark/Lists/Thms.lean) · [Pinned Go range membership](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L919-L949) · [Paired binary64 controls](../../scripts/starlark/binary64/check.go)
 
 ## Dictionary equality
 
@@ -128,8 +187,7 @@ that mutates a value reachable from the left dictionary.
 [Key and comparison theorems](../../Silmaril/Languages/Starlark/Lists/Comparison/Thms.lean) · [Lean checks](../../Silmaril/Languages/Starlark/Lists/Comparison/Dictionary/Checks.lean)
 
 Value comparison uses the enclosing budget minus one. Key selection uses the
-canonical profile described below. Aggregate ordering and text admission
-remain separate.
+canonical profile described below. Dictionaries support equality only.
 [Dictionary lookup profiles](#dictionary-membership-and-lookup-profiles)
 
 ## Dictionary membership and lookup profiles
@@ -144,7 +202,8 @@ cycles. `dictionaryLookup_iff` proves agreement for the raw lookup, and
 `containsAt_iff` and `eval_iff_denote` cover the Boolean operation and the
 exact reached state. The spec identifies dictionary members as keys and
 describes unhashable key use as a dynamic error. The checked profile applies
-that error policy to membership.
+that error policy to membership, preserving the same key validation used
+for indexed lookup.
 [Spec membership][membership] · [Spec dictionary keys][dicts] · [Lookup rules](../../Silmaril/Languages/Starlark/Lists/Comparison/Operational/Defs.lean)
 
 Pinned Go `Get` hashes the query first, even for an empty table. It then

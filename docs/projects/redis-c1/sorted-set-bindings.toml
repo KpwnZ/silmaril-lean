@@ -1,0 +1,143 @@
+schema = 1
+reference = "reference.json"
+inventory = "inventory.json"
+coverage_ledger = "coverage.toml"
+batch = 2
+status = "experimental"
+upstream_refinement = "unproved"
+
+[profile]
+release = "8.12.0"
+inventory_profile = "standalone-core"
+mode = "standalone-primary"
+platform = "linux/amd64 (LP64, IEEE binary64 round-to-nearest ties-to-even)"
+observations = ["logical reply or handler error", "key presence, type and member-to-score mappings"]
+assumptions = [
+  "One finite logical database, representable sizes and counts, and no expiry, eviction, allocation failure or external mutation.",
+  "Command dispatch, transport admission, arity and token decoding precede this model. ZADD takes decoded binary64 bits, checks supported option conflicts, and refuses any NaN before lookup. ZCOUNT and BYSCORE take admitted non-NaN bounds. Rank endpoints model signed 64-bit overflow after integer decoding.",
+  "Both infinities are scores. Signed zeros compare equal and are observed as positive zero in both state and replies. Ordered results use numerical score and then unsigned member bytes, both reversed under REV.",
+  "ZRANK and ZREVRANK distinguish RESP2 null kinds. A missing key or member gives a null bulk without WITHSCORE and a null array with WITHSCORE. A found member gives an integer rank or a pair of rank and logical score.",
+]
+excluded_observations = [
+  "Byte-level admission and errors for malformed numeric strings, score bounds, arities and option tokens. The ZADD and score-bound parsing paths in Redis differ.",
+  "Encoding-specific retention of the sign of zero, score formatting, RESP3 wire shapes, protocol state and session handling.",
+  "TTL, metadata, notifications, persistence, replication, cluster, concurrency, ACLs and GEO behavior.",
+]
+
+[model]
+defs = "Silmaril/Servers/Redis/Data/SortedSets/Defs.lean"
+value = "Silmaril/Servers/Redis/Data/SortedSets/Value/Defs.lean"
+kernel_examples = "Silmaril/Servers/Redis/Data/SortedSets/Checks.lean"
+atomic = "Silmaril.Servers.Redis.Data.SortedSets.atomic"
+
+[empirical]
+kind = "sample differential check"
+runtime_pin = "reference.json#runtime.image"
+fixture = "tests/servers/redis-data/SortedSetsDifferential.lean"
+runner = "tests/servers/redis-data/check_sorted_sets.py"
+command = "python3 -B tests/servers/redis-data/check_sorted_sets.py"
+encodings = ["listpack", "btree"]
+observations = ["normalized RESP2 replies and selected error text", "type and logical contents of fixture keys after every step", "total key count", "a signed-zero probe in each encoding"]
+
+[[forms]]
+inventory_entry = "zadd"
+area = "collections"
+form = "ZADD key [NX|XX] [GT|LT] [CH] [INCR] score member [score member ...]"
+constructor = "zadd"
+coverage = "full"
+redis_source = ["src/commands/zadd.json", "src/t_zset.c", "src/object.c", "src/util.c", "tests/unit/type/zset.tcl"]
+
+[[forms]]
+inventory_entry = "zcard"
+area = "collections"
+form = "ZCARD key"
+constructor = "zcard"
+coverage = "full"
+redis_source = ["src/commands/zcard.json", "src/t_zset.c", "tests/unit/type/zset.tcl"]
+
+[[forms]]
+inventory_entry = "zscore"
+area = "collections"
+form = "ZSCORE key member"
+constructor = "zscore"
+coverage = "full"
+redis_source = ["src/commands/zscore.json", "src/t_zset.c", "src/networking.c", "tests/unit/type/zset.tcl"]
+
+[[forms]]
+inventory_entry = "zmscore"
+area = "collections"
+form = "ZMSCORE key member [member ...]"
+constructor = "zmscore"
+coverage = "full"
+redis_source = ["src/commands/zmscore.json", "src/t_zset.c", "src/networking.c", "tests/unit/type/zset.tcl"]
+
+[[forms]]
+inventory_entry = "zrank"
+area = "collections"
+form = "ZRANK key member [WITHSCORE]"
+constructor = "zrank"
+coverage = "full"
+redis_source = ["src/commands/zrank.json", "src/t_zset.c", "src/networking.c", "tests/unit/type/zset.tcl"]
+
+[[forms]]
+inventory_entry = "zrevrank"
+area = "collections"
+form = "ZREVRANK key member [WITHSCORE]"
+constructor = "zrevrank"
+coverage = "full"
+redis_source = ["src/commands/zrevrank.json", "src/t_zset.c", "src/networking.c", "tests/unit/type/zset.tcl"]
+
+[[forms]]
+inventory_entry = "zrem"
+area = "collections"
+form = "ZREM key member [member ...]"
+constructor = "zrem"
+coverage = "full"
+redis_source = ["src/commands/zrem.json", "src/t_zset.c", "tests/unit/type/zset.tcl"]
+
+[[forms]]
+inventory_entry = "zcount"
+area = "collections"
+form = "ZCOUNT key min max"
+constructor = "zcount"
+coverage = "full"
+redis_source = ["src/commands/zcount.json", "src/t_zset.c", "tests/unit/type/zset.tcl"]
+
+[[forms]]
+inventory_entry = "zrange"
+area = "collections"
+form = "ZRANGE key start stop [BYSCORE] [REV] [WITHSCORES]"
+constructor = "zrange"
+coverage = "partial"
+excluded_forms = [
+  "BYLEX mode, including the equal-score precondition, byte bounds and WITHSCORES rejection.",
+  "Any explicit LIMIT, including offset/count edge cases and the rank-mode -1 sentinel in the pinned handler.",
+]
+redis_source = ["src/commands/zrange.json", "src/t_zset.c", "src/networking.c", "tests/unit/type/zset.tcl"]
+
+[[remaining]]
+entries = ["zincrby"]
+obligations = ["Bind the separate command name, arity and input admission to the single-pair INCR path."]
+
+[[remaining]]
+entries = ["zlexcount", "zrangebylex", "zrangebyscore", "zrangestore", "zrevrange", "zrevrangebylex", "zrevrangebyscore", "zremrangebyrank", "zremrangebyscore", "zremrangebylex"]
+obligations = ["Bind separate range commands and bound grammar, prove lex and LIMIT behavior, and specify destination replacement, aliasing and deletion when a range is empty."]
+
+[[remaining]]
+entries = ["zdiff", "zdiffstore", "zinter", "zintercard", "zinterstore", "zunion", "zunionstore"]
+obligations = ["Specify key-count and type checks, weights, aggregate selection, binary64 exceptional arithmetic, cardinality limits and destination replacement."]
+
+[[remaining]]
+entries = ["zrandmember", "zscan"]
+obligations = ["Specify sampling with and without replacement and admitted nondeterminism. Specify cursors, filtering, COUNT and traversal guarantees for scans."]
+
+[[remaining]]
+entries = ["zmpop", "bzmpop", "zpopmax", "zpopmin", "bzpopmax", "bzpopmin", "zmove", "zmovemember", "bzmove"]
+obligations = ["Specify selection, counts, multi-key priority, destination updates, empty-key deletion, blocking timeouts and resumption."]
+
+[refinement_obligations]
+score_admission = ["Relate the pinned ZADD and score-bound byte parsers to typed inputs and their ordered error paths, including overflow, underflow, NaN, NUL and noncanonical spellings."]
+score_observation = ["Prove that encoding operations and binary64 arithmetic preserve the logical observation, including round trips, rounding, overflow and the projection that collapses signed zeros. A separate wire projection would need to recover observable zero signs, formatting and reply shapes."]
+transitions = ["Prove representation and handler correspondence for each bound form across listpack, skiplist and B+ tree states under the profile."]
+expiration = ["Relate key visibility, TTL preservation on in-place writes and expiry metadata removal when the final member is removed to a clocked key model."]
+geo = ["Relate coordinate encoding and distance operations to an interpretation of the existing scored member map."]

@@ -1,0 +1,49 @@
+schema = 1
+status = "experimental"
+release = "8.12.0"
+server_commit = "215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2"
+reference = "reference.json"
+inventory = "inventory.json"
+typed_family = "data-bindings-strings.toml"
+profile = "experimental/string-argv.md"
+upstream_refinement = "unproved"
+admitted_forms = [
+  "getdel", "setnx", "msetnx", "getset", "getex", "substr",
+  "set-get", "set-nx", "set-xx", "set-ifeq", "set-ifne",
+  "set-nx-get", "set-xx-get", "set-ifeq-get", "set-ifne-get",
+  "incr", "decr", "incrby", "decrby",
+]
+excluded_forms = [
+  "Plain SET and GETRANGE belong to the foundation profile",
+  "SET with repeated modifiers, multiple conditions, digest conditions, expiry or KEEPTTL",
+  "GETEX with any option",
+  "Other string commands, including INCRBYFLOAT, INCREX and MSETEX",
+]
+
+[model]
+defs = "Silmaril/Servers/Redis/StringArgv/Defs.lean"
+theorems = "Silmaril/Servers/Redis/StringArgv/Thms.lean"
+kernel_examples = "Silmaril/Servers/Redis/StringArgv/Checks.lean"
+axiom_audit = "tests/servers/redis-data/StringArgvAxioms.lean"
+framing = "Silmaril.Servers.Redis.Wire.readFrame"
+grammar = "Silmaril.Servers.Redis.StringArgv.Parses"
+decoder = "Silmaril.Servers.Redis.StringArgv.decode"
+driver = "Silmaril.Servers.Redis.StringArgv.driveFrame"
+handler = "Silmaril.Servers.Redis.Data.Strings.step"
+
+[sources]
+registry = "src/commands/{inventory_entry}.json"
+dispatch = "src/server.c"
+handler = "src/t_string.c"
+numeric = ["src/object.c", "src/util.c"]
+
+[empirical]
+kind = "pinned differential of independently seeded single-frame pipelines with explicit boundary expectations"
+runtime_pin = "reference.json#runtime.image"
+fixture = "tests/servers/redis-data/StringArgvDifferential.lean"
+runner = "tests/servers/redis-data/check_string_argv.py"
+command = "python3 -B tests/servers/redis-data/check_string_argv.py"
+observations = [
+  "Lean dispatch or rejection category", "RESP2 reply type and payload", "untouched pipeline suffix",
+  "logical types and byte contents of fixture keys", "total key count", "PEXPIRETIME in timed boundary probes",
+]

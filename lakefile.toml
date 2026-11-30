@@ -68,6 +68,12 @@ rev = "8b7e85ded4d5a9c560c042362cefdc2f1fb6d18d"
 subDir = "Iris"
 
 
+# Source-only port of the LeanTheory Life proof closure to these pins.
+[[require]]
+name = "LeanTheory"
+git = "https://github.com/hiloopai/silmaril-lean"
+rev = "ec6d5e7f0b3f13ebffc75ded568db5cd22d6e82b"
+
 [[lean_lib]]
 name = "Silmaril"
 # Every `Silmaril.*` module except the SpecTec trees, which are `SilmarilSpecTec` below. Lake
@@ -90,7 +96,7 @@ globs = [
   "Silmaril.Project.ConsequenceSystems.+",
   "Silmaril.Project.Core.+", "Silmaril.Project.Formats.+", "Silmaril.Project.Languages.+",
   "Silmaril.Project.Registry.+",
-  "Silmaril.Project.Room.+", "Silmaril.Project.Shapes.+",
+  "Silmaril.Project.Room.+", "Silmaril.Project.Shapes.+", "Silmaril.Project.WasmWast.+",
   "Silmaril.Proofs.Calculi.+", "Silmaril.Proofs.Computability.+",
   "Silmaril.Proofs.Cli.+", "Silmaril.Proofs.Containers.+", "Silmaril.Proofs.Compile.+", "Silmaril.Proofs.Data.+", "Silmaril.Proofs.Prelude.+", "Silmaril.Proofs.Elf.+",
   "Silmaril.Proofs.Formats.+", "Silmaril.Proofs.Languages.+", "Silmaril.Proofs.Libc.+", "Silmaril.Proofs.Numeric.+",
@@ -487,6 +493,11 @@ globs = ["tests.ssa.LetIterWeakTreeSoundness"]
 [[lean_lib]]
 name = "DuoidalTests"
 globs = ["tests.calculi.duoidal.Regression"]
+
+# Experimental BLC connections to Mathlib TM2 and the Busy Beaver transition tables.
+[[lean_lib]]
+name = "BLCTuringExperiment"
+globs = ["tests.calculi.blc_turing.+"]
 
 # Check the bounded time-zone models for the Infinite Undo demo.
 [[lean_lib]]
@@ -885,6 +896,31 @@ name = "sqlite_file_format_compatibility"
 srcDir = "tests/formats/sqlite-tranche"
 root = "Compatibility"
 
+[[lean_exe]]
+name = "sqlite-result-csv-regression"
+srcDir = "tests/formats/sqlite-result-csv"
+root = "SqliteResultCsv"
+
+[[lean_exe]]
+name = "sqlite-result-parquet-regression"
+srcDir = "tests/formats/sqlite-result-parquet"
+root = "SqliteResultParquet"
+
+[[lean_exe]]
+name = "sqlite-result-text-regression"
+srcDir = "tests/formats/sqlite-result-text"
+root = "SqliteResultText"
+
+[[lean_exe]]
+name = "sqlite-result-text-parquet-regression"
+srcDir = "tests/formats/sqlite-result-text-parquet"
+root = "SqliteResultTextParquet"
+
+[[lean_exe]]
+name = "sqlite-projection-parquet-regression"
+srcDir = "tests/formats/sqlite-projection-parquet"
+root = "SqliteProjectionParquet"
+
 [[lean_lib]]
 name = "SqliteCreate"
 srcDir = "tools/sqlite-lean"
@@ -991,6 +1027,90 @@ path = "tools/parquet-timestamp-required-lz4/v2_ns_local.parquet"
 [[input_file]]
 name = "parquetTimestampRequiredLz4Nulls"
 path = "tools/parquet-timestamp-required-lz4/v2_nulls.parquet"
+
+[[lean_exe]]
+name = "parquet-timestamp-lz4-dictionary-regression"
+srcDir = "tools/parquet-timestamp-lz4-dictionary"
+root = "ParquetTimestampLz4DictionaryRegression"
+needs = ["parquetTimestampLz4DictionaryFallback", "parquetTimestampLz4DictionaryIndexError"]
+
+[[input_file]]
+name = "parquetTimestampLz4DictionaryFallback"
+path = "tools/parquet-timestamp-lz4-dictionary/fallback.parquet"
+
+[[input_file]]
+name = "parquetTimestampLz4DictionaryIndexError"
+path = "tools/parquet-timestamp-lz4-dictionary/index_oob.parquet"
+
+[[lean_exe]]
+name = "parquet-timestamp-lz4-dictionary-v2-regression"
+srcDir = "tools/parquet-timestamp-lz4-dictionary-v2"
+root = "ParquetTimestampLz4DictionaryV2Regression"
+needs = ["parquetTimestampLz4DictionaryV2Literal", "parquetTimestampLz4DictionaryV2InvalidNulls"]
+
+[[input_file]]
+name = "parquetTimestampLz4DictionaryV2Literal"
+path = "tools/parquet-timestamp-lz4-dictionary-v2/literal.parquet"
+
+[[input_file]]
+name = "parquetTimestampLz4DictionaryV2InvalidNulls"
+path = "tools/parquet-timestamp-lz4-dictionary-v2/header_nulls_invalid.parquet"
+
+[[lean_exe]]
+name = "parquet-timestamp-required-lz4-dictionary-v1-regression"
+srcDir = "tools/parquet-timestamp-required-lz4-dictionary-v1"
+root = "ParquetTimestampRequiredLz4DictionaryV1Regression"
+needs = ["parquetTimestampRequiredLz4DictionaryV1Fallback", "parquetTimestampRequiredLz4DictionaryV1IndexError"]
+
+[[input_file]]
+name = "parquetTimestampRequiredLz4DictionaryV1Fallback"
+path = "tools/parquet-timestamp-required-lz4-dictionary-v1/fallback.parquet"
+
+[[input_file]]
+name = "parquetTimestampRequiredLz4DictionaryV1IndexError"
+path = "tools/parquet-timestamp-required-lz4-dictionary-v1/index_oob.parquet"
+
+[[lean_exe]]
+name = "parquet-timestamp-required-lz4-dictionary-v2-regression"
+srcDir = "tools/parquet-timestamp-required-lz4-dictionary-v2"
+root = "ParquetTimestampRequiredLz4DictionaryV2Regression"
+needs = ["parquetTimestampRequiredLz4DictionaryV2Fallback", "parquetTimestampRequiredLz4DictionaryV2InvalidNulls"]
+
+[[input_file]]
+name = "parquetTimestampRequiredLz4DictionaryV2Fallback"
+path = "tools/parquet-timestamp-required-lz4-dictionary-v2/small_fallback.parquet"
+
+[[input_file]]
+name = "parquetTimestampRequiredLz4DictionaryV2InvalidNulls"
+path = "tools/parquet-timestamp-required-lz4-dictionary-v2/header_nulls_present.parquet"
+
+[[lean_exe]]
+name = "parquet-timestamp-mixed-codec-v2-lz4-regression"
+srcDir = "tools/parquet-timestamp-mixed-codec-v2-lz4"
+root = "ParquetTimestampMixedCodecV2Lz4Regression"
+needs = ["parquetTimestampMixedCodecV2Lz4Assembly", "parquetTimestampMixedCodecV2Lz4WrongCodec"]
+
+[[input_file]]
+name = "parquetTimestampMixedCodecV2Lz4Assembly"
+path = "tools/parquet-timestamp-mixed-codec-v2-lz4/assembled_required.parquet"
+
+[[input_file]]
+name = "parquetTimestampMixedCodecV2Lz4WrongCodec"
+path = "tools/parquet-timestamp-mixed-codec-v2-lz4/mutated_wrong_codec.parquet"
+
+[[lean_exe]]
+name = "parquet-timestamp-mixed-lz4-plain-regression"
+srcDir = "tools/parquet-timestamp-mixed-codec-v2-lz4-plain"
+root = "ParquetTimestampMixedLz4PlainRegression"
+needs = ["parquetTimestampMixedLz4PlainAssembly", "parquetTimestampMixedLz4PlainBadCRC"]
+
+[[input_file]]
+name = "parquetTimestampMixedLz4PlainAssembly"
+path = "tools/parquet-timestamp-mixed-codec-v2-lz4-plain/assembled_required.parquet"
+
+[[input_file]]
+name = "parquetTimestampMixedLz4PlainBadCRC"
+path = "tools/parquet-timestamp-mixed-codec-v2-lz4-plain/mutated_competing_crc.parquet"
 
 [[lean_exe]]
 name = "hive-parquet-discovery-stress"

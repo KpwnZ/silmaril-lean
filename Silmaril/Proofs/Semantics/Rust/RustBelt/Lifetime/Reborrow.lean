@@ -13,20 +13,64 @@ open Iris Iris.Std Iris.Algebra Auth Iris.ORA Iris.BI Iris.ProofMode
 open LawfulPartialMap BigSepM
 
 variable {GF : BundledGFunctors}
-  [ElemG GF (constOF (Auth IntersectionGhostMap))]
   [ElemG GF (constOF (Auth BorrowGhostMap))]
 
 local bi (IProp GF)
 
 attribute [local instance] intersection_registered_persistent
 
-private theorem borrow_ghost_state_valid (s : BorrowState) :
+theorem borrow_ghost_state_valid (s : BorrowState) :
     ✓ borrow_ghost_state 1 s :=
   ⟨Qp.valid_one, Agree.toAgree_valid⟩
 
 private theorem borrow_ghost_state_injective (q : Qp) :
     Function.Injective (borrow_ghost_state q) := fun _ _ h =>
   DiscreteO.eqv_inj (toAgree.inj (OFE.Dist.of_eq (n := 0) (congrArg Prod.snd h)))
+
+theorem borrow_state_lookup (n : IntersectionNames) (B : BorrowMap) (i : SliceName)
+    (s : BorrowState) :
+    ⊢ own_borrow (GF := GF) n (● to_borrow_map B) -∗
+      own_borrow n (◯ (PartialMap.singleton i (borrow_ghost_state 1 s) : BorrowGhostMap)) -∗
+      ⌜get? B i = some s⌝ := by
+  iintro HB Hi
+  icases iOwn_cmraValid_op $$ [$HB $Hi] with %hv
+  obtain ⟨hinc, hvalid⟩ := auth_both_valid_discrete.mp hv
+  have hex : Exclusive (borrow_ghost_state 1 s) := by
+    unfold borrow_ghost_state
+    infer_instance
+  have hslot := (Heap.exclusive_singleton_inc_iff hex hvalid).mp hinc
+  ipureintro
+  obtain ⟨state, found, heq⟩ := Option.map_eq_some_iff.mp
+    (show (get? B i).map (borrow_ghost_state 1) = some (borrow_ghost_state 1 s) by
+      simpa only [to_borrow_map, get?_map] using hslot)
+  rwa [borrow_ghost_state_injective 1 heq] at found
+
+theorem borrow_state_update_at (n : IntersectionNames) (B : BorrowMap) (i : SliceName)
+    (s t : BorrowState) (hs : get? B i = some s) :
+    ⊢ own_borrow (GF := GF) n (● to_borrow_map B) -∗
+      own_borrow n (◯ (PartialMap.singleton i (borrow_ghost_state 1 s) : BorrowGhostMap)) ==∗
+      own_borrow n (● to_borrow_map (insert B i t)) ∗
+      own_borrow n (◯ (PartialMap.singleton i (borrow_ghost_state 1 t) : BorrowGhostMap)) := by
+  iintro HB Hi
+  have hslot : get? (to_borrow_map B) i = some (borrow_ghost_state 1 s) := by
+    rw [to_borrow_map, get?_map, hs]
+    rfl
+  letI : Exclusive (borrow_ghost_state 1 s) := by
+    unfold borrow_ghost_state
+    infer_instance
+  have hupdate : ORA.op (● to_borrow_map B)
+      (◯ (PartialMap.singleton i (borrow_ghost_state 1 s) : BorrowGhostMap)) ~~>
+      ORA.op (● to_borrow_map (insert B i t))
+      (◯ (PartialMap.singleton i (borrow_ghost_state 1 t) : BorrowGhostMap)) := by
+    simp only [to_borrow_map, map_insert]
+    exact auth_update (Heap.singleton_local_update hslot
+      (LocalUpdate.exclusive (borrow_ghost_state_valid t)))
+  imod iOwn_update_op (F := constOF (Auth BorrowGhostMap)) hupdate $$ [$HB $Hi] with Hboth
+  icases iOwn_op $$ Hboth with ⟨HB, Hi⟩
+  imodintro
+  iframe HB Hi
+
+variable [ElemG GF (constOF (Auth IntersectionGhostMap))]
 
 private theorem borrow_state_update (γ : GName) (κ : Lft) (n : IntersectionNames)
     (B : BorrowMap) (i : SliceName) (s t : BorrowState) :
@@ -38,26 +82,8 @@ private theorem borrow_state_update (γ : GName) (κ : Lft) (n : IntersectionNam
   iintro #Hn HB ⟨%m, #Hm, Hi⟩
   icases intersection_registered_agree γ κ n m $$ Hn Hm with %heq
   subst m
-  icases iOwn_cmraValid_op $$ [$HB $Hi] with %hv
-  obtain ⟨hinc, hvalid⟩ := auth_both_valid_discrete.mp hv
-  have hex : Exclusive (borrow_ghost_state 1 s) := by
-    unfold borrow_ghost_state
-    infer_instance
-  have hslot := (Heap.exclusive_singleton_inc_iff hex hvalid).mp hinc
-  have hs : get? B i = some s := by
-    obtain ⟨state, found, heq⟩ := Option.map_eq_some_iff.mp
-      (show (get? B i).map (borrow_ghost_state 1) = some (borrow_ghost_state 1 s) by
-        simpa only [to_borrow_map, get?_map] using hslot)
-    rwa [borrow_ghost_state_injective 1 heq] at found
-  have hupdate : ORA.op (● to_borrow_map B)
-      (◯ (PartialMap.singleton i (borrow_ghost_state 1 s) : BorrowGhostMap)) ~~>
-      ORA.op (● to_borrow_map (insert B i t))
-      (◯ (PartialMap.singleton i (borrow_ghost_state 1 t) : BorrowGhostMap)) := by
-    simp only [to_borrow_map, map_insert]
-    exact auth_update (Heap.singleton_local_update hslot
-      (LocalUpdate.exclusive (borrow_ghost_state_valid t)))
-  imod iOwn_update_op (F := constOF (Auth BorrowGhostMap)) hupdate $$ [$HB $Hi] with Hboth
-  icases iOwn_op $$ Hboth with ⟨HB, Hi⟩
+  icases borrow_state_lookup n B i s $$ HB Hi with %hs
+  imod borrow_state_update_at n B i s t hs $$ HB Hi with ⟨HB, Hi⟩
   imodintro
   iframe HB %hs
   iexists n

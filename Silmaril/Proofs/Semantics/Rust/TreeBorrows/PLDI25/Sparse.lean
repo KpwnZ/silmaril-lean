@@ -508,18 +508,6 @@ theorem prefix_endpoint_project_iff (other : StepRelation) (x y : String) (a b :
     rw [(copy_frame _ _ _ _ stepA).2.1] at copyB substEq
     exact ⟨_, mid.project, _, copyA, copyB, substEq⟩
 
-private theorem read_reorder_projected_four (x y : String) (a b : Sparse.Place) (body : Expr)
-    (s : Sparse.State) (last : Expr) (final : AddressedState)
-    (distinct : x ≠ y) (valid : s.Valid) :
-    (∃ next, Sparse.PrefixEndpoint x y a b body s last next ∧ next.project = final) ↔
-      (∃ next, Sparse.PrefixEndpoint y x b a body s last next ∧ next.project = final) := by
-  let other : StepRelation := fun _ _ _ _ => False
-  rw [← prefix_endpoint_project_iff other _ _ _ _ _ _ _ _ distinct,
-    ← prefix_endpoint_project_iff other _ _ _ _ _ _ _ _ (Ne.symm distinct)]
-  have result := read_reorder_four other x y (a.project s.blocks.layout) (b.project s.blocks.layout)
-    body distinct s.project (project_valid s valid)
-  exact ⟨result.2.2.1 last final, result.2.2.2 last final⟩
-
 /-- The additional information erased by effective lookup at one location. -/
 private def presence (blocks : Sparse.Blocks) (loc : Location) : Option (List Bool) :=
   (blocks loc.1).map (List.map fun item => (item.entries loc.2).isSome)
@@ -608,13 +596,11 @@ private theorem blocks_eq_of_observations (a b : Sparse.Blocks) (layout : a.layo
   · intro off
     simpa [presence, ha, hb] using entries (block, off)
 
-private theorem prefix_endpoint_final_eq (x y : String) (a b : Sparse.Place)
-    (body : Expr) (s left right : Sparse.State) (last : Expr)
-    (forward : Sparse.PrefixEndpoint x y a b body s last left)
-    (reverse : Sparse.PrefixEndpoint y x b a body s last right)
+private theorem copy_pair_final_eq (a b : Sparse.Place) (s midA midB left right : Sparse.State)
+    (va vb va' vb' : Sparse.Value)
+    (stepA : s.copy a = some (va, midA)) (stepAB : midA.copy b = some (vb, left))
+    (stepB : s.copy b = some (vb', midB)) (stepBA : midB.copy a = some (va', right))
     (project : left.project = right.project) : left = right := by
-  obtain ⟨va, midA, vb, stepA, stepAB, _⟩ := forward
-  obtain ⟨vb', midB, va', stepB, stepBA, _⟩ := reverse
   obtain ⟨hA, lA, cA, tA, nA⟩ := copy_frame _ _ _ _ stepA
   obtain ⟨hAB, lAB, cAB, tAB, nAB⟩ := copy_frame _ _ _ _ stepAB
   obtain ⟨hB, lB, cB, tB, nB⟩ := copy_frame _ _ _ _ stepB
@@ -634,20 +620,62 @@ private theorem prefix_endpoint_final_eq (x y : String) (a b : Sparse.Place)
     (cAB.trans cA).trans (cBA.trans cB).symm, (tAB.trans tA).trans (tBA.trans tB).symm,
     (nAB.trans nA).trans (nBA.trans nB).symm⟩
 
+theorem copy_value (s next : Sparse.State) (p : Sparse.Place) (v : Sparse.Value)
+    (step : s.copy p = some (v, next)) : p.locations.mapM s.heap = some v := by
+  by_cases zero : p.size = 0
+  · simp [Sparse.State.copy, zero] at step
+    simp [Sparse.Place.locations, Sparse.Place.offsets, zero, ← step.1, pure]
+  · exact ((copy_positive_iff s next p v zero).mp step).1
+
+theorem copy_pair_swap (s mid final : Sparse.State) (a b : Sparse.Place) (va vb : Sparse.Value)
+    (stepA : s.copy a = some (va, mid)) (stepAB : mid.copy b = some (vb, final)) :
+    ∃ rev, s.copy b = some (vb, rev) ∧ rev.copy a = some (va, final) := by
+  have copyA := (copy_project_some_iff s a _ _).mpr ⟨va, mid, stepA, rfl, rfl⟩
+  have copyAB := (copy_project_some_iff mid b _ _).mpr ⟨vb, final, stepAB, rfl, rfl⟩
+  obtain ⟨heapA, layoutA, _⟩ := copy_frame _ _ _ _ stepA
+  rw [layoutA] at copyAB
+  have commute := s.project.copy_commutes (a.project s.blocks.layout) (b.project s.blocks.layout)
+  simp only [copyA, copyAB, bind, pure, Option.bind_some] at commute
+  symm at commute
+  obtain ⟨⟨vB, next⟩, revB, rest⟩ := Option.bind_eq_some_iff.mp commute
+  obtain ⟨⟨vA, finish⟩, revBA, result⟩ := Option.bind_eq_some_iff.mp rest
+  change some (vA, vB, finish) = some (_, _, final.project) at result
+  have finishEq := congrArg (fun data => data.2.2) (Option.some.inj result)
+  change finish = final.project at finishEq
+  rw [finishEq] at revBA
+  obtain ⟨rawB, midB, stepB, _, rfl⟩ := (copy_project_some_iff s b _ _).mp revB
+  obtain ⟨heapB, layoutB, _⟩ := copy_frame _ _ _ _ stepB
+  change midB.project.copy (a.project s.blocks.layout) = _ at revBA
+  rw [← layoutB] at revBA
+  obtain ⟨rawA, finalB, stepBA, _, project⟩ := (copy_project_some_iff midB a _ _).mp revBA
+  have rawBEq : rawB = vb := by
+    have sameRead := copy_value _ _ _ _ stepAB
+    rw [heapA, copy_value _ _ _ _ stepB] at sameRead
+    exact Option.some.inj sameRead
+  have rawAEq : rawA = va := by
+    have sameRead := copy_value _ _ _ _ stepBA
+    rw [heapB, copy_value _ _ _ _ stepA] at sameRead
+    exact (Option.some.inj sameRead).symm
+  have finalEq := copy_pair_final_eq _ _ _ _ _ _ _ _ _ _ _ stepA stepAB stepB stepBA project.symm
+  exact ⟨midB, by simpa only [rawBEq] using stepB,
+    by simpa only [rawAEq, ← finalEq] using stepBA⟩
+
+private theorem prefix_endpoint_swap (x y : String) (a b : Sparse.Place) (body last : Expr)
+    (s final : Sparse.State) (distinct : x ≠ y) :
+    Sparse.PrefixEndpoint x y a b body s last final →
+      Sparse.PrefixEndpoint y x b a body s last final := by
+  rintro ⟨va, mid, vb, stepA, stepAB, endpoint⟩
+  obtain ⟨rev, stepB, stepBA⟩ := copy_pair_swap s mid final a b va vb stepA stepAB
+  rw [(copy_frame _ _ _ _ stepA).2.1] at endpoint
+  refine ⟨vb, rev, va, stepB, stepBA, ?_⟩
+  rw [(copy_frame _ _ _ _ stepB).2.1, ← Expr.subst_commutes x y _ _ distinct]
+  exact endpoint
+
 theorem read_reorder_sparse_four (x y : String) (a b : Sparse.Place) (body : Expr)
     (s : Sparse.State) (last : Expr) (final : Sparse.State)
-    (distinct : x ≠ y) (valid : s.Valid) :
-    Sparse.PrefixEndpoint x y a b body s last final ↔
-      Sparse.PrefixEndpoint y x b a body s last final := by
-  have equiv := read_reorder_projected_four x y a b body s last final.project distinct valid
-  constructor
-  · intro endpoint
-    obtain ⟨next, reversed, same⟩ := equiv.mp ⟨final, endpoint, rfl⟩
-    rwa [← prefix_endpoint_final_eq x y a b body s final next last endpoint reversed same.symm]
-      at reversed
-  · intro endpoint
-    obtain ⟨next, reversed, same⟩ := equiv.mpr ⟨final, endpoint, rfl⟩
-    rwa [prefix_endpoint_final_eq x y a b body s next final last reversed endpoint same]
-      at reversed
+    (distinct : x ≠ y) (_valid : s.Valid) : Sparse.PrefixEndpoint x y a b body s last final ↔
+      Sparse.PrefixEndpoint y x b a body s last final :=
+  ⟨prefix_endpoint_swap x y a b body last s final distinct,
+    prefix_endpoint_swap y x b a body last s final distinct.symm⟩
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Sparse

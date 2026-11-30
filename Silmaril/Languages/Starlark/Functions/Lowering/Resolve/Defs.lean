@@ -21,6 +21,9 @@ inductive SourceExpr where
       (keywords : List (String × SourceExpr)) (star starStar : Option SourceExpr)
   | conditional (test yes no : SourceExpr)
   | logical (op : LogicalOp) (left right : SourceExpr)
+  | compare (op : Lists.ComparisonOp) (left right : SourceExpr)
+  | negate (operand : SourceExpr)
+  | scalarOp (op : Lists.ScalarOp) (operands : List SourceExpr)
 
 /-- Names from the caller's already collected lexical scope. A nearer
 captured binding can be supplied under the name and scope it has in this frame. -/
@@ -107,8 +110,23 @@ abbrev Tracked := StateT (List Binding) (Except Error)
     return .branch (← resolveExpr context test) (← resolveExpr context yes) (← resolveExpr context no)
   | .logical op left right =>
     return .logical op (← resolveExpr context left) (← resolveExpr context right)
+  | .compare op left right =>
+    return .compare op (← resolveExpr context left) (← resolveExpr context right)
+  | .negate operand =>
+    return .branch (← resolveExpr context operand) (.atom (.scalar (.bool false))) (.atom (.scalar (.bool true)))
+  | .scalarOp op operands => do
+    let resolved ← operands.attach.mapM fun operand => do
+      have := List.sizeOf_lt_of_mem operand.property
+      resolveExpr context operand.val
+    return .scalarOp op resolved
 termination_by expression => sizeOf expression
 decreasing_by all_goals (simp_all <;> omega)
+
+theorem resolveExpr_scalarOp (context : Context) (op : Lists.ScalarOp) (operands : List SourceExpr) :
+    resolveExpr context (.scalarOp op operands) = (do
+      return .scalarOp op (← operands.mapM (resolveExpr context))) := by
+  rw [resolveExpr]
+  rw [List.mapM_subtype (g := resolveExpr context) (fun _ _ => rfl), List.unattach_attach]
 
 /-- Resolve all operands and both branches, reporting lexical reads for closure
 capture. Predeclared constants and built-ins have no slot to capture. -/

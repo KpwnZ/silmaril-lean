@@ -51,6 +51,8 @@ inductive AtomSafe : {α : Type} → Lists.Code α → Prop where
   | slice {operands : Lists.Code (List Lists.Value)} : AtomSafe operands → AtomSafe (.slice operands)
   | compare {op : Lists.ComparisonOp} {left right : Lists.Expr} :
       AtomSafe left → AtomSafe right → AtomSafe (.compare op left right)
+  | scalarOp {op : Lists.ScalarOp} {operands : Lists.Code (List Lists.Value)} :
+      AtomSafe operands → AtomSafe (.scalarOp op operands)
   | append {receiver value : Lists.Expr} :
       AtomSafe receiver → AtomSafe value → AtomSafe (.append receiver value)
 
@@ -80,11 +82,12 @@ export AppliesWith (expansionError expanded)
 end Applies
 
 namespace Admitted
-export AdmittedWith (atom list tuple dict index slice call branch logical)
+export AdmittedWith (atom list tuple dict index slice scalarOp call branch logical compare)
 end Admitted
 
 namespace Evaluates
-export EvaluatesWith (atom list tuple dict index indexReceiverError slice call callError branch branchError logical shortCircuit logicalError rec)
+export EvaluatesWith (atom list tuple dict index indexReceiverError slice scalarOp call callError branch branchError
+  logical shortCircuit logicalError compare compareLeftError rec)
 end Evaluates
 
 namespace EvaluatesMany

@@ -1,0 +1,160 @@
+# Rust 2024 generic declarations and bounds
+
+Import `Silmaril.Languages.Rust.Grammar.Generics` for the standalone productions
+over grouped source. The input uses the spelling, adjacency, and half-open
+UTF-8 ranges of `TokenStream`. Supply the source EOF byte or the closing
+delimiter's start byte when calling inside a group.
+
+## Admitted syntax
+
+- An optional `<...>` list with lifetime parameters, type parameters, and
+  `const name: Ty` parameters in written order. An explicit `<>` and a trailing
+  comma are admitted. Lifetime and type declarations may have a colon and
+  bounds. A written colon with an empty list is distinct from no colon.
+- Lifetime bounds admit lifetime tokens, including raw spellings, `'static`,
+  and `'_`. Type bounds also admit unqualified type paths as trait bounds.
+  A trait bound may have a leading `?`, with or without parentheses enclosing
+  the entire trait bound. Both bound lists preserve `+` between bounds and a
+  trailing `+` after a bound. Lifetime bounds have no `?` or parentheses.
+- An optional `where` clause with zero or more `Ty: bounds` or
+  `lifetime: lifetime-bounds` predicates, written commas, and an optional
+  trailing comma after a predicate. The prefix ends before a brace group, a
+  semicolon, or EOF. An alias header with a following `=` is deferred.
+- The existing type and type-path productions determine the recursive type
+  fragment, including qualified types such as `<T as Tr>::Assoc`, also inside
+  a path's type arguments. A standalone qualified path in trait position is
+  outside the trait-bound production. Immediately after `where`, `<Name>` is
+  reserved by this rustc version for generics on the clause itself. The
+  projection `<Name>::Assoc` may occur after a comma or in a parenthesized type.
+
+The AST retains introducers, separators, delimiters, and written identifier
+forms. Embedded types and trait paths retain the original token trees beside
+the shared AST. For example, a shared single-segment `Ty.path` summarizes
+`Box<>` as a path with zero arguments, while its `GenericSpelling.trees` retains
+both angle tokens. Prefix results return suffix trees directly from the input,
+including an adjacent `>` with its original spacing.
+
+Parameter attributes, type and const defaults, higher-ranked bounds and
+predicates, associated type bindings and equality predicates, precise captures
+(`use<...>`), parenthesized trait path arguments, lifetime path arguments,
+explicit const arguments, and other bound modifiers are deferred. Bare
+identifiers in type-argument position retain the shared type-shaped AST.
+Name resolution would be needed to decide whether one denotes a type or const.
+
+These are syntax productions. They preserve duplicate names, lifetime
+declaration order, lexical spellings in places subject to later validation,
+and unresolved bounds such as `?Tr`. The Reference restricts declaration
+order and allowable const parameter types, among other rules. Validation,
+instantiation, and resolution are outside the API.
+
+## Grouped-token API
+
+```lean
+import Silmaril.Languages.Rust.Grammar.Generics
+
+open Silmaril.Languages.Rust
+
+#check (Grammar.parseGenericParamsPrefix :
+  Nat → List TokenTree → Except Diagnostic (Option GenericParams × List TokenTree))
+#check (Grammar.parseWhereClausePrefix :
+  Nat → List TokenTree → Except Diagnostic (Option WhereClause × List TokenTree))
+#check (Grammar.parseLifetimeBoundsPrefix :
+  Nat → (TokenTree → Bool) → List TokenTree →
+    Except Diagnostic (BoundsClause Lifetime × List TokenTree))
+#check (Grammar.parseTypeBoundsPrefix :
+  Nat → (TokenTree → Bool) → List TokenTree →
+    Except Diagnostic (BoundsClause GenericBound × List TokenTree))
+```
+
+For named-field structs, call `parseGenericParamsPrefix` on the siblings after
+the struct name, then call `parseWhereClausePrefix` on its suffix. Store the
+returned `Option GenericParams` and `Option WhereClause` on the named struct
+header. Pass the next brace group to the existing named-field production.
+Each parser returns `none` and the original list when its introducer is
+absent, and propagates a diagnostic when a written clause is malformed.
+The item production determines whether the final suffix is legal in that
+position. The two bounds parsers begin at a required colon and accept EOF or
+the caller's terminal sibling as the boundary. They leave that sibling
+unconsumed.
+
+## Pinned grammar and parser evidence
+
+Rust Reference sources shipped with Rust 1.85.0 at
+`b05d56e8dfab65ac842b898ccdac5cd61c163556` include
+[generic parameters and where clauses](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/generics.md)
+and [trait and lifetime bounds](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/trait-bounds.md).
+The parser comparison uses
+[rustc 1.85.0's generic parser](https://github.com/rust-lang/rust/blob/4d91de4e48198da2e33413efdcd9cd2cc0c46688/compiler/rustc_parse/src/parser/generics.rs)
+with Edition 2024. The pre-expansion AST command allows unresolved names and
+declarations whose validity would be rejected by later Rust checks.
+
+```sh
+set -eu
+rustup toolchain install 1.85.0 --profile minimal
+rustup run 1.85.0 rustc -vV |
+  grep -qx 'commit-hash: 4d91de4e48198da2e33413efdcd9cd2cc0c46688'
+probe() {
+  printf '%s\n' "$1" | RUSTC_BOOTSTRAP=1 rustup run 1.85.0 rustc \
+    --edition=2024 --crate-type=lib -Zunpretty=ast-tree -
+}
+
+# Admit via the corresponding Lean prefixes.
+while IFS= read -r source; do probe "$source" >/dev/null; done <<'RS'
+struct S<>;
+struct S<'r#gen:'a+'static+,r#type:,const r#where:Box<>,>where {}
+struct S<T, 'a, const T: (U,), T>;
+struct S<'static, '_>;
+struct S<'a:>;
+struct S<T:?Tr<U<V,>>> where {}
+struct S<T: Tr<<U as Tr>::A>>;
+struct S where <T as Tr>::A:(?::Tr<U,>)+'r#gen+, 'a:'_+, { x: T }
+struct S where T: Tr, <T>::A: Tr;
+struct S where T:, 'a: {}
+RS
+
+# Rustc parses these forms, which this Lean fragment defers.
+while IFS= read -r source; do probe "$source" >/dev/null; done <<'RS'
+struct S<#[cfg(x)] T>;
+struct S<T = U, const N: usize = 1>;
+struct S<T: for<'a> Tr>;
+struct S<T: Tr<Item: Other> + Tr<Item=U>>;
+struct S<T: Tr<1> + Tr<'a> + Tr(U)>;
+struct S<T: use<T>>;
+struct S<T: ~const Tr + !Other>;
+struct S where for<'a> T: Tr {}
+struct S where T = U {}
+type A<T> where T: ?Tr = T;
+RS
+
+while IFS= read -r source; do
+  if probe "$source" >/dev/null 2>&1; then
+    printf 'unexpected rustc parser success: %s\n' "$source" >&2
+    exit 1
+  fi
+done <<'RS'
+struct S<,>;
+struct S<T,,U>;
+struct S<const N::T>;
+struct S<'fn>;
+struct S<'a: Tr>;
+struct S<T: +>;
+struct S<T: Tr++>;
+struct S<T: ?'a>;
+struct S<T: ('a)>;
+struct S<T: ?(Tr)>;
+struct S<T: (Tr + U)>;
+struct S<T: <T as Tr>::A>;
+struct S where , {}
+struct S where T {}
+struct S where T: Tr U: Tr {}
+struct S where 'a: 'b + Tr {}
+struct S where <T>::A: Tr {}
+RS
+```
+
+The Lean regressions use kernel-checked reduction over grouped source to check
+exact ASTs, original suffixes, and diagnostics.
+
+```sh
+lake build --wfail +Silmaril.Languages.Rust.Grammar.GenericsChecks
+```

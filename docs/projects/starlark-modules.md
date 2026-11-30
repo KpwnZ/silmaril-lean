@@ -62,7 +62,7 @@ declaration table and remove the active declaration on descent.
 `Modules.Resolve.resolve` takes normalized source commands and returns a
 checked `Modules.Source` and linked declaration table. Module commands cover
 single-name and [nested name-pattern assignment][pattern-assignment], [simple subscript assignment][subscript-assignment],
-[integer subscript `+=`][augmented-subscript], expression statements, `def` and
+[checked indexed augmentation][augmented-subscript], expression statements, `def` and
 named `load` imports. Function bodies add nested `def`, sequencing, `if`, `pass` and
 `return`, as well as `for` loops with `break` and `continue`.
 Signatures represent the positional, keyword-only, `*args` and
@@ -178,6 +178,9 @@ Lambdas, general comprehension expression
 positions, field leaves, store leaves in loop and comprehension targets,
 and other augmented assignment forms remain outside this source fragment.
 The pinned Starlark spec rejects slice assignment targets.
+[UTF-8 indexed initialization](starlark-frontend.md#module-level-indexed-stores) uses
+the existing normalized simple and augmented indexed commands. These operands
+read the collected block and add no declarations.
 [Theorem header](../../Silmaril/Languages/Starlark/Modules/Resolve/Thms.lean) · [Lean source fixtures](../../Silmaril/Languages/Starlark/Modules/Resolve/Checks.lean)
 
 Pinned Starlark-Go checks cover static and dynamic name errors, captures,

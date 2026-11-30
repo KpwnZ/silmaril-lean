@@ -124,6 +124,33 @@ theorem transfer_replay {κ K : Type 1} {P : FlatInstitution.Signature.{0, 0} κ
   Silmaril.Proofs.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.OrderedLiveOut.PacketDispatch.transfer_replay
     m caller names literals i row supported agrees rowEq
 
+section Lexical
+
+variable {κ V K : Type 1} [DecidableEq V] [DecidableEq K]
+  {P : FlatInstitution.Signature.{0, 0} κ} {seed : V}
+  {names : Fin ((layout slots).length + 2) ≃ K} {graph : CFG V K P.Instr}
+  {literals : P.Instr → Option Bool}
+  {A : Syntax.Ty} (m : Machine P.Instr slots A)
+  (codes : Fin (layout slots).length → Flat P.Instr ((layout slots).length + 2) 2)
+  (readback : Recognize.LexicalNumberedReadback (P := P) (seed := seed) (names := names) graph ⟨.br 0 (.pair (.bv 0) .unit), codes⟩)
+  (input : V → Value Runtime) (entry : Payload Bit)
+
+local notation "instr" => rawWithLiterals literals
+local notation "I" => numberedInterface (κ := κ) seed names
+
+include readback in
+/-- Replay exact numbered rows through the actual lexical runner at the
+agreeing caller seed. The full weak tree retains the ordered return packet. -/
+theorem lexical_tree_of_readback (configs : ConfigurationEnumeration (layout slots))
+    (seedValue : input seed = encodeValue ULift.up entry.val)
+    (rows : ∀ i, m.RowReplay entry names literals i (codes i)) :
+    (CFG.Cyclic.runSSA (treeModel instr) graph input >>= fun p =>
+      pure (FiniteCFG.packedTreeOutput (treeExitNumber (I).exits p))) =
+      m.tree configs entry ⟨0, entry⟩ :=
+  Silmaril.Proofs.Isotope.Bridge.NamedFlat.Entry.LiveOut.PacketLocal.Guarded.FixedCarrier.OrderedLiveOut.PacketDispatch.lexical_tree_of_readback m codes readback input entry configs seedValue rows
+
+end Lexical
+
 section Readback
 
 variable {κ V K : Type 1} [DecidableEq V] [DecidableEq K]

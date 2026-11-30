@@ -119,6 +119,41 @@ inductive ContainsAt (heap : Heap) (depth : Nat) (needle target : Value) : Excep
   | dictionary {address : Address} {out : Except Error (Option Entry)} :
       MembershipTarget.ofValue target = .dictionary address → DictionaryLookup heap address needle out →
       ContainsAt heap depth needle target (Option.isSome <$> out)
+  | string {text : String} : MembershipTarget.ofValue target = .string text →
+      ContainsAt heap depth needle target (stringContains text needle)
+  | range {span : RangeValue} : MembershipTarget.ofValue target = .range span →
+      ContainsAt heap depth needle target (rangeContains span needle)
+
+/-- Paired fields pass equality in order. The first failure or unequal pair
+ends the scan. Exhaustion compares the two lengths. -/
+inductive Lexicographic {α : Type} (op : OrderOp)
+    (equal order : α → α → Except Error Bool → Prop) :
+    List α → List α → Except Error Bool → Prop where
+  | sameLength : Lexicographic op equal order [] [] (.ok (op.test .eq))
+  | shorter (y : α) (ys : List α) : Lexicographic op equal order [] (y :: ys) (.ok (op.test .lt))
+  | longer (x : α) (xs : List α) : Lexicographic op equal order (x :: xs) [] (.ok (op.test .gt))
+  | failed {x y : α} {xs ys : List α} {error : Error} : equal x y (.error error) →
+      Lexicographic op equal order (x :: xs) (y :: ys) (.error error)
+  | firstDifference {x y : α} {xs ys : List α} {out : Except Error Bool} :
+      equal x y (.ok false) → order x y out → Lexicographic op equal order (x :: xs) (y :: ys) out
+  | continued {x y : α} {xs ys : List α} {out : Except Error Bool} :
+      equal x y (.ok true) → Lexicographic op equal order xs ys out →
+      Lexicographic op equal order (x :: xs) (y :: ys) out
+
+/-- An ordered comparison reads only the reached same-kind sequence cells.
+The equality test and the recursive order both require a smaller budget. -/
+def OrderedAt (heap : Heap) (op : OrderOp) : Nat → Value → Value → Except Error Bool → Prop
+  | 0, _, _, out => .error .comparisonDepth = out
+  | depth + 1, left, right, out =>
+    match Pair.ofValues left right with
+    | .sequences kind a b =>
+      match kind.elements heap a with
+      | .error error => .error error = out
+      | .ok xs =>
+        match kind.elements heap b with
+        | .error error => .error error = out
+        | .ok ys => Lexicographic op (EqualAt heap depth) (OrderedAt heap op depth) xs ys out
+    | _ => ordered op left right = out
 
 /-- Operator rules yield either a Boolean or the error from the reached test. -/
 inductive Tests (heap : Heap) (left right : Value) : ComparisonOp → Except Error Bool → Prop where
@@ -130,5 +165,7 @@ inductive Tests (heap : Heap) (left right : Value) : ComparisonOp → Except Err
       ContainsAt heap defaultDepth left right out → Tests heap left right .mem out
   | notMem {out : Except Error Bool} :
       ContainsAt heap defaultDepth left right out → Tests heap left right .notMem ((! ·) <$> out)
+  | ordered {op : OrderOp} {out : Except Error Bool} :
+      OrderedAt heap op defaultDepth left right out → Tests heap left right (.ordered op) out
 
 end Silmaril.Languages.Starlark.Lists.Comparison

@@ -388,6 +388,21 @@ private theorem simIndex {program : Program} {available : List DeclarationId}
   obtain ⟨readSubscript, _⟩ := saved_head rest free
   simp only [denote, bind, EStateM.bind, readReceiver, readSubscript]
 
+private theorem simCompare {program : Program} {available : List DeclarationId}
+    {s u : State} {op : ComparisonOp} {left right : SourceExpr} {lhs rhs : Value}
+    (ih : SimulatesMany program available s [left, right] (.ok [lhs, rhs] u)) :
+    Simulates program available s (.compare op left right) (Comparison.apply op lhs rhs u) := by
+  refine simCollection ih (comparisonAction op lhs rhs)
+    (fun start _ => .compare op (scratchRead start) (scratchRead ((emit left (temporary start)).run (start + 1)).2))
+    (fun start target => emit_compare op left right target start) ?_
+  intro start w free
+  dsimp only
+  intro saved
+  simp only [stages_cons, List.map_cons] at saved
+  obtain ⟨readLeft, rest⟩ := saved_head saved free
+  obtain ⟨readRight, _⟩ := saved_head rest free
+  simp only [denote, bind, EStateM.bind, readLeft, readRight]
+
 private theorem simSlice {program : Program} {available : List DeclarationId}
     {s : State} {receiver start stop stride : SourceExpr} {out : Outcome (List Value)}
     (ih : SimulatesMany program available s [receiver, start, stop, stride] out) :
@@ -398,6 +413,21 @@ private theorem simSlice {program : Program} {available : List DeclarationId}
     change Simulates program available s (.slice receiver start stop stride) (readSliceOperands values state)
     refine simCollection ih (sliceAction values) (fun _ reads => .slice (operandList reads))
       (fun base target => emit_slice receiver start stop stride target base) ?_
+    intro base w free
+    dsimp only
+    intro saved
+    simp only [denote, bind, EStateM.bind, saved_read saved free]
+
+private theorem simScalarOp {program : Program} {available : List DeclarationId}
+    {s : State} {op : ScalarOp} {operands : List SourceExpr} {out : Outcome (List Value)}
+    (ih : SimulatesMany program available s operands out) :
+    Simulates program available s (.scalarOp op operands) (Outcome.resume out op.apply) := by
+  cases out with
+  | error => exact simCollectionError ih (fun base target => ⟨_, emit_scalarOp op operands target base⟩)
+  | ok values state =>
+    change Simulates program available s (.scalarOp op operands) (op.apply values state)
+    refine simCollection ih (scalarOpAction op values) (fun _ reads => .scalarOp op (operandList reads))
+      (fun base target => emit_scalarOp op operands target base) ?_
     intro base w free
     dsimp only
     intro saved
@@ -767,7 +797,18 @@ private theorem simulates {program : Program} {available : List DeclarationId}
   | @indexReceiverError _ _ receiver subscript _ _ ih =>
     exact simCollectionError (simManyHeadError ih)
       (fun start target => ⟨_, emit_index receiver subscript target start⟩)
+  | @compare _ _ op left right _ out _ _ leftIH rightIH =>
+    cases out with
+    | error error final =>
+      exact simCollectionError (simManyTail leftIH (simManyHeadError rightIH))
+        (fun start target => ⟨_, emit_compare op left right target start⟩)
+    | ok value final =>
+      exact simCompare (simManyTail leftIH (simManyTail rightIH (simManyNil _ _ final)))
+  | @compareLeftError _ _ op left right _ _ ih =>
+    exact simCollectionError (simManyHeadError ih)
+      (fun start target => ⟨_, emit_compare op left right target start⟩)
   | slice _ ih => exact simSlice ih
+  | scalarOp _ ih => exact simScalarOp ih
   | call _ applied ih => exact simCall ih applied
   | callError _ ih => exact simCallError ih
   | branch _ checked _ test selected => exact simBranch test checked selected

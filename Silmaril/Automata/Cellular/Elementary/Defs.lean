@@ -1,5 +1,7 @@
 module
 
+public import Silmaril.Semantics.Cellular.RadiusOne.Defs
+
 @[expose] public section
 
 /-!
@@ -11,14 +13,16 @@ pp. 53–55, <https://www.wolframscience.com/nks/p53--more-cellular-automata/>.
 
 namespace Silmaril.Automata.Cellular.Elementary
 
+open Silmaril.Semantics.Cellular
+
 /-- An elementary rule number in the range 0 through 255. -/
 abbrev RuleNumber := Fin 256
 
 /-- The next cell value as a function of the left, center and right cells, in that order. -/
-abbrev LocalRule := Bool → Bool → Bool → Bool
+abbrev LocalRule := RadiusOne.LocalRule Bool
 
 /-- A binary configuration indexed by all integer sites. -/
-abbrev Config := Int → Bool
+abbrev Config := RadiusOne.Config Bool
 
 /-- Check the range of a natural-number rule code, with no modular reduction. -/
 def ruleOfNat (n : Nat) : Option RuleNumber :=
@@ -43,13 +47,12 @@ def ruleNumber (rule : LocalRule) : RuleNumber :=
 def rule110 : RuleNumber := 110
 
 /-- One synchronous radius-one step on the entire integer line. -/
-def step (rule : LocalRule) (config : Config) : Config :=
-  fun site => rule (config (site - 1)) (config site) (config (site + 1))
+abbrev step (rule : LocalRule) (config : Config) : Config :=
+  RadiusOne.step rule config
 
 /-- Iterate the global step exactly `time` times. -/
-def evolve (rule : LocalRule) : Nat → Config → Config
-  | 0, config => config
-  | time + 1, config => evolve rule time (step rule config)
+abbrev evolve (rule : LocalRule) : Nat → Config → Config :=
+  RadiusOne.evolve rule
 
 /-- Read `width` consecutive cells starting at `left`, in increasing site order. -/
 def window (config : Config) (left : Int) : Nat → List Bool

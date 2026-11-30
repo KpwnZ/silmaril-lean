@@ -4,10 +4,11 @@ meta import Lean.Elab.Tactic.Cbv
 import all Silmaril.Languages.Rust.Frontend.Defs
 import all Silmaril.Languages.Rust.Grammar.Defs
 import all Silmaril.Languages.Rust.Grammar.Parser
+import all Silmaril.Languages.Rust.Grammar.SimplePath
 import all Silmaril.Languages.Rust.Token.Group
 import all Silmaril.Languages.Rust.Token.Lex
 
-/-! Raw source regressions for identifier paths in expression and type positions. -/
+/-! Source regressions for expression and type paths. -/
 
 namespace Silmaril.Languages.Rust.Frontend
 
@@ -74,6 +75,69 @@ example : parseExpr "a::b::<N>" =
       ⟨identAt 3 4 "b", some ⟨some ⟨4, 6⟩, ⟨6, 7⟩,
         [.path ⟨7, 8⟩ (identAt 7 8 "N") []], [], ⟨8, 9⟩⟩⟩⟩, []⟩) := by cbv
 
+private def sourcePathPrefix (context : Grammar.PathContext) (source : String) :
+    Except Diagnostic (SourcePath Ty × List TokenTree) := do
+  let stream ← tokenize source
+  Grammar.parsePathPrefix context stream.eofByte stream.trees
+
+private def crateTy : Ty :=
+  .sourcePath ⟨⟨16, 24⟩, none, ⟨.keyword ⟨16, 21⟩ .crate, none⟩,
+    [⟨⟨21, 23⟩, ⟨.ident (identAt 23 24 "T"), none⟩⟩]⟩
+
+-- The shared production keeps the root, connectors, angle punctuation and
+-- the original group, punctuation and word siblings in either context.
+private def rootedPrefix : Except Diagnostic (SourcePath Ty × List TokenTree) :=
+  .ok (⟨⟨7, 41⟩, some ⟨7, 9⟩,
+      ⟨.keyword ⟨9, 13⟩ .self, some ⟨some ⟨13, 15⟩, ⟨15, 16⟩, [crateTy], [⟨24, 25⟩], ⟨25, 26⟩⟩⟩,
+      [⟨⟨26, 28⟩, ⟨.keyword ⟨28, 33⟩ .super, none⟩⟩,
+        ⟨⟨33, 35⟩, ⟨.ident (identAt 35 41 "type" true), none⟩⟩]⟩,
+    [.group .bracket ⟨42, 43⟩ ⟨44, 45⟩ [.leaf ⟨43, 44⟩ (.word "x")],
+      .leaf ⟨45, 46⟩ (.punct ',' .alone), .leaf ⟨47, 50⟩ (.word "end")])
+
+example : sourcePathPrefix .expr "/*é*/ ::self::<crate::T,>::super::r#type [x], end" =
+    rootedPrefix := by cbv
+
+example : sourcePathPrefix .ty "/*é*/ ::self::<crate::T,>::super::r#type [x], end" =
+    rootedPrefix := by cbv
+
+example : sourcePathPrefix .expr "a::b : : c" =
+    .ok (⟨⟨0, 4⟩, none, ⟨.ident (identAt 0 1 "a"), none⟩,
+        [⟨⟨1, 3⟩, ⟨.ident (identAt 3 4 "b"), none⟩⟩]⟩,
+      [.leaf ⟨5, 6⟩ (.punct ':' .alone), .leaf ⟨7, 8⟩ (.punct ':' .alone),
+        .leaf ⟨9, 10⟩ (.word "c")]) := by cbv
+
+example : parseExpr "(::core::r#type)(self)" =
+    .ok (.call ⟨0, 22⟩ (.paren ⟨0, 16⟩
+      (.sourcePath ⟨⟨1, 15⟩, some ⟨1, 3⟩, ⟨.ident (identAt 3 7 "core"), none⟩,
+        [⟨⟨7, 9⟩, ⟨.ident (identAt 9 15 "type" true), none⟩⟩]⟩))
+      [.sourcePath ⟨⟨17, 21⟩, none, ⟨.keyword ⟨17, 21⟩ .self, none⟩, []⟩]) := by cbv
+
+example : parseExpr "::f" =
+    .ok (.sourcePath ⟨⟨0, 3⟩, some ⟨0, 2⟩, ⟨.ident (identAt 2 3 "f"), none⟩, []⟩) := by cbv
+
+example : parseExpr "a::super" =
+    .ok (.sourcePath ⟨⟨0, 8⟩, none, ⟨.ident (identAt 0 1 "a"), none⟩,
+      [⟨⟨1, 3⟩, ⟨.keyword ⟨3, 8⟩ .super, none⟩⟩]⟩) := by cbv
+
+example : parseExpr "Self::<>()" = .ok (.call ⟨0, 10⟩
+    (.sourcePath ⟨⟨0, 8⟩, none,
+      ⟨.keyword ⟨0, 4⟩ .selfType, some ⟨some ⟨4, 6⟩, ⟨6, 7⟩, [], [], ⟨7, 8⟩⟩⟩, []⟩) []) := by cbv
+
+example : parseFile "fn f(x: self::S<crate::T,>) -> Self {}" =
+    .ok ⟨⟨0, 38⟩, [⟨⟨0, 38⟩, identAt 3 4 "f", [],
+      [⟨⟨5, 26⟩, ⟨⟨5, 6⟩, identAt 5 6 "x", .immutable⟩,
+        .sourcePath ⟨⟨8, 26⟩, none, ⟨.keyword ⟨8, 12⟩ .self, none⟩,
+          [⟨⟨12, 14⟩, ⟨.ident (identAt 14 15 "S"),
+            some ⟨none, ⟨15, 16⟩, [crateTy], [⟨24, 25⟩], ⟨25, 26⟩⟩⟩⟩]⟩⟩],
+      some (.sourcePath ⟨⟨31, 35⟩, none, ⟨.keyword ⟨31, 35⟩ .selfType, none⟩, []⟩),
+      .mk ⟨36, 38⟩ [] none⟩]⟩ := by cbv
+
+example : parseFile "fn f() -> ::Self<T> {}" =
+    .ok ⟨⟨0, 22⟩, [⟨⟨0, 22⟩, identAt 3 4 "f", [], [],
+      some (.sourcePath ⟨⟨10, 19⟩, some ⟨10, 12⟩, ⟨.keyword ⟨12, 16⟩ .selfType,
+        some ⟨none, ⟨16, 17⟩, [.path ⟨17, 18⟩ (identAt 17 18 "T") []], [], ⟨18, 19⟩⟩⟩, []⟩),
+      .mk ⟨20, 22⟩ [] none⟩]⟩ := by cbv
+
 private def issue {α : Type} (result : Except Diagnostic α) : Option (Phase × ErrorCode × Span) :=
   match result with
   | .ok _ => none
@@ -90,10 +154,18 @@ example : issue (parseExpr "a::b<T>") = some (.parse, .trailingInput, ⟨4, 5⟩
 example : issue (parseExpr "a::b::<T U>") = some (.parse, .expected, ⟨9, 10⟩) := by cbv
 example : issue (parseExpr "a::b::<T") = some (.parse, .expected, ⟨8, 8⟩) := by cbv
 
-example : issue (parseFile "fn f(x: ::a::b) {}") = some (.parse, .unsupported, ⟨8, 10⟩) := by cbv
-example : issue (parseExpr "<T as Tr>::m") = some (.parse, .unsupported, ⟨0, 1⟩) := by cbv
-example : issue (parseExpr "crate::a") = some (.parse, .unsupported, ⟨0, 5⟩) := by cbv
-example : issue (parseExpr "a::super") = some (.parse, .unsupported, ⟨3, 8⟩) := by cbv
+example : issue (parseExpr "::") = some (.parse, .expected, ⟨2, 2⟩) := by cbv
+example : issue (parseExpr "::self::") = some (.parse, .expected, ⟨8, 8⟩) := by cbv
+example : issue (parseFile "fn f(x: Self::) {}") = some (.parse, .expected, ⟨14, 14⟩) := by cbv
+example : issue (parseExpr ": :self") = some (.parse, .expected, ⟨0, 1⟩) := by cbv
+example : issue (parseExpr "crate:/*gap*/:T") = some (.parse, .trailingInput, ⟨5, 6⟩) := by cbv
+example : issue (parseFile "fn f(x: crate : : T) {}") = some (.parse, .expected, ⟨14, 15⟩) := by cbv
+example : issue (parseExpr "Self<T>") = some (.parse, .trailingInput, ⟨4, 5⟩) := by cbv
+example : issue (parseExpr "$crate::T") = some (.parse, .unsupported, ⟨0, 6⟩) := by cbv
+example : issue (parseFile "fn f(x: $crate::T) {}") = some (.parse, .unsupported, ⟨8, 14⟩) := by cbv
+example : issue (parseExpr "::Self::make!()") = some (.parse, .trailingInput, ⟨12, 13⟩) := by cbv
+example : issue (parseFile "fn f(x: ::m!()) {}") = some (.parse, .expected, ⟨11, 12⟩) := by cbv
+example : issue (parseFile "fn f(x: Self::(T)) {}") = some (.parse, .unsupported, ⟨14, 17⟩) := by cbv
 example : issue (parseExpr "a::b::<'a>") = some (.parse, .unsupported, ⟨7, 8⟩) := by cbv
 example : issue (parseExpr "a::b::<{1}>") = some (.parse, .unsupported, ⟨7, 10⟩) := by cbv
 example : issue (parseExpr "a::b::<1>") = some (.parse, .unsupported, ⟨7, 8⟩) := by cbv

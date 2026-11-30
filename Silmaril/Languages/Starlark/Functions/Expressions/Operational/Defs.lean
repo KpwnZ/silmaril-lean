@@ -108,6 +108,10 @@ inductive AdmittedWith (atomAllowed : Lists.Expr → Prop) : Expr → Prop where
       AdmittedWith atomAllowed test → AdmittedWith atomAllowed yes → AdmittedWith atomAllowed no → AdmittedWith atomAllowed (.branch test yes no)
   | logical {op : LogicalOp} {left right : Expr} :
       AdmittedWith atomAllowed left → AdmittedWith atomAllowed right → AdmittedWith atomAllowed (.logical op left right)
+  | compare {op : Lists.ComparisonOp} {left right : Expr} :
+      AdmittedWith atomAllowed left → AdmittedWith atomAllowed right → AdmittedWith atomAllowed (.compare op left right)
+  | scalarOp {op : Lists.ScalarOp} {operands : List Expr} :
+      (∀ operand ∈ operands, AdmittedWith atomAllowed operand) → AdmittedWith atomAllowed (.scalarOp op operands)
 
 mutual
 /-- Source rules evaluate operands left to right and stop at the first
@@ -140,6 +144,9 @@ inductive EvaluatesWith (program : Program) (available : List DeclarationId)
       EvaluatesManyWith program available calls atomAllowed s [receiver, start, stop, stride] out →
       EvaluatesWith program available calls atomAllowed s (.slice receiver start stop stride)
         (Outcome.resume out Lists.readSliceOperands)
+  | scalarOp {s : State} {op : Lists.ScalarOp} {operands : List Expr} {out : Outcome (List Lists.Value)} :
+      EvaluatesManyWith program available calls atomAllowed s operands out →
+      EvaluatesWith program available calls atomAllowed s (.scalarOp op operands) (Outcome.resume out op.apply)
   | call {s t : State} {callee : Expr} {positional : List Expr} {keywords : List (String × Expr)}
       {star starStar : Option Expr} {values : List Lists.Value} {out : Outcome Lists.Value} :
       EvaluatesManyWith program available calls atomAllowed s (sourceOperands callee positional keywords star starStar)
@@ -177,6 +184,15 @@ inductive EvaluatesWith (program : Program) (available : List DeclarationId)
       EvaluatesWith program available calls atomAllowed s left tested →
       Outcome.resume tested truth = .error error t →
       EvaluatesWith program available calls atomAllowed s (.logical op left right) (.error error t)
+  | compare {s t : State} {op : Lists.ComparisonOp} {left right : Expr}
+      {lhs : Lists.Value} {out : Outcome Lists.Value} :
+      EvaluatesWith program available calls atomAllowed s left (.ok lhs t) →
+      EvaluatesWith program available calls atomAllowed t right out →
+      EvaluatesWith program available calls atomAllowed s (.compare op left right)
+        (Outcome.resume out (Lists.Comparison.apply op lhs))
+  | compareLeftError {s t : State} {op : Lists.ComparisonOp} {left right : Expr} {error : Lists.Error} :
+      EvaluatesWith program available calls atomAllowed s left (.error error t) →
+      EvaluatesWith program available calls atomAllowed s (.compare op left right) (.error error t)
 
 inductive EvaluatesManyWith (program : Program) (available : List DeclarationId)
     (calls : ClosureRuns available) (atomAllowed : Lists.Expr → Prop) :

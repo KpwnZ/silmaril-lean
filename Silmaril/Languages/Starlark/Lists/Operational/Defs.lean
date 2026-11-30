@@ -54,6 +54,8 @@ inductive Eval : {α : Type} → State → Code α → Outcome α → Prop where
       Eval s left (.error error t) → Eval s (.compare op left right) (.error error t)
   | compareRightError {s t u : State} {op : ComparisonOp} {left right : Expr} {a : Value} {error : Error} :
       Eval s left (.ok a t) → Eval t right (.error error u) → Eval s (.compare op left right) (.error error u)
+  | scalarOp {s : State} {op : ScalarOp} {operands : Code (List Value)} {out : Outcome (List Value)} :
+      Eval s operands out → Eval s (.scalarOp op operands) (Outcome.resume out op.apply)
   | append {s t : State} {receiver argument : Expr} {address : Address} {out : Outcome Value} :
       Eval s receiver (.ok (.list address) t) → Eval t argument out →
       Eval s (.append receiver argument) (Outcome.resume out (appendAt address))

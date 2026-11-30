@@ -177,9 +177,7 @@ def pin_cases(upstream):
         status, _, _ = cpython(prefix + "\ntest_object_class()\n", seed={"object": object, **seed},
                                preamble=global_seed)
         assert status == (None if seed else ("missing", "___assertEqual"))
-    yield source, """#guard match compile pythonSource with
-  | .error (.source (.functionBody .bodyShape)) => true
-  | _ => false"""
+    yield source, "#guard (compile pythonSource).isOk"
     yield prefix, "#guard (compile pythonSource).isOk"
     yield "".join(lines[:3]), "#guard (compile pythonSource).isOk"
 

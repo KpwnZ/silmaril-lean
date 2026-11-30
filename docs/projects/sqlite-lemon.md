@@ -13,6 +13,7 @@ against pinned upstream Lemon and SQLite.
 | Checked LR(0) construction | [Pinned construction theorems](../../Silmaril/Formats/Sqlite/Grammar/Lemon/Pinned/Construction/Thms.lean) | [LR(0) witness and regeneration](sqlite-lemon-construction.md) |
 | Exact nullable and FIRST | [Pinned FIRST theorems](../../Silmaril/Formats/Sqlite/Grammar/Lemon/Pinned/First/Thms.lean) | [Rank witnesses and regeneration](sqlite-lemon-first.md) |
 | Exact propagated lookaheads | [Pinned lookahead theorems](../../Silmaril/Formats/Sqlite/Grammar/Lemon/Pinned/Lookahead/Thms.lean) | [Source links and rank replay](sqlite-lemon-lookahead.md) |
+| Exact ordered logical actions | [Pinned action theorems](../../Silmaril/Formats/Sqlite/Grammar/Lemon/Pinned/Actions/Thms.lean) | [Candidate coverage and precedence](sqlite-lemon-actions.md) |
 | Normalized runtime tables and packed lookup | [`Table/Runtime/Defs.lean`](../../Silmaril/Formats/Lemon/Table/Runtime/Defs.lean), [`Table/Runtime/Normalize/Defs.lean`](../../Silmaril/Formats/Lemon/Table/Runtime/Normalize/Defs.lean), [`Table/Runtime/Thms.lean`](../../Silmaril/Formats/Lemon/Table/Runtime/Thms.lean) | [Logical and packed tables](#logical-and-packed-tables) |
 | Bounded push adapter, interpreter, and transaction algebra | [`Table/Runtime/Push/Defs.lean`](../../Silmaril/Formats/Lemon/Table/Runtime/Push/Defs.lean), [`Table/Runtime/Push/Thms.lean`](../../Silmaril/Formats/Lemon/Table/Runtime/Push/Thms.lean), [`Runtime/Execution/Defs.lean`](../../Silmaril/Formats/Lemon/Runtime/Execution/Defs.lean), [`Runtime/Execution/Thms.lean`](../../Silmaril/Formats/Lemon/Runtime/Execution/Thms.lean), [`Transactions/Lemon/Defs.lean`](../../Silmaril/Formats/Sqlite/Sql/Transactions/Lemon/Defs.lean) | [Bounded push and transaction syntax](#bounded-push-and-transaction-syntax) |
 | Grammar derivations and interpreter correspondence | [`Semantics/Defs.lean`](../../Silmaril/Formats/Lemon/Semantics/Defs.lean), [`Semantics/Execution/Thms.lean`](../../Silmaril/Formats/Lemon/Semantics/Execution/Thms.lean) | [Certified grammar derivations](#certified-grammar-derivations) |
@@ -400,6 +401,7 @@ policy. Unrestricted CFG recognition, native C execution, growable stacks,
 C action bodies, and SQLite tokenization are outside its scope.
 [Source-loop acceptance and finite bounds](sqlite-lemon-source-loop.md#source-acceptance-and-syntax-trees)
 
-The remaining source-to-policy obligation is to connect ordered
-precedence survivors from the exact LALR lookaheads to the normalized
-inputs used by these certificates.
+The public grammar-to-source theorem connects the exact ordered survivors
+from the pinned grammar to the checked normalization image through the
+state permutation. Its bounded derivation uses the policy of that
+same normalized input. [Grammar-to-source theorem and reproduction](sqlite-lemon-grammar-source.md)

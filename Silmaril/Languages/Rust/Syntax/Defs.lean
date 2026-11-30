@@ -24,15 +24,17 @@ structure Ident where
   raw : Bool
   deriving DecidableEq, Repr
 
-/-- A lifetime occurrence. `text` excludes the leading apostrophe,
-which is included in `span`. -/
+/-- An unresolved reference lifetime occurrence. `text` is verbatim after the
+leading apostrophe, including any `r#` marker. `span` covers the full occurrence
+including the apostrophe. Loop labels are outside the source AST fragment. -/
 structure Lifetime where
   span : Span
   text : String
   deriving DecidableEq, Repr
 
-/-- A source `mut` marker. The immutable case denotes a shared reference
-when used in a borrow expression or reference type. -/
+/-- Source mutability. The immutable case denotes a shared reference in an
+ordinary borrow or reference type, or the written `const` in a raw borrow
+or raw pointer type. -/
 inductive Mutability where
   | immutable
   | mutable
@@ -56,16 +58,34 @@ structure PathArguments (α : Type) where
   closeAngle : Span
   deriving Repr
 
-/-- An identifier segment with its optional written generic clause. -/
-structure PathSegment (α : Type) where
-  name : Ident
+/-- Source keywords that can occupy a segment of an expression or type path. -/
+inductive PathKeyword where
+  | crate
+  | self
+  | super
+  | selfType
+  deriving DecidableEq, Repr
+
+/-- The name of a segment in a general source path. -/
+inductive PathName where
+  | ident (name : Ident)
+  | keyword (span : Span) (keyword : PathKeyword)
+  deriving DecidableEq, Repr
+
+def PathName.span : PathName → Span
+  | .ident name => name.span
+  | .keyword span _ => span
+
+/-- A named segment with its optional written generic clause. -/
+structure PathSegment (α : Type) (Name : Type := Ident) where
+  name : Name
   arguments : Option (PathArguments α)
   deriving Repr
 
 /-- A following segment and the `::` connector immediately before it. -/
-structure PathStep (α : Type) where
+structure PathStep (α : Type) (Name : Type := Ident) where
   separator : Span
-  segment : PathSegment α
+  segment : PathSegment α Name
   deriving Repr
 
 /-- An unresolved path with at least two identifier segments in source order. -/
@@ -75,6 +95,29 @@ structure MultiSegmentPath (α : Type) where
   rest : List (PathStep α)
   deriving Repr
 
+/-- A path from its optional root through its final segment and arguments.
+The source AST uses this carrier for rooted and keyword paths and for the
+trait path in a qualification. -/
+structure SourcePath (α : Type) where
+  span : Span
+  leadingColonColon : Option Span
+  first : PathSegment α PathName
+  rest : List (PathStep α PathName)
+  deriving Repr
+
+/-- A qualified path from `<` through its last segment. The optional clause
+records the written `as` and trait path. The first step includes the required
+`::` after `>`. -/
+structure QualifiedPath (α : Type) where
+  span : Span
+  openAngle : Span
+  selfTy : α
+  asTrait : Option (Span × SourcePath α)
+  closeAngle : Span
+  first : PathStep α PathName
+  rest : List (PathStep α PathName)
+  deriving Repr
+
 /-- An unresolved source type. A single identifier path retains its ordered
 type arguments. A reference without a written lifetime carries `none`. -/
 inductive Ty where
@@ -82,11 +125,25 @@ inductive Ty where
   | unit (span : Span)
   | ref (span : Span) (lifetime : Option Lifetime) (mutability : Mutability) (pointee : Ty)
   | multiPath (span : Span) (path : MultiSegmentPath Ty)
+  | sourcePath (path : SourcePath Ty)
+  | qualifiedPath (path : QualifiedPath Ty)
+  | paren (span openParen : Span) (inner : Ty) (closeParen : Span)
+  /-- The elements and all written commas, including a trailing comma, are in source order.
+  A parsed tuple has at least one element. The empty form uses `unit`. -/
+  | tuple (span openParen : Span) (elements : List Ty) (commas : List Span) (closeParen : Span)
+  | slice (span openBracket : Span) (element : Ty) (closeBracket : Span)
+  /-- The length spelling is the verbatim unsuffixed decimal token, including any underscores. -/
+  | array (span openBracket : Span) (element : Ty) (semiSpan lengthSpan : Span) (length : String)
+      (closeBracket : Span)
+  | rawPtr (span starSpan qualifierSpan : Span) (mutability : Mutability) (pointee : Ty)
   deriving Repr
 
 /-- The source range of the type occurrence. -/
 def Ty.span : Ty → Span
   | .path span .. | .unit span | .ref span .. | .multiPath span .. => span
+  | .sourcePath source => source.span
+  | .qualifiedPath qualified => qualified.span
+  | .paren span .. | .tuple span .. | .slice span .. | .array span .. | .rawPtr span .. => span
 
 mutual
 
@@ -108,6 +165,12 @@ inductive Expr where
   | methodCall (span : Span) (receiver : Expr) (dotSpan : Span) (method : Ident)
       (typeArgs : Option (Span × List Ty)) (argsSpan : Span) (args : List Expr)
   | multiPath (span : Span) (path : MultiSegmentPath Ty)
+  | sourcePath (path : SourcePath Ty)
+  | qualifiedPath (path : QualifiedPath Ty)
+  /-- A written `&raw const` or `&raw mut` prefix and its unresolved operand.
+  The whole span runs from the ampersand through the end of the operand. -/
+  | rawBorrow (span ampSpan rawSpan qualifierSpan : Span) (mutability : Mutability)
+      (operand : Expr)
 
 /-- A statement with a written semicolon. A `let` may omit its type annotation
 and has an initializer in this fragment. -/
@@ -138,7 +201,10 @@ def Block.tail : Block → Option Expr
 /-- The source range of the expression occurrence. -/
 def Expr.span : Expr → Span
   | .path span .. | .unit span | .natLit span .. | .paren span .. | .borrow span ..
-  | .deref span .. | .assign span .. | .call span .. | .methodCall span .. | .multiPath span .. => span
+  | .deref span .. | .assign span .. | .call span .. | .methodCall span .. | .multiPath span ..
+  | .rawBorrow span .. => span
+  | .sourcePath source => source.span
+  | .qualifiedPath qualified => qualified.span
   | .block body => body.span
 
 /-- The statement range including its semicolon. -/

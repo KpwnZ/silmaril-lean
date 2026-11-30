@@ -1,0 +1,45 @@
+schema = 1
+status = "experimental"
+reference = "../reference.json"
+inventory = "../inventory.json"
+documentation = "typed-exec.md"
+projection = ["../transactions.toml", "admissible-histories.toml"]
+
+[profile]
+mode = "Standalone primary, single finite typed store, completed outer calls in client program order"
+entry = "A typed singleton or an admitted FIFO supplied at the clean EXEC dispatch boundary"
+composition = ["foundation", "nonblocking lists", "hashes", "counted hashes", "sets"]
+observations = ["One concrete typed reply per FIFO slot", "Handler errors occupy slots", "Entire typed final store", "Outer occurrence IDs"]
+exclusions = ["Typed queue/session composition", "Decode and queue-time rejection", "WATCH and expiry", "ACL and runtime admission gates", "Real-time order across clients", "Wire behavior", "Redis implementation refinement"]
+
+[forms.probe]
+multi = 1
+exec = 1
+lpush = -3
+llen = 2
+lrange = 4
+hset = -4
+hgetall = 2
+sadd = -3
+smembers = 2
+
+[source]
+"src/multi.c" = ["queueMultiCommand", "flagTransaction", "multiCommand", "execCommand"]
+"src/server.c" = ["processCommand"]
+"src/t_list.c" = ["lpushCommand", "llenCommand", "lrangeCommand"]
+"src/t_hash.c" = ["hsetCommand", "hgetallCommand", "genericHgetallCommand"]
+"src/t_set.c" = ["saddCommand", "smembersCommand"]
+
+[upstream_cases]
+"tests/unit/multi.tcl" = ["MULTI / EXEC basics", "MULTI where commands alter argc/argv", "EXEC fails if there are errors while queueing commands #1"]
+"tests/unit/type/list.tcl" = ["LLEN against non-list value error", "LLEN against non existing key"]
+"tests/unit/type/hash.tcl" = ["HSET in update and insert mode", "HGETALL - small hash"]
+"tests/unit/type/set.tcl" = ["SADD, SCARD, SISMEMBER, SMISMEMBER, SMEMBERS basics - intset"]
+
+[evidence]
+defs = "Silmaril/Servers/Redis/Data/TypedExec/Defs.lean"
+theorems = "Silmaril/Servers/Redis/Data/TypedExec/Thms.lean"
+checks = "Silmaril/Servers/Redis/Data/TypedExec/Checks.lean"
+probe = "docs/projects/redis-c1/experimental/check_typed_exec.py"
+upstream_tests = ["tests/unit/multi.tcl", "tests/unit/type/list.tcl", "tests/unit/type/hash.tcl", "tests/unit/type/set.tcl"]
+claims = ["batchLog_exact", "error_preserves_store", "legal_singletons_iff", "legal_exec_iff", "replay_exec"]

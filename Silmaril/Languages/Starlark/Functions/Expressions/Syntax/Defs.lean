@@ -20,6 +20,8 @@ inductive Expr where
       (star starStar : Option Expr)
   | branch (test yes no : Expr)
   | logical (op : LogicalOp) (left right : Expr)
+  | compare (op : Lists.ComparisonOp) (left right : Expr)
+  | scalarOp (op : Lists.ScalarOp) (operands : List Expr)
 
 @[expose] def Expr.callPos (callee : Expr) (positional : List Expr) : Expr :=
   .call callee positional [] none none

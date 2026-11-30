@@ -26,13 +26,15 @@ inductive TopCode where
   | assignCompExpr (name : String) (expr : Comprehensions.Expression)
   | setIndexExpr (receiver subscript rhs : Lowering.Expr)
   | setIndexCompExpr (receiver subscript rhs : Comprehensions.Expression)
-  | addIndexExpr (receiver subscript rhs : Lowering.Expr)
+  | augmentIndexExpr (op : AugmentedOp) (receiver subscript rhs : Lowering.Expr)
   | addIndexCompExpr (receiver subscript rhs : Comprehensions.Expression)
   | evalExpr (value : Lowering.Expr)
   | define (name : String) (id : DeclarationId)
   | defineWithDefaults (name : String) (id : DeclarationId)
       (defaults : List (Binding × Comprehensions.Expression))
   | call (target : Option Binding) (callee : Lists.Expr) (arguments : Arguments)
+
+abbrev TopCode.addIndexExpr := TopCode.augmentIndexExpr .add
 
 def TopCode.body : TopCode → Body
   | .atomic code => .total (.atomic code)
@@ -46,7 +48,7 @@ def TopCode.body : TopCode → Body
   | .setIndexExpr receiver subscript rhs => .setIndexExpr receiver subscript rhs
   | .setIndexCompExpr receiver subscript rhs =>
     Comprehensions.setIndexCode receiver subscript rhs Comprehensions.directStages
-  | .addIndexExpr receiver subscript rhs => .addIndexExpr receiver subscript rhs
+  | .augmentIndexExpr op receiver subscript rhs => .augmentIndexExpr op receiver subscript rhs
   | .addIndexCompExpr receiver subscript rhs =>
     Comprehensions.addIndexCode receiver subscript rhs Comprehensions.directStages
   | .evalExpr value => .evalExpr value

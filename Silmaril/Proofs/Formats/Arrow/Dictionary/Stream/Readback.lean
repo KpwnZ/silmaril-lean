@@ -122,7 +122,7 @@ theorem finish_wire {limits : Dictionary.Stream.Limits} {input : KBytes}
     · exact .eos ((readEnvelope_iff _ _ _ _ wf).mp (mapError_ok opened)) ‹_›
     · exact .failed .trailingBytes
 
-private theorem dictionary_wire {limits : Dictionary.Stream.Limits} {input : KBytes} {offset : Nat}
+theorem dictionary_wire {limits : Dictionary.Stream.Limits} {input : KBytes} {offset : Nat}
     {field : Dictionary.Field} {message : BatchMessage} {dictionary : DictionaryValues}
     (wf : input.wf = true)
     (success : readDictionary limits input offset field message = .ok dictionary) :
@@ -226,10 +226,14 @@ private theorem suffix_wire {limits : Dictionary.Stream.Limits} {input : KBytes}
         simpa [loaded] using SuffixWire.loaded (next_wire wf next) kind bound values
           (records_wire wf limits.ipc.batches 1 (offset + 8 + size + message.bodyLength) limits.totalRows)
 
-theorem openSchema_wire {limits : Dictionary.Stream.Limits} {input : KBytes}
-    {size : Nat} {field : Dictionary.Field}
-    (success : openSchema limits input = .ok (size, field)) : SchemaWire limits input size field := by
-  unfold openSchema at success
+theorem openWith_wire {α : Type} {parse : Arrow.Limits → KBytes → Except Arrow.Error α}
+    {limits : Dictionary.Stream.Limits} {input : KBytes} {size : Nat} {schema : α}
+    (success : openWith parse limits input = .ok (size, schema)) :
+    input.len ≤ limits.wireBytes ∧ input.wf = true ∧
+    EnvelopeWire limits.ipc input.toList 0 (.metadata size) ∧
+    (input.slice 8 size).toList = (input.toList.drop 8).take size ∧
+    parse limits.ipc (input.slice 8 size) = .ok schema := by
+  unfold openWith at success
   by_cases bound : input.len ≤ limits.wireBytes
   · by_cases valid : boundedSource 32 input = true
     · simp only [Nat.not_lt.mpr bound, ↓reduceIte, valid, Bool.not_true, Bool.false_eq_true] at success
@@ -245,6 +249,18 @@ theorem openSchema_wire {limits : Dictionary.Stream.Limits} {input : KBytes}
           metadata_exact wf frame, mapError_ok schema⟩
     · simp [Nat.not_lt.mpr bound, valid] at success
   · simp [Nat.lt_of_not_ge bound] at success
+
+theorem openSchemaFor_wire {replacement : Bool} {limits : Dictionary.Stream.Limits} {input : KBytes}
+    {size : Nat} {field : Dictionary.Field}
+    (success : openSchemaFor replacement limits input = .ok (size, field)) :
+    SchemaWire limits input size field replacement :=
+  let ⟨bound, wf, envelope, bytes, schema⟩ := openWith_wire success
+  ⟨bound, wf, envelope, bytes, schema⟩
+
+theorem openSchema_wire {limits : Dictionary.Stream.Limits} {input : KBytes}
+    {size : Nat} {field : Dictionary.Field}
+    (success : openSchema limits input = .ok (size, field)) : SchemaWire limits input size field :=
+  openSchemaFor_wire success
 
 theorem read_wire {limits : Dictionary.Stream.Limits} {input : KBytes} {trace : Trace}
     (success : Dictionary.Stream.read limits input = .ok trace) : TraceWire limits input trace := by
