@@ -39,7 +39,7 @@ local notation "route" => Semantics.Interaction.splitTransfer
 
 section
 
-variable {M : Type → Type} [Monad M] [LawfulMonad M] [Iterate M]
+variable {M : Type → Type _} [Monad M] [LawfulMonad M] [Iterate M]
 
 theorem at_input_with (raw : Primitive M Instr (Sigma Atoms))
     (badTerm : M (Value (Sigma Atoms))) (badRegion : M Result)

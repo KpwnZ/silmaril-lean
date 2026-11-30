@@ -200,4 +200,22 @@ theorem common_of_observe_proof (a : Bool → ResidualAction N m) (b : Bool → 
     obtain ⟨op,q,next⟩ := step_match g h rel
     exact ⟨op,q,fun tag pl => matching g h (next tag pl)⟩
 
+open Paper.WithCaseBind.BitQuery.RequestTree (Word event)
+
+theorem unit_request_outcomes_proof (g : UnitTable N m) (i : Fin N) (r : Except RequestTag TwoExitPoll.Result) (w : Word) :
+    (r,w) ∈ (action g.row (.jump i.succ)).outcomes ↔
+      (r = .error (g.opcode i,g.query i) ∧ w = 1) ∨
+      ∃ tag pl tail, (r,tail) ∈ (action g.row (g.reply i tag pl)).outcomes ∧
+        FreeMonoid.of (event (g.opcode i) (g.query i) (tag,pl)) * tail = w := by
+  rw [action_jump, UnitTable.row, Fin.cases_succ, UnitTable.requestRow, plan_ask_outcomes]
+  have unit (x : ResidualAction N m) : unitAction (ResidualAction.toTransfer x) = x := by cases x <;> rfl
+  have arm_eq (tag pl : Bool) : plan g.row (arm tag pl
+      (.stop (ResidualAction.toTransfer (g.reply i false false)))
+      (.stop (ResidualAction.toTransfer (g.reply i false true)))
+      (.stop (ResidualAction.toTransfer (g.reply i true false)))
+      (.stop (ResidualAction.toTransfer (g.reply i true true)))) =
+      action g.row (g.reply i tag pl) := by
+    cases tag <;> cases pl <;> simp only [arm, Bool.false_eq_true, ↓reduceIte, plan_stop, unit]
+  simp only [arm_eq]
+
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RetainedBit.FiniteTrees.Silent.Cycles.Pending

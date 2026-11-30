@@ -1,5 +1,7 @@
 module
 
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.WeakTree.Thms
+
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Refinement.Ordered.Source.Institution.Compile.Thms
 
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Refinement.Ordered.Source.Institution.Thms
@@ -1795,6 +1797,61 @@ example : Unit.Satisfies taggedModel (Compile.translate (workerSentence.map Bool
 example : (Compile.literal (sentence.map (fun _ => false))).check = true := by decide
 
 end RefinementInstitution
+
+namespace WeakTree
+
+open RetainedBit.FiniteTrees.Silent.Cycles
+open Pending.WeakTree (runRegion run trace runRegion_eq_run run_exit run_request run_spin)
+open Silmaril.Elgot.ITree (HasTrace TraceLE Trace hasTrace_vis_exchange_iff)
+open TwoExitPoll (encodeBit)
+
+private def loopSeed (_ : Bool) : RetainedBit.ResidualAction 1 3 := .jump 1
+
+-- First take the visible backedge, then return the supplied payload at exit 2.
+example : HasTrace (runRegion revisits loopSeed false)
+    (.exchange (.ask (true,true)) (false,false)
+      (.exchange (.ask (true,true)) (true,true) (.result (2,encodeBit (bit true))))) := by
+  rw [runRegion_eq_run]
+  change HasTrace (run revisits (.jump (0 : Fin 1).succ)) _
+  rw [run_request, show (revisits.opcode 0, revisits.query 0) = (true,true) from rfl,
+    hasTrace_vis_exchange_iff]
+  change HasTrace (run revisits (.jump (0 : Fin 1).succ)) _
+  rw [run_request, show (revisits.opcode 0, revisits.query 0) = (true,true) from rfl,
+    hasTrace_vis_exchange_iff]
+  change HasTrace (run revisits (.exit 2 true)) _
+  simp [run_exit, HasTrace]
+
+-- The same first exchange reaches a different pending operand. All four
+-- replies to the second request spin in the two literal tables.
+example :
+    HasTrace (runRegion (nestedUnit false) nestedSeed false)
+      (trace changedQueryWitness.word changedQueryWitness.observation.outcome) ∧
+    ¬ HasTrace (runRegion (outlinedUnit true) outlinedSeed false)
+      (trace changedQueryWitness.word changedQueryWitness.observation.outcome) := by
+  have found : changedQueryWitness.Distinguishes (nestedUnit false) (outlinedUnit true)
+      nestedSeed outlinedSeed := Pending.Check.counterexample_sound rfl
+  rw [Pending.WeakTree.runRegion_hasTrace, Pending.WeakTree.runRegion_hasTrace]
+  exact found
+
+example (q : Bool) (reply : Bool × Bool) (p : Pending.WeakTree.FiniteTrace) :
+    HasTrace (runRegion (nestedUnit q) nestedSeed false)
+      (.exchange (.ask (false,true)) (false,false)
+        (.exchange (.ask (true,q)) reply p)) ↔ p = .prefix := by
+  rw [runRegion_eq_run]
+  change HasTrace (run (nestedUnit q) (.jump (0 : Fin 3).succ)) _ ↔ _
+  rw [run_request, show ((nestedUnit q).opcode 0, (nestedUnit q).query 0) = (false,true) from rfl,
+    hasTrace_vis_exchange_iff]
+  change HasTrace (run (nestedUnit q) (.jump (2 : Fin 3).succ)) _ ↔ _
+  rw [run_request, show ((nestedUnit q).opcode 2, (nestedUnit q).query 2) = (true,q) from rfl,
+    hasTrace_vis_exchange_iff]
+  change HasTrace (run (nestedUnit q) (.jump 0)) _ ↔ _
+  rw [run_spin, Silmaril.Elgot.ITree.hasTrace_diverge_iff]
+
+example : ∀ q, TraceLE (runRegion (nestedUnit false) nestedSeed q)
+    (runRegion (outlinedUnit false) outlinedSeed q) :=
+  (Pending.WeakTree.included_iff_traceLE _ _ _ _).1 (by decide)
+
+end WeakTree
 
 end MixedSilentCycles
 

@@ -16,11 +16,11 @@ open _root_.Silmaril.Isotope.Institution.Acyclic.Captured.Rewrite.Kleisli (value
 open _root_.Silmaril.Isotope.LambdaSSA.Semantics (extend)
 open _root_.Silmaril.Isotope.LambdaSSA.Semantics.Erasure (Primitive region)
 
-variable {F : Type → Type} [Monad F]
+variable {F : Type → Type _} [Monad F]
 
 /-- A typed request and an erased interpretation using the same result
 at each of its two possible well-typed constructor arguments. -/
-structure Interpretation (F : Type → Type) [Monad F] where
+structure Interpretation (F : Type → Type _) [Monad F] where
   request : Bool → value Bit → F (value Answer)
   raw : Primitive F Instr (Sigma Atoms)
   badTerm : F (Value (Sigma Atoms))
@@ -56,7 +56,7 @@ variable {K L m : Nat}
 /-- Source validity in the pointed ordered Kleisli class with exact
 primitive erasure. Replay uses the canonical shared-tensor interpretation. -/
 def ValidInBottomModels (t : Table K m) (u : Table L m) : Prop :=
-  ∀ (F : Type → Type) [Monad F] [LawfulMonad F] [Iterate F] [LawfulElgotMonad F]
+  ∀ (F : Type → Type _) [Monad F] [LawfulMonad F] [Iterate F] [LawfulElgotMonad F]
     [∀ X : Type, PartialOrder (F X)] [∀ X : Type, OrderBot (F X)],
     BindMonotone (m := F) → BottomIteration (M := F) →
     ∀ (I : Interpretation F) q, I.evaluate t.source q ≤ I.evaluate u.source q

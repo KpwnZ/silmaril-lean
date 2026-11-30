@@ -29,7 +29,7 @@ open RetainedBit (RuntimeEnv RuntimeState inputEnv at_input_with at_request_with
 variable {N m : Nat}
 section
 
-variable {M : Type → Type} [Monad M] [LawfulMonad M] [Iterate M] [LawfulElgotMonad M]
+variable {M : Type → Type _} [Monad M] [LawfulMonad M] [Iterate M] [LawfulElgotMonad M]
   (request : Bool → value Bit → M (value Answer))
   (raw : Primitive M Instr (Sigma Atoms))
   (badTerm : M (Value (Sigma Atoms))) (badRegion : M Result)

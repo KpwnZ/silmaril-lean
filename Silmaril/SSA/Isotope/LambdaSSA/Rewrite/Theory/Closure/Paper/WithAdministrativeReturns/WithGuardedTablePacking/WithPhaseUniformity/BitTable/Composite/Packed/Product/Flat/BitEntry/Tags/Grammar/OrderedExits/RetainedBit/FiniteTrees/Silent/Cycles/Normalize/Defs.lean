@@ -67,7 +67,7 @@ def actionResult : ResidualAction N m → Result ⊕ Fin (N+1)
 
 /-- Execute one closed request tree with the selected instruction
 interpretation, then transfer to another row or the exact outward exit. -/
-noncomputable def planStepWith {M : Type → Type} [Monad M]
+noncomputable def planStepWith {M : Type → Type _} [Monad M]
     (request : Bool → value Bit → M (value Answer)) : Plan N m → M (Result ⊕ Fin (N+1))
   | .stop a => pure (actionResult (unitAction a))
   | .ask op q a b c d => request op (bit q) >>= fun

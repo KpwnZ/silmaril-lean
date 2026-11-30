@@ -40,6 +40,14 @@ theorem spin_empty (rows : Fin (N+1) → Plan N m) (spin : rows 0 = spinPlan N m
     (action rows (.jump 0)).outcomes = ∅ :=
   spin_empty_proof rows spin
 
+open Paper.WithCaseBind.BitQuery.RequestTree (Word event) in
+theorem unit_request_outcomes (g : UnitTable N m) (i : Fin N) (r : Except RequestTag TwoExitPoll.Result) (w : Word) :
+    (r,w) ∈ (action g.row (.jump i.succ)).outcomes ↔
+      (r = .error (g.opcode i,g.query i) ∧ w = 1) ∨
+      ∃ tag pl tail, (r,tail) ∈ (action g.row (g.reply i tag pl)).outcomes ∧
+        FreeMonoid.of (event (g.opcode i) (g.query i) (tag,pl)) * tail = w :=
+  unit_request_outcomes_proof g i r w
+
 theorem UnitTable.enter_typed (g : UnitTable N m) (a : Bool → ResidualAction N m) :
     ValueBranches [Bit] (g.enter a) (Bits m) :=
   selected_unit_typed g.row a
