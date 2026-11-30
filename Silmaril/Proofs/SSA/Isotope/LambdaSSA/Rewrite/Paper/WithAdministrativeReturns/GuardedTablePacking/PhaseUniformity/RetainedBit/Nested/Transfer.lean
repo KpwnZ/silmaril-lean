@@ -63,4 +63,20 @@ theorem entry_opcode (t : Table K m) (i : Fin (K+1)) (q : Bool) :
     t.residual.opcode (rootEntry i q) = t.label i := by
   simp only [Table.residual, rootEntry, caseRow_root, residualState_index]
 
+theorem residual_prefix_replay_proof {M : Nat}
+    {g : ResidualGraph N m} {h : ResidualGraph M m}
+    {a : Bool → Fin (N+1)} {b : Bool → Fin (M+1)}
+    (ag : g.opcode (a false) = g.opcode (a true)) (bh : h.opcode (b false) = h.opcode (b true))
+    (obs : ∀ q, NTable.OrderedReflection.prefixObserve (g.enter a) q =
+      NTable.OrderedReflection.prefixObserve (h.enter b) q) :
+    WithPhaseUniformity.Eqv false [Bit] (g.enter a) (h.enter b) (Bits m) := by
+  have gReplay := cover_replay g a ag
+  have hReplay := cover_replay h b bh
+  have gp := NTable.OrderedReflection.prefix_eq_of_valid (WithPhaseUniformity.valid_of_eqv false gReplay
+    (cover g a).source_typed.hasType (g.enter_typed a).hasType)
+  have hp := NTable.OrderedReflection.prefix_eq_of_valid (WithPhaseUniformity.valid_of_eqv false hReplay
+    (cover h b).source_typed.hasType (h.enter_typed b).hasType)
+  exact gReplay.symm.trans ((RetainedBit.prefix_eq_iff_replay.1
+    (fun q => (gp q).trans ((obs q).trans (hp q).symm))).trans hReplay)
+
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RetainedBit.Nested

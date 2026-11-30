@@ -125,6 +125,26 @@ theorem Tree.free_typed {A : Ty Empty} (t : Tree L m A) {Γ : VCtx (Ty Empty)} (
   | test l r hl hr => exact .case (.var (i := 0) rfl) (hl (d+1)) (hr (d+1))
   | ask label q l r hl hr => exact .case (.op (literal_value q).hasType) (hl (d+1)) (hr (d+1))
 
+theorem Edge.written_typed (a : Edge L m) {Γ : VCtx (Ty Empty)} :
+    ValueBranches Γ a.written (L ++ Bits m) := by
+  cases a with
+  | out e b =>
+    apply ValueBranches.br _ (literal_value b)
+    rw [At, List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
+    exact SSA.FiniteSum.at_ofFn (fun _ : Fin m => Bit) e
+  | next hi a =>
+    exact .br ((List.getElem?_append_left (List.getElem?_eq_some_iff.1 hi).1).trans hi) a.value
+
+theorem Tree.written_typed {A : Ty Empty} (t : Tree L m A) {Γ : VCtx (Ty Empty)} :
+    ValueBranches (A :: Γ) t.written (L ++ Bits m) := by
+  unfold Tree.written
+  induction t generalizing Γ with
+  | leaf a => exact a.written_typed
+  | test l r hl hr =>
+    exact .case (.var (i := 0) rfl) (by simpa only [render_constant] using hl) (by simpa only [render_constant] using hr)
+  | ask op q l r hl hr =>
+    exact .case (.op (literal_value q).hasType) (by simpa only [render_constant] using hl) (by simpa only [render_constant] using hr)
+
 theorem lift_tag (n : Nat) : liftLSubstVars (tagExits (Φ := Instr) n) = tagExits n := by
   funext i
   rw [liftLSubstVars]

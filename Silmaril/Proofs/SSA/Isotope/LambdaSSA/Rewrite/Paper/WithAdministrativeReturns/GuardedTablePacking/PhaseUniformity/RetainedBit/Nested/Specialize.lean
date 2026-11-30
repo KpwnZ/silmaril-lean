@@ -87,26 +87,6 @@ private theorem arm_at (t : Table K m) (i : Fin (K+1)) (q tag : Bool) :
   · refine .paper (.cfgEta (.native (.trans (.base (.caseInr (.var (i := 1) rfl) (h false).hasType (h true).hasType)) ?_)))
     simpa only [reduce] using SubstitutionEquiv.letValue (.var (i := 1) rfl) (h true).hasType
 
-private theorem leaf_typed (a : Edge (Bits (K+1)) m) {Γ : VCtx (Ty Empty)} :
-    ValueBranches Γ a.written L := by
-  cases a with
-  | out e b =>
-    change ValueBranches _ (.br ((Bits (K+1)).length+e.val) (literal b)) _
-    simpa only [transfer, OrderedExits.Leaf.index, List.length_ofFn] using
-      (transfer_typed (Γ := Γ) ((.exit e,b) : OrderedExits.Leaf K m × Bool))
-  | next atPos payload =>
-    exact .br (List.getElem?_append_left (List.getElem?_eq_some_iff.1 atPos).1 |>.trans atPos) payload.value
-
-private theorem tree_typed {A : Ty Empty} (t : SplitReplay.Tree (Bits (K+1)) m A) {Γ : VCtx (Ty Empty)} :
-    ValueBranches (A :: Γ) t.written L := by
-  unfold SplitReplay.Tree.written
-  induction t generalizing Γ with
-  | leaf a => exact leaf_typed a
-  | test l r hl hr =>
-    exact .case (.var (i := 0) rfl) (by simpa only [SplitReplay.render_constant] using hl) (by simpa only [SplitReplay.render_constant] using hr)
-  | ask op q l r hl hr =>
-    exact .case (.op (literal_value q).hasType) (by simpa only [SplitReplay.render_constant] using hl) (by simpa only [SplitReplay.render_constant] using hr)
-
 private theorem block_at (t : Table K m) (i : Fin (K+1)) (b : Bool) :
     E [U,Bit,Bit] ((t.block i).substVars (remember b)) (requestTree t (i,b)).written L := by
   change E _ _ (.case (.op (.ask (t.label i)) (literal (t.query i b))) _ _) _
@@ -116,7 +96,7 @@ private theorem block_at (t : Table K m) (i : Fin (K+1)) (b : Bool) :
   refine (Paper.Extension.Eqv.case (.op ha) (arm_at t i b false) (arm_at t i b true)).trans ?_
   exact ofAdministrativeReturns false (WithAdministrativeReturns.ofConstructorOperands false
     (WithConstructorCaseOperands.Step.caseCall (.ask (t.label i)) (query_at (t.query i) b) rfl
-      (tree_typed (replyTree t (i,b) false)) (tree_typed (replyTree t (i,b) true))).replay)
+      (replyTree t (i,b) false).written_typed (replyTree t (i,b) true).written_typed).replay)
 
 theorem bit_tree_row (t : Table K m) (i : Fin (K+1)) :
     E [Bit,Bit] (t.block i) (bitTree t i).written L :=
@@ -128,6 +108,6 @@ theorem bit_tree_row (t : Table K m) (i : Fin (K+1)) :
 
 theorem bit_tree_typed (t : Table K m) (i : Fin (K+1)) :
     ValueBranches [Bit,Bit] (bitTree t i).written L :=
-  tree_typed (bitTree t i)
+  (bitTree t i).written_typed
 
 end Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.RetainedBit.Nested
