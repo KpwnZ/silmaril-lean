@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Logic.Institution.Solving.Defs
-public import Silmaril.Logic.Smt.NelsonOppen.Purification.Thms
+public import Silmaril.Logic.Smt.NelsonOppen.Purification.Composition.Thms
 public import Silmaril.Logic.Smt.NelsonOppen.Search.Refutation.Thms
 
 @[expose] public section
