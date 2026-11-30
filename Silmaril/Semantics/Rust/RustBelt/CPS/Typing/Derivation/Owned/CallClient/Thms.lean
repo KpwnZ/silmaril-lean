@@ -20,4 +20,13 @@ theorem ordinary_call_adequate :
     adequate .NotStuck (entry (mainValue ordinary_call_derived)) Heap.empty (fun _ _ => True) :=
   main_adequate ordinary_call_derived
 
+/-- The callee reads a boxed unique argument. The caller recovers its
+original owner at lifetime end and frees it with the separate frame. -/
+theorem borrowed_call_derived : MainDerivation "return" borrowedCallBody :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.borrowed_call_derived
+
+theorem borrowed_call_adequate :
+    adequate .NotStuck (entry (mainValue borrowed_call_derived)) Heap.empty (fun _ _ => True) :=
+  main_adequate borrowed_call_derived
+
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation

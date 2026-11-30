@@ -8,7 +8,7 @@ namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation
 
 /-- The callee receives and returns a one-cell tagged unit box. -/
 def moveBoxSignature : FunctionSignature 1 :=
-  ⟨#v[.sum [.unit]], .sum [.unit]⟩
+  ⟨#v[.owned (.sum [.unit])], .sum [.unit]⟩
 
 /-- Move the input to fresh storage and free the moved-from allocation. -/
 def moveBoxFunctionBody : Expr :=
@@ -28,6 +28,43 @@ def ordinaryCallBody : Expr :=
   Typing.letCall (.var "moveBox") [.var "arg"] (.named "result") <|
   .letIn .anon endLifetimeExpr <|
   .letIn .anon (deleteExpr 1 (.var "result")) <|
+  .letIn .anon (deleteExpr 2 (.var "frame")) <|
+  .letIn (.named "unit") (newExpr 0) <|
+  .app (.var "return") [.var "unit"]
+
+/-- The lifetime of the boxed unique input is fixed to the caller's child. -/
+def borrowedBoxSignature (κ : Lifetime.Lft) : FunctionSignature 1 :=
+  ⟨#v[.unique κ (.sum [.unit])], .sum [.unit]⟩
+
+theorem borrowed_box_signature_external (κ call : Lifetime.Lft) :
+    (borrowedBoxSignature κ).external call = [(call, κ)] := rfl
+
+def borrowedBoxReturn : Expr :=
+  .letIn (.named "tagged") (newExpr 1) <|
+  .letIn .anon (sumUnitExpr 0 (.var "tagged")) <|
+  .app (.var "calleeReturn") [.var "tagged"]
+
+/-- Move the view out of its argument box, free the wrapper, and read the
+tag through the live unique view before returning an initialized box. -/
+def borrowedBoxFunctionBody : Expr :=
+  .letIn (.named "view") (.read .na1 (.var "input")) <|
+  .letIn .anon (deleteExpr 1 (.var "input")) <|
+  .case (.read .na1 (.var "view")) [borrowedBoxReturn]
+
+/-- The blocked original stays in the caller's result frame. Only the
+argument wrapper and its unique view enter the callee. -/
+def borrowedCallBody : Expr :=
+  .letIn (.named "owner") (newExpr 1) <|
+  .letIn .anon (sumUnitExpr 0 (.var "owner")) <|
+  .letIn (.named "frame") (newExpr 2) <|
+  .letIn .anon newLifetimeExpr <|
+  .letIn (.named "readBox") (.recursive .anon [.named "calleeReturn", .named "input"] borrowedBoxFunctionBody) <|
+  .letIn (.named "argument") (newExpr 1) <|
+  .letIn .anon (.write .na1 (.var "argument") (.var "owner")) <|
+  Typing.letCall (.var "readBox") [.var "argument"] (.named "result") <|
+  .letIn .anon endLifetimeExpr <|
+  .letIn .anon (deleteExpr 1 (.var "result")) <|
+  .letIn .anon (deleteExpr 1 (.var "owner")) <|
   .letIn .anon (deleteExpr 2 (.var "frame")) <|
   .letIn (.named "unit") (newExpr 0) <|
   .app (.var "return") [.var "unit"]
