@@ -9,8 +9,7 @@ import Silmaril.Languages.Rust.Grammar.SimplePath
 # Recursive descent over grouped Rust tokens
 
 The loop fragment accepts plain and labeled `loop`, `while`, `while let`,
-and `for`. A `for` takes a single unmodified identifier and an iterator
-expression. Each loop uses a brace-delimited body. `break` and `continue` optionally
+and `for`. Each loop uses a brace-delimited body. `break` and `continue` optionally
 take a written target. `break` also accepts an optional expression from this
 profile. A semicolon, argument comma, group end or input end terminates the
 break or its value. In a loop header a following brace group can start the
@@ -18,12 +17,14 @@ body, including after a `break` with no value.
 Labels and jump targets are unresolved, and break values are unchecked.
 The block grammar requires a semicolon before a following statement or tail.
 
-A `while let` takes one pattern and one scrutinee from the expression fragment.
-A top-level scrutinee assignment needs parentheses. The pattern prefix admits `_`, a bare
-unresolved name, `mut name`, and recursively comma-separated tuple-struct fields
-headed by a single identifier. It preserves any trailing comma. Qualified,
-rooted and generic pattern paths, other binding modifiers, alternatives, and
-let chains are outside the fragment, as are additional `for` patterns and labeled blocks.
+A `while let` takes a pattern and scrutinee, and a `for` takes a pattern and iterator.
+Both use the shared pattern prefix, which admits `_`, a bare unresolved name,
+`mut name`, and comma-separated tuple-struct fields headed by a single identifier.
+Fields use the same pattern grammar and any trailing comma is preserved.
+`for` retains its existing AST for bare identifiers. Pattern resolution and
+refutability are unchecked. A top-level `while let` scrutinee assignment needs
+parentheses. Qualified, rooted and generic pattern paths, other binding modifiers,
+alternatives, let chains and labeled blocks are outside the fragment.
 
 The [Rust Reference loop grammar](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/expressions/loop-expr.md)
 specifies the label syntax. Rust 1.85.0 Edition 2024 rejects unraw `'_` and
@@ -399,7 +400,7 @@ private def breakEnd (context : ExprContext) (c : Cursor) : Bool :=
     (context == .loopHead && (group .brace c).isSome)
 
 private def isLoopExpr : Expr → Bool
-  | .loopExpr .. | .whileExpr .. | .whileLet .. | .forExpr .. => true
+  | .loopExpr .. | .whileExpr .. | .whileLet .. | .forExpr .. | .forPattern .. => true
   | _ => false
 
 private def bracedBlock (parseContents : Cursor → Except Diagnostic (List Stmt × Option Expr))
@@ -506,13 +507,19 @@ private def parseAtom : Nat → ExprContext → Cursor → Except Diagnostic (Pa
       return (⟨.whileExpr (loopSpan closeBrace) writtenLabel keyword condition.val
         openBrace closeBrace body, trivial⟩, rest)
     if let some (keyword, afterKeyword) := word "for" start then
-      let (pattern, rest) ← identifier afterKeyword
+      let (pattern, rest) ← parsePattern fuel afterKeyword
       let (inSpan, rest) ← require (word "in" rest) rest "in after for pattern"
       let (iterator, rest) ← parseExpr fuel .loopHead rest
       let ((openBrace, closeBrace, body), rest) ←
         bracedBlock (parseBlockContents fuel) "brace group after for iterator" rest
-      return (⟨.forExpr (loopSpan closeBrace) writtenLabel keyword pattern inSpan iterator.val
-        openBrace closeBrace body, trivial⟩, rest)
+      let span := loopSpan closeBrace
+      match pattern with
+      | .ident name =>
+        return (⟨.forExpr span writtenLabel keyword name inSpan iterator.val openBrace closeBrace body,
+          trivial⟩, rest)
+      | pattern =>
+        return (⟨.forPattern span writtenLabel keyword pattern inSpan iterator.val openBrace closeBrace body,
+          trivial⟩, rest)
     if writtenLabel.isSome then throw (expected start "loop, while or for after label")
     if let some (keyword, rest) := word "break" c then
       let (target, rest) ← optionalLabel rest
@@ -683,7 +690,7 @@ public def identPrefix (eofByte : Nat) (trees : List TokenTree) :
   let (name, rest) ← identifier ⟨trees, eofByte⟩
   return (name, rest.trees)
 
-/-- Parse one pattern in the while-let fragment, leaving the original siblings.
+/-- Parse one pattern from the shared loop fragment, leaving the original siblings.
 Each tuple-struct field group must contain a complete comma-separated pattern
 list. Use the source EOF byte or the enclosing closing delimiter's start byte. -/
 public def patternPrefix (eofByte : Nat) (trees : List TokenTree) :

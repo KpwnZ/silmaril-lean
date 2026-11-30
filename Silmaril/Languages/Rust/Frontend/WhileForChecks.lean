@@ -103,11 +103,8 @@ private def issue (source : String) : Option (Phase × ErrorCode × Span) :=
   | .ok _ => none
 
 example : ([
-    ("for _ in x {}", ⟨4, 5⟩),
-    ("for mut x in xs {}", ⟨4, 7⟩),
     ("for ref x in xs {}", ⟨4, 7⟩),
     ("for (x,y) in xs {}", ⟨4, 9⟩),
-    ("for Some(x) in xs {}", ⟨8, 11⟩),
     ("for x @ y in xs {}", ⟨6, 7⟩),
     ("for in in xs {}", ⟨4, 6⟩),
     ("for x r#in xs {}", ⟨6, 10⟩),

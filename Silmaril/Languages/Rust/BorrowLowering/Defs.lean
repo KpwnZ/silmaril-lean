@@ -125,7 +125,7 @@ private def resolveReference (ctx : Context) (expr : Expr) : Except Error TreeBo
   | .rawBorrow span .. => .error ⟨.unsupportedBorrow, span⟩
   | .numericLit span .. => .error ⟨.unsupportedNumericLiteral, span⟩
   | .loopExpr span .. | .whileExpr span .. | .whileLet span .. | .forExpr span ..
-  | .breakExpr span .. | .continueExpr span ..
+  | .forPattern span .. | .breakExpr span .. | .continueExpr span ..
   | .unlabeledBreak span .. | .unlabeledContinue span =>
     .error ⟨.unsupportedControlFlow, span⟩
   | _ => .error ⟨.expectedPlace, expr.span⟩
@@ -144,7 +144,7 @@ def resolvePlace (ctx : Context) (expr : Expr) : Except Error TreeBorrows.Tag :=
   | .rawBorrow span .. => .error ⟨.unsupportedBorrow, span⟩
   | .numericLit span .. => .error ⟨.unsupportedNumericLiteral, span⟩
   | .loopExpr span .. | .whileExpr span .. | .whileLet span .. | .forExpr span ..
-  | .breakExpr span .. | .continueExpr span ..
+  | .forPattern span .. | .breakExpr span .. | .continueExpr span ..
   | .unlabeledBreak span .. | .unlabeledContinue span =>
     .error ⟨.unsupportedControlFlow, span⟩
   | _ => .error ⟨.expectedPlace, expr.span⟩
@@ -174,7 +174,7 @@ private def checkIdentityCall (items : List FnItem) (ctx : Context) (callee : Ex
     | .rawBorrow span .. => throw ⟨.unsupportedBorrow, span⟩
     | .numericLit span .. => throw ⟨.unsupportedNumericLiteral, span⟩
     | .loopExpr span .. | .whileExpr span .. | .whileLet span .. | .forExpr span ..
-    | .breakExpr span .. | .continueExpr span ..
+    | .forPattern span .. | .breakExpr span .. | .continueExpr span ..
     | .unlabeledBreak span .. | .unlabeledContinue span =>
       throw ⟨.unsupportedControlFlow, span⟩
     | _ => throw ⟨.expectedIdentityCall, callee.span⟩
@@ -208,7 +208,7 @@ def scalar (items : List FnItem) (ctx : Context) : Expr → Except Error UInt8
   | .rawBorrow span .. => .error ⟨.unsupportedBorrow, span⟩
   | .numericLit span .. => .error ⟨.unsupportedNumericLiteral, span⟩
   | .loopExpr span .. | .whileExpr span .. | .whileLet span .. | .forExpr span ..
-  | .breakExpr span .. | .continueExpr span ..
+  | .forPattern span .. | .breakExpr span .. | .continueExpr span ..
   | .unlabeledBreak span .. | .unlabeledContinue span =>
     .error ⟨.unsupportedControlFlow, span⟩
   | expr => .error ⟨.expectedByte, expr.span⟩

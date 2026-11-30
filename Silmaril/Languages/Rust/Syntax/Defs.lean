@@ -232,6 +232,10 @@ inductive Expr where
   | whileLet (span : Span) (label : Option LoopLabel) (whileSpan letSpan : Span)
       (pattern : Pattern) (equalsSpan : Span) (scrutinee : Expr) (openBrace closeBrace : Span)
       (body : Block)
+  /-- A `for` with a wildcard, mutable binding or tuple-struct pattern.
+  Bare identifiers use `forExpr`. -/
+  | forPattern (span : Span) (label : Option LoopLabel) (keywordSpan : Span) (pattern : Pattern)
+      (inSpan : Span) (iterator : Expr) (openBrace closeBrace : Span) (body : Block)
 
 /-- A statement with a written semicolon. A `let` may omit its type annotation
 and has an initializer in this fragment. -/
@@ -265,7 +269,7 @@ def Expr.span : Expr → Span
   | .deref span .. | .assign span .. | .call span .. | .methodCall span .. | .multiPath span ..
   | .rawBorrow span .. | .numericLit span .. | .loopExpr span ..
   | .breakExpr span .. | .continueExpr span .. | .unlabeledBreak span .. | .unlabeledContinue span
-  | .whileExpr span .. | .forExpr span .. | .whileLet span .. => span
+  | .whileExpr span .. | .forExpr span .. | .whileLet span .. | .forPattern span .. => span
   | .sourcePath source => source.span
   | .qualifiedPath qualified => qualified.span
   | .block body => body.span
