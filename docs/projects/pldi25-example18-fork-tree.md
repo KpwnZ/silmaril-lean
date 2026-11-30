@@ -6,10 +6,11 @@ loop, and a finite list of pending fork trees. Both the parent continuation
 and the child can start a finite no-fork script or inherit a pending fork.
 Each split checks block disjointness between the entire parent and child
 footprints, including blocks reserved for either subplan.
-`Plan.prefixed` admits finite one-byte reads, literal stores, and
-`readTo` commands before any certified fork. A `readTo` command
-copies a byte under a named let and substitutes it into the store
-operand. Both places belong to the pending slot's current footprint.
+`Plan.prefixed` admits finite one-byte reads and stores before any
+certified fork. A `ScopedPrefix` nests named copy lets and store
+continuations. A store takes a related literal pair or a variable
+from the lexical scope. Every accessed place belongs to the
+pending slot's current footprint.
 [Theorem statements](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/FinitePools/Fork/Family/Spin/Tree/Thms.lean)
 
 ## Birth, framing and rank
@@ -24,13 +25,15 @@ under the let that discards the fork's poison result. The selected fork
 is consumed, and the other pending certificates retain their positions
 and splits. `match_prefix` inverts an actual non-spawning selection
 and steps the source at the same index. A copy uses the stable write
-permit to derive a read that preserves the borrow tree. With `readTo`,
-the two copied scalars come from the public byte relation and appear
-in the residual named lets with their scalar relation. The binding
-step substitutes each scalar into its store operand. That binding
-scopes over the store expression, leaving the remaining prefix and
-fork outside its scope. The ordinary store proof then overwrites the
-destination and the following let discards the store result.
+permit to derive a read that preserves the borrow tree. The public byte
+relation supplies the related scalars for the residual named lets.
+`scoped_substitute` proves by induction that the runtime substitution
+agrees with extending the compiled body's bindings. The proof masks
+an outer value under an inner let of the same name, following the
+runtime shadowing rule. The same binding can supply several later
+stores. The enclosing sequencing let puts the following fork outside
+the scope. `match_prefix_steps` replays finite ordinary selections
+of that physical slot and keeps its plan and footprints.
 
 Only the finite matching view hides pending prefixes and forks. It
 reflects the actual shared state after each prefix step, using the
@@ -70,24 +73,26 @@ is owed a selection if it is still live at the start of a later round.
 observations on all physical slots.
 [Existing fair-round argument](pldi25-example18-family-fair-rounds.md)
 
-The three-birth client starts with an old alias. Slot one forks,
-then writes 31 to block four, reloads it, binds the result into the
-store to block three, and forks again. Lean checks both physical
-traces, the value 31 at block three in both heaps after the second
-parent fork, and certificate exhaustion. In the fair client the first round
+The three-birth client starts with an old alias. Slot one forks, writes
+31 to block four, and binds reads from blocks four and three. Slot
+four forks with both parent bindings live. The first binding supplies
+stores to both blocks and the second then stores 3 to block four after
+its own read site has been overwritten. Lean checks both physical
+traces, the final values 31 at block three and 3 at block four after
+the second parent fork, and certificate exhaustion. In the fair client the first round
 `[3, 1, 3] ++ replicate 12 0` grows the pool from four slots to five
 and takes the caller to Reserved. Both the original parent and its
-child are live at the next boundary. In the second round, slot four
-forks between slot one's copy and its binding. The finite peers and
-caller return, and the infinite suffix selects the
+child are live at the next boundary. The second round includes the
+birth between binding both reads and running the dependent stores.
+The finite peers and caller return, and the infinite suffix selects the
 same loop slot on the seven-slot pool. Fair transfer uses the explicit
 reachable physical source-safety premise.
 [Checked client](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/FinitePools/Checks.lean)
 
-The certified grammar uses one-byte reads and stores before forks,
-including one scoped use of a copied value. Store scripts are the
-leaves. The finite initial plans bound the number of births, and the
-caller uses the existing straight-line `f/g` model.
+The certified grammar uses finite let/copy and store continuations
+over one-byte places, with literal or bound store operands. Store
+scripts are the leaves. The finite initial plans bound the number of
+births, and the caller uses the existing straight-line `f/g` model.
 
 ## Frozen anchors
 

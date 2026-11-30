@@ -6,6 +6,7 @@ import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interle
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Birth
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Discard
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Prefix
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Scoped
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Init
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.Simulation
 
@@ -13,6 +14,8 @@ public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree
 
 open PhaseScheduler (Model)
+open PhaseScheduler.Peer (StablePermit)
+open OpenCall (overwrite)
 open PhaseScheduler.Peer.Adapter (MatchesSchedule physicalRank roundSchedule)
 open Example18.Entry (RootWithAliases OwnersBelow)
 open Example18.Entry.Scheduled (initial model)
@@ -77,6 +80,14 @@ theorem match_birth {m : Model} {site : Site} {fs : List Footprint} {plans : Pla
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.match_birth
     policy rel atPlan actual nonempty
 
+/-- Substitution of the copied byte updates the lexical bindings of the
+compiled body, including when a later let shadows the same name. -/
+theorem scoped_substitute (body : ScopedPrefix) (target : Bool) (env : Bindings)
+    (name : String) (value : Sparse.Scalar) :
+    (body.code target (env.set name none)).subst name (.val [value]) =
+      body.code target (env.set name (some value)) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.scoped_substitute body target env name value
+
 /-- The scheduled read copies the actual allocated byte and leaves the
 borrow tree and shared state unchanged. -/
 theorem prefix_read_selected {program : OpenCall.Program} {p : Pool} {i : Nat} {place : Sparse.Place}
@@ -116,6 +127,35 @@ theorem bind_selected {program : OpenCall.Program} {p : Pool} {i : Nat} {e : Sou
     Step program p i [] (p.replace i (asThread e) p.state) :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.bind_selected found
 
+/-- Copy in the right-hand side of a nested let on the physical pool. -/
+theorem scoped_copy_selected {program : OpenCall.Program} {p : Pool} {i : Nat} {place : Sparse.Place}
+    {name : String} {body rest : Source.Expr} {v : Sparse.Scalar}
+    (found : p.threads[i]? = some (.inl (OpenCall.seq (.letE (some name) (.copy (.place place)) body) rest)))
+    (permit : StablePermit place p.state) (heap : p.state.heap place.location = some v) :
+    Step program p i [] (p.replace i (.inl (OpenCall.seq (.letE (some name) (.val [v]) body) rest)) p.state) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.scoped_copy_selected found permit heap
+
+/-- Execute the nested let and substitute its actual result into the body. -/
+theorem scoped_bind_selected {program : OpenCall.Program} {p : Pool} {i : Nat}
+    {binder : Option String} {body rest : Source.Expr} {values : Sparse.Value}
+    (found : p.threads[i]? = some (.inl (OpenCall.seq (.letE binder (.val values) body) rest))) :
+    Step program p i [] (p.replace i (.inl (OpenCall.seq (body.bindResult binder (.val values)) rest)) p.state) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.scoped_bind_selected found
+
+/-- Store the substituted scalar in the nested prefix. -/
+theorem scoped_write_selected {program : OpenCall.Program} {p : Pool} {i : Nat} {place : Sparse.Place}
+    {body rest : Source.Expr} {v : Sparse.Scalar}
+    (found : p.threads[i]? = some (.inl (OpenCall.seq (OpenCall.seq (Callee.store place v) body) rest)))
+    (permit : StablePermit place p.state) :
+    Step program p i [] (p.replace i (.inl (OpenCall.seq (Plan.discard body) rest)) (overwrite p.state place.location v)) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.scoped_write_selected found permit
+
+/-- Discard the completed nested prefix and resume its continuation. -/
+theorem scoped_finish_selected {program : OpenCall.Program} {p : Pool} {i : Nat} {rest : Source.Expr}
+    (found : p.threads[i]? = some (.inl (OpenCall.seq (.val []) rest))) :
+    Step program p i [] (p.replace i (asThread rest) p.state) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.scoped_finish_selected found
+
 /-- Match an actual ordinary reduction in a pending slot. The policy and
 birth budget stay fixed, and the physical unselected slots and frames are kept. -/
 theorem match_prefix {m : Model} {site : Site} {fs : List Footprint} {plans : Plans}
@@ -127,6 +167,17 @@ theorem match_prefix {m : Model} {site : Site} {fs : List Footprint} {plans : Pl
         KeepsOthers fs (j + 1) t s t' s' ∧ PeerEffect m.scalarRel plan.footprint t.state s.state t'.state s'.state :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.match_prefix
     programs policy rel atPlan actual
+
+/-- Replay a finite sequence of ordinary selections at the same pending
+physical index. The plan list and every footprint stay fixed. -/
+theorem match_prefix_steps {m : PhaseScheduler.Model} {site : Site} {fs : List Footprint} {plans : Plans}
+    {t s t' : Pool} {j : Nat} {plan : Plan} {schedule : List Nat}
+    (programs : Programs m site) (policy : Policy m fs) (rel : Related m site fs plans t s)
+    (atPlan : plans[j]? = some (some plan)) (selected : ∀ i ∈ schedule, i = j + 1)
+    (run : Concurrent.PoolSteps (Scheduled.Step (installed m site).targetProgram) t schedule t') :
+    ∃ s', Concurrent.PoolSteps (Scheduled.Step (installed m site).sourceProgram) s schedule s' ∧
+      Related m site fs plans t' s' :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.match_prefix_steps programs policy rel atPlan selected run
 
 /-- The real poison discard enables the continuation at the original slot. -/
 theorem discard_selected {program : OpenCall.Program} {p : Pool} {i : Nat} {e : Source.Expr}

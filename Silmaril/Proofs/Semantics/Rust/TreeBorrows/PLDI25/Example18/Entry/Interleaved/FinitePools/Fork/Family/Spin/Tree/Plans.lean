@@ -80,6 +80,7 @@ private theorem prefix_code {r : OpenCall.ScalarRel} {fp : Footprint} {ops : Acc
     | read p => exact .read cert.1 (ih cert.2)
     | write p v w => exact .write cert.1 cert.2.1 (ih cert.2.2)
     | readTo src dst => exact .readTo cert.1 cert.2.1 (ih cert.2.2)
+    | nested body => exact .nested (.run cert.1 (fun _ member => nomatch member)) (ih cert.2)
 
 theorem start_code {r : OpenCall.ScalarRel} {plan : Plan} (cert : plan.Certified r) :
     PrefixCode r plan.footprint plan.forkTarget plan.forkSource plan.target plan.source := by
