@@ -49,6 +49,8 @@ CHECK_TARGETS += +Silmaril.Elf.Corpus.SqliteJulianDay.Bag.Thms
 SQLITE_SOURCE_SPEC_TARGETS := +Silmaril.Compiler.C.PureSpec.Sqlite.Thms \
 	+Silmaril.Semantics.FunctionBag.Spec.Thms +Silmaril.Elf.Corpus.SqliteJulianDay.Bag.Call.Thms
 CHECK_TARGETS += $(SQLITE_SOURCE_SPEC_TARGETS)
+SQLITE_NAMED_BAG_TARGET := +Silmaril.Semantics.FunctionBag.Spec.Typed.Defs
+CHECK_TARGETS += $(SQLITE_NAMED_BAG_TARGET)
 SQLITE_TIMEOUT_SOURCE_TARGET := +Silmaril.Compiler.C.PureSpec.Sqlite.Timeout.Thms
 CHECK_TARGETS += $(SQLITE_TIMEOUT_SOURCE_TARGET)
 SQLITE_DIAGNOSTIC_PREDICATE_TARGETS := +Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.Thms \
@@ -580,6 +582,8 @@ check-integrations-python-functions:
 check-integrations-tools:
 	$(if $(filter Silmaril $(SQLITE_SOURCE_SPEC_TARGETS),$(CHECK_TARGETS)),\
 		$(LAKE) build --wfail $(SQLITE_SOURCE_SPEC_TARGETS) && LAKE="$(LAKE)" bash examples/sqlite-source-spec/check.sh --lean)
+	$(if $(filter Silmaril $(SQLITE_NAMED_BAG_TARGET),$(CHECK_TARGETS)),\
+		LAKE="$(LAKE)" bash examples/sqlite-named-bag/check.sh)
 	$(if $(filter Silmaril $(SQLITE_TIMEOUT_SOURCE_TARGET),$(CHECK_TARGETS)),\
 		$(LAKE) build --wfail $(SQLITE_TIMEOUT_SOURCE_TARGET) +Silmaril.Elf.LeafBundle.Canonical.Checks && LAKE="$(LAKE)" bash examples/sqlite-source-spec/check-timeout.sh --lean)
 	$(if $(filter Silmaril $(SQLITE_DIAGNOSTIC_PREDICATE_TARGETS),$(CHECK_TARGETS)),\
