@@ -58,6 +58,43 @@ The examples check both halt spellings, the six-step BB(2) champion, the
 paper's two champion table formats, a write followed by left and right moves,
 and malformed input. [BB(2) shift champions](https://wiki.bbchallenge.org/wiki/BB(2)#Champions)
 
+## Indexed text for arbitrary dimensions
+
+Import `Silmaril.Computability.BusyBeaver.IndexedText.Defs` for `IndexedText.parse`,
+`IndexedText.print` and `IndexedText.fromLegacy`. The indexed text reuses the
+catalogue's delimited format with dimensions inferred from the text. There is
+one LF-terminated row per state and one cell per read symbol. Both orders start
+at zero. Cells are separated by one ASCII space. A cell is `---` or
+`write:move:target`, with uppercase `L` or `R` and unsigned ASCII decimal
+indices. Write indices must be smaller than the row width and targets smaller
+than the row count. The first state and the blank symbol are both zero.
+[Catalogue decoder](bbchallenge-cryptids.md#reading-and-running-the-literals)
+
+The parser rejects empty or ragged tables, absent final LF, extra whitespace,
+leading zeroes in multi-digit numbers, and out-of-range indices. `---` is the
+only stop entry in `IndexedText.parse`, using the final undefined attempt
+convention. The catalogue's dimensioned `IndexedTable.parse` also accepts an
+explicitly declared terminal index for source tables with physical halt
+actions. `IndexedText.fromLegacy` delegates to `Program.parse`, then prints its
+elaborated table. Thus the champion's `1RZ` and `---` spellings both translate
+to `---` in the same output cell.
+
+`IndexedText.Thms` proves `IndexedText.parse_print` and `IndexedText.print_parse`
+for the entire typed table and the exact input string, respectively.
+`IndexedText.parse_fromLegacy` preserves the elaborated legacy program or
+its parse error. `IndexedText.encode_parse_print_decode` connects the text
+round trip to `TableCode.normalize`. For AND and OR, parse the operands,
+apply `Program.haltAnd` or `Program.haltOr`, and print the resulting program.
+The same round trip covers the compiler's enlarged states and symbols.
+
+```sh
+lake build --wfail +Silmaril.Computability.BusyBeaver.IndexedText.Examples \
+  +Silmaril.Computability.BusyBeaver.Cryptids.Examples
+```
+
+The indexed examples include a blank-tape run that visits state 283, returns
+to read symbol 10, and stops on attempt three.
+
 ## Radius-one cellular automaton
 
 `Silmaril.Computability.BusyBeaver.CellularAutomata.Thms` gives a
@@ -138,9 +175,11 @@ states and 10 symbols for the wiki format. Within the dimension limits, writing
 each undefined cell as `---` represents the same typed table. Elaborating a
 literal discards the spelling and write/move fields of a halt marker, so this
 representation is many-to-one. The Lean round-trip theorem below concerns
-`TableCode`. The compiled alphabet includes a marker bit and four stack tracks.
+`TableCode`, and `IndexedText` supplies the arbitrary-dimension text round trip.
+The compiled alphabet includes a marker bit and four stack tracks.
 Even the checked one-symbol AND example generates 33 symbol indices, beyond
-both text formats. The uniform code covers these enlarged outputs.
+both compact dimension limits. Indexed text and the uniform code cover these
+enlarged outputs.
 
 ```sh
 lake build --wfail +Silmaril.Computability.BusyBeaver.Composition.Examples
@@ -182,7 +221,9 @@ nonhalting. Normalization gives the second theorem by extending a proposed
 complement from canonical inputs to all uniform codes. The third states the
 result for typed `Program` transformers with a total computable realization
 on canonical codes. These theorems concern blank-tape halting over arbitrary
-dimensions. [Effective halting reduction API](https://github.com/hiloopai/silmaril-lean/pull/5937)
+dimensions. The formal computability hypothesis is on `TableCode` functions.
+The indexed string results establish a canonical codec and semantic agreement.
+[Effective halting reduction API](https://github.com/hiloopai/silmaril-lean/pull/5937)
 
 For a fixed pair of positive dimensions, `Maximum.Thms` gives a finite
 first-halt bound via `le_timeMaximum_of_mem`. A finite set of dimensions,

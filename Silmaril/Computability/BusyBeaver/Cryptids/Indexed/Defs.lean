@@ -13,6 +13,20 @@ structure IndexedTable (states symbols : Nat) where
 
 namespace IndexedTable
 
+private def split (sep : Char) (s : String) : List String :=
+  (s.split sep).toList.map String.Slice.copy
+
+private def splitRows (source : String) : Option (List String) :=
+  match (split '\n' source).reverse with
+  | "" :: reversed => some reversed.reverse
+  | _ => none
+
+/-- Infer candidate dimensions from the row count and first row. `parse` checks the full table. -/
+@[no_expose] def dimensions (source : String) : Option (Nat × Nat) := do
+  let rows ← splitRows source
+  let first ← rows.head?
+  return (rows.length, (split ' ' first).length)
+
 private def decimal (s : String) : Option Nat := do
   let n ← s.toNat?
   if toString n == s then some n else none
@@ -20,7 +34,7 @@ private def decimal (s : String) : Option Nat := do
 private def parseCell (states symbols : Nat) (halt : Option Nat) (s : String) :
     Option (Option (NamedInstruction states symbols)) := do
   if s == "---" then return none
-  let [write, direction, target] := s.splitOn ":" | none
+  let [write, direction, target] := split ':' s | none
   let w ← decimal write
   let t ← decimal target
   let move ← match direction with
@@ -35,21 +49,23 @@ private def parseCell (states symbols : Nat) (halt : Option Nat) (s : String) :
     else none
   else none
 
+private def parseRow (states symbols : Nat) (halt : Option Nat) (row : String) :
+    Option (Vector (Option (NamedInstruction states symbols)) symbols) :=
+  let cells := (split ' ' row).toArray
+  if hc : cells.size = symbols then
+    (⟨cells, hc⟩ : Vector String symbols).mapM (parseCell states symbols halt)
+  else none
+
 /-- Read one LF-terminated row per working state, with space-separated cells in read order.
 Cells are `---` or `write:move:target`. An explicitly declared halt target must be outside
 the working state range. -/
 @[no_expose] def parse (states symbols : Nat) (halt : Option Nat) (source : String) :
     Option (IndexedTable states symbols) := do
   if states == 0 || symbols == 0 || halt.any (· < states) then none else
-  let "" :: revRows := (source.splitOn "\n").reverse | none
-  let rows := revRows.reverse.toArray
+  let rows := (← splitRows source).toArray
   if hr : rows.size = states then
     let rows : Vector String states := ⟨rows, hr⟩
-    let rows ← rows.mapM fun row => do
-      let cells := (row.splitOn " ").toArray
-      if hc : cells.size = symbols then
-        (⟨cells, hc⟩ : Vector String symbols).mapM (parseCell states symbols halt)
-      else none
+    let rows ← rows.mapM (parseRow states symbols halt)
     return ⟨rows⟩
   else none
 
