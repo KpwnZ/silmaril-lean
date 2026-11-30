@@ -21,6 +21,39 @@ open PhaseScheduler.Peer.Adapter (PoolSimulation Observes MatchesSchedule roundS
 open OpenCall (Program overwrite)
 open Concurrent (PoolStep PoolSteps PoolSafe ScheduledRun FairDiverges)
 
+/-- Exact local spin edges and inversions, independent of a caller. -/
+theorem dispatch {program : Program} {p : Sparse.Place} {v : Sparse.Scalar}
+    (installed : program "spin" = some (fn p v)) (s : Sparse.State) :
+    Scheduled.Step program s call (.inl (body p v)) s :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.dispatch installed s
+
+theorem dispatch_inv {program : Program} {p : Sparse.Place} {v : Sparse.Scalar}
+    {s s' : Sparse.State} {next : Thread}
+    (installed : program "spin" = some (fn p v))
+    (step : Scheduled.Step program s call next s') :
+    next = .inl (body p v) ∧ s' = s :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.dispatch_inv installed step
+
+theorem store {program : Program} {p : Sparse.Place} {v : Sparse.Scalar} {s : Sparse.State}
+    (permit : PhaseScheduler.Peer.Permit p s) :
+    Scheduled.Step program s (body p v) (.inl discard) (overwrite s p.location v) :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.store permit
+
+theorem store_inv {program : Program} {p : Sparse.Place} {v : Sparse.Scalar}
+    {s s' : Sparse.State} {next : Thread} (permit : PhaseScheduler.Peer.Permit p s)
+    (step : Scheduled.Step program s (body p v) next s') :
+    next = .inl discard ∧ s' = overwrite s p.location v :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.store_inv permit step
+
+theorem bind {program : Program} (s : Sparse.State) :
+    Scheduled.Step program s discard (.inl call) s :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.bind s
+
+theorem bind_inv {program : Program} {s s' : Sparse.State} {next : Thread}
+    (step : Scheduled.Step program s discard next s') :
+    next = .inl call ∧ s' = s :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.bind_inv step
+
 /-- The reader caller paired with the fixed peer machine. Recursive peer
 reductions each consume a source step, so only unmatched selections
 are subject to the stuttering rank. -/

@@ -12,6 +12,28 @@ namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved
 open PhaseScheduler (Model RelatedPrograms)
 open PhaseScheduler.Peer.Adapter (MatchesSchedule Observes physicalRank)
 
+theorem mask_length (plans : Plans) (pool : Pool) :
+    (mask plans pool).threads.length = pool.threads.length :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.mask_length plans pool
+
+theorem mask_visible {plans : Plans} (p : Pool) {i : Nat} (visible : pendingAt plans i = none) :
+    (mask plans p).threads[i]? = p.threads[i]? :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.mask_visible p visible
+
+theorem mask_replace {plans : Plans} (p : Pool) {i : Nat} (visible : pendingAt plans i = none)
+    (next : Thread) (state : Sparse.State) :
+    (mask plans p).replace i next state = mask plans (p.replace i next state) :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.mask_replace p visible next state
+
+theorem at_pending_iff {plans : Plans} {j : Nat} {plan : Plan} :
+    pendingAt plans (j + 1) = some plan ↔ plans[j]? = some (some plan) :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.at_pending_iff
+
+theorem consume_pending_other {plans : Plans} {j k : Nat} {plan : Plan}
+    (found : (consume plans j)[k]? = some (some plan)) :
+    k ≠ j ∧ plans[k]? = some (some plan) :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.consume_pending_other found
+
 /-- The selected parent becomes an ordinary slot. -/
 theorem consume_selected {plans : Plans} {j : Nat} (bound : j < plans.length) :
     (consume plans j)[j]? = some none :=

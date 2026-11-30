@@ -5,6 +5,7 @@ public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseSchedule
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Pool
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Main
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Replay
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Frames
 
 public section
 namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools
@@ -12,6 +13,22 @@ namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved
 open PhaseScheduler (Model Slot RelatedPrograms runtimePool)
 open PhaseScheduler.Peer.Adapter (PoolSimulation Observes physicalRank)
 open Concurrent (PoolStep PoolSteps PoolSafe)
+
+/-- The existing finite store scripts as a checked local peer machine. -/
+theorem finite_machine {m : Model} : PeerMachine m (PeerRelated m.scalarRel) :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.finite_peer
+
+/-- A paired peer effect updates its own permits and preserves every
+other slot's byte and tree under the current block policy. -/
+theorem frame_peer_effect {m : Model} {peerRel : Footprint → Thread → Thread → Prop}
+    {fs : List Footprint} {t s : Example18.Pool} {j : Nat} {footprint : Footprint}
+    {nextT nextS : Thread} {stateT stateS : Sparse.State}
+    (frames : FramesFor peerRel fs t s) (policy : Policy m fs) (atPlace : fs[j]? = some footprint)
+    (next : peerRel footprint nextT nextS) (effect : PeerEffect m.scalarRel footprint t.state s.state stateT stateS) :
+    FramesFor peerRel fs (t.replace (j + 1) nextT stateT) (s.replace (j + 1) nextS stateS) ∧
+      KeepsOthers fs (j + 1) t s (t.replace (j + 1) nextT stateT) (s.replace (j + 1) nextS stateS) :=
+  Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.frame_peer_effect
+    frames policy atPlace next effect
 
 /-- Replay every singleton selection at its chosen original pool index. -/
 theorem replay_slot {step : OpenCall.LeafStep} {a last : Example18.Pool} {i : Nat}

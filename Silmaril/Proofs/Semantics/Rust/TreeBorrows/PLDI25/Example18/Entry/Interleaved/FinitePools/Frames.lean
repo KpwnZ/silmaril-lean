@@ -103,6 +103,26 @@ theorem effect_other {r : OpenCall.ScalarRel} {footprint : Footprint} {q : Spars
     have ne : q.location ≠ p.location := fun same => apart p member (congrArg Prod.fst same)
     exact ⟨⟨by simp [overwrite, ne], rfl⟩, ⟨by simp [overwrite, ne], rfl⟩⟩
 
+/-- A paired peer effect updates its own permits and preserves every
+other slot's byte and tree under the current block policy. -/
+theorem frame_peer_effect {m : Model} {peerRel : Footprint → Thread → Thread → Prop}
+    {fs : List Footprint} {t s : Example18.Pool} {j : Nat} {footprint : Footprint}
+    {nextT nextS : Thread} {stateT stateS : Sparse.State}
+    (frames : FramesFor peerRel fs t s) (policy : Policy m fs) (atPlace : fs[j]? = some footprint)
+    (next : peerRel footprint nextT nextS) (effect : PeerEffect m.scalarRel footprint t.state s.state stateT stateS) :
+    FramesFor peerRel fs (t.replace (j + 1) nextT stateT) (s.replace (j + 1) nextS stateS) ∧
+      KeepsOthers fs (j + 1) t s (t.replace (j + 1) nextT stateT) (s.replace (j + 1) nextS stateS) := by
+  obtain ⟨_, _, _, _, _, pt, ps⟩ := frames.atPeer atPlace
+  refine update_frames frames ?_ ?_
+  · intro k other atOther apart p hp
+    exact effect_other effect (fun _ hq =>
+      policy.disjoint atOther atPlace (fun eq => apart (congrArg Nat.succ eq)) hp hq)
+  · intro k other atOther same
+    have eq := Nat.succ.inj same
+    subst k
+    cases Option.some.inj (atOther.symm.trans atPlace)
+    exact ⟨next, effect_own effect pt ps⟩
+
 private theorem activation_progress {program : OpenCall.Program} {r : OpenCall.ScalarRel}
     {footprint : Footprint} {s : Sparse.State} {e : Source.Expr} {peer : Thread}
     (permit : Permits footprint s) (script : PeerRelated r footprint (.inl e) peer) :
