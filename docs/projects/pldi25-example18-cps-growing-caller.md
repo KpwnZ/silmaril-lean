@@ -48,16 +48,33 @@ eventual peer footprints through the existing split policy. The generic
 legacy spin view is used. The optional spin and parked cyclic views need
 the same slot-zero and state equalities in their respective callers.
 
-The full `progress` and `step` wrappers consume
-`Fork.Finite.Safe m.sourceProgram source` and
-`OrdinaryReplay m source`. The latter is a
-`ProtectedBridge.ReplayNoFork` proof for the actual source slot and
-shared state. The current source replay grammar specializes helper
-dispatch to the one-scope caller, so its no-fork closure still needs
-to be connected to the plan's helpers and the activation tail.
-`local_step` covers the enabled CPS residuals directly. Progress during
-the positive literal prefix, the peer frame and plan transport, view
-reassembly, and all-slot returns remain operations of
-`Tree.OperationsFor` and the cyclic scheduler.
+## Ordinary source replay
+
+`ordinary_replay` takes `CPS.Programs m plan reads` and
+`At m plan reads target source`. It supplies `OrdinaryReplay m source`
+at the actual shared state. `ordinary_replay_prefix` supplies the same
+fact from `AtPrefix m plan reads n target source`, at any countdown.
+`literal_replay_no_fork` starts directly at literal source `InitCall`.
+`phase_replay_in_state` takes the source thread of a certified phase and
+allows an arbitrary replacement shared state. This last theorem speaks
+about the spawn list of existing reductions. Progress still uses physical
+source safety and a valid caller frame.
+
+The proof follows every actual source-only replay. Literal `f` and `g`
+dispatch retain their exact arguments. A plan helper has a call-free body
+under any substitution. Its certified retag at one call ID establishes
+the call-free syntax of its template, and source let-binding substitutes
+only results. The flat `g` certificate admits its reads and stores.
+The activation copy, dereference, write, publication and cleanup stay in
+the same grammar. At a prefix cut, the ordinary reduction is unique and
+an actual selection cannot also spawn at that focus. Induction over the
+remaining prefix hands the proof to the certified residual.
+
+`progress_of_safe` and `step_of_safe` consume the existing
+`Fork.Finite.Safe m.sourceProgram source`, including at a current state
+reached by `peer_effect`. The scheduler can use these wrappers without
+supplying a separate replay certificate. Positive-prefix progress,
+peer lease transport, view reassembly, and all-slot returns remain
+operations of `Tree.OperationsFor` and the cyclic scheduler.
 
 [Adapter theorem header](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/FinitePools/Readers/Loop/Scoped/Protected/CPS/Growing/Thms.lean) · [Finite CPS caller and frozen anchors](pldi25-example18-protector-cps.md)

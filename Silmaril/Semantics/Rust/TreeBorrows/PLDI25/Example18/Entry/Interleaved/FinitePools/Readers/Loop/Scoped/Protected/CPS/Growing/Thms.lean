@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Growing.Defs
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Growing.Replay
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Growing.Adapter
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Growing.Regression
 
@@ -10,7 +11,8 @@ namespace Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved
 open Example18.Entry
 open Example18.Entry.Interleaved.FinitePools
 open Callee.Read.Scoped.Protected.Nested (Scope)
-open PhaseScheduler (Model)
+open PhaseScheduler (Model Slot)
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge (ReplayNoFork)
 open PhaseScheduler.Peer (Keeps Unprotected StablePermit)
 open PhaseScheduler.Peer.Adapter (Observes physicalRank)
 open OpenCall (overwrite)
@@ -38,6 +40,39 @@ theorem activation {m : Model} {plan : List ScopeSite} {reads : Sparse.Place →
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Growing.activation
     frame atT atS
 
+/-- Certified source tables exclude caller forks from literal InitCall in any shared state. -/
+theorem literal_replay_no_fork {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop}
+    (programs : Programs m plan reads) (state : Sparse.State) (old : Sparse.NumericTag) :
+    ReplayNoFork m.sourceProgram (Scheduled.initial state m.loc old m.argFS m.argGS false) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Growing.literal_replay_no_fork programs state old
+
+/-- The certified caller syntax excludes forks on every source replay, even when
+started with a replaced shared state and the same caller expression. -/
+theorem phase_replay_in_state {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop}
+    {t s : Slot} (programs : Programs m plan reads) (phase : Phase m plan reads t s)
+    (state : Sparse.State) : ReplayNoFork m.sourceProgram (s.1, state) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Growing.phase_replay_in_state programs phase state
+
+/-- Every actual source singleton replay at an entry cut follows the remaining
+certified edges while in the prefix and inherits closure at the handoff. -/
+theorem prefix_replay_no_fork {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop}
+    {t s : Slot} {n : Nat} (programs : Programs m plan reads) (pre : PrefixPairFor m (Phase m plan reads) n t s) :
+    ReplayNoFork m.sourceProgram s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Growing.prefix_replay_no_fork programs pre
+
+/-- Supply the scheduler's replay premise from its actual slot-zero phase. -/
+theorem ordinary_replay {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop}
+    {t s : Pool} (programs : Programs m plan reads) (caller : At m plan reads t s) :
+    OrdinaryReplay m s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Growing.ordinary_replay programs caller
+
+/-- Supply the same premise at any certified prefix cut, including
+cuts transported across a permitted peer overwrite. -/
+theorem ordinary_replay_prefix {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop}
+    {t s : Pool} {n : Nat} (programs : Programs m plan reads) (caller : AtPrefix m plan reads n t s) :
+    OrdinaryReplay m s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Growing.ordinary_replay_prefix programs caller
+
 /-- Lift CPS progress to slot zero under growing source safety and ordinary replay closure. -/
 theorem progress {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop} {t s : Pool} {e : Source.Expr}
     (programs : Programs m plan reads) (caller : At m plan reads t s)
@@ -59,6 +94,25 @@ theorem step {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop}
         Keeps p t.state t'.state ∧ Keeps p s.state s'.state :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Growing.step
     programs caller safe ordinary actual
+
+/-- At a certified phase, growing source safety suffices for actual caller progress. -/
+theorem progress_of_safe {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop} {t s : Pool}
+    {e : Source.Expr} (programs : Programs m plan reads) (caller : At m plan reads t s)
+    (safe : Fork.Finite.Safe m.sourceProgram s) (running : t.threads[0]? = some (.inl e)) :
+    ∃ t', Fork.Step m.targetProgram t 0 [] t' :=
+  progress programs caller safe (ordinary_replay programs caller) running
+
+/-- Match any certified caller selection using growing source safety and the
+derived ordinary replay closure at the current source state. -/
+theorem step_of_safe {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop} {t s t' : Pool}
+    {spawned : List Source.Expr} (programs : Programs m plan reads) (caller : At m plan reads t s)
+    (safe : Fork.Finite.Safe m.sourceProgram s) (actual : Fork.Step m.targetProgram t 0 spawned t') :
+    spawned = [] ∧ ∃ n s', Fork.Finite.Steps m.sourceProgram s (List.replicate n 0) s' ∧
+      At m plan reads t' s' ∧ (n = 0 → physicalRank t' 0 < physicalRank t 0) ∧
+      (∀ i, i ≠ 0 → t'.threads[i]? = t.threads[i]? ∧ s'.threads[i]? = s.threads[i]?) ∧
+      ∀ p, Away plan p → PhaseScheduler.Peer.Policy m p → Unprotected p t.state → Unprotected p s.state →
+        Keeps p t.state t'.state ∧ Keeps p s.state s'.state :=
+  step programs caller safe (ordinary_replay programs caller) actual
 
 /-- The finite CPS residual supplies enabled slot-zero progress directly. -/
 theorem local_progress {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop} {t s : Pool}
