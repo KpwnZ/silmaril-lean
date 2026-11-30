@@ -918,6 +918,30 @@ lifetimes with the recovered context, and jumps with the original frame
 and pool.
 [Lean client][letcall-checks]
 
+## Closed spawn and join at Theorem 7.2
+
+`closedSpawnJoinMain` allocates and initializes the worker's integer
+environment, binds the result of the typed spawn, then binds the result
+of the typed join. Both `letcall`s borrow the main lifetime and restore
+its full local context before the next body. The worker returns its
+owned integer box. Join consumes the protocol block and handle box.
+The main body deletes the returned integer box and returns a zero-size
+box of unit through the entry continuation.
+[Frozen spawn and join types][source-spawn-library-wrappers] ·
+[Frozen `type_letcall`][source-type-letcall] · [Lean closed main][closed-spawn-join-thms]
+
+`closed_spawn_join_main_typed` derives `TypedVal closedSpawnJoinMain mainType`
+using the checked integer worker type and the library value rules.
+`closed_spawn_join_main_sound` applies the existing general semantic
+soundness theorem with a local bundle containing `typeSigma` and the
+exclusive-token functor of the frozen `spawnΣ`. Its only premise is
+reachability from the actual entry call on the empty heap. It gives
+nonracing and nonstuck for every reachable configuration. A checked
+execution prefix reaches the spawn call with 37 in the allocated
+environment cell after both phases of the non-atomic write.
+[Frozen soundness][soundness] · [Frozen spawn functor][source-spawn-token] ·
+[Lean closed soundness][closed-spawn-join-thms] · [Lean prefix][closed-spawn-join-checks]
+
 ## Remaining lifetime rules and adequacy
 
 - The source's recursive `Copy` instance remains open. Its limit step
@@ -954,6 +978,7 @@ lake build --wfail +Silmaril.Semantics.Rust.RustBelt.Lifetime.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Spawn.TypedSpawn.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Function.Borrowed.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Function.LetCall.Checks \
+  +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Spawn.ClosedMain.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Unique.Checks \
   +Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Borrow.Checks
 scripts/check-layout.sh
@@ -1062,6 +1087,7 @@ scripts/check-layout.sh
 [spawn-call-handoff]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/CallOnce/Thms.lean
 [spawn-call-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/CallOnce/Checks.lean
 [source-spawn-invariant]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lang/lib/spawn.v#L30-51
+[source-spawn-token]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lang/lib/spawn.v#L30-35
 [source-spawn-finish-code]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lang/lib/spawn.v#L15-19
 [source-spawn-finish-wp]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/lang/lib/spawn.v#L83-95
 [spawn-protocol-thms]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/Protocol/Thms.lean
@@ -1083,6 +1109,8 @@ scripts/check-layout.sh
 [spawn-typed-join-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/TypedJoin/Checks.lean
 [spawn-typed-spawn]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/TypedSpawn/Thms.lean
 [spawn-typed-spawn-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/TypedSpawn/Checks.lean
+[closed-spawn-join-thms]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/ClosedMain/Thms.lean
+[closed-spawn-join-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/ClosedMain/Checks.lean
 [spawn-join-thms]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/Join/Thms.lean
 [spawn-join-checks]: ../../Silmaril/Semantics/Rust/RustBelt/CPS/Typing/Spawn/Join/Checks.lean
 [source-arc-traits]: https://gitlab.mpi-sws.org/iris/lambda-rust/-/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/lib/arc.v#L201-216
