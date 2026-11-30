@@ -1,142 +1,147 @@
 # Protocol layers, typed data model, and replies
 
-This document specifies the front-end parsing boundary (**RESP byte framing vs argv grammar vs typed AST**) and the core **typed data model and reply algebra** for the Redis formalization. All Redis-specific Lean shapes below are **Proposed interfaces**; existing repository precedents are linked explicitly.
+This document reconciles the front-end parsing boundary (**RESP multibulk framing vs argv grammar vs typed AST**) and the **typed data model and reply algebra** with the Lean modules checked on `main` (#5848, #5894) and the pinned Redis OSS `8.12.0` reference inventory (#5852). Sections explicitly separate **Checked on `main`**, **Empirical Redis OSS 8.12.0 evidence**, and **Open scope**.
+
+---
 
 ## 1. Three-layer parsing boundary: RESP framing vs argv grammar vs AST
 
-A Redis request travels from a TCP octet stream to a typed command through three distinct stages. Conflating them makes protocol errors indistinguishable from command errors, leaks wire-format quirks (RESP2 vs RESP3, inline telnet commands) into store semantics, and complicates round-trip proofs.
+Separating wire framing, command argument parsing, and typed execution keeps framing errors distinct from command syntax errors and runtime errors, and allows each layer to be proved against its own declarative grammar:
 
-| Layer | Input → Output (Proposed) | What it decides | Errors produced | Existing repo precedent |
+| Layer | Checked on `main` | Declarative grammar & parser | Exact equivalence theorem | Open scope |
 | --- | --- | --- | --- | --- |
-| **1. Wire framing** | `ByteArray` (or chunk stream) → `Incomplete \| Malformed \| Frame (respVal, rest)` | CRLF framing, leading type byte (`*`, `$`, `+`, `-`, `:`, RESP3 tags), declared byte/array lengths, inline line splitting | Incomplete prefix (wait for more bytes) vs protocol framing error (`ProtocolError`) | [`Silmaril.Parse.ByteParse`](../../../Silmaril/Parse/ByteParse/Defs.lean), [`Silmaril.Servers.Tcp`](../../../Silmaril/Servers/Tcp/Defs.lean), [`Silmaril.Semantics.Tokens`](../../../Silmaril/Semantics/Tokens/Defs.lean) |
-| **2. Argv grammar** | `argv : List ByteArray` → `Except CmdParseError Cmd` | Case-insensitive command/subcommand dispatch, arity checks, positional keys/values, keyword options/flags, mutual-exclusion rules, numeric argument syntax | Redis command-level syntax/arity errors (`-ERR unknown command`, `-ERR wrong number of arguments`, `-ERR syntax error`, `-ERR value is not an integer or out of range`) | [`Silmaril.Cli.Args`](../../../Silmaril/Cli/Args/Defs.lean) (grammar-as-data discipline, adapted to Redis keyword syntax) |
-| **3. Typed command AST** | `Cmd` (inductive Lean term) | Well-formed, validated command intent consumed by the store transition relation | None at parse time; runtime errors (`-WRONGTYPE`, integer overflow, `EXECABORT`) belong to Layer 3/4 execution | Language ASTs in [`Silmaril.Net.Http`](../http.md) and [`Silmaril.Cli`](../cli.md) |
+| **1. Wire framing** | [`Resp/Defs.lean`](../../../Silmaril/Servers/Redis/Resp/Defs.lean), [`Resp/Thms.lean`](../../../Silmaril/Servers/Redis/Resp/Thms.lean) (#5848, #5894) | `Resp.Frame wire argv`, `Resp.readFrame`, `Resp.parseFrame?`, `Resp.FramingError` (`.incomplete \| .invalid`) | `Resp.readFrame_iff`, `Resp.parseFrame_iff`, `Resp.readFrame_append` | Inline protocol, `*0` / `*-1` no-command frames, null bulk args, RESP3 wire tags, response encoders, streaming `Servers.Tcp` transport |
+| **2. Argv grammar** | [`Syntax/Defs.lean`](../../../Silmaril/Servers/Redis/Syntax/Defs.lean), [`Syntax/Thms.lean`](../../../Silmaril/Servers/Redis/Syntax/Thms.lean) (#5848) | `Syntax.Parses argv command`, `Syntax.parse : List Bytes → Except Syntax.Error Command` | `Syntax.parse_iff` (composed with Layer 1 via `Resp.parseRequest_iff`) | Remaining ~710 commands in [redis-c1 inventory](../redis-c1/README.md), `SET` flags (`NX`/`XX`/`GET`/`EX`/`PX`/`EXAT`/`PXAT`/`KEEPTTL`), counted `LPOP`, subcommands |
+| **3. Typed command AST** | [`Syntax/Defs.lean`](../../../Silmaril/Servers/Redis/Syntax/Defs.lean), [`Redis/Defs.lean`](../../../Silmaril/Servers/Redis/Defs.lean) (#5848) | `Command` (`get`, plain `set`, nonempty variadic `del`/`lpush`, count-free `lpop`) consumed by `step` | `error_preserves_store`, `run_legal`, `run_occurrences` | Integer commands (`INCR`/`DECR`), Sets, Hashes, Sorted Sets, expiry, `MULTI`/`EXEC`/`WATCH`, Lua |
 
-### Layer 1: RESP byte framing (multibulk and inline)
+### Layer 1: Checked multibulk wire grammar (`Silmaril.Servers.Redis.Resp`, #5894)
 
-According to the first-party [Redis RESP specification](https://redis.io/docs/latest/develop/reference/protocol-spec/) and pinned Redis `8.12.0` (`215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2`, `src/networking.c:3250` `processInlineBuffer` and `src/networking.c:3398` `processMultibulkBuffer`):
+In [`Silmaril/Servers/Redis/Resp/Defs.lean`](../../../Silmaril/Servers/Redis/Resp/Defs.lean), bytes are modeled as `Bytes := List UInt8` (from `Syntax/Defs.lean`), supporting arbitrary binary payloads including empty byte strings, `0x00` (NUL), embedded CRLF (`[0x0d, 0x0a]`), and non-UTF-8 octets.
 
-- **Standard client requests (multibulk):** Clients send commands as a RESP **Array of Bulk Strings** (`*<argc>\r\n$<len₁>\r\n<bytes₁>\r\n…`). Bulk strings are binary-safe (arbitrary octets, including `\0`, `\r`, `\n`), length-prefixed in ASCII decimal, and terminated by `\r\n` (CRLF, bytes `0x0d 0x0a`).
-- **Inline commands:** When the first byte of a request is **not** `*`, Redis dispatches to `processInlineBuffer`, reading a `\n`-terminated line and splitting space-separated (and quoted) tokens into `argv` (up to `PROTO_INLINE_MAX_SIZE`). Empty lines are skipped. Inline framing is a **wire-layer variant** that produces the same `argv : List ByteArray` type as multibulk framing—so command semantics never sees whether `PING` arrived as `PING\r\n` or `*1\r\n$4\r\nPING\r\n`.
-- **RESP2 vs RESP3 wire types:**
-  - **RESP2:** Simple strings (`+`), Simple errors (`-`), Integers (`:`), Bulk strings (`$`), Null bulk string (`$-1\r\n`), Arrays (`*`), Null array (`*-1\r\n`).
-  - **RESP3 (superset):** Adds Null (`_\r\n`), Booleans (`#t\r\n` / `#f\r\n`), Doubles (`,`), Big numbers (`(`), Bulk errors (`!`), Verbatim strings (`=`), Maps (`%`), Attributes (`|`), Sets (`~`), Pushes (`>`), plus streamed bulk strings and streamed aggregates.
-- **Incomplete vs malformed framing (critical for streaming TCP):** In [`Silmaril.Servers.Tcp.h1Read`](../../../Silmaril/Servers/Tcp/Defs.lean), incomplete HTTP/1.1 prefixes and malformed requests both stop reading and set `err = true`; [docs/projects/servers-tcp.md](../servers-tcp.md#open) explicitly flags distinguishing them as open work. For Redis over TCP, the proposed framing decoder should return a **three-way outcome** (`ok frame rest`, `incomplete`, `malformed reason`) so that:
-  1. TCP rechunking invariance holds on valid prefixes (following [`Silmaril.Semantics.Streams`](../../../Silmaril/Semantics/Streams/Defs.lean) `limit_eq_of_cofinal` and [`Silmaril.Semantics.Acceptors`](../../../Silmaril/Semantics/Acceptors/Defs.lean) rechunking laws);
-  2. A genuine framing error (e.g., non-digit length, negative length other than `-1`, missing `\r\n` after payload, non-bulk element in a command array) triggers immediate protocol error/disconnect semantics rather than waiting forever for more bytes.
+**Checked grammar definitions (`Silmaril.Servers.Redis.Resp`):**
 
-### Layer 2: Argv grammar vs `Silmaril.Cli.Args`
+- **Reference caps (Redis OSS `8.12.0` default authenticated ordinary client):**
+  - `maxArgumentCount : Nat := 2147483647` (`INT_MAX`, 32-bit signed cap).
+  - `maxBulkLength : Nat := 512 * 1024 * 1024` (`536870912`, 512 MiB default bulk cap).
+- **Canonical decimal & CRLF productions (`Resp.Grammar`):**
+  - `crlf : Bytes := [0x0d, 0x0a]`, `isDigit` (`0x30..0x39`), `decimalValue`.
+  - `Decimal (digits : Bytes) (value : Nat) : Prop` — nonempty ASCII digits with no redundant leading zero (`digits.head? = some 0x30 → digits.length = 1`), matching the nonnegative syntax of Redis's `string2ll`.
+  - `LengthLine (lower upper : Nat) (wire : Bytes) (length : Nat) : Prop` — canonical decimal digits followed by literal `crlf` with `lower ≤ length ∧ length ≤ upper`.
+  - `Bulk (wire payload : Bytes) : Prop` — `'$'` (`0x24`), a `LengthLine 0 maxBulkLength` equal to `payload.length`, exact payload octets, and trailing `crlf`.
+  - `Bulks : Bytes → List Bytes → Prop` — concatenation of bulk elements matching an `argv` list.
+- **Whole-frame and composed request grammars:**
+  - `Frame (wire : Bytes) (argv : List Bytes) : Prop` — `'*'` (`0x2a`), `LengthLine 1 maxArgumentCount` matching `argv.length` (positive count), and `Bulks body argv`.
+  - `Request (wire : Bytes) (command : Command) : Prop := ∃ argv, Frame wire argv ∧ Syntax.Parses argv command`.
+- **Pure readers and error classification:**
+  - `FramingError`: `.incomplete` (input ended while the reader still expected bytes) vs `.invalid` (unexpected byte, noncanonical decimal, or out-of-range length).
+  - `readFrame (bytes : Bytes) : Except FramingError (List Bytes × Bytes)` — reads one frame and returns the unconsumed suffix (which may carry pipelined requests).
+  - `parseFrame? (bytes : Bytes) : Option (List Bytes × Bytes) := (readFrame bytes).toOption` — merges both framing errors to `none`.
+  - `Resp.Error`: `.malformedFrame | .trailingBytes | .command (error : Syntax.Error)`.
+  - `parseRequest (bytes : Bytes) : Except Resp.Error Command` — requires exactly one complete frame (`rest = []`), then applies `Syntax.parse`.
 
-Once Layer 1 yields `argv : List ByteArray`, Redis parses command names and options from that vector of raw byte strings. This shares the **grammar-as-data** philosophy of [`Silmaril.Cli.Args`](../../../Silmaril/Cli/Args/Defs.lean) ([CLI guide](../cli.md))—a declarative command specification from which parsing, normalization, and completeness proofs are derived—but differs structurally from POSIX `getopt` / Rust `clap`:
+**Checked theorems ([`Silmaril/Servers/Redis/Resp/Thms.lean`](../../../Silmaril/Servers/Redis/Resp/Thms.lean)):**
 
-- **No `-f` / `--flag` syntax:** Redis options are ASCII case-insensitive keyword tokens (`NX`, `XX`, `GET`, `EX`, `PX`, `EXAT`, `PXAT`, `KEEPTTL`, `LIMIT`, `WITHSCORES`) that may appear in flexible orders (e.g., `SET k v GET NX PX 5000` and `SET k v PX 5000 NX GET` are both accepted).
-- **Binary-safe keys and values:** Unlike UTF-8 CLI strings, Redis keys and values in `argv` are arbitrary `ByteArray`s; only command/subcommand names, keyword tokens, and numeric parameters are parsed as ASCII.
-- **Subcommands and variable arity:** Commands can be single-word (`GET key`), two-word subcommands (`CLIENT SETNAME name`, `OBJECT ENCODING key`), variadic (`DEL k1 [k2 ...]`, `MSET k1 v1 [k2 v2 ...]`), or pair-structured (`HSET key f1 v1 [f2 v2 ...]`).
-- **Flag-conflict and validation rules belong in the grammar:** For `SET`, `NX` and `XX` are mutually exclusive, and `EX`, `PX`, `EXAT`, `PXAT`, `KEEPTTL` are mutually exclusive; conflicting combinations yield `-ERR syntax error`. Likewise, non-positive TTLs for `EX`/`PX` yield `-ERR invalid expire time in 'set' command`.
+| Theorem | Exact statement |
+| --- | --- |
+| `Resp.readFrame_iff` | `readFrame bytes = .ok (argv, rest) ↔ ∃ wire, Frame wire argv ∧ bytes = wire ++ rest` |
+| `Resp.readFrame_append` | `readFrame bytes = .ok (argv, rest) → readFrame (bytes ++ more) = .ok (argv, rest ++ more)` |
+| `Resp.parseFrame_iff` | `parseFrame? bytes = some (argv, rest) ↔ ∃ wire, Frame wire argv ∧ bytes = wire ++ rest` |
+| `Resp.parseRequest_iff` | `parseRequest bytes = .ok command ↔ Request bytes command` |
 
-### Layer 3: Typed command AST
+`readFrame_append` establishes prefix stability for pipelining and incremental buffering: once a frame completes, appending arbitrary trailing bytes extends only the unconsumed suffix.
 
-Layer 2 outputs a validated, protocol-version-independent AST (Proposed shape):
+**Empirical Redis OSS `8.12.0` comparison (not proved equivalent to the C binary):**
 
-```text
--- Proposed conceptual shape (not yet in Lean):
---   Cmd.get (key : Key)
---   Cmd.set (key : Key) (val : Bytes) (cond : SetCond) (getOld : Bool) (ttl : SetTtl)
---   Cmd.del (keys : List Key) (nonempty : keys ≠ [])
---   Cmd.incrBy (key : Key) (delta : Int64)
---   Cmd.lpush (key : Key) (elems : List Bytes) (nonempty : elems ≠ [])
---   ...
-```
+Pinned Redis OSS `8.12.0` (`215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2`, [`src/networking.c:3401-3618`](https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/networking.c#L3401-L3618), [`src/util.c:477-552`](https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/util.c#L477-L552), [`src/config.c:4385`](https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/config.c#L4385)) motivates the caps and `string2ll` nonnegative decimal syntax, and differs from the checked Lean grammar in three documented respects (also observed empirically against the pinned image in #5894):
 
-Keeping `Cmd` free of wire bytes and unparsed option lists guarantees:
-1. **Wire independence:** Proving RESP2 multibulk, inline, and RESP3 codecs is completely decoupled from store invariants.
-2. **Exact error attribution:** Framing errors (Layer 1), syntax/arity errors (Layer 2), and runtime/type errors (Layer 3) live in separate error types before being projected to wire replies.
+1. **Delimiter strictness:** `Resp.Grammar` requires literal CRLF (`[0x0d, 0x0a]`) at every delimiter. The pinned C reader searches for `CR` and skips one byte in headers, and skips two bytes after a bulk payload.
+2. **Nonpositive counts and inline protocol:** `Resp.Frame` covers command-bearing frames (`1 ≤ argc ≤ maxArgumentCount`). It omits Redis's no-command handling of `*0\r\n` / `*-1\r\n` and `processInlineBuffer` (`src/networking.c:3250`, non-`*` leading byte).
+3. **Pure-reader abstraction:** `readFrame` inspects accumulated bytes eagerly and abstracts from Redis's query-buffer limits, authentication gates, receive state, runtime configuration changes, and error/close timing.
 
-### Worked example: three-layer parse trace
+### Layer 2: Checked argv grammar (`Silmaril.Servers.Redis.Syntax`, #5848)
 
-Consider four client byte inputs targeting `SET` and `PING`:
+In [`Silmaril/Servers/Redis/Syntax/Defs.lean`](../../../Silmaril/Servers/Redis/Syntax/Defs.lean):
 
-| # | Raw wire bytes | Layer 1 (Framing) | Layer 2 (Argv grammar) | Layer 3 (Typed AST / Error) |
-| --- | --- | --- | --- | --- |
-| 1 | `*6\r\n$3\r\nset\r\n$1\r\nk\r\n$1\r\nv\r\n$2\r\nnx\r\n$2\r\npx\r\n$4\r\n5000\r\n` | `ok (Array [Bulk "set", Bulk "k", Bulk "v", Bulk "nx", Bulk "px", Bulk "5000"]) rest=[]` | Case-folds `"set"`, `"nx"`, `"px"`; parses `"5000"` as `5000 > 0`; checks no conflicting cond/ttl flags | `ok (Cmd.set "k" "v" .nx false (.px 5000))` |
-| 2 | `*6\r\n$3\r\nSET\r\n$1\r\nk\r\n$1\r\nv\r\n$2\r\nNX\r\n$2\r\nXX\r\n$3\r\nGET\r\n` | `ok (Array [Bulk "SET", Bulk "k", Bulk "v", Bulk "NX", Bulk "XX", Bulk "GET"]) rest=[]` | Rejects mutually exclusive `NX` and `XX` | `error (CmdParseError.syntaxError)` → `-ERR syntax error\r\n` |
-| 3 | `*2\r\n$3\r\nGET\r\n$3\r\nfo` | `incomplete` (bulk string declared 3 bytes, only 2 received + missing `\r\n`) | Not invoked yet; connection buffers bytes | Wait for next TCP chunk |
-| 4 | `PING\r\n` vs `*1\r\n$4\r\nPING\r\n` | Inline: `ok (Inline ["PING"])`; Multibulk: `ok (Array [Bulk "PING"])` — both normalize to `argv = ["PING"]` | Both parse `"PING"` with 0 extra args | Same `ok (Cmd.ping none)` |
+- `CommandName`: `get | set | del | lpush | lpop`.
+- `Command`: `get (key)`, `set (key) (value)`, `del (key) (more : List Key)`, `lpush (key) (value) (more : List Bytes)`, `lpop (key)`.
+- `foldName`: ASCII lowercase-to-uppercase folding (`0x61..0x7a ↦ byte - 0x20`) applied **only** to the command name token; keys, values, and list elements remain raw binary `Bytes`.
+- `Syntax.Parses (argv : List Bytes) (command : Command) : Prop := ∃ word, foldName word = command.name.token ∧ argv = word :: arguments command`.
+- `Syntax.Error`: `.missingCommand | .unsupportedCommand | .wrongArity (name : CommandName)`.
+- `Syntax.parse : List Bytes → Except Syntax.Error Command`.
 
-Notice that Case 2 is **valid RESP** (Layer 1 succeeds) but **invalid argv grammar** (Layer 2 rejects), whereas Case 3 is **incomplete RESP** (Layer 1 pauses without emitting a protocol error), and Case 4 demonstrates why Layer 1 normalization makes inline and multibulk identical above the wire.
+**Checked theorem ([`Silmaril/Servers/Redis/Syntax/Thms.lean`](../../../Silmaril/Servers/Redis/Syntax/Thms.lean)):**
+
+- `Syntax.parse_iff (argv : List Bytes) (command : Command) : parse argv = .ok command ↔ Parses argv command`.
+
+### Worked examples: checked wire and argv traces ([`Checks.lean`](../../../Silmaril/Servers/Redis/Checks.lean))
+
+Every row below is checked directly in [`Silmaril/Servers/Redis/Checks.lean`](../../../Silmaril/Servers/Redis/Checks.lean) using `key := [0, 255]` and `payload := [13, 10, 255, 0]`:
+
+| Case | Wire / argv input | Checked Lean outcome |
+| --- | --- | --- |
+| Binary mixed-case `SET` | `*3\r\n$3\r\nsEt\r\n$2\r\n<0,255>\r\n$4\r\n<13,10,255,0>\r\n` (`setFrame`) | `Resp.parseRequest setFrame = .ok (.set key payload)` and `Resp.Request setFrame (.set key payload)` |
+| Empty bulk key | `*2\r\n$3\r\nGET\r\n$0\r\n\r\n` (`getFrame`) | `Resp.parseRequest getFrame = .ok (.get [])` |
+| Pipelined frames + partial 3rd | `setFrame ++ getFrame ++ [0x2a]` | Two successive `Resp.readFrame` calls yield `argv₁ = ["sEt", key, payload]`, `argv₂ = ["GET", []]`, and remaining suffix `[0x2a]` |
+| Proper prefixes & retry | Every `setFrame.take n` (`n < setFrame.length`), `getFrame.dropLast` | `.error .incomplete`; appending `[0x0a]` succeeds (`.ok (["GET", []], [])`), while appending `[0x00]` returns `.error .invalid` |
+| Trailing bytes | `setFrame ++ [0]` | `Resp.parseFrame?` returns `some (argv, [0])`, while `Resp.parseRequest` returns `.error .trailingBytes` |
+| Canonical decimals & caps | `$02\r\nab\r\n`, `*0\r\n`, `$-1\r\n`, `*+1\r\n`, `*2147483648\r\n`, `$536870913\r\n`, `$9223372036854775808\r\n`, `*1\rX` | All `.error .invalid` (and `.error .malformedFrame` via `parseRequest`); inclusive caps `*2147483647\r\n` and `$536870912\r\n` return `.error .incomplete` |
+| Command/arity errors | `*1\r\n$3\r\nGET\r\n`, `["LPOP", key, "2"]`, `["PING"]`, `[]` | `.error (.command (.wrongArity .get))`, `.error (.wrongArity .lpop)`, `.error .unsupportedCommand`, `.error .missingCommand` |
+
+**Open scope for Layer 2 (not yet modeled on `main`):** Keyword-option grammars for `SET` (`NX`/`XX`/`GET`/`EX`/`PX`/`EXAT`/`PXAT`/`KEEPTTL`), counted `LPOP key count`, two-word subcommands, and the remaining families cataloged in [docs/projects/redis-c1/coverage.toml](../redis-c1/coverage.toml) (where the grammar-as-data discipline of [`Silmaril.Cli.Args`](../../../Silmaril/Cli/Args/Defs.lean) remains a candidate pattern).
 
 ---
 
 ## 2. Typed data model and replies
 
-### Keyspace and value model
+### Checked core model (`Silmaril.Servers.Redis`, #5848)
 
-At the abstract semantic level, a single logical Redis database maps binary-safe keys (`Key := ByteArray` or `List UInt8`, matching [`Silmaril.Data.BytesTrie.BytesMap`](../../../Silmaril/Data/BytesTrie/Defs.lean) for kernel-friendly finite maps) to **tagged values** plus optional **expiry metadata**:
+In [`Silmaril/Servers/Redis/Defs.lean`](../../../Silmaril/Servers/Redis/Defs.lean), the checked model covers one logical database on a single server with atomic commands and no expiry or background mutations:
 
-```text
--- Proposed conceptual shape (not yet in Lean):
---   Entry := { value : RedisValue, expireAtMs : Option Nat }
---   Db    := Key → Option Entry   (or canonical BytesMap Entry for executable VM)
---   Store := { dbs : Fin numDbs → Db, nowMs : Nat, ... }
+```lean
+inductive Value where
+  | string (bytes : Bytes)
+  | list (head : Bytes) (tail : List Bytes)
+
+abbrev Store := Key → Option Value
+def Store.empty : Store := fun _ => none
+def Store.write (store : Store) (key : Key) (value : Option Value) : Store := ...
+
+inductive ExecutionError where
+  | wrongType
+
+inductive Reply where
+  | ok
+  | null
+  | bulk (bytes : Bytes)
+  | integer (value : Nat)
+  | error (reason : ExecutionError)
 ```
 
-Core value constructors (staged per [roadmap.md](roadmap.md)):
-- **String (`RedisValue.str : ByteArray`):** Arbitrary binary-safe bytes (up to 512 MiB in upstream Redis, modeled unboundedly at first with optional size-limit profiles). Strings have **no separate integer type tag** in the Redis type system: `TYPE k` returns `string` even after `INCR k`. Instead, integer operations (`INCR`, `DECR`, `INCRBY`, `DECRBY`) parse the byte string as a canonical signed 64-bit base-10 integer (`[-2^63, 2^63 - 1]`, no leading/trailing spaces, no leading `+`, no redundant leading zeros) and store the decimal string back.
-  - *First-party evidence:* In pinned Redis `8.12.0` (`215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2`, `src/t_string.c:914` `incrDecrCommand`), Redis first runs `checkType(c, o, OBJ_STRING)`, then `getLongLongFromObjectOrReply`, then checks signed 64-bit overflow against `LLONG_MIN` / `LLONG_MAX`, replying `-ERR increment or decrement would overflow` without mutating the key.
-- **List (`RedisValue.list : List ByteArray`):** Ordered sequence of binary-safe elements (head/tail push and pop, index, range).
-- **Set (`RedisValue.set : Finset ByteArray` or canonical sorted/deduplicated list):** Unordered finite collection of distinct binary-safe members. Because mathematical sets have no wire order, read/pop operations (`SMEMBERS`, `SPOP`, `SRANDMEMBER`) introduce **relational nondeterminism** unless a deterministic representation profile is chosen (see [semantics-and-vm.md](semantics-and-vm.md)).
-- **Hash (`RedisValue.hash : Map ByteArray ByteArray`):** Finite map from binary-safe field names to binary-safe values.
-- **Sorted Set (`RedisValue.zset`):** Finite map from binary-safe members to IEEE 754 `Float64` scores (excluding NaN), ordered lexicographically by `(score, memberBytes)`.
-- **Later stages:** Streams, HyperLogLog, Bitmaps/Bitfields (over Strings), Geospatial (over Sorted Sets).
+- **Nonempty list invariant by construction:** `Value.list head tail` always holds at least one element. Popping the last element (`LPOP` on `.list head []`) writes `none` to the key (`store.write key none`), enforcing **empty-container auto-deletion** structurally rather than as an external side condition. By contrast, `Value.string []` (an empty byte string) stays present in the store (`some (.string []) ≠ none`).
+- **Missing-key polymorphism:** An absent key (`store key = none`) returns `.null` on `GET` and `LPOP`, creates a new list on `LPUSH`, creates a string on `SET`, and adds `0` on `DEL`—never returning `.wrongType`.
+- **`WRONGTYPE` and store preservation:** `GET` on a list, and `LPUSH`/`LPOP` on a string, return `.error .wrongType` without modifying the store. `SET` overwrites any existing value, including a list. `deleteKeys` removes each present key once so repeated keys in `DEL k k ...` increment the returned count at most once.
+- **Checked theorem ([`Silmaril/Servers/Redis/Thms.lean`](../../../Silmaril/Servers/Redis/Thms.lean)):**
+  - `error_preserves_store {store next : Store} {command : Command} {reason : ExecutionError} (h : step store command = (.error reason, next)) : next = store`.
+- **Abstract replies:** `Reply` has a single `.null` constructor and no RESP2/RESP3 wire encoder on `main` yet.
 
-### Four structural invariants of the Redis data model
+**Checked execution traces ([`Checks.lean`](../../../Silmaril/Servers/Redis/Checks.lean)):**
 
-1. **Type-tag checking (`WRONGTYPE`):** Type-specific commands check the tag of an existing key before operating. If key `k` holds a value of the wrong type, the command fails with `-WRONGTYPE Operation against a key holding the wrong kind of value` and leaves the store unchanged. Type-agnostic keyspace commands (`DEL`, `UNLINK`, `EXISTS`, `TYPE`, `EXPIRE`, `PEXPIRE`, `TTL`, `PTTL`, `PERSIST`, `RENAME`) operate uniformly across all tags.
-2. **Missing-key polymorphism:** An absent key is **not** a `WRONGTYPE` error. Every data type treats an absent key as its empty identity for reads and write-creation (`GET` → null; `INCR` → treats missing as `"0"`, writes `"1"`; `LPUSH` → creates a singleton list; `LLEN` → `0`; `SADD` → creates a singleton set; `HGET` → null).
-3. **Empty-container auto-deletion:** Whenever a mutation empties a container value (`LPOP` on a 1-element list, `SREM` removing the last set member, `HDEL` removing the last hash field, `ZREM` removing the last zset member), Redis **deletes the key from the keyspace**. Consequently, `EXISTS k` becomes `0`, `TYPE k` becomes `none`, and a subsequent command of a *different* type on `k` succeeds instead of returning `WRONGTYPE`. (By contrast, an empty **String** `""` is *not* auto-deleted: `SET k ""` leaves `EXISTS k = 1` and `TYPE k = string`.)
-4. **Lazy + active expiry transparency:** A key with `expireAtMs ≤ nowMs` must behave identically to an absent key for all keyspace operations (`GET`, `EXISTS`, `TYPE`, `SET NX`, `INCR`, `WRONGTYPE` checks), regardless of whether background active expiry has reclaimed it yet.
+1. `[(0, .lpush key [] [payload]), (1, .get key), (2, .lpop key), (3, .lpop key), (4, .lpop key)]` from `Store.empty`:
+   - `LPUSH` pushes `[]` then `payload` left-to-right (`payload` becomes head), replying `.integer 2`.
+   - `GET` hits the list tag → `.error .wrongType` (store preserved).
+   - Two `LPOP`s return `.bulk payload`, then `.bulk []` and delete `key` (`final key = none`).
+   - Third `LPOP` sees absent key → `.null`.
+2. `[(0, .set key payload), (1, .lpush key [] []), (2, .lpop key), (3, .get key), (4, .del key [key, []])]` from `Store.empty`:
+   - `LPUSH` and `LPOP` return `.error .wrongType`, leaving `key` intact (`GET` returns `.bulk payload`).
+   - Variadic `DEL key [key, []]` removes `key` once, ignores the duplicate `key` and missing `[]`, and returns `.integer 1`.
+3. `[(0, .lpush key [] []), (1, .set key payload), (2, .get key)]` from `Store.empty`:
+   - `SET` overwrites the existing list with a string (`[.integer 1, .ok, .bulk payload]`).
 
-### Abstract reply algebra and RESP2 / RESP3 projection
+### Empirical Redis OSS `8.12.0` evidence & open data-model scope
 
-Commands return **abstract semantic replies** independent of the client's negotiated protocol version (`HELLO 2` vs `HELLO 3`):
+The following Redis data-model features are **not yet modeled in Lean on `main`**; empirical details come from pinned Redis OSS `8.12.0` (`215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2`) and [docs/projects/redis-c1/README.md](../redis-c1/README.md):
 
-```text
--- Proposed conceptual shape (not yet in Lean):
---   inductive Reply where
---     | ok                                    -- +OK
---     | simpleString (s : String)             -- +PONG, +string, +none, ...
---     | bulk (b : ByteArray)                  -- $<n>\r\n<b>\r\n
---     | nullBulk                              -- RESP2: $-1\r\n   | RESP3: _\r\n
---     | nullArray                             -- RESP2: *-1\r\n   | RESP3: _\r\n
---     | int (n : Int)                         -- :<n>\r\n
---     | bool (b : Bool)                       -- RESP2: :1/:0     | RESP3: #t/#f
---     | double (x : Float)                    -- RESP2: bulk str  | RESP3: ,<x>\r\n
---     | array (xs : List Reply)               -- *<n>\r\n...
---     | map (kvs : List (Reply × Reply))      -- RESP2: flat *2n  | RESP3: %<n>\r\n...
---     | set (xs : List Reply)                 -- RESP2: *<n>      | RESP3: ~<n>\r\n...
---     | error (code : ErrCode) (msg : String) -- -<CODE> <msg>\r\n
-```
-
-Keeping `Reply` abstract and defining two explicit encoders (`encodeResp2` and `encodeResp3`) lets every command theorem be proved **once** against `Reply`, while protocol-version differences (such as `WATCH`-aborted `EXEC` returning `*-1\r\n` in RESP2 vs `_\r\n` in RESP3, or `HGETALL` returning a flat array in RESP2 vs a `%` map in RESP3) are isolated to the wire-projection lemmas.
-
-### Worked examples: typing, Int64 encoding, and empty-container deletion
-
-**Example A (`WRONGTYPE` vs empty-container auto-deletion):**
-1. `LPUSH q "a"` on empty DB → key `q` created as `list ["a"]`, reply `:1`.
-2. `GET q` → key `q` exists with tag `list ≠ string` → reply `-WRONGTYPE ...`, store unchanged (`q` still `list ["a"]`).
-3. `LPOP q` → pops `"a"`, list becomes empty → **key `q` deleted**, reply `$1\r\na\r\n`.
-4. `EXISTS q` → `:0`; `TYPE q` → `+none`.
-5. `SET q ""` → succeeds (no `WRONGTYPE` because `q` was auto-deleted!), reply `+OK`; `EXISTS q` → `:1` (empty string is *not* auto-deleted).
-
-**Example B (`INCR` decimal/Int64 boundary):**
-1. `INCR c` on absent `c` → `c := str "1"`, reply `:1`.
-2. `SET c "9223372036854775807"` (`Int64.maxValue`) → reply `+OK`.
-3. `INCR c` → signed 64-bit overflow check triggers → reply `-ERR increment or decrement would overflow`, `c` remains `"9223372036854775807"`.
-4. `SET c "01"` (non-canonical leading zero) or `SET c "hello"` → `INCR c` → reply `-ERR value is not an integer or out of range`, store unchanged.
-
-## Reconciliation hooks
-
-When the **First Lean slice** and **Reference coverage inventory** PRs land, update this document at:
-- **Section 1 table:** Replace the "Proposed" input/output descriptions with links to the landed RESP decoder, argv parser, and command AST `Defs.lean` / `Thms.lean` modules.
-- **Section 2 data model:** Replace the conceptual `Entry` / `Store` / `Reply` snippets with exact Lean type names and link the actual `Defs.lean` headers.
-- **Section 2 worked examples:** Mark which examples are checked by `#guard` or kernel-evaluated tests in the landed slice.
+- **Int64 decimal string commands (`INCR`, `DECR`, `INCRBY`, `DECRBY` — empirical evidence, open scope):** Redis has no separate integer key type tag (`TYPE` returns `string`). In pinned Redis `8.12.0` (`src/t_string.c:914` `incrDecrCommand`), Redis checks `OBJ_STRING`, parses a canonical signed 64-bit decimal integer (`[-2^63, 2^63 - 1]`), and rejects overflow against `LLONG_MIN`/`LLONG_MAX` with `-ERR increment or decrement would overflow` without mutating the key.
+- **Unordered & keyed collections (open scope):** Sets (`SMEMBERS`, `SPOP`, `SRANDMEMBER`), Hashes (`HSET`, `HGET`, `HDEL`, `HGETALL`), Sorted Sets (`ZADD`, `ZRANGE`, IEEE 754 scores), Streams, Bitmaps/Bitfields, HyperLogLog, Geospatial, in-tree Vector Sets (13 registrations), and the four bundled modules (225 standalone entries across RedisBloom, RediSearch, RedisJSON, RedisTimeSeries).
+- **Expiry metadata & clock ticks (open scope):** Key/hash-field/set-member expiry (`EXPIRE`, `PEXPIRE`, `TTL`, `PTTL`, `PERSIST`, `SET ... EX/PX/EXAT/PXAT/KEEPTTL`) and lazy/active expiry transparency.
+- **Concrete finite store & wire reply encoders (open scope):** Abstract `Store := Key → Option Value` admits arbitrary initial maps (while finite traces from `Store.empty` touch only finitely many keys); a concrete kernel-friendly `BytesMap` store projection and separate RESP2 vs RESP3 reply encoders (`$-1` / `*-1` vs `_\r\n`, flat arrays vs `%` maps / `~` sets) remain planned work.

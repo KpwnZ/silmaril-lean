@@ -1,170 +1,240 @@
 # Concurrency, consistency models, and object-storage comparison
 
-This document analyzes two closely related consistency axes for Redis formalization:
-1. **Single-thread command execution, atomic granularity, and SC vs linearizability** inside a Redis server and across client connections.
-2. **Eventual consistency as liveness under assumptions** and **scoped AWS S3 vs generic weaker object storage** (explaining why "S3-compatible API" does not imply AWS S3's consistency guarantee).
+This document reconciles the concurrency and storage analysis (#5856) with the Lean models and proofs merged on `main`:
 
-All empirical facts below cite first-party upstream documentation or pinned source lines. All Redis/S3 Lean bridge interfaces are **Proposed** unless linked to an existing file on `main`.
+- **#5910:** Redis completed-history **SC vs real-time** (`Silmaril.Servers.Redis.History`) and **block atomicity vs command interleaving** (`Silmaril.Servers.Redis.Blocks`).
+- **#5847:** Single-key **strong vs replicated object storage** (`Silmaril.Servers.ObjectStore`) and **conditional replica convergence** (`Silmaril.Servers.ObjectStore.Progress`), companion notes in [docs/projects/object-storage-consistency.md](../object-storage-consistency.md).
+- **#5902:** Fixed-key **Redis-to-object-register history bridge** (`Silmaril.Servers.Redis.ObjectStore`).
+
+Every section separates **Checked on `main`**, **Empirical Redis OSS `8.12.0` / provider documentation evidence**, and **Open scope**.
 
 ---
 
-## 1. Single-thread execution, atomic granularity, and SC vs linearizability
+## 1. Single-thread execution, SC vs real time, and block vs interleaving
 
-### What "single-threaded Redis" does and does not mean
+### Empirical Redis OSS `8.12.0` threading vs command atomicity
 
-It is essential to separate **command-execution semantics** from **OS-level process threading**:
+Command-level atomicity is distinct from OS-level process threading:
 
-- **Command-execution semantics (single-threaded main loop):** In standalone Redis, the event loop executes each individual command sequentially to completion against the in-memory keyspace. Two ordinary commands never interleave mid-execution on the data structures.
-- **OS process threads (NOT single-threaded at the syscall level):**
-  - *First-party evidence (pinned Redis `8.12.0`, commit `215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2`):*
-    - `src/server.c:3429` (`InitServerLast`) unconditionally calls `bioInit()` and `initThreadedIO()`.
-    - `src/bio.c:171-178` (`bioInit`) unconditionally calls `pthread_create` for all `BIO_WORKER_NUM` background worker threads (lazy freeing, background file closing, AOF fsync) at server startup.
-    - `redis.conf` (`# THREADED I/O`) notes: *"Redis is mostly single threaded, however there are certain threaded operations such as UNLINK, slow I/O accesses and other things that are performed on side threads"*, and optional `io-threads` offload socket `read`/`write` and protocol parsing to worker threads while command execution stays on the main thread.
-- **Consequence for Silmaril layers:**
-  - At the **Server institution level** (`Silmaril.Servers.Core`), a standalone Redis primary is cleanly modeled as an **atomic-handler server** (`Machine.server` or `Machine.pipeServer`) whose handler steps atomically on the keyspace.
-  - At the **Container / Linux process level** ([docs/projects/containers.md](../containers.md#real-images-loading-redis)), `redis-server` executes `clone(CLONE_THREAD)` at startup via `bioInit()`, so under `Containers.Machine.seqPolicy` its `wlp` fails by design; verifying the binary itself requires the planned parallel x86-64 machine semantics (not a fake sequential claim).
+- **Command execution (empirical Redis `8.12.0`):** In standalone Redis, the main event loop executes each ordinary command sequentially to completion against the in-memory keyspace.
+- **OS process threads (empirical Redis `8.12.0`, commit `215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2`):**
+  - `src/server.c:3429` (`InitServerLast`) unconditionally calls `bioInit()` and `initThreadedIO()`.
+  - `src/bio.c:171-178` (`bioInit`) unconditionally spawns `BIO_WORKER_NUM` background threads via `pthread_create` (lazy freeing, file closing, AOF fsync).
+  - `redis.conf` (`# THREADED I/O`) documents side threads for `UNLINK`/I/O and optional `io-threads` for socket I/O and protocol parsing.
+  - Consequence for the container boundary ([docs/projects/containers.md](../containers.md#real-images-loading-redis)): `redis-server` executes `clone(CLONE_THREAD)` at startup, so `Containers.Machine.seqPolicy` rejects it by design; binary verification requires the planned parallel x86-64 machine semantics.
 
-### Atomic granularity in Redis
+### Checked SC vs real-time scheduling (`Silmaril.Servers.Redis.History`, #5910)
 
-"Atomic" in Redis depends strictly on which construct is used. Formal specs must encode each boundary faithfully:
+[`Silmaril/Servers/Redis/History/Defs.lean`](../../../Silmaril/Servers/Redis/History/Defs.lean) defines sequential consistency directly over completed Redis histories (`History.Valid`):
 
-| Construct | Atomic boundary | What CAN interleave | First-party basis |
-| --- | --- | --- | --- |
-| **Single command** (`GET`, `SET`, `INCR`, `MGET`, `MSET`, `RENAME`) | Entire command (including multi-key reads/writes) executes as one atomic step on the keyspace. | Nothing during the command; other clients interleave before and after. | Redis single-threaded command loop. |
-| **Pipelining** (multiple commands sent on one TCP connection without waiting) | Each **individual** command is atomic; the pipeline batch is **not** atomic. | Commands from *other* connections may interleave between pipelined commands on connection `c`; responses on `c` stay in FIFO order (`Sen.inOrder`). | [Redis RESP / Pipelining](https://redis.io/docs/latest/develop/reference/protocol-spec/), [`Silmaril.Servers.Core`](../../../Silmaril/Servers/Core/Defs.lean) (`Machine.pipeServer`). |
-| **`MULTI` / `EXEC` transaction** | Queued commands execute together as one **isolated** batch at `EXEC` with no interleaving from other clients. **No rollback on runtime errors.** | Commands from other clients interleave freely *while* commands are being queued between `MULTI` and `EXEC`. | [Redis Transactions](https://redis.io/docs/latest/develop/using-commands/transactions/): syntax/arity errors at queue time abort `EXEC`; runtime errors (e.g., `LPOP` on a string returning `-WRONGTYPE`) return an error element in the `EXEC` reply array while remaining queued commands still execute. |
-| **`WATCH` + `MULTI` / `EXEC`** | Optimistic CAS check-and-execute at `EXEC` time; aborts (returning null array in RESP2 / null in RESP3) if any watched key was modified since `WATCH`. | Arbitrary client writes between `WATCH`, client reads, `MULTI`, and `EXEC`. Not a pessimistic lock. | [Redis Transactions — Optimistic locking](https://redis.io/docs/latest/develop/using-commands/transactions/). |
-| **Lua scripts (`EVAL`/`EVALSHA`) & Functions** | Entire script runs as one atomic step on the keyspace (modulo `SCRIPT KILL` / timeout). | Nothing during script execution. | Redis programmability contract. |
-| **Async replication + `WAIT`** | **Not** globally atomic/linearizable across failover or replica reads. | Replicas lag asynchronously; `WAIT` waits for replica ACKs but explicitly does **not** make Redis a strongly consistent CP system—acknowledged writes can still be lost on failover. | [Redis Replication](https://redis.io/docs/latest/operate/oss_and_stack/management/replication/). |
+- `History.schedule order := order.map fun request => (request.id, request.command)`
+- `Invocation.ClientBefore first second : Prop := first.client = second.client ∧ first.invoked < second.invoked` (preserves per-client invocation order, including pipelining).
+- `SCOrder history order : Prop := history.Valid ∧ order.Perm history ∧ order.Pairwise (fun first second => ¬ second.ClientBefore first)` (drops cross-client real-time constraints).
+- `sc : Outcomes History Observation := fun store history outcome => ∃ order, SCOrder history order ∧ run store order.schedule = outcome`
+- `MatchesReplies (reply : Nat → Reply) (log : List (State.Op Command Reply)) : Prop := ∀ op ∈ log, op.resp = reply op.id`
+- `SequentiallyConsistent store history reply : Prop := ∃ outcome, sc store history outcome ∧ MatchesReplies reply outcome.1`
 
-### Sequential consistency (SC) vs linearizability
+**Checked theorems ([`Silmaril/Servers/Redis/History/Thms.lean`](../../../Silmaril/Servers/Redis/History/Thms.lean)):**
 
-The repository's existing server core—[`Silmaril.Servers.Core`](../../../Silmaril/Servers/Core/Defs.lean) ([Thms](../../../Silmaril/Servers/Core/Thms.lean)) and [`Silmaril.Servers.Conn`](../../../Silmaril/Servers/Conn/Defs.lean) ([Thms](../../../Silmaril/Servers/Conn/Thms.lean))—already formalizes both notions over multi-connection request/response traces:
+| Theorem | Exact statement |
+| --- | --- |
+| `concurrent_le_sc` | `concurrent ≤ sc` (real-time schedules refine SC schedules) |
+| `concurrent_iff_run_of_order` | For `valid : history.Valid`, `perm : canonical.Perm history`, `forward : canonical.Pairwise Invocation.Precedes`: `concurrent store history outcome ↔ run store canonical.schedule = outcome` |
+| `concurrent_iff_run_of_nonoverlap` | For pairwise nonoverlapping chronological calls (`a.returned < b.invoked`), even across clients, `concurrent` reduces to the deterministic `run` of `canonical.schedule` |
+| `sc_iff_run_of_one_client` | For one client in invocation order (`a.invoked < b.invoked`), including pipelined calls, `sc store history outcome ↔ run store canonical.schedule = outcome` |
+| `concurrent_iff_run_of_one_client` | Under the same single-client hypotheses, adding real-time constraints leaves the unique run unchanged |
+| `sc_without_real_time` | `∃ history reply, SequentiallyConsistent Store.empty history reply ∧ ¬ ∃ outcome, concurrent Store.empty history outcome ∧ MatchesReplies reply outcome.1` |
 
-- **Linearizability (`Sen.lin S`, proved equal to Herlihy–Wing 1990 `State.Linearizable` in `Silmaril.Servers.State.Traces`):**
-  There exists a total sequential history `L ∈ S` of atomic handler runs placed at linearization points between each request's arrival (`Event.recv`) and its response (`Event.send`). Crucially, it respects **real-time precedence**: if request `a`'s response is sent before request `b` arrives (`RetBeforeCall`), then `a` must precede `b` in `L`.
-  - *Standalone single-primary Redis* (using atomic command execution and in-order per-connection TCP replies) corresponds to `Machine.pipeServer`, which `Silmaril.Servers.Core.Thms` already proves refines `Machine.server`, satisfies `Sen.lin`, and satisfies `Sen.inOrder`.
-  - *Composability:* Herlihy–Wing linearizability is **local** (composable across independent objects), so single-key commands on disjoint keys compose cleanly—whereas multi-key Redis commands (`MGET`, `MSET`, `RENAME`, `MULTI`/`EXEC`) couple keys and must be linearized over the whole keyspace state.
-- **Sequential consistency (`Sen.sc S`, Lamport 1979):**
-  There exists some reordering of the trace that preserves the event order on each individual connection (`Trace.onConn c`) and is linearizable for `S`. Real-time ordering **across distinct connections** is ignored.
-  - `Sen.sc_of_lin` (existing in `Silmaril.Servers.Core.Thms`) proves linearizability implies SC.
-  - `Silmaril.Servers.Conn` already proves SC is **strictly weaker** than linearizability via `counterTrace` (`counter_sc` and `counter_not_lin`).
-  - *Non-composability:* Unlike linearizability, SC is **not** compositional across independent objects.
+#### Worked example: SC vs real time (checked witness for `sc_without_real_time`)
 
-### Worked example: Redis counter trace separating SC from linearizability
-
-Consider a single key `"c"` initially absent (so `INCR "c"` starts at `0 → 1`, matching `Silmaril.Servers.Conn.counterTrace` lifted to Redis):
+In [`Silmaril/Proofs/Servers/Redis/History.lean`](../../../Silmaril/Proofs/Servers/Redis/History.lean), start from `Store.empty` with key `[]` (the empty byte string) and two nonoverlapping invocations on distinct clients:
 
 ```text
-Time 1: Conn 0 sends  INCR "c"
-Time 2: Conn 0 recvs  :2          (request ⟨0, 0⟩ completes before Conn 1 even starts!)
-Time 3: Conn 1 sends  INCR "c"
-Time 4: Conn 1 recvs  :1
+Invocation 0 (Client 0): SET [] [1]   invoked = 0, returned = 1   recorded reply = .ok
+Invocation 1 (Client 1): GET []       invoked = 2, returned = 3   recorded reply = .null
 ```
 
-- **Linearizable? No.** Real time forces `⟨0, 0⟩` before `⟨1, 0⟩` because `⟨0, 0⟩` returned at Time 2 before `⟨1, 0⟩` arrived at Time 3. In any sequential Redis history from empty state, the first `INCR "c"` must return `:1`, not `:2`.
-- **Sequentially consistent? Yes.** Each connection has only one request, so reordering `⟨1, 0⟩` before `⟨0, 0⟩` preserves per-connection order (`Trace.onConn 0` and `Trace.onConn 1` are unchanged) and yields the valid sequential Redis history `[(INCR "c", :1), (INCR "c", :2)]`.
-- **Where this arises in practice:** A standalone single-primary Redis instance can **never** produce this trace (it violates `Machine.pipeServer` linearizability), whereas a replicated setup serving reads from an asynchronously lagging replica or a reordered proxy can violate real-time linearizability while still appearing sequentially consistent (or even weaker!).
+1. **History validity (`History.Valid`):** IDs `[0, 1]` are distinct, event positions `[0, 1, 2, 3]` are distinct, and `0 < 1` and `2 < 3`.
+2. **Sequentially consistent? Yes.** Because Client 0 ≠ Client 1, `ClientBefore` imposes no ordering edge between the two invocations. The reversed permutation `[readCall, writeCall]` satisfies `SCOrder`, executes `GET []` on `Store.empty` (yielding `.null`) followed by `SET [] [1]` (yielding `.ok`), and matches `staleReply` (`0 ↦ .ok`, `1 ↦ .null`).
+3. **Real-time (`concurrent`)? No.** Because `writeCall.returned = 1 < 2 = readCall.invoked`, `writeCall.Precedes readCall` holds. By `concurrent_iff_run_of_order`, the only admissible real-time schedule is `[writeCall, readCall]`, which gives `GET []` the reply `.bulk [1] ≠ .null`.
 
----
+(This complements the generic counter separation `Silmaril.Servers.Conn.counter_sc` / `counter_not_lin` already checked in [`Silmaril/Servers/Conn/Thms.lean`](../../../Silmaril/Servers/Conn/Thms.lean).)
 
-## 2. Eventual consistency as liveness under assumptions
+### Checked block atomicity vs command interleaving (`Silmaril.Servers.Redis.Blocks`, #5910)
 
-### Why eventual consistency is NOT a finite-trace safety property
+[`Silmaril/Servers/Redis/Blocks/Defs.lean`](../../../Silmaril/Servers/Redis/Blocks/Defs.lean) models fixed sequences of identified commands (`Block := List (Nat × Command)`) under two scheduling abstractions:
 
-A **safety property** is falsifiable by a finite bad prefix; a **liveness property** asserts that "something good eventually happens" so every finite prefix can still be extended to a satisfying infinite run (Alpern & Schneider 1985; cf. [`Silmaril.Semantics.StreamMonitors`](../../../Silmaril/Semantics/StreamMonitors/Defs.lean) and [`Silmaril.Servers.Live`](../../../Silmaril/Servers/Live/Defs.lean)).
+- `CommandInterleaving (blocks : List Block) (order : Block) : Prop := (blocks.flatten.map Prod.fst).Nodup ∧ order.Perm blocks.flatten ∧ ∀ block ∈ blocks, block <+ order` — switches freely at individual atomic commands while preserving each block's internal order and globally unique occurrence IDs.
+- `runBlocks : Store → List Block → Observation` — runs whole blocks contiguously in order, threading the store and concatenating logs.
+- `interleaved : Outcomes (List Block) Observation` — all observations from some `CommandInterleaving`.
+- `blockAtomic : Outcomes (List Block) Observation` — all observations from running some permutation of whole blocks contiguously (`(blocks.flatten.map Prod.fst).Nodup ∧ ∃ order, order.Perm blocks ∧ runBlocks store order = outcome`).
 
-Pure eventual consistency—*"if no new updates are made to a given data item, eventually all accesses to that item will return the last updated value"* (Vogels 2009)—is **strictly a liveness property on infinite runs**, not a finite-trace safety property:
+**Checked theorems ([`Silmaril/Servers/Redis/Blocks/Thms.lean`](../../../Silmaril/Servers/Redis/Blocks/Thms.lean)):**
 
-- After `PUT k v` completes, observing stale reads `GET k → old` for `1, 2, …, N` consecutive requests on any finite prefix `t` **never** falsifies eventual consistency, because the replica could still converge at step `N + 1`.
-- Consequently, the finite-trace `Silmaril.Servers.Core.Model` alone **cannot** distinguish an eventually consistent store from a broken store that never propagates writes!
-- Just as [`Silmaril.Servers.Live`](../../../Silmaril/Servers/Live/Defs.lean) lifts safety (`ISen.always φ`) and request-answer liveness (`ISen.answered`) onto infinite observations `ITrace A`, formalizing eventual consistency requires **splitting the specification into two halves**:
-  1. **Finite-prefix safety (`Sen` / `ISen.always`):** No out-of-thin-air values (every returned value was previously written or initial), optional session guarantees (monotonic reads, read-your-writes, monotonic writes, causal visibility), and **convergence stability** (once converged with no new writes, reads do not regress to older values).
-  2. **Infinite-run convergence liveness (`ISen` / `Silmaril.Logic.Temporal.LTL`):** Under explicit environment and scheduler assumptions, if writes to key `k` become quiescent, there exists a finite time `T` after which every read of `k` returns the converged value.
+| Theorem | Exact statement |
+| --- | --- |
+| `runBlocks_eq_run` | `runBlocks store blocks = run store blocks.flatten` |
+| `blockAtomic_le_interleaved` | `blockAtomic ≤ interleaved` |
+| `interleaved_not_blockAtomic` | `∃ blocks outcome, interleaved Store.empty blocks outcome ∧ ¬ blockAtomic Store.empty blocks outcome` |
 
-### Explicit assumptions required for convergence liveness
+#### Worked example: block atomicity vs command interleaving (checked witness for `interleaved_not_blockAtomic`)
 
-Convergence cannot be proved unconditionally. Any Lean liveness theorem for eventual consistency (whether for Redis async replicas or weak object storage) must list its exact assumptions as hypotheses (never hidden):
+In [`Silmaril/Proofs/Servers/Redis/Blocks.lean`](../../../Silmaril/Proofs/Servers/Redis/Blocks.lean), start from `Store.empty` with two blocks on key `[]`:
 
-| Assumption | Role in the proof | What breaks if omitted |
+```text
+Block writes = [(0, SET [] [1]), (1, SET [] [2])]
+Block read   = [(2, GET [])]
+```
+
+| Schedule class | Admissible execution order(s) | Reply log (`log.map State.Op.resp`) |
 | --- | --- | --- |
-| **Quiescence on key `k`** | `∃ t₀, ∀ t ≥ t₀`, no new write to `k` arrives. | Perpetual writes can keep replicas permanently lagging behind the latest write. |
-| **Communication / anti-entropy fairness** | Every pending replication or gossip message between live replicas is eventually delivered (weak fairness, analogous to `Machine.IRun.Fair` in [`Servers.Live`](../../../Silmaril/Servers/Live/Defs.lean)). | A permanent network partition or starved replication task prevents convergence forever. |
-| **Non-Byzantine crash-recovery / liveness of replicas** | Participating replicas eventually execute enabled replication steps and do not fabricate arbitrary values. | A permanently crashed replica holding the only copy of a write loses it permanently. |
-| **Deterministic conflict resolution (Strong Eventual Consistency vs plain EC)** | Concurrent writes resolve via a total order (e.g., deterministic LWW tie-breaking) or a join-semilattice (CRDT); otherwise convergence requires an explicit reconciliation protocol. | Two replicas receiving concurrent `PUT k "a"` and `PUT k "b"` in opposite orders can settle on different values permanently. |
+| **Interleaved (`interleaved`)** | `[(0, SET [] [1]), (2, GET []), (1, SET [] [2])]` (both `writes` and `read` remain sublists!) | `[.ok, .bulk [1], .ok]` |
+| **Whole-block (`blockAtomic`), order 1** | `[writes, read]` = `[(0, SET [] [1]), (1, SET [] [2]), (2, GET [])]` | `[.ok, .ok, .bulk [2]]` |
+| **Whole-block (`blockAtomic`), order 2** | `[read, writes]` = `[(2, GET []), (0, SET [] [1]), (1, SET [] [2])]` | `[.null, .ok, .ok]` |
 
-In **Redis asynchronous replication**, note an even sharper distinction: even with fair links, a **primary failover** before the replication stream drains can permanently discard an acknowledged write (even if `WAIT` returned, as [Redis Replication](https://redis.io/docs/latest/operate/oss_and_stack/management/replication/) explicitly documents). Thus Redis async replication satisfies **replica-to-primary convergence** only during a stable-primary epoch (or under a no-unreplicated-failover hypothesis), NOT unconditional durability or linearizability.
+Under `interleaved`, the `GET []` slips between the two `SET`s and observes `[1]`. Under `blockAtomic`, only two whole-block permutations exist—yielding `.bulk [2]` or `.null` for the `GET`—so `[.ok, .bulk [1], .ok]` is strictly excluded from `blockAtomic`.
+
+**Scope boundary (checked model vs empirical Redis transactions):** `blockAtomic` is a **scheduling abstraction** over modeled core command sequences. Full Redis `MULTI`/`EXEC`/`DISCARD`/`WATCH` transaction semantics (queue-time syntax abort vs runtime no-rollback errors, optimistic CAS invalidation on `WATCH`), Lua scripts (`EVAL`/`EVALSHA`), pipelined TCP framing, and Redis async replication / `WAIT` remain **open scope** (empirical behavior documented in [Redis Transactions](https://redis.io/docs/latest/develop/using-commands/transactions/) and [Redis Replication](https://redis.io/docs/latest/operate/oss_and_stack/management/replication/)).
 
 ---
 
-## 3. Scoped AWS S3 vs generic weaker object storage
+## 2. Single-key object storage safety and conditional convergence (Checked on `main`, #5847)
 
-A common formalization pitfall is treating *"S3-compatible"* as a single consistency model—either assuming all S3-compatible stores are eventually consistent (outdated for AWS S3 since December 2020) or assuming all S3-compatible stores provide AWS S3's strong read-after-write consistency (false for generic third-party or multi-site S3-compatible implementations).
+[`Silmaril/Servers/ObjectStore/Defs.lean`](../../../Silmaril/Servers/ObjectStore/Defs.lean) models one initially absent, unversioned object key over `Silmaril.Servers.State`:
 
-### First-party evidence: AWS S3's strong consistency is real, AND explicitly scoped
+- **Interface:** `Request Value` (`get | put value | delete`), `Response Value` (`value (Option Value) | ack`), `History Value := State.Hist (Request Value) (Response Value)` (ordered call/return history with request IDs; overlapping and pending calls are allowed).
+- **Strong whole-object register (`strong Value`):**
+  - `registerStep contents`: `.get ↦ (.value contents, contents)`, `.put v ↦ (.ack, some v)`, `.delete ↦ (.ack, none)` (deleting an absent object also succeeds with `.ack`).
+  - `register := State.Atomic.ofFun registerStep`; `strong Value := State.Server.closed register none`.
+- **Provider-neutral replicated model (`replicated Value others`):**
+  - `Replica others := Fin (others + 1)` (`others = 1` gives 2 replicas: replica `0` and replica `1`).
+  - `ReplicaState Value others := { latest : Option Value, copies : Replica others → Option Value }` — one authoritative mutation order (`latest`) plus per-replica snapshots (`copies`).
+  - `ReplicaState.refresh s r`: sets `copies r := s.latest` (pulls the current authoritative value; can skip intermediate writes and cannot deliver an older write after a newer one).
+  - `ReplicaState.handleAt s r`: `.get` returns `.value (s.copies r)`; `.put v` and `.delete` update `latest` and refresh the serving replica `r` together, acknowledging immediately without waiting for other replicas.
+  - `replicated Value others`: `Server` whose `handler` chooses any replica `r` via `handleAt`, and whose internal `env` step refreshes any replica `r` via `refresh`, starting from `⟨none, fun _ => none⟩`.
 
-According to the official [Amazon S3 User Guide — Data consistency model](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html#ConsistencyModel), [Conditional requests](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-requests.html), and [Replication](https://docs.aws.amazon.com/AmazonS3/latest/userguide/replication.html):
+**Checked safety theorems ([`Silmaril/Servers/ObjectStore/Thms.lean`](../../../Silmaril/Servers/ObjectStore/Thms.lean)):**
 
-**What AWS S3 guarantees (within a bucket, in all AWS Regions):**
-- **Strong read-after-write consistency** for `PUT` (both new objects and overwrites of existing objects) and `DELETE` requests.
-- Any `GET`, `HEAD`, `LIST`, S3 Select, ACL, Object Tag, or object metadata read initiated **after** receiving a successful `PUT` or `DELETE` response returns the updated state (new data, absence on delete, and immediate reflection in `LIST`).
-- **Atomic single-key updates:** Concurrent `PUT` and `GET` on the same key returns either the old value or the new value, never partial or corrupted bytes.
-- **Conditional operations (opt-in CAS):** `PutObject`, `CompleteMultipartUpload`, and `CopyObject` support conditional writes (`If-None-Match` to prevent overwrites; `If-Match` to check an ETag before updating), and `DeleteObject`/`DeleteObjects` support conditional deletes.
+| Theorem | Exact statement |
+| --- | --- |
+| `ObjectStore.strong_linearizable` | `(strong Value).Sat (Linearizable register none)` |
+| `ObjectStore.strong_refines_replicated` | `(strong Value).Refines (replicated Value others)` (holds for all `others : Nat`, including overlapping and pending calls) |
+| `ObjectStore.stale_replicated_for` / `stale_replicated` | `(replicated Value 1).Hists (staleHistoryFor value)` (and at `Unit`: `(replicated Unit 1).Hists staleHistory`) |
+| `ObjectStore.stale_not_linearizable_for` / `stale_not_linearizable` | `¬ Linearizable register none (staleHistoryFor value)` |
+| `ObjectStore.stale_not_strong` | `¬ (strong Unit).Hists staleHistory` |
 
-**What AWS S3 explicitly does NOT guarantee (scope boundaries):**
-1. **No cross-key atomicity:** *"Updates are key-based. There is no way to make atomic updates across keys."* There is no built-in equivalent of Redis `MSET`, `RENAME`, or `MULTI`/`EXEC`.
-2. **Concurrent overlapping writers without preconditions:** Without conditional write headers, AWS S3 does not lock keys; simultaneous `PUT`s use internal last-writer-wins with arrival order unpredictable due to network latency (a read after both `PUT`s complete is needed to observe the winner).
-3. **Bucket configurations remain eventually consistent:** AWS explicitly documents that deleting a bucket and immediately listing all buckets may still show the deleted bucket, and after enabling versioning on a bucket for the first time, AWS recommends waiting 15 minutes before issuing object writes.
-4. **Cross-Region and Same-Region Replication (CRR/SRR) are asynchronous:** Replicated destination buckets are **eventually consistent** relative to the source bucket.
+### Checked conditional convergence (`Silmaril.Servers.ObjectStore.Progress`, #5847)
 
-### First-party evidence: Generic "S3 compatibility" does NOT imply AWS S3's consistency guarantee
+Pure eventual consistency is **not** a finite-trace safety property (Alpern & Schneider 1985; Vogels 2009): observing stale reads on any finite prefix never falsifies eventual convergence because replicas may still refresh later. [`Silmaril/Servers/ObjectStore/Progress/Defs.lean`](../../../Silmaril/Servers/ObjectStore/Progress/Defs.lean) and [`Progress/Thms.lean`](../../../Silmaril/Servers/ObjectStore/Progress/Thms.lean) make the exact progress hypotheses explicit over infinite host continuations `ReplicaRun Value others`:
 
-"S3 compatibility" describes the **HTTP/REST wire interface** (bucket/key paths, SigV4 authentication, HTTP verbs, headers, XML payloads), **not** a vendor's distributed consistency guarantee:
+- **`ReplicaRun.QuiescentFrom run cutoff`:** From `cutoff` onward, every newly executed log entry is `.get` (so no pending `PUT` or `DELETE` executes at or after `cutoff`).
+- **`ReplicaRun.RefreshesAfter run cutoff`:** Every replica `r : Replica others` takes a refresh step at some index `n ≥ cutoff` (`run.conf (n + 1) = { run.conf n with st := (run.conf n).st.refresh r }`; refreshing an already up-to-date replica may stutter).
+- **`ReplicaRun.ConvergesAfter run cutoff`:** `∃ settled, cutoff ≤ settled ∧ ∀ n, settled ≤ n → ∀ r, (run.conf n).st.copies r = (run.conf cutoff).st.latest`.
 
-- **OpenStack Swift (`s3api` middleware):** Emulates the AWS S3 REST API ([Swift middleware docs](https://docs.openstack.org/swift/latest/middleware.html), [S3/Swift compatibility matrix](https://docs.openstack.org/swift/latest/s3_compat.html)), while Swift's [Architectural Overview](https://docs.openstack.org/swift/latest/overview_architecture.html) explicitly documents eventual consistency windows—for example, when a container server is under load, object updates are queued locally for the updater so `GET` sees the new object while `LIST` (container listing) lags behind; account quotas are likewise documented as eventually consistent.
-- **Ceph RGW multi-site:** Exposes the [Ceph Object Gateway S3 API](https://docs.ceph.com/en/latest/radosgw/s3/), while [multi-site deployments](https://docs.ceph.com/en/latest/radosgw/multisite/) replicate across zones asynchronously, introducing cross-zone eventual consistency windows.
-- **Generic S3-compatible / edge-cached / replicated gateways:** Any backend that sits behind an S3 HTTP facade without AWS S3's single-region strong-consistency metadata layer can return stale `GET` or `LIST` results after an acknowledged `PUT` or `DELETE`.
+**Checked convergence theorems ([`Silmaril/Servers/ObjectStore/Progress/Thms.lean`](../../../Silmaril/Servers/ObjectStore/Progress/Thms.lean)):**
 
-### Formalization principle: decouple API signature from consistency profile
+| Theorem | Exact statement / meaning |
+| --- | --- |
+| `ReplicaRun.converges` | `run.QuiescentFrom cutoff → run.RefreshesAfter cutoff → run.ConvergesAfter cutoff` |
+| `ReplicaRun.ConvergesAfter.get_response` | After `settled`, every `GET` **executed** at `n ≥ settled` returns `.value (run.conf cutoff).st.latest`, whichever replica serves it |
+| `convergent_continuation` | Every finite admitted history `admitted : (replicated Value others).Hists history`—**including the stale-read history**—extends by refresh steps alone to a `ReplicaRun` with constant history (`∀ n, (run.conf n).hist = history`), `QuiescentFrom 0`, `RefreshesAfter 0`, and `ConvergesAfter 0` |
 
-In Silmaril's server-institution style (`Silmaril.Servers.Core`), a storage system's **wire/operation signature** must be parameterized independently of its **consistency model**:
+**Important model caveats (explicit in the Lean headers):**
+1. **Execution time vs return time:** `ConvergesAfter.get_response` constrains reads *executed* at or after `settled`. A `GET` that executed on a stale replica *before* convergence can still deliver its `.ret` event afterward with its earlier stale result.
+2. **Conditional, not unconditional:** Convergence requires a finite replica set (`Fin (others + 1)`), a single authoritative mutation order (`latest`), `QuiescentFrom cutoff`, and `RefreshesAfter cutoff`. Client-completion liveness (e.g., `Servers.Live.ISen.answered`) is not asserted by `ReplicaRun`.
 
-| Consistency profile (Proposed) | Operation granularity | Read-after-write (`GET`/`LIST` after ack'd `PUT`/`DELETE`) | Cross-key atomicity (`a`, `b` together) | Model class |
-| --- | --- | --- | --- | --- |
-| **Redis single-primary** | Single command, `MGET`/`MSET`, `MULTI`/`EXEC`, Lua | Strong (linearizable via `Machine.pipeServer`) | Yes (`MSET`, `MGET`, `MULTI`/`EXEC`, Lua) | Finite-trace linearizable (`Sen.lin`) + fair liveness (`Servers.Live`) |
-| **Redis primary + async replicas** | Per-node atomic commands; async replication stream | Strong on primary (modulo failover loss); **eventual** on replicas | Per-primary atomic; replicas observe prefix of primary stream | Prefix-consistent safety + convergence liveness under quiescence/fairness + failover-loss caveat |
-| **Scoped AWS S3 (single bucket, object ops)** | Single-key `PUT`/`DELETE`/`GET`/`HEAD`, bucket `LIST`, optional conditional `If-Match`/`If-None-Match` | **Strong** for object `PUT`/`DELETE`/`GET`/`HEAD`/`LIST` (post-Dec 2020 scope) | **No** (single-key only); bucket config & CRR/SRR remain **eventual** | Linearizable single-key + `LIST` register model (with conditional CAS) over object ops; eventual sub-model for bucket config & replication |
-| **Generic S3-compatible / weak object store** | Same S3 REST signature | **Not guaranteed strong** (may serve stale `GET` or stale `LIST` after ack'd `PUT`/`DELETE`) | **No** | Weak safety (no out-of-thin-air) + eventual convergence **liveness under assumptions** |
+---
 
-### Worked comparative trace: four models side by side
+## 3. Fixed-key Redis-to-object bridge (`Silmaril.Servers.Redis.ObjectStore`, #5902)
 
-Consider two traces—one single-key (`T₁`) and one two-key (`T₂`):
+[`Silmaril/Servers/Redis/ObjectStore/Defs.lean`](../../../Silmaril/Servers/Redis/ObjectStore/Defs.lean) and [`Thms.lean`](../../../Silmaril/Servers/Redis/ObjectStore/Thms.lean) connect completed Redis byte-KV executions to `ObjectStore.strong Bytes` and `ObjectStore.replicated Bytes others`.
 
-**Trace `T₁` (single-key overwrite + immediate read + list):**
-```text
-1. Client A: PUT "k" "v1"  → 200 OK
-2. Client A: PUT "k" "v2"  → 200 OK
-3. Client B: GET "k"       → returns "v1"   (initiated AFTER step 2 returned!)
-4. Client B: LIST          → omits "k"      (initiated AFTER step 2 returned!)
+### Fixed-key bridge scope and `DEL` acknowledgement collapse
+
+The adapter (`Silmaril.Servers.Redis.ObjectStoreBridge`) fixes one byte key `key : Key`, starting from `Redis.Store.empty` ↔ `none : Option Bytes`:
+
+- **Store embedding:** `store key contents : Kv.Store := fun k => if k = key then contents else none`, embedded into Redis via `Kv.embed (store key contents)`.
+- **Argument-sensitive command admission (`AtKey key history`, `projectCommand key`):**
+  - Admits **only** `.get key ↦ some .get`, plain `.set key value ↦ some (.put value)`, and **singleton** `.del key [] ↦ some .delete`.
+  - Rejects (`none`) commands on other keys (`projectCommand key (.get []) = none`), multi-key `DEL` (`projectCommand key (.del key [key]) = none`), and list commands (`LPUSH`, `LPOP`).
+- **Reply projection (`projectReply`) and `DEL` acknowledgement:**
+  ```lean
+  def projectReply : Redis.Reply → Option Response
+    | .null => some (.value none)
+    | .bulk bytes => some (.value (some bytes))
+    | .ok | .integer 0 | .integer 1 => some .ack
+    | _ => none
+  ```
+  - `GET` preserves the exact payload bytes **and** distinguishes an empty string (`.bulk [] ↦ .value (some [])`) from absence (`.null ↦ .value none`).
+  - Plain `SET`'s `.ok` **and both singleton `DEL` integer counts** (`.integer 0` when the key was absent, `.integer 1` when it was present) collapse to `.ack` at the object API, matching `ObjectStore.registerStep`'s unconditional `.ack` on `.delete`.
+  - [`Redis/ObjectStore/Checks.lean`](../../../Silmaril/Servers/Redis/ObjectStore/Checks.lean) explicitly checks the five-step sequence `[(0, .del key []), (1, .set key []), (2, .get key), (3, .del key []), (4, .get key)]` from `Store.empty`:
+    - Redis replies: `[.integer 0, .ok, .bulk [], .integer 1, .null]`.
+    - Projected object replies: `[.ack, .ack, .value (some []), .ack, .value none]`.
+- **Event observation (`Observes key input outcome events`):**
+  - `Events := List (Nat × State.Ev Request Response)` keeps Redis's original invocation and return positions (gaps allowed), required strictly increasing (`ordered : events.Pairwise (fun a b => a.1 < b.1)`).
+  - `call` and `ret` enforce exact correspondence between `input` / `outcome.1` and `events`, matching replies by occurrence ID independently of execution vs return order.
+  - [`Redis/ObjectStore/Checks.lean`](../../../Silmaril/Servers/Redis/ObjectStore/Checks.lean) checks an overlapping pair where `read := ⟨41, 1, .get key, 4, 12⟩` invokes first and returns first, while `write := ⟨7, 0, .set key payload, 6, 16⟩` linearizes first so `read` observes `some payload`, yielding `(ObjectStore.strong Bytes).Hists events.history`.
+  - **Client-identity drop:** Redis's `concurrent` enforces both real-time precedence and same-client invocation order; `ObjectStore.History Bytes` (`events.history`) preserves real-time call/return order and occurrence IDs, **without client identities**.
+
+**Checked bridge theorems ([`Silmaril/Servers/Redis/ObjectStore/Thms.lean`](../../../Silmaril/Servers/Redis/ObjectStore/Thms.lean)):**
+
+| Theorem | Exact statement |
+| --- | --- |
+| `ObjectStoreBridge.step_agrees` | Single admitted command matches `ObjectStore.registerStep` on `projectReply` and next embedded store |
+| `ObjectStoreBridge.run_agrees` | Every admitted schedule projects to `State.Legal ObjectStore.register`, preserving all occurrence IDs (no dropped log entries) and the final embedded store |
+| `ObjectStoreBridge.linearizable_of_concurrent` | `AtKey key input → Redis.concurrent Redis.Store.empty input outcome → Observes key input outcome events → Linearizable ObjectStore.register (none : Option Bytes) events.history` |
+| `ObjectStoreBridge.strong_of_concurrent` | Transfers an observed completed Redis execution from `Store.empty` to `(ObjectStore.strong Bytes).Hists events.history` (using `State.closed_hists_of_linearizable` added in #5902) |
+| `ObjectStoreBridge.replicated_of_concurrent` | Composes `strong_of_concurrent` with `ObjectStore.strong_refines_replicated` to obtain `(ObjectStore.replicated Bytes others).Hists events.history` for any `others : Nat` |
+| `ObjectStoreBridge.stale_replicated` | `(ObjectStore.replicated Bytes 1).Hists staleEvents.history` |
+| `ObjectStoreBridge.stale_not_strong` | `¬ (ObjectStore.strong Bytes).Hists staleEvents.history` |
+| `ObjectStoreBridge.stale_not_observed` | `AtKey key input → Redis.concurrent Redis.Store.empty input outcome → ¬ Observes key input outcome staleEvents` |
+
+### Worked checked stale-replica case (`staleEvents`, #5847 & #5902)
+
+In [`Silmaril/Servers/Redis/ObjectStore/Defs.lean`](../../../Silmaril/Servers/Redis/ObjectStore/Defs.lean):
+
+```lean
+def staleEvents : Events :=
+  [(0, .call 0 (.put [255])), (1, .ret 0 .ack), (2, .call 1 .get), (3, .ret 1 (.value none))]
 ```
 
-- **Redis single-primary:** **Forbidden** (violates `Sen.lin`).
-- **Scoped AWS S3 (single bucket, object ops):** **Forbidden** (violates AWS S3 strong read-after-write consistency for both `GET` and `LIST`).
-- **Redis async replica read (Client B hits lagging replica):** Step 3 **allowed** (stale replica prefix); converges to `"v2"` only as a **liveness** property under quiescent fair replication.
-- **Generic weaker S3-compatible object store (e.g., Swift `s3api` under updater lag, or multi-site async RGW):** Step 3 and/or Step 4 **allowed** on finite prefixes; convergence to `"v2"` and presence in `LIST` hold only as **liveness under assumptions**.
+Its unpositioned history `staleEvents.history` equals `ObjectStore.staleHistoryFor ([255] : Bytes)`:
 
-**Trace `T₂` (cross-key atomic update):**
 ```text
-1. Client A writes both "a" := "1" and "b" := "1" (initially both absent)
-2. Concurrently, Client B reads both "a" and "b" → observes ("1", absent)
+pos 0: call 0  PUT [255]
+pos 1: ret  0  ACK          (PUT completes BEFORE GET starts!)
+pos 2: call 1  GET
+pos 3: ret  1  VALUE none   (stale read observes absence!)
 ```
 
-- **Redis single-primary (`MSET a 1 b 1` + `MGET a b` or `MULTI`/`EXEC`):** **Forbidden** (atomic multi-key step; `MGET` sees either `(absent, absent)` or `("1", "1")`).
-- **Scoped AWS S3:** **Allowed** (even though AWS S3 is strongly consistent per object, it has no cross-key atomic `PUT`, so Client A must issue two separate `PUT`s and Client B can linearize between them).
-- **Generic weaker S3-compatible object store:** **Allowed** (neither cross-key atomic nor strongly consistent).
+- **Two-replica object store (`ObjectStore.replicated Bytes 1`):** **Admitted** (`ObjectStoreBridge.stale_replicated`). Replica `0` handles `PUT [255]` (updating `latest := some [255]` and `copies 0 := some [255]`, replying `.ack`), while untouched replica `1` (`copies 1 = none`) serves the subsequent `GET`, returning `.value none`.
+- **Strong object register (`ObjectStore.strong Bytes`):** **Excluded** (`ObjectStoreBridge.stale_not_strong`, via `ObjectStore.stale_not_linearizable_for`), because real-time order forces `PUT [255]` before `GET`, after which the register cannot return `none`.
+- **Fixed-key Redis bridge (`Redis.concurrent` from `Store.empty`):** **Excluded at every key** (`ObjectStoreBridge.stale_not_observed`).
+- **Eventual convergence continuation (`ObjectStore.convergent_continuation`):** Despite exhibiting the stale read on this finite prefix, `staleEvents.history` still extends by refresh steps alone (refreshing replica `1` to `some [255]`) to a quiescent, permanently convergent infinite `ReplicaRun`.
 
-## Reconciliation hooks
+**Explicit exclusions of the fixed-key bridge:** Pending Redis calls, multi-key `DEL` / `MGET` / `MSET`, Redis replication and failover progress, and vendor SLA contracts are all **outside** this bridge.
 
-When the **S3 / eventual storage comparison** PR and **First Lean slice** land, update this document at:
-- **Section 1:** Link the landed Redis `Machine` / `Servers.Core` instantiation and any concrete SC-vs-linearizability counterexample module.
-- **Section 2 & 3:** Replace the **Proposed** consistency-profile rows with links to the landed Lean definitions for scoped AWS S3, generic eventual object storage, and Redis, plus any proved inclusion/separation theorems and verification commands.
+---
+
+## 4. Checked models versus named AWS S3, Hetzner, and other provider claims
+
+A central discipline of [docs/projects/object-storage-consistency.md](../object-storage-consistency.md) (#5847, #5902) is keeping **provider-neutral checked Lean models** strictly distinct from **named cloud-provider documentation**. Nothing in `Silmaril.Servers.ObjectStore` or `Silmaril.Servers.Redis.ObjectStore` proves conformance of AWS S3, Hetzner Object Storage, OpenStack Swift, or Ceph RGW.
+
+| Model or named provider | Status | Single-key read-after-write (`PUT`/`DELETE` → `GET`) | What is explicitly outside the checked single-key register |
+| --- | --- | --- | --- |
+| **`ObjectStore.strong Bytes`** & **`Redis.ObjectStoreBridge`** | **Checked on `main`** (#5847, #5902) | **Proved linearizable** (`strong_linearizable`, `strong_of_concurrent`); excludes `staleEvents` (`stale_not_strong`, `stale_not_observed`) | Unversioned fixed key only; no HTTP status codes, `LIST`, versioning, multipart, bucket config, cross-key ops, or pending Redis calls |
+| **`ObjectStore.replicated Bytes others`** + **`Progress`** | **Checked on `main`** (#5847) — **provider-neutral** | **Admits stale reads** for `others ≥ 1` (`stale_replicated`); **proves conditional convergence** under `QuiescentFrom` + `RefreshesAfter` (`ReplicaRun.converges`) | Finite replica set with one authoritative order and fresh-pull refreshes; no client-completion guarantee; **not** a claim about any specific vendor's implementation |
+| **AWS S3 (single bucket, all AWS Regions)** | **Empirical vendor docs** (accessed 2026-11-30; **not proved**) | AWS User Guide documents **strong read-after-write** for `PUT` (new/overwrite) and `DELETE` on `GET`/`HEAD`/`LIST`/ACLs/tags/metadata, atomic single-key updates, and opt-in conditional requests (`If-Match`/`If-None-Match`). Concurrent `PUT`s use internal LWW (ack order need not identify winner). | `ObjectStore.strong` is an **idealization** of single-key data ops only; AWS S3 additionally has `404` vs `403` `GetObject` permission errors, `LIST`, versioning / delete markers, multipart uploads, **eventually consistent bucket configuration** (delete-bucket/list-buckets; 15-min versioning propagation guidance), **no cross-key atomicity**, and **asynchronous CRR/SRR** between buckets |
+| **Hetzner Object Storage** | **Empirical vendor docs** (accessed 2026-11-30; **not proved**) | Docs describe Ceph-backed buckets and basic S3 API compatibility with exceptions, and note built-in cross-location bucket-data replication is unavailable (user-managed sync instead). **Published pages give no same-bucket read-after-write or convergence contract.** | Neither `ObjectStore.strong` nor `ObjectStore.replicated` claims to model or certify Hetzner's backend; `ObjectStore.replicated` is explicitly **provider-neutral** |
+| **OpenStack Swift (`s3api`) & Ceph RGW multi-site** | **Empirical vendor docs** (accessed 2026-11-30; **not proved**) | Empirical S3-API-compatible counterexamples documenting eventual consistency windows (Swift local container-updater lag on `LIST` and eventual account quotas; Ceph RGW async cross-zone multi-site replication) | Illustrate why **"S3-compatible HTTP API" does not imply AWS S3's consistency guarantee** |
+| **Redis single-primary vs async replicas (`WAIT`)** | **Checked** for 5-cmd single-primary core (#5848, #5910); **Empirical / Open scope** for multi-key `MSET`/`MULTI` & async replication | Single-primary 5-cmd core is linearizable (`concurrent_state_linearizable`, `room_sat_lin`). Redis async replication & `WAIT` are **open scope** (Redis docs state `WAIT` does not make Redis a strongly consistent CP system; failover can lose acknowledged writes). | Multi-key atomicity (`MSET`/`MGET`/`MULTI`/`EXEC`) is a future contrast with AWS S3's lack of cross-key atomicity; Redis async replication is not yet modeled in Lean |
+
+### Summary comparison: single-key stale read vs cross-key atomicity
+
+- **Single-key stale read (`staleEvents`: `PUT [255]` → `ACK`, then `GET` → `none`):**
+  - **Checked excluded:** `ObjectStore.strong Bytes` (`stale_not_strong`) and fixed-key `Redis.concurrent` from `Store.empty` (`stale_not_observed`).
+  - **Checked admitted (with convergent continuation):** `ObjectStore.replicated Bytes 1` (`stale_replicated`, `convergent_continuation`).
+  - **Empirical provider status:** Documented forbidden for single-bucket AWS S3 object ops; **unspecified** in Hetzner Object Storage's published docs; documented possible on lagging async replicas / multi-site gateways.
+- **Cross-key atomicity (e.g., atomic multi-key update observed by concurrent multi-key read):**
+  - **Checked on `main` (partial):** Redis's `step` executes variadic `DEL k1 k2` atomically, and `Blocks.blockAtomic` models contiguous block execution; full `MSET`/`MGET`/`MULTI`/`EXEC` and multi-key object-store models remain **open scope**.
+  - **Empirical provider status:** AWS S3 explicitly documents *"Updates are key-based. There is no way to make atomic updates across keys."*
