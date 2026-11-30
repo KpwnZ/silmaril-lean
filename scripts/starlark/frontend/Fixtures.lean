@@ -63,6 +63,7 @@ open Silmaril.Languages.Starlark.Frontend.Module
     comparisonControls comparisonProfileControls comparisonSyntaxControls
     stringRangeMembershipControls sequenceOrderingControls
     arithmeticExpressionControls arithmeticExpressionProfileControls
+    bitwiseExpressionControls bitwiseExpressionProfileControls
     frozenStoreLabel frozenStoreSource
     subscriptAssignmentSyntax)
 
@@ -304,9 +305,9 @@ public def main (args : List String) : IO Unit := do
       ("accepts", toJson true), ("module", moduleObservation control.expected)]
   let stores := subscriptControls ++ addIndexControls ++ indexedArithmeticControls ++ nameAugmentControls ++
     moduleIndexedControls ++ subscriptReadControls ++ sliceReadControls ++ comparisonControls ++
-    stringRangeMembershipControls ++ sequenceOrderingControls ++ arithmeticExpressionControls
+    stringRangeMembershipControls ++ sequenceOrderingControls ++ arithmeticExpressionControls ++ bitwiseExpressionControls
   let profiles := subscriptReadProfileControls ++ sliceReadProfileControls ++ comparisonProfileControls ++
-    arithmeticExpressionProfileControls
+    arithmeticExpressionProfileControls ++ bitwiseExpressionProfileControls
   let profileFixtures := profiles.toArray.map fun (name, source, phase, want) =>
     Json.mkObj [("name", toJson name), ("source", toJson source), ("accepts", toJson true),
       ("module", Json.mkObj [("phase", toJson phase), ("want", toJson want)])]

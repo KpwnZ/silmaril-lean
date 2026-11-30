@@ -3,12 +3,30 @@ module
 public import Silmaril.Languages.Starlark.Denotation.Defs
 public import Silmaril.Languages.Starlark.Operational.Defs
 import Silmaril.Languages.Starlark.Binary64.Thms
+import Init.Data.Int.Bitwise.Lemmas
 
 public section
 
 namespace Silmaril.Proofs.Languages.Starlark
 
 open Silmaril.Languages.Starlark
+
+private theorem checkedShiftCount_ofNat (count : Nat) (fits : count ≤ 2147483647) :
+    checkedShiftCount (count : Int) = .ok count := by
+  have lower : ¬ (count : Int) < -2147483648 := by omega
+  have upper : ¬ (count : Int) > 2147483647 := by omega
+  simp [checkedShiftCount, lower, upper]
+
+theorem applyBinary_shiftLeft_exact (value : Int) (count : Nat) (bounded : count < 512) :
+    applyBinary .shiftLeft (.int value) (.int count) = .ok (.int (value * 2 ^ count)) := by
+  have fits : count ≤ 2147483647 := by omega
+  simp [applyBinary, checkedShiftCount_ofNat count fits, Nat.not_le.mpr bounded,
+    bind, Except.bind, Int.shiftLeft_eq]
+
+theorem applyBinary_shiftRight_exact (value : Int) (count : Nat) (fits : count ≤ 2147483647) :
+    applyBinary .shiftRight (.int value) (.int count) = .ok (.int (value / (2 ^ count : Nat))) := by
+  simp [applyBinary, checkedShiftCount_ofNat count fits, bind, Except.bind, pure, Except.pure,
+    Int.shiftRight_eq_div_pow]
 
 private theorem orderedCompare_eq_of_orders {lhs rhs : Value} {order : Option Ordering}
     (ran : ScalarOrders lhs rhs order) : lhs.orderedCompare rhs = order := by

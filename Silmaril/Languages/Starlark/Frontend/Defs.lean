@@ -206,7 +206,7 @@ private def expect {α : Type} (description : String) (s : Stream) : Except Diag
   failAt (.expected description) s
 
 private inductive Infix where
-  | arithmetic (priority : Nat) (op : BinaryOp)
+  | binary (priority : Nat) (op : BinaryOp)
   | comparison (op : Lists.ComparisonOp)
   | logical (op : LogicalOp)
 
@@ -214,7 +214,7 @@ private def Infix.priority : Infix → Nat
   | .logical .or => 1
   | .logical .and => 2
   | .comparison _ => 4
-  | .arithmetic p _ => p
+  | .binary p _ => p
 
 private def infixOperator (s : Stream) : Option Infix :=
   match s.peek.kind with
@@ -229,11 +229,16 @@ private def infixOperator (s : Stream) : Option Infix :=
   | .symbol "<=" => some (.comparison (.ordered .le))
   | .symbol ">" => some (.comparison (.ordered .gt))
   | .symbol ">=" => some (.comparison (.ordered .ge))
-  | .symbol "+" => some (.arithmetic 5 .add)
-  | .symbol "-" => some (.arithmetic 5 .sub)
-  | .symbol "*" => some (.arithmetic 6 .mul)
-  | .symbol "//" => some (.arithmetic 6 .floorDiv)
-  | .symbol "%" => some (.arithmetic 6 .mod)
+  | .symbol "|" => some (.binary 5 .bitOr)
+  | .symbol "^" => some (.binary 6 .bitXor)
+  | .symbol "&" => some (.binary 7 .bitAnd)
+  | .symbol "<<" => some (.binary 8 .shiftLeft)
+  | .symbol ">>" => some (.binary 8 .shiftRight)
+  | .symbol "+" => some (.binary 9 .add)
+  | .symbol "-" => some (.binary 9 .sub)
+  | .symbol "*" => some (.binary 10 .mul)
+  | .symbol "//" => some (.binary 10 .floorDiv)
+  | .symbol "%" => some (.binary 10 .mod)
   | _ => none
 
 private def parseDisplayItems {α : Type} (item : Stream → Except Diagnostic (α × Stream))
@@ -250,7 +255,7 @@ private def parseDisplayItems {α : Type} (item : Stream → Except Diagnostic (
 private structure ExprGrammar (Expr : Type) where
   scalar : LocatedArgument → Expr
   unary : Span → UnaryOp → Expr → Expr
-  arithmetic : Span → BinaryOp → Expr → Expr → Expr
+  binary : Span → BinaryOp → Expr → Expr → Expr
   grouped : Span → Expr → Expr
   logical : Span → LogicalOp → Expr → Expr → Expr
   conditional : Span → Expr → Expr → Expr → Expr
@@ -264,7 +269,7 @@ private structure ExprGrammar (Expr : Type) where
 private def scalarGrammar : ExprGrammar SourceExpr :=
   { scalar := LocatedArgument.expr
     unary := fun _ => .unary
-    arithmetic := fun _ => .binary
+    binary := fun _ => .binary
     grouped := fun _ expr => expr
     logical := fun _ => .logical
     conditional := fun _ => .conditional
@@ -277,8 +282,9 @@ private def scalarGrammar : ExprGrammar SourceExpr :=
     negate := fun _ => .unary .not }
 
 -- Binding powers, from weakest to strongest, are conditional, or, and, not,
--- comparison, additive, multiplicative and unary sign. Applications bind
--- before the infix loop. Grouping and tuple syntax share the opening parse.
+-- comparison, bitwise or, xor, and, shifts, additive, multiplicative and unary.
+-- Applications bind before the infix loop. Grouping and tuple syntax share
+-- the opening parse.
 mutual
 
 private def parseExprWith {Expr : Type} (grammar : ExprGrammar Expr) :
@@ -310,9 +316,12 @@ private def parseExprWith {Expr : Type} (grammar : ExprGrammar Expr) :
               let (elements, rest) ← parseDisplayItems (parseExprWith grammar fuel 0) ")" fuel close.pop [expr]
               pure (tuple ⟨s.peek.span.start, rest.lastEnd⟩ elements, rest)
             | _ => expect "')'" close
-        | .symbol "+" | .symbol "-" => do
-          let op := if s.peek.kind = .symbol "+" then UnaryOp.positive else .negative
-          let (arg, rest) ← parseExprWith grammar fuel 7 next
+        | .symbol "+" | .symbol "-" | .symbol "~" => do
+          let op := match s.peek.kind with
+            | .symbol "+" => UnaryOp.positive
+            | .symbol "-" => .negative
+            | _ => .complement
+          let (arg, rest) ← parseExprWith grammar fuel 11 next
           pure (grammar.unary ⟨s.peek.span.start, rest.lastEnd⟩ op arg, rest)
         | .keyword "not" => do
           unless minimum ≤ 3 do return ← expect "an expression" s
@@ -321,7 +330,6 @@ private def parseExprWith {Expr : Type} (grammar : ExprGrammar Expr) :
         | .keyword "lambda" =>
           if minimum == 0 then failAt (.unsupported .lambda) s else expect "an expression" s
         | .symbol "[" | .symbol "{" => failAt (.unsupported .collection) s
-        | .symbol "~" => failAt (.unsupported .operator) s
         | .plainString _ => failAt (.unsupported .quotedLiteral) s
         | .outside feature => failAt (.unsupported feature) s
         | _ => expect "an expression" s
@@ -345,9 +353,9 @@ private def parseInfixWith {Expr : Type} (grammar : ExprGrammar Expr) :
         let some value := grammar.compare ⟨start, rest.lastEnd⟩ op left right
           | return ← failAt (.unsupported .operator) s
         parseInfixWith grammar fuel minimum true start value rest
-      | .arithmetic p op =>
+      | .binary p op =>
         let (right, rest) ← parseExprWith grammar fuel (p + 1) next
-        let value := grammar.arithmetic ⟨start, rest.lastEnd⟩ op left right
+        let value := grammar.binary ⟨start, rest.lastEnd⟩ op left right
         parseInfixWith grammar fuel minimum compared start value rest
       | .logical op =>
         let p := (Infix.logical op).priority
@@ -365,8 +373,7 @@ private def parseInfixWith {Expr : Type} (grammar : ExprGrammar Expr) :
     | .symbol "(" => failAt (.unsupported .call) s
     | .symbol "[" => failAt (.unsupported .subscript) s
     | .symbol "." => failAt (.unsupported .attribute) s
-    | .symbol "/" | .symbol "|" | .symbol "^" | .symbol "&" | .symbol "<<" | .symbol ">>" =>
-      failAt (.unsupported .operator) s
+    | .symbol "/" => failAt (.unsupported .operator) s
     | _ => return (left, s)
 
 end
@@ -670,7 +677,7 @@ def parseFunctionUtf8 (source : ByteArray) : Except Diagnostic ParsedFunction :=
 private def hasExprSuffix (s : Stream) : Bool :=
   (infixOperator s).isSome || match s.peek.kind with
     | .keyword "if" | .symbol "(" | .symbol "[" | .symbol "." | .symbol ","
-    | .symbol "/" | .symbol "|" | .symbol "^" | .symbol "&" | .symbol "<<" | .symbol ">>" => true
+    | .symbol "/" => true
     | _ => false
 
 private def parseMappingEntry {Operand : Type} (parse : Stream → Except Diagnostic (Operand × Stream))
@@ -682,10 +689,11 @@ private def parseMappingEntry {Operand : Type} (parse : Stream → Except Diagno
 private def moduleExpressionGrammar : ExprGrammar CallOperand where
   scalar := .scalar
   unary span op arg :=
-    match arg with
-    | .scalar ⟨_, .int value⟩ => .scalar ⟨span, .unary op (.int value)⟩
-    | value => .scalarOp span (.unary op) [value]
-  arithmetic span op left right := .scalarOp span (.binary op) [left, right]
+    match op, arg with
+    | .positive, .scalar ⟨_, .int value⟩ | .negative, .scalar ⟨_, .int value⟩ =>
+      .scalar ⟨span, .unary op (.int value)⟩
+    | _, value => .scalarOp span (.unary op) [value]
+  binary span op left right := .scalarOp span (.binary op) [left, right]
   grouped span
     | .scalar value => .scalar ⟨span, value.expr⟩
     | value => .group span value
@@ -850,7 +858,7 @@ private def parseNonScalarModuleExpr (exprFuel : Nat) (s : Stream) :
     Except Diagnostic (Option (CallOperand × Stream)) := do
   match s.peek.kind with
   | .name _ | .integer _ | .plainString _ | .symbol "(" | .symbol "[" | .symbol "{"
-  | .symbol "+" | .symbol "-" | .keyword "not" =>
+  | .symbol "+" | .symbol "-" | .symbol "~" | .keyword "not" =>
     let (value, rest) ← parseModuleExpr exprFuel s
     if let .scalar _ := value then return none
     if rest.peek.kind = .symbol "," then failAt (.unsupported .tuple) rest

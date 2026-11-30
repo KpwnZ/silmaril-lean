@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Binary64.Defs
+public import Silmaril.Languages.Starlark.IntegerBits.Defs
 
 /-!
 # Scalar Starlark syntax and domain
@@ -15,11 +16,12 @@ pinned dialect and the interpretation of these entry points.
 namespace Silmaril.Languages.Starlark
 
 inductive UnaryOp where
-  | positive | negative | not
+  | positive | negative | complement | not
   deriving DecidableEq, Repr
 
 inductive BinaryOp where
   | add | sub | mul | floorDiv | mod
+  | shiftLeft | shiftRight | bitAnd | bitXor | bitOr
   | eq | ne | lt | le | gt | ge
   deriving DecidableEq, Repr
 
@@ -117,6 +119,9 @@ inductive RuntimeError where
   | unaryType (op : UnaryOp)
   | binaryType (op : BinaryOp)
   | zeroDivisor (op : BinaryOp)
+  | shiftCountOutOfRange (count : Int)
+  | negativeShiftCount (count : Int)
+  | leftShiftTooLarge (count : Nat)
   deriving DecidableEq, Repr
 
 abbrev Result := Except RuntimeError
@@ -125,6 +130,7 @@ def applyUnary : UnaryOp → Value → Result Value
   | .not, v => .ok (.bool (!v.truth))
   | .positive, .int n => .ok (.int n)
   | .negative, .int n => .ok (.int (-n))
+  | .complement, .int n => .ok (.int (~~~n))
   | op, _ => .error (.unaryType op)
 
 /-- Numbers share one exact order. Booleans order only against Booleans. -/
@@ -157,6 +163,12 @@ def comparisonResult (op : BinaryOp) (lhs rhs : Value) (order : Option Ordering)
   | .ge, some order => .ok (.bool (OrderOp.ge.test order))
   | _, _ => .error (.binaryType op)
 
+/-- Pinned Go converts the count to signed 32 bits before checking its sign. -/
+def checkedShiftCount (count : Int) : Result Nat :=
+  if count < -2147483648 || count > 2147483647 then .error (.shiftCountOutOfRange count)
+  else if count < 0 then .error (.negativeShiftCount count)
+  else .ok count.toNat
+
 def applyBinary : BinaryOp → Value → Value → Result Value
   | op@(.eq), lhs, rhs | op@(.ne), lhs, rhs | op@(.lt), lhs, rhs
   | op@(.le), lhs, rhs | op@(.gt), lhs, rhs | op@(.ge), lhs, rhs =>
@@ -168,6 +180,14 @@ def applyBinary : BinaryOp → Value → Value → Result Value
     if rhs = 0 then .error (.zeroDivisor .floorDiv) else .ok (.int (lhs.fdiv rhs))
   | .mod, .int lhs, .int rhs =>
     if rhs = 0 then .error (.zeroDivisor .mod) else .ok (.int (lhs.fmod rhs))
+  | .shiftLeft, .int lhs, .int rhs => do
+    let count ← checkedShiftCount rhs
+    if count ≥ 512 then .error (.leftShiftTooLarge count) else .ok (.int (lhs <<< count))
+  | .shiftRight, .int lhs, .int rhs => do
+    return .int (lhs >>> (← checkedShiftCount rhs))
+  | .bitAnd, .int lhs, .int rhs => .ok (.int (IntegerBits.bitAnd lhs rhs))
+  | .bitXor, .int lhs, .int rhs => .ok (.int (IntegerBits.bitXor lhs rhs))
+  | .bitOr, .int lhs, .int rhs => .ok (.int (IntegerBits.bitOr lhs rhs))
   | op, _, _ => .error (.binaryType op)
 
 /-- Absent entries include declared bindings that have yet to receive a value. -/

@@ -646,8 +646,8 @@ Shared Lean and pinned Go sources check each admitted token, signed
 division and remainder, zero-divisor precedence over freezing, lookup
 errors, saved identities and iterator guards.
 
-True division, bitwise and shift operators remain outside the scalar
-arithmetic model and this text profile. Pinned Go also supports wider
+True division, bitwise augmentation and shift augmentation remain outside
+this augmented-assignment profile. Pinned Go also supports wider
 binary carriers, including sequence repetition and string and tuple
 concatenation, and its `|=` branch can update a dictionary in place.
 The checked profile retains the existing difference between exact Lean
@@ -855,17 +855,21 @@ strongest to weakest. Parentheses can group subexpressions at any level.
 
 | Level | Operators | Checked operands |
 | --- | --- | --- |
-| Unary signs | `+x`, `-x` | An integer |
+| Unary | `+x`, `-x`, `~x` | An integer |
 | Multiplicative | `*`, `//`, `%` | Two integers |
 | Additive | `+`, `-` | Two integers |
+| Shift | `<<`, `>>` | An integer and a checked integer count |
+| Bitwise AND | `&` | Two integers |
+| Bitwise XOR | `^` | Two integers |
+| Bitwise OR | `\|` | Two integers |
 
-Postfix calls, subscripts and slices bind more tightly than a unary sign.
-Signs can nest. Both binary levels associate left, and arithmetic binds
-more tightly than comparisons, membership, `not`, `and`, `or` and conditional
-expressions. Kernel-checked frontend controls inspect the normalized trees
-for these groupings. Literal signs retain their existing constant lowering.
-The standalone scalar parser and the module parameter-default grammar
-retain their existing profiles.
+Postfix calls, subscripts and slices bind more tightly than unary operators.
+Unary operators can nest. Each binary level associates left, and the levels
+in the table bind more tightly than comparisons, membership, `not`, `and`,
+`or` and conditional expressions. Kernel-checked frontend controls inspect
+the normalized trees for these groupings. Literal signs retain their
+constant lowering. The standalone scalar parser shares these operator levels.
+Module parameter defaults retain their existing checked profile.
 [Frontend controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Go precedence](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/syntax/parse.go#L628-L698)
 
 `scalarOp_agrees` connects ordered operand lowering and lexical resolution
@@ -879,13 +883,27 @@ The same sources check signed operands, large integers and competing errors
 against pinned Go.
 [Elaboration and agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Scalar arithmetic](../../Silmaril/Languages/Starlark/Defs.lean) · [Go integer division and remainder](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/int.go#L305-L347)
 
-Float literals and `/`, unary `~`, shifts and bitwise operators remain outside
-the text profile. Go also provides binary64 arithmetic, converts mixed
-integer operands to binary64 and can reject an integer too large for that
+Complement and bitwise `&`, `^`, `|` operate on arbitrarily wide two's-complement
+integers. The Lean bit lemmas specify the result at every position, including
+the sign extension of negative values. A left shift multiplies by the
+corresponding power of two. A right shift divides by that power and rounds
+down, preserving sign extension. The core spec requires a nonnegative count.
+This profile follows pinned Go's additional bounds. Both shifts first require
+a signed 32-bit count, then reject negative counts. Left shifts also reject
+counts of 512 or more, even for a zero operand. Right shifts accept counts
+through `2^31 - 1`. These are count bounds. Integer values and results have
+arbitrary width. The checked evaluator records a type error for a noninteger
+count. Go gives a count-specific diagnostic when the left operand is an integer.
+[Core arithmetic spec](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#arithmetic-operations) · [Go count and resource checks](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1097-L1114) · [Signed bit lemmas](../../Silmaril/Languages/Starlark/IntegerBits/Thms.lean) · [Shift formulas](../../Silmaril/Languages/Starlark/Thms.lean)
+
+Float literals and `/` remain outside the text profile. Go also provides
+binary64 arithmetic, converts mixed integer operands to binary64 and can
+reject an integer too large for that
 conversion. Checked ordinary arithmetic excludes float operands, string and
-collection concatenation and repetition, string `%` formatting and set
-subtraction. Arithmetic over strings or collections can parse with the
-admitted tokens and reaches a type error after operand evaluation. Indexed
+collection concatenation and repetition, string `%` formatting, and the set
+and dictionary carriers of Go's bitwise tokens. Arithmetic over strings
+or collections can parse with the admitted tokens and reaches a type error
+after operand evaluation. Indexed
 and name augmentation retain their own rules, including in-place list `+=`.
 [Core spec](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#arithmetic-operations) · [Pinned Go operators](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L748-L1025) · [Binary64 profile](starlark-builtins.md#resolved-binary64-values)
 
@@ -1046,7 +1064,7 @@ open. [Loader theorem](../../Silmaril/Languages/Starlark/Frontend/Module/Loader/
 | Module statements | Name assignment, including a parenthesized name target, `pass`, and scalar expression statements. Newlines and semicolons separate simple statements. A final semicolon is allowed. |
 | Function statements | The same simple statements, bare and valued `return`, and nested multiline `if`, `elif`, and `else` suites. Missing `else` lowers to `pass`. The module entry rejects top-level `if` and `return`. |
 | Operands | ASCII names, parenthesized scalar expressions, and arbitrary-precision decimal, `0o`/`0O` octal, and `0x`/`0X` hexadecimal integers. Lexical resolution handles the names `None`, `True`, and `False`. |
-| Precedence | Strongest first are unary `+`/`-`, `*`/`//`/`%`, `+`/`-`, comparisons, unary `not`, `and`, `or`, and `a if test else b`. Arithmetic and logical binaries associate left, comparisons are non-associative, and conditionals associate right in the `else` branch. |
+| Precedence | Strongest first are unary `+`/`-`/`~`, `*`/`//`/`%`, `+`/`-`, `<<`/`>>`, `&`, `^`, `\|`, comparisons, unary `not`, `and`, `or`, and `a if test else b`. Arithmetic, bitwise and logical binaries associate left, comparisons are non-associative, and conditionals associate right in the `else` branch. |
 
 `unsupported feature` identifies a boundary such as an inline suite, parameter
 with a default, nested definition, or a call suffix. Later syntax in that

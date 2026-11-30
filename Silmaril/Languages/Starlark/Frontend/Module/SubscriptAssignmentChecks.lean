@@ -464,6 +464,69 @@ public def arithmeticExpressionProfileControls : List (String × String × Strin
   ("arithmetic-go-binary64", floatingExpression, "publication", "7"),
   ("arithmetic-go-list-concatenation", collectionArithmeticExpression, "publication", "7")]
 
+public def bitwiseExpressionControls : List StoreControl := [
+  ⟨"bitwise-signed-complement-and-binary-operators", setup listTarget ++
+    "out=7 if ~~(-5) == -5 and ~(-9) == 8 and ~0 == -1 and -6 & 3 == 2 and -6 | 3 == -5 " ++
+    "and -6 ^ 3 == -7 and -6 & -3 == -8 and -6 | -3 == -1 and -6 ^ -3 == 7 else 0",
+    .published 7, listContents, [], false⟩,
+  ⟨"bitwise-postfix-and-call-operand-order", setup listTarget ++
+    "def pick(x):\n  return ~note(1,[x])[0] & note(2,15) | note(3,16)\nout=pick(2)",
+    .published 29, listContents, [1,2,3], false⟩,
+  ⟨"bitwise-precedence-and-shift-associativity", setup listTarget ++
+    "out=7 if 1 | 0 ^ 1 == 1 and 1 ^ 3 & 1 == 0 and 3 & 1 << 2 == 0 " ++
+    "and 2 << 1 + 2 * 3 == 256 and 8 >> 1 << 2 == 16 and not 1 | 2 < 3 and True or False else 0",
+    .published 7, listContents, [], false⟩,
+  ⟨"bitwise-arithmetic-right-shift", setup listTarget ++
+    "out=7 if -7 >> 1 == -4 and -7 << 3 == -56 and 7 >> 1 == 3 and -7 >> 0 == -7 else 0",
+    .published 7, listContents, [], false⟩,
+  ⟨"bitwise-arbitrary-width-integers", setup listTarget ++
+    "wide=1 << 100\n" ++
+    "out=7 if wide | 9 == 1267650600228229401496703205385 and -wide & (wide-1) == 0 " ++
+    "and (wide | 9) ^ -1 == -(wide+10) and (wide+9) >> 100 == 1 else 0",
+    .published 7, listContents, [], false⟩,
+  ⟨"bitwise-largest-admitted-shift-counts", setup listTarget ++
+    "wide=1 << 511\n" ++
+    "out=7 if wide >> 511 == 1 and wide >> 512 == 0 and -3 >> 2147483647 == -1 " ++
+    "and 3 >> 2147483647 == 0 else 0",
+    .published 7, listContents, [], false⟩,
+  ⟨"bitwise-negative-count-preserves-rhs-effects", setup listTarget ++
+    "def rhs():\n  alias[0]=77\n  return note(2,-1)\n" ++
+    "out=note(1,9) >> rhs() | note(3,99)\nalias[1]=99",
+    .expressionArithmetic (.negativeShiftCount (-1)) "negative shift count: -1", .list [77,8], [1,2], true⟩,
+  ⟨"bitwise-left-shift-limit-even-for-zero", setup listTarget ++
+    "out=note(1,0) << note(2,512)\nalias[0]=99",
+    .expressionArithmetic (.leftShiftTooLarge 512) "shift count too large: 512", listContents, [1,2], true⟩,
+  ⟨"bitwise-width-error-precedes-left-shift-limit", setup listTarget ++
+    "out=note(1,1) << note(2,2147483648)\nalias[0]=99",
+    .expressionArithmetic (.shiftCountOutOfRange 2147483648) "2147483648 out of range", listContents, [1,2], true⟩,
+  ⟨"bitwise-width-error-precedes-negative-count", setup listTarget ++
+    "out=note(1,1) >> note(2,-2147483649)\nalias[0]=99",
+    .expressionArithmetic (.shiftCountOutOfRange (-2147483649)) "-2147483649 out of range", listContents, [1,2], true⟩,
+  ⟨"bitwise-smallest-signed-count-reaches-negative-check", setup listTarget ++
+    "out=note(1,1) >> note(2,-2147483648)\nalias[0]=99",
+    .expressionArithmetic (.negativeShiftCount (-2147483648)) "negative shift count: -2147483648",
+    listContents, [1,2], true⟩,
+  ⟨"bitwise-left-carrier-error-precedes-width-check", setup listTarget ++
+    "out=note(1,True) << note(2,2147483648)\nalias[0]=99",
+    .expressionArithmetic (.binaryType .shiftLeft) "unknown binary op: bool << int", listContents, [1,2], true⟩,
+  ⟨"bitwise-count-type-error", setup listTarget ++
+    "out=note(1,1) << note(2,True)\nalias[0]=99",
+    .expressionArithmetic (.binaryType .shiftLeft) "got bool, want int", listContents, [1,2], true⟩,
+  ⟨"bitwise-complement-type-error", setup listTarget ++
+    "out=~note(1,True)\nalias[0]=99",
+    .expressionArithmetic (.unaryType .complement) "unknown unary op: ~ bool", listContents, [1], true⟩,
+  ⟨"bitwise-rhs-failure-precedes-shift-type-check", setup listTarget ++
+    "out=note(1,True) >> len(note(2,9))\nalias[0]=99",
+    .operandFailure, listContents, [1,2], true⟩,
+  ⟨"bitwise-failed-left-operand-skips-count", setup listTarget ++
+    "out=len(note(1,9)) << note(2,-1)\nalias[0]=99",
+    .operandFailure, listContents, [1], true⟩]
+
+private def dictUnionExpression := "out=7 if {'a':0} | {} == {'a':0} else 0"
+
+public def bitwiseExpressionProfileControls : List (String × String × String × String) := [
+  ("bitwise-go-dict-union", dictUnionExpression, "publication", "7")]
+
 private def assignmentExpression (text : String) : Option Functions.Lowering.Resolve.SourceExpr := do
   let parsed ← (parseUtf8 text.toUTF8).toOption
   match parsed.toCommands with
@@ -492,6 +555,24 @@ example : (match assignmentExpression "out=4 if not 1 + 2 < 3 * 4 and True else 
       (.scalarOp (.binary .add) [.scalar (.int 1), .scalar (.int 2)])
       (.scalarOp (.binary .mul) [.scalar (.int 3), .scalar (.int 4)]))) (.scalar (.read "True")))
       (.scalar (.int 4)) (.scalar (.int 5))) => true
+  | _ => false) = true := by decide +kernel
+
+example : (match assignmentExpression "out=a | b ^ c & d << e + f * ~g[0]" with
+  | some (.scalarOp (.binary .bitOr) [.scalar (.read "a"),
+      .scalarOp (.binary .bitXor) [.scalar (.read "b"),
+        .scalarOp (.binary .bitAnd) [.scalar (.read "c"),
+          .scalarOp (.binary .shiftLeft) [.scalar (.read "d"),
+            .scalarOp (.binary .add) [.scalar (.read "e"),
+              .scalarOp (.binary .mul) [.scalar (.read "f"),
+                .scalarOp (.unary .complement) [.index (.scalar (.read "g")) (.scalar (.int 0))]]]]]]]) => true
+  | _ => false) = true := by decide +kernel
+
+example : (match assignmentExpression "out=not a >> b << c | d < e and True" with
+  | some (.logical .and (.negate (.compare (.ordered .lt)
+      (.scalarOp (.binary .bitOr) [
+        .scalarOp (.binary .shiftLeft) [
+          .scalarOp (.binary .shiftRight) [.scalar (.read "a"), .scalar (.read "b")], .scalar (.read "c")],
+        .scalar (.read "d")]) (.scalar (.read "e")))) (.scalar (.read "True"))) => true
   | _ => false) = true := by decide +kernel
 
 public def stringRangeMembershipControls : List StoreControl := [
@@ -724,6 +805,10 @@ private def runLoadedModuleIndex (control : StoreControl) (preload : Bool) : Boo
 #guard stringRangeMembershipControls.all runPlain
 #guard sequenceOrderingControls.all runPlain
 #guard arithmeticExpressionControls.all runPlain
+#guard bitwiseExpressionControls.all runPlain
+#guard match runUtf8 dictUnionExpression.toUTF8 with
+  | .ok (.error (.runtime (.scalarOperation (.binaryType .bitOr))) _) => true
+  | _ => false
 #guard match runUtf8 trueDivisionExpression.toUTF8, runUtf8 floatingExpression.toUTF8,
     runUtf8 collectionArithmeticExpression.toUTF8 with
   | .error (.frontend ⟨.unsupported .operator, _⟩), .error (.frontend ⟨.unsupported .floatLiteral, _⟩),
