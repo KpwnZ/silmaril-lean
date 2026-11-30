@@ -69,22 +69,29 @@ def Result.isAccept : Result N M m → Bool
 
 /-- Process both seeds with one visited set. Expanding a fresh request
 pair puts its four replies on the frontier. -/
-def run (g : UnitTable N m) (h : UnitTable M m) : Nat → Finset (Pair N M) → List (Item N M m) → Result N M m
+def runWith (inspect : Task N M m → Step N M) (g : UnitTable N m) (h : UnitTable M m) :
+    Nat → Finset (Pair N M) → List (Item N M m) → Result N M m
   | _, _, [] => .accept
   | 0, _, _ :: _ => .exhausted
   | fuel+1, seen, item :: rest =>
-    match classify item.task with
+    match inspect item.task with
     | .clash => .mismatch item
-    | .done => run g h fuel seen rest
+    | .done => runWith inspect g h fuel seen rest
     | .requests p =>
-      if p ∈ seen then run g h fuel seen rest
+      if p ∈ seen then runWith inspect g h fuel seen rest
       else if g.opcode p.1 = h.opcode p.2 ∧ g.query p.1 = h.query p.2 then
-        run g h fuel (insert p seen) (schedule g h p item ++ rest)
+        runWith inspect g h fuel (insert p seen) (schedule g h p item ++ rest)
       else .mismatch item
 
-def search (g : UnitTable N m) (h : UnitTable M m)
+abbrev run (g : UnitTable N m) (h : UnitTable M m) :=
+  runWith classify g h
+
+def searchWith (inspect : Task N M m → Step N M) (g : UnitTable N m) (h : UnitTable M m)
     (a : Bool → ResidualAction N m) (b : Bool → ResidualAction M m) : Result N M m :=
-  run g h (2 + 4*(N*M)) ∅ [root a b false, root a b true]
+  runWith inspect g h (2 + 4*(N*M)) ∅ [root a b false, root a b true]
+
+abbrev search (g : UnitTable N m) (h : UnitTable M m) :=
+  searchWith classify g h
 
 /-- A total executable comparison. There are two initial obligations
 and at most four new ones for each request pair in the finite product. -/

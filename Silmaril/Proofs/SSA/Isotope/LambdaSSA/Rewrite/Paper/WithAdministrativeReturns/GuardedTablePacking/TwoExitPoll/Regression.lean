@@ -1,5 +1,7 @@
 module
 
+import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Refinement.Thms
+meta import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Refinement.Defs
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Source.Thms
 meta import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Pending.Unit.Check.Source.Defs
 import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.BitTable.Composite.Packed.Product.Flat.BitEntry.Tags.Grammar.OrderedExits.RetainedBit.FiniteTrees.Silent.Cycles.Normalize.Orbit.Normalize.Thms
@@ -1604,6 +1606,51 @@ open RetainedBit.FiniteTrees.Silent.Cycles in
 /-- info: some (false, 1, true, some (true, false)) -/
 #guard_msgs in
 #eval (Pending.Check.Source.counterexample (nestedProbe false) (outlinedProbe true)).map
+  (fun w => (w.input, (FreeMonoid.toList w.word).length, w.onLeft,
+    match w.observation with
+    | .pending op q => some (op,q)
+    | .returned _ _ => none))
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : Pending.Check.Refinement.included (poll 1 false false) (poll 1 false true)
+    (fun _ => .jump 1) (fun _ => .jump 1) = true := by decide
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : Pending.Check.Refinement.included (poll 1 false true) (poll 1 false false)
+    (fun _ => .jump 1) (fun _ => .jump 1) = false := by decide
+
+-- Both programs make the same initial request and may return to the
+-- same ordered exit. The false-tag reply spins instead of requesting again.
+private def spinningArm : RetainedBit.FiniteTrees.Silent.Cycles.Table 1 3 where
+  start := 0
+  program i :=
+    if i = 0 then .ask false (fun _ => true)
+      (.stop fun _ => .jump 1 false) (.stop fun h => .exit 2 (h 0))
+    else .stop fun h => .jump 1 (!(h 0))
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+/-- info: (true, false) -/
+#guard_msgs in
+#eval (Pending.Check.Refinement.sourceIncluded spinningArm (nestedProbe false),
+  Pending.Check.Refinement.sourceIncluded (nestedProbe false) spinningArm)
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : Pending.Check.Refinement.sourceCounterexample (nestedProbe false) spinningArm =
+    some changedQueryWitness := rfl
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : Pending.Check.Refinement.sourceCounterexample (nestedProbe false) (outlinedProbe true) =
+    some changedQueryWitness := rfl
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+example : changedQueryWitness.onLeft = true ∧
+    changedQueryWitness.DistinguishesRegions (nestedProbe false).source (outlinedProbe true).source :=
+  Pending.Check.Refinement.sourceCounterexample_sound rfl
+
+open RetainedBit.FiniteTrees.Silent.Cycles in
+/-- info: some (false, 1, true, some (true, false)) -/
+#guard_msgs in
+#eval (Pending.Check.Refinement.sourceCounterexample (nestedProbe false) (outlinedProbe true)).map
   (fun w => (w.input, (FreeMonoid.toList w.word).length, w.onLeft,
     match w.observation with
     | .pending op q => some (op,q)

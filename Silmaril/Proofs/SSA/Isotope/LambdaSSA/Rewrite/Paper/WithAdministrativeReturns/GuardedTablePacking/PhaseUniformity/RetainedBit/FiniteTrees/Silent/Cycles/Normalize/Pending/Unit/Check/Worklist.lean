@@ -10,11 +10,11 @@ namespace Silmaril.Isotope.LambdaSSA.Region.Paper.WithAdministrativeReturns.With
 
 variable {N M m : Nat} (g : UnitTable N m) (h : UnitTable M m)
 
-private def Ready (seen : Finset (Pair N M)) (t : Task N M m) : Prop :=
-  classify t = .done ∨ ∃ p ∈ seen, classify t = .requests p
+@[expose] def Ready (inspect : Task N M m → Step N M) (seen : Finset (Pair N M)) (t : Task N M m) : Prop :=
+  inspect t = .done ∨ ∃ p ∈ seen, inspect t = .requests p
 
-private theorem aligned {seen : Finset (Pair N M)} {a : ResidualAction N m} {b : ResidualAction M m}
-    (ready : Ready seen (a,b)) : ActionMatch (fun i j => (i,j) ∈ seen) a b := by
+theorem aligned {seen : Finset (Pair N M)} {a : ResidualAction N m} {b : ResidualAction M m}
+    (ready : Ready classify seen (a,b)) : ActionMatch (fun i j => (i,j) ∈ seen) a b := by
   cases a with
   | exit e v =>
     cases b with
@@ -59,24 +59,24 @@ private theorem replies_related {R : Fin N → Fin M → Prop} (p : Pair N M)
 private theorem scheduled_tasks (p : Pair N M) (item : Item N M m) :
     (schedule g h p item).map Item.task = replies g h p := rfl
 
-private structure Certificate (seen : Finset (Pair N M)) (todo : List (Item N M m)) where
+private structure Certificate (inspect : Task N M m → Step N M) (seen : Finset (Pair N M)) (todo : List (Item N M m)) where
   final : Finset (Pair N M)
   extendsSeen : seen ⊆ final
-  checked : ∀ t ∈ todo, Ready final t.task
+  checked : ∀ t ∈ todo, Ready inspect final t.task
   expanded : ∀ p ∈ final, p ∉ seen →
     (g.opcode p.1 = h.opcode p.2 ∧ g.query p.1 = h.query p.2) ∧
-    ∀ t ∈ replies g h p, Ready final t
+    ∀ t ∈ replies g h p, Ready inspect final t
 
-private def prepend {seen : Finset (Pair N M)} {todo : List (Item N M m)}
-    (cert : Certificate g h seen todo) (t : Item N M m) (ready : Ready cert.final t.task) :
-    Certificate g h seen (t :: todo) where
+private def prepend {inspect : Task N M m → Step N M} {seen : Finset (Pair N M)} {todo : List (Item N M m)}
+    (cert : Certificate g h inspect seen todo) (t : Item N M m) (ready : Ready inspect cert.final t.task) :
+    Certificate g h inspect seen (t :: todo) where
   final := cert.final
   extendsSeen := cert.extendsSeen
   checked x mem := (List.mem_cons.1 mem).elim (fun eq => eq.symm ▸ ready) (cert.checked x)
   expanded := cert.expanded
 
-private theorem run_sound (fuel : Nat) (seen : Finset (Pair N M)) (todo : List (Item N M m))
-    (ok : (run g h fuel seen todo).isAccept = true) : Nonempty (Certificate g h seen todo) := by
+private theorem run_sound (inspect : Task N M m → Step N M) (fuel : Nat) (seen : Finset (Pair N M)) (todo : List (Item N M m))
+    (ok : (runWith inspect g h fuel seen todo).isAccept = true) : Nonempty (Certificate g h inspect seen todo) := by
   induction fuel generalizing seen todo with
   | zero =>
     cases todo with
@@ -86,8 +86,8 @@ private theorem run_sound (fuel : Nat) (seen : Finset (Pair N M)) (todo : List (
     cases todo with
     | nil => exact ⟨⟨seen,fun _ h => h,by simp,fun _ mem fresh => (fresh mem).elim⟩⟩
     | cons t rest =>
-      rw [run] at ok
-      cases eq : classify t.task with
+      rw [runWith] at ok
+      cases eq : inspect t.task with
       | clash => simp only [eq] at ok; cases ok
       | done =>
         simp only [eq] at ok
@@ -121,20 +121,32 @@ private theorem run_sound (fuel : Nat) (seen : Finset (Pair N M)) (todo : List (
               · exact cert.expanded x mem (by simp [same,fresh])
           next => cases ok
 
+theorem accepted_worklist_proof (inspect : Task N M m → Step N M)
+    (a : Bool → ResidualAction N m) (b : Bool → ResidualAction M m)
+    (ok : (searchWith inspect g h a b).isAccept = true) :
+    ∃ seen : Finset (Pair N M),
+      (∀ q, Ready inspect seen (a q,b q)) ∧
+      ∀ p ∈ seen, (g.opcode p.1 = h.opcode p.2 ∧ g.query p.1 = h.query p.2) ∧
+        ∀ tag pl, Ready inspect seen (g.reply p.1 tag pl,h.reply p.2 tag pl) := by
+  obtain ⟨cert⟩ := run_sound g h inspect _ ∅ _ ok
+  refine ⟨cert.final,?_,?_⟩
+  · intro q
+    exact cert.checked (root a b q) (by cases q <;> simp)
+  · intro p mem
+    obtain ⟨tags,arms⟩ := cert.expanded p mem (Finset.notMem_empty _)
+    exact ⟨tags,fun tag pl => arms _ (reply_mem g h p tag pl)⟩
+
 theorem accepted_relation_proof (a : Bool → ResidualAction N m) (b : Bool → ResidualAction M m)
     (ok : compare g h a b = true) :
     ∃ R : Fin N → Fin M → Prop,
       (∀ q, ActionMatch R (a q) (b q)) ∧
       ∀ i j, R i j → g.opcode i = h.opcode j ∧ g.query i = h.query j ∧
         ∀ tag pl, ActionMatch R (g.reply i tag pl) (h.reply j tag pl) := by
-  obtain ⟨cert⟩ := run_sound g h _ ∅ _ ok
-  refine ⟨fun i j => (i,j) ∈ cert.final,?_,?_⟩
-  · intro q
-    apply aligned
-    exact cert.checked (root a b q) (by cases q <;> simp)
-  · intro i j rel
-    obtain ⟨tags,arms⟩ := cert.expanded (i,j) rel (Finset.notMem_empty _)
-    exact ⟨tags.1,tags.2,fun tag pl => aligned (arms _ (reply_mem g h (i,j) tag pl))⟩
+  obtain ⟨seen,ready,closed⟩ := accepted_worklist_proof g h classify a b ok
+  refine ⟨fun i j => (i,j) ∈ seen, fun q => aligned (ready q), ?_⟩
+  intro i j rel
+  obtain ⟨tags,arms⟩ := closed (i,j) rel
+  exact ⟨tags.1,tags.2,fun tag pl => aligned (arms tag pl)⟩
 
 theorem fresh_card (seen : Finset (Pair N M)) (p : Pair N M) (fresh : p ∉ seen) :
     seen.card < N*M := by
@@ -165,6 +177,7 @@ private theorem run_complete {R : Fin N → Fin M → Prop}
     (fuel : Nat) (seen : Finset (Pair N M)) (todo : List (Item N M m))
     (bound : todo.length + 4*(N*M-seen.card) ≤ fuel)
     (coherent : ∀ t ∈ todo, ActionMatch R t.task.1 t.task.2) : (run g h fuel seen todo).isAccept = true := by
+  unfold run
   induction fuel generalizing seen todo with
   | zero =>
     cases todo with
@@ -179,12 +192,12 @@ private theorem run_complete {R : Fin N → Fin M → Prop}
         fun x mem => coherent x (List.mem_cons_of_mem _ mem)
       have fits := bound_tail bound
       rcases rel with eq | ⟨i,j,rel,eq⟩
-      · rw [run, eq]
+      · rw [runWith, eq]
         exact ih seen rest fits tail
       · by_cases old : (i,j) ∈ seen
-        · simpa only [run, eq, ite_eq_left old] using ih seen rest fits tail
+        · simpa only [runWith, eq, ite_eq_left old] using ih seen rest fits tail
         · have tags : g.opcode i = h.opcode j ∧ g.query i = h.query j := ⟨(step i j rel).1,(step i j rel).2.1⟩
-          simp only [run, eq, ite_eq_right old, ite_eq_left tags]
+          simp only [runWith, eq, ite_eq_right old, ite_eq_left tags]
           apply ih
           · exact bound_schedule g h old bound
           · intro x mem
@@ -200,7 +213,7 @@ theorem complete_of_relation_proof {R : Fin N → Fin M → Prop}
     (step : ∀ i j, R i j → g.opcode i = h.opcode j ∧ g.query i = h.query j ∧
       ∀ tag pl, ActionMatch R (g.reply i tag pl) (h.reply j tag pl)) :
     compare g h a b = true := by
-  unfold compare search
+  unfold compare search searchWith
   apply run_complete g h step
   · simp
   · intro x mem

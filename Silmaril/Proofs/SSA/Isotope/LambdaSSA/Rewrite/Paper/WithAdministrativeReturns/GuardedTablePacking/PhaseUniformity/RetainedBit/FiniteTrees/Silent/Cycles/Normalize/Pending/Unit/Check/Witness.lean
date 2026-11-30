@@ -34,7 +34,7 @@ private theorem outcome_inj : Function.Injective (Observed.outcome (m := m)) := 
         cases v <;> cases v' <;> first | rfl | cases equal
       rw [Fin.ext same.1,bits]
 
-private theorem peek_spec (g : UnitTable N m) (x : ResidualAction N m) (o : Observed m) :
+theorem peek_spec (g : UnitTable N m) (x : ResidualAction N m) (o : Observed m) :
     (o.outcome,(1 : Word)) ∈ (action g.row x).outcomes ↔ peek g x = some o := by
   cases x with
   | exit e v =>
@@ -51,7 +51,7 @@ private theorem peek_spec (g : UnitTable N m) (x : ResidualAction N m) (o : Obse
         some (.pending (g.opcode i) (g.query i)) = some o
       simp only [outcome_inj.eq_iff, Option.some.injEq, eq_comm]
 
-private theorem classified {t : Task N M m} {p : Pair N M} (he : classify t = .requests p) :
+theorem classified {t : Task N M m} {p : Pair N M} (he : classify t = .requests p) :
     t.1 = .jump p.1.succ ∧ t.2 = .jump p.2.succ := by
   obtain ⟨x,y⟩ := t
   cases x with
@@ -66,7 +66,7 @@ private theorem classified {t : Task N M m} {p : Pair N M} (he : classify t = .r
       subst p
       exact ⟨rfl,rfl⟩
 
-private theorem clash_peek (t : Task N M m) (he : classify t = .clash) :
+theorem clash_peek (t : Task N M m) (he : classify t = .clash) :
     peek g t.1 ≠ peek h t.2 := by
   obtain ⟨x,y⟩ := t
   cases x with
@@ -84,13 +84,13 @@ private theorem clash_peek (t : Task N M m) (he : classify t = .clash) :
       induction i using Fin.cases <;> induction j using Fin.cases <;> simp [classify] at he
       all_goals simp [peek]
 
-private theorem tag_clash {t : Task N M m} {p : Pair N M} (he : classify t = .requests p)
+theorem tag_clash {t : Task N M m} {p : Pair N M} (he : classify t = .requests p)
     (tags : ¬ (g.opcode p.1 = h.opcode p.2 ∧ g.query p.1 = h.query p.2)) :
     peek g t.1 ≠ peek h t.2 := by
   obtain ⟨l,r⟩ := classified he
   simpa [l,r,peek] using tags
 
-private theorem response (g : UnitTable N m) (i : Fin N) (tag pl : Bool)
+theorem response (g : UnitTable N m) (i : Fin N) (tag pl : Bool)
     (r : Except RequestTag TwoExitPoll.Result) (w : Word) :
     (r, FreeMonoid.of (event (g.opcode i) (g.query i) (tag,pl)) * w) ∈
       (action g.row (.jump i.succ)).outcomes ↔ (r,w) ∈ (action g.row (g.reply i tag pl)).outcomes := by
@@ -98,7 +98,7 @@ private theorem response (g : UnitTable N m) (i : Fin N) (tag pl : Bool)
   have unit (x : ResidualAction N m) : unitAction (ResidualAction.toTransfer x) = x := by cases x <;> rfl
   cases tag <;> cases pl <;> simp only [arm, Bool.false_eq_true, ↓reduceIte, plan_stop, unit]
 
-private def Follows (item : Item N M m) : Prop :=
+@[expose] def Follows (item : Item N M m) : Prop :=
   ∀ r w,
     ((r,item.word*w) ∈ (action g.row (a item.input)).outcomes ↔ (r,w) ∈ (action g.row item.task.1).outcomes) ∧
     ((r,item.word*w) ∈ (action h.row (b item.input)).outcomes ↔ (r,w) ∈ (action h.row item.task.2).outcomes)
@@ -107,10 +107,10 @@ private theorem follows_root (q : Bool) : Follows g h a b (root a b q) := by
   intro r w
   simp [root, Item.word]
 
-private theorem follows_branch {item : Item N M m} {p : Pair N M} (he : classify item.task = .requests p)
+private theorem follows_branch {item : Item N M m} {p : Pair N M} (atRows : item.task.1 = .jump p.1.succ ∧ item.task.2 = .jump p.2.succ)
     (tags : g.opcode p.1 = h.opcode p.2 ∧ g.query p.1 = h.query p.2)
     (followed : Follows g h a b item) (tag pl : Bool) : Follows g h a b (branch g h p item tag pl) := by
-  obtain ⟨atL,atR⟩ := classified he
+  obtain ⟨atL,atR⟩ := atRows
   intro r w
   let e := FreeMonoid.of (event (g.opcode p.1) (g.query p.1) (tag,pl))
   have word : (branch g h p item tag pl).word = item.word * e := by
@@ -123,15 +123,20 @@ private theorem follows_branch {item : Item N M m} {p : Pair N M} (he : classify
   rw [word,mul_assoc]
   exact ⟨left,right⟩
 
-private def ResultSpec : Result N M m → Prop
+@[expose] def ResultSpec (bad : Task N M m → Prop) : Result N M m → Prop
   | .accept => True
   | .exhausted => False
-  | .mismatch item => Follows g h a b item ∧ peek g item.task.1 ≠ peek h item.task.2
+  | .mismatch item => Follows g h a b item ∧ bad item.task
 
-private theorem run_spec (fuel : Nat) (seen : Finset (Pair N M)) (todo : List (Item N M m))
+private theorem run_spec (inspect : Task N M m → Step N M) (bad : Task N M m → Prop)
+    (clash : ∀ t, inspect t = .clash → bad t)
+    (requests : ∀ t p, inspect t = .requests p → t.1 = .jump p.1.succ ∧ t.2 = .jump p.2.succ)
+    (tagBad : ∀ t p, inspect t = .requests p →
+      ¬ (g.opcode p.1 = h.opcode p.2 ∧ g.query p.1 = h.query p.2) → bad t)
+    (fuel : Nat) (seen : Finset (Pair N M)) (todo : List (Item N M m))
     (bound : todo.length + 4*(N*M-seen.card) ≤ fuel)
     (paths : ∀ i ∈ todo, Follows g h a b i) :
-    ResultSpec g h a b (run g h fuel seen todo) := by
+    ResultSpec g h a b bad (runWith inspect g h fuel seen todo) := by
   induction fuel generalizing seen todo with
   | zero => cases todo with
     | nil => exact trivial
@@ -142,9 +147,9 @@ private theorem run_spec (fuel : Nat) (seen : Finset (Pair N M)) (todo : List (I
     | cons item rest =>
       have tail : ∀ i ∈ rest, Follows g h a b i := fun i hi => paths i (List.mem_cons_of_mem _ hi)
       have follows := paths item (by simp)
-      rw [run]
-      cases he : classify item.task with
-      | clash => exact ⟨follows,clash_peek g h item.task he⟩
+      rw [runWith]
+      cases he : inspect item.task with
+      | clash => exact ⟨follows,clash item.task he⟩
       | done => exact ih seen rest (bound_tail bound) tail
       | requests p =>
         by_cases old : p ∈ seen
@@ -158,17 +163,27 @@ private theorem run_spec (fuel : Nat) (seen : Finset (Pair N M)) (todo : List (I
             rcases List.mem_append.1 hx with edge | restMem
             · simp only [schedule,List.mem_cons,List.not_mem_nil,or_false] at edge
               rcases edge with rfl | rfl | rfl | rfl
-              all_goals exact follows_branch g h a b he tags follows _ _
+              all_goals exact follows_branch g h a b (requests _ _ he) tags follows _ _
             · exact tail x restMem
-          next tags => exact ⟨follows,tag_clash g h he tags⟩
+          next tags => exact ⟨follows,tagBad _ _ he tags⟩
 
-private theorem search_spec : ResultSpec g h a b (search g h a b) := by
-  unfold search
-  apply run_spec
+theorem search_spec_with (inspect : Task N M m → Step N M) (bad : Task N M m → Prop)
+    (clash : ∀ t, inspect t = .clash → bad t)
+    (requests : ∀ t p, inspect t = .requests p → t.1 = .jump p.1.succ ∧ t.2 = .jump p.2.succ)
+    (tagBad : ∀ t p, inspect t = .requests p →
+      ¬ (g.opcode p.1 = h.opcode p.2 ∧ g.query p.1 = h.query p.2) → bad t) :
+    ResultSpec g h a b bad (searchWith inspect g h a b) := by
+  unfold searchWith
+  apply run_spec g h a b inspect bad clash requests tagBad
   · simp
   · intro x hx
     simp only [List.mem_cons,List.not_mem_nil,or_false] at hx
     rcases hx with rfl | rfl <;> apply follows_root
+
+private theorem search_spec :
+    ResultSpec g h a b (fun t => peek g t.1 ≠ peek h t.2) (search g h a b) :=
+  search_spec_with g h a b classify _ (clash_peek g h) (fun _ _ => classified)
+    (fun _ _ => tag_clash g h)
 
 private theorem witnessAt_spec {item : Item N M m} (paths : Follows g h a b item)
     (different : peek g item.task.1 ≠ peek h item.task.2) :
