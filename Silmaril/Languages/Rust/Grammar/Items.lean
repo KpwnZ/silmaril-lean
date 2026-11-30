@@ -132,13 +132,54 @@ private def parseUseAlias (eofByte : Nat) (trees : List TokenTree) :
     return (some ⟨asSpan, .ident name⟩, rest)
   | _ => return (none, trees)
 
+private def isUseTerminal : TokenTree → Bool
+  | .leaf _ (.punct '*' _) | .group .brace _ _ _ => true
+  | _ => false
+
+/-- A simple path, or the optional prefix before a glob or brace group. -/
+private def parseUseTreeHead (eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (Sum SimplePath (Option UseTreePrefix) × List TokenTree) := do
+  if trees.head?.any isUseTerminal then return (.inr none, trees)
+  if let some (span, rest) := splitSimplePathSeparator trees then
+    if rest.head?.any isUseTerminal then return (.inr (some (.root span)), rest)
+  let (path, rest) ← parseSimplePathPrefixBefore eofByte trees isUseTerminal "import path segment"
+  if let some (span, rest) := splitSimplePathSeparator rest then
+    return (.inr (some (.path path span)), rest)
+  return (.inl path, rest)
+
+-- One level is spent for each enclosing brace group. Its physical opener uses
+-- a distinct byte before the item EOF. Iteration within each group uses its
+-- own sibling bound in parseGroupList.
+private def parseUseTree (eofByte : Nat) : Nat → List TokenTree →
+    Except Diagnostic (UseTree × List TokenTree)
+  | 0, trees => .error ⟨.parse, .unsupported,
+      trees.head?.elim ⟨eofByte, eofByte⟩ TokenTree.span, none, "parser recursion budget exhausted"⟩
+  | fuel + 1, trees => do
+    let (head, rest) ← parseUseTreeHead eofByte trees
+    match head, rest with
+    | .inl path, rest =>
+      let (alias, rest) ← parseUseAlias eofByte rest
+      return (.simple path alias, rest)
+    | .inr pathPrefix, .leaf starSpan (.punct '*' _) :: rest =>
+      return (.glob pathPrefix starSpan, rest)
+    | .inr pathPrefix, .group .brace openSpan closeSpan children :: rest =>
+      let entries ← parseGroupList (fun innerEof siblings => do
+        let (entry, afterEntry) ← parseUseTree innerEof fuel siblings
+        let (comma, afterComma) ← parseComma innerEof afterEntry "use group"
+        return ((entry, comma), afterComma)) closeSpan children
+      return (.group pathPrefix openSpan closeSpan entries, rest)
+    | .inr _, rest => throw (expectedItemSyntax eofByte rest "* or use group")
+
 private def parseUse (eofByte : Nat) (keywordSpan : Span) (trees : List TokenTree) :
-    Except Diagnostic (UseItem × List TokenTree) := do
-  let (path, rest) ← parseSimplePathPrefix eofByte trees "import path segment"
-  let (alias, rest) ← parseUseAlias eofByte rest
+    Except Diagnostic (Item × List TokenTree) := do
+  let (tree, rest) ← parseUseTree eofByte (eofByte + 1) trees
   let .leaf semiSpan (.punct ';' _) :: rest := rest
     | throw (expectedItemSyntax eofByte rest ";")
-  return (⟨⟨keywordSpan.startByte, semiSpan.endByte⟩, keywordSpan, path, alias, semiSpan⟩, rest)
+  let span : Span := ⟨keywordSpan.startByte, semiSpan.endByte⟩
+  let item := match tree with
+    | .simple path alias => Item.useItem ⟨span, keywordSpan, path, alias, semiSpan⟩
+    | .glob .. | .group .. => Item.useTreeItem ⟨span, keywordSpan, tree, semiSpan⟩
+  return (item, rest)
 
 private def parseModule (eofByte : Nat)
     (parseContents : Nat → List TokenTree → Except Diagnostic (List Attribute × List (Decorated Item)))
@@ -174,7 +215,7 @@ private def parseItemBody (eofByte : Nat)
   | .leaf span (.word "struct") :: rest =>
     (parseStruct eofByte span rest).map fun (item, rest) => (.structItem item, rest)
   | .leaf span (.word "use") :: rest =>
-    (parseUse eofByte span rest).map fun (item, rest) => (.useItem item, rest)
+    parseUse eofByte span rest
   | .leaf span (.word "enum") :: rest =>
     (parseEnum eofByte span rest).map fun (item, rest) => (.enumItem item, rest)
   | .leaf span (.word "mod") :: rest =>
