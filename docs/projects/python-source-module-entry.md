@@ -793,10 +793,30 @@ namespace and uses the ordinary executor's argument preparation.
 The same checked equality rule covers exact integers and the exact stock
 `object` class pair. An integer mismatch retains the ordered pair in the
 assertion payload. The enclosing published call settles its own receipt.
-Fixed seed entries are unchanged. With the supplemental stock `object`
-and either pinned helper placement, the unchanged `test_object_class.py`
-prefix through line 4 completes. The next prefix needs linked nested
-`type(a)` on line 5.
+Fixed seed entries are unchanged.
+
+A linked positional argument can prepare one nested call through a name.
+The outer callee is read before its operands. The nested argument saves
+the inner callee, reads its name operands left to right, and dispatches
+only a checked pure native operation. A supplemental `type` descriptor
+returns the stock `object` class for a live exact instance. The same
+descriptor works under an alias after rebinding. Operand calls needing an
+entered function frame or allocation remain outside this profile.
+Linked `left != right` for two names reads the operands left to right.
+After both reads succeed, the executor checks that the reached heap contains
+both exact stock-object witnesses and compares their references. The same
+witness yields false and distinct allocations yield true. Other operand
+pairs are outside this comparison profile.
+
+The linked pinned `___assertTrue` descriptor accepts an exact Boolean.
+False raises an assertion with the Boolean as its payload. The descriptor
+is resolved from the live namespace, so a saved helper remains usable
+after its original binding is shadowed. With supplemental stock `object`
+and `type` and either pinned equality and truth helper placement, the
+byte-exact `test_object_class.py` prefix through line 8 completes.
+The first rejected prefix adds `___assertFalse(hasattr(a, "foo"))` on
+line 9. The prepared call there would need a text literal argument and a
+checked `hasattr` descriptor. The four fixed profiles are unchanged.
 
 The adjacent keyword discard profile checks a bare call immediately
 after its undecorated function definition. The definition has one required

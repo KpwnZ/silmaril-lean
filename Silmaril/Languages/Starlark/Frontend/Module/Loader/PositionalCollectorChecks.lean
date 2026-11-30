@@ -126,8 +126,7 @@ public def collectorHeaderControls : List HeaderControl := [
     true, some "duplicate parameter: rest"⟩,
   ⟨"collector-duplicates-keyword-only", "def f(*rest, rest):\n  pass", .duplicateParameter "rest",
     true, some "duplicate parameter: rest"⟩,
-  ⟨"collector-with-keyword-collector", "def f(*rest, **kw):\n  pass", .unsupported .parameters, true, none⟩,
-  ⟨"collector-with-call-default", "def f(*rest, x=g()):\n  pass", .unsupported .call, true, none⟩]
+  ⟨"collector-with-nested-call-default", "def f(*rest, x=g(h())):\n  pass", .unsupported .callArguments, true, none⟩]
 
 private def diagnosticOf {α : Type} : Except Diagnostic α → Option Diagnostic
   | .error diagnostic => some diagnostic

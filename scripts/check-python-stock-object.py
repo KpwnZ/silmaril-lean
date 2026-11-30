@@ -192,9 +192,7 @@ def pin_cases(upstream):
         assert status == (None if bindings else ("missing", "___assertEqual"))
 
     yield "".join(lines[:4]), "#guard (compile pythonSource).isOk"
-    yield "".join(lines[:5]), """#guard match compile pythonSource with
-  | .error (.functionBody (.bodyProfile [0])) => true
-  | _ => false"""
+    yield "".join(lines[:5]), "#guard (compile pythonSource).isOk"
     yield source, "#guard !(compile pythonSource).isOk"
     yield prefix, """#guard stockRun pythonSource false (.raised (.nameError "object"))
   (.error (.raised (.runtime (.nameError "object")))) 0 []

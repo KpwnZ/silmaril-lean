@@ -47,25 +47,21 @@ private theorem rule_holds {M : Uflia.Model A} {equalities : List (Atom A)}
   rw [← eval_toSmt M, ← eval_toSmt M]
   exact (atom_holds_iff M e).mp (h e he)
 
-theorem checkEquality_sound [DecidableEq U] (ops : OpMatch A)
-    {equalities : List (Atom A)} {e : Atom A} {receipt : Receipt equalities e.sort}
-    (accepted : (checkEquality ops e receipt).isSome = true) (M : Uflia.Model A)
+theorem closure_sound {equalities : List (Atom A)} {e : Atom A}
+    (derived : Closure equalities e.lhs e.rhs) (M : Uflia.Model A)
     (h : ∀ a ∈ equalities, M.Holds (Atom.toSmt a)) :
     M.Holds (Atom.toSmt e) := by
   apply (atom_holds_iff M e).mpr
   rw [eval_toSmt, eval_toSmt]
   exact Core.explanation_sound (eggModel M) (fun i => i.elim0) (rule_holds h)
-    (fun _ member => False.elim member) ((checkEquality ops e receipt).get accepted).down
+    (fun _ member => False.elim member) derived
 
-theorem checkConflict_sound [DecidableEq U] (ops : OpMatch A) {p : Problem A}
-    {c : Conflict p} (accepted : checkConflict ops c = true) :
-    p.toSmt.Unsat := by
+theorem unsat_of_collapsed {p : Problem A} (collapsed : p.Collapsed) : p.toSmt.Unsat := by
+  obtain ⟨e, he, derived⟩ := collapsed
   intro sat
   obtain ⟨M, hM⟩ := sat
-  have eq := checkEquality_sound ops (e := p.disequalities[c.index]) (receipt := c.receipt)
-    accepted M fun e he => hM _ (List.mem_append_left _ (List.mem_map_of_mem he))
-  have ne := hM (Atom.toSmtDisequality p.disequalities[c.index])
-    (List.mem_append_right _ (List.mem_map_of_mem (List.getElem_mem _)))
+  have eq := closure_sound derived M fun a ha => hM _ (List.mem_append_left _ (List.mem_map_of_mem ha))
+  have ne := hM (Atom.toSmtDisequality e) (List.mem_append_right _ (List.mem_map_of_mem he))
   exact (disequality_holds_iff M _).mp ne ((atom_holds_iff M _).mp eq)
 
 end Silmaril.Proofs.Logic.Smt.Euf
