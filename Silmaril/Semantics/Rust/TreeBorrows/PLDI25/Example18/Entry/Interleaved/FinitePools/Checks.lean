@@ -1114,6 +1114,154 @@ example (safe : PoolSafe (Scheduled.Step bodiesProgram) (loopPool false)) :
   obtain ⟨matched, after, source, _, aligned, _⟩ := sim.matchSteps related safe physical
   exact ⟨block, atF, matched, after, physical, aligned, source⟩
 
+private def storeThenLoad (value : Sparse.Scalar) : OpenCall.Function :=
+  ⟨"argument", seq (Callee.store q value) (Callee.Read.body q)⟩
+
+private def storesProgram : OpenCall.Program := fun name =>
+  if name = "f" then some (storeThenLoad (.integer 37))
+  else if name = "g" then some (storeThenLoad (.integer 44))
+  else Loop.install program p (.integer 20) name
+
+private theorem storeThenLoad_apply (value : Sparse.Scalar) (arg : Source.Result) :
+    (storeThenLoad value).apply arg = seq (Callee.store q value) (Callee.Read.body q) := by
+  have terminal : (Callee.Read.body q).subst "argument" arg = Callee.Read.body q :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.applied [] q arg
+  change (seq (Callee.store q value) (Callee.Read.body q)).subst "argument" arg =
+    seq (Callee.store q value) (Callee.Read.body q)
+  simp only [seq, Expr.subst.eq_13, reduceCtorEq, ite_false, terminal, Callee.store,
+    Expr.subst.eq_10, Expr.subst.eq_17, Expr.subst.eq_18]
+
+private theorem store_reader_certificate {name : String} {value : Sparse.Scalar}
+    (installed : storesProgram name = some (storeThenLoad value)) :
+    Callee.Read.CallCertificateUsing storesProgram storesProgram name (· = q) (· = q) Eq where
+  installed := ⟨_, installed⟩
+  related fn lookup := by
+    rw [installed] at lookup
+    cases lookup
+    refine ⟨_, installed, fun argT argS => ?_⟩
+    rw [storeThenLoad_apply, storeThenLoad_apply]
+    exact .store rfl rfl (.last rfl)
+
+private theorem store_permit : StablePermit q aliased :=
+  aliased_permit (permit (b := 3) (by decide)) (by decide)
+
+private theorem store_entry_site : Scheduled.Read.PublicRead view owners (1, 0) aliased aliased q :=
+  initial_read store_permit (by decide)
+
+private theorem store_away {j : Nat} {fp : Footprint} (lookup : ([[p]] : List Footprint)[j]? = some fp)
+    {peer : Sparse.Place} (member : peer ∈ fp) (site : Sparse.Place) (allowed : site = q) :
+    peer.location.1 ≠ site.location.1 := by
+  subst site
+  cases j with
+  | zero =>
+    cases Option.some.inj lookup
+    obtain rfl := List.mem_singleton.mp member
+    decide
+  | succ j => cases j <;> cases lookup
+
+private theorem stores_ready :
+    ∃ block,
+      let m := Scheduled.model storesProgram storesProgram (· = q) Eq Eq view owners aliased (1, 0) 1 block
+        (.val []) (.val []) (.val []) (.val [])
+      Policy m [[p]] ∧ Loop.Bodies.Programs m (· = q) (· = q) ∧
+        Loop.Tables m p (.integer 20) (.integer 20) ∧
+        Loop.Bodies.Related m (· = q) (· = q) p (.integer 20) (.integer 20) [[p]] (loopPool true) (loopPool false) := by
+  obtain ⟨block, policy, programs, related⟩ := Loop.Bodies.literal_related_with_stores
+    aliased_related aliased_wf aliased_wf incoming incoming (byte (1, 0))
+    (fun _ _ _ _ impossible => nomatch impossible)
+    (store_reader_certificate (show storesProgram "f" = some (storeThenLoad (.integer 37)) from rfl))
+    (store_reader_certificate (show storesProgram "g" = some (storeThenLoad (.integer 44)) from rfl))
+    (fun _ eq => eq.symm ▸ store_entry_site) (fun _ eq => eq.symm ▸ store_entry_site)
+    (fun _ eq => eq.symm ▸ store_entry_site.store)
+    (fun _ eq => eq.symm ▸ store_entry_site.separate)
+    rfl loop_frames loop_visible store_away loop_disjoint
+  exact ⟨block, policy, programs, ⟨rfl, rfl, rfl⟩, related⟩
+
+open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body in
+private theorem store_read_schedule {side : Bool} {block : Block} {atF : Sparse.State} {rest : Source.Expr}
+    (entry : Prefix storesProgram 1 block 12 (Scheduled.initial aliased (1, 0) 1 (.val []) (.val []) side)
+      (.inl (seq (OpenCall.callExpr "f" (.val [])) rest), atF))
+    (awayP : p.location.1 ≠ block) (awayQ : q.location.1 ≠ block) (code : Scheduled.Read.FiniteCode rest) :
+    PoolSteps (Scheduled.Step storesProgram) (loopPool side) (List.replicate 12 0 ++ [0, 0, 1, 1, 1, 0, 0, 0])
+      (pool (.inl (seq (.val [.integer 37]) rest),
+        overwrite (overwrite atF q.location (.integer 37)) p.location (.integer 20)) [.inl Loop.call]) := by
+  have keep {place : Sparse.Place} (apart : place.location.1 ≠ 1) (fresh : place.location.1 ≠ block)
+      (start : StablePermit place aliased) : StablePermit place atF := by
+    obtain ⟨_, old⟩ := start.allocated
+    exact Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.PhaseScheduler.Peer.Reciprocal.preserve
+      (transport (v := .poison) apart fresh old entry).2 start
+  have permitQ := keep (by decide) awayQ store_permit
+  have permitP := keep (by decide) awayP loop_permit
+  obtain ⟨_, atQ⟩ := permitQ.allocated
+  obtain ⟨tree, foundQ, fixedQ⟩ := permitQ.fixedTree
+  let written := overwrite atF q.location (.integer 37)
+  let readFrom := overwrite written p.location (.integer 20)
+  have codeCall : Scheduled.Read.FiniteCode (OpenCall.callExpr "f" (.val [])) := ⟨Or.inl rfl, rfl⟩
+  have codeBody : Scheduled.Read.FiniteCode (Callee.Read.body q) := ⟨trivial, rfl⟩
+  have dispatched := (checked (dispatch (program := storesProgram) (name := "f") (arg := .val [])
+    (rest := rest) (s := atF) (fn := storeThenLoad (.integer 37)) rfl) ⟨codeCall, code⟩).1
+  rw [storeThenLoad_apply] at dispatched
+  have wrote := (checked (store (program := storesProgram) (body := Callee.Read.body q) (rest := rest)
+    (.integer 37) permitQ.size (by simp [atQ]) ⟨tree, foundQ, fixedQ⟩) ⟨⟨⟨trivial, trivial⟩, codeBody⟩, code⟩).1
+  have nextPermit := Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.overwrite_permit
+    permitP q.location (.integer 37)
+  have discarded := (checked (bind (program := storesProgram) (s := readFrom) (v := .poison)
+    (binder := none) (body := Callee.Read.body q) (rest := rest)) ⟨⟨trivial, codeBody⟩, code⟩).1
+  have heap : Source.readMem readFrom.heap q.location.1 q.location.2 q.size = some [.integer 37] := by
+    simp [Source.readMem, permitQ.size, readFrom, written, overwrite, show q.location ≠ p.location by decide]
+  have access : readFrom.blocks.read readFrom.calls q = some readFrom.blocks :=
+    Callee.Read.blocks_read_of_fixed_write permitQ.size foundQ fixedQ
+  have loaded := (checked (copy (program := storesProgram) (binder := some "loaded") (body := .var "loaded")
+    (rest := rest) permitQ.size heap access) ⟨codeBody, code⟩).1
+  have consumed := (checked (bind (program := storesProgram) (s := readFrom) (v := .integer 37)
+    (binder := some "loaded") (body := .var "loaded") (rest := rest)) ⟨⟨trivial, rfl⟩, code⟩).1
+  rw [bound_thread] at consumed
+  apply Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Adequacy.append_steps (prefix_pool entry _)
+  apply PoolSteps.cons (.run rfl dispatched)
+  apply PoolSteps.cons (.run rfl wrote)
+  exact Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Adequacy.append_steps
+    (Loop.cycle_at (by rfl) nextPermit)
+    (.cons (.run rfl discarded) (.cons (.run rfl loaded) (.cons (.run rfl consumed) .refl)))
+
+-- Follow actual entry on both sides. The store in f is followed by a real
+-- spin cycle on a second block, then f returns the scalar read from its store.
+example (safe : PoolSafe (Scheduled.Step storesProgram) (loopPool false)) :
+    ∃ block atFT atFS matched sourceAfter,
+      let schedule := List.replicate 12 0 ++ [0, 0, 1, 1, 1, 0, 0, 0]
+      let last (side : Bool) (s : Sparse.State) :=
+        let rest := OpenCall.afterF (Allocation.cell aliased block) aliased.nextCall (.val []) side
+        pool (.inl (seq (.val [.integer 37]) rest),
+          overwrite (overwrite s q.location (.integer 37)) p.location (.integer 20)) [.inl Loop.call]
+      PoolSteps (Scheduled.Step storesProgram) (loopPool true) schedule (last true atFT) ∧
+      PoolSteps (Scheduled.Step storesProgram) (loopPool false) schedule (last false atFS) ∧
+      MatchesSchedule schedule matched ∧
+      PoolSteps (Scheduled.Step storesProgram) (loopPool false) matched sourceAfter := by
+  obtain ⟨modelBlock, policy, programs, spin, related⟩ := stores_ready
+  let m := Scheduled.model storesProgram storesProgram (· = q) Eq Eq view owners aliased (1, 0) 1 modelBlock
+    (.val []) (.val []) (.val []) (.val [])
+  let sim := Loop.Bodies.simulation m (· = q) (· = q) p (.integer 20) (.integer 20) [[p]] programs spin policy
+  obtain ⟨block, atFT, atFS, fresh, preT, preS, _, _⟩ :=
+    Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Init.literal_alias_prefixes
+      (programT := storesProgram) (programS := storesProgram) (allowed := (· = q)) (resultRel := Eq)
+      (argFT := .val []) (argFS := .val []) (argGT := .val []) (argGS := .val [])
+      aliased_related aliased_wf aliased_wf incoming incoming (byte (1, 0))
+      (fun _ _ _ _ impossible => nomatch impossible) (fun _ eq => eq.symm ▸ store_entry_site.store)
+      (fun _ eq => eq.symm ▸ store_entry_site.separate)
+  have awayP := Nat.ne_of_lt (fresh.above p.location (by decide))
+  have awayQ := Nat.ne_of_lt (fresh.above q.location (by decide))
+  have target := store_read_schedule preT awayP awayQ (Scheduled.Read.after_f_code _ _ _ true)
+  have source := store_read_schedule preS awayP awayQ (Scheduled.Read.after_f_code _ _ _ false)
+  obtain ⟨matched, after, run, _, aligned, _⟩ := sim.matchSteps related safe target
+  exact ⟨block, atFT, atFS, matched, after, target, source, aligned, run⟩
+
+example (safe : PoolSafe (Scheduled.Step storesProgram) (loopPool false)) :
+    ∃ block,
+      let m := Scheduled.model storesProgram storesProgram (· = q) Eq Eq view owners aliased (1, 0) 1 block
+        (.val []) (.val []) (.val []) (.val [])
+      Aliases.Adequacy m (loopPool true) (loopPool false) := by
+  obtain ⟨block, policy, programs, spin, related⟩ := stores_ready
+  exact ⟨block, Loop.Bodies.scheduler_adequacy programs spin policy related safe⟩
+
 end LoopChecks
 
 private def forkParent : Source.Expr := seq (Callee.store p (.integer 20)) (.val [])

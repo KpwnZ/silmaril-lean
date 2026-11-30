@@ -57,6 +57,70 @@ theorem literal_related {programT programS : OpenCall.Program}
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Bodies.literal_related
     related wfT wfS rootT rootS publicByte bounds bodyF bodyG sitesF sitesG zero frames publicPeers pairwise
 
+/-- Certify the literal aliased entry with both public store sites and
+public read sites. The existing fixed pool policy separates callee store
+blocks from peer footprints. Read sites can overlap either family. -/
+theorem literal_related_with_stores {programT programS : OpenCall.Program}
+    {rel : OpenCall.ScalarRel} {view : HeapletView} {owners : CallMap} {t s : Sparse.State}
+    {loc : Location} {old : Sparse.NumericTag} {placesF placesG allowed : Sparse.Place → Prop}
+    {spin : Sparse.Place} {v w : Sparse.Scalar} {argFT argFS argGT argGS : Source.Result}
+    {footprints : List Footprint} {peersT peersS : List Thread}
+    (related : StateRel rel view owners t s) (wfT : Source.StateWF t) (wfS : Source.StateWF s)
+    (rootT : RootWithAliases t loc old) (rootS : RootWithAliases s loc old)
+    (publicByte : PublicAt rel t.heap s.heap loc) (bounds : OwnersBelow owners s.nextTag)
+    (bodyF : Callee.Read.CallCertificateUsing programT programS "f" placesF allowed rel)
+    (bodyG : Callee.Read.CallCertificateUsing programT programS "g" placesG allowed rel)
+    (sitesF : ReadSites placesF view owners loc t s) (sitesG : ReadSites placesG view owners loc t s)
+    (stores : ∀ p, allowed p → Callee.PublicStore view owners loc t s p)
+    (otherBlocks : ∀ p, allowed p → p.location.1 ≠ loc.1)
+    (zero : rel (.integer 0) (.integer 0))
+    (frames : FramesFor (Peers rel spin v w) footprints (pool (initial t loc old argFT argGT true) peersT)
+      (pool (initial s loc old argFS argGS false) peersS))
+    (publicPeers : ∀ {j : Nat} {footprint : Footprint}, footprints[j]? = some footprint →
+      ∀ {q : Sparse.Place}, q ∈ footprint → q.location.1 ≠ loc.1 ∧ ¬ view.privateAt owners q.location)
+    (storesApart : ∀ {j : Nat} {footprint : Footprint}, footprints[j]? = some footprint →
+      ∀ {p : Sparse.Place}, p ∈ footprint → ∀ q, allowed q → p.location.1 ≠ q.location.1)
+    (pairwise : ∀ {i j : Nat} {left right : Footprint}, footprints[i]? = some left →
+      footprints[j]? = some right → i ≠ j →
+      ∀ {q r : Sparse.Place}, q ∈ left → r ∈ right → q.location.1 ≠ r.location.1) :
+    ∃ block,
+      let m := model programT programS allowed rel Eq view owners s loc old block argFT argFS argGT argGS
+      let target := pool (initial t loc old argFT argGT true) peersT
+      let source := pool (initial s loc old argFS argGS false) peersS
+      Policy m footprints ∧ Programs m placesF placesG ∧
+        Related m placesF placesG spin v w footprints target source :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Bodies.literal_related_with_stores
+    related wfT wfS rootT rootS publicByte bounds bodyF bodyG sitesF sitesG stores otherBlocks zero frames publicPeers
+    storesApart pairwise
+
+/-- The exact peer-byte condition for a callee overwrite to satisfy the
+fixed pool's footprint equality. The borrow tree is unchanged. -/
+theorem overwrite_keeps_iff {p : Sparse.Place} {state : Sparse.State}
+    {loc : Location} {value : Sparse.Scalar} :
+    PhaseScheduler.Peer.Keeps p state (OpenCall.overwrite state loc value) ↔
+      p.location ≠ loc ∨ state.heap p.location = some value :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Bodies.overwrite_keeps_iff
+
+/-- Allocation and fixed-point permits survive a public callee overwrite,
+including at the overwritten byte. -/
+theorem preserve_peer_permits {m : Model} {t s t' s' : Sparse.State}
+    (effect : Callee.Read.AccessEffect m.allowed m.scalarRel t s t' s')
+    {p : Sparse.Place} (target : PhaseScheduler.Peer.StablePermit p t) (source : PhaseScheduler.Peer.StablePermit p s) :
+    PhaseScheduler.Peer.StablePermit p t' ∧ PhaseScheduler.Peer.StablePermit p s' :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Bodies.preserve_peer_permits
+    effect target source
+
+/-- From the physical source safety premise, derive target safety,
+matching return observations, and fair divergence transfer. -/
+theorem scheduler_adequacy {m : Model} {placesF placesG : Sparse.Place → Prop} {spin : Sparse.Place}
+    {v w : Sparse.Scalar} {footprints : List Footprint} {target source : Pool}
+    (programs : Programs m placesF placesG) (loop : Tables m spin v w) (policy : Policy m footprints)
+    (related : Related m placesF placesG spin v w footprints target source)
+    (safe : PoolSafe (Scheduled.Step m.sourceProgram) source) :
+    Example18.Entry.Interleaved.FinitePools.Aliases.Adequacy m target source :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Bodies.adequacy
+    programs loop (simulation m placesF placesG spin v w footprints programs loop policy) rfl related safe
+
 /-- Match an actual fair target run starting with the checked body/world
 relation. Each source round uses the aligned target selection indices. -/
 theorem match_fair_rounds {m : Model} {placesF placesG : Sparse.Place → Prop} {spin : Sparse.Place}

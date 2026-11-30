@@ -15,17 +15,19 @@ open Entry.Scheduled (Step Head)
 open Entry.Scheduled.Read (FiniteCode PublicRead)
 open OpenCall (Program ScalarRel Function callExpr seq)
 
-theorem code {allowed : Sparse.Place → Prop} {rel : ScalarRel} {t s : Source.Expr}
-    (related : Body allowed rel t s) : FiniteCode t ∧ FiniteCode s := by
+theorem code {reads writes : Sparse.Place → Prop} {rel : ScalarRel} {t s : Source.Expr}
+    (related : BodyUsing reads writes rel t s) : FiniteCode t ∧ FiniteCode s := by
   induction related with
   | ret _ => exact ⟨trivial, trivial⟩
   | read _ _ ih | discard _ _ ih => exact ⟨⟨trivial, ih.1⟩, ⟨trivial, ih.2⟩⟩
   | last _ | bind _ => exact ⟨⟨trivial, rfl⟩, ⟨trivial, rfl⟩⟩
+  | store _ _ _ ih => exact ⟨⟨⟨trivial, trivial⟩, ih.1⟩, ⟨⟨trivial, trivial⟩, ih.2⟩⟩
+  | stored _ ih => exact ⟨⟨trivial, ih.1⟩, ⟨trivial, ih.2⟩⟩
 
-theorem compiled {allowed : Sparse.Place → Prop} {rel : ScalarRel}
+theorem compiled {allowed writes : Sparse.Place → Prop} {rel : ScalarRel}
     {before : List Sparse.Place} {last : Sparse.Place}
     (earlier : ∀ p ∈ before, allowed p) (final : allowed last) :
-    Body allowed rel (readBody before last) (readBody before last) := by
+    BodyUsing allowed writes rel (readBody before last) (readBody before last) := by
   induction before with
   | nil => exact .last final
   | cons p tail ih =>
@@ -70,15 +72,15 @@ theorem read_values {rel : ScalarRel} {view : HeapletView} {owners : CallMap}
     by simp [Source.readMem, permit.size, heapS],
     blocks_read_of_fixed_write permit.size treeT fixedT, blocks_read_of_fixed_write permit.size treeS fixedS⟩
 
-theorem checked {program : Program} {s : Sparse.State} {e out : Source.Expr}
-    (primitive : Source.PrimStep (Entry.Allocation.Head program) e s out s [])
+theorem checked {program : Program} {s s' : Sparse.State} {e out : Source.Expr}
+    (primitive : Source.PrimStep (Entry.Allocation.Head program) e s out s' [])
     (admitted : FiniteCode e) :
-    Step program s e (asThread out) s ∧ Activation.Step program s e (asThread out) s ∧
-      ∀ {next s'}, Step program s e next s' → next = asThread out ∧ s' = s := by
+    Step program s e (asThread out) s' ∧ Activation.Step program s e (asThread out) s' ∧
+      ∀ {next after}, Step program s e next after → next = asThread out ∧ after = s' := by
   obtain ⟨k, a, b, h, j, rule⟩ := primitive
-  have planned : Step program s e (asThread out) s := ⟨_, ⟨k, a, b, h, j, .inl rule⟩, rfl⟩
+  have planned : Step program s e (asThread out) s' := ⟨_, ⟨k, a, b, h, j, .inl rule⟩, rfl⟩
   refine ⟨planned, Entry.Scheduled.Read.finite_covered admitted planned, ?_⟩
-  intro next s' actual
+  intro next after actual
   obtain ⟨_, step, rfl⟩ := actual
   cases Entry.Scheduled.primitive_unique ⟨k, a, b, h, j, rule⟩ step
   exact ⟨rfl, rfl⟩
