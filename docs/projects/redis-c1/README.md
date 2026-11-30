@@ -25,6 +25,9 @@ documentation, image and module identities are in [reference.json](reference.jso
   [Coverage shard](pubsub-coverage.toml)
 - [Experimental atomic EVAL effects](experimental/atomic-script.md) links the
   decoded Lean model and the pinned standalone source and runtime checks.
+- [Experimental stable-slot Cluster routing](experimental/stable-cluster.md)
+  covers the decoded five-command core on a fixed owner map, with proofs
+  and three-primary routing probes.
 
 ## Inventory scope
 
@@ -58,9 +61,9 @@ such as `CLUSTER MIGRATION STATUS` within their registry entry.
 - **Deployment modes.** Sentinel has 22 entries absent from server modes.
   The two core registry sets for standalone and cluster are identical.
   Cluster admissibility, replication roles, loading, ACLs and protected
-  commands are runtime guards. The cluster probes boot a single node without
-  peers or slots. Replication, failover, routing, persistence and event traces
-  are obligations in the coverage ledger. [Command dispatch][dispatch] · [Cluster routing][cluster]
+  commands are runtime guards. The inventory probes boot a single Cluster node
+  without peers or slots. The coverage ledger records the remaining obligations
+  for replication, failover, routing, persistence and event traces. [Command dispatch][dispatch] · [Cluster routing][cluster]
 
 Rows use lowercase names with `|` for registered subcommands.
 `reported_name` preserves differing `COMMAND INFO` spelling. A row's
