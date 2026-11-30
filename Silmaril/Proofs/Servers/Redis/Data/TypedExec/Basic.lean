@@ -11,16 +11,16 @@ namespace Silmaril.Proofs.Servers.Redis.Data.TypedExec
 
 open Silmaril.Servers Silmaril.Servers.Redis.Data Silmaril.Servers.Redis.Data.TypedExec
 
-theorem batchLog_exact {fifo : List Request} {replies : List Response}
+theorem batchLog_exact {Req : Type} {fifo : List Req} {replies : List Response}
     (slots : fifo.length = replies.length) :
     (batchLog fifo replies).map State.Op.req = fifo ∧
       (batchLog fifo replies).map State.Op.resp = replies := by
   simp only [batchLog, List.mapIdx_eq_zipIdx_map, List.map_map, Function.comp_def]
   change ((fifo.zip replies).zipIdx.map fun pair => pair.1.1) = fifo ∧
     ((fifo.zip replies).zipIdx.map fun pair => pair.1.2) = replies
-  have project {α : Type} (f : Request × Response → α) :
+  have project {α : Type} (f : Req × Response → α) :
       ((fifo.zip replies).zipIdx.map fun pair => f pair.1) = (fifo.zip replies).map f := by
-    rw [show (fun pair : (Request × Response) × Nat => f pair.1) = f ∘ Prod.fst from rfl,
+    rw [show (fun pair : (Req × Response) × Nat => f pair.1) = f ∘ Prod.fst from rfl,
       ← List.map_map, List.zipIdx_map_fst]
   exact ⟨(project Prod.fst).trans (List.map_fst_zip slots.le),
     (project Prod.snd).trans (List.map_snd_zip slots.ge)⟩
@@ -56,14 +56,14 @@ theorem legal_singletons_iff (limits : Limits) (initial final : Store)
       State.Legal (TypedExec.atomic limits) next (tail.map (State.Op.map .command .command)) final) ↔ _
     simp only [ih, State.Legal]
 
-theorem legal_exec_iff (limits : Limits) (initial final : Store)
-    (front back : List (State.Op Action ActionReply)) (id : Nat)
-    (fifo : List Request) (replies : List Response) :
-    State.Legal (TypedExec.atomic limits) initial (front ++ ⟨id, .exec fifo, .exec replies⟩ :: back) final ↔
-      ∃ before after, State.Legal (TypedExec.atomic limits) initial front before ∧
+theorem legal_execWith_iff {Req : Type} (step : State.Atomic Store Req Response) (initial final : Store)
+    (front back : List (State.Op (Action Req) ActionReply)) (id : Nat)
+    (fifo : List Req) (replies : List Response) :
+    State.Legal (atomicWith step) initial (front ++ ⟨id, .exec fifo, .exec replies⟩ :: back) final ↔
+      ∃ before after, State.Legal (atomicWith step) initial front before ∧
         fifo.length = replies.length ∧
-        State.Legal (AdmissibleHistory.atomic limits) before (batchLog fifo replies) after ∧
-        State.Legal (TypedExec.atomic limits) after back final := by
+        State.Legal step before (batchLog fifo replies) after ∧
+        State.Legal (atomicWith step) after back final := by
   induction front generalizing initial with
   | nil =>
     constructor
@@ -93,7 +93,7 @@ theorem replay_exec {limits : Limits} {initial final : Store}
       State.Legal (AdmissibleHistory.atomic limits) before (batchLog fifo replies) after ∧
       State.Legal (TypedExec.atomic limits) after back final := by
   obtain ⟨_, _, _, _, legal⟩ := AdmissibleHistory.replay_sound h
-  obtain ⟨before, after, prefixRun, slots, batch, suffixRun⟩ := (legal_exec_iff ..).mp legal
+  obtain ⟨before, after, prefixRun, slots, batch, suffixRun⟩ := (legal_execWith_iff ..).mp legal
   obtain ⟨requests, responses⟩ := batchLog_exact slots
   exact ⟨before, after, prefixRun, requests, responses, batch, suffixRun⟩
 

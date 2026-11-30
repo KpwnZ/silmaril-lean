@@ -45,6 +45,9 @@ documentation, image and module identities are in [reference.json](reference.jso
 - [Experimental binary string wire histories](experimental/wire-string-histories.md)
   replay framed string, list, hash, and set operations on one typed store.
   [Evidence shard](experimental/wire-string-histories.toml)
+- [Experimental clean framed EXEC with strings](experimental/wire-string-exec.md)
+  replays the mixed framed router's commands as singletons and clean EXEC batches.
+  [Evidence shard](experimental/wire-string-exec.toml)
 - [Experimental clean typed EXEC](experimental/typed-exec.md) runs admitted
   transaction FIFOs as whole actions in completed histories.
   [Evidence shard](experimental/typed-exec.toml)
