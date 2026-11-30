@@ -14,7 +14,7 @@ namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation
 open Iris Iris.BI Iris.ProgramLogic
 
 /-- Every derived body is closed under its declared CPS variable scope. -/
-theorem body_closed {ret scope T e} (derivation : Body ret scope T e) : e.Closed scope :=
+theorem body_closed {ret scope T e localCont} (derivation : Body ret scope T e localCont) : e.Closed scope :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.body_closed derivation
 
 section
