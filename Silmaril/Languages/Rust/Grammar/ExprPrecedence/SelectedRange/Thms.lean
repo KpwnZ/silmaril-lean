@@ -25,6 +25,31 @@ theorem expressionPrefix_ranges_paren_of_child {fuel eofByte : Nat} {opening clo
   Proofs.Languages.Rust.Grammar.ExprPrecedence.SelectedRange.expressionPrefix_ranges_paren_of_child
     marked child noDot noAssign
 
+/-- A selected call consumes the bare callee and its argument group. The
+arguments run at the closing delimiter byte, and the caller retains all
+outer siblings when there is no following range or assignment. -/
+theorem expressionPrefix_ranges_call_of_arguments {fuel eofByte : Nat}
+    {nameSpan opening closing : Span} {spelling : String} {callee : Ident}
+    {children rest : List TokenTree} {args : List (RangeEnabledExpr × Option Span)}
+    (name : FnTypeParamIdent nameSpan spelling callee) (marked : ParenRangeDot children)
+    (arguments : SelectedCallArguments closing.startByte fuel fuel children args)
+    (noDot : ¬ RangeDotPrefix rest) (noAssign : ¬ ∃ suffix, AssignmentToken rest suffix) :
+    Parser.expressionPrefix .ranges (fuel + 1) eofByte
+      (.leaf nameSpan (.word spelling) :: .group .paren opening closing children :: rest) =
+      .ok (.group (.call callee opening closing (args.map Prod.fst) (args.filterMap Prod.snd)), rest) :=
+  Proofs.Languages.Rust.Grammar.ExprPrecedence.SelectedRange.expressionPrefix_ranges_call_of_arguments
+    name marked arguments noDot noAssign
+
+/-- With the expression fuel fixed, a derivable argument list needs exactly
+one more list fuel step than its written comma count. A trailing comma
+requires the final empty-list step. -/
+theorem selectedCallArguments_listFuel_iff {eofByte exprFuel oldFuel newFuel : Nat}
+    {trees : List TokenTree} {args : List (RangeEnabledExpr × Option Span)}
+    (derives : SelectedCallArguments eofByte exprFuel oldFuel trees args) :
+    SelectedCallArguments eofByte exprFuel newFuel trees args ↔
+      (args.filterMap Prod.snd).length < newFuel :=
+  Proofs.Languages.Rust.Grammar.ExprPrecedence.SelectedRange.selectedCallArguments_listFuel_iff derives
+
 /-- For derivable inputs, the scoped grammar and the selected production
 prefix agree on the AST and the exact sibling suffix. -/
 theorem expressionPrefix_ranges_iff {fuel eofByte : Nat} {trees rest : List TokenTree}

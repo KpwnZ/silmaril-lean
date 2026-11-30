@@ -25,6 +25,13 @@ def BeginsSelectedRangeGroup (trees : List TokenTree) : Prop :=
   ∃ opening closing children rest,
     trees = .group .paren opening closing children :: rest ∧ ParenRangeDot children
 
+/-- A word followed immediately by a marked parenthesis group. Identifier
+legality is checked in the call production after this selection. -/
+def BeginsSelectedRangeCall (trees : List TokenTree) : Prop :=
+  ∃ nameSpan spelling opening closing children rest,
+    trees = .leaf nameSpan (.word spelling) :: .group .paren opening closing children :: rest ∧
+      ParenRangeDot children
+
 mutual
 
 /-- A legacy tight operand or a complete selected child at the closing
@@ -32,7 +39,7 @@ delimiter's byte, with the original outer suffix. -/
 inductive SelectedTightPrefix :
     Nat → Nat → List TokenTree → SelectedRangeOperand → List TokenTree → Prop where
   | legacy {eofByte fuel : Nat} {trees rest : List TokenTree} {expr : Expr}
-      (unmarked : ¬ BeginsSelectedRangeGroup trees)
+      (unmarked : ¬ BeginsSelectedRangeGroup trees ∧ ¬ BeginsSelectedRangeCall trees)
       (tight : ProductionTightExprPrefix eofByte fuel trees expr rest) :
       SelectedTightPrefix eofByte fuel trees (.inl expr) rest
   | paren {eofByte fuel : Nat} {opening closing : Span} {children rest : List TokenTree}
@@ -40,6 +47,31 @@ inductive SelectedTightPrefix :
       (inner : SelectedExprPrefix closing.startByte fuel children expr []) :
       SelectedTightPrefix eofByte fuel (.group .paren opening closing children :: rest)
         (.inr (.paren opening closing expr)) rest
+
+  | call {eofByte fuel : Nat} {nameSpan opening closing : Span} {spelling : String}
+      {callee : Ident} {children rest : List TokenTree} {args : List (RangeEnabledExpr × Option Span)}
+      (name : FnTypeParamIdent nameSpan spelling callee) (marked : ParenRangeDot children)
+      (arguments : SelectedCallArguments closing.startByte fuel fuel children args) :
+      SelectedTightPrefix eofByte fuel
+        (.leaf nameSpan (.word spelling) :: .group .paren opening closing children :: rest)
+        (.inr (.call callee opening closing (args.map Prod.fst) (args.filterMap Prod.snd))) rest
+
+/-- A complete ordered argument list at the child EOF. Expression fuel is
+shared across arguments. List fuel decreases after each written comma. -/
+inductive SelectedCallArguments :
+    Nat → Nat → Nat → List TokenTree → List (RangeEnabledExpr × Option Span) → Prop where
+  | empty {eofByte exprFuel listFuel : Nat} :
+      SelectedCallArguments eofByte exprFuel (listFuel + 1) [] []
+  | last {eofByte exprFuel listFuel : Nat} {tree : TokenTree} {trees : List TokenTree}
+      {arg : RangeEnabledExpr} (inner : SelectedExprPrefix eofByte exprFuel (tree :: trees) arg []) :
+      SelectedCallArguments eofByte exprFuel (listFuel + 1) (tree :: trees) [(arg, none)]
+  | comma {eofByte exprFuel listFuel : Nat} {tree : TokenTree} {trees afterComma : List TokenTree}
+      {arg : RangeEnabledExpr} {span : Span} {spacing : Spacing}
+      {args : List (RangeEnabledExpr × Option Span)}
+      (inner : SelectedExprPrefix eofByte exprFuel (tree :: trees) arg
+        (.leaf span (.punct ',' spacing) :: afterComma))
+      (tail : SelectedCallArguments eofByte exprFuel listFuel afterComma args) :
+      SelectedCallArguments eofByte exprFuel (listFuel + 1) (tree :: trees) ((arg, some span) :: args)
 
 /-- The lower endpoint, read through the selected tight operand layer. -/
 inductive SelectedRangeStart :
@@ -64,7 +96,7 @@ inductive SelectedRangeEnd :
       SelectedRangeEnd eofByte fuel operator trees (some stop) rest
 
 /-- Assignment above a single range slot at each selected sibling level.
-Only a marked tight parenthesis restarts selected expression parsing. -/
+A marked tight parenthesis or bare-name call can restart selected expression parsing. -/
 inductive SelectedExprPrefix :
     Nat → Nat → List TokenTree → RangeEnabledExpr → List TokenTree → Prop where
   | operand {eofByte fuel : Nat} {trees rest : List TokenTree} {expr : Expr}

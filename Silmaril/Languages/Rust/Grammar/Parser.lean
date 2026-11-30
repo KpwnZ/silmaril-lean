@@ -817,8 +817,18 @@ private def hasParenRangeDot : List TokenTree → Bool
 termination_by trees => sizeOf trees
 decreasing_by all_goals simp_wf; omega
 
+private def markedCall : List TokenTree → Option (Span × Span × List TokenTree × List TokenTree)
+  | .leaf _ (.word _) :: .group .paren opening closing children :: rest =>
+    if hasParenRangeDot children then some (opening, closing, children, rest) else none
+  | _ => none
+
 private def selectedTight (parseChild : Cursor → Except Diagnostic (Parsed RangeEnabledExpr))
     (fuel : Nat) (c : Cursor) : Except Diagnostic (Parsed SelectedRangeOperand) := do
+  if let some (opening, closing, children, rest) := markedCall c.trees then
+    let (callee, _) ← identifier c
+    let args ← groupList (withFollowingComma parseChild) fuel ⟨children, closing.startByte⟩
+    return (.inr (.call callee opening closing (args.map Prod.fst) (args.filterMap Prod.snd)),
+      { c with trees := rest })
   if let some (opening, closing, inside, rest) := groupTokens .paren c then
     if hasParenRangeDot inside.trees then
       let (expr, childRest) ← parseChild inside
@@ -866,8 +876,8 @@ private def parseRangeEnabled : Nat → Cursor → Except Diagnostic (Parsed Ran
       return (.group grouped, rest)
 termination_by structural fuel _ => fuel
 
-/-- Choose the production expression prefix. The range selection also enters
-marked parenthesis groups in tight operand position. -/
+/-- Choose the production expression prefix. The range selection enters
+marked parentheses and marked argument lists of bare identifier calls. -/
 public def expressionPrefix (selection : ExprSelection) (fuel eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (selection.Result × List TokenTree) :=
   match selection with
