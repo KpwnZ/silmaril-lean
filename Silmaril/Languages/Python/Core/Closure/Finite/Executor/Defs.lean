@@ -52,6 +52,8 @@ def fail (heap : HeapTable) (stack : Stack) : Failure → Transition
   | .unsupportedStockComparisonOperands => fault heap stack .unsupportedStockComparisonOperands
   | .unsupportedPreparedCall => fault heap stack .unsupportedPreparedCall
   | .unsupportedHandlerFilter => fault heap stack .unsupportedHandlerFilter
+  | .unsupportedStockAttributeStore => fault heap stack .unsupportedStockAttributeStore
+  | .unsupportedAssertionMessage => fault heap stack .unsupportedAssertionMessage
   | .unsupportedCallable => fault heap stack .unsupportedCallable
 
 def failDispatch (heap : HeapTable) (stack : Stack) : Closure.Dispatch.Failure → Transition
@@ -77,14 +79,21 @@ def resumeStore {layout : Layout} (source : Snapshot layout) (destination : Slot
 def enter (active : Dispatch.Active Closure.Executor.Body Closure.Executor.Continuation) : State :=
   .running active.environment active.definition.body active.stack
 
+def preparation : Closure.Executor.Preparation HeapTable where
+  project := HeapTable.project
+  callStockObject heap
+    | 0 =>
+      let identity : CellId := ⟨heap.next⟩
+      let value := Value.stockObject identity
+      let reached := (heap.reserve 1).bind identity value (Nat.lt_succ_self heap.next)
+      .ok value reached
+    | count + 1 => .error (.defined (.positionalArity 0 (count + 1))) heap
+
 def callStockObject (heap : HeapTable) (caller : Call.Saved Closure.Executor.Continuation)
-    (stack : Stack) : Nat → Transition
-  | 0 =>
-    let identity : CellId := ⟨heap.next⟩
-    let value := Value.stockObject identity
-    let reached := (heap.reserve 1).bind identity value (Nat.lt_succ_self heap.next)
-    (none, .receiving reached caller stack (.ok value))
-  | count + 1 => (none, .delivering heap stack (.error (.positionalArity 0 (count + 1))))
+    (stack : Stack) (arity : Nat) : Transition :=
+  match preparation.callStockObject heap arity with
+  | .ok value reached => (none, .receiving reached caller stack (.ok value))
+  | .error error reached => fail reached stack error
 
 def invokeNative (heap : HeapTable) (caller : Call.Saved Closure.Executor.Continuation)
     (stack : Stack) (arguments : List Value) : NativeCallable → Transition
@@ -96,9 +105,11 @@ def invokeNative (heap : HeapTable) (caller : Call.Saved Closure.Executor.Contin
 
 def tryOperations {layout : Layout} (globals : GlobalLookup) :
     Try.Operations layout (Snapshot layout) (Closure.Executor.Operand layout) (Closure.Executor.NameRead layout) where
-  eval environment operand := operand.evalIn globals environment.heap.project environment.frame
+  eval environment operand :=
+    Try.mapReached (fun heap => { environment with heap })
+      (operand.evalWith preparation globals environment.frame environment.heap)
   readName environment name := name.evalIn globals environment.heap.project environment.frame
-  truth environment value := value.truth environment.heap.project
+  heap environment := environment.heap.project
   write environment slot value := environment.write slot value
 
 def afterTry {layout : Layout} (outcome : Try.Outcome (Snapshot layout))
@@ -111,24 +122,24 @@ def afterTry {layout : Layout} (outcome : Try.Outcome (Snapshot layout))
 call entry use the finite heap operations and code table. -/
 def advanceIn (rows : CodeRows) (globals : GlobalLookup) : State → Option Transition
   | .running source (.ret operand) stack =>
-    some <| match operand.evalIn globals source.heap.project source.frame with
-    | .ok value => (none, .delivering source.heap stack (.ok value))
-    | .error error => fail source.heap stack error
+    some <| match operand.evalWith preparation globals source.frame source.heap with
+    | .ok value reached => (none, .delivering reached stack (.ok value))
+    | .error error reached => fail reached stack error
   | .running source (.store destination operand next) stack =>
-    some <| match operand.evalIn globals source.heap.project source.frame with
-    | .ok value => resumeStore source destination value next stack
-    | .error error => fail source.heap stack error
+    some <| match operand.evalWith preparation globals source.frame source.heap with
+    | .ok value reached => resumeStore { source with heap := reached } destination value next stack
+    | .error error reached => fail reached stack error
   | .running source (.storeDictionary destination entries next) stack =>
     let address := source.heap.next
     let heap := (source.heap.reserve 1).bind ⟨address⟩
       (.dictionaryData (Core.Module.Dictionary.build entries)) (Nat.lt_succ_self address)
     some (resumeStore { source with heap } (.local destination) (.dictionary ⟨address⟩) next stack)
   | .running source (.assert test next) stack =>
-    some <| match test.evalIn globals source.heap.project source.frame with
-    | .ok value =>
-      if value.truth source.heap.project then (none, .running source next stack)
-      else (none, .delivering source.heap stack (.error .assertionError))
-    | .error error => fail source.heap stack error
+    some <| match test.evalWith preparation globals source.frame source.heap with
+    | .ok value reached =>
+      if value.truth reached.project then (none, .running { source with heap := reached } next stack)
+      else (none, .delivering reached stack (.error .assertionError))
+    | .error error reached => fail reached stack error
   | .running source (.assertFreevars test next) stack =>
     some <| match test.evalIn rows.project globals source.heap.project source.frame with
     | .ok true => (none, .running source next stack)
@@ -147,16 +158,16 @@ def advanceIn (rows : CodeRows) (globals : GlobalLookup) : State → Option Tran
   | .running source (.tryExcept plan next) stack =>
     some (afterTry (Try.run (tryOperations globals) source plan) next stack)
   | .running source (.invoke callee arguments continuation) stack =>
-    some <| match Closure.Executor.evalCallIn globals source.heap.project source.frame callee arguments with
-    | .error error => fail source.heap stack error
-    | .ok (value, values) =>
+    some <| match Closure.Executor.evalCallWith preparation globals source.frame callee arguments source.heap with
+    | .error error reached => fail reached stack error
+    | .ok (value, values) reached =>
       let caller := ⟨_, source.frame, continuation⟩
       match value.nativeCallable? with
-      | some native => invokeNative source.heap caller stack values native
+      | some native => invokeNative reached caller stack values native
       | none =>
-        match Dispatch.dispatch rows value values source.heap caller stack with
+        match Dispatch.dispatch rows value values reached caller stack with
         | .ok active => (some (.enter value), enter active)
-        | .error error => failDispatch source.heap stack error
+        | .error error => failDispatch reached stack error
   | .delivering heap stack result =>
     let exit := Dispatch.finish heap stack result
     some <| match exit.delivery with

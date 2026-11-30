@@ -35,7 +35,9 @@ The [consumer regression][regression] checks a parallel identity,
 a let-beta body with a load and store, immediate substitution under
 a binder, a silent dispatch with different canonical machines, and a
 loop rejected by `Parallel.Pure`. The [audit][audit] checks the
-transitive axioms of the public statements.
+transitive axioms of the public statements and all five regressions.
+The audit imports the regression module, so the same Lake target
+covers both in scoped and full CI.
 
 ```sh
 make check CHECK_TARGETS='+Silmaril.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Substitution.Thms +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Transport.Substitution.Axioms'
@@ -87,7 +89,7 @@ lake env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/BrookesLetPar
 ```
 
 [transport]: ../../Silmaril/SSA/Isotope/BrookesLetParIter/Divergence/Transport/Substitution/Thms.lean
-[regression]: ../../tests/ssa/BrookesLetParIterLowerSubstitution.lean
+[regression]: ../../Silmaril/Proofs/SSA/Isotope/BrookesLetParIter/Divergence/Transport/Substitution/Regression.lean
 [audit]: ../../Silmaril/Proofs/SSA/Isotope/BrookesLetParIter/Divergence/Transport/Substitution/Axioms.lean
 [simulation]: https://github.com/hiloopai/silmaril-lean/pull/5865
 [raw]: ../../Silmaril/SSA/Isotope/BrookesLetParIter/Divergence/Transport/Substitution/Simulation/Thms.lean

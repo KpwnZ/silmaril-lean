@@ -35,6 +35,7 @@ private theorem prepared_argument_complete {layout : Layout} {source : Body.Expr
   cases translated with
   | name read => cases read <;> rfl
   | text _ => rfl
+  | nullaryCall callee => simp [preparedArgument?, name_read_complete callee]
 
 private theorem prepared_arguments_complete {layout : Layout} {sources : List (Body.Expr layout)}
     {targets : List (PreparedArgument layout)} (translated : PreparedArgumentsTranslation sources targets) :
@@ -73,7 +74,9 @@ private theorem try_action_complete {layout : Layout} {source : Body.TryAction l
     tryAction? source = some ⟨target, checked⟩ := by
   cases checked with
   | store value => simp [tryAction?, operand_complete value]
+  | storeAttribute value receiver => simp [tryAction?, argument_complete value, operand_complete receiver]
   | assert test => simp [tryAction?, operand_complete test]
+  | assertMessage test payload => simp [tryAction?, operand_complete test, argument_complete payload]
   | reraise => rfl
 
 private theorem try_filter_complete {layout : Layout} {source : Core.Closure.Try.Filter (Body.Expr layout)}
