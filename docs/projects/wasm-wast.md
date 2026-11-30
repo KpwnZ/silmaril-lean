@@ -741,10 +741,11 @@ restate the two theorems in `….WasmWast.Thms`.
 
 ### Modules with data segments: the checker on `KMem`
 
-`scriptK` keeps memories as `ByteArray`s. The kernel evaluates `ByteArray` writes through their
-logical definitions (`ByteArray.copySlice`, `Array.extract`), element by element over the whole
-memory, so instantiating a module whose data segment is written into a 64 KiB memory exceeds its
-recursion limit (all of `address.wast`). For such modules the rows use
+`scriptK` keeps memories as `ByteArray`s. The current `Memory.writeSlice` shares
+the unwritten suffix. The direct `hi_mem_direct` fixture exercises a low-address
+write in a 64 KiB memory in the kernel. The write-heavy `address.wast` rows use
+`scriptKM`, which updates the intersecting leaves of a `KMem` tree. Their
+theorem statements about `ByteArray` Core reduction follow by simulation:
 
 ```lean
 theorem scriptK_of_scriptKM (h : scriptKM o fuel m cmds = true) : scriptK o fuel m cmds = true
@@ -894,13 +895,14 @@ the straight-line fragment).
 At the deterministic profile, the
 1253 proved rows are 1025 `assert_return` (`returns_only`) and 115 `assert_trap` (`traps_only`),
 claims about Core reduction, and 113 `assert_invalid` (`validator_rejects`: 83 in `i32.wast`, 29
-in `i64.wast`, 1 in `address.wast`), **tool-level** claims (`report.json` field `strength`:
+in `i64.wast`, 1 in `address.wast`) in the historical deterministic single-module subset,
+**tool-level** claims (`report.json` field `strength`:
 `only` or `tool`). Before the rejection shapes, the 113 were unsupported (1140 proved, 118
 unsupported).
 The 255 rows of `address.wast` (206 `assert_return`, 49 `assert_trap`, in 4 modules, every one
 with a data segment) are proved on `KMem` stores (`ScriptHolds.of_kernelKM`); the others on
-`ByteArray` stores (`ScriptHolds.of_kernel`). Before the `KMem` checker, the 255 were
-undetermined: on `ByteArray` stores the kernel cannot instantiate their modules.
+`ByteArray` stores (`ScriptHolds.of_kernel`). Before the `KMem` checker and `Memory.writeSlice`, the 255 were undetermined because the
+then-current `ByteArray` instantiation exceeded the kernel recursion limit.
 Reasons for the commands that are not proved:
 
 | count | status | reason |
@@ -929,7 +931,8 @@ the rest is the elaboration of the rows and their index facts. The index fact `c
 made `F32.Thms` take over 10 minutes.
 
 Per module of `address.wast` (`benchmarks/wasm-wast-kmem`, one run each, whole `lean` process,
-imports alone 3.6 s and 1.55 GB):
+imports alone 3.6 s and 1.55 GB). The `ByteArray` column is a historical
+baseline recorded before `Memory.writeSlice`:
 
 | module | commands | `scriptKM` (`KMem`) | `scriptK` (`ByteArray`) |
 |---|---:|---|---|
@@ -938,7 +941,7 @@ imports alone 3.6 s and 1.55 GB):
 | 2 (line 514) | 19 | passes, 5.3 s, 1.95 GB | `(kernel) deep recursion detected`, 15.6 s, 3.32 GB |
 | 3 (line 564) | 19 | passes, 6.2 s, 2.00 GB | `(kernel) deep recursion detected`, 15.9 s, 3.32 GB |
 
-The `ByteArray` checks fail while instantiating, before any command runs. Decoding module 1 alone
+In this historical baseline the `ByteArray` checks failed during instantiation, before any command ran. Decoding module 1 alone
 in the kernel takes about 40 s and 9 GB, so for the larger modules the decoder, not memory,
 dominates. The generator emits `decodeJ` as a term (`Option.some_get`, `Option.get_eq_getD`):
 the former `simp [mJ, hx]` proof exceeded the default heartbeats on module 1.

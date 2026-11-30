@@ -16,9 +16,9 @@ import Silmaril.Proofs.Project.Shapes.WasmWast
   specification's instantiation `Instance P m s mi` under every profile `P`, in a typed store;
   `Instance.unique`: at `profile o` it is unique.
 * `ScriptHolds.of_kernelKM h`: the same from `h : scriptKM o fuel m cmds = true`, the checker
-  that instantiates and runs on `KMem` stores (`scriptK_of_scriptKM`). Needed when the module's
-  instantiation writes data segments into a memory: the kernel cannot evaluate `ByteArray`
-  writes into a 64 KiB memory.
+  that instantiates and runs on `KMem` stores (`scriptK_of_scriptKM`). The generated
+  `address.wast` rows use this route. The direct `ByteArray` route can evaluate low-address
+  writes in a 64 KiB memory through `Memory.writeSlice`.
 * `ScriptHolds.returnsOnly`, `ScriptHolds.trapsOnly`: the row of command `k`.
 * `ReturnsOnly.returns`, `TrapsOnly.traps`: the weaker existence shapes;
   `ReturnsOnly.not_traps`, `TrapsOnly.not_returns`: an `…_only` claim excludes the other

@@ -87,8 +87,8 @@ PROFILE_SPEC = "Profile.spec (nan := .spec: float operators return the specifica
 PROFILE_DET = "profile neverFail (deterministic: canonical NaNs, $ND = false, grow fails only when impossible)"
 FUEL = 100000
 # Modules with data segments are checked on KMem stores (`scriptKM`, `ScriptHolds.of_kernelKM`):
-# the kernel evaluates `ByteArray` writes (`ByteArray.copySlice`) element by element over the whole
-# 64 KiB page and exceeds its recursion limit, while `KMem` writes touch only the leaves they need.
+# `Memory.writeSlice` shares unwritten ByteArray suffixes, and low-address writes can run in
+# the kernel. KMem keeps work on the intersecting leaves for data-heavy modules such as address.
 # The claims are the same (`scriptK_of_scriptKM`). Modules without data segments keep `scriptK`.
 # KERNEL_OUT lists modules ("file/index") whose kernel evaluation is still out of reach, with the
 # reason; their commands are undetermined. It is empty.
@@ -1121,7 +1121,7 @@ def emit():
                        "archive_sha256": WT["WASM_SPEC_SHA256"]},
               "converter": {"tool": "wasm-tools json-from-wast", "version": WT["WT_VERSION"],
                             "sha256": WT["WT_UPSTREAM_SHA256"]},
-              "profile": f"{PROFILE_DET} for the returns_only/traps_only rows and the link.* rows of the linked files "
+              "profile": f"{PROFILE_DET} for the returns_only/traps_only rows and the host.* rows of the linked files "
                          "(" + ", ".join(f"{f}.wast" for f, _ in LINK_FILES) + f"); {PROFILE_SPEC} for the "
                          "returns_allowed_all/traps_all/terminates_all rows of " + ", ".join(f"{f}.wast" for f, _ in FILES if f in SPEC),
               "assumptions": ["assert_return/assert_trap rows: the module is valid and has no imports; its instance and initial store are the specification's "

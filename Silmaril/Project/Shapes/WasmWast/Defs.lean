@@ -329,10 +329,9 @@ noncomputable def scriptK (o : GrowOracle) (fuel : Nat) (m : Module) (cmds : Lis
 
 /-! ## The kernel checker on `KMem`
 
-`scriptK` keeps every memory as a `ByteArray`. The kernel evaluates `ByteArray` operations
-through their logical definitions (`ByteArray.copySlice`, `Array.extract`), element by element
-over the whole memory, so a module whose instantiation writes a data segment into a 64 KiB
-memory is out of its reach. `scriptKM` is `scriptK` with the store over `KMem`
+`scriptK` keeps every memory as a `ByteArray`. Its `Memory.writeSlice` shares the unwritten
+suffix, so a low-address data write in a 64 KiB memory can run in the kernel.
+For write-heavy modules such as `address.wast`, `scriptKM` uses the store over `KMem`
 (`Silmaril.Wasm.Execution.MemRep`), a balanced tree of bytes whose reads and writes touch only
 the leaves they need: it instantiates `m` from `importStoreKM` with the generic
 `instantiateCfg?`, and runs each command with the generic interpreter head step `interpHead o`
