@@ -31,6 +31,9 @@ documentation, image and module identities are in [reference.json](reference.jso
 - [Experimental typed admissible histories](experimental/admissible-histories.md)
   connect completed client histories to exact serial replies and ending stores.
   [Evidence shard](experimental/admissible-histories.toml)
+- [Experimental clean typed EXEC](experimental/typed-exec.md) runs admitted
+  transaction FIFOs as whole actions in completed histories.
+  [Evidence shard](experimental/typed-exec.toml)
 
 ## Inventory scope
 
