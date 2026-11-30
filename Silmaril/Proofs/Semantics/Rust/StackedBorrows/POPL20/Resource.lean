@@ -144,4 +144,97 @@ theorem wsat_initCall {r : Res} {src tgt : State} (world : Wsat r src tgt) :
             contradiction
           exact (get?_insert_ne different).trans callLookup
 
+theorem endCall_frame_lookup {frame r : Res} {call : CallId}
+    (valid : ✓ (frame • r)) (token : EndCallSat r call) : get? frame.2 call = none := by
+  have cell := Heap.valid_get? (i := call) valid.2
+  change ✓ (get? (frame.2 • r.2) call) at cell
+  rw [Heap.get?_op, token, comm'] at cell
+  cases hf : get? frame.2 call with
+  | none => rfl
+  | some x =>
+    rw [hf] at cell
+    exact (Option.not_valid_some_exclN_op_left (n := 0) cell.validN).elim
+
+theorem eraseCall_op {frame r : Res} {call : CallId} (absent : get? frame.2 call = none) :
+    eraseCall (frame • r) call = frame • eraseCall r call := by
+  apply Prod.ext
+  · rfl
+  change delete (frame.2 • r.2) call = frame.2 • delete r.2 call
+  apply equiv_iff_eq.mp
+  intro id
+  rw [Heap.get?_op frame.2 (delete r.2 call)]
+  by_cases same : call = id
+  · subst id
+    rw [get?_delete_eq rfl, get?_delete_eq rfl, absent]
+    rfl
+  · rw [get?_delete_ne same, get?_delete_ne same, Heap.get?_op]
+
+theorem endCall_localUpdate {frame r : Res} {call : CallId}
+    (valid : ✓ (frame • r)) (token : EndCallSat r call) :
+    (frame • r, r) ~l~> (frame • eraseCall r call, eraseCall r call) := by
+  rw [← eraseCall_op (endCall_frame_lookup valid token)]
+  exact LocalUpdate.prod (.id ((frame • r).1, r.1))
+    (Heap.delete_local_update _ token)
+
+private theorem scalarRel_tagMap_eq {r r' : Res} (same : r.1 = r'.1) {ss st : Scalar} :
+    ScalarRel r ss st ↔ ScalarRel r' ss st := by
+  cases ss <;> cases st <;> simp only [ScalarRel, same]
+
+theorem valueRel_eraseCall {r : Res} {call : CallId} {vs vt : Value} (rel : ValueRel r vs vt) :
+    ValueRel (eraseCall r call) vs vt := by
+  induction rel with
+  | nil => exact .nil
+  | cons head _ ih => exact .cons ((scalarRel_tagMap_eq rfl).mp head) ih
+
+theorem wsat_endCall {frame r : Res} {src tgt src' tgt' : State} {call : CallId} {vs vt : Value}
+    (world : Wsat (frame • r) src tgt) (token : EndCallSat r call)
+    (source : LifecycleStep src (.endCall call vs) src')
+    (target : LifecycleStep tgt (.endCall call vt) tgt') :
+    Wsat (frame • eraseCall r call) src' tgt' := by
+  have sourceWf := source.preserves_wf world.sourceWf
+  have targetWf := target.preserves_wf world.targetWf
+  have update := endCall_localUpdate world.valid token
+  have swap : frame • r = r • frame := comm'
+  have valid : ✓ (frame • eraseCall r call) := valid_iff_validN.mpr fun n =>
+    (local_update_unital.mp update n frame world.valid.validN swap.dist).1
+  have wholeToken : EndCallSat (frame • r) call := by
+    rw [swap]
+    exact call_lookup_op_left (swap ▸ world.valid) token
+  have eraseFrame := eraseCall_op (r := r) (endCall_frame_lookup world.valid token)
+  rw [← eraseFrame] at valid ⊢
+  obtain ⟨stacks, tags, calls, next, cells⟩ := world.stateRel
+  cases source with
+  | endCall _ _ srcRest srcTop =>
+    cases target with
+    | endCall _ _ tgtRest tgtTop =>
+      have rests : srcRest = tgtRest := List.cons.inj (srcTop.symm.trans (calls.trans tgtTop)) |>.2
+      refine ⟨sourceWf, targetWf, valid, world.tagInv, ?_, stacks, tags, rests, next, ?_⟩
+      · intro id protection lookup
+        change get? (delete (frame • r).2 call) id = _ at lookup
+        obtain ⟨distinct, retainedLookup⟩ := get?_delete_some_iff.mp lookup
+        have retained := world.callInv _ _ retainedLookup
+        refine ⟨?_, retained.2⟩
+        rcases List.mem_cons.mp (tgtTop ▸ retained.1) with same | mem
+        · exact (distinct same.symm).elim
+        · exact mem
+      · intro loc live
+        obtain publicLoc | ⟨tag, kind, heaplet, tagLookup, heapLookup, owner⟩ := cells loc live
+        · refine Or.inl fun st atTarget => ?_
+          obtain ⟨ss, atSource, rel⟩ := publicLoc st atTarget
+          exact ⟨ss, atSource, (scalarRel_tagMap_eq rfl).mp rel⟩
+        · refine Or.inr ⟨tag, kind, heaplet, tagLookup, heapLookup, ?_⟩
+          obtain localOwner | ⟨unique, id, protection, locations, callLookup, tagMem, locMem⟩ := owner
+          · exact Or.inl localOwner
+          · refine Or.inr ⟨unique, id, protection, locations, ?_, tagMem, locMem⟩
+            have distinct : call ≠ id := by
+              intro same
+              subst id
+              have sameProtection : (∅ : TagLocations) = protection := by
+                injection wholeToken.symm.trans callLookup with entry
+                injection entry with data
+                injection data
+              rw [← sameProtection, get?_empty] at tagMem
+              contradiction
+            exact get?_delete_some_iff.mpr ⟨distinct, callLookup⟩
+
 end Silmaril.Proofs.Semantics.Rust.StackedBorrows.POPL20.Res
