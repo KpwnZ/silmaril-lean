@@ -73,7 +73,7 @@ private theorem bytesAt_exact {source : Bytes} {span : Footer.Span}
   rw [Bytes.toList_ofList]
   simp [bytesAt, Footer.fileBytes, Bytes.toList, ByteArray.data_extract]
 
-private theorem v2_slices {limits : Limits} {source : Bytes} {frame : Page.Frame} {spans : Page.V2Spans}
+private theorem v2_slices {limits : RecursiveSchema.Chunk.Limits} {source : Bytes} {frame : Page.Frame} {spans : Page.V2Spans}
     {checksum : Page.Checksum.Status}
     (checked : Page.Checksum.verify limits.maxBodyBytes source frame = .ok checksum)
     (split : frame.v2Spans = some spans) :
@@ -89,11 +89,12 @@ private theorem v2_slices {limits : Limits} {source : Bytes} {frame : Page.Frame
   simp only [List.mem_cons, List.not_mem_nil, or_false] at member
   rcases member with rfl | rfl | rfl <;> exact bytesAt_exact (by omega) (by omega)
 
-public theorem readV2Sections_wire {limits : Limits} {leaf : Leaf} {source : Bytes}
+public theorem readV2SectionsWith_wire {limits : RecursiveSchema.Chunk.Limits}
+    {maxRepetition maxDefinition : Nat} {source : Bytes}
     {frame : Page.Frame} {info : Page.DataV2} {sections : V2Sections}
-    (read : readV2Sections limits leaf source frame info = .ok sections) :
-    V2SectionsWire limits leaf source frame info sections := by
-  unfold readV2Sections at read
+    (read : readV2SectionsWith limits maxRepetition maxDefinition source frame info = .ok sections) :
+    V2SectionsWireWith limits maxRepetition maxDefinition source frame info sections := by
+  unfold readV2SectionsWith at read
   obtain ⟨checksum, checked, read⟩ := bind_ok read
   have verified := from_mapError checked
   cases split : frame.v2Spans with
@@ -103,16 +104,23 @@ public theorem readV2Sections_wire {limits : Limits} {leaf : Leaf} {source : Byt
     obtain ⟨reps, repRead, read⟩ := bind_ok read
     obtain ⟨defs, defRead, done⟩ := bind_ok read
     obtain ⟨repWire, repLength⟩ := v2_levels_wire (from_mapError repRead)
-    obtain ⟨defWire, _⟩ := v2_levels_wire (from_mapError defRead)
+    obtain ⟨defWire, defLength⟩ := v2_levels_wire (from_mapError defRead)
     cases Except.ok.inj done
-    exact ⟨⟨checksum, verified⟩, split, v2_slices verified split, repWire, defWire, repLength⟩
+    exact ⟨⟨checksum, verified⟩, split, v2_slices verified split, repWire, defWire, repLength, defLength⟩
 
-public theorem checkV2Slots_wire {start : State} {info : Page.DataV2} {reps : List Nat}
-    {decode : Unit → Except PageCause DecodedPage} {decoded : DecodedPage}
-    (read : checkV2Slots info reps start decode = .ok decoded) :
-    reps.head?.getD 0 = 0 ∧ reps.count 0 = info.numRows ∧ absentSlots decoded = info.numNulls ∧
-      ∃ checked, decode () = .ok checked ∧ decoded = closeV2 checked := by
-  unfold checkV2Slots at read
+public theorem readV2Sections_wire {limits : Limits} {leaf : Leaf} {source : Bytes}
+    {frame : Page.Frame} {info : Page.DataV2} {sections : V2Sections}
+    (read : readV2Sections limits leaf source frame info = .ok sections) :
+    V2SectionsWire limits leaf source frame info sections :=
+  let wire := readV2SectionsWith_wire read
+  ⟨wire.checksum, wire.spans, wire.slices, wire.repetitions, wire.definitions, wire.count⟩
+
+public theorem checkV2Counts_wire {α ε : Type} {info : Page.DataV2} {reps : List Nat}
+    {slot : Nat} {report : PageCause → ε} {absent : α → Nat} {decode : Unit → Except ε α} {decoded : α}
+    (read : checkV2Counts info reps slot report absent decode = .ok decoded) :
+    reps.head?.getD 0 = 0 ∧ reps.count 0 = info.numRows ∧ absent decoded = info.numNulls ∧
+      decode () = .ok decoded := by
+  unfold checkV2Counts at read
   dsimp only at read
   split at read
   · contradiction
@@ -120,13 +128,26 @@ public theorem checkV2Slots_wire {start : State} {info : Page.DataV2} {reps : Li
     split at read
     · contradiction
     · rename_i rows
-      obtain ⟨checked, readSlots, read⟩ := bind_ok read
+      obtain ⟨checked, slots, read⟩ := bind_ok read
       split at read
       · contradiction
       · rename_i nulls
         cases Except.ok.inj read
-        exact ⟨Classical.not_not.mp first, Classical.not_not.mp rows, Classical.not_not.mp nulls,
-          checked, readSlots, rfl⟩
+        exact ⟨Decidable.not_not.mp first, Decidable.not_not.mp rows, Decidable.not_not.mp nulls, slots⟩
+
+public theorem checkV2Slots_wire {start : State} {info : Page.DataV2} {reps : List Nat}
+    {decode : Unit → Except PageCause DecodedPage} {decoded : DecodedPage}
+    (read : checkV2Slots info reps start decode = .ok decoded) :
+    reps.head?.getD 0 = 0 ∧ reps.count 0 = info.numRows ∧ absentSlots decoded = info.numNulls ∧
+      ∃ checked, decode () = .ok checked ∧ decoded = closeV2 checked := by
+  unfold checkV2Slots at read
+  cases counted : checkV2Counts info reps start.slot id absentSlots decode with
+  | error => simp [counted, Except.map] at read
+  | ok checked =>
+    have exact : closeV2 checked = decoded := by simpa [counted, Except.map] using read
+    obtain ⟨first, rows, nulls, slots⟩ := checkV2Counts_wire counted
+    subst decoded
+    exact ⟨first, rows, nulls, checked, slots, rfl⟩
 
 public theorem readV2SuffixWith_wire {limits : Limits} {codec : ColumnCodec}
     {frame : Page.Frame} {info : Page.DataV2} {stored raw : Bytes} {signedExtent : Option Nat}

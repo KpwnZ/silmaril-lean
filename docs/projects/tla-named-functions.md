@@ -55,16 +55,74 @@ carry their existing unspecified outcomes on malformed operands. The contract is
 [Book Figure 5.5b and §5.6](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=76) ·
 [Pinned WriteThroughCache lines 54–61](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/test-model/examples/SpecifyingSystems/CachingMemory/WriteThroughCache.tla#L54-L61)
 
-The bridge starts at interpreted state values and uses a direct translation
-of this one LET expression. The pinned module parses, while the existing
-resolver reports `.unsupported .functionDefinition` when it reaches a
-named-function declaration. Source lowering would also need a resolved
-primitive contract for binary `-` from `Naturals`. The bridge uses
-integer subtraction only at positive interval keys. Whole-module resolution,
-arbitrary named-function bodies and INSTANCE replay of this form are outside
-the fragment.
-[Resolver scope](tla-module-resolution.md#boundaries-and-checks) ·
-[Pinned Naturals](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/src/tla2sany/StandardModules/Naturals.tla)
+## Source profile
+
+`NamedFunctions.Source.checkSelected` takes a root registry entry and its
+original operator unit index. It keeps the parsed root intact, resolves its
+imports and the selected body, and checks the levels of the selected nullary
+state operator. The function name is in scope in its recursive body and the
+IN expression. The single index binder
+is in scope in the function body. The declared domain uses the preceding
+scope. The level checker infers the named value's level with self at constant
+level, then checks the body again with self at the inferred level.
+[Source checker](../../Silmaril/Logic/Temporal/TLA/DataElab/NamedFunctions/Source/Defs.lean)
+
+Ordinary collection lowering supplies the bound, function body and IN
+expression. The checker matches their expanded shape and verifies the exact
+resolved identities of `..`, binary `-` and `Len`, the two state variables,
+and all recursive and index witness uses. It admits the zero/read/write
+shape in the table above, including renaming of the lexical binders. The
+certificate ties the inspected syntax to the evaluator term. At every
+positive integer key in the interval, `predecessor_key` proves that the
+checked subtraction yields a smaller key still in the interval.
+[Pinned Naturals](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/src/tla2sany/StandardModules/Naturals.tla) · [Pinned Sequences](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/src/tla2sany/StandardModules/Sequences.tla)
+
+The collection evaluator runs the resulting anonymous function under CHOOSE
+and applies the chosen graph in IN. With a tuple-valued source queue,
+`CheckedVMem.eval_eq_choose_apply_len` identifies the predicate for every
+candidate, and `CheckedVMem.eval_eq_vmem` applies the existing uniqueness
+theorem. Both state inputs come from the source valuation at their resolved
+IDs. The theorem allows an arbitrary target valuation. The depth bound
+limits ordinary syntax expansion. The predecessor computation uses the
+checked decreasing index.
+[Source theorem API](../../Silmaril/Logic/Temporal/TLA/DataElab/NamedFunctions/Source/Thms.lean)
+
+The WriteThroughCache gate first resolves unit 12 against all three intact
+`EXTENDS` sources. It checks the `MemoryInterface` declaration origins and
+the `Sequences` unit 0 `LOCAL INSTANCE Naturals` plan. That plan reuses the
+original Naturals identities inside Sequences and keeps them local. The bound
+and both recursive branches refer to the original Naturals `..` and binary
+`-` declarations. Both calls to `Len` refer to its original Sequences
+declaration.
+
+The semantic pass supplies the existing interpreted signatures for Naturals
+and Sequences, matched to the declarations by module identity, name, and
+arity. It keeps the real `MemoryInterface` import. The upstream placeholder
+definitions supply declaration evidence only. The certificate uses the original
+`vmem` LET and the original `wmem` and `memQ` variable sites. The small
+projection from #5394 also runs as a regression.
+[Operator selection](tla-module-resolution.md#selecting-a-root-operator) ·
+[Selection and origin checks](../../tests/semantics/tla-named-functions/WriteThroughCache.lean)
+
+### Whole-module limits
+
+| Original declaration or edge | Current limit |
+| --- | --- |
+| WriteThroughCache unit 2, `ASSUME (QLen \in Nat) /\ (QLen > 0)` | Full registry resolution rejects the assumption. Operator selection can pass it because the anonymous assumption introduces no names. |
+| WriteThroughCache unit 3, `M == INSTANCE InternalMemory WITH mem <- wmem` | `InternalMemory` resolves independently and contains `THEOREM ISpec => []TypeInvariant`. The INSTANCE profile rejects a target with a theorem. A selection that uses `M!IInit` is also rejected because no instance members were admitted. |
+| WriteThroughCache unit 19, `LM == INSTANCE Memory` | The intact `Memory` registry entry fails at unit 0, `Inner(mem, ctl, buf) == INSTANCE InternalMemory`, with the same theorem restriction. |
+
+Both paths through `InternalMemory` also inherit the four-argument constants
+`Send` and `Reply` from `MemoryInterface`. The first-order instance
+substitution checker rejects operator-valued parameters, including implicit
+ones. The later `Memory.Spec` also uses temporal existential quantification,
+which the current INSTANCE syntax profiles do not admit. The selected
+state certificate covers `vmem`. Primed or action-level uses, other recursive
+bodies, top-level named functions, and refinement remain open.
+[Instance contract](tla-module-instantiation.md) ·
+[Pinned MemoryInterface](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/test-model/examples/SpecifyingSystems/CachingMemory/MemoryInterface.tla) ·
+[Pinned InternalMemory](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/test-model/examples/SpecifyingSystems/CachingMemory/InternalMemory.tla) ·
+[Pinned Memory](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/test-model/examples/SpecifyingSystems/CachingMemory/Memory.tla)
 
 ## Checks
 
@@ -72,11 +130,10 @@ the fragment.
 python3 -I tests/semantics/tla-named-functions/check.py
 ```
 
-The check builds the Lean examples with `--wfail`, verifies the upstream
-module SHA-256
-`d63221a21377ee59c707dcf1ec05dd73be7616674343052a2b0d794b0c0526a2`,
-and compares the parsed `vmem` body against the full LET expression used
-to derive the bridge. The examples cover the empty queue, reads interleaved
-with repeated writes, and rejection of a candidate with the wrong domain.
-[Checked examples](../../Silmaril/Logic/Temporal/TLA/DataElab/NamedFunctions/Examples.lean) ·
-[Pinned-source check](../../tests/semantics/tla-named-functions/WriteThroughCache.lean)
+The gate verifies SHA-256 pins for all six source files at one upstream
+revision. Controls cover skipped bodies, duplicate declarations, anonymous
+INSTANCE scope, alpha-renaming, non-decreasing indices, wrong primitive
+identities, and lexical scope. It audits the predecessor and CHOOSE theorems'
+axiom closures. The value examples cover the empty queue, reads interleaved
+with repeated writes, and a candidate with the wrong domain.
+[Checked examples](../../Silmaril/Logic/Temporal/TLA/DataElab/NamedFunctions/Examples.lean) · [Pinned-source check](../../tests/semantics/tla-named-functions/check.py)

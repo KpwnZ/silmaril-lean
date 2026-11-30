@@ -75,6 +75,7 @@ bridge relates the two.
 | Let-family institutions | `Silmaril.SSA.Isotope.Institution.Thms` | re-exports the Raw equational institutions of let-seq, let-case and let-iter, inclusion comorphisms with borrowing, syntactic initiality, refinement institutions and `eqToRef`, observational institutions and `iterSSAIso` |
 | Native relational institutions | [Sequential Isotope institutions](isotope-relational-institutions.md) | Exact typed LetSeq, LetCase and LetIter equations, primitive relational models, and satisfaction under signature change |
 | LetParIter institution | [Model and sentence API](letpariter-institution.md) | Exact native equations, strict Elgot model arrows, signature reducts, and satisfaction on the embedded LetIter fragment |
+| Cross-tier institution adapters | [Comparison contracts](isotope-institution-adapters.md) | Exact witness maps, signature reducts, and satisfaction comparisons across six tiers |
 | Free UB | [Construction and coverage](ssa-ub.md) | Fresh instruction symbols, a monad on ordered specifications, greatest elements in the initial syntax quotient, and a typed LetCase translation |
 | Thesis initiality | `Silmaril.SSA.Thesis.Thms` | re-exports the Raw port of the thesis λiter and λcase (`Silmaril.Raw.SSA.Thesis`): `Syn.isInitial` in `Alg S`, equational completeness |
 | Thesis categorical models | `Silmaril.SSA.Thesis.Categorical.Thms` | λiter derivations denoted in strong Elgot Freyd categories, `Alg.ofCategorical`, initiality into those models, non-vacuity of `Alg S` |
@@ -394,6 +395,10 @@ the denotation. The model uses a writer effect in the structural unit and
 tensor isomorphisms. The paper's Freyd interface instead takes the
 computation unit and tensor as Cartesian structure in the pure wide
 subcategory. [The Denotational Semantics of SSA, Definition 5.3](https://arxiv.org/abs/2411.09347)
+
+The [ordered parallel composition guide](letpariter-ordered-freyd.md) describes the extra
+Freyd model laws for independent branches sharing a LetIter context.
+It records the Lean interchange lemmas and the concrete Brookes boundary.
 
 λSSA categorical semantics (`Silmaril.Isotope.LambdaSSA.Semantics.Categorical`).
 `denote_spec` and `denoteRegion_spec` witness the expression and region graphs

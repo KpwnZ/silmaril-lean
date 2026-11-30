@@ -39,16 +39,21 @@ CHECK_TARGETS += PEGIRBridgeTests PEGForwardCFGTests
 CHECK_TARGETS += PeggyDialectTests
 CHECK_TARGETS += PeggyEggTests PeggySimpleValidationTests
 CHECK_TARGETS += PeggyFieldHeapTests PeggyFieldHeapLinearizeTests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.Dependencies.Defs
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Step.Tests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.WithStep.Tests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.WithStep.Frontier.Tests
 
 CHECK_TARGETS += PeggyInstitutionTests PeggySortMapTests
 CHECK_TARGETS += PeggyEquationalTests
 CHECK_TARGETS += PEGRulesTests
 CHECK_TARGETS += PEGCanonicalWhileTests
 
-# Files Lake never reads; only the source gates in `make check` read them.
+# Files Lake never reads. Source gates and standalone tool checks are separate.
 SCOPE_EXCLUDE := 'docs/**' '**/*.md' 'scripts/**' 'apps/**' 'problems/**' 'specs/wasm/**' \
 	'tools/process-release/**' 'tools/verification-projects/**' 'tools/silmaril-project/**' \
 	'tools/c-tv/**' 'tools/x86-lift/**' 'tools/litmus-x86/**' 'tools/litmus-run/**' 'examples/litmus-c/**' \
+	'tools/sqlite-call-graph/**' \
 	policy.toml regions.toml
 
 # Print CHECK_TARGETS, narrowed to what the change from BASE can affect when BASE is set.
@@ -75,6 +80,16 @@ CHECK_TARGETS += arrow_ipc_metadata_tests
 CHECK_TARGETS += +Silmaril.Formats.Parquet.Footer.Thms parquet-footer-regression
 CHECK_TARGETS += +Silmaril.Formats.Parquet.Page.Thms parquet-page-regression
 CHECK_TARGETS += +Silmaril.Formats.Parquet.FlatScan.Thms parquet-flat-scan-regression
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.Thms
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.Standard.Tests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.Status.Tests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.Status.RecordTests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.Status.EnvironmentTests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.Status.TlbTests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.Standard.Pure.Tests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.Standard.BitSelection.Tests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.Standard.FixedWidth.Tests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.Standard.FixedLayout.Tests
 
 # The release suites run when CHECK_TARGETS holds the executables. A change scoped to a library
 # that wasm-opt imports puts only wasm-opt in scope, so the other release binaries are built first.
@@ -82,10 +97,35 @@ RELEASE_BINARIES := wasm-opt wasm-as wasm-dis wasm-merge wasm-shell wasm-ctor-ev
 
 check:
 	scripts/check-layout.sh
+	$(PYTHON) -B tests/acl2/check_dependencies.py
+	$(PYTHON) -B tools/acl2-x86isa/check_frontier_dependencies.py
+	$(PYTHON) -B tests/acl2/check_frontier_dependencies.py
+	$(PYTHON) -I tools/acl2-x86isa/check_closure_dependencies.py
+	$(PYTHON) -I tests/acl2/check_closure_dependencies.py
+	$(PYTHON) -B tools/acl2-x86isa/check_step.py
+	$(PYTHON) -B tests/acl2/check_x86_step.py
 	$(PYTHON) -I scripts/check-wasm-spec.py
 	$(PYTHON) -I scripts/check-wasm-checkers.py
 	node examples/wasm-checkers/test-lrat.mjs
 	$(PYTHON) -I scripts/check-wasm-sim.py
+	$(PYTHON) -B tools/acl2-x86isa/check_x86_run.py --compare
+	$(PYTHON) -B tests/acl2/check_x86_run.py
+	$(PYTHON) -B tools/acl2-x86isa/check_status_accessors.py --compare
+	$(PYTHON) -B tests/acl2/check_status_accessors.py
+	$(PYTHON) -B tools/acl2-x86isa/check_object_order.py --compare
+	$(PYTHON) -B tests/acl2/check_object_order.py
+	$(PYTHON) -B tools/acl2-x86isa/check_environment.py --compare
+	$(PYTHON) -B tests/acl2/check_environment.py
+	$(PYTHON) -B tools/acl2-x86isa/check_tlb.py --compare
+	$(PYTHON) -B tests/acl2/check_tlb.py
+	$(PYTHON) -B tools/acl2-x86isa/check_pure_helpers.py --compare
+	$(PYTHON) -B tests/acl2/check_pure_helpers.py
+	$(PYTHON) -I tests/logic/acl2/check_bit_selection.py
+	$(PYTHON) -I tests/logic/acl2/test_bit_selection.py
+	$(PYTHON) -I tests/logic/acl2/check_prefixes.py
+	$(PYTHON) -I tests/logic/acl2/test_prefixes.py
+	$(PYTHON) -I tests/logic/acl2/check_toy_defstobj.py
+	$(PYTHON) -I tests/logic/acl2/test_toy_defstobj.py
 	$(if $(filter cexplorer-export CompilesToExamples,$(CHECK_TARGETS)),,$(MAKE) compiler-explorer-unit-check)
 	@if [ -n "$(LAKE_CACHE_RECORD)" ]; then \
 		cov-lake-cache build --repository hiloopai/silmaril-lean --record "$(LAKE_CACHE_RECORD)" -- $(CHECK_TARGETS); \
@@ -132,6 +172,11 @@ check-runtime: check-runtime-core
 
 check-runtime-core:
 	$(MAKE) process-gates
+	$(if $(filter Silmaril +Silmaril.Logic.ACL2.Dependencies.Defs,$(CHECK_TARGETS)),\
+		$(LAKE) build --wfail +Silmaril.Logic.ACL2.X86Run.Source && \
+		LAKE="$(LAKE)" $(PYTHON) -B tools/acl2-x86isa/check_dependencies.py --lean)
+	$(if $(filter Silmaril +Silmaril.Logic.ACL2.X86Run.WithStep.Frontier.Defs +Silmaril.Logic.ACL2.X86Run.WithStep.Frontier.Tests,$(CHECK_TARGETS)),\
+		LAKE="$(LAKE)" $(PYTHON) -B tools/acl2-x86isa/check_frontier_dependencies.py --lean)
 	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.%,$(CHECK_TARGETS)),$(MAKE) tla-acp-source-check)
 	$(if $(filter Silmaril +Silmaril.Logic.Abstraction +Silmaril.Logic.Abstraction.% +Silmaril.Proofs.Logic.Abstraction.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.Logic.Abstraction && \
 		for suite in Regression Soundness Comparisons; do \
@@ -171,6 +216,7 @@ check-runtime-core:
 	$(if $(filter Silmaril +Silmaril.Crypto.Blake3.Range.Extension.Thms +Silmaril.Crypto.Blake3.Range.Extension.Counterexample.Thms,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.Crypto.Blake3.Range.Extension.Counterexample.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/crypto/Blake3ObservationExtension.lean)
 	$(if $(filter Silmaril +Silmaril.Formats.Blake3Cas.Thms +Silmaril.Containers.Cas.Blake3Wire.Thms +Silmaril.Formats.Iroh.Vectors,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.Containers.Cas.Blake3Wire.Thms +Silmaril.Formats.Iroh.Vectors && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/formats/Blake3Cas.lean)
 	$(if $(filter Silmaril,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true --run tests/formats/DrislDebug.lean)
+	$(if $(filter Silmaril,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true --run examples/containers/Stage2.lean)
 	$(if $(filter Silmaril +Silmaril.ProofFormats.DaslSyntax.Database.Examples.Thms,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true tests/formats/DaslDatabase.lean)
 	$(if $(filter Silmaril +Silmaril.Formats.Dasl.IndexSequence.Thms,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true --run tests/formats/DaslIndexSequence.lean)
 	$(if $(filter Silmaril +Silmaril.Wasm.V1.Intrinsic.Scalar.Thms,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true tests/wasm/profiles/V1Intrinsic.lean)

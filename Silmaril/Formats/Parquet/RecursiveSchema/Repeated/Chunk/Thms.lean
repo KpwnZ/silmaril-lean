@@ -71,6 +71,55 @@ theorem readV2Levels_wire {limits : Hybrid.Limits} {maximum count : Nat} {bytes 
     V2LevelWire limits maximum count bytes levels ∧ levels.length = count :=
   Proofs.Formats.Parquet.RecursiveSchema.Repeated.Chunk.v2_levels_wire read
 
+theorem readV1Body_wire {limits : Limits} {codec : ColumnCodec} {source : Bytes}
+    {frame : Page.Frame} {body : Bytes}
+    (sizes : (codec == ColumnCodec.uncompressed) = true →
+      frame.value.uncompressedSize = frame.value.compressedSize)
+    (read : readV1Body limits codec source frame = .ok body) :
+    V1BodyWire limits codec source frame body :=
+  Proofs.Formats.Parquet.RecursiveSchema.Repeated.Chunk.readV1Body_wire sizes read
+
+theorem admitV2Page_wire {codec : ColumnCodec} {frame : Page.Frame} {remaining : Nat}
+    {encoding : Int} {info : Page.DataV2}
+    (read : admitV2Page codec frame remaining encoding = .ok info) :
+    frame.value.kind = .dataV2 info ∧ info.encoding = encoding ∧ info.numValues ≤ remaining ∧
+      (codec.v2 info = 0 → frame.value.uncompressedSize = frame.value.compressedSize) :=
+  Proofs.Formats.Parquet.RecursiveSchema.Repeated.Chunk.admitV2Page_wire read
+
+theorem checkV2Counts_wire {α ε : Type} {info : Page.DataV2} {reps : List Nat}
+    {slot : Nat} {report : PageCause → ε} {absent : α → Nat} {decode : Unit → Except ε α} {decoded : α}
+    (accepted : checkV2Counts info reps slot report absent decode = .ok decoded) :
+    reps.head?.getD 0 = 0 ∧ reps.count 0 = info.numRows ∧ absent decoded = info.numNulls ∧
+      decode () = .ok decoded :=
+  Proofs.Formats.Parquet.RecursiveSchema.Repeated.Chunk.checkV2Counts_wire accepted
+
+theorem readV2SectionsWith_wire {limits : RecursiveSchema.Chunk.Limits}
+    {maxRepetition maxDefinition : Nat} {source : Bytes}
+    {frame : Page.Frame} {info : Page.DataV2} {sections : V2Sections}
+    (read : readV2SectionsWith limits maxRepetition maxDefinition source frame info = .ok sections) :
+    V2SectionsWireWith limits maxRepetition maxDefinition source frame info sections :=
+  Proofs.Formats.Parquet.RecursiveSchema.Repeated.Chunk.readV2SectionsWith_wire read
+
+theorem chain_storedSize {span : Footer.Span} {start stop : Nat} {frames : List Page.Frame}
+    (wire : Page.Chain span start stop frames) : stop = start + storedChunkBytes frames :=
+  Proofs.Formats.Parquet.RecursiveSchema.Repeated.Chunk.chain_storedSize wire
+
+theorem readV2SuffixWith_wire {limits : Limits} {codec : ColumnCodec}
+    {frame : Page.Frame} {info : Page.DataV2} {stored raw : Bytes} {signedExtent : Option Nat}
+    (read : readV2SuffixWith limits codec frame info stored signedExtent = .ok raw) :
+    v2LevelBytes info ≤ frame.value.compressedSize ∧ v2LevelBytes info ≤ frame.value.uncompressedSize ∧
+      V2SuffixWire limits codec frame info stored raw :=
+  Proofs.Formats.Parquet.RecursiveSchema.Repeated.Chunk.readV2SuffixWith_wire read
+
+/-- A false V2 flag has only the raw wire constructor. -/
+theorem V2SuffixWire.eq_of_false {limits : Limits} {codec : ColumnCodec}
+    {frame : Page.Frame} {info : Page.DataV2} {stored raw : Bytes}
+    (wire : V2SuffixWire limits codec frame info stored raw) (flag : info.isCompressed = false) :
+    raw = stored := by
+  cases wire with
+  | raw => rfl
+  | compressed enabled => simp [flag] at enabled
+
 /-- The original value suffix is used raw or expands by the selected checked
 payload relation, after both header subtractions are shown in bounds. -/
 theorem readV2Suffix_wire {limits : Limits} {codec : ColumnCodec} {leaf : Leaf}
@@ -123,6 +172,19 @@ theorem PrefixWire.matchesBinding {schemaLimits : Snapshot.Limits} {snapshot : S
 
 /-- The ordered entries come from exact signed words in the original
 checksum-checked dictionary frame. -/
+theorem readDictionaryWith_wire {limits : Limits} {kind : RecursiveSchema.Kind} {source : Bytes}
+    {frame : Page.Frame} {dictionary : Dictionary} {codec : DictionaryCodec}
+    (read : readDictionaryWith limits kind source frame codec = .ok dictionary) :
+    dictionary.frame = frame ∧ dictionary.codec = codec ∧ DictionaryContentsWire limits kind source dictionary :=
+  Proofs.Formats.Parquet.RecursiveSchema.Repeated.Chunk.readDictionaryWith_wire read
+
+theorem readFramedDictionary_wire {limits : Limits} {kind : RecursiveSchema.Kind}
+    {source : Bytes} {span : Footer.Span} {metadata : Footer.ColumnMetadata} {frames rest : List Page.Frame}
+    {codec : DictionaryCodec} {table : Dictionary}
+    (read : readFramedDictionary limits kind source span metadata frames codec = .ok (table, rest)) :
+    FramedDictionaryWire limits kind source span metadata frames codec table rest :=
+  Proofs.Formats.Parquet.RecursiveSchema.Repeated.Chunk.readFramedDictionary_wire read
+
 theorem readDictionary_wire {limits : Limits} {leaf : Leaf} {source : Bytes}
     {frame : Page.Frame} {dictionary : Dictionary} {codec : DictionaryCodec}
     (read : readDictionary limits leaf source frame codec = .ok dictionary) :
