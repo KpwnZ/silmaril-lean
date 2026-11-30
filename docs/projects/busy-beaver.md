@@ -115,15 +115,49 @@ notation exactly when it has at most 26 states and 10 symbols. Within those
 limits, every undefined entry can be written canonically as `---`. The
 compiled alphabet includes a marker bit and all four stack tracks, so even
 one-symbol operands exceed the legacy alphabet limit in the generated table.
-Legacy strings describe a finite family of machines and cannot serve as
-arbitrary machine codes in a universal undecidability argument. A universality
-or effective-complement application would require a checked reduction from
-Mathlib's halting problem and positive RE evaluation for the indexed coding.
-[Effective halting and complement on
-main](https://github.com/hiloopai/silmaril-lean/blob/main/Silmaril/Encoding/Godel/EffectiveHalting.lean)
+The uniform coding below covers the arbitrary dimensions used by these constructors.
 
 ```sh
 lake build --wfail +Silmaril.Computability.BusyBeaver.Composition.Examples
+```
+
+## Uniform coding and halting NOT
+
+`TableCode` represents all positive state and alphabet dimensions in one
+Mathlib `Primcodable` type. Its data are the two dimension maxima and a list
+of transition rows. Missing cells mean undefined transitions. The decoder
+reduces written symbols and targets modulo the dimensions. An exact
+row-by-row encoding of a typed `Program` decodes back to that program.
+Canonicalization is primitive recursive.
+
+`TableCode.evaluate_partrec` checks the positive semidecision procedure. A
+primitive recursive runner evaluates any code at any finite fuel. Unbounded
+search succeeds exactly when the decoded typed table halts on the blank
+tape, using the same convention that counts the final undefined attempt.
+
+`TableCode.uniform_halting_reduction` proves one total computable many-one
+reduction for all Mathlib `Nat.Partrec.Code` and argument pairs. The proof
+obtains a fixed interpreter using Mathlib's Partrec-to-TM2 simulation and
+its checked TM2-to-TM1-to-TM0 translations. The finite body and its entry
+and symbol numbers are constants in the reduction proof. For each source
+pair, the primitive recursive loader writes its input word, returns to
+cell zero, and enters that body. The bounded evaluator and loader are executable
+Lean definitions. The proof supplies existence of the fixed interpreter
+table and a computability certificate for the reduction. [Pinned Mathlib
+Partrec-to-TM2 compiler](https://github.com/leanprover/downstream-lean4/blob/569134c2fc750d92baa85d50cd925a7e20a93dd2/mathlib4/Mathlib/Computability/TuringMachine/ToPartrec.lean)
+
+Import `Silmaril.Encoding.Godel.BusyBeaver.Thms` for
+`no_code_halting_not` and `no_computable_halting_not`. The first forbids a
+total computable transformation on codes that exchanges halting and
+nonhalting. The second states the result for typed `Program` transformers
+with a total computable realization on canonical codes. Both quantify over
+arbitrary dimensions. The legacy exchange format has at most 26 states
+and 10 symbols and describes a finite family of tables. [Effective halting
+reduction API](https://github.com/hiloopai/silmaril-lean/pull/5937)
+
+```sh
+lake build --wfail +Silmaril.Encoding.Godel.BusyBeaver.Thms \
+  +Silmaril.Computability.BusyBeaver.Uniform.Examples
 ```
 
 ## Exact time maximum
