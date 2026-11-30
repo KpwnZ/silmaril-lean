@@ -1,4 +1,4 @@
-"""Check Rust 1.85.0 Edition 2024 extern-member syntax without linking."""
+"""Check Rust 1.85.0 Edition 2024 extern-block syntax without linking."""
 
 import argparse
 import json
@@ -215,6 +215,48 @@ def probe_abi_literals(output, cross_targets):
                           output, metadata_error=expected, target=target)
 
 
+def probe_inner_attributes(output):
+    for name, source in [
+        ("inner attribute with no members", "unsafe extern { #![allow(dead_code)] }"),
+        ("trivia within inner attribute prefix", "unsafe extern { # /* x */ ! [allow(dead_code)] }"),
+        ("line doc, cfg and file sibling", "unsafe extern { //! é\n #![cfg(any())] fn f(); } struct Tail;"),
+        ("leading inner attrs before a decorated foreign function",
+         "unsafe extern { //! é\n #![allow(dead_code)] #[allow(dead_code)] pub(crate) safe fn f(_: u8); }"),
+        ("inline module, block doc, decorated mutable static and siblings",
+         'mod m { #![allow(dead_code)] unsafe extern "C" { /*! β */ #![allow(dead_code)] /// item\n'
+         ' pub(in crate::m) unsafe static mut X: u8; } struct Tail; } struct End;'),
+        ("inner unsafe attribute wrapper", "unsafe extern { #![unsafe(no_mangle)] fn f(); }"),
+        ("function-local extern block", "fn outer() { unsafe extern { #![allow(dead_code)] fn f(); } }"),
+    ]:
+        probe(name, source, output)
+    for name, contents, error in [
+        ("inner after outer attribute", "#[allow(dead_code)] #![allow(dead_code)] fn f();",
+         "an inner attribute is not permitted following an outer attribute"),
+        ("inner doc after outer doc", "/// member\n //! block docs\n fn f();", "E0753"),
+        ("inner after member", "fn f(); #![allow(dead_code)] fn g();",
+         "an inner attribute is not permitted in this context"),
+        ("inner doc after member", "static X: u8; /*! doc */", "E0584"),
+        ("inner after visibility", "#![allow(dead_code)] pub(crate) #![allow(dead_code)] fn f();",
+         "visibility `pub(crate)` is not followed by an item"),
+        ("dangling outer attribute", "#![allow(dead_code)] #[allow(dead_code)]",
+         "expected item after attributes"),
+        ("empty inner brackets", "#![] fn f();", "expected identifier"),
+        ("wrong inner delimiter", "#!(allow(dead_code)) fn f();", "expected `[`, found `(`"),
+        ("missing inner brackets", "#!", "expected `[`, found `}`"),
+    ]:
+        probe(name, f"unsafe extern {{ {contents} }} struct Tail;", output, parse_error=error)
+    probe("unresolved inner attribute", "unsafe extern { #![fictional] fn f(); }",
+          output, later_error="cannot find attribute")
+    probe("enclosing visibility with legal inner attribute",
+          "pub unsafe extern { #![allow(dead_code)] fn f(); }", output, later_error="E0449")
+    probe("inner attribute before foreign type", "unsafe extern { #![allow(dead_code)] type F; }",
+          output, metadata_error="E0658")
+    probe("inner attribute before expandable foreign macro",
+          "macro_rules! mk { () => { fn f(); } } unsafe extern { #![allow(dead_code)] mk!(); }", output)
+    probe("inner attribute before unresolved foreign macro",
+          "unsafe extern { #![allow(dead_code)] missed!(); }", output, later_error="cannot find macro")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cross-targets", action="store_true",
@@ -261,6 +303,7 @@ def main():
         probe_parameters(output)
         probe_variadics(output)
         probe_abi_literals(output, args.cross_targets)
+        probe_inner_attributes(output)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Rust.Grammar.ExternBlock.Abi
+import Silmaril.Languages.Rust.Grammar.Attribute
 import Silmaril.Languages.Rust.Grammar.ItemSequence
 import Silmaril.Languages.Rust.Grammar.Parser
 import Silmaril.Languages.Rust.Grammar.SimplePath
@@ -173,9 +174,22 @@ private def parseForeignItems (allowVariadic : Bool) (eofByte : Nat) :
     let (item, rest) ← parseForeignItem allowVariadic eofByte trees
     parseForeignItems allowVariadic eofByte fuel rest (item :: itemsRev)
 
+private def parseExternInnerAttrs (eofByte : Nat) :
+    List TokenTree → Except Diagnostic (List Attribute × List TokenTree)
+  | hash@(.leaf _ (.punct '#' _)) :: bang@(.leaf _ (.punct '!' _)) ::
+      bracket@(.group .bracket ..) :: rest => do
+    let some (attr, []) ← parseAttributePrefix eofByte [hash, bang, bracket]
+      | throw (expected eofByte [hash, bang, bracket] "an inner attribute")
+    let (attrs, suffix) ← parseExternInnerAttrs eofByte rest
+    return (attr :: attrs, suffix)
+  | .leaf _ (.punct '#' _) :: .leaf _ (.punct '!' _) :: rest =>
+    .error (expected eofByte rest "attribute brackets")
+  | trees => .ok ([], trees)
+
 /-- Parse one undecorated `unsafe extern` block from source-produced grouped
-tokens. The closing brace supplies child EOF, and all following siblings are
-returned verbatim. `eofByte` is the end of the enclosing sibling region. -/
+tokens. The closing brace supplies child EOF for leading inner attributes and
+members. All following siblings are returned verbatim. `eofByte` is the end
+of the enclosing sibling region. -/
 public def parseExternBlockPrefix (eofByte : Nat) (trees : List TokenTree) :
     Except Diagnostic (ExternBlock × List TokenTree) := do
   let .leaf unsafeSpan (.word "unsafe") :: afterUnsafe := trees
@@ -185,9 +199,10 @@ public def parseExternBlockPrefix (eofByte : Nat) (trees : List TokenTree) :
   let (abi, rest) ← parseAbi afterExtern
   let .group .brace openBrace closeBrace children :: suffix := rest
     | throw (expected eofByte rest "extern block braces")
+  let (attrs, members) ← parseExternInnerAttrs closeBrace.startByte children
   let items ← parseForeignItems (supportsForeignVariadicAbi abi)
-    closeBrace.startByte children.length children []
+    closeBrace.startByte members.length members []
   return (⟨⟨unsafeSpan.startByte, closeBrace.endByte⟩, unsafeSpan, externSpan, abi,
-    openBrace, closeBrace, items⟩, suffix)
+    openBrace, closeBrace, items, attrs⟩, suffix)
 
 end Silmaril.Languages.Rust.Grammar

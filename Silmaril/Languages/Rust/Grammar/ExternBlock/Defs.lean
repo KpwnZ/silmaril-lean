@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Languages.Rust.Grammar.Attribute
 public import Silmaril.Languages.Rust.Grammar.ExternBlock
 public import Silmaril.Languages.Rust.Grammar.SimplePath.Defs
 public import Silmaril.Languages.Rust.Grammar.Visibility.Defs
@@ -212,21 +213,42 @@ public inductive ForeignMembers (shared : ForeignMemberGrammar) (allowVariadic :
       (tail : ForeignMembers shared allowVariadic eofByte budget rest items) :
       ForeignMembers shared allowVariadic eofByte (budget + 1) (first :: trees) (item :: items)
 
-/-- Exactly `unsafe extern [ABI] { MEMBERS }` at the front of a sibling list.
+/-- The maximal leading sequence of inner attributes. A written attribute
+consumes exactly a `#` leaf, a `!` leaf and a bracket group. The shared
+attribute parser supplies the exact carrier for those three trees. -/
+public inductive ExternInnerAttrs (eofByte : Nat) :
+    List TokenTree → List Attribute → List TokenTree → Prop where
+  | stop {trees : List TokenTree}
+      (noInner : ¬ ∃ hash bang hashSpacing bangSpacing rest,
+        trees = .leaf hash (.punct '#' hashSpacing) :: .leaf bang (.punct '!' bangSpacing) :: rest) :
+      ExternInnerAttrs eofByte trees [] trees
+  | cons {hash bang openBracket closeBracket : Span} {hashSpacing bangSpacing : Spacing}
+      {children trees rest : List TokenTree} {attr : Attribute} {attrs : List Attribute}
+      (written : parseAttributePrefix eofByte [.leaf hash (.punct '#' hashSpacing),
+        .leaf bang (.punct '!' bangSpacing), .group .bracket openBracket closeBracket children] =
+        .ok (some (attr, [])))
+      (tail : ExternInnerAttrs eofByte trees attrs rest) :
+      ExternInnerAttrs eofByte
+        (.leaf hash (.punct '#' hashSpacing) :: .leaf bang (.punct '!' bangSpacing) ::
+          .group .bracket openBracket closeBracket children :: trees) (attr :: attrs) rest
+
+/-- Exactly `unsafe extern [ABI] { INNER_ATTRS MEMBERS }` at the front of a sibling list.
 The block uses the closing brace's start as child EOF, preserves the written
 header and brace spans, and leaves following siblings untouched. -/
 public inductive ExternBlockPrefix (shared : ForeignMemberGrammar) :
     List TokenTree → ExternBlock → List TokenTree → Prop where
   | block {unsafeSpan externSpan openBrace closeBrace : Span} {abi : Option ExternAbi}
       {allowVariadic : Bool}
-      {abiTokens children rest : List TokenTree} {items : List ForeignItem}
+      {abiTokens children members rest : List TokenTree} {items : List ForeignItem}
+      {attrs : List Attribute}
       (writtenAbi : ExternAbiTokens abiTokens abi)
       (eligibility : allowVariadic = true ↔ ExternAbiVariadic abi)
-      (body : ForeignMembers shared allowVariadic closeBrace.startByte children.length children items) :
+      (innerAttrs : ExternInnerAttrs closeBrace.startByte children attrs members)
+      (body : ForeignMembers shared allowVariadic closeBrace.startByte members.length members items) :
       ExternBlockPrefix shared
         (.leaf unsafeSpan (.word "unsafe") :: .leaf externSpan (.word "extern") ::
           (abiTokens ++ .group .brace openBrace closeBrace children :: rest))
         ⟨⟨unsafeSpan.startByte, closeBrace.endByte⟩, unsafeSpan, externSpan, abi,
-          openBrace, closeBrace, items⟩ rest
+          openBrace, closeBrace, items, attrs⟩ rest
 
 end Silmaril.Languages.Rust.Grammar
