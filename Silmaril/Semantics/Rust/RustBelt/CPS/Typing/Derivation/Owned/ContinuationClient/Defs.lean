@@ -80,4 +80,18 @@ def recursiveJumpBody : Expr :=
   .letIn .anon (sumUnitExpr 0 (.var "start")) <|
   .app (.var "loop") [.var "saved", .var "start"]
 
+/-- Begin a child lifetime and forward a two-cell box through a relay
+to the earlier disposer. The disposer ends the child before freeing the box. -/
+def lifetimeRelayBody : Expr :=
+  .letIn .anon newLifetimeExpr <|
+  .letCont (.named "dispose") [.named "arg"]
+    (.letIn .anon endLifetimeExpr <|
+      .letIn .anon (deleteExpr 2 (.var "arg")) <|
+      .letIn (.named "result") (newExpr 0) <|
+      .app (.var "return") [.var "result"]) <|
+  .letCont (.named "relay") [.named "forward"]
+    (.app (.var "dispose") [.var "forward"]) <|
+  .letIn (.named "box") (newExpr 2) <|
+  .app (.var "relay") [.var "box"]
+
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation

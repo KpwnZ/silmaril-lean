@@ -11,10 +11,10 @@ public section
 
 namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation
 
-open Iris Iris.BI Iris.ProgramLogic
+open Iris Iris.BI Iris.ProgramLogic Lifetime
 
 /-- Every derived body is closed under its declared CPS variable scope. -/
-theorem body_closed {ret scope T e localCont} (derivation : Body ret scope T e localCont) : e.Closed scope :=
+theorem body_closed {ret returnL scope T e localCont L} (derivation : Body ret returnL scope T e localCont L) : e.Closed scope :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.body_closed derivation
 
 section
@@ -50,17 +50,17 @@ theorem product_context_interp (E : ExternalCtx) (L : LocalCtx) (env : Environme
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.product_context_interp E L env step
 
 /-- The syntactic lookup supplies the exact closed value, lifetime context and input contract. -/
-theorem continuation_lookup_interp {L : LocalCtx} {ret name : String} {env : Environment}
-    {K : LocalTargets} {C : ContCtx GF} {n : Nat} {slots : Vector Slot n}
-    (matching : ContinuationsInterp L ret env K C) (lookup : K.Lookup name slots) :
-    ∃ k : Value, env.close (.var name) = k.toExpr ∧ ownedEntry L slots k ∈ C :=
+theorem continuation_lookup_interp {returnL : LocalCtx} {ret name : String} {env : Environment}
+    {K : LocalTargets} {C : ContCtx GF} {entryL : LocalCtx} {n : Nat} {slots : Vector Slot n}
+    (matching : ContinuationsInterp returnL ret env K C) (lookup : K.Lookup name entryL slots) :
+    ∃ k : Value, env.close (.var name) = k.toExpr ∧ ownedEntry entryL slots k ∈ C :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.continuation_lookup_interp matching lookup
 
 /-- Interpret the required contracts in their declared order using the available entries. -/
-theorem continuation_context_interp {L : LocalCtx} {ret : String} {env : Environment}
+theorem continuation_context_interp {returnL : LocalCtx} {ret : String} {env : Environment}
     {available required : LocalTargets} {C : ContCtx GF}
-    (matching : ContinuationsInterp L ret env available C) (incl : available.Incl required) :
-    ∃ D : ContCtx GF, ContinuationsInterp L ret env required D ∧ D ⊆ C :=
+    (matching : ContinuationsInterp returnL ret env available C) (incl : available.Incl required) :
+    ∃ D : ContCtx GF, ContinuationsInterp returnL ret env required D ∧ D ⊆ C :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.continuation_context_interp matching incl
 
 /-- The semantic weakening in frozen
@@ -69,44 +69,55 @@ theorem cont_ctx_subset (tid : NaInvPoolName) {C D : ContCtx GF} (included : D �
     contCtx tid C ⊢ contCtx tid D :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.cont_ctx_subset tid included
 
+/-- A local-context permutation preserves the full token and ending wand of every entry. -/
+theorem local_lifetime_interp {L U : LocalCtx} (incl : LocalLifetimeIncl L U) :
+    localCtx (GF := GF) L ⊣⊢ localCtx U :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.local_lifetime_interp incl
+
+/-- The local-lifetime component of frozen F-consequence. -/
+theorem typed_body_lifetime_incl (E : ExternalCtx) {L U : LocalCtx} (incl : LocalLifetimeIncl L U)
+    (C : ContCtx GF) (T : TypeCtx GF) (e : Expr) :
+    typedBody E U C T e ⊢ typedBody E L C T e :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.typed_body_lifetime_incl E incl C T e
+
 /-- Interpret a body under its ordered lexical continuation context. -/
-theorem body_typed_with_locals {ret scope T e localCont} (derivation : Body ret scope T e localCont)
-    (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF) (env : Environment) (names : env.names.Perm scope)
-    (matching : ContinuationsInterp L ret env localCont C) (pathsBound : ∀ a ∈ T, PathBound scope a.1) :
+theorem body_typed_with_locals {ret returnL scope T e localCont L} (derivation : Body ret returnL scope T e localCont L)
+    (E : ExternalCtx) (C : ContCtx GF) (env : Environment) (names : env.names.Perm scope)
+    (matching : ContinuationsInterp returnL ret env localCont C) (pathsBound : ∀ a ∈ T, PathBound scope a.1) :
     ⊢ typedBody E L C (Context.interp env T) (env.close e) :=
-  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.body_typed_with_locals derivation E L C env
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.body_typed_with_locals derivation E C env
     names matching pathsBound
 
 /-- Theorem 7.1 for the owned derivation fragment. Interpret the exact variable
 scope and linear context with the outer return as the only initial target. -/
-theorem body_typed {ret scope T e} (derivation : Body ret scope T e) (E : ExternalCtx) (L : LocalCtx)
+theorem body_typed {ret scope T e L} (derivation : Body ret L scope T e) (E : ExternalCtx)
     (k : Value) (env : Environment) (names : env.names.Perm scope)
     (retValue : env.close (.var ret) = k.toExpr) (pathsBound : ∀ a ∈ T, PathBound scope a.1) :
     ⊢ typedBody E L [returnEntry L k] (Context.interp (GF := GF) env T) (env.close e) :=
-  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.body_typed derivation E L k env
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.body_typed derivation E k env
     names retValue pathsBound
 
 end
 
 /-- The closed nullary CPS function with its unary return parameter. -/
-def mainValue {ret : String} {e : Expr} (derivation : Body ret [ret] [] e) : Value :=
-  .recursive .anon [.named ret] e (body_closed derivation)
+def mainValue {ret : String} {e : Expr} (derivation : MainDerivation ret e) : Value :=
+  .recursive .anon [.named ret] e (body_closed (derivation static))
 
 /-- A derivation with only the return binder and an empty input context
 inhabits the frozen main type. -/
 theorem main_typed {GF : BundledGFunctors} [TypeG GF] {ret : String} {e : Expr}
-    (derivation : Body ret [ret] [] e) : TypedVal (GF := GF) (mainValue derivation) mainType :=
+    (derivation : MainDerivation ret e) : TypedVal (GF := GF) (mainValue derivation) mainType :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.main_typed derivation
 
 /-- Theorem 7.2 for any syntactically derived closed main in the fragment. -/
-theorem main_sound {ret : String} {e : Expr} (derivation : Body ret [ret] [] e)
+theorem main_sound {ret : String} {e : Expr} (derivation : MainDerivation ret e)
     {reached : Config} (reach : Reaches ([entry (mainValue derivation)], Heap.empty) reached) :
     NonracingThreadpool reached.1 reached.2 ∧
       ∀ thread ∈ reached.1, PrimStep.NotStuck (thread, reached.2) :=
   typed_val_soundness_closed (fun [inst : TypeG typeSigma] => @main_typed typeSigma inst _ _ derivation) reach
 
 /-- Closed adequacy with the frozen trivial postcondition. -/
-theorem main_adequate {ret : String} {e : Expr} (derivation : Body ret [ret] [] e) :
+theorem main_adequate {ret : String} {e : Expr} (derivation : MainDerivation ret e) :
     adequate .NotStuck (entry (mainValue derivation)) Heap.empty (fun _ _ => True) :=
   ⟨fun _ _ _ _ => trivial, fun t σ thread _ reach mem =>
     (main_sound derivation (reached := (t, σ)) reach).2 thread mem⟩

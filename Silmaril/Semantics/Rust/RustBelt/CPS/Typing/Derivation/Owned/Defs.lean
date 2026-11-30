@@ -1,6 +1,8 @@
 module
 
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Owned.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.BeginLifetime.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.EndLifetime.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Construction.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Sum.Thms
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Product.Owned.Defs
@@ -113,6 +115,7 @@ def argumentContext {n : Nat} (names : Vector String n) (slots : Vector Slot n) 
 /-- The active local name and the ordered slots of its argument contract. -/
 structure LocalTarget where
   name : String
+  entryL : LocalCtx
   arity : Nat
   slots : Vector Slot arity
 
@@ -120,12 +123,18 @@ structure LocalTarget where
 abbrev LocalTargets := List LocalTarget
 
 /-- A jump uses the named target with exactly the declared arity and slots. -/
-def LocalTargets.Lookup (K : LocalTargets) (name : String) {n : Nat} (slots : Vector Slot n) : Prop :=
-  ⟨name, n, slots⟩ ∈ K
+def LocalTargets.Lookup (K : LocalTargets) (name : String) (entryL : LocalCtx)
+    {n : Nat} (slots : Vector Slot n) : Prop :=
+  ⟨name, entryL, n, slots⟩ ∈ K
 
-/-- Frozen continuation-context weakening and permutation for unchanged contracts. -/
+/-- The frozen continuation-context weakening and permutation for unchanged contracts. -/
 def LocalTargets.Incl (available required : LocalTargets) : Prop :=
   required ⊆ available
+
+/-- Local lifetime context inclusion from
+[appendix §1.4.3](https://plv.mpi-sws.org/rustbelt/popl18/appendix.pdf#page=9).
+A permutation preserves every local entry and its ending obligation. -/
+abbrev LocalLifetimeIncl (caller entry : LocalCtx) : Prop := caller.Perm entry
 
 /-- Frozen structural product changes with a frame. Packing a leading unit
 is the instance of product unit equivalence used to initialize the client. -/
@@ -160,101 +169,119 @@ def caseContext (p : Expr) (owner : Slot) (types : List Layout) (payload : Layou
 
 /-- A syntax-directed body derivation with a single unary return
 continuation expecting a boxed unit and a lexical list of local targets.
-Local targets have arbitrary arities. Binders are named and fresh in the enclosing scope. -/
-inductive Body (ret : String) :
-    List String → Context → Expr → (localCont : LocalTargets := []) → Prop where
+Local targets have arbitrary arities and an explicit entry lifetime context.
+The return contract is fixed throughout a derivation. Binders are fresh and named. -/
+inductive Body (ret : String) (returnL : LocalCtx) :
+    List String → Context → Expr → (localCont : LocalTargets := []) →
+    (current : LocalCtx := returnL) → Prop where
   /-- Frozen allocation and let. The new box has uninitialized contents. -/
-  | new {localCont scope T x n next} (fresh : x ∉ scope)
-      (tail : Body ret (x :: scope) ((.var x, .whole (.uninit n)) :: T) next localCont) :
-      Body ret scope T (.letIn (.named x) (newExpr (n : Int)) next) localCont
+  | new {current localCont scope T x n next} (fresh : x ∉ scope)
+      (tail : Body ret returnL (x :: scope) ((.var x, .whole (.uninit n)) :: T) next localCont current) :
+      Body ret returnL scope T (.letIn (.named x) (newExpr (n : Int)) next) localCont current
   /-- Frozen letpath, consuming exactly the extracted entry and renaming its path. -/
-  | letpath {localCont scope T rest x p slot next} (fresh : x ∉ scope) (bound : PathBound scope p)
+  | letpath {current localCont scope T rest x p slot next} (fresh : x ∉ scope) (bound : PathBound scope p)
       (take : Extract p slot T rest)
-      (tail : Body ret (x :: scope) ((.var x, slot) :: rest) next localCont) :
-      Body ret scope T (.letIn (.named x) p next) localCont
+      (tail : Body ret returnL (x :: scope) ((.var x, slot) :: rest) next localCont current) :
+      Body ret returnL scope T (.letIn (.named x) p next) localCont current
   /-- Frozen deletion of an exactly sized whole box. -/
-  | delete {localCont scope T rest p ty next} (bound : p ∈ scope)
-      (take : Extract (.var p) (.whole ty) T rest) (tail : Body ret scope rest next localCont) :
-      Body ret scope T (.letIn .anon (deleteExpr (ty.width : Int) (.var p)) next) localCont
+  | delete {current localCont scope T rest p ty next} (bound : p ∈ scope)
+      (take : Extract (.var p) (.whole ty) T rest) (tail : Body ret returnL scope rest next localCont current) :
+      Body ret returnL scope T (.letIn .anon (deleteExpr (ty.width : Int) (.var p)) next) localCont current
   /-- Frozen unit injection. Retype the destination while its unwritten tail
   becomes padding. -/
-  | sumUnit {localCont scope T rest p variants next} {tag : Nat} (bound : p ∈ scope)
+  | sumUnit {current localCont scope T rest p variants next} {tag : Nat} (bound : p ∈ scope)
       (lookup : variants[tag]? = some .unit)
       (take : T.Perm ((.var p, .whole (.uninit (Layout.sum variants).width)) :: rest))
-      (tail : Body ret scope ((.var p, .whole (.initialized (.sum variants))) :: rest) next localCont) :
-      Body ret scope T (.letIn .anon (sumUnitExpr (tag : Int) (.var p)) next) localCont
+      (tail : Body ret returnL scope ((.var p, .whole (.initialized (.sum variants))) :: rest) next localCont current) :
+      Body ret returnL scope T (.letIn .anon (sumUnitExpr (tag : Int) (.var p)) next) localCont current
   /-- Frozen sum payload memcpy with an owning move source. The source
   keeps its allocation and becomes uninitialized. -/
-  | sumMove {localCont scope T rest dst src payload variants next} {tag : Nat}
+  | sumMove {current localCont scope T rest dst src payload variants next} {tag : Nat}
       (dstBound : dst ∈ scope) (srcBound : src ∈ scope)
       (lookup : variants[tag]? = some payload)
       (take : T.Perm ((.var dst, .whole (.uninit (Layout.sum variants).width)) ::
         (.var src, .whole (.initialized payload)) :: rest))
-      (tail : Body ret scope ((.var dst, .whole (.initialized (.sum variants))) ::
-        (.var src, .whole (.uninit payload.width)) :: rest) next localCont) :
-      Body ret scope T (.letIn .anon (sumMemcpyExpr (tag : Int) (payload.width : Int)
-        (.var dst) (.var src)) next) localCont
+      (tail : Body ret returnL scope ((.var dst, .whole (.initialized (.sum variants))) ::
+        (.var src, .whole (.uninit payload.width)) :: rest) next localCont current) :
+      Body ret returnL scope T (.letIn .anon (sumMemcpyExpr (tag : Int) (payload.width : Int)
+        (.var dst) (.var src)) next) localCont current
   /-- Frozen memcpy using read_own_move and write_own on whole boxes. -/
-  | move {localCont scope T rest dst src ty next}
+  | move {current localCont scope T rest dst src ty next}
       (dstBound : dst ∈ scope) (srcBound : src ∈ scope)
       (take : T.Perm ((.var dst, .whole (.uninit ty.width)) :: (.var src, .whole ty) :: rest))
-      (tail : Body ret scope ((.var dst, .whole ty) :: (.var src, .whole (.uninit ty.width)) :: rest) next localCont) :
-      Body ret scope T (.letIn .anon (memcpyExpr (.var dst) (.lit (.int ty.width)) (.var src)) next) localCont
+      (tail : Body ret returnL scope ((.var dst, .whole ty) :: (.var src, .whole (.uninit ty.width)) :: rest) next localCont current) :
+      Body ret returnL scope T (.letIn .anon (memcpyExpr (.var dst) (.lit (.int ty.width)) (.var src)) next) localCont current
   /-- Frozen owned case. The same index selects the layout, expression, and
   choice of branch context. Branches may choose either context independently. -/
-  | caseOwn {localCont scope T rest p owner variants} (arms : List (Expr × CaseMode))
+  | caseOwn {current localCont scope T rest p owner variants} (arms : List (Expr × CaseMode))
       (bound : PathBound scope p)
       (sum : owner.contents = .initialized (.sum variants))
       (take : Extract p owner T rest)
       (length : variants.length = arms.length)
       (branches : ∀ (i : Nat) payload e mode, variants[i]? = some payload →
         arms[i]? = some (e, mode) →
-        Body ret scope (caseContext p owner variants payload rest mode) e localCont) :
-      Body ret scope T (.case (.read .na1 p) (arms.map Prod.fst)) localCont
+        Body ret returnL scope (caseContext p owner variants payload rest mode) e localCont current) :
+      Body ret returnL scope T (.case (.read .na1 p) (arms.map Prod.fst)) localCont current
   /-- Rejoin the three slices of a whole allocation as uninitialized cells
   and delete at the original base. The tag requires no type information. -/
-  | deleteParts {localCont scope T rest p variants payload next} (bound : PathBound scope p)
+  | deleteParts {current localCont scope T rest p variants payload next} (bound : PathBound scope p)
       (variant : payload ∈ variants)
       (take : T.Perm (caseParts p (Layout.sum variants).width variants payload ++ rest))
-      (tail : Body ret scope rest next localCont) :
-      Body ret scope T (.letIn .anon (deleteExpr ((Layout.sum variants).width : Int) p) next) localCont
+      (tail : Body ret returnL scope rest next localCont current) :
+      Body ret returnL scope T (.letIn .anon (deleteExpr ((Layout.sum variants).width : Int) p) next) localCont current
   /-- The contextual instance of F-consequence for checked product changes. -/
-  | productContext {localCont scope T U e} (changeCtx : ProductContext T U) (tail : Body ret scope U e localCont) :
-      Body ret scope T e localCont
+  | productContext {current localCont scope T U e} (changeCtx : ProductContext T U) (tail : Body ret returnL scope U e localCont current) :
+      Body ret returnL scope T e localCont current
   /-- The continuation-context component of frozen F-consequence. -/
-  | contContext {localCont required scope T e} (incl : LocalTargets.Incl localCont required)
-      (tail : Body ret scope T e required) : Body ret scope T e localCont
+  | contContext {current localCont required scope T e} (incl : LocalTargets.Incl localCont required)
+      (tail : Body ret returnL scope T e required current) : Body ret returnL scope T e localCont current
+  /-- Reorder the complete local lifetime context before the body. -/
+  | lifetimeContext {current required localCont scope T e} (incl : LocalLifetimeIncl current required)
+      (tail : Body ret returnL scope T e localCont required) : Body ret returnL scope T e localCont current
+  /-- Begin a lifetime, with the tail derivation uniform in the fresh index. -/
+  | newLifetime {current localCont scope T next} (parents : List Lft)
+      (tail : ∀ κ : Lft, Body ret returnL scope T next localCont ((κ, parents) :: current)) :
+      Body ret returnL scope T (.letIn .anon newLifetimeExpr next) localCont current
+  /-- End the head lifetime. This owned fragment has only hasty entries. -/
+  | endLifetime {current localCont scope T next κ parents}
+      (tail : Body ret returnL scope T next localCont current) :
+      Body ret returnL scope T (.letIn .anon endLifetimeExpr next) localCont ((κ, parents) :: current)
   /-- Frozen unary jump consuming the singleton boxed unit input. The
   zero-width uninitialized box is admissible by the frozen unit equivalence. -/
   | jump {localCont scope T p ty} (retBound : ret ∈ scope) (bound : p ∈ scope)
       (unit : ty = .initialized .unit ∨ ty = .uninit 0) (take : T.Perm [(.var p, .whole ty)]) :
-      Body ret scope T (.app (.var ret) [.var p]) localCont
+      Body ret returnL scope T (.app (.var ret) [.var p]) localCont returnL
 
   /-- Frozen nonrecursive continuation definition. The continuation can capture
   surrounding values. Its linear context consists solely of the declared
   arguments. The body sees the earlier targets, and the new target is
   scoped to the remainder. -/
-  | letCont {localCont n scope T label cont next} (params : Vector String n) (slots : Vector Slot n)
+  | letCont {current entryL localCont n scope T label cont next} (params : Vector String n) (slots : Vector Slot n)
       (labelFresh : label ∉ scope) (distinct : params.toList.Nodup)
       (paramFresh : ∀ p ∈ params.toList, p ∉ label :: scope)
-      (continuation : Body ret (params.toList ++ scope) (argumentContext params slots) cont localCont)
-      (tail : Body ret (label :: scope) T next (⟨label, n, slots⟩ :: localCont)) :
-      Body ret scope T (.letCont (.named label) (params.toList.map Binder.named) cont next) localCont
+      (continuation : Body ret returnL (params.toList ++ scope) (argumentContext params slots) cont localCont entryL)
+      (tail : Body ret returnL (label :: scope) T next (⟨label, entryL, n, slots⟩ :: localCont) current) :
+      Body ret returnL scope T (.letCont (.named label) (params.toList.map Binder.named) cont next) localCont current
   /-- Frozen recursive continuation definition. The body has the declared
   argument resources and can jump to its own contract or an earlier target. -/
-  | letContRec {localCont n scope T label cont next} (params : Vector String n) (slots : Vector Slot n)
+  | letContRec {current entryL localCont n scope T label cont next} (params : Vector String n) (slots : Vector Slot n)
       (labelFresh : label ∉ scope) (distinct : params.toList.Nodup)
       (paramFresh : ∀ p ∈ params.toList, p ∉ label :: scope)
-      (continuation : Body ret (label :: (params.toList ++ scope)) (argumentContext params slots)
-        cont (⟨label, n, slots⟩ :: localCont))
-      (tail : Body ret (label :: scope) T next (⟨label, n, slots⟩ :: localCont)) :
-      Body ret scope T (.letCont (.named label) (params.toList.map Binder.named) cont next) localCont
+      (continuation : Body ret returnL (label :: (params.toList ++ scope)) (argumentContext params slots)
+        cont (⟨label, entryL, n, slots⟩ :: localCont) entryL)
+      (tail : Body ret returnL (label :: scope) T next (⟨label, entryL, n, slots⟩ :: localCont) current) :
+      Body ret returnL scope T (.letCont (.named label) (params.toList.map Binder.named) cont next) localCont current
   /-- Frozen jump to a lexical local target, with the full ordered input context. -/
-  | jumpLocal {localCont n scope T label} {slots : Vector Slot n} (args : Vector String n)
+  | jumpLocal {current entryL localCont n scope T label} {slots : Vector Slot n} (args : Vector String n)
       (bound : ∀ p ∈ args.toList, p ∈ scope)
-      (targetBound : label ∈ scope) (target : LocalTargets.Lookup localCont label slots)
+      (targetBound : label ∈ scope) (target : LocalTargets.Lookup localCont label entryL slots)
+      (lifetimes : LocalLifetimeIncl current entryL)
       (take : ExtractInputs T (argumentContext args slots)) :
-      Body ret scope T (.app (.var label) (args.toList.map Expr.var)) localCont
+      Body ret returnL scope T (.app (.var label) (args.toList.map Expr.var)) localCont current
+
+/-- A closed main is derivable at each call lifetime supplied by the frozen function type. -/
+abbrev MainDerivation (ret : String) (e : Expr) : Prop :=
+  ∀ κ : Lft, Body ret [(κ, [])] [ret] [] e
 
 abbrev Environment := List (String × Value)
 
@@ -304,14 +331,14 @@ noncomputable def returnEntry (L : LocalCtx) (k : Value) : ContCtxEntry GF :=
   ⟨k, L, 1, fun args => [.hasty (args[0]).toExpr (boxOwnership 0 unitOwnership)]⟩
 
 /-- Interpret each lexical local in order with its resolved value, followed by
-the outer return. Every entry carries the same local lifetime context. -/
-inductive ContinuationsInterp (L : LocalCtx) (ret : String) (env : Environment) :
+the outer return at its fixed lifetime context. -/
+inductive ContinuationsInterp (returnL : LocalCtx) (ret : String) (env : Environment) :
     LocalTargets → ContCtx GF → Prop where
   | nil {k : Value} (resolved : env.close (.var ret) = k.toExpr) :
-      ContinuationsInterp L ret env [] [returnEntry L k]
+      ContinuationsInterp returnL ret env [] [returnEntry returnL k]
   | cons {target : LocalTarget} {K : LocalTargets} {k : Value} {C : ContCtx GF}
-      (resolved : env.close (.var target.name) = k.toExpr) (tail : ContinuationsInterp L ret env K C) :
-      ContinuationsInterp L ret env (target :: K) (ownedEntry L target.slots k :: C)
+      (resolved : env.close (.var target.name) = k.toExpr) (tail : ContinuationsInterp returnL ret env K C) :
+      ContinuationsInterp returnL ret env (target :: K) (ownedEntry target.entryL target.slots k :: C)
 
 end Interpretation
 
