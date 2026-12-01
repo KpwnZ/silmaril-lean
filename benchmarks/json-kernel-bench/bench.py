@@ -144,14 +144,17 @@ def source_k_lex_canon(bs: list[int], tokens: list[tuple], end_offset: int,
     """
     n = len(bs)
     nleaves = max(1, (n + chunk - 1) // chunk)
+    # The private def is defined first (no heartbeat option needed — it is
+    # instantaneous).  The scoped options are applied only to the example,
+    # which carries the actual kernel-reduction work.
     return f"""\
 {IMPORT}
 {OPEN}
-{OPTS}
 -- Canon {chunk}-byte leaves: {n}-byte input → ≈{nleaves} leaves, each ≤{chunk*8} bits.
 private def klexC{chunk} (bytes : List UInt8) :=
   klex (Silmaril.KBytes.canon {chunk}
     (Silmaril.KBytes.leaf bytes.length (Silmaril.KBytes.leVal bytes)))
+{OPTS}
 example : (klexC{chunk} {lean_bytes(bs)}).map (·.toLexed) =
     .ok {lean_lexed(tokens, end_offset)} := rfl
 """
