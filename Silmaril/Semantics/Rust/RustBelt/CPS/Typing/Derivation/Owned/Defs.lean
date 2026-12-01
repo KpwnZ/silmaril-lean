@@ -70,25 +70,29 @@ def Contents.width : Contents → Nat
 
 /-- Frozen function inputs and continuation results are boxed. The borrowed
 form contains a unique reference to a lifetime-free pointee layout. -/
-inductive FunctionArgument where
+inductive FunctionArgument (α : Type := Lft) where
   | owned (layout : Layout)
-  | unique (lifetime : Lft) (pointee : Layout)
+  | unique (lifetime : α) (pointee : Layout)
 
 def FunctionArgument.contents : FunctionArgument → Contents
   | .owned ty => .initialized ty
   | .unique κ ty => .unique κ ty
 
-def FunctionArgument.lifetime : FunctionArgument → Option Lft
+def FunctionArgument.mapLifetime {α β : Type} (f : α → β) : FunctionArgument α → FunctionArgument β
+  | .owned ty => .owned ty
+  | .unique κ ty => .unique (f κ) ty
+
+def FunctionArgument.lifetime {α : Type} : FunctionArgument α → Option α
   | .owned _ => none
   | .unique κ _ => some κ
 
 /-- First-order boxed inputs in order and one boxed result. Borrow lifetimes
 are fixed by this signature before the function's fresh call lifetime is bound. -/
-structure FunctionSignature (n : Nat) where
-  args : Vector FunctionArgument n
-  result : FunctionArgument
+structure FunctionSignature (n : Nat) (α : Type := Lft) where
+  args : Vector (FunctionArgument α) n
+  result : FunctionArgument α
 
-def FunctionSignature.borrowLifetimes {n : Nat} (signature : FunctionSignature n) : List Lft :=
+def FunctionSignature.borrowLifetimes {n : Nat} {α : Type} (signature : FunctionSignature n α) : List α :=
   signature.args.toList.filterMap FunctionArgument.lifetime ++ signature.result.lifetime.toList
 
 theorem FunctionSignature.result_lifetime_mem {n : Nat} {signature : FunctionSignature n}
@@ -111,13 +115,33 @@ contributes an edge from the fresh call lifetime. -/
 def FunctionSignature.external {n : Nat} (signature : FunctionSignature n) (call : Lft) : ExternalCtx :=
   signature.borrowLifetimes.map fun κ => (call, κ)
 
+/-- A first-order signature with either fixed lifetimes or one bound external
+lifetime. In the latter form every unique position mentions that same binder. -/
+inductive FunctionScheme (n : Nat) where
+  | fixed (signature : FunctionSignature n)
+  | forLifetime (signature : FunctionSignature n Unit)
+
+def FunctionScheme.Parameter {n : Nat} : FunctionScheme n → Type
+  | .fixed _ => Unit
+  | .forLifetime _ => Lft
+
+/-- Instantiate the external lifetime parameter before the call lifetime is
+introduced. The parameter is erased from the executable CPS syntax. -/
+def FunctionScheme.instantiate {n : Nat} (scheme : FunctionScheme n) :
+    scheme.Parameter → FunctionSignature n :=
+  match scheme with
+  | .fixed signature => fun _ => signature
+  | .forLifetime signature => fun κ =>
+    ⟨signature.args.map (FunctionArgument.mapLifetime (fun _ => κ)),
+      signature.result.mapLifetime (fun _ => κ)⟩
+
 /-- Owning paths, borrowing views, blocked owners, and known functions. -/
 inductive Slot where
   | whole (contents : Contents)
   | slice (allocation : Nat) (contents : Contents)
   | unique (lifetime : Lft) (layout : Layout)
   | blockedBox (lifetime : Lft) (layout : Layout)
-  | function {n : Nat} (signature : FunctionSignature n)
+  | function {n : Nat} (scheme : FunctionScheme n)
 
 /-- The layout of a slot. Only owning slots supply pointer freeability. -/
 def Slot.contents : Slot → Contents
@@ -360,6 +384,13 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
   | newLifetime {ret returnL returnTy external current localCont scope T next} (parents : List Lft)
       (tail : ∀ κ : Lft, Body ret returnL scope T next localCont ((κ, parents) :: current) returnTy external) :
       Body ret returnL scope T (.letIn .anon newLifetimeExpr next) localCont current returnTy external
+  /-- Begin a lifetime while exposing the fresh singleton in the syntactic
+  index. This is the same executable marker as `newLifetime`. -/
+  | newLifetimeWithAtom {ret returnL returnTy external current localCont scope T next}
+      (parents : List Lft)
+      (tail : ∀ a : AtomicLft, Body ret returnL scope T next localCont
+        ((lifetimeWithParents parents a, parents) :: current) returnTy external) :
+      Body ret returnL scope T (.letIn .anon newLifetimeExpr next) localCont current returnTy external
   /-- End the head lifetime and restore its matching blocked owners. -/
   | endLifetime {ret returnL returnTy external current localCont scope T next κ parents}
       (tail : Body ret returnL scope (unblockContext κ T) next localCont current returnTy external) :
@@ -426,11 +457,13 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
   /-- Capture-free frozen function introduction. The anonymous self binder
   makes the body nonrecursive. Its only ownership comes from its parameters. -/
   | letFunction {ret returnL returnTy external current localCont n scope T name calleeRet fn next}
-      (params : Vector String n) (signature : FunctionSignature n)
+      (params : Vector String n) (scheme : FunctionScheme n)
       (fresh : name ∉ scope) (distinct : params.toList.Nodup) (returnFresh : calleeRet ∉ params.toList)
-      (callee : ∀ κ : Lft, Body calleeRet [(κ, [])] (calleeRet :: params.toList)
-        (argumentContext params signature.slots) fn [] [(κ, [])] signature.result (signature.external κ))
-      (tail : Body ret returnL (name :: scope) ((.var name, .function signature) :: T) next
+      (callee : ∀ (externalLifetime : scheme.Parameter) (call : Lft),
+        let signature := scheme.instantiate externalLifetime
+        Body calleeRet [(call, [])] (calleeRet :: params.toList)
+          (argumentContext params signature.slots) fn [] [(call, [])] signature.result (signature.external call))
+      (tail : Body ret returnL (name :: scope) ((.var name, .function scheme) :: T) next
         localCont current returnTy external) :
       Body ret returnL scope T
         (.letIn (.named name) (.recursive .anon (.named calleeRet :: (params.toList.map Binder.named)) fn) next)
@@ -440,21 +473,21 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
   callee. It receives the exact boxed result and residual context after the
   fresh call lifetime ends. Every borrow in the signature is a caller local. -/
   | letCall {ret returnL returnTy external current localCont n scope T rest fn out next}
-      (signature : FunctionSignature n) (args : Vector String n)
+      (scheme : FunctionScheme n) (externalLifetime : scheme.Parameter) (args : Vector String n)
       (fresh : out ∉ scope) (labelFresh : "_k" ∉ scope) (distinct : out ≠ "_k") (fnBound : fn ∈ scope)
       (bound : ∀ p ∈ args.toList, p ∈ scope)
-      (known : (.var fn, .function signature) ∈ T)
+      (known : (.var fn, .function scheme) ∈ T)
       (live : ∀ κ ∈ current.map Prod.fst, CallLifetime current κ external)
-      (borrowsLive : signature.borrowLifetimes ⊆ current.map Prod.fst)
-      (take : ExtractInputs T (argumentContext args signature.slots) rest)
-      (tail : Body ret returnL (out :: scope) ((.var out, .whole signature.result.contents) :: rest)
+      (borrowsLive : (scheme.instantiate externalLifetime).borrowLifetimes ⊆ current.map Prod.fst)
+      (take : ExtractInputs T (argumentContext args (scheme.instantiate externalLifetime).slots) rest)
+      (tail : Body ret returnL (out :: scope) ((.var out, .whole (scheme.instantiate externalLifetime).result.contents) :: rest)
         next localCont current returnTy external) :
       Body ret returnL scope T (Typing.letCall (.var fn) (args.toList.map Expr.var) (.named out) next)
         localCont current returnTy external
 
   /-- Frozen weakening for a persistent function value. -/
   | forgetFunction {ret returnL returnTy external current localCont n scope T rest p e}
-      {signature : FunctionSignature n} (take : Extract p (.function signature) T rest)
+      {scheme : FunctionScheme n} (take : Extract p (.function scheme) T rest)
       (tail : Body ret returnL scope rest e localCont current returnTy external) :
       Body ret returnL scope T e localCont current returnTy external
 
@@ -493,6 +526,10 @@ noncomputable def FunctionArgument.interp : FunctionArgument → PackedType GF
 noncomputable def FunctionSignature.interp {n : Nat} (signature : FunctionSignature n) : FunctionParams GF n :=
   ⟨signature.external, signature.args.map FunctionArgument.interp, signature.result.interp⟩
 
+noncomputable def FunctionScheme.interp {n : Nat} (scheme : FunctionScheme n)
+    (x : scheme.Parameter) : FunctionParams GF n :=
+  (scheme.instantiate x).interp
+
 noncomputable def Contents.own : Contents → Ownership GF
   | .uninit n => uninitOwnership n
   | .initialized ty => ty.interp.own
@@ -503,7 +540,7 @@ noncomputable def Slot.own : Slot → Ownership GF
   | .slice n ty => Borrow.ownPtrOwnership n ty.width ty.own
   | .unique κ ty => uniqOwnership κ ty.interp.own
   | .blockedBox _ ty => boxOwnership ty.width ty.interp.own
-  | .function signature => functionOwnership (fun _ : Unit => signature.interp)
+  | .function scheme => functionOwnership scheme.interp
 
 noncomputable def Slot.entry (slot : Slot) (p : Expr) : TypeCtxEntry GF :=
   match slot with

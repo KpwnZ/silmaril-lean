@@ -72,6 +72,11 @@ private theorem named_cont_binders (label : String) (params : List String) :
   change label :: Binder.names (params.map Binder.named) = _
   rw [named_binders]
 
+private def closureParameter {n : Nat} (scheme : FunctionScheme n) : scheme.Parameter :=
+  match scheme with
+  | .fixed _ => ()
+  | .forLifetime _ => static
+
 section Closure
 
 attribute [local simp] Expr.letIn Expr.isClosed Expr.areClosed Binder.names Binder.name?
@@ -116,6 +121,7 @@ theorem body_closed {ret returnL scope T e localCont L returnTy required} (deriv
   | contContext _ _ ih => exact ih
   | lifetimeContext _ _ ih => exact ih
   | newLifetime _ _ ih => simpa [Expr.Closed, newLifetimeExpr] using ih static
+  | newLifetimeWithAtom _ _ ih => simpa [Expr.Closed, newLifetimeExpr] using ih 1
   | endLifetime _ ih => simpa [Expr.Closed, endLifetimeExpr] using ih
   | jump retBound bound _ _ => simp [Expr.Closed, retBound, bound]
   | @jumpLocal ret returnL returnTy required L entryL localCont n scope T label slots args bound targetBound _ _ _ =>
@@ -131,8 +137,8 @@ theorem body_closed {ret returnL scope T e localCont L returnTy required} (deriv
   | packUnique dstBound srcBound _ _ ih => simpa [Expr.Closed, dstBound, srcBound] using ih
   | unpackUnique _ bound _ _ ih => simpa [Expr.Closed, bound] using ih
   | returnBox retBound bound _ => simp [Expr.Closed, retBound, bound]
-  | @letFunction _ _ _ _ _ _ _ scope _ _ calleeRet _ _ params _ _ _ _ _ _ calleeIH tailIH =>
-    have closed := closed_weaken _ (calleeIH static)
+  | @letFunction _ _ _ _ _ _ _ scope _ _ calleeRet _ _ params scheme _ _ _ _ _ calleeIH tailIH =>
+    have closed := closed_weaken _ (calleeIH (closureParameter scheme) static)
       (larger := calleeRet :: (params.toList ++ scope))
       (by
         intro x member
@@ -141,7 +147,7 @@ theorem body_closed {ret returnL scope T e localCont L returnTy required} (deriv
         · exact List.mem_cons_of_mem _ (List.mem_append_left _ member))
     simpa [Expr.Closed, List.filterMap_map, Function.comp_def] using
       Bool.and_eq_true_iff.mpr ⟨tailIH, closed⟩
-  | @letCall _ _ _ _ _ _ _ scope _ _ fn out next _ args _ _ _ fnBound bound _ _ _ _ _ ih =>
+  | @letCall _ _ _ _ _ _ _ scope _ _ fn out next _ _ args _ _ _ fnBound bound _ _ _ _ _ ih =>
     apply let_cont_closed (params := [out])
     · exact closed_weaken _ ih (fun _ mem => List.mem_cons_of_mem _ mem)
     · have argClosed : Expr.areClosed ("_k" :: scope) (args.toList.map Expr.var) = true := by
@@ -1174,6 +1180,15 @@ theorem call_lifetime_interp (E : ExternalCtx) {required : ExternalCtx} {L : Loc
     imod Hback $$ Htok with Htok
     iapply Hreturn $$ Htok
 
+theorem instantiated_borrow_lifetimes {n : Nat} (signature : FunctionSignature n Unit) (κ : Lft) :
+    ((FunctionScheme.forLifetime signature).instantiate κ).borrowLifetimes =
+      signature.borrowLifetimes.map (fun _ => κ) := by
+  have lifetime (arg : FunctionArgument Unit) :
+      (arg.mapLifetime (fun _ => κ)).lifetime = arg.lifetime.map (fun _ => κ) := by
+    cases arg <;> rfl
+  simp only [FunctionScheme.instantiate, FunctionSignature.borrowLifetimes, Vector.toList_map, List.filterMap_map,
+    List.map_append, List.map_filterMap, Function.comp_def, lifetime, Option.toList_map]
+
 theorem call_external_sat {n : Nat} (signature : FunctionSignature n) (E : ExternalCtx) (L : LocalCtx)
     (borrowsLive : signature.borrowLifetimes ⊆ L.map Prod.fst) (fresh : Lft) :
     ExternalCtxSat (GF := GF) (callExternal E (L.map Prod.fst) fresh) L (signature.external fresh) := by
@@ -1186,51 +1201,53 @@ theorem call_external_sat {n : Nat} (signature : FunctionSignature n) (E : Exter
   iapply external_subset included $$ HE
 
 private theorem closed_function_instruction {n : Nat} (E : ExternalCtx) (L : LocalCtx)
-    (signature : FunctionSignature n) (ret : String) (params : Vector String n) (body : Expr)
+    (scheme : FunctionScheme n) (ret : String) (params : Vector String n) (body : Expr)
     (closed : body.Closed (Binder.names (.anon :: .named ret :: (params.map Binder.named).toList)))
-    (checked : ∀ (κ : Lft) (k : Value) (args : Vector Value n),
+    (checked : ∀ (x : scheme.Parameter) (κ : Lft) (k : Value) (args : Vector Value n),
+      let signature := scheme.instantiate x;
       ⊢ typedBody (signature.external κ) [(κ, [])] [returnEntry [(κ, [])] k signature.result]
         (ownedInputs (GF := GF) signature.slots args)
         (functionBody .anon (.named ret) (params.map Binder.named) body closed k args)) :
     ⊢ typedInstruction E L []
       (.recursive .anon (.named ret :: (params.map Binder.named).toList) body)
-      (fun v => [.hasty v.toExpr (Slot.function signature).own]) := by
+      (fun v => [.hasty v.toExpr (Slot.function scheme).own]) := by
   let f := Value.recursive .anon (.named ret :: (params.map Binder.named).toList) body closed
-  have checked' (_ : Unit) (κ : Lft) (k : Value) (args : Vector Value n) :
-      ⊢ typedBody (signature.external κ) [(κ, [])] [returnCont κ k (packedBox (signature.interp (GF := GF)).result)]
-        (functionInputs signature.interp args)
+  let fp := scheme.interp (GF := GF)
+  have checked' (x : scheme.Parameter) (κ : Lft) (k : Value) (args : Vector Value n) :
+      ⊢ typedBody ((fp x).external κ) [(κ, [])] [returnCont κ k (packedBox (fp x).result)]
+        (functionInputs (fp x) args)
         (functionBody .anon (.named ret) (params.map Binder.named) body closed k args) := by
+    change ⊢ typedBody _ _ _ (functionInputs (scheme.instantiate x).interp args) _
     rw [function_inputs_interp]
-    exact checked κ k args
+    exact checked x κ k args
   iunfold typedInstruction
   iintro %tid _ _ Hpool HL _
   iapply wp_value (show Language.IntoVal
     (Expr.recursive .anon (.named ret :: (params.map Binder.named).toList) body) f from ⟨rfl⟩)
   iframe Hpool HL
-  iapply (type_ctx_value tid f (Slot.function signature).own).mpr
-  have own : ⊢ (Slot.function signature).own tid [f] :=
-    function_value_own (fun _ : Unit => signature.interp) .anon (.named ret)
-      (params.map Binder.named) body closed checked' tid
+  iapply (type_ctx_value tid f (Slot.function scheme).own).mpr
+  have own : ⊢ (Slot.function scheme).own tid [f] :=
+    function_value_own fp .anon (.named ret) (params.map Binder.named) body closed checked' tid
   iapply own
 
 private theorem typed_let_call {n : Nat} (E : ExternalCtx) {required : ExternalCtx} (L : LocalCtx) (C : ContCtx GF)
     (T rest : TypeCtx GF) (p : Expr) (ps : List Expr) (length : n = ps.length)
-    (signature : FunctionSignature n) (out : String) (next : Expr)
+    (scheme : FunctionScheme n) (x : scheme.Parameter) (out : String) (next : Expr)
     (closed : next.Closed [out]) (closedP : p.Closed [])
     (closedPs : ∀ path ∈ ps, path.Closed [])
-    (known : .hasty p (Slot.function signature).own ∈ T)
+    (known : .hasty p (Slot.function scheme).own ∈ T)
     (available : required ⊆ E)
     (alive : ∀ κ ∈ L.map Prod.fst, CallLifetime L κ required)
-    (borrowsLive : signature.borrowLifetimes ⊆ L.map Prod.fst)
-    (extract : TypeCtxExtractCtx E L (callPathInputs signature.interp ps) T rest) :
-    (∀ r : Value, typedBody E L C (.hasty r.toExpr (Slot.whole signature.result.contents).own :: rest)
+    (borrowsLive : (scheme.instantiate x).borrowLifetimes ⊆ L.map Prod.fst)
+    (extract : TypeCtxExtractCtx E L (callPathInputs (scheme.instantiate x).interp ps) T rest) :
+    (∀ r : Value, typedBody E L C (.hasty r.toExpr (Slot.whole (scheme.instantiate x).result.contents).own :: rest)
       (Expr.substBinder (.named out) r.toExpr next)) ⊢
       typedBody E L C T (Typing.letCall p ps (.named out) next) := by
   subst n
   rw [← packed_box_argument]
-  exact type_letcall () E L C T rest p ps (fun _ : Unit => signature.interp) (.named out) next
-    closed closedP closedPs known (fun κ mem => call_lifetime_interp E available (alive κ mem))
-    (call_external_sat signature E L borrowsLive) extract
+  exact type_letcall x E L C T rest p ps scheme.interp
+    (.named out) next closed closedP closedPs known (fun κ mem => call_lifetime_interp E available (alive κ mem))
+    (call_external_sat (scheme.instantiate x) E L borrowsLive) extract
 
 private theorem typed_under_binder {returnTy : FunctionArgument} (E : ExternalCtx) (L : LocalCtx) {returnL : LocalCtx} (ret : String)
     (localCont : LocalTargets) (C : ContCtx GF)
@@ -1464,6 +1481,13 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
       (scope_after env names (body_closed (tail static)))
     iintro %κ
     exact ih κ E available C env names matching pathsBound
+  | @newLifetimeWithAtom ret returnL returnTy required L localCont scope T next parents tail ih =>
+    rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]),
+      close_closed env newLifetimeExpr (by rfl)]
+    iapply type_newlft_with_atom E L C (Context.interp env T) parents (env.close next)
+      (scope_after env names (body_closed (tail 1)))
+    iintro %a
+    exact ih a E available C env names matching pathsBound
   | @endLifetime ret returnL returnTy required L localCont scope T next κ parents tail ih =>
     rw [close_let env .anon _ _ (by simp [Binder.names, Binder.name?]),
       close_closed env endLifetimeExpr (by rfl)]
@@ -1612,16 +1636,18 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     iapply typed_body_tctx_incl E returnL C extract
     exact typed_body_jump E C target args present
   | @letFunction ret returnL returnTy required L localCont n scope T name calleeRet fn next
-      params signature fresh distinct returnFresh callee tail calleeIH tailIH =>
+      params scheme fresh distinct returnFresh callee tail calleeIH tailIH =>
     have closed : fn.Closed (Binder.names (.anon :: .named calleeRet :: (params.map Binder.named).toList)) := by
       rw [Vector.toList_map]
       change fn.Closed (Binder.names (.named calleeRet :: params.toList.map Binder.named))
       rw [named_cont_binders]
-      exact body_closed (callee static)
-    have checked (κ : Lft) (k : Value) (args : Vector Value n) :
+      exact body_closed (callee (closureParameter scheme) static)
+    have checked (x : scheme.Parameter) (κ : Lft) (k : Value) (args : Vector Value n) :
+        let signature := scheme.instantiate x;
         ⊢ typedBody (signature.external κ) [(κ, [])] [returnEntry [(κ, [])] k signature.result]
           (ownedInputs (GF := GF) signature.slots args)
           (functionBody .anon (.named calleeRet) (params.map Binder.named) fn closed k args) := by
+      let signature := scheme.instantiate x
       let argEnv : Environment := (params.zip args).toList.reverse
       have argNames : argEnv.names.Perm params.toList := by
         rw [argument_names]
@@ -1635,7 +1661,7 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
         have argValue : argEnv.close (.var params[i]) = args[i].toExpr :=
           close_parameter [] params args distinct (by simp [Environment.names]) i hi
         rw [close_extend, argValue, value_fixed]
-      have typed := calleeIH κ (signature.external κ) (fun _ h => h) _ (argEnv ++ [(calleeRet, k)])
+      have typed := calleeIH x κ (signature.external κ) (fun _ h => h) _ (argEnv ++ [(calleeRet, k)])
         (extended_names argEnv calleeRet k argNames) (.nil continuation)
         (argument_paths params signature.slots (fun p mem => List.mem_cons_of_mem _ mem))
       rw [argument_context_interp _ _ _ _ values, ← instantiate_function calleeRet params fn closed k args] at typed
@@ -1644,13 +1670,13 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
       simpa [Expr.Closed, Expr.isClosed] using closed
     rw [close_let env _ _ _ (fresh_for_let env names fresh), ← Vector.toList_map, close_closed env _ closedValue]
     iapply type_let E L C (Context.interp env T) (Context.interp env T) []
-      (fun v => [.hasty v.toExpr (Slot.function signature).own]) (.named name) _ (env.close next)
+      (fun v => [.hasty v.toExpr (Slot.function scheme).own]) (.named name) _ (env.close next)
       (close_for_binder env name names (body_closed tail))
-      (closed_function_instruction E L signature calleeRet params fn closed checked)
+      (closed_function_instruction E L scheme calleeRet params fn closed checked)
       (tctx_extract_ctx_nil E L _)
-    exact typed_under_binder E L ret localCont C env scope name T (.function signature)
+    exact typed_under_binder E L ret localCont C env scope name T (.function scheme)
       next names matching pathsBound fresh rfl (tailIH E available C)
-  | @letCall ret returnL returnTy required L localCont n scope T rest fn out next signature args
+  | @letCall ret returnL returnTy required L localCont n scope T rest fn out next scheme x args
       fresh labelFresh distinct fnBound bound known alive borrowsLive take tail ih =>
     rw [close_let_call env _ _ _ _ names fresh labelFresh distinct]
     have closedP := scope_after env names (path_closed (.var fnBound))
@@ -1659,16 +1685,17 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
       rw [List.map_map] at mem
       obtain ⟨x, inArgs, rfl⟩ := List.mem_map.mp mem
       exact scope_after env names (path_closed (.var (bound x inArgs)))
-    have memFn : .hasty (env.close (.var fn)) (Slot.function signature).own ∈
+    have memFn : .hasty (env.close (.var fn)) (Slot.function scheme).own ∈
         Context.interp (GF := GF) env T :=
       List.mem_map_of_mem (f := fun a : Expr × Slot => a.2.entry (env.close a.1)) known
+    let signature := scheme.instantiate x
     have extract := extract_inputs_frame_interp (GF := GF) E L env take
     rw [← call_paths_interp signature env args] at extract
-    iapply typed_let_call E L C _ _ _ _ (by simp) signature out (env.close next)
+    iapply typed_let_call E L C _ _ _ _ (by simp) scheme x out (env.close next)
       (close_for_binder env out names (body_closed tail)) closedP closedPs memFn available alive borrowsLive extract
     exact typed_under_binder E L ret localCont C env scope out rest (.whole signature.result.contents)
       next names matching (inputs_frame_bound take pathsBound) fresh rfl (ih E available C)
-  | @forgetFunction ret returnL returnTy required L localCont n scope T rest p e signature take tail ih =>
+  | @forgetFunction ret returnL returnTy required L localCont n scope T rest p e scheme take tail ih =>
     have extract := extract_interp (GF := GF) E L env take
     iapply typed_body_tctx_incl E L C (tctx_incl_trans E L extract (tctx_drop_head E L _ _))
     exact ih E available C env names matching (extract_rest_bound take pathsBound)

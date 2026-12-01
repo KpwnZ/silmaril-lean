@@ -132,6 +132,30 @@ theorem call_lifetime_interp (E : ExternalCtx) {required : ExternalCtx} {L : Loc
     LocalLifetimeAlive (GF := GF) E L κ :=
   Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.call_lifetime_interp E available proof
 
+/-- The bound lifetime is substituted in the ordered argument and result
+lifetime list used by `FP_wf`. -/
+theorem instantiated_borrow_lifetimes {n : Nat} (signature : FunctionSignature n Unit) (κ : Lft) :
+    ((FunctionScheme.forLifetime signature).instantiate κ).borrowLifetimes =
+      signature.borrowLifetimes.map (fun _ => κ) :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.instantiated_borrow_lifetimes signature κ
+
+/-- Frozen `FP_wf` contributes one fresh-to-selected edge for each bound
+unique input or result, retaining the signature order and multiplicity. -/
+theorem instantiated_external {n : Nat} (signature : FunctionSignature n Unit) (κ call : Lft) :
+    ((FunctionScheme.forLifetime signature).instantiate κ).external call =
+      signature.borrowLifetimes.map (fun _ => (call, κ)) := by
+  simp only [FunctionSignature.external, instantiated_borrow_lifetimes, List.map_map]
+  rfl
+
+/-- Instantiating a bound unique result with a lifetime absent from the
+caller fails the same call-site witness as a fixed result. -/
+theorem instantiated_result_rejects_fresh {n : Nat} {signature : FunctionSignature n Unit}
+    {L : LocalCtx} {call : Lft} {ty : Layout} (fresh : call ∉ L.map Prod.fst)
+    (result : signature.result = .unique () ty) :
+    ¬ ((FunctionScheme.forLifetime signature).instantiate call).borrowLifetimes ⊆ L.map Prod.fst :=
+  FunctionSignature.call_local_result_rejected (ty := ty) fresh
+    (by simp [FunctionScheme.instantiate, FunctionArgument.mapLifetime, result])
+
 /-- The frozen caller's fresh-to-local edges satisfy the signature's fresh-to-signature edges. -/
 theorem call_external_sat {n : Nat} (signature : FunctionSignature n) (E : ExternalCtx) (L : LocalCtx)
     (borrowsLive : signature.borrowLifetimes ⊆ L.map Prod.fst) (fresh : Lft) :
