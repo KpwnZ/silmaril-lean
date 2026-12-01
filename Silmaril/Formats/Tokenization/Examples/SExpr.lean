@@ -132,8 +132,7 @@ theorem reduct_eq : Model.reduct renamingHom tgtModel = srcModel := by
   show (⟨tgtModel.family ∘ renamingHom.rename⟩ : Model srcSig) = srcModel
   congr 1
   funext t bs
-  show (bs = encFin3 (toFin3 t)) = (bs = encSExpr t)
-  simp [encFin3_toFin3]
+  cases t <;> rfl
 
 /-! ## Sentences and satisfaction -/
 
@@ -267,8 +266,7 @@ def phiA : Sen boolSig := ([true], [(1 : UInt8)])
 
 /-- After collapsing, premise and conclusion are the same B-sentence. -/
 theorem col_eq :
-    (corridor colHom).sen phiA = (corridor colHom).sen ([false], [(1 : UInt8)]) := by
-  simp [corridor, Sen.map, colHom]
+    (corridor colHom).sen phiA = (corridor colHom).sen ([false], [(1 : UInt8)]) := rfl
 
 /-- `col(Γ) ⊨_B col(φ)` — trivially, since `col(φ) ∈ col(Γ)`. -/
 theorem collapse_B_entails :
@@ -292,8 +290,9 @@ theorem contraModel_sat_gamma : Sat contraModel ([false], [(1 : UInt8)]) :=
 /-- `contraModel` does not satisfy the conclusion `phiA = ⟨[true], [(1 : UInt8)]⟩`.
 Unfolds `Sat` to `lift`, destructs the existential, extracts `true = false`. -/
 theorem contraModel_not_sat_phi : ¬ Sat contraModel phiA := by
-  intro ⟨_, _, hprop⟩
-  exact absurd hprop.1.1 (by decide)
+  rintro ⟨_, _, hf, _, _⟩
+  simp only [contraModel] at hf
+  exact absurd hf.1 (by decide)
 
 /-- **Entailment reflection fails**: `¬ Γ ⊨_A φ`, witnessed by `contraModel`. -/
 theorem collapse_A_not_entails :
@@ -301,7 +300,7 @@ theorem collapse_A_not_entails :
   intro h
   apply contraModel_not_sat_phi
   exact h (Discrete.mk contraModel) (fun ψ hψ => by
-    simp only [gammaA, Set.mem_singleton_iff] at hψ
+    simp only [gammaA] at hψ
     subst hψ
     exact contraModel_sat_gamma)
 
