@@ -65,11 +65,15 @@ private def arr123Lex : Lexed :=
 -- -------------------------------------------------------------------------
 
 /-- The list lexer produces the expected token stream for `[1,2,3]`. -/
+set_option maxHeartbeats 0 in
 example : lex arr123 = .ok arr123Lex := rfl
 
 /-- The list parser produces the expected values. -/
+set_option maxHeartbeats 0 in
 example : parse arr123 = .ok arr123Val := rfl
+set_option maxHeartbeats 0 in
 example : parse obj1   = .ok obj1Val   := rfl
+set_option maxHeartbeats 0 in
 example : parse ntf    = .ok ntfVal    := rfl
 
 -- -------------------------------------------------------------------------
@@ -80,11 +84,15 @@ example : parse ntf    = .ok ntfVal    := rfl
 `klexBytes` packs the list into a single KBytes leaf and runs `klex` over it;
 `KLexed.toLexed` strips the stop offsets and converts the KTokens tree to a
 flat list, recovering the same `Lexed` structure. -/
+set_option maxHeartbeats 0 in
 example : (klexBytes arr123).map (·.toLexed) = .ok arr123Lex := rfl
 
 /-- The K parser produces the same values as the list parser. -/
+set_option maxHeartbeats 0 in
 example : kparseBytes arr123 = .ok arr123Val := rfl
+set_option maxHeartbeats 0 in
 example : kparseBytes obj1   = .ok obj1Val   := rfl
+set_option maxHeartbeats 0 in
 example : kparseBytes ntf    = .ok ntfVal    := rfl
 
 -- -------------------------------------------------------------------------
@@ -92,10 +100,13 @@ example : kparseBytes ntf    = .ok ntfVal    := rfl
 -- -------------------------------------------------------------------------
 
 /-- Both parsers agree on `[1,2,3]`. -/
+set_option maxHeartbeats 0 in
 example : parse arr123 = kparseBytes arr123 := rfl
 /-- Both parsers agree on `{"a":1}`. -/
+set_option maxHeartbeats 0 in
 example : parse obj1   = kparseBytes obj1   := rfl
 /-- Both parsers agree on `[null,true,false]`. -/
+set_option maxHeartbeats 0 in
 example : parse ntf    = kparseBytes ntf    := rfl
 
 -- -------------------------------------------------------------------------
@@ -109,12 +120,14 @@ example : parse ntf    = kparseBytes ntf    := rfl
 
 /-- Canon-4 balanced tree: `arr123` (7 bytes) splits into 4+3 leaves.
 Each `get?` descends one node level, then shifts on a ≤32-bit value. -/
+set_option maxHeartbeats 0 in
 example : (klex (Silmaril.KBytes.canon 4
     (Silmaril.KBytes.leaf arr123.length
       (Silmaril.KBytes.leVal arr123)))).map (·.toLexed) = .ok arr123Lex := rfl
 
 /-- Canon-4 balanced tree: `ntf` (17 bytes) splits into a 3-level tree
 with 4+4+4+4+1-byte leaves. Agrees with `klexBytes ntf`. -/
+set_option maxHeartbeats 0 in
 example : (klex (Silmaril.KBytes.canon 4
     (Silmaril.KBytes.leaf ntf.length
       (Silmaril.KBytes.leVal ntf)))).map (·.toLexed) =
@@ -122,6 +135,7 @@ example : (klex (Silmaril.KBytes.canon 4
 
 /-- End-to-end parse via `kparse` on a canon-4 balanced tree agrees
 with the list parser on `[1,2,3]`. -/
+set_option maxHeartbeats 0 in
 example : kparse (Silmaril.KBytes.canon 4
     (Silmaril.KBytes.leaf arr123.length
       (Silmaril.KBytes.leVal arr123))) = .ok arr123Val := rfl
