@@ -75,7 +75,7 @@ private theorem named_cont_binders (label : String) (params : List String) :
 private def closureParameter {n : Nat} (scheme : FunctionScheme n) : scheme.Parameter :=
   match scheme with
   | .fixed _ => ()
-  | .forLifetime _ => static
+  | .forLifetimes (m := m) _ => Vector.replicate m static
 
 section Closure
 
@@ -1180,14 +1180,28 @@ theorem call_lifetime_interp (E : ExternalCtx) {required : ExternalCtx} {L : Loc
     imod Hback $$ Htok with Htok
     iapply Hreturn $$ Htok
 
-theorem instantiated_borrow_lifetimes {n : Nat} (signature : FunctionSignature n Unit) (κ : Lft) :
-    ((FunctionScheme.forLifetime signature).instantiate κ).borrowLifetimes =
-      signature.borrowLifetimes.map (fun _ => κ) := by
-  have lifetime (arg : FunctionArgument Unit) :
-      (arg.mapLifetime (fun _ => κ)).lifetime = arg.lifetime.map (fun _ => κ) := by
+theorem instantiated_borrow_lifetimes {n m : Nat}
+    (signature : FunctionSignature n (LifetimeRef m)) (selected : Vector Lft m) :
+    ((FunctionScheme.forLifetimes signature).instantiate selected).borrowLifetimes =
+      signature.borrowLifetimes.map (LifetimeRef.resolve selected) := by
+  have lifetime (arg : FunctionArgument (LifetimeRef m)) :
+      (arg.mapLifetime (LifetimeRef.resolve selected)).lifetime =
+        arg.lifetime.map (LifetimeRef.resolve selected) := by
     cases arg <;> rfl
   simp only [FunctionScheme.instantiate, FunctionSignature.borrowLifetimes, Vector.toList_map, List.filterMap_map,
     List.map_append, List.map_filterMap, Function.comp_def, lifetime, Option.toList_map]
+
+theorem instantiated_result_rejects_mismatch {n m : Nat} {signature : FunctionSignature n (LifetimeRef m)}
+    (selected : Vector Lft m) {p : Expr} {i j : Fin m} {ty : Layout}
+    (result : signature.result = .unique (.bound i) ty) (different : selected[i] ≠ selected[j]) :
+    ¬ Extract p (.whole ((FunctionScheme.forLifetimes signature).instantiate selected).result.contents)
+      [(p, .whole (.unique selected[j] ty))] [] := by
+  intro take
+  simp only [FunctionScheme.instantiate, result, FunctionArgument.mapLifetime, LifetimeRef.resolve,
+    FunctionArgument.contents] at take
+  have member := extract_boxed_unique_mem take
+  have same : selected[i] = selected[j] := by simpa using member
+  exact different same
 
 theorem call_external_sat {n : Nat} (signature : FunctionSignature n) (E : ExternalCtx) (L : LocalCtx)
     (borrowsLive : signature.borrowLifetimes ⊆ L.map Prod.fst) (fresh : Lft) :

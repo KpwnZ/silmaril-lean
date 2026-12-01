@@ -109,7 +109,7 @@ def returnedBorrowBody : Expr :=
 
 /-- Both boxes mention the same bound external borrow lifetime. -/
 def lifetimeRoundTrip : FunctionScheme 1 :=
-  .forLifetime ⟨#v[.unique () (.sum [.unit])], .unique () (.sum [.unit])⟩
+  .forLifetimes (m := 1) ⟨#v[.unique (.bound 0) (.sum [.unit])], .unique (.bound 0) (.sum [.unit])⟩
 
 def useInstantiatedResult (result view : String) (next : Expr) : Expr :=
   .letIn (.named view) (.read .na1 (.var result)) <|
@@ -137,6 +137,62 @@ def lifetimeInstantiationBody : Expr :=
   .letIn .anon (deleteExpr 1 (.var "rightOwner")) <|
   Typing.letCall (.var "roundTrip") [.var "leftArg"] (.named "leftResult") <|
   useInstantiatedResult "leftResult" "leftView" <|
+  .letIn .anon endLifetimeExpr <|
+  .letIn .anon (deleteExpr 1 (.var "leftOwner")) <|
+  .letIn (.named "unit") (newExpr 0) <|
+  .app (.var "return") [.var "unit"]
+
+/-- The result repeats the first lifetime index of the two-input signature. -/
+def indexedBorrowSignature : FunctionSignature 2 (LifetimeRef 2) :=
+  ⟨#v[.unique (.bound 0) (.sum [.unit]), .unique (.bound 1) (.sum [.unit])],
+    .unique (.bound 0) (.sum [.unit])⟩
+
+def indexedBorrowScheme : FunctionScheme 2 :=
+  .forLifetimes indexedBorrowSignature
+
+theorem indexed_borrow_external (left right call : Lifetime.Lft) :
+    (indexedBorrowScheme.instantiate #v[left, right]).external call =
+      [(call, left), (call, right), (call, left)] := by
+  simp [indexedBorrowScheme, indexedBorrowSignature, FunctionScheme.instantiate, FunctionArgument.mapLifetime,
+    LifetimeRef.resolve, FunctionSignature.external, FunctionSignature.borrowLifetimes, FunctionArgument.lifetime]
+
+/-- A fixed lifetime and repeated bound position contribute edges in the
+signature's order, even when the bound indices occur out of order. -/
+theorem mixed_borrow_external (left right fixed call : Lifetime.Lft) :
+    let signature : FunctionSignature 3 (LifetimeRef 2) :=
+      ⟨#v[.unique (.bound 1) .unit, .unique (.fixed fixed) .unit, .unique (.bound 0) .unit],
+        .unique (.bound 1) .unit⟩
+    ((FunctionScheme.forLifetimes signature).instantiate #v[left, right]).external call =
+      [(call, right), (call, fixed), (call, left), (call, right)] := by
+  simp [FunctionScheme.instantiate, FunctionArgument.mapLifetime, LifetimeRef.resolve,
+    FunctionSignature.external, FunctionSignature.borrowLifetimes, FunctionArgument.lifetime]
+
+/-- Read and discharge the other borrow, then return the selected box intact. -/
+def indexedBorrowFunctionBody : Expr :=
+  useInstantiatedResult "otherInput" "otherView" <|
+  .app (.var "calleeReturn") [.var "selectedInput"]
+
+/-- Select index zero from the explicit vector while the index-one lifetime
+heads the caller context. Ending that shorter lifetime leaves the selected
+borrow's owner blocked until its own end. -/
+def indexedBorrowCallBody : Expr :=
+  .letIn (.named "selectFirst")
+    (.recursive .anon [.named "calleeReturn", .named "selectedInput", .named "otherInput"]
+      indexedBorrowFunctionBody) <|
+  .letIn (.named "leftOwner") (newExpr 1) <|
+  .letIn .anon (sumUnitExpr 0 (.var "leftOwner")) <|
+  .letIn (.named "rightOwner") (newExpr 1) <|
+  .letIn .anon (sumUnitExpr 0 (.var "rightOwner")) <|
+  .letIn .anon newLifetimeExpr <|
+  .letIn (.named "leftArg") (newExpr 1) <|
+  .letIn .anon (.write .na1 (.var "leftArg") (.var "leftOwner")) <|
+  .letIn .anon newLifetimeExpr <|
+  .letIn (.named "rightArg") (newExpr 1) <|
+  .letIn .anon (.write .na1 (.var "rightArg") (.var "rightOwner")) <|
+  Typing.letCall (.var "selectFirst") [.var "leftArg", .var "rightArg"] (.named "result") <|
+  useInstantiatedResult "result" "selectedView" <|
+  .letIn .anon endLifetimeExpr <|
+  .letIn .anon (deleteExpr 1 (.var "rightOwner")) <|
   .letIn .anon endLifetimeExpr <|
   .letIn .anon (deleteExpr 1 (.var "leftOwner")) <|
   .letIn (.named "unit") (newExpr 0) <|
