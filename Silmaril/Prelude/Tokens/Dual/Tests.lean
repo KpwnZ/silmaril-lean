@@ -42,4 +42,18 @@ example : grown.getByByte? 7 = some ('f', 4) := by decide +kernel
 example : grown.getByByte? 10 = some ('f', 4) := by decide +kernel
 example : grown.getByByte? 11 = none := by decide +kernel
 
+-- ofKTokens: lift a KTokens with a width function
+-- Use the existing KTokens API (KTokens is KDTokens without byte caching)
+-- Here we build a small sequence inline via ofList for the lifted test.
+private def fromWidths : KDTokens Char :=
+  KDTokens.ofList [('x', 3), ('y', 0), ('z', 2)]
+
+example : fromWidths.size = 3 := by decide +kernel
+example : fromWidths.byteSpan = 5 := by decide +kernel
+example : fromWidths.getByToken? 1 = some ('y', 0) := by decide +kernel
+-- 'y' is zero-width: byte offset 3 goes straight to 'z'
+example : fromWidths.getByByte? 3 = some ('z', 2) := by decide +kernel
+-- listGetByByte? agrees at the same offset
+example : KDTokens.listGetByByte? fromWidths.toList 3 = some ('z', 2) := by decide +kernel
+
 end Silmaril.KDTokens.Tests
