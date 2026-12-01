@@ -1,0 +1,65 @@
+release = "8.12.0"
+commit = "215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2"
+reference = "docs/projects/redis-c1/reference.json"
+scope = "semantic-only"
+routed = false
+c_refinement = false
+observation = ["logical reply", "typed store including complete HLL bytes"]
+outside_observation = ["allocation", "object identity", "expiry", "dirty counters", "notifications", "propagation"]
+
+[sources."src/hyperloglog.c"]
+sha256 = "250a59b93ef0e0017f2ef529c0aff421df03660741adaa830a5316a19d6d1bb4"
+lines = ["191-192", "698-944", "960-998", "1043-1122", "1325-1386", "1608-1638", "1696-1877"]
+
+[sources."src/commands/pfcount.json"]
+sha256 = "d7dae8a84e8642fc11b519863c54789a424084300e117cef537ce38c96bd93db"
+
+[sources."src/commands/pfmerge.json"]
+sha256 = "073d4de2e46dc47206128b245831c3748fb3727389e4aaf91d482dade87ee8fd"
+
+[sources."src/config.c"]
+sha256 = "bf63952777c693589acb43897bf2ed35f3c652acb1012ae815b804fef3246dff"
+lines = ["4412"]
+
+[sources."tests/unit/hyperloglog.tcl"]
+sha256 = "4a3a1979fab3c6e842cfaa5d4e3866560764b47809ba29ed670780bec9ab871b"
+lines = ["28-40", "113-202", "232-348", "356-365"]
+
+[semantics.pfcount_single]
+form = "PFCOUNT key"
+success = ["missing key", "valid HLL header and cache hit, regardless of payload", "valid HLL with an invalidated cache and all registers zero"]
+cache_hit = "Return the unsigned little-endian bytes 8 through 15 when bit 63 is clear."
+zero_cache_fill = "Replace bytes 8 through 15 with zeros. In Redis the all-zero histogram gives sigma(1) = infinity and the rounded estimate is zero."
+outside_scope = ["nonzero cache misses", "uncached sparse payloads outside signed int length"]
+
+[semantics.pfcount_multiple]
+form = "PFCOUNT key second [key ...]"
+success = "The register-wise union is all zero."
+input = "Ignore caches. Treat missing keys as zero. Validate and join every present input in order."
+outside_scope = ["nonzero union estimates"]
+
+[semantics.pfmerge]
+form = "PFMERGE destination [source ...]"
+success = "OK and a destination string, creating an empty sparse string even when every key is missing."
+input = "Read the destination first, then the remaining sources on the original store. Join ranks by maximum."
+writeback = "Any dense input forces dense output. Otherwise write nonzero maxima in ascending register order using the same sparse-growth boundary as PFADD. Set the destination cache invalidation bit and preserve its lower cached bits and reserved bytes."
+sparse_max_bytes = "Fixed LP64 hll-sparse-max-bytes from 0 through 2^63 - 1."
+
+[semantics.validation]
+errors = ["non-string WRONGTYPE", "invalid HLL-header WRONGTYPE", "definite sparse INVALIDOBJ"]
+sparse = "Complete opcodes must span exactly 16384 registers. Strictly invalid inputs that would succeed with a terminal XZERO reading the SDS terminator have no modeled transition, except on a cache hit that bypasses payload validation."
+dense = "Header-valid strings have exactly 12288 packed bytes."
+dirtying = "Redis increments dirty for successful single-key cache fills and for every successful merge. Validation errors leave logical key/value bytes unchanged. A single-key cache miss may unshare before detecting corruption."
+
+[lean]
+definitions = "Silmaril/Servers/Redis/Data/HyperLogLog/CountMerge/Defs.lean"
+theorems = "Silmaril/Servers/Redis/Data/HyperLogLog/CountMerge/Thms.lean"
+checks = "lake build --wfail +Silmaril.Servers.Redis.Data.HyperLogLog.CountMerge.Checks"
+
+[ordinary_oracle]
+kind = "independent runtime probes"
+compares_lean_output = false
+platform = "linux/amd64"
+image = "docker.io/library/redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"
+checks = "python3 -B tests/servers/redis-data/probe_hll_count_merge.py"
+groups = ["counts", "errors", "merges", "thresholds"]
