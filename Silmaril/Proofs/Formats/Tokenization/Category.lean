@@ -86,9 +86,9 @@ theorem seqComp_assoc (P Q R : Bytes → Prop) :
        (∃ l qr, P l ∧ (∃ q r, Q q ∧ R r ∧ qr = q ++ r) ∧ bs = l ++ qr)
   constructor
   · rintro ⟨lr, r, ⟨l, m, hP, hQ, rfl⟩, hR, rfl⟩
-    exact ⟨l, m ++ r, hP, ⟨m, r, hQ, hR, rfl⟩, (List.append_assoc l m r).symm⟩
+    exact ⟨l, m ++ r, hP, ⟨m, r, hQ, hR, rfl⟩, List.append_assoc l m r⟩
   · rintro ⟨l, qr, hP, ⟨q, r, hQ, hR, rfl⟩, rfl⟩
-    exact ⟨l ++ q, r, ⟨l, q, hP, hQ, rfl⟩, hR, List.append_assoc l q r⟩
+    exact ⟨l ++ q, r, ⟨l, q, hP, hQ, rfl⟩, hR, (List.append_assoc l q r).symm⟩
 
 /-- `lift R []` is the identity of `seqComp`: it accepts only the empty bytestring. -/
 @[simp] theorem lift_nil_seqComp {Token : Type} (R : Family Token) :
