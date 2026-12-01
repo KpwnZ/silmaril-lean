@@ -1,8 +1,8 @@
 # Redis C1 Stage B2: clocked wire argv, unbatched replay, and clean EXEC
 
-> **Landing status (draft documentation — not yet merged on `main`):**
-> Stage B2 is split across two open code pull requests plus one runtime-control
-> regression already on `main`:
+> **Landing status (draft documentation — Stage B2B not yet merged on `main`):**
+> Stage B2 is split across two code pull requests plus one runtime-control
+> regression:
 >
 > - **Stage B1 (merged on `main`):** [PR #6803](https://github.com/hiloopai/silmaril-lean/pull/6803)
 >   (merge commit `5656e19e52c641bb889e93ceac810ae6294873ad`) — typed
@@ -13,17 +13,18 @@
 >   `4ad0464727d28cd6fc134761169491e708d65dc3`) — standalone RESP2 probe
 >   [`tests/servers/redis-data/probe_wire_clocked_exec.py`][probe-exec] on the
 >   pinned Redis OSS 8.12.0 image.
-> - **Stage B2A (open PR — not merged):** [PR #6810](https://github.com/hiloopai/silmaril-lean/pull/6810)
->   (reviewed at head `0109f03d6707d89e062b74ef03eba6be72754086`, base `main`) —
->   `ClockedArgv`, `WireHistory.Clocked`, and `WireHistory.Clocked.Overlap`.
+> - **Stage B2A (merged on `main`):** [PR #6810](https://github.com/hiloopai/silmaril-lean/pull/6810)
+>   (merge commit `265082ef458d6a6a9ed461bdfc1a820624200761`, PR head
+>   `0109f03d6707d89e062b74ef03eba6be72754086`) — `ClockedArgv`,
+>   `WireHistory.Clocked`, and `WireHistory.Clocked.Overlap`.
 > - **Stage B2B (open PR — not merged, stacked on #6810):**
->   [PR #6813](https://github.com/hiloopai/silmaril-lean/pull/6813) (reviewed at
+>   [PR #6813](https://github.com/hiloopai/silmaril-lean/pull/6813) (observed at
 >   head `4219c70e16976c61286206fd88a8c4d3c967da75`, base
 >   `codex/redis-clocked-wire-b2a`) — `WireExec.Clocked`.
 >
-> Links to Stage B2A and B2B Lean/test modules below point to the exact PR
-> commit blobs above rather than `main`; they remain pending until #6810 and
-> #6813 land.
+> Stage B2A links below are repository-relative on `main`. Links to Stage B2B
+> Lean/test modules point to the exact #6813 commit blobs above and remain
+> pending until #6813 lands on `main`.
 
 This experimental profile extends [Stage B1 (`Data.ClockedStore`)](clocked-store.md)
 with byte-level argv decoding, framed unbatched client histories, and clean
@@ -46,8 +47,8 @@ command names.
 | Layer | Module(s) | Admitted names / scope | Relationship to other layers |
 | --- | --- | --- | --- |
 | Stage B1 typed clocked store (on `main`) | `Data.ClockedStore` ([Defs][b1-defs], [Thms][b1-thms]) | **21** typed handler forms (9 expiry + 5 core + 3 foundation string range + 4 sorted-set) over all 7 `Data.Value` constructors | Reuses `Lifetime.Expiry`, `Data.step`, `Data.SortedSets.step`; one-way `embedLifetime` from legacy `Lifetime.Database` |
-| Stage B2A clocked byte argv & unbatched wire history (PR #6810, unmerged) | `ClockedArgv` ([Defs][b2a-argv-defs], [Thms][b2a-argv-thms]), `WireHistory.Clocked` ([Defs][b2a-hist-defs], [Thms][b2a-hist-thms]) | **22** command names (the 21 B1 handlers + deprecated alias `SUBSTR` mapped to `GETRANGE`) across 5 argv routes | Whole-token ASCII command folding; opaque byte keys/members/values; inline + positive RESP2 framing via `Wire.FrameAt` |
-| Stage B2A → Foundation deadline-free wire projection (PR #6810, unmerged) | `WireHistory.Clocked.Overlap` ([Defs][b2a-ov-defs], [Thms][b2a-ov-thms]) | **8** shared `Data.Command` forms: plain `GET`, plain `SET`, variadic `DEL`/`LPUSH`, scalar `LPOP`, `APPEND`, `GETRANGE`, `SETRANGE` | Requires admission in both profiles, same scheduled calls/replies, and persistent initial store (`Database.ofStore`). **`SUBSTR` is outside this projection** (see below), as are all 9 expiry and 4 sorted-set forms |
+| Stage B2A clocked byte argv & unbatched wire history (PR #6810, on `main`) | `ClockedArgv` ([Defs][b2a-argv-defs], [Thms][b2a-argv-thms]), `WireHistory.Clocked` ([Defs][b2a-hist-defs], [Thms][b2a-hist-thms]) | **22** command names (the 21 B1 handlers + deprecated alias `SUBSTR` mapped to `GETRANGE`) across 5 argv routes | Whole-token ASCII command folding; opaque byte keys/members/values; inline + positive RESP2 framing via `Wire.FrameAt` |
+| Stage B2A → Foundation deadline-free wire projection (PR #6810, on `main`) | `WireHistory.Clocked.Overlap` ([Defs][b2a-ov-defs], [Thms][b2a-ov-thms]) | **8** shared `Data.Command` forms: plain `GET`, plain `SET`, variadic `DEL`/`LPUSH`, scalar `LPOP`, `APPEND`, `GETRANGE`, `SETRANGE` | Requires admission in both profiles, same scheduled calls/replies, and persistent initial store (`Database.ofStore`). **`SUBSTR` is outside this projection** (see below), as are all 9 expiry and 4 sorted-set forms |
 | Stage B2B clocked clean `MULTI`/`EXEC` (PR #6813, unmerged) | `WireExec.Clocked` ([Defs][b2b-defs], [Thms][b2b-thms]) | The **22** B2A command names + `MULTI` and `EXEC` framing controls (**24** outer framed names) | At most one transaction per client log (empty or non-empty FIFO). `wireReplay_project` expands `EXEC` into a B2A typed replay; `wireReplay_foundation` projects the 8-command persistent Foundation fragment |
 
 ### Route-by-route B2A argv breakdown
@@ -124,12 +125,19 @@ single-database transactions over the B2A argv grammar:
   transaction (`before`, `multi`, `queued`, `exec`, `after`), including empty
   `EXEC`. `MULTI` and `enqueue` (`QUEUED`) update only `Session.pending` and
   leave `db` unchanged. Only outer events can advance the clock or sample a key.
+  The typed origins theorem `replay_exec_origins` is stated over an arbitrary
+  initial `Session` and can therefore start with a supplied pending queue
+  (`start.pending`), whereas the public framed runner (`runWire` / `wireReplay`)
+  always starts from an empty queue map (`Session.start db`).
 - **Shared outer cached snapshot across FIFO slots:** When `EXEC` runs,
   `BatchReplay` / `runBatch` executes every queued invocation in arrival FIFO
   order against `EXEC`'s own entry snapshot `mid.db.now`, threading the full
   retained database from each slot to the next. `batch_snapshot` and
   `replay_exec_origins` prove that every slot's post-state and the post-`EXEC`
-  database keep `mid.db.now` unchanged.
+  database keep `mid.db.now` unchanged. (Interpreting finite batches in Redis C
+  also assumes the queued command count is representable in Redis's C
+  transaction state `multiState.count`, which is a model-side representability
+  premise rather than an ingress or C refinement claim.)
   - Pinned Redis 8.12.0 acquires `commandTimeSnapshot` once on outer dispatch
     and preserves that cached clock across nested `call()` invocations inside
     `execCommand`'s FIFO loop ([clock acquisition and nested execution units][server-c-clock],
@@ -215,9 +223,9 @@ outside Stage B2.
 
 ## Verification ledger (strictly separated by evidence class)
 
-### 1. Lean theorems, kernel checks, and axiom audits (on open PRs #6810 and #6813)
+### 1. Lean theorems, kernel checks, and axiom audits (Stage B2A on `main`; Stage B2B on open PR #6813)
 
-- **Stage B2A ([PR #6810](https://github.com/hiloopai/silmaril-lean/pull/6810), head `0109f03d6707d89e062b74ef03eba6be72754086` — unmerged):**
+- **Stage B2A ([PR #6810](https://github.com/hiloopai/silmaril-lean/pull/6810), merged on `main` at `265082ef458d6a6a9ed461bdfc1a820624200761`, PR head `0109f03d6707d89e062b74ef03eba6be72754086`):**
   - `ClockedArgv.Thms` ([source][b2a-argv-thms], proof [`ClockedArgv/Decoder.lean`][b2a-argv-proof]):
     `decode_iff`, `core_parses`, `setter_parses`, `query_parses`,
     `persist_parses`.
@@ -251,8 +259,8 @@ Only actually observed GitHub Actions jobs at exact heads are listed below:
 | PR | State | Observed head SHA | Observed hosted CI status |
 | --- | --- | --- | --- |
 | [#6809](https://github.com/hiloopai/silmaril-lean/pull/6809) | MERGED (`c97d35fcba8d17aa77c0847e0f99f28db63b561a`) | `4ad0464727d28cd6fc134761169491e708d65dc3` | `changes` `SUCCESS`, `helpers / helpers` `SUCCESS`, `CI` `SUCCESS`, `CI time budget / budget` `SUCCESS` (`lean`/`probes`/other language jobs `SKIPPED`) |
-| [#6810](https://github.com/hiloopai/silmaril-lean/pull/6810) | OPEN (unmerged) | `0109f03d6707d89e062b74ef03eba6be72754086` | Run [`46653313480`](https://github.com/hiloopai/silmaril-lean/actions/runs/46653313480): `changes` `SUCCESS`, `helpers / helpers` `SUCCESS`, `lean / check on prove` `IN_PROGRESS` (not yet completed); `Devin Review` `SUCCESS` |
-| [#6813](https://github.com/hiloopai/silmaril-lean/pull/6813) | OPEN (unmerged, stacked on #6810) | `4219c70e16976c61286206fd88a8c4d3c967da75` | Run [`46653742884`](https://github.com/hiloopai/silmaril-lean/actions/runs/46653742884): `changes` `SUCCESS`, `helpers / helpers` `SUCCESS`, `lean / check on prove` `IN_PROGRESS` (not yet completed); `Devin Review` `SUCCESS` |
+| [#6810](https://github.com/hiloopai/silmaril-lean/pull/6810) | MERGED (`265082ef458d6a6a9ed461bdfc1a820624200761`) | `0109f03d6707d89e062b74ef03eba6be72754086` | Run [`46653313480`](https://github.com/hiloopai/silmaril-lean/actions/runs/46653313480): `changes` `SUCCESS`, `helpers / helpers` `SUCCESS`, `lean / check on prove` `SUCCESS`, `CI` `SUCCESS`, `CI time budget / budget` `SUCCESS` (`probes` and other non-applicable jobs `SKIPPED`); `Devin Review` `SUCCESS` |
+| [#6813](https://github.com/hiloopai/silmaril-lean/pull/6813) | OPEN (unmerged, stacked on `codex/redis-clocked-wire-b2a`) | `4219c70e16976c61286206fd88a8c4d3c967da75` | Stacked run [`46653742884`](https://github.com/hiloopai/silmaril-lean/actions/runs/46653742884) (against base `codex/redis-clocked-wire-b2a`, **not** a final `main`-target run): `changes` `SUCCESS`, `helpers / helpers` `SUCCESS`, `lean / check on prove` `SUCCESS`, `CI` `SUCCESS`, `CI time budget / budget` `SUCCESS` (`probes` `SKIPPED`); `Devin Review` `SUCCESS`. Final `main`-target CI and merge pending |
 
 ### 3. Pinned Redis OSS 8.12.0 runtime comparisons (finite empirical checks)
 
@@ -326,8 +334,8 @@ baseline.
   `WATCH`/`UNWATCH`, dirty queues / `EXECABORT` in the clean Lean model,
   `DISCARD`, replication (`PEXPIREAT` rewriting/propagation), transaction
   rollback, background expiry scheduling / scan policies / liveness, eviction
-  or allocator OOM, reply-byte serialization, or **general Redis C refinement**
-  (**0%**).
+  or allocator OOM, or reply-byte serialization, and **no C refinement theorem
+  is claimed**.
 - **Future VM/SC and institutional room / game-semantics seam (no new proof
   claims):** `WireHistory.Clocked.Atomic` and `WireExec.Clocked.Atomic`
   (together with `Observation.execution` and `SCOrder` scheduling via
@@ -364,17 +372,17 @@ baseline.
 [b1-defs]: ../../../../Silmaril/Servers/Redis/Data/ClockedStore/Defs.lean
 [b1-thms]: ../../../../Silmaril/Servers/Redis/Data/ClockedStore/Thms.lean
 [probe-exec]: ../../../../tests/servers/redis-data/probe_wire_clocked_exec.py
-[b2a-argv-defs]: https://github.com/hiloopai/silmaril-lean/blob/0109f03d6707d89e062b74ef03eba6be72754086/Silmaril/Servers/Redis/ClockedArgv/Defs.lean
-[b2a-argv-thms]: https://github.com/hiloopai/silmaril-lean/blob/0109f03d6707d89e062b74ef03eba6be72754086/Silmaril/Servers/Redis/ClockedArgv/Thms.lean
-[b2a-argv-proof]: https://github.com/hiloopai/silmaril-lean/blob/0109f03d6707d89e062b74ef03eba6be72754086/Silmaril/Proofs/Servers/Redis/ClockedArgv/Decoder.lean
-[b2a-hist-defs]: https://github.com/hiloopai/silmaril-lean/blob/0109f03d6707d89e062b74ef03eba6be72754086/Silmaril/Servers/Redis/WireHistory/Clocked/Defs.lean
-[b2a-hist-thms]: https://github.com/hiloopai/silmaril-lean/blob/0109f03d6707d89e062b74ef03eba6be72754086/Silmaril/Servers/Redis/WireHistory/Clocked/Thms.lean
-[b2a-hist-proof]: https://github.com/hiloopai/silmaril-lean/blob/0109f03d6707d89e062b74ef03eba6be72754086/Silmaril/Proofs/Servers/Redis/WireHistory/Clocked/Replay.lean
-[b2a-checks]: https://github.com/hiloopai/silmaril-lean/blob/0109f03d6707d89e062b74ef03eba6be72754086/Silmaril/Servers/Redis/WireHistory/Clocked/Checks.lean
-[b2a-ov-defs]: https://github.com/hiloopai/silmaril-lean/blob/0109f03d6707d89e062b74ef03eba6be72754086/Silmaril/Servers/Redis/WireHistory/Clocked/Overlap/Defs.lean
-[b2a-ov-thms]: https://github.com/hiloopai/silmaril-lean/blob/0109f03d6707d89e062b74ef03eba6be72754086/Silmaril/Servers/Redis/WireHistory/Clocked/Overlap/Thms.lean
-[b2a-ov-proof]: https://github.com/hiloopai/silmaril-lean/blob/0109f03d6707d89e062b74ef03eba6be72754086/Silmaril/Proofs/Servers/Redis/WireHistory/Clocked/Overlap/Foundation.lean
-[b2a-axioms]: https://github.com/hiloopai/silmaril-lean/blob/0109f03d6707d89e062b74ef03eba6be72754086/tests/servers/redis-data/WireClockedAxioms.lean
+[b2a-argv-defs]: ../../../../Silmaril/Servers/Redis/ClockedArgv/Defs.lean
+[b2a-argv-thms]: ../../../../Silmaril/Servers/Redis/ClockedArgv/Thms.lean
+[b2a-argv-proof]: ../../../../Silmaril/Proofs/Servers/Redis/ClockedArgv/Decoder.lean
+[b2a-hist-defs]: ../../../../Silmaril/Servers/Redis/WireHistory/Clocked/Defs.lean
+[b2a-hist-thms]: ../../../../Silmaril/Servers/Redis/WireHistory/Clocked/Thms.lean
+[b2a-hist-proof]: ../../../../Silmaril/Proofs/Servers/Redis/WireHistory/Clocked/Replay.lean
+[b2a-checks]: ../../../../Silmaril/Servers/Redis/WireHistory/Clocked/Checks.lean
+[b2a-ov-defs]: ../../../../Silmaril/Servers/Redis/WireHistory/Clocked/Overlap/Defs.lean
+[b2a-ov-thms]: ../../../../Silmaril/Servers/Redis/WireHistory/Clocked/Overlap/Thms.lean
+[b2a-ov-proof]: ../../../../Silmaril/Proofs/Servers/Redis/WireHistory/Clocked/Overlap/Foundation.lean
+[b2a-axioms]: ../../../../tests/servers/redis-data/WireClockedAxioms.lean
 [b2b-defs]: https://github.com/hiloopai/silmaril-lean/blob/4219c70e16976c61286206fd88a8c4d3c967da75/Silmaril/Servers/Redis/WireExec/Clocked/Defs.lean
 [b2b-thms]: https://github.com/hiloopai/silmaril-lean/blob/4219c70e16976c61286206fd88a8c4d3c967da75/Silmaril/Servers/Redis/WireExec/Clocked/Thms.lean
 [b2b-proof]: https://github.com/hiloopai/silmaril-lean/blob/4219c70e16976c61286206fd88a8c4d3c967da75/Silmaril/Proofs/Servers/Redis/WireExec/Clocked/Replay.lean

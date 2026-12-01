@@ -61,11 +61,11 @@ documentation, image and module identities are in [reference.json](reference.jso
   forms, an admitted typed data-handler subset, and a one-way bridge from legacy
   `Lifetime.Database`.
 - **[Experimental Stage B2 clocked wire argv, unbatched replay, and clean EXEC](experimental/clocked-replay.md)**
-  (draft profile: runtime controls
-  [PR #6809](https://github.com/hiloopai/silmaril-lean/pull/6809) merged on
-  `main`; code PRs
-  [B2A #6810](https://github.com/hiloopai/silmaril-lean/pull/6810) and
-  [B2B #6813](https://github.com/hiloopai/silmaril-lean/pull/6813) open/unmerged)
+  (runtime controls
+  [PR #6809](https://github.com/hiloopai/silmaril-lean/pull/6809) and
+  [B2A #6810](https://github.com/hiloopai/silmaril-lean/pull/6810) merged on
+  `main`; [B2B #6813](https://github.com/hiloopai/silmaril-lean/pull/6813)
+  open/unmerged)
   adds byte argv decoding (`ClockedArgv`, 22 names including `SUBSTR` mapped to
   `GETRANGE`), unbatched clocked histories (`WireHistory.Clocked`), an 8-form
   persistent `Foundation` projection (excluding `SUBSTR`), and clean
