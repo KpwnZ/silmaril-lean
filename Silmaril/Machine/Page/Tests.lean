@@ -110,8 +110,10 @@ example : Page.or (Page.zero : Page4K) (.uniform 0xFF) = .uniform 0xFF := rfl
 /-- XOR of a uniform page with itself is zero — collapses via `mkBranch`. -/
 example : Page.xor (.uniform 42 : Page4K) (.uniform 42) = .uniform 0 := rfl
 
-/-- NOT flips the value pointwise on a compressed 1 GiB page. -/
-example : ((.uniform 0xAB : Page1G).not) = .uniform 0x54 := by decide +kernel
+/-- NOT flips the value pointwise on a compressed 1 GiB page.
+Uses `rfl`: `Page.not (.uniform b) = .uniform (~~~b)` and `~~~0xAB = 0x54` are
+definitionally true; `decide +kernel` would need `DecidableEq (Page 30)`. -/
+example : ((.uniform 0xAB : Page1G).not) = (.uniform 0x54 : Page1G) := rfl
 
 /-! ### 6. Decompose / recompose preserves bytes -/
 
@@ -178,7 +180,7 @@ example : (~~~(Page.zero : Page512)) = .uniform 0xFF := rfl
 example : (Page.zero : Page1K) ^^^ .uniform 0xFF = .uniform 0xFF := rfl
 
 /-- `Page2K` AND is pointwise. -/
-example : (.uniform 0xFF : Page2K) &&& Page.zero = .uniform 0 := rfl
+example : (.uniform 0xFF : Page2K) &&& Page.zero = (.uniform 0 : Page2K) := rfl
 
 /-- `Page64K` OR is pointwise. -/
 example : (Page.zero : Page64K) ||| .uniform 42 = .uniform 42 := rfl
