@@ -129,10 +129,11 @@ def tgtModel : Model tgtSig := ⟨graph encFin3⟩
 
 /-- Reduct of the target model along `renaming` equals the source model. -/
 theorem reduct_eq : Model.reduct renaming tgtModel = srcModel := by
-  apply congrArg Model.mk
+  show (⟨tgtModel.family ∘ renaming.rename⟩ : Model srcSig) = srcModel
+  congr 1
   funext t bs
   show (bs = encFin3 (toFin3 t)) = (bs = encSExpr t)
-  rw [encFin3_toFin3]
+  simp [encFin3_toFin3]
 
 /-! ## Sentences and satisfaction -/
 
@@ -173,7 +174,8 @@ theorem consumeSExpr_complete : Complete (graph encSExpr) consumeSExpr := by
   intro tok input rest ⟨spelling, hspell, hinput⟩
   simp only [graph] at hspell
   subst hspell
-  simp [consumeSExpr, consumeLiteral_eq_some, hinput]
+  rw [consumeSExpr, consumeLiteral_eq_some]
+  exact hinput
 
 /-- **Acceptance**: consuming `[.Open, .Dot, .Close]` from `[0x28, 0x2E, 0x29]`
 succeeds with no residual. -/
@@ -193,14 +195,12 @@ a successful run with empty residual is exactly `Sat srcModel ⟨tokens, input�
 theorem consumeList_sat_iff (tokens : List SExprTok) (input : Bytes) :
     consumeList consumeSExpr tokens input = some [] ↔ Sat srcModel ⟨tokens, input⟩ := by
   rw [consumeList_exact consumeSExpr_sound consumeSExpr_complete]
-  simp only [Sat, srcModel, Postfix]
   constructor
   · rintro ⟨spelling, hP, heq⟩
     simp only [List.append_nil] at heq
-    subst heq
-    exact hP
+    subst heq; exact hP
   · intro hP
-    exact ⟨input, hP, by simp⟩
+    exact ⟨input, hP, (List.append_nil input).symm⟩
 
 /-! ## Semantic consequence: concatenation -/
 
