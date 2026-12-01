@@ -25,6 +25,26 @@ structure Lexed where
   endOffset : Nat
   deriving BEq, Repr
 
+/-- One whitespace byte outside a lexeme, or one significant token. -/
+inductive Piece where
+  | whitespace (byte : UInt8) (offset : Nat)
+  | significant (token : Token)
+  deriving BEq, Repr
+
+def Piece.toToken : Piece → Option Token
+  | .whitespace _ _ => none
+  | .significant token => some token
+
+/-- Pieces in source order, with the offset of EOF. -/
+structure Scanned where
+  pieces : List Piece
+  endOffset : Nat
+  deriving BEq, Repr
+
+/-- Drop whitespace pieces while retaining significant tokens and the original EOF. -/
+def Scanned.significant (input : Scanned) : Lexed :=
+  ⟨input.pieces.filterMap Piece.toToken, input.endOffset⟩
+
 inductive LexErrorKind where
   | unexpectedByte
   | invalidLiteral
@@ -195,20 +215,40 @@ def readScalar (fuel : Nat) (b : Nat) (input : Cursor) :
   checkBoundary result.2
   pure result
 
+/-- Dispatch at a non-whitespace byte. Scalars check their boundary on the original suffix. -/
+def readLexeme (fuel : Nat) (b : UInt8) (input : Cursor) : Except LexError (TokenKind × Cursor) :=
+  match punctuation b.toNat with
+  | some kind => .ok (kind, input.advance 1)
+  | none => readScalar fuel b.toNat input
+
 def lexLoop : Nat → Cursor → List Token → Except LexError Lexed
   | 0, input, _ => input.fail .fuelExhausted
   | fuel + 1, input, tokens => do
-    match input.peek with
+    match input.bytes.head? with
     | none => pure ⟨tokens.reverse, input.offset⟩
     | some b =>
-      if whitespace b then lexLoop fuel (input.advance 1) tokens
+      if whitespace b.toNat then lexLoop fuel (input.advance 1) tokens
       else
-        let (kind, rest) ← match punctuation b with
-          | some kind => pure (kind, input.advance 1)
-          | none => readScalar fuel b input
+        let (kind, rest) ← readLexeme fuel b input
         lexLoop fuel rest (⟨kind, input.offset⟩ :: tokens)
 
+def scanLoop : Nat → Cursor → List Piece → Except LexError Scanned
+  | 0, input, _ => input.fail .fuelExhausted
+  | fuel + 1, input, pieces => do
+    match input.bytes.head? with
+    | none => pure ⟨pieces.reverse, input.offset⟩
+    | some b =>
+      if whitespace b.toNat then
+        scanLoop fuel (input.advance 1) (.whitespace b input.offset :: pieces)
+      else
+        let (kind, rest) ← readLexeme fuel b input
+        scanLoop fuel rest (.significant ⟨kind, input.offset⟩ :: pieces)
+
 end Internal
+
+/-- Scan the original bytes into whitespace and significant pieces, including their starts and EOF. -/
+def scan (bytes : List UInt8) : Except LexError Scanned :=
+  Internal.scanLoop (bytes.length + 1) ⟨bytes, 0⟩ []
 
 /-- Lex every byte, retaining token starts and the EOF offset. Strings contain
 Unicode scalar values and numbers retain their validated original spellings. -/
