@@ -66,14 +66,14 @@ theorem homOfRefines_id_iff {Token : Type} {R S : Family Token} :
 /-! ## Sequential composition of byte predicates -/
 
 @[simp] theorem seqComp_nil_left (Q : Bytes → Prop) : seqComp (· = []) Q = Q := by
-  funext bs
+  funext bs; apply propext
   simp only [seqComp]
   constructor
   · rintro ⟨l, r, rfl, hQ, rfl⟩; simpa
   · intro h; exact ⟨[], bs, rfl, h, by simp⟩
 
 @[simp] theorem seqComp_nil_right (P : Bytes → Prop) : seqComp P (· = []) = P := by
-  funext bs
+  funext bs; apply propext
   simp only [seqComp]
   constructor
   · rintro ⟨l, r, hP, rfl, rfl⟩; simpa
@@ -81,7 +81,7 @@ theorem homOfRefines_id_iff {Token : Type} {R S : Family Token} :
 
 theorem seqComp_assoc (P Q R : Bytes → Prop) :
     seqComp (seqComp P Q) R = seqComp P (seqComp Q R) := by
-  funext bs
+  funext bs; apply propext
   simp only [seqComp]
   constructor
   · rintro ⟨lr, r, ⟨l, lr', hP, hQ, rfl⟩, hR, rfl⟩
@@ -92,12 +92,12 @@ theorem seqComp_assoc (P Q R : Bytes → Prop) :
 /-- `lift R []` is the identity of `seqComp`: it accepts only the empty bytestring. -/
 @[simp] theorem lift_nil_seqComp {Token : Type} (R : Family Token) :
     lift R [] = (· = []) := by
-  funext bs; exact propext lift_nil
+  funext bs; apply propext; exact lift_nil
 
 /-- `lift R (w₁ ++ w₂)` decomposes as the sequential composition of the two parts. -/
 theorem lift_append_seqComp {Token : Type} (R : Family Token) (w₁ w₂ : List Token) :
     lift R (w₁ ++ w₂) = seqComp (lift R w₁) (lift R w₂) := by
-  funext bs; exact propext lift_append
+  funext bs; apply propext; exact lift_append
 
 /-- For a literal encoder, `lift (graph enc) w` accepts exactly `encodeList enc w`. -/
 theorem lift_graph_seqComp {Token : Type} (enc : Token → Bytes) (w : List Token) :
