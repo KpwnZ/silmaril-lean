@@ -24,7 +24,7 @@ with the wrong byte order is not satisfied.
 
 namespace Silmaril.Formats.Tokenization.Inst.Examples
 
-open Silmaril.Formats.Tokenization
+open CategoryTheory Silmaril.Formats.Tokenization
 
 /-- The two-token signature: `false` = "lo", `true` = "hi". -/
 def twoSig : Sig := { Token := Bool }
