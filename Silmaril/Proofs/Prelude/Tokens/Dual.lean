@@ -217,7 +217,7 @@ theorem getByByte?_eq_of_wc {tree : KDTree τ} (ok : tree.WellCounted) (offset :
     rw [show l.toList ++ [(v, w)] ++ r.toList = l.toList ++ ([(v, w)] ++ r.toList) from
           List.append_assoc _ _ _]
     rw [listGetByByte?_append]
-    simp only [KDTokens.listGetByByte?]
+    simp only [List.singleton_append, KDTokens.listGetByByte?]
     cases Nat.lt_or_ge offset ((l.toList.map (·.2)).sum) with
     | inl hlt =>
       obtain ⟨p, hp⟩ := listGetByByte?_some_of_lt l.toList offset hlt
@@ -227,9 +227,9 @@ theorem getByByte?_eq_of_wc {tree : KDTree τ} (ok : tree.WellCounted) (offset :
       have hnone : KDTokens.listGetByByte? l.toList offset = none :=
         listGetByByte?_none l.toList offset hge
       simp only [hlt_false, ite_false, hnone, Option.isSome, Bool.false_eq_true, ite_false]
-      have key : (0 < w ∧ offset < (l.toList.map (·.2)).sum + w) =
+      have key : (0 < w ∧ offset < (l.toList.map (·.2)).sum + w) ↔
                  (0 < w ∧ offset - (l.toList.map (·.2)).sum < w) :=
-        propext ⟨fun ⟨hw, h⟩ => ⟨hw, by omega⟩, fun ⟨hw, h⟩ => ⟨hw, by omega⟩⟩
-      rw [key]
+        ⟨fun ⟨hw, h⟩ => ⟨hw, by omega⟩, fun ⟨hw, h⟩ => ⟨hw, by omega⟩⟩
+      simp only [key]
 
 end Silmaril.Proofs.Prelude.Tokens.Dual
