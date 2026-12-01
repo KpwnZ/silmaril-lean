@@ -131,7 +131,9 @@ theorem step_xtrim_error {now : UInt64} {store next : Store} {key : Key} {cutoff
   Proofs.Servers.Redis.Data.Stream.TrimMinID.step_error_wrongType h
 
 /-- On a stream below the signed 64-bit count range, MINID is the exact MAXLEN step that
-keeps the entries at or above the cutoff, reply and store alike. -/
+keeps the same retained suffix `value.trimMinID cutoff`, reply and store alike, for any entry
+list. Only on a `Value.Valid` stream is that suffix precisely the entries at or above the
+cutoff. -/
 theorem step_xtrim_eq_maxLen (now : UInt64) {store : Store} {key : Key} {cutoff : ID}
     {value : Value} (stored : store key = some (.stream value))
     (bounded : value.entries.length < 2 ^ 63) :

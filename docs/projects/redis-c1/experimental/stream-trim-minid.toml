@@ -39,8 +39,10 @@ later_xadd = "Later XADD (explicit, * and <ms>-*) checks against the retained la
 status = "probed, not modeled"
 source = "streamParseStrictIDOrReply(c, argv, &minid, missing_seq = 0, seq_given = NULL), lines 1331 and 2684-2732"
 error = "ERR Invalid stream ID specified as stream command argument, before the key lookup, also on missing and non-stream keys"
-rejected = ["-", "+", "*", "<ms>-*", "empty token", "leading - (as in -1)", "<ms>- with an empty sequence", "a second - (as in 5-1-1)", "non-digits", "a component above 2^64-1", "tokens longer than 127 bytes", "a bare ~ or = in the ID position"]
-accepted = ["<ms>-<seq>", "abbreviated <ms> decodes to <ms>-0", "0 and 0-0", "2^64-1-2^64-1", "strtoull leniency: leading zeros, a leading + and leading whitespace in either component"]
+rejected = ["-", "+", "*", "<ms>-*", "empty token", "leading - (as in -1)", "<ms>- with an empty sequence", "a second - (as in 5-1-1)", "non-digits", "a component above 2^64-1", "tokens longer than 127 bytes", "a lone ~ in the ID position (MINID ~ and MINID = ~)"]
+accepted = ["<ms>-<seq>", "abbreviated <ms> decodes to <ms>-0", "0 and 0-0", "2^64-1-2^64-1", "strtoull leniency: leading zeros and leading whitespace in the <ms> component (002, a 127-byte zero-padded 2, \" 2\"), and a leading + in either component (+2, 2-+5)"]
+basis = "The rejected and accepted lists are exactly the tokens probe group `parser` sends, each as MINID token and MINID = token, on a stream and on a missing key. Leading zeros and whitespace in the sequence component are not probed."
+source_reading = "Not probed, from lines 1316-1336 only: a = directly after MINID is consumed as the exact-trim marker only when at least one more argument follows (moreargs >= 2). So a lone = as the final argument (XTRIM key MINID =) reaches the ID parser as the token and is rejected, and in MINID = = the second = is the token and is rejected."
 distinction = "The typed cutoff is the decoded ID. Which byte tokens reach it is recorded by probe group `parser` and is not a Lean claim."
 
 [lean]
@@ -55,7 +57,7 @@ validity = ["Value.valid_trimMinID", "step_xtrim_valid"]
 retention = ["Value.trimMinID_lastGenerated", "step_xtrim_lastGenerated", "step_xtrim_candidate", "Value.trimMinID_of_lastGenerated_lt", "Value.trimMinID_min", "Value.trimMinID_of_not_below"]
 error = ["step_xtrim_wrongType", "step_xtrim_error", "error_preserves_store"]
 compatibility = ["step_base", "Value.trimMinID_eq_trimMaxLen", "step_xtrim_eq_maxLen"]
-regressions = ["missing at 0-0 and the maximum ID", "wrong type at every cutoff", "no-op at 0-0, abbreviated and equal first ID", "threshold equality and lexicographic order", "cutoffs equal to tombstoned IDs", "full trim at and above the last-generated ID with key retention", "maximum cutoff keeps an entry at the maximum ID, then XADD * is exhausted", "explicit, * and <ms>-* XADD after a cutoff above the last-generated ID", "exact MAXLEN unchanged", "timed schedule mixing XADD, MINID, MAXLEN, XDEL and reads"]
+regressions = ["missing at 0-0 and the maximum ID", "wrong type at 0-0 and the maximum ID (WRONGTYPE at every cutoff is theorem step_xtrim_wrongType)", "no-op at 0-0, at 1-0 (a typed ID below the first entry), at an equal first ID, and on an empty stream at the maximum ID", "threshold equality and lexicographic order", "cutoffs equal to tombstoned IDs", "full trim at and above the last-generated ID with key retention", "maximum cutoff keeps an entry at the maximum ID, then XADD * is exhausted", "explicit, * and <ms>-* XADD after a cutoff above the last-generated ID", "exact MAXLEN unchanged", "timed schedule mixing XADD, MINID, MAXLEN, XDEL and reads"]
 
 [ordinary_oracle]
 kind = "independent runtime probes"
