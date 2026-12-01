@@ -115,25 +115,34 @@ contributes an edge from the fresh call lifetime. -/
 def FunctionSignature.external {n : Nat} (signature : FunctionSignature n) (call : Lft) : ExternalCtx :=
   signature.borrowLifetimes.map fun κ => (call, κ)
 
-/-- A first-order signature with either fixed lifetimes or one bound external
-lifetime. In the latter form every unique position mentions that same binder. -/
+/-- A lifetime in a signature is fixed or names one of its bound indices. -/
+inductive LifetimeRef (m : Nat) where
+  | fixed (lifetime : Lft)
+  | bound (index : Fin m)
+
+def LifetimeRef.resolve {m : Nat} (selected : Vector Lft m) : LifetimeRef m → Lft
+  | .fixed κ => κ
+  | .bound i => selected[i]
+
+/-- A first-order signature with fixed lifetimes or an indexed external
+lifetime binder. Unique positions may repeat an index and mix with fixed lifetimes. -/
 inductive FunctionScheme (n : Nat) where
   | fixed (signature : FunctionSignature n)
-  | forLifetime (signature : FunctionSignature n Unit)
+  | forLifetimes {m : Nat} (signature : FunctionSignature n (LifetimeRef m))
 
 def FunctionScheme.Parameter {n : Nat} : FunctionScheme n → Type
   | .fixed _ => Unit
-  | .forLifetime _ => Lft
+  | .forLifetimes (m := m) _ => Vector Lft m
 
-/-- Instantiate the external lifetime parameter before the call lifetime is
-introduced. The parameter is erased from the executable CPS syntax. -/
+/-- Instantiate from the explicitly selected vector before introducing the
+fresh call lifetime. The caller's local context is used for membership. -/
 def FunctionScheme.instantiate {n : Nat} (scheme : FunctionScheme n) :
     scheme.Parameter → FunctionSignature n :=
   match scheme with
   | .fixed signature => fun _ => signature
-  | .forLifetime signature => fun κ =>
-    ⟨signature.args.map (FunctionArgument.mapLifetime (fun _ => κ)),
-      signature.result.mapLifetime (fun _ => κ)⟩
+  | .forLifetimes signature => fun selected =>
+    ⟨signature.args.map (FunctionArgument.mapLifetime (LifetimeRef.resolve selected)),
+      signature.result.mapLifetime (LifetimeRef.resolve selected)⟩
 
 /-- Owning paths, borrowing views, blocked owners, and known functions. -/
 inductive Slot where
@@ -459,8 +468,8 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
   | letFunction {ret returnL returnTy external current localCont n scope T name calleeRet fn next}
       (params : Vector String n) (scheme : FunctionScheme n)
       (fresh : name ∉ scope) (distinct : params.toList.Nodup) (returnFresh : calleeRet ∉ params.toList)
-      (callee : ∀ (externalLifetime : scheme.Parameter) (call : Lft),
-        let signature := scheme.instantiate externalLifetime
+      (callee : ∀ (selected : scheme.Parameter) (call : Lft),
+        let signature := scheme.instantiate selected
         Body calleeRet [(call, [])] (calleeRet :: params.toList)
           (argumentContext params signature.slots) fn [] [(call, [])] signature.result (signature.external call))
       (tail : Body ret returnL (name :: scope) ((.var name, .function scheme) :: T) next
@@ -473,14 +482,14 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
   callee. It receives the exact boxed result and residual context after the
   fresh call lifetime ends. Every borrow in the signature is a caller local. -/
   | letCall {ret returnL returnTy external current localCont n scope T rest fn out next}
-      (scheme : FunctionScheme n) (externalLifetime : scheme.Parameter) (args : Vector String n)
+      (scheme : FunctionScheme n) (selected : scheme.Parameter) (args : Vector String n)
       (fresh : out ∉ scope) (labelFresh : "_k" ∉ scope) (distinct : out ≠ "_k") (fnBound : fn ∈ scope)
       (bound : ∀ p ∈ args.toList, p ∈ scope)
       (known : (.var fn, .function scheme) ∈ T)
       (live : ∀ κ ∈ current.map Prod.fst, CallLifetime current κ external)
-      (borrowsLive : (scheme.instantiate externalLifetime).borrowLifetimes ⊆ current.map Prod.fst)
-      (take : ExtractInputs T (argumentContext args (scheme.instantiate externalLifetime).slots) rest)
-      (tail : Body ret returnL (out :: scope) ((.var out, .whole (scheme.instantiate externalLifetime).result.contents) :: rest)
+      (borrowsLive : (scheme.instantiate selected).borrowLifetimes ⊆ current.map Prod.fst)
+      (take : ExtractInputs T (argumentContext args (scheme.instantiate selected).slots) rest)
+      (tail : Body ret returnL (out :: scope) ((.var out, .whole (scheme.instantiate selected).result.contents) :: rest)
         next localCont current returnTy external) :
       Body ret returnL scope T (Typing.letCall (.var fn) (args.toList.map Expr.var) (.named out) next)
         localCont current returnTy external

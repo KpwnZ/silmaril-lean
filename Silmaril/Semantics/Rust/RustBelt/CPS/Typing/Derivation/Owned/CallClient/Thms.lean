@@ -51,4 +51,12 @@ theorem lifetime_instantiation_adequate :
     adequate .NotStuck (entry (mainValue lifetime_instantiation_derived)) Heap.empty (fun _ _ => True) :=
   main_adequate lifetime_instantiation_derived
 
+/-- The two-input call returns the box at its declared lifetime index. -/
+theorem indexed_borrow_call_derived : MainDerivation "return" indexedBorrowCallBody :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.indexed_borrow_call_derived
+
+theorem indexed_borrow_call_adequate :
+    adequate .NotStuck (entry (mainValue indexed_borrow_call_derived)) Heap.empty (fun _ _ => True) :=
+  main_adequate indexed_borrow_call_derived
+
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation
