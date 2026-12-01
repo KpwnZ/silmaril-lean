@@ -85,8 +85,7 @@ the arms. With a representative, the inclusion has all the strong
 Elgot Freyd fields, central unit and shared tensor required by `Valid`.
 `denote_eq_of_valid` applies the original quantifier at `Type 1` type
 objects and a `Type` instruction signature, conditional on unrestricted
-`RegionTypingCoherent`. Signatures whose types live in `Type` still need object
-universe transport. `eqv_of_valid_of_packed_readback` states the remaining
+`RegionTypingCoherent`. `eqv_of_valid_of_packed_readback` states the remaining
 readback comparison at arbitrary exact inputs and ordered exits. [Chosen value theorems][chosen-values-law] · [Exact model class][ssa-valid]
 
 `WithInstructionFreeDestructure` adds the schematic product-return rule
@@ -99,28 +98,38 @@ category therefore has distributivity, strong Elgot Freyd structure,
 central unit, and shared tensor without an extra representative
 hypothesis. In this opt-in presentation `denote_eq_of_valid` takes
 unrestricted region-typing coherence at the exact advertised universes.
-The corresponding object-universe transport and packed readback remain
-open. [Seed and soundness][destructure-return] · [Chosen model][destructure-model]
+Its `ObjectLift` presentation supplies the required object universes for
+small type codes. [Seed and soundness][destructure-return] ·
+[Chosen model][destructure-model] · [Object lift][destructure-object-lift]
 
-`Region.HasType.common` constructs a common exact typing of two derivations
-of the same region over free `Ty` codes. It combines the internal label
-families pointwise even in nested CFGs, keeping the order of the outward
-labels. `CfgDenotesAt.map_of_slot_squares` lifts an entry square and one
-square per row to the actual CFG denotations for any `TypeFormers`. It
-allows a different captured context on each side and tensors the capture
-map with the block parameter map at each row. To prove graph functionality,
-the entry and row squares still need to be derived from the typings. The
-common typing construction uses free type constructors, while the chosen
-model's `RegionTypingCoherent` obligation ranges over arbitrary type
-formers. [Common exact typing][common-typing] · [CFG comparison][cfg-slot-squares]
+`TypingCoherent.freeCodes` and `RegionTypingCoherent.freeCodes` prove that
+the original exact denotation graphs are functional over the free type
+codes `Ty`. The proof compares both actual witnesses to a common typing.
+It constructs pure maps on the value and label contexts, proves the
+constructor squares, and applies `CfgDenotesAt.map_of_slot_squares` to
+the entry and rows of each nested CFG. At identical external contexts,
+the comparison maps are equality transports and can be canceled.
+[Common exact typing][common-typing] · [CFG comparison][cfg-slot-squares] ·
+[Typing coherence][free-codes-coherence]
+
+This discharges the chosen model's `RegionTypingCoherent` premise for
+`Ty` both at the advertised universes and via `ObjectLift` for small codes.
+The general application of `Valid` ranges over arbitrary type formers,
+which can identify different product or coproduct codes. It still needs a
+comparison for those algebras or a realization through free codes that
+preserves and reflects the native arrows of interest. Packed readback is
+also required for reflection. [Exact model class][ssa-valid] ·
+[Chosen model][destructure-model]
 
 ```sh
 lake build --wfail \
   +Silmaril.SSA.Isotope.LambdaSSA.Typing.Common.Thms \
   +Silmaril.SSA.Isotope.LambdaSSA.Categorical.Coherence.CfgReadback.SlotMaps.Thms \
+  +Silmaril.SSA.Isotope.LambdaSSA.Categorical.Coherence.FreeCodes.Thms \
   +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.EntryLet.Obstruction.Categorical.Validity.Thms \
   +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.WithBoundEntryEta.WithInstructionFreeUniformity.Values.Thms \
   +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.WithBoundEntryEta.WithInstructionFreeUniformity.WithInstructionFreeDestructure.Model.Thms \
+  +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.WithBoundEntryEta.WithInstructionFreeUniformity.WithInstructionFreeDestructure.Model.ObjectLift.Thms \
   +Silmaril.SSA.Isotope.LetIter.Categorical.Equations.Thms \
   +Silmaril.SSA.Isotope.LetIter.Categorical.Empty.Validity.Thms \
   +Silmaril.SSA.Isotope.LetIter.AbortSequence.Intrinsic.Model.Default.Thms
@@ -149,5 +158,7 @@ lake build --wfail \
 [chosen-values-law]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/WithAdministrativeReturns/WithGuardedTablePacking/WithPhaseUniformity/WithBoundEntryEta/WithInstructionFreeUniformity/Values/Thms.lean
 [destructure-return]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/WithAdministrativeReturns/WithGuardedTablePacking/WithPhaseUniformity/WithBoundEntryEta/WithInstructionFreeUniformity/WithInstructionFreeDestructure/Thms.lean
 [destructure-model]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/WithAdministrativeReturns/WithGuardedTablePacking/WithPhaseUniformity/WithBoundEntryEta/WithInstructionFreeUniformity/WithInstructionFreeDestructure/Model/Thms.lean
+[destructure-object-lift]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/WithAdministrativeReturns/WithGuardedTablePacking/WithPhaseUniformity/WithBoundEntryEta/WithInstructionFreeUniformity/WithInstructionFreeDestructure/Model/ObjectLift/Thms.lean
 [common-typing]: ../../Silmaril/SSA/Isotope/LambdaSSA/Typing/Common/Thms.lean
 [cfg-slot-squares]: ../../Silmaril/SSA/Isotope/LambdaSSA/Categorical/Coherence/CfgReadback/SlotMaps/Thms.lean
+[free-codes-coherence]: ../../Silmaril/SSA/Isotope/LambdaSSA/Categorical/Coherence/FreeCodes/Thms.lean
