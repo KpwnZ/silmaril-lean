@@ -40,6 +40,56 @@ private theorem selectedDecimal (span : Span) (digits : String) {rest : List Tok
     simp [loopLabel, optionalLabel, punct, word, group, groupTokens, bind, Except.bind,
       pure, Except.pure]
 
+private theorem selectedBareName {span : Span} {spelling : String} {name : Ident}
+    {rest : List TokenTree} (ident : FnTypeParamIdent span spelling name) (fuel eof : Nat)
+    (noCall : ¬ StartsCall rest) (noMethod : ¬ StartsMethodDot rest)
+    (noColon : colonColon ⟨rest, eof⟩ = none) :
+    SelectedTightPrefix eof (fuel + 2) (.leaf span (.word spelling) :: rest)
+      (.inl (.path name.span name [])) rest := by
+  refine .legacy ⟨?_, ?_, ?_⟩ (.atomWithSuffix ?_ ?_ ?_ (.stop noCall noMethod))
+  · rintro ⟨_, _, _, _, impossible, _⟩
+    cases impossible
+  · rintro ⟨_, _, op, cl, children, tail, eq, _⟩
+    exact noCall ⟨op, cl, children, tail, congrArg List.tail eq⟩
+  · intro selected
+    cases selected
+  · rintro ⟨_, _, _, impossible⟩
+    cases impossible
+  · rintro ⟨_, _, _, impossible⟩
+    cases impossible
+  · have nameSpan : name.span = span := by cases ident <;> rfl
+    unfold ProductionPrecedenceAtom precedenceAtomPrefix
+    rw [bareForNameAtom ident fuel eof .expr noColon, nameSpan]
+    rfl
+
+public theorem rangeForIteratorPrefix_of_named_bounds {lowerSpan upperSpan openBrace closeBrace : Span}
+    {lowerSpelling upperSpelling : String} {lower upper : Ident} {operator : RangeOperator}
+    {dots children suffix : List TokenTree}
+    (lowerName : FnTypeParamIdent lowerSpan lowerSpelling lower)
+    (upperName : FnTypeParamIdent upperSpan upperSpelling upper)
+    (written : RangeOperatorPrefix dots operator [.leaf upperSpan (.word upperSpelling)]) :
+    RangeForIteratorPrefix
+      ((.leaf lowerSpan (.word lowerSpelling) :: dots) ++ .group .brace openBrace closeBrace children :: suffix)
+      ⟨some (.path lower.span lower []), operator, some (.path upper.span upper [])⟩
+      (.group .brace openBrace closeBrace children :: suffix) := by
+  refine .selectedBeforeBrace ?_ ?_ (.name lower) (.name upper)
+  · cases written <;> simp [NoOuterBrace]
+  · intro n
+    have lowerTight := selectedBareName lowerName n openBrace.startByte (rest := dots)
+      (by rintro ⟨_, _, _, _, eq⟩; cases written <;> cases eq)
+      (by rintro ⟨_, missing⟩; cases written <;> exact missing ⟨_, _, _, _, rfl⟩)
+      (by cases written <;> rfl)
+    have upperTight := selectedBareName upperName n openBrace.startByte (rest := [])
+      (by rintro ⟨_, _, _, _, eq⟩; cases eq)
+      (by rintro ⟨⟨_, _, _, eq⟩, _⟩; cases eq) rfl
+    refine .range (.written ?_ lowerTight) written (.written ?_ ?_ upperTight .eof)
+    · rintro ⟨_, _, op, _⟩
+      cases op
+    · intro boundary
+      cases boundary
+    · rintro ⟨_, _, op, _⟩
+      cases op
+
 private theorem selectedDecimalStart {trees dots afterOperator : List TokenTree}
     {start : Option Expr} {operator : RangeOperator} (lhs : RangeEndpointPrefix trees start dots)
     (written : RangeOperatorPrefix dots operator afterOperator) (fuel eof : Nat) :
@@ -92,9 +142,24 @@ private theorem splitAtDecimalRange {trees : List TokenTree} {iterator : RangeEx
   | range lhs written rhs _ _ =>
     cases lhs <;> cases written <;> cases rhs <;> rfl
 
+private theorem splitAtBraceFree {trees : List TokenTree} (free : NoOuterBrace trees)
+    (body : RangeForBody) : splitRangeForBody (trees ++ body.trees) = some (trees, body) := by
+  induction trees with
+  | nil => rfl
+  | cons tree rest ih =>
+    have tail : NoOuterBrace rest := fun op cl children h => free op cl children (List.mem_cons_of_mem _ h)
+    cases tree with
+    | leaf => simp [splitRangeForBody, ih tail]
+    | group delimiter op cl children =>
+      cases delimiter <;> simp [splitRangeForBody, ih tail]
+      exact free op cl children (by simp)
+
+private theorem rangeForBoundAccepted {expr : Option Expr} (bound : RangeForBound expr) :
+    isRangeForBound expr = true := by cases bound <;> simp [isRangeForBound]
+
 private theorem decimalBoundFlags {trees : List TokenTree} {iterator : RangeExpr}
     (derives : RangeExprPrefix trees iterator []) :
-    isDecimalBound iterator.start = true ∧ isDecimalBound iterator.stop = true := by
+    isRangeForBound iterator.start = true ∧ isRangeForBound iterator.stop = true := by
   cases derives with
   | range lhs _ rhs _ _ => cases lhs <;> cases rhs <;> exact ⟨rfl, rfl⟩
 
@@ -109,6 +174,13 @@ private theorem rangeForIteratorExact {trees children suffix : List TokenTree}
     have selected := decimalSelectedExact (eof := openBrace.startByte) decimalRange enough
     simp only [RangeForBody.trees] at split
     simp [rangeForIterator, split, selected, decimalBoundFlags decimalRange,
+      bind, Except.bind, pure, Except.pure]
+  | selectedBeforeBrace free range start stop =>
+    obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 3 := ⟨fuel - 3, by omega⟩
+    have split := splitAtBraceFree free ⟨openBrace, closeBrace, children, suffix⟩
+    simp only [RangeForBody.trees] at split
+    have selected := expressionPrefix_ranges_of_derivation (range n)
+    simp [rangeForIterator, split, selected, rangeForBoundAccepted start, rangeForBoundAccepted stop,
       bind, Except.bind, pure, Except.pure]
 
 private theorem rangeForHeaderExact {trees children suffix : List TokenTree}

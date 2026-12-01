@@ -23,8 +23,12 @@ private def splitRangeForBody : List TokenTree → Option (List TokenTree × Ran
 private def expectedRangeFor (eofByte : Nat) (trees : List TokenTree) (what : String) : Diagnostic :=
   ⟨.parse, .expected, trees.head?.elim ⟨eofByte, eofByte⟩ TokenTree.span, none, "expected " ++ what⟩
 
-private def isDecimalBound : Option Expr → Bool
+private def isRangeForBound : Option Expr → Bool
   | none | some (.natLit ..) => true
+  -- The legacy path carrier can erase empty turbofish arguments. Its
+  -- full span still extends beyond the name in that case.
+  | some (.path span name []) =>
+    span.startByte == name.span.startByte && span.endByte == name.span.endByte
   | _ => false
 
 private def rangeForIterator (fuel eofByte : Nat) (trees : List TokenTree) :
@@ -35,9 +39,9 @@ private def rangeForIterator (fuel eofByte : Nat) (trees : List TokenTree) :
   unless rest.isEmpty do
     throw (expectedRangeFor body.openBrace.startByte rest "end of range for iterator")
   let .range iterator := selected
-    | throw (expectedRangeFor body.openBrace.startByte iteratorInput "decimal range for iterator")
-  unless isDecimalBound iterator.start && isDecimalBound iterator.stop do
-    throw ⟨.parse, .unsupported, iterator.span, none, "range for bounds must be bare decimals"⟩
+    | throw (expectedRangeFor body.openBrace.startByte iteratorInput "range for iterator")
+  unless isRangeForBound iterator.start && isRangeForBound iterator.stop do
+    throw ⟨.parse, .unsupported, iterator.span, none, "range for bounds must be decimals or bare identifiers"⟩
   return (iterator, body)
 
 private def rangeForHeader (fuel eofByte : Nat) (trees : List TokenTree) :
@@ -49,7 +53,7 @@ private def rangeForHeader (fuel eofByte : Nat) (trees : List TokenTree) :
   let (iterator, body) ← rangeForIterator fuel cursor.eofByte rest
   return (⟨keyword, pattern, inSpan, iterator, label⟩, body)
 
-/-- Opt in to a decimal range iterator in an optionally labeled `for` header.
+/-- Opt in to a range with decimal or bare identifier bounds in an optionally labeled `for` header.
 The isolated header uses the body opening byte as its EOF. This leaves
 the brace group and subsequent siblings available to the caller. -/
 public def parseRangeForHeaderPrefix (fuel eofByte : Nat) (trees : List TokenTree) :
@@ -57,7 +61,7 @@ public def parseRangeForHeaderPrefix (fuel eofByte : Nat) (trees : List TokenTre
   let (header, body) ← rangeForHeader fuel eofByte trees
   return (header, body.trees)
 
-/-- Opt in to a decimal range `for` with an ordinary legacy block.
+/-- Opt in to a scoped range `for` with an ordinary legacy block.
 The same caller budget is available to the pattern, iterator, and block.
 The first brace is found by a structural scan of outer siblings. -/
 public def parseRangeForPrefix (fuel eofByte : Nat) (trees : List TokenTree) :

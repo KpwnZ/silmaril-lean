@@ -235,6 +235,71 @@ example : parseSource 3 "'out: for _ in ..2 {}" =
         some ⟨⟨⟨0, 1⟩, ⟨1, 4⟩, "out"⟩, ⟨4, 5⟩⟩⟩,
       ⟨19, 20⟩, ⟨20, 21⟩, .mk ⟨19, 21⟩ [] none⟩, []) := by cbv
 
+private def lowerName : Ident := ⟨⟨16, 20⟩, "β", true⟩
+private def upperName : Ident := ⟨⟨23, 26⟩, "end", false⟩
+
+private def namedRange : RangeExpr :=
+  ⟨some (.path lowerName.span lowerName []), ⟨.inclusive, ⟨20, 21⟩, ⟨22, 23⟩, some ⟨21, 22⟩, .alone⟩,
+    some (.path upperName.span upperName [])⟩
+
+private def namedHeader : RangeForHeader := { labeledHeader with iterator := namedRange }
+
+private def namedEntry : LetBodyEntry :=
+  ⟨.wildcard ⟨32, 33⟩, .letPattern ⟨28, 37⟩ ⟨28, 31⟩ (.wildcard ⟨32, 33⟩)
+    ⟨33, 34⟩ (.unit ⟨34, 36⟩) ⟨36, 37⟩, 0, 1⟩
+
+private def namedGroup : TokenTree := .group .brace ⟨27, 28⟩ ⟨40, 41⟩
+  [wordAt 28 31 "let", wordAt 32 33 "_", punctAt 33 '=', unitAt 34, punctAt 36 ';', unitAt 38]
+
+private def namedTokens : List TokenTree :=
+  [punctAt 0 '\'' .joint, wordAt 1 5 "r#λ", punctAt 5 ':', wordAt 7 10 "for", wordAt 11 12 "_",
+    wordAt 13 15 "in", wordAt 16 20 "r#β", punctAt 20 '.' .joint, punctAt 21 '.' .joint,
+    punctAt 22 '=', wordAt 23 26 "end", namedGroup]
+
+private def namedWhole : RangeForLoop :=
+  ⟨namedHeader, ⟨27, 28⟩, ⟨40, 41⟩, .mk ⟨27, 41⟩ [namedEntry.statement] (some (.unit ⟨38, 40⟩))⟩
+
+private theorem namedHeaderDerives (suffix : List TokenTree) :
+    RangeForHeaderPrefix (namedTokens ++ suffix) namedHeader (namedGroup :: suffix) :=
+  .header (.labeled ⟨⟨⟨1, 5⟩, "λ", true⟩,
+    .raw (spelling := "r#λ") (by decide) (by decide) (by decide) (by decide), by decide⟩)
+    (.head .wildcard) (rangeForIteratorPrefix_of_named_bounds
+      (.raw (spelling := "r#β") (by decide) (by decide) (by decide) (by decide))
+      (.plain (text := "end") (by decide) (by decide) (by decide) (by decide)) .inclusive)
+
+private theorem namedLoopDerives (suffix : List TokenTree) :
+    RangeForPrefix (namedTokens ++ suffix) namedWhole suffix 6 := by
+  refine .loop (entries := [namedEntry]) (ending := .tail (.unit ⟨38, 40⟩) 1)
+    (namedHeaderDerives suffix) (.cons ?_ (.finish (.tail (.unit (openSpan := ⟨38, 39⟩)
+      (closeSpan := ⟨39, 40⟩)))))
+  refine .statement .wildcard (.omitted ?_) (.equals ?_) .unit .wildcard
+  · rintro ⟨_, _, colon⟩
+    cases colon
+  · intro fused
+    cases fused
+
+example (suffix : List TokenTree) (eof : Nat) :
+    parseRangeForHeaderPrefix 3 eof (namedTokens ++ suffix) = .ok (namedHeader, namedGroup :: suffix) :=
+  (parseRangeForHeaderPrefix_iff (namedHeaderDerives suffix) (by decide)).mpr ⟨rfl, rfl⟩
+
+example (suffix : List TokenTree) (eof : Nat) :
+    parseRangeForPrefix 6 eof (namedTokens ++ suffix) = .ok (namedWhole, suffix) :=
+  (parseRangeForPrefix_iff (namedLoopDerives suffix) (by decide)).mpr ⟨rfl, rfl⟩
+
+example : namedHeader.span = ⟨0, 26⟩ ∧ namedRange.span = ⟨16, 26⟩ ∧ namedWhole.span = ⟨0, 41⟩ :=
+  ⟨rfl, rfl, rfl⟩
+
+private def namedSource : String := "'r#λ: for _ in r#β..=end {let _=(); ()}; next"
+example : (lex namedSource).bind group = .ok ⟨.rust2024V1, 47, namedTokens ++ suffix⟩ := by cbv
+example : parseHeaderSource namedSource = .ok (namedHeader, namedGroup :: suffix) := by cbv
+example : parseSource 6 namedSource = .ok (namedWhole, suffix) := by cbv
+
+example : parseSource 3 "for _ in 0..hi {}" =
+    .ok (⟨⟨⟨0, 3⟩, .wildcard ⟨4, 5⟩, ⟨6, 8⟩,
+        ⟨some (.natLit ⟨9, 10⟩ "0"), ⟨.exclusive, ⟨10, 11⟩, ⟨11, 12⟩, none, .alone⟩,
+          some (.path ⟨12, 14⟩ ⟨⟨12, 14⟩, "hi", false⟩ [])⟩, none⟩,
+      ⟨15, 16⟩, ⟨16, 17⟩, .mk ⟨15, 17⟩ [] none⟩, []) := by cbv
+
 private def issue {α : Type} (parsed : Except Diagnostic α) : Option (Phase × ErrorCode × Span) :=
   match parsed with
   | .error d => some (d.phase, d.code, d.span)
@@ -243,7 +308,7 @@ private def issue {α : Type} (parsed : Except Diagnostic α) : Option (Phase ×
 example : issue (parseSource 16 "for _ in 0..= {}") = some (.parse, .expected, ⟨14, 14⟩) := by cbv
 example : issue (parseSource 16 "for _ in 0..2 [] {}") = some (.parse, .expected, ⟨14, 16⟩) := by cbv
 example : issue (parseSource 16 "for _ in 0..2") = some (.parse, .expected, ⟨13, 13⟩) := by cbv
-example : issue (parseSource 16 "for _ in lo..2 {}") = some (.parse, .unsupported, ⟨9, 14⟩) := by cbv
+example : issue (parseSource 16 "for _ in f()..2 {}") = some (.parse, .unsupported, ⟨9, 15⟩) := by cbv
 example : issue (parseSource 16 "for _ in 0..(1..2) {}") = some (.parse, .expected, ⟨9, 10⟩) := by cbv
 example : issue (parseSource 16 "for _ in 0...2 {}") = some (.parse, .unsupported, ⟨10, 13⟩) := by cbv
 example : issue (parseSource 16 "for _ in 0..2; {}") = some (.parse, .expected, ⟨13, 14⟩) := by cbv
@@ -256,7 +321,13 @@ example : issue (parseSource 16 "'out: loop {}") = some (.parse, .expected, ⟨6
 example : issue (parseSource 16 "'out: for _ in 0..= {}") = some (.parse, .expected, ⟨20, 20⟩) := by cbv
 example : issue (parseSource 16 "'out: for _ in 0..2 [] {}") = some (.parse, .expected, ⟨20, 22⟩) := by cbv
 example : issue (parseSource 16 "'out: for _ in 0..2") = some (.parse, .expected, ⟨19, 19⟩) := by cbv
-example : issue (parseSource 16 "'out: for _ in lo..2 {}") = some (.parse, .unsupported, ⟨15, 20⟩) := by cbv
+example : issue (parseSource 16 "'out: for _ in lo::hi..2 {}") = some (.parse, .unsupported, ⟨15, 24⟩) := by cbv
+example : issue (parseSource 16 "for _ in lo::<>..2 {}") = some (.parse, .unsupported, ⟨9, 18⟩) := by cbv
+example : issue (parseSource 16 "for _ in lo..= {}") = some (.parse, .expected, ⟨15, 15⟩) := by cbv
+example : issue (parseSource 16 "for _ in lo..hi [] {}") = some (.parse, .expected, ⟨16, 18⟩) := by cbv
+example : issue (parseSource 16 "for _ in {0}..hi {}") = some (.parse, .expected, ⟨9, 9⟩) := by cbv
+example : issue (parseSource 16 "for _ in lo..hi {let _=()}") = some (.parse, .expected, ⟨25, 25⟩) := by cbv
+example : issue (parseSource 2 namedSource) = some (.parse, .unsupported, ⟨16, 20⟩) := by cbv
 example : issue (parseSource 16 "'out: for _ in 0..2 {let _=()}") = some (.parse, .expected, ⟨29, 29⟩) := by cbv
 
 -- The range selection is confined to the isolated iterator. The block
@@ -265,10 +336,13 @@ example : issue (parseSource 16 "for _ in 0..2 {let _=0..1;}") =
     some (.parse, .expected, ⟨22, 23⟩) := by cbv
 example : issue (parseSource 16 "'out: for _ in 0..2 {let _=0..1;}") =
     some (.parse, .expected, ⟨28, 29⟩) := by cbv
+example : issue (parseSource 16 "for _ in lo..hi {let _=lo..hi;}") =
+    some (.parse, .expected, ⟨25, 26⟩) := by cbv
 example : issue (parseSource 16 "for _ in 0..2 {let _=()}") =
     some (.parse, .expected, ⟨23, 23⟩) := by cbv
 example : issue (Frontend.parseExpr "for _ in 0..2 {}") = some (.parse, .expected, ⟨10, 11⟩) := by cbv
 example : issue (Frontend.parseExpr "'out: for _ in 0..2 {}") = some (.parse, .expected, ⟨16, 17⟩) := by cbv
+example : issue (Frontend.parseExpr "for _ in lo..hi {}") = some (.parse, .expected, ⟨11, 12⟩) := by cbv
 
 example : Frontend.parseExpr "'out: for x in xs {}" =
     .ok (.forExpr ⟨0, 20⟩ (some ⟨⟨⟨0, 1⟩, ⟨1, 4⟩, "out"⟩, ⟨4, 5⟩⟩) ⟨6, 9⟩
@@ -280,6 +354,7 @@ private def ordinaryRange (source : String) : Except Diagnostic (RangeEnabledExp
   Parser.expressionPrefix .ranges 16 stream.eofByte stream.trees
 
 example : issue (ordinaryRange "0..2 {}") = some (.parse, .expected, ⟨5, 7⟩) := by cbv
+example : issue (ordinaryRange "lo..hi {}") = some (.parse, .expected, ⟨7, 9⟩) := by cbv
 
 private def originalRange (source : String) : Except Diagnostic (RangeExpr × List TokenTree) := do
   let stream ← (lex source).bind group
@@ -287,6 +362,7 @@ private def originalRange (source : String) : Except Diagnostic (RangeExpr × Li
 
 example : issue (originalRange "0..2 {}") = some (.parse, .expected, ⟨5, 7⟩) := by cbv
 
+#print axioms rangeForIteratorPrefix_of_named_bounds
 #print axioms parseRangeForHeaderPrefix_iff
 #print axioms parseRangeForPrefix_iff
 

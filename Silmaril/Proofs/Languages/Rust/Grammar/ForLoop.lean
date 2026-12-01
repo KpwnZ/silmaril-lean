@@ -22,21 +22,18 @@ private theorem colonAtBrace (openBrace closeBrace : Span) (children suffix : Li
     (eof : Nat) : colonColon ⟨braceSiblings openBrace closeBrace children suffix, eof⟩ = none := by
   cases suffix <;> rfl
 
-private theorem iteratorNameAtom {span openBrace closeBrace : Span} {spelling : String} {name : Ident}
-    {children suffix : List TokenTree} (ident : FnTypeParamIdent span spelling name)
-    (fuel eof : Nat) :
-    parseAtom (fuel + 1) .loopHead
-      ⟨.leaf span (.word spelling) :: braceSiblings openBrace closeBrace children suffix, eof⟩ =
-      .ok (⟨.path span name [], trivial⟩, ⟨braceSiblings openBrace closeBrace children suffix, eof⟩) := by
-  have bare := identifier_complete ident eof (braceSiblings openBrace closeBrace children suffix)
+private theorem bareForNameAtom {span : Span} {spelling : String} {name : Ident}
+    {rest : List TokenTree} (ident : FnTypeParamIdent span spelling name)
+    (fuel eof : Nat) (context : ExprContext) (noColon : colonColon ⟨rest, eof⟩ = none) :
+    parseAtom (fuel + 1) context ⟨.leaf span (.word spelling) :: rest, eof⟩ =
+      .ok (⟨.path span name [], trivial⟩, ⟨rest, eof⟩) := by
+  have bare := identifier_complete ident eof rest
   have nameSpan : name.span = span := by cases ident <;> rfl
-  have root : colonColon
-      ⟨.leaf span (.word spelling) :: braceSiblings openBrace closeBrace children suffix, eof⟩ =
-      none := rfl
+  have root : colonColon ⟨.leaf span (.word spelling) :: rest, eof⟩ = none := by cases rest <;> rfl
   have segment : Parser.pathSegment (parseTy fuel) fuel .expr
-        ⟨.leaf span (.word spelling) :: braceSiblings openBrace closeBrace children suffix, eof⟩ =
-      .ok (⟨.ident name, none⟩, ⟨braceSiblings openBrace closeBrace children suffix, eof⟩) := by
-    simp [Parser.pathSegment, pathName, identNotKeyword ident, punct, bare, colonAtBrace,
+        ⟨.leaf span (.word spelling) :: rest, eof⟩ =
+      .ok (⟨.ident name, none⟩, ⟨rest, eof⟩) := by
+    simp [Parser.pathSegment, pathName, identNotKeyword ident, punct, bare, noColon,
       bind, Except.bind, pure, Except.pure, Except.map]
   have notLoop := identNeKeyword ident (keyword := "loop") rfl rfl
   have notWhile := identNeKeyword ident (keyword := "while") rfl rfl
@@ -49,9 +46,17 @@ private theorem iteratorNameAtom {span openBrace closeBrace : Span} {spelling : 
   unfold parsePath
   simp only [root, punct, Bool.and_false, Bool.false_eq_true, ite_false, segment, bind, Except.bind]
   rw [pathSteps]
-  simp [colonAtBrace, pathAs, identSegment, segmentEnd, PathName.span, nameSpan,
+  simp [noColon, pathAs, identSegment, segmentEnd, PathName.span, nameSpan,
     pure, Except.pure]
   rfl
+
+private theorem iteratorNameAtom {span openBrace closeBrace : Span} {spelling : String} {name : Ident}
+    {children suffix : List TokenTree} (ident : FnTypeParamIdent span spelling name)
+    (fuel eof : Nat) :
+    parseAtom (fuel + 1) .loopHead
+      ⟨.leaf span (.word spelling) :: braceSiblings openBrace closeBrace children suffix, eof⟩ =
+      .ok (⟨.path span name [], trivial⟩, ⟨braceSiblings openBrace closeBrace children suffix, eof⟩) :=
+  bareForNameAtom ident fuel eof .loopHead (colonAtBrace _ _ _ _ _)
 
 private theorem iteratorUnitAtom (openParen closeParen openBrace closeBrace : Span)
     (children suffix : List TokenTree) (fuel eof : Nat) :

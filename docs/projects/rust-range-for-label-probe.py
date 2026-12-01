@@ -1,4 +1,4 @@
-"""Check labeled range-for phases with pinned Rust 1.85.0 Edition 2024."""
+"""Check range-for labels and endpoints with pinned Rust 1.85.0 Edition 2024."""
 
 import json
 import os
@@ -53,6 +53,20 @@ def main():
             probe(directory, name, f"fn f() {{ {statement} }}")
 
         probe(directory, "valid Rust named bound", "fn f(lo: u8) { 'out: for _ in lo..2 {} }")
+        probe(directory, "raw Unicode named bounds, label, and sibling",
+              "fn f(r#β: u8, end: u8) { 'r#λ: for _ in r#β..=end {let _=(); ()}; let _=(); }")
+        probe(directory, "mixed decimal and name", "fn f(hi: u8) { for _ in 0..hi {} }")
+        probe(directory, "unresolved bound", "fn f(hi: u8) { for _ in lo..hi {} }", expansion="E0425")
+        probe(directory, "incompatible bounds", "fn f(lo: u8, hi: u16) { for _ in lo..hi {} }", analysis="E0308")
+        probe(directory, "open lower bound with a name", "fn f(hi: u8) { for _ in ..hi {} }", analysis="E0277")
+        for name, source in [
+            ("call bound", "fn lo() -> u8 {0} fn f() { for _ in lo()..2 {} }"),
+            ("qualified bound", "mod lo { pub const HI: u8=0; } fn f() { for _ in lo::HI..2 {} }"),
+            ("empty turbofish bound", "const LO: u8=0; fn f() { for _ in LO::<>..2 {} }"),
+            ("brace expression bound", "fn f(hi: u8) { for _ in {0}..hi {} }"),
+            ("named range in the body", "fn f(lo: u8, hi: u8) { for _ in lo..hi {let _=lo..hi;} }"),
+        ]:
+            probe(directory, name, source)
         probe(directory, "iterator validity", "fn f() { 'out: for _ in ..2 {} }", analysis="E0277")
         probe(directory, "label resolution", "fn f() { 'out: for _ in 0..2 { break 'other; } }",
               expansion="E0426")
@@ -63,6 +77,7 @@ def main():
             ("double colon", "'out:: for _ in 0..2 {}", "labeled expression must be followed by `:`"),
             ("missing colon", "'out for _ in 0..2 {}", "labeled expression must be followed by `:`"),
             ("missing inclusive end", "'out: for _ in 0..= {}", "E0586"),
+            ("missing inclusive end after a name", "for _ in lo..= {}", "E0586"),
             ("missing brace body", "'out: for _ in 0..2", "expected `{`"),
             ("wrong delimiter before brace body", "'out: for _ in 0..2 [] {}", "expected expression"),
             ("child EOF before let semicolon", "'out: for _ in 0..2 {let _=()}", "found `}`"),
