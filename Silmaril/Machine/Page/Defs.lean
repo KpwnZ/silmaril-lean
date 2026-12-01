@@ -217,7 +217,7 @@ on all heights. The `{h}` blanket would populate the global instance table
 with an overlap-free but resolution-ambiguous family; concrete instances are
 unambiguous and keep the global table clean.
 
-All six widths (512 B – 1 GiB) get `HXor`, `HAnd`, `HOr`, `Complement`.
+All seven widths (512 B – 1 GiB) get `HXor`, `HAnd`, `HOr`, `Complement`.
 -/
 
 /-- Operator instances for `Page512`. -/
