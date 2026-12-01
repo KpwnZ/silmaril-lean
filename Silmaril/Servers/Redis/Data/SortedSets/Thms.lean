@@ -19,4 +19,25 @@ theorem zmscore_step (store : Store) (key : Key) (member : Bytes) (more : List B
   simp only [step, execute]
   cases readScores store key (member :: more) <;> rfl
 
+theorem zcount_store (store : Store) (key : Key) (lower upper : ScoreBound) :
+    (step store (.zcount key lower upper)).2 = store := by
+  simp only [step, execute]
+  cases read store key <;> rfl
+
+theorem zcount_atomic_iff (store next : Store) (key : Key) (lower upper : ScoreBound) (reply : Response) :
+    atomic store (.zcount key lower upper) reply next ↔
+      (step store (.zcount key lower upper)).1 = reply ∧ next = store := by
+  change step store (.zcount key lower upper) = (reply, next) ↔ _
+  have unchanged := zcount_store store key lower upper
+  cases evaluated : step store (.zcount key lower upper); simp_all [eq_comm]
+
+theorem zcount_missing (store : Store) (key : Key) (lower upper : ScoreBound)
+    (missing : store key = none) : step store (.zcount key lower upper) = (.ok (.integer 0), store) := by
+  simp [step, execute, read, missing]
+
+theorem zcount_wrongType (store : Store) (key : Key) (lower upper : ScoreBound) (value : Value)
+    (found : store key = some value) (other : ∀ sorted, value ≠ .sortedSet sorted) :
+    step store (.zcount key lower upper) = (.error .wrongType, store) := by
+  cases value <;> simp_all [step, execute, read]
+
 end Silmaril.Servers.Redis.Data.SortedSets

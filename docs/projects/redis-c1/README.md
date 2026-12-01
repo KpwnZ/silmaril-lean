@@ -87,8 +87,9 @@ documentation, image and module identities are in [reference.json](reference.jso
   [cumulative hash wire replay](experimental/wire-hashes.md),
   [packed-bitfield wire replay](experimental/wire-packed-bitfields.md),
   [bounded PFADD wire replay](experimental/wire-hyperloglog.md),
-  [bounded LCS wire replay](experimental/wire-lcs.md), and
-  [sorted-set score reads](experimental/wire-sorted-scores.md).
+  [bounded LCS wire replay](experimental/wire-lcs.md),
+  [sorted-set score reads](experimental/wire-sorted-scores.md), and
+  [exact ZCOUNT replay](experimental/wire-sorted-count.md).
 - Sequential `Data.Store` binding shards (14 reconciled by
   [reconcile_sequential.py](experimental/reconcile_sequential.py)):
   [foundation](data-bindings.toml), [strings](data-bindings-strings.toml),
