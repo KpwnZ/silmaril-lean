@@ -58,7 +58,7 @@ floating-point representations and operations in Silmaril.
 | JSON numeric subset / profile languages | `Formats.JsonNumbers.{rfc,integerToken,integralNumber,boundedInteger,int64,uint64,safeInteger,binary64Integer}` | `Silmaril.Formats.JsonNumbers.Thms` | Explicitly separates lexical integer form from exact integer value and binary64 exactness. |
 | Fixed-width integer storage & float↔int boundary | `Numeric.Integer`, `IntFormat` | `Silmaril.Numeric.Integer`, `Silmaril.Numeric.Integer.Conversion` | Lossless `BitVec` storage; separates checked (`ofInt?`/`fromFloat?`), wrapping (`ofIntWrapping`), and saturating (`ofIntSaturating`/`fromFloatSaturating`); direct integer→float rounding. |
 | **Default** IEEE 754-2019 core (specs, flags, NaN lattice, ISA/chaos variants) | `Ieee754.Std.{BinFormat,Grid,Deliver,OpSpec,NaNSpec,Isa,Chaos}` | `Silmaril.Numeric.Ieee754.Std.Thms` | Covers binary16/32/64/128, bfloat16, x87 80-bit & precision-control formats; 5 rounding modes, exact flags, tininess parameter, NaN-policy lattice, proved `deliver_iff` and `runOp_spec_iff`. |
-| Lightweight value-only binary32/64 interchange bits & shortest decimal repr | `Ieee754.{F32,F64,RoundingMode}`, `Ieee754.Decimal.{shortest,repr}` | `Silmaril.Numeric.Ieee754.Operations`, `Silmaril.Numeric.Ieee754.DecimalRepr`, `DecimalShortest` | Lossless raw bit wrappers; no flags or NaN payload propagation (canonical positive qNaN). Proved globally shortest 1–17 digit decimal repr and full bit-for-bit non-NaN round-trip. |
+| Lightweight value-only binary32/64 interchange bits & binary64 decimal repr | `Ieee754.{F32,F64,RoundingMode}`, `Ieee754.Decimal.{shortest,repr}` | `Silmaril.Numeric.Ieee754.Operations`, `Silmaril.Numeric.Ieee754.DecimalRepr`, `DecimalShortest` | Lossless raw bit wrappers (`F32`/`F64`); no flags or NaN payload propagation (canonical positive qNaN). For **binary64 only**, distinguishes two separate proofs: (1) significant-digit minimality (1–17 trimmed digits) of `shortest` over positive `Decimal.Number`s in `roundingInterval bits`, proved only for positive finite `bits` (`0 < bits.toNat ≤ 0x7fefffffffffffff` — not `±0`, negative encodings, `±inf`, NaN, binary32, or `repr` character length); (2) bit-for-bit `parseBinary64 ∘ repr` round-trip for every non-NaN binary64 `UInt64`, canonicalizing NaNs to `0x7ff8000000000000` (see Section 4.3). |
 | Architecture FPU profiles (x86 SSE / RISC-V / AArch64, DAZ/FTZ) | `Numeric.Float.Profile` / `Ops` / `Instances` | `Silmaril.Numeric.Float.Profile`, `Silmaril.Numeric.Ieee754.Std.ProfileBridge` | Models input/output subnormal flushing, per-instruction FMA/minMax/intOverflow rules. Linked to `Std` via `ProfileBridge` (see scope limits in Section 4.4). |
 | Low-precision GPU/ML scalars (FP16, BF16, FP8, FP4) & bitcasts | `Numeric.Scalar`, `FloatFormat`, `ArithmeticFormat` | `Silmaril.Numeric.Scalar`, `Silmaril.Numeric.ScalarInt` | Separates storage format from computation precision and `bitcast` from numeric `cast?`; FP4 has no NaN so NaN-producing ops return `none`. |
 | Elementary transcendental functions (`sin`, `cos`, `exp`, …) | `Numeric.Libm` specification lattice | `Silmaril.Numeric.Libm.Lattice.Thms` | Special cases, ULP error bounds, and correct-rounding specs over IEEE 754 + Mathlib `ℝ` (see [`docs/projects/libm.md`](../projects/libm.md)). |
@@ -152,14 +152,29 @@ Never collapse lexical spelling into numeric equality:
   `(-0) + (+0)` yields `-0` iff rounding is `.towardNegative`). In `Ieee754.Operations`, `minimum`
   and `maximum` propagate NaNs while `minimumNumber` and `maximumNumber` prefer numbers over NaNs;
   both order `-0 < +0`.
-- **Binary ↔ decimal round-trip preserves signed zero and infinities bit-for-bit:**
-  `Ieee754.Decimal.shortest_global_minimum`
-  ([`Silmaril/Numeric/Ieee754/DecimalShortest.lean`](../../Silmaril/Numeric/Ieee754/DecimalShortest.lean))
-  proves global significant-digit minimality over 1–17 digits; `Decimal.parse_signed_zero`,
-  `parse_signed_infinity`, and `parseBinary64_repr`
-  ([`Silmaril/Numeric/Ieee754/DecimalRepr.lean`](../../Silmaril/Numeric/Ieee754/DecimalRepr.lean))
-  prove every non-NaN `UInt64` binary64 encoding round-trips bit-for-bit through `repr` and
-  `parseBinary64`, while NaNs canonicalize to `0x7ff8000000000000`.
+- **Binary64 decimal significant-digit minimality vs. full `repr` round-trip (keep the two
+  theorems separate):**
+  - *Minimality* (`Ieee754.Decimal.shortest_global_minimum`, `shortest_significantDigits_minimal`,
+    `shortest_normalized_minimal` in
+    [`Silmaril/Numeric/Ieee754/DecimalShortest.lean`](../../Silmaril/Numeric/Ieee754/DecimalShortest.lean)):
+    proved for **positive finite binary64 encodings** (`bits : UInt64`, `0 < bits.toNat`,
+    `bits.toNat ≤ 0x7fefffffffffffff`). It proves `1 ≤ (shortest bits).significantDigits ≤ 17` and
+    `(shortest bits).significantDigits ≤ number.significantDigits` for every positive
+    `number : Decimal.Number` (`0 < number.coefficient`) accepted by
+    `(roundingInterval bits).accepts number.value = true` (after trimming trailing zeros via
+    `Number.normalize`). It does **not** cover binary32, `±0`, negative encodings directly (`repr`
+    strips the sign bit before calling `shortest`), `±inf`, or NaNs, and it minimizes significant
+    decimal digits of `Decimal.Number` rather than rendered character length or arbitrary string
+    spellings under `repr`'s CPython-style `layout`.
+  - *Round-trip* (`Decimal.parseBinary64_repr`, `parseBinary64_repr_of_notNaN`,
+    `parse_signed_zero`, `parse_signed_infinity` in
+    [`Silmaril/Numeric/Ieee754/DecimalRepr.lean`](../../Silmaril/Numeric/Ieee754/DecimalRepr.lean);
+    and `shortest_normalized_roundtrips` for positive finite values via
+    `RationalRounding.roundPositive`): proved for **all** `UInt64` binary64 encodings. Every
+    non-NaN encoding (`(F64.ofBits bits).isNaN = false`, including negative finite values, `±0`
+    rendered as `"0.0"`/`"-0.0"`, and `±inf` rendered as `"inf"`/`"-inf"`) round-trips bit-for-bit
+    (`parseBinary64 (repr bits) = some bits`), while every NaN renders to `"nan"` (`repr_of_isNaN`)
+    and parses to canonical quiet NaN `0x7ff8000000000000`.
 - **NaN-policy lattice and monotonicity**
   ([`Silmaril/Numeric/Ieee754/Std/NaN.lean`](../../Silmaril/Numeric/Ieee754/Std/NaN.lean),
   [`Isa.lean`](../../Silmaril/Numeric/Ieee754/Std/Isa.lean),
@@ -196,7 +211,8 @@ Never collapse lexical spelling into numeric equality:
 - **`Numeric.Float.Profile` ↔ `Std`**
   ([`Silmaril/Numeric/Ieee754/Std/ProfileBridge.lean`](../../Silmaril/Numeric/Ieee754/Std/ProfileBridge.lean)):
   kernel-proved NaN agreement (`x86SSE_pickNaN`, `riscvFD_pickNaN`, `x86SSE_pickNaN_wasm`) and
-  non-flushing finite `add`/`sub`/`mul` value agreement (`x86SSE_add32`, `riscvFD_add32`, …).
+  non-flushing finite `add`/`sub`/`mul` value agreement under `NoExponentOverflow`, up to rational
+  value (`x86SSE_add32`, `riscvFD_add32`, …).
 - **Executable differential evidence (NOT kernel proofs):** division, square root, overflow,
   exception flags, `fma`, conversions, comparisons, and min/max across `Profile`/`F32`/`F64` vs.
   `Std` are checked executably against Berkeley TestFloat 3e and x86 hardware via `Std.Bridge` and

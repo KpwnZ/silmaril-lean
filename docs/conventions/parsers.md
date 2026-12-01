@@ -143,16 +143,24 @@ Prefix parsers and full-input parsers do not have the same completeness law:
 - **`ByteParse.Grammar` vs. `ByteParse.GrammarE`**
   ([`Silmaril/Parse/ByteParse/Defs.lean`](../../Silmaril/Parse/ByteParse/Defs.lean),
   [`Thms.lean`](../../Silmaril/Parse/ByteParse/Thms.lean)):
-  - `Grammar α` satisfies `Complete G p`: it succeeds on `enc a ++ rest` for **any** trailing
-    `rest`, stopping at `|enc a|` (`Grammar.roundTrip`).
-  - `GrammarE α` (for parsers delimited by the window end, such as `rest` and `untilEnd`) satisfies
-    only `CompleteAtEnd G p` (`GrammarE.runAll_complete`). It becomes a prefix `Grammar` again
-    only when wrapped in an explicit length frame (`GrammarE.sized n` / `GrammarE.sizedBy`).
+  `Grammar α` and `GrammarE α` bundle a spec `G` with a `parse : Parser α` without carrying a
+  proof; completeness and soundness hold only under `Grammar.Lawful g` / `GrammarE.Lawful g`
+  (`[g.Lawful]`, typically discharged by `grammar_lawful`):
+  - Under `[g.Lawful]`, `g : Grammar α` satisfies `g.complete : Complete g.G g.parse` (and
+    `g.sound : Sound g.G g.parse`): for any `h : g.G (enc a) a`, `Grammar.roundTrip` succeeds on
+    `enc a ++ rest` for **any** trailing `rest`, stopping at `(enc a).length`.
+  - Under `[g.Lawful]`, `g : GrammarE α` (for parsers delimited by the window end, such as `rest`
+    and `untilEnd`) satisfies only `g.complete : CompleteAtEnd g.G g.parse` (so for `h : g.G l a`,
+    `GrammarE.runAll_complete` succeeds on the whole input `l`). Wrapping a lawful `g : GrammarE α`
+    in an explicit length frame (`GrammarE.sized n` / `GrammarE.sizedBy`) produces a prefix
+    `Grammar α` whose `Grammar.Lawful` instance (`GrammarE.lawful_sized` / `lawful_sizedBy`)
+    restores `Complete`.
 - **`SExpReader.readPrefix` vs. `read`**
   ([`Silmaril/Formats/SExp/Reader/Thms.lean`](../../Silmaril/Formats/SExp/Reader/Thms.lean)):
-  `readPrefix_iff` returns `(e, s')` after one datum (`readPrefix_print` requires `Follows text rest`
-  so the following character does not merge into an atom); `read_iff` additionally requires
-  `(L.next r).isEof = true` (only atmosphere remains).
+  `readPrefix_iff` returns `(e, s')` after one datum (`readPrefix_print` additionally requires
+  `PrintLaws N L text`, `N.wf e = true`, and `Follows text rest` so the following character does
+  not merge into an atom); `read_iff` additionally requires `(L.next r).isEof = true` (only
+  atmosphere remains).
 - **Full-input EOI checks:** `JsonWire.Internal.value?_eq_some_nil_iff` requires `rest = []`;
   `JsonDemo.parseTokens` rejects any remaining tokens with `SyntaxErrorKind.trailingInput`;
   `ByteParse.eoi` fails with `Kind.trailing` when `i ≠ s`.
@@ -162,11 +170,12 @@ Prefix parsers and full-input parsers do not have the same completeness law:
 Repetition combinators and lexer loops require explicit non-emptiness / strict progress — never
 assume a loop terminates on nullable productions:
 
-- `Tokenization.consumeList_progress`: `rest.length < input.length` requires `Positive R` (no
-  token admits `[]`) and `tokens ≠ []`.
+- `Tokenization.consumeList_progress`: `rest.length < input.length` requires `Sound R consume`,
+  `Positive R` (no token admits `[]`), and `tokens ≠ []`.
 - `ByteParse.Grammar.vec`, `sizedItems`, and `GrammarE.items` take an explicit proof of
-  `NonEmpty g.G` (the parser does not inspect it at runtime; completeness requires it);
-  `ByteParse.untilEndAux` checks `i < j` at runtime and fails with `Kind.stuck` on zero progress.
+  `NonEmpty g.G` (the parser does not inspect it at runtime; their `Lawful` completeness instances
+  require both `[g.Lawful]` and `NonEmpty g.G`); `ByteParse.untilEndAux` checks `i < j` at runtime
+  and fails with `Kind.stuck` on zero progress.
 - `SExpReader.Lexer.next` guards every `L.step` with `L.size rest < L.size s`, returning `.error`
   if a token fails to shrink the state; this yields total fuel-bounded execution without fuel ever
   causing spurious failure (`readPrefix_iff`).
