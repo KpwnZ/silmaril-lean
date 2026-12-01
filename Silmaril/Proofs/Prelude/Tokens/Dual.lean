@@ -35,9 +35,7 @@ theorem toList_push (tree : KDTree τ) (v : τ) (w : Nat) :
     simp only [KDTree.push]
     split
     · simp [KDTree.toList, List.append_assoc]
-    · simp only [KDTree.toList]
-      rw [rIH]
-      simp [List.append_assoc]
+    · simp only [KDTree.toList]; rw [rIH]; simp [List.append_assoc]
 
 /-! ## ofList: list round-trip and append -/
 
@@ -77,13 +75,18 @@ theorem wc_push {tree : KDTree τ} (ok : tree.WellCounted) (v : τ) (w : Nat) :
     simp only [KDTree.push]
     split
     · -- perfect case: entire old tree becomes left child
-      simp only [KDTree.WellCounted, KDTree.tokenCount, KDTree.byteSpan]
+      -- new node: (t+1) (b+w) (node t b l val wval r) v w empty
+      -- WellCounted needs: t+1 = t+1+0, b+w = b+w+0, ok, trivial
+      unfold KDTree.WellCounted
+      simp only [KDTree.tokenCount, KDTree.byteSpan]
       exact ⟨by omega, by omega, ok, trivial⟩
     · -- non-perfect case: recurse right
       obtain ⟨ht, hb, hleft, hright⟩ := ok
       have htc := tokenCount_push r v w
       have hbc := byteSpan_push r v w
-      simp only [KDTree.WellCounted, KDTree.tokenCount, KDTree.byteSpan]
+      -- new node: (t+1) (b+w) l val wval (r.push v w)
+      unfold KDTree.WellCounted
+      simp only [KDTree.tokenCount, KDTree.byteSpan, htc, hbc]
       exact ⟨by omega, by omega, hleft, rIH hright⟩
 
 private theorem wc_foldl (items : List (τ × Nat)) (acc : KDTree τ)
@@ -131,7 +134,7 @@ theorem byteSpan_eq_of_wc {tree : KDTree τ} (ok : tree.WellCounted) :
             (l.toList.map (·.2) ++ ([w] ++ r.toList.map (·.2))) from List.append_assoc _ _ _]
     rw [natList_sum_append (l.toList.map (·.2)), natList_sum_append [w]]
     have hw : ([w] : List Nat).sum = w := by simp [List.sum]
-    rw [hb, hl, hr, hw]
+    omega
 
 /-! ## getByToken? correctness -/
 
@@ -141,26 +144,16 @@ theorem getByToken?_eq_of_wc {tree : KDTree τ} (ok : tree.WellCounted) (i : Nat
   | empty => rfl
   | node t b l v w r lIH rIH =>
     obtain ⟨_, _, hleft, hright⟩ := ok
-    simp only [KDTree.getByToken?, KDTree.toList, tokenCount_eq_of_wc hleft,
-               List.getElem?_append]
+    simp only [KDTree.getByToken?, KDTree.toList, tokenCount_eq_of_wc hleft]
+    -- Restructure list so getElem?_append splits at l.toList.length
+    rw [List.append_assoc, List.singleton_append]
+    simp only [List.getElem?_append]
     split
-    · simpa using lIH hleft i
-    · rw [show ([(v, w)] ++ r.toList)[i - l.toList.length]? =
-              ((v, w) :: r.toList)[i - l.toList.length]? from rfl]
-      rw [List.getElem?_cons]
+    · exact lIH hleft i
+    · rw [List.getElem?_cons]
       split <;> split <;> simp_all [rIH hright, beq_iff_eq] <;> omega
 
-/-! ## getByByte? correctness (the nontrivial byte-index law)
-
-We prove `getByByte? tree offset = listGetByByte? tree.toList offset` for any
-well-counted tree.  The key list lemmas are:
-
-1. `listGetByByte?_none` — scanning past the byte span yields `none`.
-2. `listGetByByte?_some_of_lt` — scanning within the byte span yields `some _`.
-3. `listGetByByte?_append` — scan decomposition at a list split point.
-
-From these we deduce `getByByte?_eq_of_wc` by structural induction, using
-`byteSpan_eq_of_wc` to relate cached spans to the list sums. -/
+/-! ## getByByte? correctness (the nontrivial byte-index law) -/
 
 /-- Scanning at an offset ≥ the total byte span yields `none`. -/
 theorem listGetByByte?_none (items : List (τ × Nat)) (offset : Nat)
@@ -175,8 +168,7 @@ theorem listGetByByte?_none (items : List (τ × Nat)) (offset : Nat)
     · omega
     · exact ih (offset - w) (by omega)
 
-/-- Scanning within the byte span yields `some _`.
-The positive-width tokens partition `[0, sum)`, so every offset in range is covered. -/
+/-- Scanning within the byte span yields `some _`. -/
 theorem listGetByByte?_some_of_lt (items : List (τ × Nat)) (offset : Nat)
     (h : offset < (items.map (·.2)).sum) :
     ∃ p, KDTokens.listGetByByte? items offset = some p := by
@@ -187,11 +179,9 @@ theorem listGetByByte?_some_of_lt (items : List (τ × Nat)) (offset : Nat)
     simp only [KDTokens.listGetByByte?, List.map_cons, List.sum_cons] at *
     split
     · exact ⟨_, rfl⟩
-    · -- ¬(0 < w ∧ offset < w): either w = 0 or w ≤ offset
-      exact ih (offset - w) (by omega)
+    · exact ih (offset - w) (by omega)
 
-/-- `listGetByByte?` on a concatenation: if `xs` returns something, that result stands;
-otherwise the scan continues on `ys` with the offset shifted by `xs`'s byte span. -/
+/-- `listGetByByte?` on a concatenation. -/
 theorem listGetByByte?_append (xs ys : List (τ × Nat)) (offset : Nat) :
     KDTokens.listGetByByte? (xs ++ ys) offset =
       let r := KDTokens.listGetByByte? xs offset
@@ -202,13 +192,15 @@ theorem listGetByByte?_append (xs ys : List (τ × Nat)) (offset : Nat) :
   | cons p rest ih =>
     obtain ⟨v, w⟩ := p
     simp only [List.cons_append, KDTokens.listGetByByte?, List.map_cons, List.sum_cons]
-    by_cases h : (0 < w ∧ offset < w)
-    · simp [h]
-    · simp only [h, ite_false]
+    cases Classical.em (0 < w ∧ offset < w) with
+    | inl h => simp [h]
+    | inr h =>
+      simp only [h, ite_false]
       rw [ih]
-      by_cases h2 : (KDTokens.listGetByByte? rest (offset - w)).isSome
-      · simp [h2]
-      · simp only [h2, ite_false]
+      cases Classical.em ((KDTokens.listGetByByte? rest (offset - w)).isSome) with
+      | inl h2 => simp [h2]
+      | inr h2 =>
+        simp only [h2, Bool.false_eq_true, ite_false]
         congr 1; omega
 
 /-- **Byte-index law**: `getByByte?` equals `listGetByByte?` on the denotation. -/
@@ -218,18 +210,21 @@ theorem getByByte?_eq_of_wc {tree : KDTree τ} (ok : tree.WellCounted) (offset :
   | empty => rfl
   | node t b l v w r lIH rIH =>
     obtain ⟨_, _, hleft, hright⟩ := ok
-    simp only [KDTree.getByByte?, KDTree.toList, byteSpan_eq_of_wc hleft,
-               lIH hleft, rIH hright]
+    simp only [KDTree.getByByte?, KDTree.toList]
+    rw [byteSpan_eq_of_wc hleft]
+    simp only [lIH hleft, rIH hright]
     rw [show l.toList ++ [(v, w)] ++ r.toList = l.toList ++ ([(v, w)] ++ r.toList) from
           List.append_assoc _ _ _]
     rw [listGetByByte?_append]
     simp only [KDTokens.listGetByByte?]
     set s := (l.toList.map (·.2)).sum
     set rl := KDTokens.listGetByByte? l.toList offset
-    by_cases hlt : offset < s
-    · obtain ⟨p, hp⟩ := listGetByByte?_some_of_lt l.toList offset hlt
+    cases Classical.em (offset < s) with
+    | inl hlt =>
+      obtain ⟨p, hp⟩ := listGetByByte?_some_of_lt l.toList offset hlt
       simp only [hlt, ite_true, show rl = some p from hp, Option.isSome]
-    · have hge : s ≤ offset := Nat.le_of_not_lt hlt
+    | inr hlt =>
+      have hge : s ≤ offset := Nat.le_of_not_lt hlt
       have hnone : rl = none := listGetByByte?_none l.toList offset hge
       simp only [hlt, ite_false, hnone, Option.isSome, Bool.false_eq_true, ite_false]
       have key : (0 < w ∧ offset < s + w) = (0 < w ∧ offset - s < w) :=
