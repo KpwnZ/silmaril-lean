@@ -27,11 +27,33 @@ siblings never appear together.
   Copy-on-write: a uniform page is split into two uniform halves before updating
   one side. The returned tree is normalised (smart constructor on the way back).
 
+## Structural cost
+
+`Page.nodeCount` counts `uniform` and `branch` constructors. For a fully
+uniform page, `nodeCount = 1`. A sparse update from a uniform page at height `h`
+creates exactly `2*h + 1` nodes when the written value differs from the original
+(one new `branch` + one unchanged `uniform` per level, plus the final `uniform`
+leaf). Dense pages can have up to `2^(h+1) - 1` nodes; we do **not** claim
+sublinear cost in the dense case.
+
 ## Logical operations
 
 `Page.xor`, `Page.and`, `Page.or`, `Page.not` traverse only stored nodes,
 never the virtual `2^h` bytes. `uniform` absorbs the other operand, keeping the
 result compressed when possible.
+
+## Leaf granularity choice
+
+The leaf is a single byte (`Page 0 = uniform b`, one `UInt8`). Alternatives:
+- **Packed Nat leaf** (as in `KBytes`): better kernel performance for large
+  sequential reads/writes on dense pages, but proofs require Nat pack/unpack
+  arithmetic and the kernel overhead grows with chunk size.
+- **Larger leaf** (e.g. 4 KiB at height 12): reduces tree depth for byte-level
+  random access but complicates the uniform-collapsing invariant.
+- **Single-byte leaf** (this design): simplest proofs, kernel-checkable by
+  `decide +kernel` on small to medium pages, correct uniform invariant. The
+  grounding in `KBytes` results is deferred; the tradeoff is documented and
+  the approach is chosen for auditability over raw performance.
 
 ## Standard page sizes
 
@@ -155,21 +177,21 @@ def Page.or : {h : Nat} → Page h → Page h → Page h
   | h + 1, .branch l r, .branch l' r' =>
       Page.mkBranch (Page.or l l') (Page.or r r')
 
-/-! ## Operator instances on concrete page sizes
+/-! ## Common utilities -/
 
-Instances are provided only for the named page sizes, not as a blanket
-`instance {h}` on all heights, to avoid polluting the global instance table.
--/
-
-section Instances
-
-/-- Zero page (all bytes 0). -/
+/-- Zero page (all bytes 0). Valid at any height. -/
 def Page.zero {h : Nat} : Page h := .uniform 0
 
-/-- Zero-out a page. -/
+/-- Zero-out a page, returning `uniform 0`. -/
 def Page.clear {h : Nat} (_ : Page h) : Page h := .zero
 
-end Instances
+/-- Structural node count: the number of `uniform` and `branch` constructors.
+A `uniform` page costs 1; a `branch` page costs 1 + left + right.
+A sparse update from a `uniform` page at height `h` creates at most `2*h + 1` nodes
+(one `branch` and one new `uniform` leaf per level, plus the final byte leaf). -/
+def Page.nodeCount : {h : Nat} → Page h → Nat
+  | _, .uniform _ => 1
+  | _, .branch l r => 1 + l.nodeCount + r.nodeCount
 
 /-! ## Standard page-size aliases -/
 
@@ -188,16 +210,53 @@ abbrev Page1M  := Page 20
 /-- 1 GiB region (height 30). -/
 abbrev Page1G  := Page 30
 
-/-- Zero constructor for `Page4K`, the default kernel page. -/
-def Page4K.zero : Page4K := Page.zero
+/-! ## Operator instances on concrete page sizes
 
-/-- Operator instances for `Page4K`. -/
+Instances are provided on each named alias, not as a blanket `instance {h}`
+on all heights. The `{h}` blanket would populate the global instance table
+with an overlap-free but resolution-ambiguous family; concrete instances are
+unambiguous and keep the global table clean.
+
+All six widths (512 B – 1 GiB) get `HXor`, `HAnd`, `HOr`, `Complement`.
+-/
+
+/-- Operator instances for `Page512`. -/
+instance : HXor Page512 Page512 Page512 where hXor := Page.xor
+instance : HAnd Page512 Page512 Page512 where hAnd := Page.and
+instance : HOr  Page512 Page512 Page512 where hOr  := Page.or
+instance : Complement Page512 where complement := Page.not
+
+/-- Operator instances for `Page1K`. -/
+instance : HXor Page1K Page1K Page1K where hXor := Page.xor
+instance : HAnd Page1K Page1K Page1K where hAnd := Page.and
+instance : HOr  Page1K Page1K Page1K where hOr  := Page.or
+instance : Complement Page1K where complement := Page.not
+
+/-- Operator instances for `Page2K`. -/
+instance : HXor Page2K Page2K Page2K where hXor := Page.xor
+instance : HAnd Page2K Page2K Page2K where hAnd := Page.and
+instance : HOr  Page2K Page2K Page2K where hOr  := Page.or
+instance : Complement Page2K where complement := Page.not
+
+/-- Operator instances for `Page4K` (most common kernel page). -/
 instance : HXor Page4K Page4K Page4K where hXor := Page.xor
 instance : HAnd Page4K Page4K Page4K where hAnd := Page.and
 instance : HOr  Page4K Page4K Page4K where hOr  := Page.or
 instance : Complement Page4K where complement := Page.not
 
-/-- Operator instances for `Page1G` (supports logical ops on 1 GiB regions). -/
+/-- Operator instances for `Page64K`. -/
+instance : HXor Page64K Page64K Page64K where hXor := Page.xor
+instance : HAnd Page64K Page64K Page64K where hAnd := Page.and
+instance : HOr  Page64K Page64K Page64K where hOr  := Page.or
+instance : Complement Page64K where complement := Page.not
+
+/-- Operator instances for `Page1M`. -/
+instance : HXor Page1M Page1M Page1M where hXor := Page.xor
+instance : HAnd Page1M Page1M Page1M where hAnd := Page.and
+instance : HOr  Page1M Page1M Page1M where hOr  := Page.or
+instance : Complement Page1M where complement := Page.not
+
+/-- Operator instances for `Page1G` (1 GiB region). -/
 instance : HXor Page1G Page1G Page1G where hXor := Page.xor
 instance : HAnd Page1G Page1G Page1G where hAnd := Page.and
 instance : HOr  Page1G Page1G Page1G where hOr  := Page.or

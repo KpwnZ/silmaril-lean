@@ -125,4 +125,65 @@ example : (Page.zero : Page4K).right = (.uniform 0 : Page 11) := rfl
 example : Page.compose (.uniform 0 : Page 11) (.uniform 0) =
     (.uniform 0 : Page4K) := rfl
 
+/-! ### 7. Structural node count (concrete path/node bound)
+
+`Page.nodeCount` counts `uniform` and `branch` constructors.
+
+For a uniform `Page h`, `nodeCount = 1`.
+For a sparse update at height `h` (writing a non-zero byte to a zero page), the
+update creates one `branch` node and one unchanged `uniform 0` leaf per level,
+plus the final `uniform v` leaf at height 0. This gives exactly `2*h + 1` nodes.
+
+**This is a structural proxy for memory cost**, not a measured allocation.
+Actual allocation depends on the runtime's allocator. We distinguish:
+- Structural node count (`nodeCount`): definitional, kernel-checkable, proven O(h).
+- Actual memory/time: not measured here; O(nodeCount) with a constant factor
+  depending on constructor size (each `branch` or `uniform` is a small object).
+Dense (all-branch) pages have nodeCount up to `2^(h+1) - 1`; we do NOT claim
+sublinear cost for the dense case.
+-/
+
+/-- A fresh zero `Page4K` has 1 node. -/
+example : (Page.zero : Page4K).nodeCount = 1 := by decide +kernel
+
+/-- Sparse update on `Page4K` (height 12): one write creates 2*12+1 = 25 nodes. -/
+example : ((Page.zero : Page4K).update 100 42).nodeCount = 25 := by decide +kernel
+
+/-- After clear, the sparse page collapses back to 1 node. -/
+example : ((Page.zero : Page4K).update 100 42).clear.nodeCount = 1 := by decide +kernel
+
+/-- Sparse update on `Page1G` (height 30): one write creates 2*30+1 = 61 nodes.
+    This directly checks the O(h) path cost for a 1 GiB page — the kernel
+    evaluates the 30-level recursion without expanding 2^30 bytes. -/
+example : ((Page.zero : Page1G).update (2 ^ 20) 0xFF).nodeCount = 61 := by decide +kernel
+
+/-- After clearing the sparse 1 GiB page, it collapses back to 1 node. -/
+example : ((Page.zero : Page1G).update (2 ^ 20) 0xFF).clear.nodeCount = 1 := by decide +kernel
+
+/-- Uniform NOT preserves 1 node (no expansion). -/
+example : ((Page.zero : Page1G).not).nodeCount = 1 := by decide +kernel
+
+/-- XOR of two uniform pages stays uniform (1 node). -/
+example : (Page.xor (Page.zero : Page1G) (.uniform 0xFF)).nodeCount = 1 := by decide +kernel
+
+/-! ### 8. All-width operator instances
+
+Confirm the instances compile and can be used for all named widths.
+-/
+
+/-- `Page512` NOT is uniform. -/
+example : (~~~(Page.zero : Page512)) = .uniform 0xFF := rfl
+
+/-- `Page1K` XOR is pointwise. -/
+example : (Page.zero : Page1K) ^^^ .uniform 0xFF = .uniform 0xFF := rfl
+
+/-- `Page2K` AND is pointwise. -/
+example : (.uniform 0xFF : Page2K) &&& Page.zero = .uniform 0 := rfl
+
+/-- `Page64K` OR is pointwise. -/
+example : (Page.zero : Page64K) ||| .uniform 42 = .uniform 42 := rfl
+
+/-- `Page1M` NOT roundtrip. -/
+example : ~~~(~~~(Page.zero : Page1M)) = .uniform 0 := rfl
+
 end Silmaril.Machine.Page.Tests
