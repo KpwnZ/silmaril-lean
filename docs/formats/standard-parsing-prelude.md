@@ -196,8 +196,8 @@ These entries record candidate dependencies at the original audit commit.
    lists a focused set of public imports and their theorem hypotheses. Its
    companion check module composes those theorems in typed examples for trie
    lowering, vocabulary transport and restriction, ordered and greedy prefix
-   observations, C word spelling, fixed-width consumption, and JSON
-   number-token acceptance.
+   observations, C word spelling, and JSON number-token acceptance. The index
+   links fixed-width consumption to its standalone regression.
 
 The eight PRs cited for the original baseline each record a successful
 `lean / check on prove` job. This is merge evidence for the corresponding
