@@ -63,7 +63,7 @@ theorem lookup_cleanup_visibleAt (db : Database) (key : Key) (now : Millis)
   apply cleanup_visibleAt
   intro entry he
   cases hd : entry.deadline with
-  | none => simp [Entry.expired, hd] at he
+  | none => simp [Entry.expired, deadlineExpired, hd] at he
   | some deadline =>
     rw [Entry.expired, hd] at he ⊢
     exact decide_eq_true (Nat.lt_of_lt_of_le (of_decide_eq_true he) h)
@@ -74,7 +74,7 @@ theorem active_cleanup_visibleAt (db : Database) (key : Key) (now : Millis)
   apply cleanup_visibleAt
   intro entry he
   cases hd : entry.deadline with
-  | none => simp [Entry.expired, hd] at he
+  | none => simp [Entry.expired, deadlineExpired, hd] at he
   | some deadline =>
     rw [Entry.expired, hd] at he ⊢
     exact decide_eq_true (Nat.lt_of_le_of_lt (of_decide_eq_true he) h)
@@ -83,7 +83,7 @@ theorem logicalStore_ofStore (now : Millis) (store : Store) :
     (Database.ofStore now store).logicalStore = store := by
   funext key
   cases h : store key <;> simp [Database.logicalStore, Database.visibleAt, Database.ofStore,
-    Entry.expired, h]
+    Entry.expired, deadlineExpired, h]
 
 private theorem cleanup_ofStore (now : Millis) (store : Store) (key : Key) :
     (Database.ofStore now store).cleanup .lookup key = Database.ofStore now store := by
@@ -91,7 +91,7 @@ private theorem cleanup_ofStore (now : Millis) (store : Store) (key : Key) :
   change db.cleanup .lookup key = db
   have hf : (db.entries key).filter (fun entry => !entry.expired .lookup db.now) =
       db.entries key := by
-    cases h : store key <;> simp [db, Database.ofStore, Option.filter, Entry.expired, h]
+    cases h : store key <;> simp [db, Database.ofStore, Option.filter, Entry.expired, deadlineExpired, h]
   rw [Database.cleanup, hf]
   cases db with
   | mk now entries =>

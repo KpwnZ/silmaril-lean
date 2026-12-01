@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Servers.Redis.Data.SortedSets.Defs
 import all Silmaril.Servers.Redis.Data.SortedSets.Defs
+import Silmaril.Proofs.Servers.Redis.Data.SortedSets.Frame
 
 public section
 
@@ -26,6 +27,10 @@ theorem zcount_store (store : Store) (key : Key) (lower upper : ScoreBound) :
     (step store (.zcount key lower upper)).2 = store := by
   simp only [step, execute]
   cases read store key <;> rfl
+
+theorem zrem_frame (store : Store) (key other : Key) (member : Bytes) (more : List Bytes)
+    (hne : other ≠ key) : (step store (.zrem key member more)).2 other = store other :=
+  Proofs.Servers.Redis.Data.SortedSets.zrem_frame store key other member more hne
 
 theorem zcount_atomic_iff (store next : Store) (key : Key) (lower upper : ScoreBound) (reply : Response) :
     atomic store (.zcount key lower upper) reply next ↔
