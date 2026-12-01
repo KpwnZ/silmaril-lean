@@ -143,7 +143,7 @@ def listLiftFunctor : TokenFamObj ⥤ TokenFamObj where
     apply TokenFamObj.Hom.ext
     funext tokens
     show List.map (g.fn ∘ f.fn) tokens = List.map g.fn (List.map f.fn tokens)
-    exact (List.map_map g.fn f.fn tokens).symm
+    exact List.map_map.symm
 
 @[simp] theorem listLiftFunctor_obj (X : TokenFamObj) :
     listLiftFunctor.obj X = ⟨List X.Token, lift X.family⟩ := rfl
