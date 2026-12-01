@@ -231,5 +231,3 @@ example : kparseBytes [0x5B, 0x5D, 0x7B, 0x7D] =
     match kl.tokens.toList with
     | [t] => t.span == ⟨3, 2⟩ && kl.endOffset == 8
     | _   => false
-
-end
