@@ -44,4 +44,26 @@ theorem parseRangeForPrefix_iff {trees suffix rest : List TokenTree}
       result = expected ∧ rest = suffix :=
   Proofs.Languages.Rust.Grammar.parseRangeForPrefix_iff derives enough
 
+/-- On a selected derivation at the supplied fuel, the exact header leaves the first outer brace
+and every sibling. -/
+theorem parseTightRangeForHeaderPrefix_iff {trees children suffix rest : List TokenTree}
+    {opening closing : Span} {expected result : TightRangeForHeader} {fuel eof : Nat}
+    (derives : TightRangeForHeaderPrefix fuel trees expected (.group .brace opening closing children :: suffix))
+    (enough : patternWeight expected.pattern ≤ fuel) :
+    parseTightRangeForHeaderPrefix fuel eof trees = .ok (result, rest) ↔
+      result = expected ∧ rest = .group .brace opening closing children :: suffix :=
+  Proofs.Languages.Rust.Grammar.parseTightRangeForHeaderPrefix_iff derives enough
+
+/-- Compose the exact tight header with a checked legacy body at the closing brace byte. -/
+theorem parseTightRangeForPrefix_iff {trees children suffix rest : List TokenTree}
+    {opening closing : Span} {header : TightRangeForHeader} {result : TightRangeForLoop} {fuel eof : Nat}
+    {entries : List LetBodyEntry} {ending : LetBodyEnding}
+    (derives : TightRangeForHeaderPrefix fuel trees header (.group .brace opening closing children :: suffix))
+    (body : InitializedLetBodyWithTail closing.startByte children entries ending)
+    (enough : max (patternWeight header.pattern) (initializedLetBodyWithTailFuel entries ending + 1) ≤ fuel) :
+    parseTightRangeForPrefix fuel eof trees = .ok (result, rest) ↔
+      result = ⟨header, opening, closing, .mk ⟨opening.startByte, closing.endByte⟩
+        (entries.map (·.statement) ++ ending.statements) ending.tailExpr⟩ ∧ rest = suffix :=
+  Proofs.Languages.Rust.Grammar.parseTightRangeForPrefix_iff derives body enough
+
 end Silmaril.Languages.Rust.Grammar

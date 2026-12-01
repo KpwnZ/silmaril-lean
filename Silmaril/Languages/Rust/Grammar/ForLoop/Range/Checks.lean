@@ -5,6 +5,7 @@ import all Init.Data.Array.BinSearch
 import all Silmaril.Languages.Rust.Frontend.Defs
 import all Silmaril.Languages.Rust.Grammar.Defs
 import Silmaril.Languages.Rust.Grammar.ForLoop.Range.Thms
+import all Silmaril.Languages.Rust.Grammar.ForLoop.Range.Defs
 import all Silmaril.Languages.Rust.Grammar.ForLoop.Range.Parser
 import all Silmaril.Languages.Rust.Grammar.Parser
 import all Silmaril.Languages.Rust.Grammar.Range
@@ -362,6 +363,92 @@ private def originalRange (source : String) : Except Diagnostic (RangeExpr × Li
 
 example : issue (originalRange "0..2 {}") = some (.parse, .expected, ⟨5, 7⟩) := by cbv
 
+private def tightSource := "for _ in f(.., .., )..(..) {()}; next"
+
+private def fullRange (byte : Nat) (spacing := Spacing.alone) : RangeExpr :=
+  ⟨none, ⟨.exclusive, ⟨byte, byte + 1⟩, ⟨byte + 1, byte + 2⟩, none, spacing⟩, none⟩
+
+private def dotsAt (byte : Nat) (spacing := Spacing.alone) : List TokenTree :=
+  [punctAt byte '.' .joint, punctAt (byte + 1) '.' spacing]
+
+private def tightArgs := dotsAt 11 .joint ++ [punctAt 13 ','] ++ dotsAt 15 .joint ++ [punctAt 17 ',']
+private def tightSlice := [wordAt 9 10 "f", .group .paren ⟨10, 11⟩ ⟨19, 20⟩ tightArgs] ++
+  dotsAt 20 ++ [.group .paren ⟨22, 23⟩ ⟨25, 26⟩ (dotsAt 23)]
+private def tightBody : TokenTree := .group .brace ⟨27, 28⟩ ⟨30, 31⟩ [unitAt 28]
+private def tightTokens (rest : List TokenTree) :=
+  wordAt 0 3 "for" :: wordAt 4 5 "_" :: wordAt 6 8 "in" :: (tightSlice ++ tightBody :: rest)
+private def tightSuffix := [punctAt 31 ';', wordAt 33 37 "next"]
+
+private def tightIterator : RangeEnabledExpr := .rangeWithGroup
+  (some (.inr (.call ⟨⟨9, 10⟩, "f", false⟩ ⟨10, 11⟩ ⟨19, 20⟩
+    [.range (fullRange 11 .joint), .range (fullRange 15 .joint)] [⟨13, 14⟩, ⟨17, 18⟩])))
+  (fullRange 20).operator (some (.inr (.paren ⟨22, 23⟩ ⟨25, 26⟩ (.range (fullRange 23)))))
+
+private def tightHeader : TightRangeForHeader := ⟨⟨0, 3⟩, .wildcard ⟨4, 5⟩, ⟨6, 8⟩, tightIterator, none⟩
+private def tightLoop : TightRangeForLoop :=
+  ⟨tightHeader, ⟨27, 28⟩, ⟨30, 31⟩, .mk ⟨27, 31⟩ [] (some (.unit ⟨28, 30⟩))⟩
+
+private theorem tightIteratorDerives (n : Nat) : SelectedExprPrefix 27 (n + 4) tightSlice tightIterator [] := by
+  refine .range (.written (by rintro ⟨_, _, h, _⟩; cases h) (.call
+    (.plain rfl (by decide) (by decide) rfl)
+    (.here ⟨_, _, .dotDot (by intro h; cases h), .inl rfl⟩)
+    (.comma (.range .omitted (.exclusive (by intro h; cases h)) (.omitted rfl .comma))
+      (.comma (.range .omitted (.exclusive (by intro h; cases h)) (.omitted rfl .comma)) .empty))))
+    (.exclusive (by intro h; cases h)) (.written (by intro h; cases h)
+      (by rintro ⟨_, _, h, _⟩; cases h) (.paren
+        (.here ⟨_, [], .dotDot (by intro h; cases h), .inl rfl⟩)
+        (.range .omitted (.exclusive (by intro h; cases h)) (.omitted rfl .eof))
+        (.stop (by intro h; cases h))) .eof)
+
+private theorem tightHeaderDerives (n : Nat) (rest : List TokenTree) :
+    TightRangeForHeaderPrefix (n + 4) (tightTokens rest) tightHeader (tightBody :: rest) :=
+  .header .plain (.head .wildcard) (by simp [NoOuterBrace, tightSlice, dotsAt, punctAt, wordAt])
+    (tightIteratorDerives n) (by cbv)
+
+example (rest : List TokenTree) (eof : Nat) :
+    parseTightRangeForHeaderPrefix 4 eof (tightTokens rest) = .ok (tightHeader, tightBody :: rest) :=
+  (parseTightRangeForHeaderPrefix_iff (tightHeaderDerives 0 rest) (by decide)).mpr ⟨rfl, rfl⟩
+
+example (rest : List TokenTree) (eof : Nat) :
+    parseTightRangeForPrefix 6 eof (tightTokens rest) = .ok (tightLoop, rest) :=
+  (parseTightRangeForPrefix_iff (tightHeaderDerives 2 rest)
+    (.finish (.tail (.unit (openSpan := ⟨28, 29⟩) (closeSpan := ⟨29, 30⟩)))) (by decide)).mpr ⟨rfl, rfl⟩
+
+example : tightIterator.span = ⟨9, 26⟩ ∧ tightHeader.span = ⟨0, 26⟩ ∧ tightLoop.span = ⟨0, 31⟩ :=
+  ⟨rfl, rfl, rfl⟩
+
+private def parseTightSource (fuel : Nat) (source : String) :
+    Except Diagnostic (TightRangeForLoop × List TokenTree) := do
+  let stream ← (lex source).bind group
+  parseTightRangeForPrefix fuel stream.eofByte stream.trees
+
+example : (lex tightSource).bind group = .ok ⟨.rust2024V1, 37, tightTokens tightSuffix⟩ := by cbv
+example : parseTightSource 6 tightSource = .ok (tightLoop, tightSuffix) := by cbv
+example : issue (parseTightSource 4 tightSource) = some (.parse, .unsupported, ⟨28, 30⟩) := by cbv
+example : issue (parseTightSource 3 tightSource) = some (.parse, .unsupported, ⟨19, 19⟩) := by cbv
+
+example : issue (parseTightSource 16 "for _ in f(..=)..(2) {}") = some (.parse, .expected, ⟨14, 14⟩) := by cbv
+example : issue (parseTightSource 16 "for _ in f(..)..(2..=) {}") = some (.parse, .expected, ⟨21, 21⟩) := by cbv
+example : issue (parseTightSource 16 "for _ in f(..)..= {}") = some (.parse, .expected, ⟨18, 18⟩) := by cbv
+example : issue (parseTightSource 16 "for _ in f(..)..(2); {}") = some (.parse, .expected, ⟨19, 20⟩) := by cbv
+example : issue (parseTightSource 16 "for _ in f(..)..(2)") = some (.parse, .expected, ⟨19, 19⟩) := by cbv
+example : issue (parseTightSource 16 "for _ in f(..)..(2) {let _=()}") = some (.parse, .expected, ⟨29, 29⟩) := by cbv
+example : issue (parseTightSource 16 "for _ in f(..)..(2) {let _=0..1;}") = some (.parse, .expected, ⟨28, 29⟩) := by cbv
+example : issue (parseTightSource 16 "for _ in f()..(hi) {}") = none := by cbv
+example : issue (parseTightSource 16 "'out: for _ in lo..=2 {}") = none := by cbv
+example : issue (parseTightSource 16 "for _ in (..).count()..2 {}") = some (.parse, .unsupported, ⟨9, 24⟩) := by cbv
+example : issue (parseTightSource 16 "for _ in f(g())..2 {}") = some (.parse, .unsupported, ⟨9, 18⟩) := by cbv
+example : issue (parseTightSource 16 "for _ in f::<> ()..2 {}") = some (.parse, .unsupported, ⟨9, 20⟩) := by cbv
+
+example : issue (parseTightSource 16 "for _ in {}..(2) {}") = some (.parse, .expected, ⟨9, 9⟩) := by cbv
+example : (issue (parseTightSource 16 "for _ in f({0})..(2) {}")).isSome = true := by cbv
+example : (issue (parseTightSource 16 "for _ in f(1..2 0)..(3) {}")).isSome = true := by cbv
+example : (issue (parseTightSource 16 "for _ in f(..)..(2] {}")).isSome = true := by cbv
+example : issue (ordinaryRange "f(..)..(2) {}") = some (.parse, .expected, ⟨11, 13⟩) := by cbv
+example : (issue (parseSource 16 "for _ in f()..(hi) {}")).isSome = true := by cbv
+
+#print axioms parseTightRangeForHeaderPrefix_iff
+#print axioms parseTightRangeForPrefix_iff
 #print axioms rangeForIteratorPrefix_of_named_bounds
 #print axioms parseRangeForHeaderPrefix_iff
 #print axioms parseRangeForPrefix_iff

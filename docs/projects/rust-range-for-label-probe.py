@@ -67,6 +67,18 @@ def main():
             ("named range in the body", "fn f(lo: u8, hi: u8) { for _ in lo..hi {let _=lo..hi;} }"),
         ]:
             probe(directory, name, source)
+        take = "fn lo(_: core::ops::Range<u8>, x: u8) -> u8 { x } "
+        probe(directory, "tight bare call and plain parentheses",
+              take + "fn f(hi: u8) { 'out: for _ in lo(1..2, 0,)..=(hi) { () }; let _=(); }")
+        probe(directory, "plain ranged parentheses as endpoints",
+              "fn f() { for _ in (0u8..1)..=(2u8..3) {} }", analysis="E0277")
+        probe(directory, "tight call resolution", "fn f() { for _ in missing(1..2)..(3) {} }", expansion="E0425")
+        probe(directory, "tight call type checking",
+              take + "fn f() { for _ in lo(1..2, ())..(3) {} }", analysis="E0308")
+        probe(directory, "method endpoint outside the caller profile",
+              "fn f() { for _ in (1..2).count()..(4) {} }")
+        probe(directory, "nested call outside the caller profile",
+              "fn inner() -> u8 {0} fn lo(x: u8) -> u8 {x} fn f() { for _ in lo(inner())..(4) {} }")
         probe(directory, "iterator validity", "fn f() { 'out: for _ in ..2 {} }", analysis="E0277")
         probe(directory, "label resolution", "fn f() { 'out: for _ in 0..2 { break 'other; } }",
               expansion="E0426")
@@ -78,6 +90,11 @@ def main():
             ("missing colon", "'out for _ in 0..2 {}", "labeled expression must be followed by `:`"),
             ("missing inclusive end", "'out: for _ in 0..= {}", "E0586"),
             ("missing inclusive end after a name", "for _ in lo..= {}", "E0586"),
+            ("missing inclusive end inside tight call", "for _ in lo(..=)..(2) {}", "E0586"),
+            ("missing inclusive end inside parentheses", "for _ in lo(..)..(2..=) {}", "E0586"),
+            ("missing inclusive end at tight iterator EOF", "for _ in lo(..)..= {}", "E0586"),
+            ("missing comma inside tight call", "for _ in lo(1..2 0)..(3) {}", "found `0`"),
+            ("tight loop body child EOF", "for _ in lo(..)..(2) {let _=()}", "found `}`"),
             ("missing brace body", "'out: for _ in 0..2", "expected `{`"),
             ("wrong delimiter before brace body", "'out: for _ in 0..2 [] {}", "expected expression"),
             ("child EOF before let semicolon", "'out: for _ in 0..2 {let _=()}", "found `}`"),

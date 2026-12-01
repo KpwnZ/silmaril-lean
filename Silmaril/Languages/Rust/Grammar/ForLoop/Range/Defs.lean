@@ -90,4 +90,70 @@ inductive RangeForPrefix : List TokenTree → RangeForLoop → List TokenTree �
         suffix (max (max (patternWeight header.pattern) 3)
           (initializedLetBodyWithTailFuel entries ending + 1))
 
+/-- The richer entry keeps selected groups losslessly, without changing `RangeForHeader`. -/
+structure TightRangeForHeader where
+  keywordSpan : Span
+  pattern : Pattern
+  inSpan : Span
+  iterator : RangeEnabledExpr
+  label : Option LoopLabel := none
+
+def TightRangeForHeader.span (header : TightRangeForHeader) : Span :=
+  ⟨forLoopStartByte header.label header.keywordSpan, header.iterator.span.endByte⟩
+
+structure TightRangeForLoop where
+  header : TightRangeForHeader
+  openBrace : Span
+  closeBrace : Span
+  body : Block
+
+def TightRangeForLoop.span (loop : TightRangeForLoop) : Span :=
+  ⟨forLoopStartByte loop.header.label loop.header.keywordSpan, loop.closeBrace.endByte⟩
+
+private def isBareRangeName : Expr → Bool
+  | .path span name [] => span.startByte == name.span.startByte && span.endByte == name.span.endByte
+  | _ => false
+
+private def isPlainRangeOperand : Expr → Bool
+  | .natLit .. => true
+  | expr => isBareRangeName expr
+
+private def isPlainRange (range : RangeExpr) : Bool :=
+  range.start.all isPlainRangeOperand && range.stop.all isPlainRangeOperand
+
+private def isTightRangeArgument : RangeEnabledExpr → Bool
+  | .operand expr => isPlainRangeOperand expr
+  | .range range => isPlainRange range
+  | _ => false
+
+private def isTightRangeOperand : SelectedRangeOperand → Bool
+  | .inl (.paren _ child) => isPlainRangeOperand child
+  | .inl (.call _ callee args) => isBareRangeName callee && args.all isPlainRangeOperand
+  | .inl expr => isPlainRangeOperand expr
+  | .inr (.paren _ _ (.range range)) => isPlainRange range
+  | .inr (.call _ _ _ args _) => args.all isTightRangeArgument
+  | _ => false
+
+/-- Caller-only AST policy, applied after complete selected parsing.
+One endpoint layer of plain parentheses or a bare call is allowed. Selected children
+may use plain ranges; the policy does not recurse into general groups or calls. -/
+@[no_expose] def isTightRangeForIterator : RangeEnabledExpr → Bool
+  | .range range => range.start.all (isTightRangeOperand ∘ Sum.inl) &&
+      range.stop.all (isTightRangeOperand ∘ Sum.inl)
+  | .rangeWithGroup start _ stop => start.all isTightRangeOperand && stop.all isTightRangeOperand
+  | _ => false
+
+/-- The exact selected slice uses the opening brace byte as EOF and the caller's fuel. -/
+inductive TightRangeForHeaderPrefix (fuel : Nat) :
+    List TokenTree → TightRangeForHeader → List TokenTree → Prop where
+  | header {keyword inSpan opening closing : Span} {label : Option LoopLabel} {pattern : Pattern}
+      {trees patternInput slice children suffix : List TokenTree} {iterator : RangeEnabledExpr} :
+      ForStart trees label keyword patternInput →
+      ForPatternHead patternInput pattern inSpan (slice ++ .group .brace opening closing children :: suffix) →
+      NoOuterBrace slice →
+      SelectedExprPrefix opening.startByte fuel slice iterator [] →
+      isTightRangeForIterator iterator = true →
+      TightRangeForHeaderPrefix fuel trees ⟨keyword, pattern, inSpan, iterator, label⟩
+        (.group .brace opening closing children :: suffix)
+
 end Silmaril.Languages.Rust.Grammar
