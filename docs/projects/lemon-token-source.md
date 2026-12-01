@@ -56,8 +56,8 @@ tokens. The full `sqlite3RunParser` policy can inject a zero-width semicolon
 before major-zero EOF and stop earlier on statement completion, diagnostics,
 limits or interrupt. Its setup, cleanup, keyword lookahead and SQL tail
 need a separate driver proof. The initial SQLite target is correctness
-modulo independently specified local actions. SQLite tokenizer accuracy
-and native correctness remain follow-up work.
+modulo independently specified local actions. SQLite tokenizer accuracy and validation of a concrete SQLite native
+artifact remain follow-up work.
 [Transaction proof](../../Silmaril/Formats/Sqlite/Sql/Transactions/Lemon/Pinned/Thms.lean) ·
 [SQLite action contracts](sqlite-lemon-validation.md) ·
 [Pinned SQL driver](https://github.com/sqlite/sqlite/blob/1e4e45df2465b56feeccc75f413be502768f95a9/src/tokenize.c#L600)
@@ -91,36 +91,19 @@ request, reply, world transition and observations for
 [Driver operations](../../Silmaril/Semantics/Tokens/Driver/Operations/Defs.lean) ·
 [Lemon actions](../../Silmaril/Formats/Lemon/Runtime/Actions/Defs.lean)
 
-A high-level bag proof must show that its actual import calls meet local
-contracts and account for their receipts before projecting to C1. Body
-languages, runner semantics for open bags, and refinement between the
-abstract and concrete bag rungs belong to the next slice. An optional
-ultra-high-level driver IR can use the same signatures once it has a runner.
+The high-level bag interface and its validated Lir transfer are described in
+[Driver bags](sqlite-lemon-driver-bags.md).
 
-## IR, native compilation and linking
+## Installed Lir and SysV entries
 
-| Proposed boundary | Inputs and theorem obligation |
-| --- | --- |
-| `Machine/CBackend/Lir/Bag/Protocol` and `Machine/Lemon/Compilation/TokenSource` | Install the driver, scanner, parser and local providers with disjoint function IDs. Use `Lir.Bag.MethodContract` to derive `Next` and `Push` from actual returns, decoding cursor, token and rights from linear memory. Reuse `IR.BagContract` and `Grammar.Outcome` for parser lifecycle, projecting completed inline pushes through an action/status witness. Prove a driver-entry receipt projection to `Runs`, plus `SourceRefines`, `ParserRefines` and `Frames` independently. |
-| `Machine/X86/Lir/Bag` | Start from the same function inventory, named imports, calling signatures and exact compiled definitions. Under a SysV layout and stack bound, extend `X86.Backend.compile_refines` with admitted-entry coverage, finite routed return and a matching Lir run for every native return, preserving bindings, ordered receipts, memory rights, result chunks and events. Reuse Lemon `Validation` for the parser instance. The existing backend theorem concerns its loaded whole program and exhaustion profile. |
-| `Machine/Link` and `X86/Link` adapters | `linkUnits_compose` and `FnSpec.validated_compose` already compose ABI-compatible unit safety with import discharge. Instantiate typed interfaces (SysV integer widths, result chunks, token pointer/length and stack/frame conditions) and prove that actual link bindings discharge the source, parser and action imports. Connect linked placement and code ownership to one co-installed bag and lift safety to the finite-return and receipt contract. ABI tags alone supply convention compatibility. |
-
-The current routed runs treat watched providers as leaves with respect to
-that watch. A driver-to-parser call can itself call watched allocator or
-action providers. A nested receipt relation or proved layered projections
-must retain both boundaries and their ordering. For linking commutation,
-compare compiling an installed, closed Lir inventory with separately
-compiling its units and linking with the same bindings. The target is the
-same abstract stop, receipts and final representations up to entry
-relocation and private-step projection. The missing argument relates those
-two installations and their compatible typed imports and proves total
-receipt transport in both routes; generic link safety supplies the
-unit-composition part.
-[Lir bag](../../Silmaril/Machine/CBackend/Lir/Bag/Defs.lean) ·
-[Lemon validation](../../Silmaril/Machine/Lemon/Compilation/Validation/Defs.lean) ·
-[x86 backend](../../Silmaril/Machine/X86/Lir/Behaviour/Defs.lean) ·
-[Machine link](../../Silmaril/Machine/Link/Contract/Thms.lean) ·
-[x86 link](../../Silmaril/X86/Link/FnSpec/Thms.lean)
+The external client can use the installed Lir exports or the corresponding
+validated and linked SysV entries. The Lir adapter checks installation,
+progress, receipt matching and the independent action contracts at each call.
+The native adapter binds two actual entries to one relocated artifact and
+uses the same handoff and observation contract. An installed driver entry
+requires a body-level proof of the sequencing and its exits.
+[Integration guide](lemon-token-pipeline.md) ·
+[SysV bag linking](lir-sysv-bag-link.md)
 
 ```sh
 lake build --wfail +Silmaril.Semantics.Tokens.Driver.Thms \
