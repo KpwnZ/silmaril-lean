@@ -39,7 +39,7 @@ private def toNFin_toNShape_aux :
       simp only [NShape.toNFin, NFinShape.toNShape]
       congr 1
       rw [← List.ofFn_get cs]
-      congr 1
+      apply congrArg
       funext i
       exact toNFin_toNShape_aux (cs.get i)
 termination_by s => s
@@ -65,7 +65,7 @@ theorem toNShape_toNFin (t : NFinShape) : t.toNShape.toNFin = t := by
     simp only [NFinShape.toNShape, NShape.toNFin]
     -- Goal: .node (List.ofFn f).length (fun i => ((List.ofFn f).get i).toNFin) = .node n child
     -- where f = fun i => (child i).toNShape
-    apply node_eq_of_len (List.length_ofFn _)
+    apply node_eq_of_len List.length_ofFn
     -- Goal: ∀ i : Fin (List.ofFn f).length,
     --   ((List.ofFn f).get i).toNFin = child (Fin.cast (List.length_ofFn _) i)
     intro i
@@ -132,7 +132,7 @@ private def toNFin_extent_aux :
       simp only [NShape.toNFin, NFinShape.extent, NShape.extent]
       rw [← List.ofFn_get cs, List.map_ofFn, Function.comp_def]
       congr 1
-      congr 1
+      apply congrArg
       funext i
       exact toNFin_extent_aux (cs.get i)
 termination_by s => s
