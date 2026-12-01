@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Machine.PageData.Defs
+public import Silmaril.Prelude.SparseTree.Defs
 
 /-!
 # Independent Leaf Specs: pointwise product specifications
@@ -34,6 +35,8 @@ Recovery of `P` from `specAbstract (specProd P)` requires all `P i` to be nonemp
 - **Dense** (`V = PageVal n`): `specAbstract = proj`, `specProd ∘ specAbstract = indepClosure`.
 - **Sparse** (`V = Option α`): slots may be vacant (`none`) or occupied (`some v`);
   past-extent positions are not legal leaf values and do not appear in a `SlotSet`.
+- **Layout bridge**: `layoutToSlotSeq l k h` converts a `Layout α` with `l.extent = k`
+  to a `SlotSeq α k` by reading `Layout.get` for each `Fin k` position.
 -/
 
 @[expose] public section
@@ -91,5 +94,19 @@ def slotIndepClosure {α : Type u} {k : Nat} (s : SlotSet α k) : SlotSet α k :
     per-slot projections of `s` belongs to `s`. -/
 def SlotIndep {α : Type u} {k : Nat} (s : SlotSet α k) : Prop :=
   ∀ seq, (∀ i, seq i ∈ specAbstract s i) → seq ∈ s
+
+/-! ### Layout bridge
+
+Converts a `Layout α` with a fixed logical extent `k` into a `SlotSeq α k`.
+Positions within the extent become `none` (vacant) or `some v` (occupied);
+the `pastEnd` state is excluded by the `Fin k` index type. -/
+
+open Silmaril.Prelude (Layout) in
+/-- Convert a `Layout α` with `l.extent = k` to a `SlotSeq α k`.
+    Each slot position `i : Fin k` reads `l.get`, which never returns `pastEnd`
+    because `i.val < l.extent` by construction. -/
+def layoutToSlotSeq {α : Type u} (l : Silmaril.Prelude.Layout α) (k : Nat)
+    (h : l.extent = k) : SlotSeq α k :=
+  fun i => l.get ⟨i.val, h ▸ i.isLt⟩
 
 end Silmaril.Machine.PageData
