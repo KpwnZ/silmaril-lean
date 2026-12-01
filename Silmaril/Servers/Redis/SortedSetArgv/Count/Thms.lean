@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Servers.Redis.SortedSetArgv.Count.Defs
-import Silmaril.Servers.Redis.SortedSetArgv.IntegerScore.Thms
+import Silmaril.Proofs.Servers.Redis.SortedSetArgv.Count.Exact
 import Silmaril.Proofs.Servers.Redis.SortedSetArgv.Count.Decoder
 
 public section
@@ -15,17 +15,17 @@ theorem significand_exact (magnitude : Nat) (positive : 0 < magnitude) (bounded 
     let (power, mantissa) := significand magnitude
     power ≤ 53 ∧ 2 ^ 52 ≤ mantissa ∧ mantissa < 2 ^ 53 ∧
       mantissa * 2 ^ power = magnitude * 2 ^ 52 :=
-  IntegerScore.significand_exact magnitude positive bounded
+  Proofs.Servers.Redis.SortedSetArgv.Count.significand_exact magnitude positive bounded
 
 theorem integerBits_unpacks {n : Int} (bounded : InExactRange n) (nonzero : n ≠ 0) :
     let (power, mantissa) := significand n.natAbs
     ∃ positive, UnpackedFloat.unpack Format.binary64 (integerBits n).toBitVec =
       .finite (if n < 0 then .negative else .positive) mantissa ((power : Int) - 52) positive :=
-  IntegerScore.integerBits_unpacks bounded nonzero
+  Proofs.Servers.Redis.SortedSetArgv.Count.integerBits_unpacks bounded nonzero
 
 theorem integerScore_admitted (n : Int) (bounded : InExactRange n) :
     ∃ score, Score.ofBits? (integerBits n) = some score :=
-  IntegerScore.integerScore_admitted n bounded
+  Proofs.Servers.Redis.SortedSetArgv.Count.integerScore_admitted n bounded
 
 theorem score_iff (word : Bytes) (score : Score) :
     score? word = some score ↔ Grammar.Value word score :=
