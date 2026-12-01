@@ -44,6 +44,9 @@ def deadlineExpired (deadline : Option Millis) (check : ExpiryCheck) (now : Mill
     | .lookup => decide (deadline.val < now.val)
     | .active => decide (deadline.val ≤ now.val)
 
+@[simp] theorem deadlineExpired_none (check : ExpiryCheck) (now : Millis) :
+    deadlineExpired none check now = false := rfl
+
 def Entry.expired (entry : Entry) (check : ExpiryCheck) (now : Millis) : Bool :=
   deadlineExpired entry.deadline check now
 
