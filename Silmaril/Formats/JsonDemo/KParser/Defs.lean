@@ -34,7 +34,6 @@ structure KTokenCursor where
   tokens : KTokens KToken
   /-- Index of the next token to consume, in `[0, tokens.size]`. -/
   offset : Nat
-  deriving BEq, Repr
 
 namespace KTokenCursor
 

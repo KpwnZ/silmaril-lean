@@ -52,7 +52,6 @@ end KToken
 structure KLexed where
   tokens    : KTokens KToken
   endOffset : Nat
-  deriving BEq, Repr
 
 namespace KLexed
 
@@ -115,7 +114,7 @@ def kReadLiteral (kind : TokenKind) : List Nat → KCursor → Except LexError (
 
 /-- Skip consecutive digit bytes bounded by the remaining buffer length.
 Fuel is `c.kbytes.len - c.offset + 1`; at most that many digits can remain. -/
-private def kSkipDigitsAux : Nat → KCursor → KCursor
+def kSkipDigitsAux : Nat → KCursor → KCursor
   | 0,     c => c
   | n + 1, c => match c.peek with
     | some b => if digit b then kSkipDigitsAux n (c.advance 1) else c
