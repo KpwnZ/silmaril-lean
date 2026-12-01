@@ -45,18 +45,18 @@ namespace NFinShape
 (a `node 0 _` contributes 0). -/
 def extent : NFinShape → Nat
   | .leaf        => 1
-  | .node n child => (List.ofFn (fun i => (child i).extent)).sum
+  | .node _ child => (List.ofFn (fun i => (child i).extent)).sum
 
 /-- DFS left-to-right pre-order traversal.
 Root first, then each child's subtree left to right. -/
 def preorder : NFinShape → List NFinShape
   | t@(.leaf)        => [t]
-  | t@(.node n child) => t :: (List.ofFn (fun i => (child i).preorder)).flatten
+  | t@(.node _ child) => t :: (List.ofFn (fun i => (child i).preorder)).flatten
 
 /-- Node count equals `preorder.length`. -/
 def nodeCount : NFinShape → Nat
   | .leaf        => 1
-  | .node n child => 1 + (List.ofFn (fun i => (child i).nodeCount)).sum
+  | .node _ child => 1 + (List.ofFn (fun i => (child i).nodeCount)).sum
 
 end NFinShape
 
@@ -72,6 +72,10 @@ def toNFin : NShape → NFinShape
   | .leaf    => .leaf
   | .node cs => .node cs.length (fun i => (cs.get i).toNFin)
 termination_by s => s
+decreasing_by
+  simp_wf
+  have := List.sizeOf_lt_of_mem (List.get_mem cs i.val i.isLt)
+  omega
 
 end NShape
 
@@ -81,7 +85,7 @@ namespace NFinShape
 `leaf` maps to `NShape.leaf`; `node n child` maps to `NShape.node (List.ofFn ...)`. -/
 def toNShape : NFinShape → NShape
   | .leaf        => .leaf
-  | .node n child => .node (List.ofFn (fun i => (child i).toNShape))
+  | .node _ child => .node (List.ofFn (fun i => (child i).toNShape))
 
 end NFinShape
 end Silmaril

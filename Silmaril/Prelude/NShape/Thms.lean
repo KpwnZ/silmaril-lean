@@ -18,7 +18,8 @@ theorem childList_length (s : NShape) : s.childList.length = s.arity :=
 
 /-- `children` retrieves the same element as `List.get` on `childList`. -/
 theorem children_eq_get (s : NShape) (i : Fin s.arity) :
-    s.children i = s.childList.get ⟨i.val, childList_length s ▸ i.isLt⟩ :=
+    s.children i =
+      s.childList.get ⟨i.val, Nat.lt_of_lt_of_eq i.isLt (childList_length s).symm⟩ :=
   Silmaril.Proofs.Prelude.NShape.children_eq_get s i
 
 /-- `List.ofFn s.children` equals `s.childList` (Fin-indexed ↔ list equivalence). -/

@@ -19,7 +19,8 @@ theorem childList_length (s : NShape) : s.childList.length = s.arity := by
 
 /-- `children` retrieves the same element as `List.get` on `childList`. -/
 theorem children_eq_get (s : NShape) (i : Fin s.arity) :
-    s.children i = s.childList.get ⟨i.val, childList_length s ▸ i.isLt⟩ := by
+    s.children i =
+      s.childList.get ⟨i.val, Nat.lt_of_lt_of_eq i.isLt (childList_length s).symm⟩ := by
   cases s with
   | leaf    => exact i.elim0
   | node cs => rfl
@@ -29,7 +30,9 @@ theorem ofFn_children_eq_childList (s : NShape) :
     List.ofFn s.children = s.childList := by
   cases s with
   | leaf    => simp [NShape.children, NShape.childList, List.ofFn_zero]
-  | node cs => simp [NShape.children, NShape.childList, List.ofFn_get]
+  | node cs =>
+    simp only [NShape.children, NShape.childList]
+    exact List.ofFn_get cs
 
 -- ---------------------------------------------------------------------------
 -- Structural inverses (ofChildList / childList on node values)
