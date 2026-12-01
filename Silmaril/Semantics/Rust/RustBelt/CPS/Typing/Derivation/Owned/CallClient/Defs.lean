@@ -107,4 +107,39 @@ def returnedBorrowBody : Expr :=
   .letIn .anon (deleteExpr 1 (.var "result")) <|
   .case (.read .na1 (.var "returned")) [returnedBorrowCleanup]
 
+/-- Both boxes mention the same bound external borrow lifetime. -/
+def lifetimeRoundTrip : FunctionScheme 1 :=
+  .forLifetime ⟨#v[.unique () (.sum [.unit])], .unique () (.sum [.unit])⟩
+
+def useInstantiatedResult (result view : String) (next : Expr) : Expr :=
+  .letIn (.named view) (.read .na1 (.var result)) <|
+  .letIn .anon (deleteExpr 1 (.var result)) <|
+  .case (.read .na1 (.var view)) [next]
+
+/-- Bind the callee once. Both owners are blocked at the first call; the
+shorter lifetime ends and recovers its owner before the other call. -/
+def lifetimeInstantiationBody : Expr :=
+  .letIn (.named "roundTrip")
+    (.recursive .anon [.named "calleeReturn", .named "input"] returnedBorrowFunctionBody) <|
+  .letIn (.named "leftOwner") (newExpr 1) <|
+  .letIn .anon (sumUnitExpr 0 (.var "leftOwner")) <|
+  .letIn (.named "rightOwner") (newExpr 1) <|
+  .letIn .anon (sumUnitExpr 0 (.var "rightOwner")) <|
+  .letIn .anon newLifetimeExpr <|
+  .letIn (.named "leftArg") (newExpr 1) <|
+  .letIn .anon (.write .na1 (.var "leftArg") (.var "leftOwner")) <|
+  .letIn .anon newLifetimeExpr <|
+  .letIn (.named "rightArg") (newExpr 1) <|
+  .letIn .anon (.write .na1 (.var "rightArg") (.var "rightOwner")) <|
+  Typing.letCall (.var "roundTrip") [.var "rightArg"] (.named "rightResult") <|
+  useInstantiatedResult "rightResult" "rightView" <|
+  .letIn .anon endLifetimeExpr <|
+  .letIn .anon (deleteExpr 1 (.var "rightOwner")) <|
+  Typing.letCall (.var "roundTrip") [.var "leftArg"] (.named "leftResult") <|
+  useInstantiatedResult "leftResult" "leftView" <|
+  .letIn .anon endLifetimeExpr <|
+  .letIn .anon (deleteExpr 1 (.var "leftOwner")) <|
+  .letIn (.named "unit") (newExpr 0) <|
+  .app (.var "return") [.var "unit"]
+
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation

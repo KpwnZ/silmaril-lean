@@ -38,4 +38,17 @@ theorem returned_borrow_adequate :
     adequate .NotStuck (entry (mainValue returned_borrow_derived)) Heap.empty (fun _ _ => True) :=
   main_adequate returned_borrow_derived
 
+/-- The second lifetime contains an extra atom relative to its parent. -/
+theorem caller_instantiations_distinct (left : Lifetime.Lft) (atom : Lifetime.AtomicLft) :
+    left ≠ lifetimeWithParents [left] atom :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.caller_instantiations_distinct left atom
+
+/-- The two calls use the same value at distinct lifetime instantiations. -/
+theorem lifetime_instantiation_derived : MainDerivation "return" lifetimeInstantiationBody :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.lifetime_instantiation_derived
+
+theorem lifetime_instantiation_adequate :
+    adequate .NotStuck (entry (mainValue lifetime_instantiation_derived)) Heap.empty (fun _ _ => True) :=
+  main_adequate lifetime_instantiation_derived
+
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation
