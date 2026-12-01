@@ -74,20 +74,21 @@ theorem wc_push {tree : KDTree τ} (ok : tree.WellCounted) (v : τ) (w : Nat) :
   | node t b l val wval r _ rIH =>
     simp only [KDTree.push]
     split
-    · -- perfect case: entire old tree becomes left child
-      -- new node: (t+1) (b+w) (node t b l val wval r) v w empty
-      -- WellCounted needs: t+1 = t+1+0, b+w = b+w+0, ok, trivial
-      unfold KDTree.WellCounted
-      simp only [KDTree.tokenCount, KDTree.byteSpan]
-      exact ⟨by omega, by omega, ok, trivial⟩
-    · -- non-perfect case: recurse right
+    · -- perfect case: new node is (t+1) (b+w) (node t b l val wval r) v w empty
+      apply And.intro
+      · simp [KDTree.tokenCount]
+      apply And.intro
+      · simp [KDTree.byteSpan]
+      exact ⟨ok, trivial⟩
+    · -- non-perfect case: recurse right; new node is (t+1) (b+w) l val wval (r.push v w)
       obtain ⟨ht, hb, hleft, hright⟩ := ok
       have htc := tokenCount_push r v w
       have hbc := byteSpan_push r v w
-      -- new node: (t+1) (b+w) l val wval (r.push v w)
-      unfold KDTree.WellCounted
-      simp only [KDTree.tokenCount, KDTree.byteSpan, htc, hbc]
-      exact ⟨by omega, by omega, hleft, rIH hright⟩
+      apply And.intro
+      · simp only [htc]; omega
+      apply And.intro
+      · simp only [hbc]; omega
+      exact ⟨hleft, rIH hright⟩
 
 private theorem wc_foldl (items : List (τ × Nat)) (acc : KDTree τ)
     (h : acc.WellCounted) : (items.foldl (fun t p => t.push p.1 p.2) acc).WellCounted := by
@@ -217,18 +218,18 @@ theorem getByByte?_eq_of_wc {tree : KDTree τ} (ok : tree.WellCounted) (offset :
           List.append_assoc _ _ _]
     rw [listGetByByte?_append]
     simp only [KDTokens.listGetByByte?]
-    set s := (l.toList.map (·.2)).sum
-    set rl := KDTokens.listGetByByte? l.toList offset
-    cases Classical.em (offset < s) with
+    cases Nat.lt_or_ge offset ((l.toList.map (·.2)).sum) with
     | inl hlt =>
       obtain ⟨p, hp⟩ := listGetByByte?_some_of_lt l.toList offset hlt
-      simp only [hlt, ite_true, show rl = some p from hp, Option.isSome]
-    | inr hlt =>
-      have hge : s ≤ offset := Nat.le_of_not_lt hlt
-      have hnone : rl = none := listGetByByte?_none l.toList offset hge
-      simp only [hlt, ite_false, hnone, Option.isSome, Bool.false_eq_true, ite_false]
-      have key : (0 < w ∧ offset < s + w) = (0 < w ∧ offset - s < w) :=
-        propext ⟨fun ⟨hw, hlt⟩ => ⟨hw, by omega⟩, fun ⟨hw, hlt⟩ => ⟨hw, by omega⟩⟩
+      simp only [hlt, ite_true, hp, Option.isSome]
+    | inr hge =>
+      have hlt_false : ¬offset < (l.toList.map (·.2)).sum := Nat.not_lt.mpr hge
+      have hnone : KDTokens.listGetByByte? l.toList offset = none :=
+        listGetByByte?_none l.toList offset hge
+      simp only [hlt_false, ite_false, hnone, Option.isSome, Bool.false_eq_true, ite_false]
+      have key : (0 < w ∧ offset < (l.toList.map (·.2)).sum + w) =
+                 (0 < w ∧ offset - (l.toList.map (·.2)).sum < w) :=
+        propext ⟨fun ⟨hw, h⟩ => ⟨hw, by omega⟩, fun ⟨hw, h⟩ => ⟨hw, by omega⟩⟩
       rw [key]
 
 end Silmaril.Proofs.Prelude.Tokens.Dual
