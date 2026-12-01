@@ -87,14 +87,26 @@ platform = "linux/amd64"
 image = "docker.io/library/redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"
 checks = "python3 -B tests/servers/redis-data/probe_array_arscan.py"
 groups = ["direction", "holes", "limit", "bounds", "precedence", "reply", "sampled", "parser"]
-readonly_check = "Every group runs inside a check that TYPE, ARCOUNT, ARLEN, ARMGET over the written indices, GET, DBSIZE and rdb_changes_since_last_save are unchanged."
+readonly_check = "Seven of the eight groups (all but reply) run inside readonly(...), a check that TYPE, ARCOUNT, ARLEN, ARMGET over the written indices, GET, DBSIZE and rdb_changes_since_last_save are unchanged: one check per group, and one per surviving sampled key (29), 35 in all. The reply group's three raw RESP exchanges run outside it."
 layouts = "The direction key reports 49 elements in 9 slices of 4096, 1 dense and 8 sparse, through 6 superdir entries (ARINFO FULL); the small keys use a flat directory. Layout is printed, not asserted."
 sampled = "Seeded (812) random arrays near 0, slice multiples, 2^40, 2^63 and 2^64-2, with contiguous runs and deletions; 60 random ranges per surviving key, LIMIT absent or 1, 2, 5, 50."
 mutations = "With ARSCAN_PROBE_MUTATION set to accept-max, no-fallback, lookup-first, exclusive-end, no-reverse, drop-empty or limit-plus-one, the Python reading is wrong in that respect and the probe fails (all seven checked)."
 
 [ordinary_oracle.counters]
-# ARSCAN requests checked per group in the recorded run (the .argetrange rows compare with
-# ARGETRANGE; the .readonly rows count store checks; reply counts raw RESP exchanges).
+# Counter buckets of the recorded run (the probe's final "ARSCAN probe counters" line). Not every
+# bucket counts ARSCAN requests:
+# - ARSCAN requests checked against the Python reading: direction, direction.singleton,
+#   direction.arget, holes, holes.arget, limit, bounds, bounds.limit, precedence, sampled, and
+#   34 of the 35 parser requests; reply counts its 3 raw RESP2/RESP3 ARSCAN exchanges.
+#   Together 6,511 counted ARSCAN requests.
+# - parser = 35 is 34 ARSCAN requests plus one COMMAND INFO arscan.
+# - The .argetrange rows count ARGETRANGE agreement checks (13), not ARSCAN requests; the ARGET
+#   reads beside them are not counted.
+# - readonly = 35 sums the probe's per-group .readonly buckets: one readonly(...) check for each
+#   of direction, holes, limit, bounds, precedence and parser, and 29 for sampled (one per
+#   surviving key). The reply group runs outside readonly(...).
+# - Not counted: 3 further ARSCAN assertions outside readonly(...) (2 in holes, 1 in bounds), and
+#   the setup, snapshot, HELLO and INFO calls.
 direction = 3969
 "direction.singleton" = 53
 "direction.arget" = 11
