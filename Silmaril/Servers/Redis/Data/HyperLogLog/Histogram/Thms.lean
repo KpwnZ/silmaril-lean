@@ -81,7 +81,7 @@ theorem registerUpdate_bounds (element : Bytes) :
       1 ≤ (registerUpdate element).2 ∧ (registerUpdate element).2 ≤ hashRankMax :=
   Proofs.Servers.Redis.Data.HyperLogLog.Histogram.registerUpdate_bounds element
 
-/-- `CountMerge`'s zero guard admits exactly the histogram with every register in bucket 0. -/
+/-- `CountMerge`'s zero guard implies that every register is in bucket 0. -/
 theorem validatedZero_histogram {bytes : Bytes} (zero : CountMerge.validatedZero bytes = true) :
     ∃ ranks, registerRanks bytes = some ranks ∧ bucket ranks 0 = 16384 ∧
       ∀ j, j ≠ 0 → bucket ranks j = 0 :=
