@@ -79,6 +79,15 @@ documentation, image and module identities are in [reference.json](reference.jso
   samples, exact DB0 B2A/B2B and persistent legacy `Session` overlaps
   (`ClockedSession.Overlap`), and bounded framed replay with clean
   `MULTI`/`EXEC` (`ClockedSession.Wire`).
+- **[Experimental Stage B4 reusable clocked multi-database transactions](experimental/clocked-transaction.md)**
+  ([PR #6837](https://github.com/hiloopai/silmaril-lean/pull/6837), merged on
+  `main`)
+  adds repeated per-client `MULTI`/`EXEC`/`DISCARD`/dirty-abort lifecycles over
+  `ClockedSession.Server`, separating bounded frame/argv exclusions from
+  dispatch rejections, bad-arity `EXEC` immediate precedence, and admitted
+  handler errors, with exact B3 clean (`5 ≤ limits.maxBulkLen`) and fixed-clock
+  persistent legacy `SessionTransaction` overlaps (`ClockedTransaction`,
+  `ClockedTransaction.Wire`, `ClockedTransaction.Overlap`).
 - **[Final coverage reconciliation (post-#6615 / #6647 / #6792)](reconciliation.md)**
   reconciles this pinned `8.12.0` baseline against `main` (`13a1241e2a`; last
   Redis merge `#6792` at `a463eb1677`), separating formal models (**150 / 468**,
