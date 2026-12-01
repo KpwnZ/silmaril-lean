@@ -45,9 +45,9 @@ private def toNFin_toNShape_aux :
 termination_by s => s
 decreasing_by
   simp_wf
-  have := List.sizeOf_lt_of_mem (List.get_mem cs i)
-  have : sizeOf cs < sizeOf (NShape.node cs) := by simp
-  omega
+  have h1 := List.sizeOf_lt_of_mem (List.get_mem cs i)
+  have h2 : sizeOf cs < sizeOf (NShape.node cs) := by simp
+  exact Nat.lt_trans h1 h2
 
 theorem toNFin_toNShape (s : NShape) : s.toNFin.toNShape = s :=
   toNFin_toNShape_aux s
@@ -139,9 +139,9 @@ private def toNFin_extent_aux :
 termination_by s => s
 decreasing_by
   simp_wf
-  have := List.sizeOf_lt_of_mem (List.get_mem cs i)
-  have : sizeOf cs < sizeOf (NShape.node cs) := by simp
-  omega
+  have h1 := List.sizeOf_lt_of_mem (List.get_mem cs i)
+  have h2 : sizeOf cs < sizeOf (NShape.node cs) := by simp
+  exact Nat.lt_trans h1 h2
 
 theorem toNFin_extent (s : NShape) : s.toNFin.extent = s.extent :=
   toNFin_extent_aux s

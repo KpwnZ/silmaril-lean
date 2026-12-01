@@ -87,9 +87,9 @@ private def preorder_length_eq_nodeCount_aux :
 termination_by s => s
 decreasing_by
   simp_wf
-  have := List.sizeOf_lt_of_mem hs
-  have : sizeOf cs < sizeOf (NShape.node cs) := by simp
-  omega
+  have h1 := List.sizeOf_lt_of_mem hs
+  have h2 : sizeOf cs < sizeOf (NShape.node cs) := by simp
+  exact Nat.lt_trans h1 h2
 
 theorem preorder_length_eq_nodeCount (s : NShape) :
     s.preorder.length = s.nodeCount :=
