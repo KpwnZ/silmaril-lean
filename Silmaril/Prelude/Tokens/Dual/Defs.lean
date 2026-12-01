@@ -3,25 +3,37 @@ module
 /-! # Dual-indexed token sequences (`Silmaril.KDTokens`)
 
 A token sequence that caches both the token count and total byte span at each
-binary tree node, enabling O(log n) lookup by either token index or byte offset.
+binary tree node.
 
-A token's byte width is an *explicit* field, not derived from a relation on the
-value type.  Zero-width tokens (width = 0) are valid; `getByByte?` skips them —
-no byte offset falls strictly inside a zero-width span.
+**Width** is an *explicit* `Nat` field on every node — explicit metadata chosen
+at insertion time.  There is no implicit relation between a token value and its
+width; the caller supplies the width.
+
+**Complexity.**  On a raw `KDTree` both indexed lookups run in O(height) steps
+(one comparison per tree level).  For a *canonical* `KDTokens` the left-packing
+`push` invariant (`Canonical`) ensures the shape is a left-perfect binary tree,
+bounding height to ⌊log₂ n⌋ + 1 steps — O(log n).  This bound is documented
+and follows from the invariant but is **not formally proved** in this module; it
+is not a theorem in the Lean sense, only a complexity claim in a doc-comment.
+
+**Zero-width tokens** are valid.  `getByByte?` skips them — no byte offset
+falls strictly inside a zero-width span.
 
 The list denotation is `toList`, a `List (τ × Nat)` of (value, width) pairs.
 Every other operation is specified relative to it.
 
 ## Coordination interface (for concurrent tasks)
 
-The types, cached fields and ordered-traversal signatures below are stable
-provisional interfaces intended for byte-storage bridge and n-ary extent work:
+Stable provisional types and signatures for the byte-storage bridge (#6686) and
+n-ary extent tasks.  Import `Defs` only; do not duplicate instances already
+present in the byte-bridge module.
 
 * `KDTree τ` — the binary tree with dual cached measures
 * `KDTree.tokenCount` / `KDTree.byteSpan` — O(1) cached reads
 * `KDTree.toList : KDTree τ → List (τ × Nat)` — in-order denotation
-* `KDTree.getByToken?` / `KDTree.getByByte?` — O(log n) indexed lookups
-* `KDTokens τ` — canonical structure wrapping `KDTree`
+* `KDTree.getByToken?` / `KDTree.getByByte?` — O(height) lookups on raw trees
+* `KDTokens τ` — canonical subtype; lookups are O(log n) for canonical trees
+  (documented, not proved)
 * `KDTokens.listGetByByte?` — the pure-list denotational spec for byte lookup
 
 Packed-leaf / UInt8 bridging is owned by a separate task; import `Defs` only. -/
@@ -36,11 +48,16 @@ variable {τ : Type u}
 total byte span.  The in-order traversal is the logical token order.
 
 Invariant (`WellCounted`): for every `node t b l val w r`,
-  `t = l.tokenCount + 1 + r.tokenCount` and `b = l.byteSpan + w + r.byteSpan`. -/
+  `t = l.tokenCount + 1 + r.tokenCount` and `b = l.byteSpan + w + r.byteSpan`.
+
+The `width` field is **explicit metadata**: it is supplied by the caller and
+stored verbatim.  There is no relation between `val : τ` and `width`; in
+particular nothing in this module derives a width from the token value. -/
 inductive KDTree (τ : Type u) where
   | empty
-  /-- `tokens` = total token count; `bytes` = total byte span.
-  `val` is the center value; `width` is its explicit byte width. -/
+  /-- `tokens` = total token count; `bytes` = total byte span (sum of widths).
+  `val` is the center value; `width` is its explicit byte width (caller-supplied,
+  not derived from `val`). -/
   | node (tokens bytes : Nat) (left : KDTree τ) (val : τ) (width : Nat) (right : KDTree τ)
   deriving Inhabited
 
@@ -90,7 +107,9 @@ in-order list. -/
 def Canonical (tree : KDTree τ) : Prop :=
   tree = ofList tree.toList
 
-/-- Look up by token index (in-order traversal). O(log n). -/
+/-- Look up by token index (in-order traversal).  **O(height)** on a raw
+`KDTree`.  For a canonical tree the height is ⌊log₂ n⌋ + 1 so the lookup runs
+in O(log n) steps; use `KDTokens.getByToken?` when the canonical bound matters. -/
 def getByToken? : KDTree τ → Nat → Option (τ × Nat)
   | .empty, _ => none
   | .node _ _ l v w r, i =>
@@ -98,9 +117,13 @@ def getByToken? : KDTree τ → Nat → Option (τ × Nat)
     else if i == l.tokenCount then some (v, w)
     else r.getByToken? (i - l.tokenCount - 1)
 
-/-- Look up by byte offset. O(log n).  Zero-width tokens are transparent:
-no byte offset falls strictly inside a zero-width span, so a zero-width center
-value passes control to the right subtree unchanged. -/
+/-- Look up by byte offset.  **O(height)** on a raw `KDTree`.  For a canonical
+tree the height is ⌊log₂ n⌋ + 1 so the lookup runs in O(log n) steps; use
+`KDTokens.getByByte?` when the canonical bound matters.
+
+Zero-width tokens are transparent: no byte offset falls strictly inside a
+zero-width span (`0 < w ∧ offset < s+w` is false when `w = 0`), so a
+zero-width center value passes control to the right subtree unchanged. -/
 def getByByte? : KDTree τ → Nat → Option (τ × Nat)
   | .empty, _ => none
   | .node _ _ l v w r, offset =>
@@ -111,7 +134,12 @@ def getByByte? : KDTree τ → Nat → Option (τ × Nat)
 end KDTree
 
 /-- A canonical left-packed sequence of width-annotated tokens, caching both
-the token count (`size`) and total byte span (`byteSpan`). -/
+the token count (`size`) and total byte span (`byteSpan`).
+
+Each token carries an explicit byte width (`Nat`) that is independent of the
+token value.  The `Canonical` invariant ensures the underlying `KDTree` is a
+left-perfect binary tree, bounding height to ⌊log₂ n⌋ + 1 steps, so indexed
+lookups run in O(log n) steps (documented, not formally proved in Lean). -/
 structure KDTokens (τ : Type u) where
   val : KDTree τ
   property : val.Canonical
@@ -127,11 +155,15 @@ def size (ts : KDTokens τ) : Nat := ts.val.tokenCount
 /-- Cached total byte span: sum of all widths. -/
 def byteSpan (ts : KDTokens τ) : Nat := ts.val.byteSpan
 
-/-- Look up by token index. O(log n). -/
+/-- Look up by token index.  O(log n) for canonical sequences — the
+left-packing `push` invariant bounds height to ⌊log₂ n⌋ + 1; this is
+documented (measured) rather than formally proved in this module. -/
 def getByToken? (ts : KDTokens τ) (i : Nat) : Option (τ × Nat) :=
   ts.val.getByToken? i
 
-/-- Look up by byte offset. O(log n). Zero-width tokens are transparent. -/
+/-- Look up by byte offset.  O(log n) for canonical sequences — same height
+bound as `getByToken?` (documented, not formally proved).
+Zero-width tokens are transparent; see `KDTree.getByByte?`. -/
 def getByByte? (ts : KDTokens τ) (offset : Nat) : Option (τ × Nat) :=
   ts.val.getByByte? offset
 
