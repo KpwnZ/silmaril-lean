@@ -13,6 +13,29 @@ Advances explicitly supply monotone representable times. Samples explicitly name
 a key, use the current time and have no reply. Time and samples occupy their
 own positions in the schedule. Replay is deterministic for these inputs.
 
+The frame and argv predicates describe complete buffered requests. Their use
+for Redis replay assumes the server actually admits each frame through ingress.
+The pinned positive RESP2 reader has additional LP64 arithmetic and receive bounds.
+
+* A bulk payload must fit `proto-max-bulk-len` and `LONG_MAX - 2`. The reader
+  adds the two delimiter bytes in signed arithmetic even though the setting can
+  reach `LONG_MAX`.
+  [Bulk setting](https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/config.c#L4385)
+  [Bulk reader](https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/networking.c#L3510-L3557)
+* The header caps the count at `INT_MAX`. The reader initially allocates up to
+  1024 argv pointers and grows capacity by guarded doubling, bounded by the
+  original count. Its separate signed `argc * 2` ingress accounting requires
+  `argc ≤ INT_MAX / 2` for defined C arithmetic.
+  [Count and initial allocation](https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/networking.c#L3425-L3451)
+  [Capacity growth](https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/networking.c#L3559-L3564)
+  [Ingress accounting](https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/networking.c#L3599-L3604)
+* The receive path checks buffered bytes plus queued argument bytes against
+  `client-query-buffer-limit` before parsing the new input. The queue contributes
+  zero in the unbatched profile. TCP fragmentation, pipeline buffering,
+  backpressure and allocator success are outside the pure predicates.
+  [Query-buffer setting](https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/config.c#L4414)
+  [Receive gate](https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/networking.c#L4172-L4188)
+
 `Lifetime.Expiry.roundSeconds` is total on Lean's mathematical natural numbers.
 For a live key with a deadline, agreement with the pinned Redis C `TTL` reply
 requires remaining milliseconds ≤ `INT64_MAX - 500`. For `EXPIRETIME`, the same

@@ -7,8 +7,11 @@ public import Silmaril.Servers.Redis.WireHistory.Foundation.Defs
 
 namespace Silmaril.Servers.Redis.WireHistory.Clocked
 
-/-- The shared deterministic foundation handlers. Wire agreement additionally
-requires admission in both frame profiles, so SUBSTR is outside that overlap. -/
+/-- The proved wire projection uses the shared `Data.Command` route for GET,
+plain SET, variadic DEL and LPUSH, scalar LPOP, APPEND, GETRANGE and SETRANGE,
+with admission in both frame profiles. Both decoders also admit SUBSTR on
+common inputs. Clocked translates it to GETRANGE, and Foundation routes it
+through Strings, outside this projection. -/
 inductive FoundationCall where
   | value (key : Key) (command : Data.ClockedStore.ValueCommand)
   | del (key : Key) (more : List Key)
