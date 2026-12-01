@@ -32,9 +32,12 @@ theorem slice_spec {source result : KTokens τ} {span : Span.Absolute}
 /-- The shape observed from a `KTokens` tree equals the canonical left-packed extent shape
 for the same token count. The observation satisfies the seam from `ExtentShape.Thms`. -/
 theorem shape_eq_canonical (tokens : KTokens τ) :
-    observeShape tokens.val = Span.ExtentShape.canonical .left tokens.size :=
-  have h := Span.ExtentShape.canonical_of_balanced_seq tokens observeShape
-    (observeEmpty := rfl) (observeNode := fun _ _ _ _ => rfl)
-  by simpa [Span.ExtentShape.orient] using h
+    observeShape tokens.val = Span.ExtentShape.canonical .left tokens.size := by
+  have h : (observeShape tokens.val).orient .left =
+      Span.ExtentShape.canonical .left (Seq.size tokens) :=
+    Span.ExtentShape.canonical_of_balanced_seq tokens observeShape rfl fun _ _ _ _ => rfl
+  simp only [Span.ExtentShape.orient] at h
+  unfold KTokens.size
+  exact h
 
 end Silmaril.Proofs.Prelude.Span.KTokens
