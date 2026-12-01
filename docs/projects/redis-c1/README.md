@@ -55,11 +55,21 @@ documentation, image and module identities are in [reference.json](reference.jso
   with explicit reply-order and sampling witnesses. [Profile](experimental/typed-choice-trace.md) ·
   [Evidence shard](experimental/typed-choice-trace.toml)
 - **[Experimental Stage B1 clocked data store and key expiry](experimental/clocked-store.md)**
-  ([PR #6803](https://github.com/hiloopai/silmaril-lean/pull/6803)) lifts key
+  ([PR #6803](https://github.com/hiloopai/silmaril-lean/pull/6803), merged) lifts key
   deadlines onto all seven `Data.Value` constructors with retained vs. logical
   state, explicit clamped advances, reply-free active samples, the nine expiry
   forms, an admitted typed data-handler subset, and a one-way bridge from legacy
   `Lifetime.Database`.
+- **[Experimental Stage B2 clocked wire argv, unbatched replay, and clean EXEC](experimental/clocked-replay.md)**
+  (runtime controls
+  [PR #6809](https://github.com/hiloopai/silmaril-lean/pull/6809),
+  [B2A #6810](https://github.com/hiloopai/silmaril-lean/pull/6810), and
+  [B2B #6813](https://github.com/hiloopai/silmaril-lean/pull/6813), all merged
+  on `main`)
+  adds byte argv decoding (`ClockedArgv`, 22 names including `SUBSTR` mapped to
+  `GETRANGE`), unbatched clocked histories (`WireHistory.Clocked`), an 8-form
+  persistent `Foundation` projection (excluding `SUBSTR`), and clean
+  `MULTI`/`EXEC` FIFO replay sharing one outer snapshot (`WireExec.Clocked`).
 - **[Final coverage reconciliation (post-#6615 / #6647 / #6792)](reconciliation.md)**
   reconciles this pinned `8.12.0` baseline against `main` (`13a1241e2a`; last
   Redis merge `#6792` at `a463eb1677`), separating formal models (**150 / 468**,
