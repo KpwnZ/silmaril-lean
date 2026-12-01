@@ -216,9 +216,11 @@ Reproduced from `reconcile_sequential.py --ref HEAD` and `check_sequential.py --
 
 ---
 
-## 6. Recommended next phase toward full formalization (proposal only — no implementation)
+## 6. Next-phase staging: clocked `Data.Store` key-expiry + session seam (Stage B1 in PR #6803; Stage B2–B3 roadmap only)
 
 With all **111 / 111** reconciled sequential `Data.Store` entries now wired into `WireHistory.SortedAdd` / `WireExec.SortedAdd`, adding more isolated command-name counts on clock-free DB0 has diminishing architectural return. Moving toward full Redis formalization requires closing a **cross-cutting semantic seam** that unlocks multiple command families and connects already-landed isolated slices.
+
+> **Status update ([PR #6803](https://github.com/hiloopai/silmaril-lean/pull/6803)):** Stage B1 (`Silmaril.Servers.Redis.Data.ClockedStore`) is now implemented on this branch and documented in [experimental/clocked-store.md](experimental/clocked-store.md). It does not add new `standalone-core` inventory entries or modify the 14 reconciled clock-free sequential shards or `WireHistory`/`WireExec` counts above (recorded at `13a1241e2a`). Stage B2 and Stage B3 remain unproved proposals.
 
 ### 6.1 Comparative leverage: Clocked `Data.Store` Key-Expiry + Session Seam vs. pure-data alternatives
 
@@ -229,26 +231,23 @@ With all **111 / 111** reconciled sequential `Data.Store` entries now wired into
 
 ### 6.2 Concrete bounded staging for Candidate A (3 reviewable PRs)
 
-1. **Stage B1 (recommended first PR — semantic seam only): Clocked `Data.Store` key-deadline layer + 9 key-expiry commands across all 7 `Data.Value` types.**
-   - Define an additive `ClockedStore := { store : Data.Store, deadlines : Key → Option UInt64 }` with explicit per-step logical time `now : UInt64` (matching `#6791`'s unconstrained logical clock model).
-   - Model lazy read/write expiration and all **9** `key-expiry` commands (`EXPIRE`, `PEXPIRE`, `EXPIREAT`, `PEXPIREAT`, `PERSIST`, `TTL`, `PTTL`, `EXPIRETIME`, `PEXPIRETIME`) including `NX`/`XX`/`GT`/`LT` option-conflict precedence, plus deadline preservation/removal rules when existing `Data.Store` operations read, overwrite, rename, copy, or empty a key.
-2. **Stage B2 (framed wire seam): Clocked single-DB0 `WireHistory`/`WireExec` + `KeyExpiryArgv` + `SET`/`GETEX` expiry options + `XADD *`/`<ms>-*`.**
-   - Wire the 9 `key-expiry` commands (and optionally `SET`/`GETEX` expiry options and `#6791`'s `Data.Stream.Generated`) onto `Wire.readFrame` with an explicit per-command logical-time snapshot (`commandTimeSnapshot()`), keeping `WireHistory.SortedAdd` / `WireExec.SortedAdd` completely unchanged.
-3. **Stage B3 (multi-DB / connection seam): Finite-DB `Session` wrapper (`SELECT`, `PING`, `ECHO`, `COPY ... DB`) over `ClockedStore`.**
-   - Lift single-DB0 `ClockedStore` to a finite DB-indexed store with per-connection DB index, retiring the legacy 5-command `Session` isolation gap.
+1. **Stage B1 (implemented in [PR #6803](https://github.com/hiloopai/silmaril-lean/pull/6803) — semantic seam only; see [experimental/clocked-store.md](experimental/clocked-store.md)):** Clocked `Data.Store` key-deadline layer + 9 key-expiry commands across all 7 `Data.Value` types.
+   - Defines `Data.ClockedStore.Database := { now : Millis, entries : Key → Option Entry }` with `Entry := { value : Data.Value, deadline : Option Millis }` (`Millis := { n : Nat // n ≤ 9223372036854775807 }`), separating retained state (`store`, `deadline`) from lookup-visible state (`visible`, `logicalStore`), with explicit clamped clock advances (`advance`, no cleanup) and reply-free single-key active sampling (`sample`, no global sweeps).
+   - Admits all **9** `key-expiry` commands (`EXPIRE`, `PEXPIRE`, `EXPIREAT`, `PEXPIREAT`, `PERSIST`, `TTL`, `PTTL`, `EXPIRETIME`, `PEXPIRETIME`) reusing `Lifetime.Expiry` options/validation/rounding, an admitted typed data-handler subset (`GET`, plain `SET`, variadic `DEL`/`LPUSH`, scalar `LPOP`, `APPEND`, `GETRANGE`, `SETRANGE`, `ZSCORE`, `ZMSCORE`, `ZCOUNT`, `ZREM`), and a conservative one-way bridge (`embedLifetime`) from legacy two-type `Lifetime.Database`.
+2. **Stage B2 (unproved roadmap — framed wire & timed replay seam):** Clocked single-DB0 wire/argv framing, timed replay with explicit atomic `commandTimeSnapshot()` snapshots, linearization/sampling witnesses interleaving `advance` and `sample` with client commands (separating `SC`, logical, and retained observations), clean `EXEC` sharing one snapshot, plus expanded handlers (`SET` expiry flags, `GETEX`, `COPY`/`RENAME`, `Data.Stream.Generated`, and remaining `Data.Store` families) — keeping `WireHistory.SortedAdd` / `WireExec.SortedAdd` unchanged.
+3. **Stage B3 (unproved roadmap — multi-DB / session / transaction seam):** Finite-DB `Session` wrapper (`SELECT`, `PING`, `ECHO`, `COPY ... DB`) and watched transactions (`WATCH`/`UNWATCH`/dirty `EXECABORT` with passive lookup and active sampling) lifted from legacy two-type `Lifetime.Database` onto seven-type `Data.ClockedStore`.
 
 ### 6.3 Acceptance checks and explicit non-goals for Stage B1–B3
 
 - **Acceptance checks:**
-  1. **Kernel-checked Lean theorems** (standard axioms only: `propext`, `Classical.choice`, `Quot.sound`, audited via a dedicated `*Axioms.lean` file and `--wfail` build):
-     - *Clock-free embedding:* On a `ClockedStore` with no deadlines, every inherited `Data.Store` step agrees identically with the existing clock-free handler across all 7 `Data.Value` types.
-     - *Lazy-expiry soundness:* For any key with `deadline ≤ now`, reads and writes observe the key as absent and remove its stale deadline; deleting or emptying a collection (`DEL`, `UNLINK`, `LPOP`, `SREM`, `ZREM`, `HDEL`, `ARDEL`) clears any deadline on that key.
-     - *Expiry option & sentinel exactness:* `EXPIRE`/`PEXPIRE`/`EXPIREAT`/`PEXPIREAT` enforce `NX`+`XX`/`GT`/`LT` and `GT`+`LT` conflict precedence before key mutation; `TTL`/`PTTL`/`EXPIRETIME`/`PEXPIRETIME` return `-2` on absent/expired keys and `-1` on persistent keys.
-     - *Stage B2 wire/EXEC preservation:* Exact argv decoding, frame-suffix preservation on admission and rejection, and clean-EXEC FIFO replay with explicit `commandTimeSnapshot()` timestamps.
-  2. **Finite Redis OSS `8.12.0` (`linux/amd64`, `--bitmap-default-roaring no`) differential harness:** Exercises all 7 `Data.Value` types using deterministic future `EXAT`/`PEXAT` timestamps (avoiding wall-clock flakiness), `NX`/`XX`/`GT`/`LT` conflicts, `PERSIST`, `COPY`/`RENAME` TTL preservation, and empty-collection deadline cleanup, with pinned source SHA-256 verification against `src/expire.c`, `src/db.c`, and `src/t_string.c` at commit `215f2e33da9d`.
+  1. **Kernel-checked Lean theorems** (standard axioms only: `propext`, `Classical.choice`, `Quot.sound`, built with `--wfail`):
+     - *Clock-free embedding:* On a `ClockedStore` with no deadlines (`Database.ofStore`), every admitted `Data.Store` / `Data.SortedSets` step agrees identically with the existing clock-free handler (`stepValue_ofStore`, `stepSorted_ofStore`, `stepDel_ofStore`).
+     - *Pinned Redis 8.12.0 cutoff distinction:* Passive lookup (`keyIsExpired` / `expireIfNeeded`) uses the **strict** cutoff `deadline < now` (leaving a key visible with `TTL`/`PTTL = 0` at `deadline == now`: `lookup_at_deadline`, `lookup_past_deadline`), whereas reply-free active sampling (`activeExpireCycleTryExpire`) uses the **inclusive** cutoff `deadline ≤ now` (`sample_at_or_past_deadline`), and an accepted expiry setter (`expireGenericCommand`) deletes immediately when `when ≤ now` (`expiry_at_or_before_now`). Emptying a collection (`LPOP`, `ZREM` in Stage B1; remaining families in Stage B2+) or deleting a key clears its deadline.
+     - *Expiry option & sentinel exactness:* `EXPIRE`/`PEXPIRE`/`EXPIREAT`/`PEXPIREAT` enforce unknown-option prefix, `NX`+`XX`/`GT`/`LT`, `GT`+`LT`, integer, and overflow validation **before lookup** (leaving retained overdue entries intact); `TTL`/`PTTL`/`EXPIRETIME`/`PEXPIRETIME` return `-2` on absent/lazily-expired keys and `-1` on persistent keys.
+     - *Stage B2 wire/EXEC preservation (future):* Exact argv decoding, frame-suffix preservation on admission and rejection, and clean-EXEC FIFO replay with explicit `commandTimeSnapshot()` timestamps.
+  2. **Finite Redis OSS `8.12.0` (`linux/amd64`) runtime probes:** `tests/servers/redis-data/check_clocked_store.sh` and `docs/projects/redis-c1/check_lifetime.sh` exercise all 7 `Data.Value` types, listpack and B+ tree sorted sets, `NX`/`XX`/`GT`/`LT` conflicts and precedence, `PERSIST`, `SET` same-bytes deadline clearing, empty-collection removal (`LPOP`/`ZREM`), and pre- vs. post-lookup error retention on overdue keys against the pinned `8.12.0` image in [reference.json](reference.json) (source commit `215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2`).
   3. **Layout and static reconciliation checks:** `bash scripts/check-layout.sh` and `reconcile_sequential.py --ref HEAD` / `test_reconcile_sequential.py` pass cleanly.
 - **Explicit non-goals (kept strictly out of Stage B1–B3):**
-  - Active background expiration (`activeExpireCycle`), eviction (`maxmemory`), wall-clock drift / NTP jumps, and `TIME` command nondeterminism.
-  - `WATCH` / dirty `EXECABORT` interaction with lazy expiry (separate dirty-transaction phase).
+  - Background expiry scheduling (`activeExpireCycle` scan selection, cycle budgets, and liveness — Stage B1 models only reply-free single-key `Database.sample`), eviction (`maxmemory`), wall-clock drift / NTP jumps, and `TIME` command nondeterminism.
   - Sub-key hash-field / set-member deadlines (`Data.Hash.Deadlines`, `set-expiry`) — follow-on once key-level deadlines are anchored on `Data.Store`.
-  - RESP2/RESP3 response wire serialization (`d2string`/`fpconv_dtoa`), `Servers.Tcp` transport, VM (`Trace.Typed`), replication `PEXPIREAT` rewriting, bundled modules (225 entries), native Roaring bitmaps, and upstream C refinement (**0 / 150**).
+  - RESP2/RESP3 response wire serialization (`d2string`/`fpconv_dtoa`), `Servers.Tcp` transport, VM (`Trace.Typed`), Pub/Sub & notifications, replication `PEXPIREAT` rewriting, bundled modules (225 entries), native Roaring bitmaps, and upstream C refinement (**0 / 150**).
