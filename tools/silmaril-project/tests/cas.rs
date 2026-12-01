@@ -1,0 +1,815 @@
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+fn tool(args: &[&str]) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_silmaril-project"))
+        .arg("cas")
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+fn fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/project/ok")
+}
+
+fn golden_vector(kind: &str) -> serde_json::Value {
+    let golden: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../docs/schemas/silmaril-cas-golden-vectors.v1.json"
+    ))
+    .unwrap();
+    golden["vectors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|vector| vector["kind"] == kind)
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn dump_projection_car_and_materialization() {
+    let fixture = fixture();
+    let temp = tempfile::tempdir().unwrap();
+    let store = format!("car:{}", temp.path().join("snapshot.car").display());
+    let snapshot = tool(&[
+        "pack",
+        "--dir",
+        fixture.to_str().unwrap(),
+        "--dump",
+        "dump.json",
+        "--store",
+        &store,
+    ]);
+    let snapshot = snapshot.trim();
+    assert!(snapshot.starts_with("bafyr4i"));
+    assert!(tool(&["verify", snapshot, "--store", &store]).contains(" blocks "));
+    let mut car = covalence_cas_car::CarV2Reader::open(
+        fs::File::open(temp.path().join("snapshot.car")).unwrap(),
+        &Default::default(),
+    )
+    .unwrap();
+    use covalence_lib_dasl::Value;
+    let bytes = car.get_block(&snapshot.parse().unwrap()).unwrap().unwrap();
+    let Value::Map(root) = Value::decode(&bytes).unwrap() else {
+        panic!("expected snapshot map")
+    };
+    let Value::Link(projection) = root["projection"] else {
+        panic!("expected projection link")
+    };
+    let bytes = car.get_block(&projection.into()).unwrap().unwrap();
+    let golden = golden_vector("project_ok_projection");
+    assert_eq!(projection.to_string(), golden["drisl_cid"]);
+    assert_eq!(data_encoding::HEXLOWER.encode(&bytes), golden["cbor_hex"]);
+    let inspect = tool(&["inspect", snapshot, "--store", &store]);
+    assert!(inspect.contains("object_index"));
+    for verified in [false, true] {
+        let mut args = vec![
+            "sqlite-query",
+            snapshot,
+            "--store",
+            &store,
+            "--sql",
+            "SELECT count(*) FROM problems",
+        ];
+        if verified {
+            args.push("--verified-ranges");
+        }
+        let count = tool(&args).trim().parse::<usize>().unwrap();
+        assert!(count > 5);
+    }
+    let dir = format!("dir:{}", temp.path().join("blocks").display());
+    tool(&["fetch", snapshot, "--store", &store, "--to", &dir]);
+    assert!(tool(&["diff", snapshot, snapshot, "--store", &dir]).is_empty());
+    let restored = temp.path().join("restored");
+    tool(&[
+        "materialize",
+        snapshot,
+        "--store",
+        &dir,
+        "--out",
+        restored.to_str().unwrap(),
+    ]);
+    for (original, restored_path) in [
+        ("silmaril.toml", "silmaril.toml"),
+        ("silmaril/artifacts.toml", "silmaril/artifacts.toml"),
+        ("dump.json", ".lake/silmaril/dump.json"),
+        ("project.sql", ".lake/silmaril/project.sql"),
+        ("dep/silmaril.toml", "dep/silmaril.toml"),
+        ("dep/data/hello.json", "dep/data/hello.json"),
+    ] {
+        assert_eq!(
+            fs::read(fixture.join(original)).unwrap(),
+            fs::read(restored.join(restored_path)).unwrap()
+        );
+    }
+}
+
+#[test]
+fn repository_source_snapshot_is_deterministic() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let temp = tempfile::tempdir().unwrap();
+    let first = format!("redb:{}", temp.path().join("one.redb").display());
+    let second = format!("dir:{}", temp.path().join("two").display());
+    let pack = |store: &str| tool(&["pack", "--dir", root.to_str().unwrap(), "--store", store]);
+    let snapshot = pack(&first);
+    assert_eq!(snapshot, pack(&second));
+    tool(&["verify", snapshot.trim(), "--store", &second]);
+    let inspect = tool(&["inspect", snapshot.trim(), "--store", &second]);
+    let registry = fs::read_to_string(root.join("silmaril/artifacts.toml")).unwrap();
+    let count = registry
+        .lines()
+        .filter(|line| *line == "[[artifact]]")
+        .count();
+    assert!(count >= 39);
+    let inspect: String = inspect.chars().filter(|c| !c.is_whitespace()).collect();
+    assert!(inspect.contains(&format!("\"artifact_count\":Integer({count},)")));
+}
+
+#[test]
+fn xorb_round_trip_omits_whole_raw_blob() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("project");
+    fs::create_dir_all(root.join("silmaril")).unwrap();
+    fs::write(
+        root.join("silmaril.toml"),
+        format!(
+            "schema = 'silmaril.project.v0.1'\nsid = '{}'\nname = 'xorb-test'\n",
+            "1".repeat(64)
+        ),
+    )
+    .unwrap();
+    fs::write(root.join("lakefile.toml"), "name = 'xorb-test'\n").unwrap();
+    let bytes: Vec<_> = (0..=255u8).cycle().take(300_000).collect();
+    fs::write(root.join("blob.bin"), &bytes).unwrap();
+    fs::write(
+        root.join("silmaril/artifacts.toml"),
+        "schema = 'silmaril.artifacts.v0.2'\n[[artifact]]\npaths = ['blob.bin']\n",
+    )
+    .unwrap();
+    assert!(
+        Command::new(env!("CARGO_BIN_EXE_silmaril-project"))
+            .args(["lock", "--dir", root.to_str().unwrap()])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let directory = temp.path().join("blocks");
+    let store = format!("dir:{}", directory.display());
+    let snapshot = tool(&[
+        "pack",
+        "--dir",
+        root.to_str().unwrap(),
+        "--store",
+        &store,
+        "--xorb-threshold",
+        "4096",
+    ]);
+    let digest = data_encoding::BASE32_NOPAD
+        .encode(blake3::hash(&bytes).as_bytes())
+        .to_ascii_lowercase();
+    assert!(!directory.join("blake3").join(digest).join("bytes").exists());
+    let restored = temp.path().join("restored");
+    tool(&[
+        "materialize",
+        snapshot.trim(),
+        "--store",
+        &store,
+        "--out",
+        restored.to_str().unwrap(),
+    ]);
+    assert_eq!(fs::read(restored.join("blob.bin")).unwrap(), bytes);
+}
+
+#[test]
+fn hosted_blocks_refs_and_public_sqlite_ranges() {
+    use std::{
+        collections::BTreeMap,
+        io::{BufRead, BufReader, Read, Write},
+        net::TcpListener,
+        sync::atomic::{AtomicUsize, Ordering},
+    };
+
+    let temp = tempfile::tempdir().unwrap();
+    let store = format!("dir:{}", temp.path().join("blocks").display());
+    let local = fixture();
+    let snapshot = tool(&[
+        "pack",
+        "--dir",
+        local.to_str().unwrap(),
+        "--dump",
+        "dump.json",
+        "--store",
+        &store,
+    ]);
+    let snapshot = snapshot.trim();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let ranges = std::sync::Arc::new(AtomicUsize::new(0));
+    let served_ranges = ranges.clone();
+    let server = std::thread::spawn(move || {
+        let mut blocks = BTreeMap::<String, Vec<u8>>::new();
+        let mut revision = 0;
+        let mut reference = Vec::new();
+        let mut archive = Vec::new();
+        let mut blobs = BTreeMap::<String, Vec<u8>>::new();
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut reader = BufReader::new(&mut stream);
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let mut start = line.split_whitespace();
+            let method = start.next().unwrap();
+            let route = start.next().unwrap();
+            if route == "/stop" {
+                return;
+            }
+            let mut headers = BTreeMap::new();
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line == "\r\n" {
+                    break;
+                }
+                let (key, value) = line.split_once(':').unwrap();
+                headers.insert(key.to_ascii_lowercase(), value.trim().to_owned());
+            }
+            let length = headers
+                .get("content-length")
+                .map_or(0, |x| x.parse().unwrap());
+            let mut input = vec![0; length];
+            reader.read_exact(&mut input).unwrap();
+            let mut status = "200 OK";
+            let mut bytes = &[][..];
+            let mut content_range = String::new();
+            if route == "/collections/demo/refs/main" && method == "GET" {
+                bytes = &reference;
+            } else if route == "/collections/demo/refs/main" {
+                assert_eq!(method, "PUT");
+                let doc: serde_json::Value = serde_json::from_slice(&input).unwrap();
+                let cid: covalence_lib_cid::Blake3 = doc["cid"].as_str().unwrap().parse().unwrap();
+                let digest = data_encoding::BASE32_NOPAD
+                    .encode(cid.digest())
+                    .to_ascii_lowercase();
+                let conditional = if revision == 0 {
+                    headers
+                        .get("if-none-match")
+                        .is_some_and(|value| value == "*")
+                } else {
+                    headers.get("if-match") == Some(&format!("\"{revision}\""))
+                };
+                if !conditional {
+                    status = "412 Precondition Failed";
+                } else if !blocks.contains_key(&digest) {
+                    status = "409 Conflict";
+                } else {
+                    revision += 1;
+                    reference = input;
+                    status = "204 No Content";
+                }
+            } else if route == "/xorb/blobs" {
+                assert_eq!(method, "POST");
+                let cas = covalence_cas_memory::MemoryCas::default();
+                let (_, cid) =
+                    covalence_cas_xorb::put_large_blob_bytes(&cas, &input, &Default::default())
+                        .unwrap();
+                blobs.insert(cid.to_string(), input);
+                status = "201 Created";
+            } else if let Some(manifest) = route.strip_prefix("/xorb/blobs/") {
+                if let Some(block) = blobs.get(manifest) {
+                    bytes = block;
+                    if let Some(range) = headers.get("range") {
+                        let (start, end) = range
+                            .strip_prefix("bytes=")
+                            .unwrap()
+                            .split_once('-')
+                            .unwrap();
+                        let start: usize = start.parse().unwrap();
+                        let end: usize = end.parse().unwrap();
+                        bytes = &block[start..=end];
+                        status = "206 Partial Content";
+                        content_range =
+                            format!("Content-Range: bytes {start}-{end}/{}\r\n", block.len());
+                        served_ranges.fetch_add(1, Ordering::Relaxed);
+                    }
+                } else {
+                    status = "404 Not Found";
+                }
+            } else if route == "/car" {
+                assert_eq!(method, "POST");
+                assert_eq!(headers["content-type"], "application/vnd.ipld.car");
+                let cas = covalence_cas_memory::MemoryCas::default();
+                let report =
+                    covalence_cas_car::import_car(&cas, input.as_slice(), &Default::default())
+                        .unwrap();
+                assert_eq!(report.version, 2);
+                archive = input;
+                status = "204 No Content";
+            } else if route.starts_with("/car/") {
+                assert_eq!(method, "GET");
+                bytes = &archive;
+            } else {
+                let cid = route
+                    .strip_prefix("/namespaces/demo/")
+                    .or_else(|| route.strip_prefix("/collections/demo/blocks/"));
+                let digest = if let Some(cid) = cid {
+                    let cid: covalence_lib_cid::Blake3 = cid.parse().unwrap();
+                    data_encoding::BASE32_NOPAD
+                        .encode(cid.digest())
+                        .to_ascii_lowercase()
+                } else {
+                    route
+                        .strip_prefix("/blake3/")
+                        .unwrap()
+                        .strip_suffix("/bytes")
+                        .unwrap()
+                        .to_string()
+                };
+                if method == "PUT" {
+                    let actual = data_encoding::BASE32_NOPAD
+                        .encode(blake3::hash(&input).as_bytes())
+                        .to_ascii_lowercase();
+                    assert_eq!(digest, actual);
+                    blocks.insert(digest, input);
+                    status = "204 No Content";
+                } else if let Some(block) = blocks.get(&digest) {
+                    bytes = block;
+                    if let Some(range) = headers.get("range") {
+                        let (start, end) = range
+                            .strip_prefix("bytes=")
+                            .unwrap()
+                            .split_once('-')
+                            .unwrap();
+                        let start: usize = start.parse().unwrap();
+                        let end: usize = end.parse().unwrap();
+                        bytes = &block[start..=end];
+                        status = "206 Partial Content";
+                        content_range =
+                            format!("Content-Range: bytes {start}-{end}/{}\r\n", block.len());
+                        served_ranges.fetch_add(1, Ordering::Relaxed);
+                    }
+                } else {
+                    status = "404 Not Found";
+                }
+            }
+            write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\n{content_range}Connection: close\r\n\r\n", bytes.len()).unwrap();
+            if method != "HEAD" {
+                stream.write_all(bytes).unwrap();
+            }
+        }
+    });
+    let endpoint = format!("{base}/namespaces/demo");
+    let ref_url = format!("{base}/collections/demo/refs/main");
+    let publish = [
+        "publish",
+        snapshot,
+        "--store",
+        &store,
+        "--endpoint",
+        &endpoint,
+        "--ref-url",
+        &ref_url,
+    ];
+    tool(&publish);
+    let mut update = publish.to_vec();
+    update.extend(["--revision", "1"]);
+    tool(&update);
+    let stale = Command::new(env!("CARGO_BIN_EXE_silmaril-project"))
+        .arg("cas")
+        .args(&update)
+        .output()
+        .unwrap();
+    assert!(!stale.status.success());
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("412"));
+    let missing = covalence_lib_cid::Blake3::of(b"absent ref target").to_string();
+    let body = serde_json::json!({"cid": missing}).to_string();
+    let status = ureq::put(&ref_url)
+        .header("If-Match", "\"2\"")
+        .header("Content-Type", "application/json")
+        .send(body.as_bytes())
+        .unwrap_err();
+    assert!(matches!(status, ureq::Error::StatusCode(409)));
+    let archive = format!("car:{}", temp.path().join("downloaded.car").display());
+    let hosted = format!("hosted:{base}");
+    tool(&[
+        "publish",
+        snapshot,
+        "--store",
+        &store,
+        "--endpoint",
+        &base,
+        "--car-transport",
+    ]);
+    tool(&[
+        "fetch",
+        "--ref-url",
+        &ref_url,
+        "--store",
+        &hosted,
+        "--to",
+        &archive,
+        "--car-transport",
+    ]);
+    tool(&["verify", snapshot, "--store", &archive]);
+    let public = format!("public:{base}");
+    let count = tool(&[
+        "sqlite-query",
+        snapshot,
+        "--store",
+        &public,
+        "--verified-ranges",
+        "--sql",
+        "SELECT count(*) FROM problems",
+    ]);
+    assert!(count.trim().parse::<usize>().unwrap() > 5);
+    assert!(ranges.load(Ordering::Relaxed) > 0);
+    let xorb = tool(&[
+        "pack",
+        "--dir",
+        local.to_str().unwrap(),
+        "--dump",
+        "dump.json",
+        "--store",
+        &store,
+        "--xorb-threshold",
+        "4096",
+    ]);
+    let xorb = xorb.trim();
+    tool(&[
+        "publish",
+        xorb,
+        "--store",
+        &store,
+        "--endpoint",
+        &endpoint,
+        "--xorb-endpoint",
+        &base,
+    ]);
+    let previous = ranges.load(Ordering::Relaxed);
+    let count = tool(&[
+        "sqlite-query",
+        xorb,
+        "--store",
+        &public,
+        "--verified-ranges",
+        "--xorb-endpoint",
+        &base,
+        "--sql",
+        "SELECT count(*) FROM problems",
+    ]);
+    assert!(count.trim().parse::<usize>().unwrap() > 5);
+    assert!(ranges.load(Ordering::Relaxed) > previous);
+    let mut stop = std::net::TcpStream::connect(base.trim_start_matches("http://")).unwrap();
+    stop.write_all(b"GET /stop HTTP/1.1\r\n\r\n").unwrap();
+    server.join().unwrap();
+}
+
+#[test]
+fn child_keeps_numbering_and_reports_changed_problems_and_answers() {
+    use covalence_cas_object_index::{DomainId, ObjectId, ObjectIndex};
+    use covalence_lib_cid::O256;
+    use covalence_lib_dasl::Value;
+    use std::sync::Arc;
+
+    fn object_index(path: &Path, snapshot: &str) -> ObjectIndex {
+        let store = Arc::new(covalence_cas_memory::MemoryCas::default());
+        covalence_cas_car::import_car(
+            store.as_ref(),
+            fs::File::open(path).unwrap(),
+            &Default::default(),
+        )
+        .unwrap();
+        let cid: covalence_lib_cid::Cid = snapshot.parse().unwrap();
+        let value = covalence_cas_trait::GetExt::get_fact(store.as_ref(), &cid)
+            .unwrap()
+            .unwrap();
+        let Value::Map(root) = Value::from_fact(&value).unwrap() else {
+            panic!("snapshot map")
+        };
+        let Value::Link(cid) = root["object_index"] else {
+            panic!("missing ObjectIndex")
+        };
+        ObjectIndex::open(store, cid).unwrap()
+    }
+
+    fn copy(source: &Path, destination: &Path) {
+        fs::create_dir(destination).unwrap();
+        for entry in fs::read_dir(source).unwrap() {
+            let entry = entry.unwrap();
+            let target = destination.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy(&entry.path(), &target);
+            } else {
+                fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("project");
+    copy(&fixture(), &root);
+    let root = root.to_str().unwrap();
+    let archive = temp.path().join("project.car");
+    let store = format!("car:{}", archive.display());
+    let pack = [
+        "pack",
+        "--dir",
+        root,
+        "--dump",
+        "dump.json",
+        "--store",
+        &store,
+    ];
+    let parent = tool(&pack);
+    let parent = parent.trim();
+    let before = object_index(&archive, parent);
+    let path = Path::new(root).join("dump.json");
+    let mut dump: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let solutions = dump["solutions"].as_array_mut().unwrap();
+    let original = solutions.len();
+    solutions.retain(|row| row["problem"] != "ok.a");
+    assert!(solutions.len() < original);
+    fs::write(path, serde_json::to_vec(&dump).unwrap()).unwrap();
+    let mut child_args = pack.to_vec();
+    child_args.extend(["--parent", parent]);
+    let child = tool(&child_args);
+    let child = child.trim();
+    let after = object_index(&archive, child);
+    let diff = tool(&["diff", parent, child, "--store", &store]);
+    assert!(diff.contains("problems changed ok.a verdict holds -> unknown"));
+    assert!(diff.contains("answers removed "));
+    let domain = DomainId(O256::from_array([0x11; 32]));
+    let number = std::num::NonZeroU64::new(1).unwrap();
+    let id: ObjectId = before.identify(domain, number).unwrap().unwrap();
+    assert_eq!(after.slot_for(domain, id).unwrap(), Some(number));
+}
+
+#[test]
+fn frozen_trust_status_and_exclusion_digest() {
+    use sha2::{Digest, Sha256};
+    fn hex(bytes: &[u8]) -> String {
+        data_encoding::HEXLOWER.encode(&Sha256::digest(bytes))
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    fs::write(
+        path.join("silmaril.toml"),
+        format!(
+            "schema = 'silmaril.project.v0.1'\nsid = '{}'\nname = 'trust-test'\n",
+            "1".repeat(64)
+        ),
+    )
+    .unwrap();
+    let policy = b"standard = ['propext']\n";
+    fs::write(path.join("policy.toml"), policy).unwrap();
+    let export = path.join("trust.json");
+    let side = path.join("trust.json.exclusions.json");
+    let fixture = include_bytes!("cas-fixtures/trust-core-v1.json");
+    let mut record: serde_json::Value = serde_json::from_slice(fixture).unwrap();
+    fs::write(&export, fixture).unwrap();
+    let store = format!("dir:{}", path.join("blocks").display());
+    let args = [
+        "pack",
+        "--dir",
+        path.to_str().unwrap(),
+        "--trust",
+        "trust.json",
+        "--store",
+        &store,
+    ];
+    let mut strict = args.to_vec();
+    strict.push("--strict-trust");
+    let read = |cid: covalence_lib_cid::Cid<covalence_lib_cid::Bdasl>| {
+        let digest = data_encoding::BASE32_NOPAD
+            .encode(cid.digest())
+            .to_ascii_lowercase();
+        fs::read(path.join("blocks/blake3").join(digest).join("bytes")).unwrap()
+    };
+    let counters = [
+        "procedure_count",
+        "set_count",
+        "policy_count",
+        "module_count",
+        "use_count",
+        "decl_count",
+        "violation_count",
+        "unresolved_count",
+        "excluded_count",
+    ];
+    use covalence_lib_dasl::Value;
+    let check = |args: &[&str],
+                 enforcement: &str,
+                 status: &str,
+                 violations: i64,
+                 unresolved: i64,
+                 sidecar: bool| {
+        let snapshot = tool(args);
+        let Value::Map(snapshot) = Value::decode(&read(snapshot.trim().parse().unwrap())).unwrap()
+        else {
+            panic!("expected snapshot map")
+        };
+        let Value::Link(cid) = snapshot["trust"] else {
+            panic!("expected trust link")
+        };
+        let bytes = read(cid);
+        let Value::Map(trust) = Value::decode(&bytes).unwrap() else {
+            panic!("expected trust map")
+        };
+        assert_eq!(
+            trust["producer"],
+            Value::Map(
+                [
+                    ("tool", "Silmaril.Prelude.Trust.Export (#trust_export)"),
+                    ("profile", "default"),
+                    ("ceiling", "local"),
+                    ("main_module", "Demo"),
+                ]
+                .into_iter()
+                .map(|(key, value)| (key.into(), Value::String(value.into())))
+                .collect()
+            )
+        );
+        assert_eq!(trust["enforcement"], Value::String(enforcement.into()));
+        assert_eq!(trust["status"], Value::String(status.into()));
+        let export: serde_json::Value =
+            serde_json::from_slice(&fs::read(&export).unwrap()).unwrap();
+        let decl_count = i64::try_from(export["declarations"].as_array().unwrap().len()).unwrap();
+        assert_eq!(
+            trust["summary"],
+            Value::Map(
+                counters
+                    .into_iter()
+                    .zip([1, 1, 1, 2, 1, decl_count, violations, unresolved, 1])
+                    .map(|(key, count)| (key.into(), Value::Integer(count)))
+                    .collect()
+            )
+        );
+        assert_eq!(trust.contains_key("exclusions_blob"), sidecar);
+        assert_eq!(trust.contains_key("violations_map"), status == "violations");
+        let Value::Map(inputs) = &trust["inputs"] else {
+            panic!("expected trust inputs")
+        };
+        assert_eq!(
+            inputs["policy_pin"],
+            Value::String("0294950de3d882b2".into())
+        );
+        assert_eq!(inputs["policy_toml_sha256"], Value::String(hex(policy)));
+        assert_eq!(
+            inputs.get("exclusions_sha256"),
+            path.join("scripts/trust-profile-exclude.txt")
+                .is_file()
+                .then(|| Value::String(hex(b"Demo.ProfileTests\n")))
+                .as_ref()
+        );
+        if let Some(Value::Link(map)) = trust.get("violations_map") {
+            let node = Value::decode(&read(*map)).unwrap();
+            let Value::Map(node) = node else {
+                panic!("expected violations leaf")
+            };
+            assert_eq!(
+                node["entries"],
+                Value::List(vec![Value::List(vec![
+                    Value::Bytes(b"Demo.thm".to_vec().into()),
+                    Value::List(vec![
+                        Value::String("axiom OutsidePolicy".into()),
+                        Value::String("axiom AnotherOutsidePolicy".into())
+                    ]),
+                ])])
+            );
+        }
+        (cid, bytes)
+    };
+    let (cid, bytes) = check(&args, "report_only", "verified", 0, 0, false);
+    let golden = golden_vector("trust_core_v1");
+    assert_eq!(cid.to_string(), golden["drisl_cid"]);
+    assert_eq!(data_encoding::HEXLOWER.encode(&bytes), golden["cbor_hex"]);
+    check(&strict, "strict", "verified", 0, 0, false);
+    record["declarations"][0]["violations"] =
+        serde_json::json!(["axiom OutsidePolicy", "axiom AnotherOutsidePolicy"]);
+    let bytes = serde_json::to_vec(&record).unwrap();
+    fs::write(&export, &bytes).unwrap();
+    check(&args, "report_only", "violations", 2, 0, false);
+    let run_fail = |args: &[&str], expected: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_silmaril-project"))
+            .arg("cas")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(expected),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    run_fail(&strict, "status violations");
+    let mut exclusions = serde_json::json!({
+        "schema": "silmaril.trust-exclusions.v0.1",
+        "export_sha256": hex(&bytes),
+        "exclusions": [{ "module": "Demo", "reason": "deliberate negative fixture" }]
+    });
+    fs::write(&side, serde_json::to_vec(&exclusions).unwrap()).unwrap();
+    check(&strict, "strict", "verified", 2, 0, true);
+    exclusions["export_sha256"] = serde_json::json!("bad digest");
+    fs::write(&side, serde_json::to_vec(&exclusions).unwrap()).unwrap();
+    run_fail(&args, "sidecar does not match export digest");
+    fs::remove_file(&side).unwrap();
+    record["declarations"][0]["violations"] = serde_json::json!([]);
+    record["declarations"][0]["unverified_native"] =
+        serde_json::json!([{"procedure": "demo.bytes", "axiom": "Demo.native"}]);
+    record["unresolved"] = serde_json::json!([{"set": "default", "name": "demo.unimplemented"}]);
+    fs::write(&export, serde_json::to_vec(&record).unwrap()).unwrap();
+    check(&args, "report_only", "incomplete", 0, 1, false);
+    run_fail(&strict, "status incomplete");
+    record["declarations"][0]["unverified_native"] = serde_json::json!([]);
+    record["unresolved"] = serde_json::json!([]);
+    let profile_bytes = b"Demo.ProfileTests\n";
+    record["inputs"]["exclusions_sha256"] = serde_json::json!(hex(profile_bytes));
+    fs::write(&export, serde_json::to_vec(&record).unwrap()).unwrap();
+    run_fail(&strict, "status incomplete");
+    fs::create_dir(path.join("scripts")).unwrap();
+    fs::write(
+        path.join("scripts/trust-profile-exclude.txt"),
+        profile_bytes,
+    )
+    .unwrap();
+    check(&strict, "strict", "verified", 0, 0, false);
+    // Generated Lean declaration names can repeat across modules in the frozen export.
+    let mut repeated = record["declarations"][0].clone();
+    repeated["module"] = serde_json::json!("Demo.Support");
+    repeated["violations"] = serde_json::json!(["axiom AnotherOutsidePolicy"]);
+    record["declarations"][0]["violations"] = serde_json::json!(["axiom OutsidePolicy"]);
+    record["declarations"]
+        .as_array_mut()
+        .unwrap()
+        .push(repeated);
+    fs::write(&export, serde_json::to_vec(&record).unwrap()).unwrap();
+    check(&args, "report_only", "violations", 2, 0, false);
+    for field in ["tool", "profile", "ceiling", "main_module"] {
+        let mut invalid = record.clone();
+        invalid["producer"].as_object_mut().unwrap().remove(field);
+        fs::write(&export, serde_json::to_vec(&invalid).unwrap()).unwrap();
+        run_fail(&args, &format!("missing field `{field}`"));
+    }
+}
+
+#[test]
+fn verify_rejects_wrong_root_type_and_tampered_prolly_node() {
+    use covalence_lib_cid::{Bdasl, Cid};
+    use covalence_lib_dasl::Value;
+
+    fn path(root: &Path, cid: Cid<Bdasl>) -> PathBuf {
+        let digest = data_encoding::BASE32_NOPAD
+            .encode(cid.digest())
+            .to_ascii_lowercase();
+        root.join("blake3").join(digest).join("bytes")
+    }
+
+    let temp = tempfile::tempdir().unwrap();
+    let fixture = fixture();
+    let spec = format!("dir:{}", temp.path().display());
+    let cid = tool(&["pack", "--dir", fixture.to_str().unwrap(), "--store", &spec]);
+    let cid = cid.trim();
+    let Value::Map(value) =
+        Value::decode(&fs::read(path(temp.path(), cid.parse().unwrap())).unwrap()).unwrap()
+    else {
+        panic!("expected snapshot map");
+    };
+    let Value::Map(indexes) = &value["indexes"] else {
+        panic!("expected indexes map")
+    };
+    let Value::Link(map) = indexes["artifacts"] else {
+        panic!("expected artifacts index")
+    };
+    let reject = |cid: &str, reason: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_silmaril-project"))
+            .args(["cas", "verify", cid, "--store", &spec])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(reason),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    reject(
+        &map.to_string(),
+        "expected vc.cov.silmaril.project.snapshot.v1",
+    );
+    let block = path(temp.path(), map);
+    let mut bytes = fs::read(&block).unwrap();
+    bytes[0] ^= 1;
+    fs::write(block, bytes).unwrap();
+    reject(cid, "bytes do not hash to the CID");
+}
