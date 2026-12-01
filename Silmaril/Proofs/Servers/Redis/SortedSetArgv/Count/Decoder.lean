@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Servers.Redis.SortedSetArgv.Count.Defs
-import Silmaril.Proofs.Servers.Redis.SortedSetArgv.Count.Exact
+import Silmaril.Servers.Redis.SortedSetArgv.IntegerScore.Thms
 import Silmaril.Servers.Redis.ListArgv.Thms
 
 public section
@@ -9,6 +9,7 @@ public section
 namespace Silmaril.Proofs.Servers.Redis.SortedSetArgv.Count
 
 open Silmaril.Servers.Redis
+open Silmaril.Servers.Redis.SortedSetArgv
 open Silmaril.Servers.Redis.SortedSetArgv.Count
 open Data.SortedSets (Score ScoreBound)
 open ListArgv (ascii)
@@ -28,13 +29,9 @@ theorem score_iff (word : Bytes) (score : Score) :
       subst word
       cases parsed
       exact .positiveInfinity
-    cases read : ListArgv.signed? word with
-    | none => simp [read] at parsed
-    | some n =>
-      by_cases range : InExactRange n
-      · exact .integer ((ListArgv.signed_iff ..).mp read) range
-          ((integerScore_iff n range score).mp (by simpa [read, range] using parsed))
-      · simp [read, range] at parsed
+    obtain ⟨bits, read, admitted⟩ := Option.bind_eq_some_iff.mp parsed
+    obtain ⟨n, spelling, range, rfl⟩ := (IntegerScore.bits_iff ..).mp read
+    exact .integer spelling range ((IntegerScore.score_iff n range score).mp admitted)
   · intro grammar
     cases grammar with
     | negativeInfinity => rfl
@@ -43,7 +40,8 @@ theorem score_iff (word : Bytes) (score : Score) :
       have read := (ListArgv.signed_iff ..).mpr spelling
       have neg : word ≠ ascii "-inf" := by rintro rfl; cases read
       have pos : word ≠ ascii "+inf" := by rintro rfl; cases read
-      simpa [score?, neg, pos, read, range] using (integerScore_iff _ range score).mpr bits
+      have exactBits := (IntegerScore.bits_iff word score.bits).mpr ⟨_, spelling, range, bits⟩
+      simp [score?, neg, pos, exactBits, Score.ofBits?, score.canonicalZero, score.nonNaN]
 
 theorem bound_iff (word : Bytes) (bound : ScoreBound) :
     bound? word = some bound ↔ Grammar.Bound word bound := by
