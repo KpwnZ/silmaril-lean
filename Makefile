@@ -210,6 +210,7 @@ PROOF_SOLVER_TARGETS := +Silmaril.Logic.Institution.Specification.Examples \
 	+Silmaril.Logic.LinArith.Integer.Examples +Silmaril.Logic.LinArith.Integer.Audits
 CHECK_TARGETS += $(PROOF_SOLVER_TARGETS)
 CHECK_TARGETS += +Silmaril.Formats.Tokenization.MonadicThms +Silmaril.Formats.Tokenization.StatefulThms
+CHECK_TARGETS += +Silmaril.Formats.Tokenization.MonadicPolyThms +Silmaril.Formats.Tokenization.StatefulRelThms
 
 .PHONY: check-proof-solvers
 check-proof-solvers:
