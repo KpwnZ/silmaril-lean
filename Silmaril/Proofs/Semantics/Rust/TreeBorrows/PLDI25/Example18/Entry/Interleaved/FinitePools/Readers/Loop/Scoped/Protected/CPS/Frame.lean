@@ -77,7 +77,7 @@ private theorem restored_read {m : Model} {t s t' s' : Sparse.State} {p : Sparse
     ⟨a, treeT.trans atT, callsT.symm ▸ fixedT⟩, ⟨b, treeS.trans atS, callsS.symm ▸ fixedS⟩⟩, read.separate⟩
 
 theorem after_retag {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop} {scopes : List Scope}
-    {node : ScopeSite} {todo : List ScopeSite} {t s : Sparse.State} (programs : Programs m plan reads)
+    {node : ScopeSite} {todo : List ScopeSite} {t s : Sparse.State} (readSite : ∀ p, reads p → Away plan p)
     (before : Frame m plan reads scopes (node :: todo) t s)
     (held : Held m (node.site.fresh s :: scopes)
       (acquiredState (node.site.fresh s) t) (acquiredState (node.site.fresh s) s)) :
@@ -118,7 +118,7 @@ theorem after_retag {m : Model} {plan : List ScopeSite} {reads : Sparse.Place �
     restored_read read (heap t) (heap s)
       (calls t (Callee.Read.Scoped.Protected.Stack.target_wf before.held) beforeWorld.framed.related.nextCall)
       (calls s beforeWorld.framed.wf rfl)
-      (tree t _ (programs.readSite p hp node headIn)) (tree s _ (programs.readSite p hp node headIn))
+      (tree t _ (readSite p hp node headIn)) (tree s _ (readSite p hp node headIn))
   refine ⟨held, ⟨Callee.Read.Scoped.Protected.resume_reserved before.ready.held world wf (keep t) (keep s),
     fun p hp => readAfter p hp (before.ready.f p hp), fun p hp => readAfter p hp (before.ready.g p hp)⟩,
     ?_, distinct.2, ?_, ?_, ?_⟩

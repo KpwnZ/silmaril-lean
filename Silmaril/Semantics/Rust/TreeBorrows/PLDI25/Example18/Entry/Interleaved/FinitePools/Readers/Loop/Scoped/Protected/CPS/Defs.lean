@@ -48,13 +48,17 @@ abbrev EntryBodies (target source : Program) (argT argS : Source.Result) (plan :
   ∃ fT fS, target "f" = some fT ∧ source "f" = some fS ∧
     fT.apply argT = body plan ∧ fS.apply argS = body plan
 
-structure Programs (m : Model) (plan : List ScopeSite) (reads : Sparse.Place → Prop) : Prop where
+structure ProgramsAt (m : Model) (plan : List ScopeSite) (reads : Sparse.Place → Prop) (depth : Bool) : Prop where
   f : EntryBodies m.targetProgram m.sourceProgram m.argFT m.argFS plan
   helpers : ∀ node ∈ plan, Nested.HelperBodies m.targetProgram m.sourceProgram node.helper node.borrow
-  g : GCertificate m.targetProgram m.sourceProgram m.argGT m.argGS reads m.allowed m.scalarRel
+  g : GCertificateAt m.targetProgram m.sourceProgram m.argGT m.argGS reads m.allowed m.scalarRel depth
+  childG : depth = true → Callee.Read.ChildCertificate m.targetProgram m.sourceProgram reads m.allowed m.scalarRel
   readSite : ∀ p, reads p → Away plan p
   storeSite : ∀ p, m.allowed p → Separate m p
   zero : m.scalarRel (.integer 0) (.integer 0)
+
+abbrev Programs (m : Model) (plan : List ScopeSite) (reads : Sparse.Place → Prop) :=
+  ProgramsAt m plan reads false
 
 /-- Every outstanding close corresponds to the actual ID in a live frame. -/
 @[expose] def frames (scopes : List Scope) (rest : Source.Expr) : List Source.Frame :=
@@ -108,21 +112,25 @@ inductive Local (m : Model) (plan : List ScopeSite) (reads : Sparse.Place → Pr
         (.inl (Source.fill (frames scopes m.restFT) (seq (.val [.poison]) (.val [.poison]))), t)
         (.inl (Source.fill (frames scopes m.restFS) (seq (.val [.poison]) (.val [.poison]))), s)
 
-abbrev Phase (m : Model) (plan : List ScopeSite) (reads : Sparse.Place → Prop) (t s : Slot) :=
-  Local m plan reads t s ∨ Tail m reads reads t s
+abbrev PhaseAt (m : Model) (plan : List ScopeSite) (reads : Sparse.Place → Prop) (depth : Bool) (t s : Slot) :=
+  Local m plan reads t s ∨ TailAt m reads reads depth t s
+
+abbrev Phase (m : Model) (plan : List ScopeSite) (reads : Sparse.Place → Prop) := PhaseAt m plan reads false
 
 abbrev Related (m : Model) (plan : List ScopeSite) (reads : Sparse.Place → Prop) (spin : Sparse.Place)
     (v w : Sparse.Scalar) :=
   RelatedUsing m (Peers m.scalarRel spin v w) (Phase m plan reads) (fun _ => True)
 
-abbrev Advance (m : Model) (plan : List ScopeSite) (reads : Sparse.Place → Prop)
+abbrev AdvanceAt (m : Model) (plan : List ScopeSite) (reads : Sparse.Place → Prop) (depth : Bool)
     (t s : Sparse.State) (eT eS : Source.Expr) :=
   ∃ nextT nextS t' s',
     Scheduled.Step m.targetProgram t eT nextT t' ∧
     (∀ {next after}, Scheduled.Step m.targetProgram t eT next after → next = nextT ∧ after = t') ∧
     Scheduled.Step m.sourceProgram s eS nextS s' ∧
-    Phase m plan reads (nextT, t') (nextS, s') ∧
+    PhaseAt m plan reads depth (nextT, t') (nextS, s') ∧
     ∀ p, Away plan p → Keeps p t t' ∧ Keeps p s s'
+
+abbrev Advance (m : Model) (plan : List ScopeSite) (reads : Sparse.Place → Prop) := AdvanceAt m plan reads false
 
 /-- The two-slot regression exposes its three live scopes, the actual peer
 cycle, the physical unwind, and the source schedule supplied by the pool matcher. -/

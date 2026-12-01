@@ -169,4 +169,11 @@ theorem three_scope_entry {programT programS : OpenCall.Program}
     related wfT wfS rootT rootS publicByte bounds incoming distinct depth bodyF helpers bodyG
     sites readApart stores otherBlocks zero permitT permitS visible storesApart apart spinT spinS values safe
 
+/-- Use the same physical CPS caller with a certified ordinary nested call in the active callee. -/
+theorem physical_callerAt {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop} {depth : Bool} (programs : ProgramsAt m plan reads depth) :
+    PhysicalCallerFor m (PhaseAt m plan reads depth) (fun s => PoolSafe (Scheduled.Step m.sourceProgram) (runtimePool s))
+      (Away plan) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.caller
+    programs
+
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS
