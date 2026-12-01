@@ -56,7 +56,7 @@ private theorem methodStep (suffix : List TokenTree) :
 example : Parser.expressionPrefix .ranges 2 14
       (.group .paren ⟨0, 1⟩ ⟨3, 4⟩ childTrees :: (methodTrees ++ tail)) =
     .ok (.group result, tail) :=
-  expressionPrefix_ranges_paren_postfix_of_child marked child (methodStep tail)
+  expressionPrefix_ranges_paren_postfix_of_child marked child (methodStep tail) (by intro h; cases h)
     (by rintro ⟨_, _, written, _⟩; cases written)
     (by rintro ⟨_, written⟩; cases written)
 
@@ -68,7 +68,8 @@ private def endpointInput : List TokenTree :=
 private theorem endpoint :
     SelectedExprPrefix 10 2 endpointInput (.rangeWithGroup (some (.inr result)) outerOperator none) [] :=
   .range (.written (by rintro ⟨_, _, written, _⟩; cases written)
-      (.paren marked child (methodStep outerOperatorTrees)))
+      (.paren marked child (.next (.plain rfl (by decide) (by decide) rfl) .empty
+        (.stop (by intro h; cases h)))))
     (.exclusive (by intro h; cases h)) (.omitted rfl .eof)
 
 example : Parser.expressionPrefix .ranges 2 10 endpointInput =
@@ -76,9 +77,8 @@ example : Parser.expressionPrefix .ranges 2 10 endpointInput =
   (expressionPrefix_ranges_iff ⟨_, _, endpoint⟩).mpr endpoint
 
 example : fromSource 2 "(..).m(); next" = .ok (.group result, tail) := by cbv
-example : fromSource 2 "(..).m().n()" =
-    .ok (.group result, [p 8 '.', .leaf ⟨9, 10⟩ (.word "n"), .group .paren ⟨10, 11⟩ ⟨11, 12⟩ []]) :=
-  by cbv
+example : fromSource 2 "(..).m().n" = .ok (.group result, [p 8 '.', .leaf ⟨9, 10⟩ (.word "n")]) := by cbv
+example : fromSource 2 "(..).m(){}" = .ok (.group result, [.group .brace ⟨8, 9⟩ ⟨9, 10⟩ []]) := by cbv
 example : fromSource 1 "(..).m()" =
     .error ⟨.parse, .unsupported, ⟨1, 2⟩, none, "parser recursion budget exhausted"⟩ := by cbv
 example : fromSource 2 "(..).m(..,)" =
