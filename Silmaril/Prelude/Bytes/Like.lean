@@ -232,7 +232,7 @@ instance : Total ByteArray where
   total b := ⟨b.data.toList, rfl⟩
 
 instance : Surjective ByteArray where
-  surjective bs := ⟨⟨bs.toArray⟩, List.toList_data_toByteArray⟩
+  surjective bs := ⟨bs.toByteArray, List.toList_data_toByteArray⟩
 
 instance : Injective ByteArray where
   injective b₁ b₂ _ h₁ h₂ := by
@@ -245,11 +245,12 @@ instance : BytesToList ByteArray where
   sound _ := rfl
 
 instance : FromByteList ByteArray where
-  fromByteList bs := some ⟨bs.toArray⟩
+  fromByteList bs := some bs.toByteArray
   sound bs a h := by
-    have ha : a = ⟨bs.toArray⟩ := Option.some.inj h
-    rw [ha]; exact List.toList_data_toByteArray
-  complete a bs h := ⟨⟨bs.toArray⟩, rfl, List.toList_data_toByteArray⟩
+    have ha := Option.some.inj h
+    subst ha
+    exact List.toList_data_toByteArray
+  complete a bs h := ⟨bs.toByteArray, rfl, List.toList_data_toByteArray⟩
 
 /-! ## Example: `KBytes` with explicit well-formedness policy
 
@@ -290,7 +291,7 @@ theorem KBytes.representable_of_wf {t : KBytes} (h : t.wf = true) :
   ⟨t.toList, h, rfl⟩
 
 instance : Functional KBytes where
-  functional _ _ _ ⟨_, h₁⟩ ⟨_, h₂⟩ := h₁.symm.trans h₂
+  functional _ _ _ h₁ h₂ := h₁.2.symm.trans h₂.2
 
 /-- `KBytes` is not total: a malformed node witnesses this.
 (The node's cached length 99 disagrees with its children's total 2.) -/
