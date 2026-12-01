@@ -14,6 +14,7 @@ open Silmaril.Machine.Lemon.Pipeline
 #print axioms IR.Interface.Valid.client
 #print axioms SysV.Installed.compiled
 #print axioms SysV.Installed.linked
+#print axioms SysV.Installed.linkedClosed
 #print axioms SysV.Installed.observeReturn
 #print axioms SysV.Installed.sound
 #print axioms SysV.Installed.client

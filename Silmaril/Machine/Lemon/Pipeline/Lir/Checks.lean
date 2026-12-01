@@ -139,6 +139,10 @@ private def api : Interface Unit Unit Unit Unit Phase Nat Nat Unit Unit Unit Act
   watch _ _ := watch
   provider := provider
   decode := decode
+  observes
+    | .next, _, raw, _, events =>
+      events = if raw.values = [65] then [(65 : Nat)] else []
+    | .push _, _, _, receipts, events => events = receipts.flatMap (·.events)
 
 private def start (f : FuncId) (word : Word) : State Unit :=
   ⟨⟨f, 0, 0⟩, Frame.empty.set () word, [], memory⟩
@@ -271,11 +275,11 @@ private theorem matchAction (word : Word) : provider.Matches (rawCall word) (typ
 private theorem decodesExpected (q : Request Unit) (phase : Phase) :
     ∃ out, api.Decodes q phase (expected q phase) out := by
   cases q with
-  | next => cases phase <;> exact ⟨_, rfl, rfl, .nil⟩
+  | next => cases phase <;> exact ⟨_, rfl, rfl, .nil, rfl⟩
   | push input =>
     cases input
-    · exact ⟨_, rfl, rfl, .cons (matchAction 8) .nil⟩
-    · exact ⟨_, rfl, rfl, .cons (matchAction 7) .nil⟩
+    · exact ⟨_, rfl, rfl, .cons (matchAction 8) .nil, rfl⟩
+    · exact ⟨_, rfl, rfl, .cons (matchAction 7) .nil, rfl⟩
 
 private theorem valid : api.Valid model actions where
   installed := by
@@ -345,11 +349,11 @@ private def trace : List (Event Unit Unit Unit Unit Nat Nat) :=
 private theorem run : Runs api.runner.next api.runner.push .initial trace .accepted .done := by
   refine .pending (middle := .resume) ?_
     (.shift (middle := .token) (resume := .endReady) ?_ ?_ (.eof (middle := .eof) ?_ ?_ rfl))
-  · exact ⟨[], _, expectedRuns .next .initial, rfl, rfl, .nil⟩
-  · exact ⟨[], _, expectedRuns .next .resume, rfl, rfl, .nil⟩
-  · exact ⟨[typed 7], _, expectedRuns (.push (some token)) .token, rfl, rfl, .cons (matchAction 7) .nil⟩
-  · exact ⟨[], _, expectedRuns .next .endReady, rfl, rfl, .nil⟩
-  · exact ⟨[typed 8], _, expectedRuns (.push none) .eof, rfl, rfl, .cons (matchAction 8) .nil⟩
+  · exact ⟨[], _, expectedRuns .next .initial, rfl, rfl, .nil, rfl⟩
+  · exact ⟨[], _, expectedRuns .next .resume, rfl, rfl, .nil, rfl⟩
+  · exact ⟨[typed 7], _, expectedRuns (.push (some token)) .token, rfl, rfl, .cons (matchAction 7) .nil, rfl⟩
+  · exact ⟨[], _, expectedRuns .next .endReady, rfl, rfl, .nil, rfl⟩
+  · exact ⟨[typed 8], _, expectedRuns (.push none) .eof, rfl, rfl, .cons (matchAction 8) .nil, rfl⟩
 
 /-- The actual provider executes on both pushes. The client observes the pending
 pull, one byte, a shift and the accepted EOF in their original order. -/
@@ -363,6 +367,10 @@ example : ∃ tokens, lexer.Lexes bytes (cursor .initial) tokens (cursor .done) 
   subst p
   obtain ⟨tokens, lexes, accepts⟩ := abstract.accepted
   exact ⟨tokens, lexes, accepts, ready⟩
+
+example : ∃ trace result after,
+    Runs (port.admitNext api.runner.next) (port.admitPush api.runner.push) .initial trace result after :=
+  valid.client.progress (l := cursor .initial) (p := false) rfl rfl rfl
 
 /-- The same watched hook and target cannot justify a different request. -/
 example : ¬ provider.Matches (rawCall 7) (typed 8) := by

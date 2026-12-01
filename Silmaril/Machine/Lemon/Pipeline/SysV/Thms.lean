@@ -42,6 +42,15 @@ public theorem Installed.linked {rank : Nat → Nat}
     (externals : link.Externals (SysVBag.logic (CallRequest T N) Hook) link.image external) : installed.Total :=
   Proofs.linked bodies imports externals
 
+/-- A fully internalized cut discharges the provider assumptions at
+the link's resolved addresses. -/
+public theorem Installed.linkedClosed {Effect Place : Type}
+    {shape : Shape Abi.Conv Effect} {policy : LinkPolicy Abi.Conv Effect Place}
+    {cut : LinkWitness shape policy} {rank : Nat → Nat}
+    (bodies : link.Local (SysVBag.logic (CallRequest T N) Hook) link.image)
+    (bound : SysVBag.Internalizes link cut rank) : installed.Total :=
+  installed.linked bodies bound.imports (fun _ member => nomatch member)
+
 /-- Every actual first return of an admitted call exposes its ABI result,
 matched provider receipts, and the next client state. -/
 public theorem Installed.observeReturn (total : installed.Total) {q before ret}

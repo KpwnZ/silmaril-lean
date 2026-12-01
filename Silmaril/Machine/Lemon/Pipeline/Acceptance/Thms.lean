@@ -2,7 +2,7 @@ module
 
 public import Silmaril.Machine.Lemon.Pipeline.Defs
 public import Silmaril.Formats.Lemon.Runtime.TokenSource.Thms
-public import Silmaril.Formats.Lemon.Runtime.Actions.Defs
+public import Silmaril.Machine.Lemon.Pipeline.Acceptance.Defs
 import Silmaril.Proofs.Machine.Lemon.Pipeline.Acceptance
 
 namespace Silmaril.Machine.Lemon.Pipeline

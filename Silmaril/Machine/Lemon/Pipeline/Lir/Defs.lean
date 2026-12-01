@@ -73,13 +73,16 @@ structure Interface (T E F R C SO PO Reg Hook World : Type)
   provider : Provider Actions Hook World Observe
   decode : (q : Request T) → C → Return Hook →
     Option (Outcome T E F R C SO PO (Operations.Receipt Actions World Observe) q)
+  observes : (q : Request T) → C → Return Hook →
+    List (Operations.Receipt Actions World Observe) → List (observation SO PO q) → Prop
 
 variable (api : Interface T E F R C SO PO Reg Hook World Actions Observe)
 
 def Interface.Decodes (q : Request T) (before : C) (raw : Return Hook)
     (out : Outcome T E F R C SO PO (Operations.Receipt Actions World Observe) q) : Prop :=
   api.decode q before raw = some out ∧ api.memory out.after = raw.memory ∧
-    List.Forall₂ api.provider.Matches raw.calls out.receipts
+    List.Forall₂ api.provider.Matches raw.calls out.receipts ∧
+    api.observes q before raw out.receipts out.events
 
 def Interface.Returns [DecidableEq Reg] (q : Request T) (before : C) (raw : Return Hook) : Prop :=
   ∃ f start, api.bag.entry (exportOf q) = some f ∧

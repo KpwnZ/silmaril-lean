@@ -20,7 +20,7 @@ public theorem checked (valid : api.Valid model actions) {q before raw}
   have allValid : ∀ receipt ∈ out.receipts, Operations.Receipt.Valid actions receipt := by
     intro receipt member
     obtain ⟨i, inTyped, rfl⟩ := List.mem_iff_getElem.mp member
-    have matched := decoded.2.2
+    have matched := decoded.2.2.1
     have inRaw : i < raw.calls.length := matched.length_eq.symm ▸ inTyped
     exact valid.providers q before raw admitted run raw.calls[i]
       (List.mem_of_getElem rfl) out.receipts[i] (matched.get inRaw inTyped)

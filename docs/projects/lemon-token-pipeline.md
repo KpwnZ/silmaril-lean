@@ -26,7 +26,10 @@ effects in Lemon's bounded source-loop sequence. [Client definitions](../../Silm
    granted token's actual address and its aliases. Prove that every admitted
    entry has a finite routed Lir return and that every such return decodes.
    Decoding retains the actual final memory and matches the entire receipt
-   list in order. The provider matching checks the actual function ID,
+   list in order. Prove the public observation relation from those returns
+   and receipts. For a Lemon push whose hooks are the watched providers,
+   use `ObservesActions` to line up the lifecycle markers and each receipt's
+   effect batch with the parser report. Provider matching checks the actual function ID,
    hook, argument and result words, before and after worlds, and observations.
 3. Prove the independent action contract for each matched receipt and use
    those facts in the local body postcondition. That postcondition checks
@@ -59,7 +62,7 @@ reply, world transition and effects.
 - `Installed.linked` derives entry totality from per-unit body proofs
   at their actual relocated placements. The linker discharges declared
   imports with smaller-rank installed providers or named, ABI-matched,
-  independently total external providers. Use `Internalizes.imports` for a
+  independently total external providers. Use `Installed.linkedClosed` for a
   fully internal structural cut. Keep the watch boundaries needed for
   the typed action receipts. Nested watched calls need a layered body proof
   supported by the native execution model.
