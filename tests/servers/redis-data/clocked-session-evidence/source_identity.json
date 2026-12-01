@@ -1,0 +1,20 @@
+{
+  "source_commit": "215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2",
+  "source_url": "https://codeload.github.com/redis/redis/tar.gz/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2",
+  "source_archive_sha256": "4e0eac098f30c50dfeb8bc9adfae340c55a5a17285eafbec0e8479cee717b794",
+  "release_url": "https://github.com/redis/redis/releases/download/8.12.0/redis-full-8.12.0.tar.gz",
+  "release_archive_sha256": "e9d9fb3a6e62960f064f5281fcb42e99692d2c420701d151fbe4327ff57e30bd",
+  "matching_file_sha256": {
+    "src/commands/select.json": "9a6a9957f40c6a0e9d7a08541263300832819fe332cfda954278f508e3909074",
+    "src/commands/exec.json": "fd3a24dcf90ba552d2f63dd600c0fb9dbba6800c58cbba2dcbbff77af93222b4",
+    "src/commands/multi.json": "8bc28e82cf1a87f3e6674b700074d24524fc39fe97cf08455f1f6394f9c5fc5c",
+    "src/commands.def": "c1c525cd81c38b364df9e56db6e99fbed618170c7542398aafe476287bc900fe",
+    "src/config.c": "bf63952777c693589acb43897bf2ed35f3c652acb1012ae815b804fef3246dff",
+    "src/db.c": "532b26e404da61bdbec2b40ff31e55048bb2693d7cee697a7d95f6fef482035c",
+    "src/expire.c": "bc94073c50db488ebabf4141d9ef0763087020ecdae5a4037ee7f2db550ef22d",
+    "src/multi.c": "a7c912855c0956e7b530862d353d21188b3d889b4d775aea17d050ec4bda7fff",
+    "src/networking.c": "e73f1a34accc75529526d7287d2877ed7c2f71d4d14fede6adc0261144201f9c",
+    "src/object.c": "b4e376746ce9ee20ef74022226b3a947117b7a401afa502911f5b25a2be14268",
+    "src/server.c": "7f30ba83792e79bbb7d76a493cb33e8b4fcaa60b20add9ae5b23d7cb074fdd9e"
+  }
+}
