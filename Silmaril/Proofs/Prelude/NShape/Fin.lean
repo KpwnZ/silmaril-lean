@@ -46,7 +46,7 @@ termination_by s => s
 decreasing_by
   simp_wf
   have := List.sizeOf_lt_of_mem (List.get_mem cs i)
-  have : sizeOf (NShape.node cs) = 1 + sizeOf cs := rfl
+  have : sizeOf cs < sizeOf (NShape.node cs) := by simp
   omega
 
 theorem toNFin_toNShape (s : NShape) : s.toNFin.toNShape = s :=
@@ -140,7 +140,7 @@ termination_by s => s
 decreasing_by
   simp_wf
   have := List.sizeOf_lt_of_mem (List.get_mem cs i)
-  have : sizeOf (NShape.node cs) = 1 + sizeOf cs := rfl
+  have : sizeOf cs < sizeOf (NShape.node cs) := by simp
   omega
 
 theorem toNFin_extent (s : NShape) : s.toNFin.extent = s.extent :=

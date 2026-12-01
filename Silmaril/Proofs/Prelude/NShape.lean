@@ -88,7 +88,7 @@ termination_by s => s
 decreasing_by
   simp_wf
   have := List.sizeOf_lt_of_mem hs
-  have : sizeOf (NShape.node cs) = 1 + sizeOf cs := rfl
+  have : sizeOf cs < sizeOf (NShape.node cs) := by simp
   omega
 
 theorem preorder_length_eq_nodeCount (s : NShape) :
