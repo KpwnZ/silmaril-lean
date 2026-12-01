@@ -57,6 +57,7 @@ private def zeroStore : Store := (Store.empty.setString dest zeroSparse).setStri
 private def errors : Store := ((Store.empty.setString bad (dense zeroCache emptyPayload)).setString
   malformed (sparse stale (emptyPayload ++ [0]))).write list (some (.list [0] []))
 
+example : validatedZero (dense zeroCache emptyPayload) = false := rfl
 example : count errors bad = some (.error (.inherited .invalidHyperLogLogString), errors) := rfl
 example : count errors list [malformed] = some (.error (.inherited .wrongType), errors) := rfl
 example : count errors malformed [list] = some (.error .corruptSparse, errors) := rfl

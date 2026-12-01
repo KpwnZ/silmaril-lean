@@ -100,7 +100,7 @@ theorem pfcount_zero_cache_fill (sparseMaxBytes : Nat) (store : Store) (key : Ke
       cases result with
       | error reason => simp [hr] at zero
       | ok registers =>
-        simp [hr] at zero
+        simp [valid, hr] at zero
         simp [countOne, readHeader, lookup, valid, uncached, ExceptT.run_bind, hr, zero]
   simp [step, finish, h]
 

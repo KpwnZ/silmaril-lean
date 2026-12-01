@@ -115,12 +115,13 @@ private def countRegisters (bytes : Bytes) : Checked Registers :=
   if bytes[4]? == some 1 && 2147483647 < (bytes.drop headerBytes).length then ExceptT.mk none
   else readRegisters bytes
 
-/-- The single-key recompute guard after successful HLL header validation. -/
+/-- Check that the header and register payload admit the all-zero estimator case. -/
 @[no_expose]
 def validatedZero (bytes : Bytes) : Bool :=
-  match (countRegisters bytes).run with
-  | some (.ok registers) => zeroRanks (ranksOf registers)
-  | _ => false
+  validHeader bytes &&
+    match (countRegisters bytes).run with
+    | some (.ok registers) => zeroRanks (ranksOf registers)
+    | _ => false
 
 private def countOne (store : Store) (key : Key) : Checked (Data.Reply × Option Bytes) := do
   let some bytes ← readHeader store key | return (.integer 0, none)
