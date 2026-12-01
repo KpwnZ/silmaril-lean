@@ -39,9 +39,9 @@ private def toNFin_toNShape_aux :
       simp only [NShape.toNFin, NFinShape.toNShape]
       congr 1
       rw [← List.ofFn_get cs]
-      apply congrArg
-      funext i
-      exact toNFin_toNShape_aux (cs.get i)
+      have heq : (fun i : Fin cs.length => ((cs.get i).toNFin).toNShape) = cs.get := by
+        funext i; exact toNFin_toNShape_aux (cs.get i)
+      rw [heq]
 termination_by s => s
 decreasing_by
   simp_wf
@@ -132,9 +132,10 @@ private def toNFin_extent_aux :
       simp only [NShape.toNFin, NFinShape.extent, NShape.extent]
       rw [← List.ofFn_get cs, List.map_ofFn, Function.comp_def]
       congr 1
-      apply congrArg
-      funext i
-      exact toNFin_extent_aux (cs.get i)
+      have heq : (fun i : Fin cs.length => ((cs.get i).toNFin).extent) =
+                 (fun i => NShape.extent (cs.get i)) := by
+        funext i; exact toNFin_extent_aux (cs.get i)
+      rw [heq]
 termination_by s => s
 decreasing_by
   simp_wf
