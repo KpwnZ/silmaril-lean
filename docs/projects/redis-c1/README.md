@@ -54,6 +54,12 @@ documentation, image and module identities are in [reference.json](reference.jso
 - The experimental typed choice-trace VM replays completed HGETALL and counted SPOP calls
   with explicit reply-order and sampling witnesses. [Profile](experimental/typed-choice-trace.md) ·
   [Evidence shard](experimental/typed-choice-trace.toml)
+- **[Experimental Stage B1 clocked data store and key expiry](experimental/clocked-store.md)**
+  ([PR #6803](https://github.com/hiloopai/silmaril-lean/pull/6803)) lifts key
+  deadlines onto all seven `Data.Value` constructors with retained vs. logical
+  state, explicit clamped advances, reply-free active samples, the nine expiry
+  forms, an admitted typed data-handler subset, and a one-way bridge from legacy
+  `Lifetime.Database`.
 - **[Final coverage reconciliation (post-#6615 / #6647 / #6792)](reconciliation.md)**
   reconciles this pinned `8.12.0` baseline against `main` (`13a1241e2a`; last
   Redis merge `#6792` at `a463eb1677`), separating formal models (**150 / 468**,
@@ -63,7 +69,8 @@ documentation, image and module identities are in [reference.json](reference.jso
   (**111** unbatched / **113** clean `EXEC` incl. `MULTI`/`EXEC` across all 14
   sequential shards via `WireHistory.SortedAdd`/`WireExec.SortedAdd`), runnable
   VMs, finite empirical checks, unproved C refinement (**0 / 150**), and the
-  recommended clocked `Data.Store` key-expiry + session next phase.
+  clocked `Data.Store` key-expiry + session staging (Stage B1 now in
+  [experimental/clocked-store.md](experimental/clocked-store.md)).
 - [Experimental architecture, composition, and coverage guide](experimental/architecture-and-coverage.md)
   traces binary framing through typed handlers to client histories and compares
   consistency and composition boundaries (historical snapshot at `a5d72da9e`;

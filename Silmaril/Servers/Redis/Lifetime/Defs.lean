@@ -38,11 +38,17 @@ inductive ExpiryCheck where
 
 /-- Redis 8.12.0 `keyIsExpired` uses a strict test. `activeExpireCycleTryExpire`
 uses an inclusive test on the sampled key. -/
-def Entry.expired (entry : Entry) (check : ExpiryCheck) (now : Millis) : Bool :=
-  entry.deadline.any fun deadline =>
+def deadlineExpired (deadline : Option Millis) (check : ExpiryCheck) (now : Millis) : Bool :=
+  deadline.any fun deadline =>
     match check with
     | .lookup => decide (deadline.val < now.val)
     | .active => decide (deadline.val ≤ now.val)
+
+@[simp] theorem deadlineExpired_none (check : ExpiryCheck) (now : Millis) :
+    deadlineExpired none check now = false := rfl
+
+def Entry.expired (entry : Entry) (check : ExpiryCheck) (now : Millis) : Bool :=
+  deadlineExpired entry.deadline check now
 
 /-- The logical entries, including deadlines of keys still visible to a lookup at `now`. -/
 def Database.visibleAt (db : Database) (now : Millis) (key : Key) : Option Entry :=
