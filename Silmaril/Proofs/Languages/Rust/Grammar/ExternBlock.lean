@@ -350,7 +350,8 @@ private theorem parseForeignFunction_sound {allowVariadic : Bool} {eofByte : Nat
             | ok result =>
               obtain ⟨returnType, afterReturn⟩ := result
               simp only [returned] at h
-              cases predicates : parseForeignLifetimeWherePrefix eofByte afterReturn with
+              cases predicates : parseForeignWherePrefix eofByte (Parser.typePrefix eofByte)
+                  (Parser.identPrefix eofByte) afterReturn with
               | error => simp [predicates] at h
               | ok result =>
                 obtain ⟨lifetimeWhere, afterWhere⟩ := result
@@ -359,7 +360,7 @@ private theorem parseForeignFunction_sound {allowVariadic : Bool} {eofByte : Nat
                 · cases h
                   exact .function parsed (parseForeignLifetimeParamsPrefix_iff.mp generics)
                     (parseForeignParams_sound parameters) (checkForeignVariadicAbi_iff.mp accepted)
-                    (parseForeignReturnType_sound returned) (parseForeignLifetimeWherePrefix_iff.mp predicates)
+                    (parseForeignReturnType_sound returned) (parseForeignWherePrefix_iff.mp predicates)
                 · contradiction
                 · contradiction
       · contradiction
@@ -451,7 +452,7 @@ private theorem parseForeignDeclaration_complete {allowVariadic : Bool} {eofByte
     simp [parseForeignDeclaration, parseForeignFunction, identifier,
       parseForeignLifetimeParamsPrefix_iff.mpr generics, parseForeignParams_complete parameters,
       checkForeignVariadicAbi_iff.mpr abi, parseForeignReturnType_complete result,
-      parseForeignLifetimeWherePrefix_iff.mpr predicates,
+      parseForeignWherePrefix_iff.mpr predicates,
       bind, Except.bind, pure, Except.pure]
   | static mutability identifier singleColon type =>
     exact parseForeignStatic_complete mutability identifier singleColon type

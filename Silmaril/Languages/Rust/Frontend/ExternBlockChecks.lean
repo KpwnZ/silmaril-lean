@@ -463,8 +463,8 @@ private def lifetimeFile :=
       | some ⟨openAngle, [⟨⟨[a], first, none⟩, some comma₁⟩,
                           ⟨⟨[], second, some ⟨colon, [⟨bound, some plus₁⟩, ⟨staticBound, some plus₂⟩]⟩⟩,
                            some comma₂⟩], closeAngle⟩,
-        some ⟨whereSpan, [⟨⟨subject, ⟨whereColon, [⟨rhs, some plus₃⟩]⟩⟩, some whereComma⟩,
-                         ⟨⟨other, ⟨emptyColon, []⟩⟩, some lastComma⟩]⟩,
+        some ⟨whereSpan, [⟨.lifetime ⟨subject, ⟨whereColon, [⟨rhs, some plus₃⟩]⟩⟩, some whereComma⟩,
+                         ⟨.lifetime ⟨other, ⟨emptyColon, []⟩⟩, some lastComma⟩]⟩,
         [⟨_, .wildcard _, _, .ref _ (some paramLifetime) _ _, some paramComma, [b]⟩],
         some marker, some (arrow, .ref _ (some returnLifetime) _ _) =>
         openAngle == ⟨43, 44⟩ && closeAngle == ⟨79, 80⟩ && a.span == ⟨44, 48⟩ &&
@@ -495,6 +495,40 @@ private def lifetimeFile :=
       | some ⟨opening, [], closing⟩, some ⟨whereSpan, []⟩ =>
         opening == ⟨52, 53⟩ && closing == ⟨53, 54⟩ && whereSpan == ⟨57, 62⟩
       | _, _ => false
+    | _ => false
+  | _ => false
+
+private def rankedBlock :=
+  "unsafe extern { fn f<'a>(#[a] _: &'a u8) -> u8 where for<'λ> &'λ u8: Copy, 'a: 'static; fn g(); }"
+
+#guard match parseItemFile (rankedBlock ++ " struct Tail;") with
+  | .ok ⟨_, [], [⟨_, .externBlock block⟩, ⟨_, .structItem tail⟩]⟩ =>
+    match block.items with
+    | [⟨_, _, _, .function f, semi, _⟩, ⟨_, _, _, .function g, _, _⟩] =>
+      semi == ⟨88, 89⟩ && g.name.text == "g" && tail.name.text == "Tail" &&
+      match f.returnType, f.lifetimeWhere, f.params with
+      | some (arrow, _), some ⟨whereSpan,
+          [⟨.ranked p, some comma⟩, ⟨.lifetime outlives, none⟩]⟩, [⟨_, _, _, _, _, [attr]⟩] =>
+        arrow == ⟨41, 43⟩ && whereSpan == ⟨47, 52⟩ && attr.span == ⟨25, 29⟩ &&
+        p.forSpan == ⟨53, 56⟩ && p.openAngle == ⟨56, 57⟩ &&
+        p.binder.apostropheSpan == ⟨57, 58⟩ && p.binder.nameSpan == ⟨58, 60⟩ &&
+        p.binder.spelling == "λ" && p.closeAngle == ⟨60, 61⟩ &&
+        p.subject.span == ⟨62, 69⟩ && p.colon == ⟨69, 70⟩ &&
+        p.bound.text == "Copy" && p.bound.span == ⟨71, 75⟩ &&
+        comma == ⟨75, 76⟩ && outlives.name.spelling == "a"
+      | _, _, _ => false
+    | _ => false
+  | _ => false
+
+#guard match parseItemFile ("mod m { " ++ rankedBlock ++ " struct Tail; } struct End;") with
+  | .ok ⟨_, [], [⟨_, .modItem ⟨_, _, _, .inline _ _ [] [⟨_, .externBlock block⟩, ⟨_, .structItem tail⟩]⟩⟩,
+      ⟨_, .structItem ending⟩]⟩ =>
+    match block.items with
+    | [⟨_, _, _, .function f, _, _⟩, ⟨_, _, _, .function g, _, _⟩] =>
+      g.name.text == "g" && tail.name.text == "Tail" && ending.name.text == "End" &&
+      match f.lifetimeWhere with
+      | some ⟨_, [⟨.ranked p, some _⟩, ⟨.lifetime _, none⟩]⟩ => p.forSpan == ⟨61, 64⟩
+      | _ => false
     | _ => false
   | _ => false
 

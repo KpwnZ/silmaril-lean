@@ -454,7 +454,7 @@ private def lifetimeHeader : ForeignFnHeader where
     [⟨⟨[parameterAttr 21 "a"], lifetimeBinder, some ⟨⟨29, 30⟩, [⟨lifetimeBound, some ⟨39, 40⟩⟩]⟩⟩,
       some ⟨40, 41⟩⟩], ⟨41, 42⟩⟩
   lifetimeWhere := some ⟨⟨45, 50⟩,
-    [⟨⟨lifetimeSubject, ⟨⟨54, 55⟩, [⟨lifetimePredicateBound, none⟩]⟩⟩, some ⟨63, 64⟩⟩]⟩
+    [⟨.lifetime ⟨lifetimeSubject, ⟨⟨54, 55⟩, [⟨lifetimePredicateBound, none⟩]⟩⟩, some ⟨63, 64⟩⟩]⟩
 
 private def lifetimeLeaves (name : ForeignLifetime) : List TokenTree :=
   [.leaf name.apostropheSpan (.punct '\'' .joint), .leaf name.nameSpan (.word name.spelling)]
@@ -486,7 +486,7 @@ example (eof : Nat) (siblings : List TokenTree) :
     · exact .written (.separated rfl (.bounded (by cbv) (.lifetime (by decide))
         (.bounds (.separated rfl (.lifetime (by decide)) (.stop rfl)))) (.stop rfl))
     · exact .written (.separated rfl
-        (.predicate (.lifetime (by decide)) (.bounds (.last rfl (.lifetime (by decide)) rfl rfl)))
+        (.lifetime (.predicate (.lifetime (by decide)) (.bounds (.last rfl (.lifetime (by decide)) rfl rfl))))
         (.stop rfl))
   apply parseExternBlockPrefix_complete
   exact .block .omitted supportsForeignVariadicAbi_iff
@@ -510,7 +510,7 @@ example (eof : Nat) (siblings : List TokenTree) :
       g.lifetimeParams.isNone && g.lifetimeWhere.isSome &&
       match f.lifetimeParams, f.lifetimeWhere with
       | some ⟨_, [⟨⟨[doc], name, some bounds⟩, none⟩], _⟩,
-        some ⟨_, [⟨⟨_, predicateBounds⟩, none⟩]⟩ =>
+        some ⟨_, [⟨.lifetime ⟨_, predicateBounds⟩, none⟩]⟩ =>
         doc.path.head.spelling == "doc" && doc.span == ⟨21, 27⟩ && name.spelling == "a" &&
         bounds.bounds.isEmpty && predicateBounds.bounds.isEmpty
       | _, _ => false
@@ -523,7 +523,16 @@ example (eof : Nat) (siblings : List TokenTree) :
   "fn f<'a>() where 'a;", "fn f<'a>() where 'a: 'static, 'a: 'static", "fn f<'a>() {}",
   "fn f<'a #[a]>();", "fn f<#[a]>();", "fn f<#![a] 'a>();", "fn f<'a: #[a] 'static>();",
   "fn f<'a>() where #[a] 'a: 'static;", "fn f<'a, T>();", "fn f<'a, const N: usize>();",
-  "fn f<'a>() where &'a u8: Copy;", "fn f<'a>() where for<'b> &'b u8: Copy;",
+  "fn f<'a>() where &'a u8: Copy;", "fn f() where for<T> u8: Copy;",
+  "fn f() where for<const N: usize> u8: Copy;", "fn f() where for<'a, 'b> &'a u8: Copy;",
+  "fn f() where for<'a,> &'a u8: Copy;", "fn f() where for<'a: 'static> &'a u8: Copy;",
+  "fn f() where for<#[a] 'a> &'a u8: Copy;", "fn f() where for<'_> u8: Copy;",
+  "fn f() where for<'static> u8: Copy;", "fn f() where r#for<'a> &'a u8: Copy;",
+  "fn f() where for<'a> &'a u8: core::marker::Copy;", "fn f() where for<'a> &'a u8: Copy + Send;",
+  "fn f() where for<'a> &'a u8: 'a;", "fn f() where for<'a> &'a u8: ;",
+  "fn f() where for<'a> &'a u8 Copy;", "fn f() where for<'a> &'a u8::Copy;",
+  "fn f() where for<'a> &'a u8: Copy {}", "fn f() where for<'a> &'a u8: Copy",
+  "fn f() where for<'a> &'a u8: Copy -> u8;", "static X: u8 where for<'a> &'a u8: Copy;",
   "fn f()<'a>;", "fn f<'a> where 'a: 'static ();", "static X<'a>: u8;"].all fun member =>
     isParseError ("unsafe extern { " ++ member ++ " } tail")
 
@@ -535,10 +544,47 @@ example (eof : Nat) (siblings : List TokenTree) :
     | [⟨_, _, _, .function header, _, _⟩] =>
       match header.lifetimeParams, header.lifetimeWhere with
       | some ⟨_, [⟨⟨[cfg], first, none⟩, _⟩, ⟨⟨[], second, some bounds⟩, _⟩], _⟩,
-        some ⟨_, [⟨predicate, _⟩]⟩ =>
+        some ⟨_, [⟨.lifetime predicate, _⟩]⟩ =>
         cfg.path.head.spelling == "cfg" && first.spelling == "a" && second.spelling == "r#a" &&
         bounds.bounds.map (·.value.spelling) == ["r#static"] && predicate.name.spelling == "unknown"
       | _, _ => false
+    | _ => false
+  | _ => false
+
+private def mixedWhereTrees : List TokenTree :=
+  [.leaf ⟨0, 5⟩ (.word "where"), .leaf ⟨6, 7⟩ (.punct '\'' .joint),
+    .leaf ⟨7, 13⟩ (.word "static"), .leaf ⟨13, 14⟩ (.punct ':' .joint),
+    .leaf ⟨14, 15⟩ (.punct ',' .alone), .leaf ⟨16, 19⟩ (.word "for"),
+    .leaf ⟨19, 20⟩ (.punct '<' .joint), .leaf ⟨20, 21⟩ (.punct '\'' .joint),
+    .leaf ⟨21, 23⟩ (.word "λ"), .leaf ⟨23, 24⟩ (.punct '>' .alone),
+    .leaf ⟨25, 26⟩ (.punct '&' .joint), .leaf ⟨26, 27⟩ (.punct '\'' .joint),
+    .leaf ⟨27, 29⟩ (.word "λ"), .leaf ⟨30, 32⟩ (.word "u8"),
+    .leaf ⟨32, 33⟩ (.punct ':' .alone), .leaf ⟨34, 38⟩ (.word "Copy"),
+    .leaf ⟨38, 39⟩ (.punct ',' .joint)]
+
+private def mixedWhereAst : ForeignLifetimeWhere :=
+  ⟨⟨0, 5⟩, [⟨.lifetime ⟨⟨⟨6, 7⟩, ⟨7, 13⟩, "static"⟩, ⟨⟨13, 14⟩, []⟩⟩, some ⟨14, 15⟩⟩,
+    ⟨.ranked ⟨⟨16, 19⟩, ⟨19, 20⟩, ⟨⟨20, 21⟩, ⟨21, 23⟩, "λ"⟩, ⟨23, 24⟩,
+      .ref ⟨25, 32⟩ (some ⟨⟨26, 29⟩, "λ"⟩) .immutable (.path ⟨30, 32⟩ ⟨⟨30, 32⟩, "u8", false⟩ []),
+      ⟨32, 33⟩, ⟨⟨34, 38⟩, "Copy", false⟩⟩, some ⟨38, 39⟩⟩]⟩
+
+example (eof : Nat) (siblings : List TokenTree) :
+    let suffix := .leaf ⟨39, 40⟩ (.punct ';' .alone) :: siblings
+    parseForeignWherePrefix eof (Parser.typePrefix eof) (Parser.identPrefix eof)
+      (mixedWhereTrees ++ suffix) = .ok (some mixedWhereAst, suffix) := by
+  apply parseForeignWherePrefix_iff.mpr
+  exact .written (.separated rfl
+    (.lifetime (.predicate (.lifetime (by decide)) (.bounds (.stop rfl))))
+    (.separated rfl (.ranked (.lifetime (by decide)) (by cbv) (by cbv)) (.stop rfl)))
+
+#guard match blockPrefix "unsafe extern { fn f() where 'static:, for<'λ> &'λ u8: Copy,; fn g(); } tail" with
+  | .ok (block, [.leaf _ (.word "tail")]) =>
+    match block.items with
+    | [⟨_, _, _, .function f, _, _⟩, ⟨_, _, _, .function g, _, _⟩] =>
+      g.name.text == "g" && match f.lifetimeWhere with
+      | some ⟨_, [⟨.lifetime _, some _⟩, ⟨.ranked p, some _⟩]⟩ =>
+        p.binder.spelling == "λ" && p.bound.text == "Copy"
+      | _ => false
     | _ => false
   | _ => false
 
@@ -547,10 +593,10 @@ example (eof : Nat) (siblings : List TokenTree) :
 #guard_msgs (whitespace := lax) in
 #print axioms parseForeignLifetimeParamsPrefix_iff
 
-/-- info: 'Silmaril.Languages.Rust.Grammar.parseForeignLifetimeWherePrefix_iff' depends on axioms:
+/-- info: 'Silmaril.Languages.Rust.Grammar.parseForeignWherePrefix_iff' depends on axioms:
     [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
-#print axioms parseForeignLifetimeWherePrefix_iff
+#print axioms parseForeignWherePrefix_iff
 
 /-- info: 'Silmaril.Languages.Rust.Grammar.parseExternBlockPrefix_sound' depends on axioms:
     [propext, Classical.choice, Quot.sound] -/

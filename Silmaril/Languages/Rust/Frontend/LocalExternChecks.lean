@@ -19,11 +19,28 @@ namespace Silmaril.Languages.Rust.Frontend
         tail == ⟨82, 83⟩ && following.span == ⟨86, 98⟩ &&
         match header.lifetimeParams, header.lifetimeWhere with
         | some ⟨opening, [⟨⟨[], binder, none⟩, none⟩], closing⟩,
-          some ⟨whereSpan, [⟨⟨subject, ⟨colon, [⟨bound, none⟩]⟩⟩, none⟩]⟩ =>
+          some ⟨whereSpan, [⟨.lifetime ⟨subject, ⟨colon, [⟨bound, none⟩]⟩⟩, none⟩]⟩ =>
           opening == ⟨33, 34⟩ && binder.span == ⟨34, 36⟩ && closing == ⟨36, 37⟩ &&
           whereSpan == ⟨49, 54⟩ && subject.span == ⟨55, 57⟩ &&
           colon == ⟨57, 58⟩ && bound.span == ⟨59, 66⟩ && bound.spelling == "static"
         | _, _ => false
+      | _ => false
+    | _, _ => false
+  | _ => false
+
+#guard match parseFile
+    "fn outer() { unsafe extern { fn f() where for<'a> &'a u8: Copy,; } let x = (); x } fn next() {}" with
+  | .ok ⟨_, [outer, following]⟩ =>
+    match outer.body.stmts, outer.body.tail with
+    | [.externBlock [] block, .letBind _ x none _], some (.path _ tail []) =>
+      x.name.text == "x" && tail.text == "x" && following.name.text == "next" &&
+      match block.items with
+      | [⟨_, [], none, .function header, semi, none⟩] =>
+        match header.lifetimeWhere with
+        | some ⟨_, [⟨.ranked p, some comma⟩]⟩ =>
+          p.forSpan == ⟨42, 45⟩ && p.binder.spelling == "a" && p.bound.span == ⟨58, 62⟩ &&
+          comma == ⟨62, 63⟩ && semi == ⟨63, 64⟩
+        | _ => false
       | _ => false
     | _, _ => false
   | _ => false

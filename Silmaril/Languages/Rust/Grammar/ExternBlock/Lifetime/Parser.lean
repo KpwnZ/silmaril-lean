@@ -68,12 +68,33 @@ private def parseForeignLifetimePredicate (eofByte : Nat) (trees : List TokenTre
   let (bounds, suffix) ← parseForeignLifetimeBounds eofByte [',', ';'] rest
   return (⟨name, bounds⟩, suffix)
 
-/-- Parse an optional lifetime-only `where` clause, leaving the semicolon. -/
-public def parseForeignLifetimeWherePrefix (eofByte : Nat) (trees : List TokenTree) :
-    Except Diagnostic (Option ForeignLifetimeWhere × List TokenTree) := do
+private def parseForeignWherePredicate (eofByte : Nat)
+    (ty : List TokenTree → Except Diagnostic (Ty × List TokenTree))
+    (ident : List TokenTree → Except Diagnostic (Ident × List TokenTree)) :
+    List TokenTree → Except Diagnostic (ForeignWherePredicate × List TokenTree)
+  | .leaf forSpan (.word "for") :: rest => do
+    let .leaf openAngle (.punct '<' _) :: input := rest
+      | throw (lifetimeExpected eofByte rest "<")
+    let (binder, rest) ← parseForeignLifetime true eofByte input
+    let .leaf closeAngle (.punct '>' _) :: input := rest
+      | throw (lifetimeExpected eofByte rest "> after one lifetime binder")
+    let (subject, rest) ← ty input
+    let .leaf colon (.punct ':' _) :: input := rest
+      | throw (lifetimeExpected eofByte rest ":")
+    let (bound, suffix) ← ident input
+    return (.ranked ⟨forSpan, openAngle, binder, closeAngle, subject, colon, bound⟩, suffix)
+  | trees => do
+    let (predicate, suffix) ← parseForeignLifetimePredicate eofByte trees
+    return (.lifetime predicate, suffix)
+
+/-- Parse an optional selected foreign `where` clause, leaving the semicolon. -/
+public def parseForeignWherePrefix (eofByte : Nat)
+    (ty : List TokenTree → Except Diagnostic (Ty × List TokenTree))
+    (ident : List TokenTree → Except Diagnostic (Ident × List TokenTree))
+    (trees : List TokenTree) : Except Diagnostic (Option ForeignLifetimeWhere × List TokenTree) := do
   let .leaf whereSpan (.word "where") :: rest := trees | return (none, trees)
   let (predicates, suffix) ← parseForeignLifetimeList eofByte [';'] ',' ", or ;"
-    (parseForeignLifetimePredicate eofByte) (rest.length + 1) rest
+    (parseForeignWherePredicate eofByte ty ident) (rest.length + 1) rest
   return (some ⟨whereSpan, predicates⟩, suffix)
 
 end Silmaril.Languages.Rust.Grammar

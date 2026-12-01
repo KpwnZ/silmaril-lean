@@ -165,7 +165,7 @@ public inductive ForeignReturnTypePrefix (shared : ForeignMemberGrammar) (eofByt
         (some (⟨left.startByte, right.endByte⟩, ty)) rest
 
 /-- An unraw declaration keyword, followed by the function or static syntax.
-Functions place lifetime parameters before the parameter group and lifetime
+Functions place lifetime parameters before the parameter group and `where`
 predicates after the optional return type. Both declarations end in a semicolon. -/
 public inductive ForeignDeclarationPrefix (shared : ForeignMemberGrammar)
     (allowVariadic : Bool) (eofByte : Nat) :
@@ -181,8 +181,8 @@ public inductive ForeignDeclarationPrefix (shared : ForeignMemberGrammar)
       (parameters : ForeignParams shared closeParen.startByte children.length [] children params variadic)
       (abi : variadic = none ∨ allowVariadic = true)
       (result : ForeignReturnTypePrefix shared eofByte afterGroup returnType afterResult)
-      (predicates : ForeignLifetimeWherePrefix afterResult lifetimeWhere
-        (.leaf semi (.punct ';' spacing) :: rest)) :
+      (predicates : ForeignWherePrefix (shared.ty eofByte) (shared.ident eofByte)
+        afterResult lifetimeWhere (.leaf semi (.punct ';' spacing) :: rest)) :
       ForeignDeclarationPrefix shared allowVariadic eofByte (.leaf keywordSpan (.word "fn") :: trees)
         (.function ⟨keywordSpan, name, openParen, closeParen, params, returnType, variadic,
           lifetimeParams, lifetimeWhere⟩) semi rest

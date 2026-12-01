@@ -252,6 +252,65 @@ private theorem parseForeignLifetimePredicate_iff {eofByte : Nat} {trees rest : 
     simp [parseForeignLifetimePredicate, parseForeignLifetime_iff.mpr named, parseForeignLifetimeBounds_iff.mpr bounded,
       bind, Except.bind, pure, Except.pure]
 
+private theorem parseForeignWherePredicate_iff {eofByte : Nat} {trees rest : List TokenTree}
+    {ty : List TokenTree → Except Diagnostic (Ty × List TokenTree)}
+    {ident : List TokenTree → Except Diagnostic (Ident × List TokenTree)}
+    {predicate : ForeignWherePredicate} :
+    parseForeignWherePredicate eofByte ty ident trees = .ok (predicate, rest) ↔
+      ForeignWherePredicatePrefix (fun input value suffix => ty input = .ok (value, suffix))
+        (fun input value suffix => ident input = .ok (value, suffix)) trees predicate rest := by
+  constructor
+  · intro h
+    unfold parseForeignWherePredicate at h
+    split at h
+    · rename_i forSpan afterFor
+      split at h
+      · rename_i openAngle spacing input
+        simp only [bind, Except.bind] at h
+        cases binding : parseForeignLifetime true eofByte input with
+        | error => simp [binding] at h
+        | ok result =>
+          obtain ⟨binder, afterBinder⟩ := result
+          simp only [binding] at h
+          split at h
+          · rename_i closeAngle spacing subjectInput
+            cases typed : ty subjectInput with
+            | error => simp [typed] at h
+            | ok result =>
+              obtain ⟨subject, afterSubject⟩ := result
+              simp only [typed] at h
+              split at h
+              · rename_i colon spacing boundInput
+                cases named : ident boundInput with
+                | error => simp [named] at h
+                | ok result =>
+                  obtain ⟨bound, suffix⟩ := result
+                  simp only [named, pure, Except.pure] at h
+                  cases h
+                  exact .ranked (parseForeignLifetime_iff.mp binding) typed named
+              · contradiction
+          · contradiction
+      · contradiction
+    · simp only [bind, Except.bind] at h
+      cases parsed : parseForeignLifetimePredicate eofByte trees with
+      | error => simp [parsed] at h
+      | ok result =>
+        obtain ⟨value, suffix⟩ := result
+        simp only [parsed, pure, Except.pure] at h
+        cases h
+        exact .lifetime (parseForeignLifetimePredicate_iff.mp parsed)
+  · intro h
+    cases h with
+    | lifetime head =>
+      have parsed := (parseForeignLifetimePredicate_iff (eofByte := eofByte)).mpr head
+      cases head with
+      | predicate subject _ =>
+        cases subject
+        simp [parseForeignWherePredicate, parsed, bind, Except.bind, pure, Except.pure]
+    | ranked binding typed named =>
+      simp [parseForeignWherePredicate, parseForeignLifetime_iff.mpr binding, typed, named,
+        bind, Except.bind, pure, Except.pure]
+
 private theorem foreignLifetimeList_stop {α : Type}
     {entry : List TokenTree → α → List TokenTree → Prop} {stops : List Char} {separator : Char}
     {fuel : Nat} {trees rest : List TokenTree} {values : List (ForeignLifetimeEntry α)}
@@ -262,24 +321,27 @@ private theorem foreignLifetimeList_stop {α : Type}
   | last _ _ atStop _ => exact atStop
   | separated _ _ _ ih => exact ih
 
-theorem parseForeignLifetimeWherePrefix_iff {eofByte : Nat} {trees rest : List TokenTree}
+theorem parseForeignWherePrefix_iff {eofByte : Nat} {trees rest : List TokenTree}
+    {ty : List TokenTree → Except Diagnostic (Ty × List TokenTree)}
+    {ident : List TokenTree → Except Diagnostic (Ident × List TokenTree)}
     {predicates : Option ForeignLifetimeWhere} :
-    parseForeignLifetimeWherePrefix eofByte trees = .ok (predicates, rest) ↔
-      ForeignLifetimeWherePrefix trees predicates rest := by
+    parseForeignWherePrefix eofByte ty ident trees = .ok (predicates, rest) ↔
+      ForeignWherePrefix (fun input value suffix => ty input = .ok (value, suffix))
+        (fun input value suffix => ident input = .ok (value, suffix)) trees predicates rest := by
   constructor
   · intro h
-    unfold parseForeignLifetimeWherePrefix at h
+    unfold parseForeignWherePrefix at h
     split at h
     · rename_i whereSpan input
       simp only [bind, Except.bind] at h
       cases parsed : parseForeignLifetimeList eofByte [';'] ',' ", or ;"
-          (parseForeignLifetimePredicate eofByte) (input.length + 1) input with
+          (parseForeignWherePredicate eofByte ty ident) (input.length + 1) input with
       | error => simp [parsed] at h
       | ok result =>
         obtain ⟨entries, suffix⟩ := result
         simp only [parsed, pure, Except.pure] at h
         cases h
-        have list := parseForeignLifetimeList_sound parseForeignLifetimePredicate_iff.mp parsed
+        have list := parseForeignLifetimeList_sound parseForeignWherePredicate_iff.mp parsed
         have terminal := foreignLifetimeList_stop list
         unfold foreignLifetimeStops at terminal
         split at terminal
@@ -294,15 +356,15 @@ theorem parseForeignLifetimeWherePrefix_iff {eofByte : Nat} {trees rest : List T
   · intro h
     cases h with
     | omitted noWhere =>
-      unfold parseForeignLifetimeWherePrefix
+      unfold parseForeignWherePrefix
       split
       · exact False.elim (noWhere _ _ rfl)
       · rfl
     | written list =>
       have parsed := parseForeignLifetimeList_complete (eofByte := eofByte)
-        (fun h => (parseForeignLifetimePredicate_iff (eofByte := eofByte)).mpr h) list
+        (fun h => (parseForeignWherePredicate_iff (eofByte := eofByte)).mpr h) list
         (endName := ", or ;")
-      simp [parseForeignLifetimeWherePrefix, parsed,
+      simp [parseForeignWherePrefix, parsed,
         bind, Except.bind, pure, Except.pure]
 
 end Silmaril.Proofs.Languages.Rust.Grammar

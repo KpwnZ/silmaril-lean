@@ -17,12 +17,15 @@ theorem parseForeignLifetimeParamsPrefix_iff {eofByte : Nat} {trees rest : List 
         ItemSequence.parseOuterAttrs eof trees = .ok (attrs, suffix)) eofByte trees params rest :=
   Proofs.Languages.Rust.Grammar.parseForeignLifetimeParamsPrefix_iff
 
-/-- The exact lifetime predicate list leaves the semicolon and every sibling
-after it. The success correspondence has no attribute or type delegate. -/
-theorem parseForeignLifetimeWherePrefix_iff {eofByte : Nat} {trees rest : List TokenTree}
+/-- Exact predicate order, spans and suffix, leaving the semicolon for the
+function declaration. Only ranked subjects and trait names are delegated. -/
+theorem parseForeignWherePrefix_iff {eofByte : Nat} {trees rest : List TokenTree}
+    {ty : List TokenTree → Except Diagnostic (Ty × List TokenTree)}
+    {ident : List TokenTree → Except Diagnostic (Ident × List TokenTree)}
     {predicates : Option ForeignLifetimeWhere} :
-    parseForeignLifetimeWherePrefix eofByte trees = .ok (predicates, rest) ↔
-      ForeignLifetimeWherePrefix trees predicates rest :=
-  Proofs.Languages.Rust.Grammar.parseForeignLifetimeWherePrefix_iff
+    parseForeignWherePrefix eofByte ty ident trees = .ok (predicates, rest) ↔
+      ForeignWherePrefix (fun input value suffix => ty input = .ok (value, suffix))
+        (fun input value suffix => ident input = .ok (value, suffix)) trees predicates rest :=
+  Proofs.Languages.Rust.Grammar.parseForeignWherePrefix_iff
 
 end Silmaril.Languages.Rust.Grammar
