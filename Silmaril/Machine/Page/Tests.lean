@@ -180,7 +180,7 @@ example : (~~~(Page.zero : Page512)) = .uniform 0xFF := rfl
 example : (Page.zero : Page1K) ^^^ .uniform 0xFF = .uniform 0xFF := rfl
 
 /-- `Page2K` AND is pointwise. -/
-example : (.uniform 0xFF : Page2K) &&& Page.zero = (.uniform 0 : Page2K) := rfl
+example : (.uniform 0xFF : Page2K) &&& (Page.zero : Page2K) = (.uniform 0 : Page2K) := rfl
 
 /-- `Page64K` OR is pointwise. -/
 example : (Page.zero : Page64K) ||| .uniform 42 = .uniform 42 := rfl
