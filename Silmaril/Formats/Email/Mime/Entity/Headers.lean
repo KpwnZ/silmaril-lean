@@ -27,9 +27,9 @@ structure Field where
   value : String
   deriving DecidableEq, Repr
 
-def Field.valid (f : Field) : Bool :=
+def Field.valid (f : Field) (international : Bool := false) : Bool :=
   !f.name.isEmpty && f.name.toList.all (fun c => '!' ≤ c && c ≤ '~' && c != ':') &&
-  f.value.toList.all (fun c => c.toNat < 128 && c != '\r' && c != '\n')
+  f.value.toList.all (fun c => (international || c.toNat < 128) && c != '\r' && c != '\n')
 
 inductive Lexeme where
   | atom (s : String)
@@ -90,6 +90,10 @@ structure MediaType where
   params : List (String × String) := []
   deriving DecidableEq, Repr
 
+/-- RFC 6532 §3.7 registers this type/subtype with no parameters. -/
+def MediaType.isMessageGlobal (m : MediaType) : Bool :=
+  m.major == "message" && m.minor == "global"
+
 def parameters? : List Lexeme → Option (List (String × String))
   | [] => some []
   | .punct ';' :: .atom a :: .punct '=' :: v :: rest => do
@@ -125,14 +129,18 @@ structure Headers where
   description : Option String := none
   version : Option Version := none
   extensions : List Field := []
+  /-- Direct non-ASCII in the actual unfolded fields at this MIME level. -/
+  internationalValues : Bool := false
   deriving DecidableEq, Repr
 
 inductive Role where
   | message | part
   deriving DecidableEq, Repr
 
-def addField? (role : Role) (h : Headers) (f : Field) : Option Headers := do
-  guard f.valid
+def addField? (role : Role) (h : Headers) (f : Field)
+    (international : Bool := false) : Option Headers := do
+  guard (f.valid international)
+  let h := { h with internationalValues := h.internationalValues || f.value.toList.any (·.toNat ≥ 128) }
   match foldName f.name with
   | "content-type" =>
     guard h.media.isNone
@@ -155,13 +163,14 @@ def addField? (role : Role) (h : Headers) (f : Field) : Option Headers := do
   | name =>
     return if "content-".toList.isPrefixOf name.toList then { h with extensions := f :: h.extensions } else h
 
-def headers? (role : Role) (fields : List Field) : Option Headers := do
-  let h ← fields.foldlM (addField? role) {}
+def headers? (role : Role) (fields : List Field) (international : Bool := false) : Option Headers := do
+  let h ← fields.foldlM (fun h f => addField? role h f international) {}
   return { h with extensions := h.extensions.reverse }
 
 /-- The caller supplies the same msg-id recognizer as for Message-ID. Global
 uniqueness is a generation requirement, outside syntax on a single entity. -/
-def HeaderSyntax (msgId : String → Prop) (role : Role) (fields : List Field) (h : Headers) : Prop :=
-  headers? role fields = some h ∧ ∀ s ∈ h.id, msgId s
+def HeaderSyntax (msgId : String → Prop) (role : Role) (fields : List Field) (h : Headers)
+    (international : Bool := false) : Prop :=
+  headers? role fields international = some h ∧ ∀ s ∈ h.id, msgId s
 
 end Silmaril.Formats.Email.Mime.Entity
