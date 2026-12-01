@@ -52,14 +52,14 @@ reconstruct) are verified by `rfl`.  Safety properties use `safeHull_incomplete`
 together with `rfl` on the coverage tag.
 -/
 
-public section
+@[expose] public section
 
 namespace Silmaril.Formats.JsonDemo.KFootprint
 
 open Silmaril
 open Silmaril.Formats.FileSpan (FileSpan)
 open Silmaril.Formats.Footprint (Footprint Coverage safeHull_incomplete)
-open Silmaril.Formats.RelativeCST (RCST CSLeaf)
+open Silmaril.Formats.RelativeCST (RCST CSLeaf ASTObs)
 open Silmaril.Proofs.Formats.JsonDemo.KFootprint.Witnesses
 
 -- Use `Unit` as the file identifier throughout (single in-memory buffer).
@@ -364,6 +364,111 @@ theorem empty_array_close_roundtrip :
     RCST.reconstruct emptyArrayBytes ⟨0, 2⟩ ((.leaf (.ref ⟨1, 1⟩)) : RCST Unit Unit) =
       some (.leaf (.supplied ⟨1, 1⟩ (KBytes.leaf 1 (KBytes.leVal [0x5D])))) :=
   ⟨rfl, rfl⟩
+
+-- ===========================================================================
+-- §9  ASTObs concrete witness — known root vs. unknown descendant
+-- ===========================================================================
+
+/-! ## ASTObs: loss-aware observation over parsed values
+
+`ASTObs N FileId` is a record of four projection functions mapping a node
+type `N` to its optional span, child count, leaf-ness, and loss-aware
+footprint.  Here `N = Unit` (each instance is a single-node observation);
+`FileId = Unit` (single in-memory source).
+
+The two observations below use the same node type to contrast the two
+coverage modes:
+
+* **Known root** (`nestedRootObs`): the parsed `{"x":[1,2]}` value.
+  `kParseTokens nestedKlexed = .ok nestedValue` guarantees all 9 tokens
+  were consumed, so the token-list footprint is the correct full-source
+  coverage.  `nodeSpan` is `some ⟨0, 11⟩`; `safeHull` succeeds.
+
+* **Unknown descendant** (`nestedInnerObs`): the inner `[1, 2]` sub-array
+  *without* its `[` and `]` delimiter tokens.  The outer array span is not
+  asserted at this observation level.  `nodeSpan` is `none`; `safeHull`
+  returns `none`.  This is `Incomplete` by the AST provenance policy (§4):
+  Incomplete means a strict sub-expression window, not "no span known at
+  all". -/
+
+/-- Known-root observation for `{"x":[1,2]}`.
+`tokenListFootprint () nestedKTokenList = kLexedFootprint () nestedKlexed`
+when `nestedKlexed.toList = nestedKTokenList` (verified in Witnesses §4).
+-/
+def nestedRootObs : ASTObs Unit Unit :=
+  { nodeSpan   := fun _ => some ⟨0, 11⟩
+  , childCount := fun _ => some 9
+  , isLeaf     := fun _ => false
+  , footprint  := fun _ => tokenListFootprint () nestedKTokenList }
+
+/-- `nodeSpan` is `some ⟨0, 11⟩` for the known root. -/
+theorem nestedRootObs_nodeSpan :
+    nestedRootObs.nodeSpan () = some ⟨0, 11⟩ := rfl
+
+/-- `footprint` is Complete for the known root. -/
+theorem nestedRootObs_complete :
+    (nestedRootObs.footprint ()).coverage = .complete := rfl
+
+/-- `safeHull` succeeds for the known root: hull spans the full 11-byte buffer. -/
+theorem nestedRootObs_safeHull :
+    (nestedRootObs.footprint ()).safeHull = some ⟨(), ⟨0, 11⟩⟩ := rfl
+
+/-- Unknown-descendant observation: inner `[1, 2]` of `{"x":[1,2]}` without
+the `[` and `]` delimiter tokens.  The outer array span is not asserted
+(`nodeSpan = none`); footprint is Incomplete; `safeHull = none`. -/
+def nestedInnerObs : ASTObs Unit Unit :=
+  { nodeSpan   := fun _ => none
+  , childCount := fun _ => some 3
+  , isLeaf     := fun _ => false
+  , footprint  := fun _ =>
+        innerTokensFootprint () [nestedNumber1Token, nestedCommaToken, nestedNumber2Token] }
+
+/-- `nodeSpan` is `none` for the unknown descendant. -/
+theorem nestedInnerObs_nodeSpan :
+    nestedInnerObs.nodeSpan () = none := rfl
+
+/-- `footprint` is Incomplete for the unknown descendant. -/
+theorem nestedInnerObs_incomplete :
+    (nestedInnerObs.footprint ()).coverage = .incomplete := rfl
+
+/-- `safeHull` returns `none` for the unknown descendant: Incomplete blocks
+hull computation, preventing the caller from treating the range as full
+coverage. -/
+theorem nestedInnerObs_no_hull :
+    (nestedInnerObs.footprint ()).safeHull = none := by
+  apply safeHull_incomplete; rfl
+
+-- ===========================================================================
+-- §10  Tree-level RCST reconstruction from klex output
+-- ===========================================================================
+
+/-! ## Tree-level RCST reconstruction
+
+The leaf-level round-trips in §8 show that individual tokens erase and
+reconstruct correctly.  Here we lift that to a full 2-leaf node tree for
+`[]`, constructing the erased tree once and recovering both byte slices in
+one `RCST.reconstruct` call.
+
+`emptyArrayErasedTree` is the erased `RCST Unit Unit` tree with:
+* a root node annotated with `Unit`, absolute span `⟨0, 2⟩`
+* two ref-leaf children at relative offsets `⟨0, 1⟩` and `⟨1, 1⟩`
+
+The token positions are consistent with `klex emptyArrayBytes` verified in
+Witnesses §4 (`#guard ... == some emptyArrayKTokenList`). -/
+
+/-- Erased RCST tree for `[]`: root node with two ref-leaf children. -/
+def emptyArrayErasedTree : RCST Unit Unit :=
+  .node () ⟨0, 2⟩ [.leaf (.ref ⟨0, 1⟩), .leaf (.ref ⟨1, 1⟩)]
+
+/-- Reconstructing the full erased tree from `emptyArrayBytes` recovers
+both token byte slices in one call: `[` (0x5B) at [0,1) and `]` (0x5D)
+at [1,2).  This is a tree-level witness; compare with `empty_array_open_roundtrip`
+(§8) which reconstructs each leaf separately. -/
+theorem emptyArray_tree_reconstruct :
+    RCST.reconstruct emptyArrayBytes ⟨0, 2⟩ emptyArrayErasedTree =
+      some (.node () ⟨0, 2⟩
+        [.leaf (.supplied ⟨0, 1⟩ (KBytes.leaf 1 (KBytes.leVal [0x5B]))),
+         .leaf (.supplied ⟨1, 1⟩ (KBytes.leaf 1 (KBytes.leVal [0x5D])))]) := rfl
 
 end Silmaril.Formats.JsonDemo.KFootprint
 
