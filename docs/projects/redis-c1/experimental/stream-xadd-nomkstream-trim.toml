@@ -1,0 +1,122 @@
+release = "8.12.0"
+commit = "215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2"
+reference = "docs/projects/redis-c1/reference.json"
+scope = "semantic-only"
+routed = false
+c_refinement = false
+extends = "Silmaril/Servers/Redis/Data/Stream/AddMinID/Defs.lean"
+delegates = ["AddMaxLen.Command.xaddMaxLen", "AddMinID.Command.xaddMinID"]
+state = "Data.Store with the existing group-free Data.Stream.Value (live entries, last-generated ID). No parallel state and no public intermediate state."
+observation = ["logical reply or handler error", "key presence and type", "ascending live entries with ordered field/value pairs, and last-generated ID"]
+outside_observation = ["rax node and listpack layout", "tombstones", "first_id", "max_deleted_entry_id", "entries_added", "allocation", "dirty counters", "notifications", "propagation", "keysizes histograms", "blocked-client wakeups"]
+
+[sources."src/t_stream.c"]
+sha256 = "d3d669c39a13a8914ab97ad60e850fb4f279314e4acb09573f13712ce2d3f453"
+lines = ["1276-1464", "1292-1314", "1316-1336", "1359-1360", "1428-1433", "2651-2665", "2684-2732", "2808-2836"]
+
+[sources."src/commands/xadd.json"]
+sha256 = "9a99c1f02383669f289d687d4024973e91e10f626c0771c62fc46b47f7397f8c"
+
+[sources."src/stream.h"]
+sha256 = "166fa8e79cac4a54868da43bdf6d135032ce2f4bc6028aec574d0e71f419c5a0"
+
+[semantics]
+forms = [
+  "XADD key NOMKSTREAM MAXLEN [=] n <ms>-<seq> field value [field value ...]",
+  "XADD key NOMKSTREAM MINID [=] id <ms>-<seq> field value [field value ...]",
+]
+typed = "AddNoMkstream.Command.xaddNoMkstream key trim entry, trim : AddNoMkstream.Trim = maxLen (count : Nat) | minID (cutoff : Data.Stream.ID), entry : Data.Stream.Entry with a fully explicit ID. Implicit and = are one typed form, and so are the NOMKSTREAM positions and an explicit KEEPREF before the entry ID. Every AddMinID.Command runs through AddMinID.step unchanged (step_base, rfl)."
+handler = "One path of its own: Trim.precheck, then a null reply without a write on a missing key, else the landed atomic AddMaxLen.xaddMaxLen or AddMinID.xaddMinID step (Trim.xadd). No new Data.Error constructor and no new value, trim or append code."
+order = [
+  "MAXLEN count at or above 2^63: invalidInteger, in the option parse (line 1306), whatever the ID and the key",
+  "0-0 entry ID: streamZeroID, after the parse and arity and before the lookup (lines 2825-2830), whatever the key, missing included",
+  "missing key: null reply, nothing created (streamTypeLookupWriteOrCreate with no_create, lines 2657-2660)",
+  "non-stream key: WRONGTYPE (checkType, line 2654, before the no_create branch), via the landed step",
+  "present stream: the landed trimmed XADD, so exhausted, then not increasing, else append, exact trim and the appended ID as reply",
+]
+missing = "A missing key is never written (step_missing_store). The reply is null exactly when the checks before the lookup pass and the key is missing (step_null_iff)."
+present = "On any present key, stream or not, the step equals the landed trimmed XADD with the same strategy and without NOMKSTREAM: reply, error and store (step_present)."
+full_trim = "MAXLEN 0, or a MINID cutoff above the new ID on a valid stream, leaves the key as an empty stream whose last-generated ID is the appended ID (step_maxLen_zero, step_minID_above). The key stays present, so a later NOMKSTREAM XADD is the landed trimmed XADD on it (step_ok_present), stale explicit IDs fail (step_ok_xadd_stale) and generated IDs derive from the appended ID (step_ok_candidate)."
+legacy = "NOMKSTREAM MINID 0-0 equals the landed NOMKSTREAM explicit XADD, Stream.Command.xadd key entry true (step_min). Plain NOMKSTREAM XADD and the trimmed XADD forms are base commands, unchanged."
+
+[parser]
+status = "upstream parser, option-order and arity facts, probed or read; not modeled and not Lean claims"
+probed = [
+  "MAXLEN -1 and -2^63: 'ERR The MAXLEN argument must be >= 0.' on a missing, string and stream key, before the 0-0 check; the missing key stays missing",
+  "MAXLEN abc, 1.5, empty, ' 1', 1-1, -2^63-1, +0, 00, 001, -0: 'ERR value is not an integer or out of range'; canonical 0 and 1 decode",
+  "MINID -, +, *, 5-*, abc, -1, 5-1-1, 2^64: 'ERR Invalid stream ID specified as stream command argument', before the 0-0 check and the lookup",
+  "entry IDs bogus, 5-1-1, -1, 2^64, -, +: the invalid stream ID error before the 0-0 check and the lookup",
+  "MAXLEN and MINID together, in either order around NOMKSTREAM: the MAXLEN-and-MINID syntax error",
+  "MAXLEN = 0-0 f v: = is the marker, then 0-0 is not an integer",
+  "no fields, or one field: arity error before the 0-0 check and the lookup",
+  "NOMKSTREAM after the entry ID is a field name and leaves an odd field count: arity error",
+  "a malformed entry ID before a malformed MAXLEN: the entry ID error (the loop stops at the ID)",
+  "repeated or lower-case NOMKSTREAM is accepted; a second KEEPREF is read as the entry ID and fails as an invalid ID",
+  "NOMKSTREAM before or after the trim option, and KEEPREF before NOMKSTREAM or after the threshold, give the same observations",
+  "abbreviated MINID 4 decodes as 4-0, and an abbreviated entry ID 0 is 0-0",
+]
+source_only = [
+  "Not probed, lines 1286, 1303-1305 and 1327-1329: = after MAXLEN or MINID is the marker only when at least two arguments follow MAXLEN or MINID, the = token and at least one argument after it.",
+  "Not probed, lines 2657-2660 and 2835: the null reply returns before keyModified, server.dirty++ and notifications, so nothing is propagated.",
+  "Not probed, lines 1428-1433: on a replicated or AOF client (mustObeyClient) the limit is forced to 0, which exact trimming already uses.",
+  "Not probed: 'Elements are too large to be stored' from streamAppendItem, outside the 1 GiB entry assumption of Data.Stream.execute.",
+]
+distinction = "Lean claims are about typed thresholds and IDs. Which byte tokens decode to them, the errors of tokens that do not, option order and arity are upstream facts. The probed items are the actual probe inputs; the source_only items are readings of the cited lines. Neither is a Lean claim, and no Data.Error constructor was added for them."
+
+[lean]
+definitions = "Silmaril/Servers/Redis/Data/Stream/AddNoMkstream/Defs.lean"
+theorems = "Silmaril/Servers/Redis/Data/Stream/AddNoMkstream/Thms.lean"
+proofs = "Silmaril/Proofs/Servers/Redis/Data/Stream/AddNoMkstream/Basic.lean"
+checks = "lake build --wfail Silmaril.Servers.Redis.Data.Stream.AddNoMkstream.Thms +Silmaril.Servers.Redis.Data.Stream.AddNoMkstream.Checks"
+prelookup = ["precheck_eq", "precheck_eq_ok", "step_prelookup", "step_range", "step_zero"]
+lookup = ["step_eq", "step_missing", "step_missing_store", "step_null_iff", "step_present", "step_wrongType"]
+invariants = ["error_preserves_store", "step_other", "step_valid"]
+full_trim = ["step_ok_key", "step_maxLen_zero", "step_minID_above"]
+later = ["step_ok_candidate", "step_ok_xadd_stale", "step_ok_present"]
+compatibility = ["step_base", "step_min"]
+axioms = ["propext", "Classical.choice", "Quot.sound"]
+regressions = [
+  "MAXLEN 2^63 on missing, string and stream keys, with 0-0 too: invalidInteger first",
+  "0-0 with MAXLEN 0, 2^63-1 and MINID 0-0, maximum: streamZeroID on missing, string and stream keys",
+  "missing key at counts 0 and 2^63-1 and cutoffs 0-0 and maximum: null, nothing created, other keys untouched",
+  "WRONGTYPE, exhausted and not increasing at a retained last-generated ID above the live entries",
+  "pointwise equality with landed XADD MAXLEN and XADD MINID on a present stream",
+  "MAXLEN 0 and MINID above the new ID keep an empty key; NOMKSTREAM then appends to it",
+  "XLEN, stale trimmed and plain NOMKSTREAM XADD, * and <ms>-* after a full trim; null again after the key is deleted",
+  "MINID 0-0 equals landed NOMKSTREAM XADD on missing, string and stream keys",
+  "timed schedule mixing NOMKSTREAM trims, plain XADD, generated XADD, XDEL and XLEN",
+]
+
+[ordinary_oracle]
+kind = "independent runtime probes"
+compares_lean_output = false
+platform = "linux/amd64"
+image = "docker.io/library/redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"
+checks = "python3 -B tests/servers/redis-data/probe_stream_xadd_nomkstream_trim.py"
+groups = ["missing", "prelookup", "lookup", "present", "drained", "legacy", "parser"]
+spellings = ["NOMKSTREAM T n", "NOMKSTREAM T = n", "T n NOMKSTREAM", "T = n NOMKSTREAM", "KEEPREF NOMKSTREAM T n", "NOMKSTREAM T n KEEPREF"]
+mutation = "Expecting the 0-0 error before the MAXLEN range error in group prelookup makes the probe fail."
+
+# Per form: what the Lean proof covers and what the upstream probe observed. A probe never
+# runs the Lean model, and a proof never decodes bytes.
+[forms."XADD key NOMKSTREAM MAXLEN [=] n <ms>-<seq> field value ..."]
+typed = "xaddNoMkstream key (.maxLen n) entry"
+proof = ["prelookup", "lookup", "invariants", "full_trim", "later"]
+probe = ["missing", "prelookup", "lookup", "present", "drained", "parser"]
+source_only = ["= marker arity rule", "no propagation of the null reply"]
+
+[forms."XADD key NOMKSTREAM MINID [=] id <ms>-<seq> field value ..."]
+typed = "xaddNoMkstream key (.minID cutoff) entry"
+proof = ["prelookup", "lookup", "invariants", "full_trim", "later", "compatibility"]
+probe = ["missing", "prelookup", "lookup", "present", "drained", "legacy", "parser"]
+source_only = ["= marker arity rule", "no propagation of the null reply"]
+
+[forms."NOMKSTREAM after the threshold, or with an explicit KEEPREF"]
+typed = "not decoded; the same typed form"
+proof = []
+probe = ["missing", "prelookup", "lookup", "present", "parser"]
+
+[omitted]
+recorded_not_modeled = ["Threshold and entry ID byte decoding, negative MAXLEN, option order and arity (probe group parser). Data.Error has no constructor for them, and a byte decoder is a StreamArgv change."]
+forms = ["* and <ms>-* IDs with a trim", "MAXLEN and MINID together", "~ approximate trimming", "LIMIT", "DELREF and ACKED", "IDMP and IDMPAUTO", "consumer groups and reference preservation"]
+integration = ["StreamArgv grammar", "shared router", "WireExec and WireHistory replay", "Data.Sequential routing", "shared clocked code", "MULTI and scripts", "replicated or AOF XADD"]
