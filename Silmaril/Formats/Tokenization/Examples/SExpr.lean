@@ -291,8 +291,7 @@ theorem contraModel_sat_gamma : Sat contraModel ([false], [(1 : UInt8)]) :=
 Unfolds `Sat` to `lift`, destructs the existential, extracts `true = false`. -/
 theorem contraModel_not_sat_phi : ¬ Sat contraModel phiA := by
   rintro ⟨_, _, hf, _, _⟩
-  simp only [contraModel] at hf
-  exact absurd hf.1 (by decide)
+  simp [contraModel] at hf
 
 /-- **Entailment reflection fails**: `¬ Γ ⊨_A φ`, witnessed by `contraModel`. -/
 theorem collapse_A_not_entails :
