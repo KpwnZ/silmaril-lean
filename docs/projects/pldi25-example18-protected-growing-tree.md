@@ -142,3 +142,37 @@ fair target and source runs under source safety. The theorem uses the
 certified CPS helpers, caller bodies and disjoint footprints described
 by its entry hypotheses.
 [CPS caller adapter](pldi25-example18-cps-growing-caller.md)
+
+## One ordinary invocation inside the active callee
+
+`MultiLoop.CPS.callerAt` uses the shared physical caller interface for
+the finite protected CPS plan at `f` and the fixed-pool
+`Callee.Read.BodyAt` certificate at `g`. With depth `true`, an active
+callee may invoke the certified ordinary helper `h` with a related
+scalar argument and bind its returned scalar. The helper's substituted
+body uses the depth-`false` public read and store grammar. The selected
+step proof inverts actual scheduled dispatch, store, copy, and binding
+steps. Public stores transport the Active and read frames. The pool
+policy separates each store block from all peer footprints. A read may
+use a peer's public byte because the permit and its tree survive a
+paired overwrite.
+
+The source replay proof checks the nested dispatch alongside the named
+protector helpers. A certified flat substituted `h` body implies that
+its template is call-free under substitution with any concrete result.
+The replay argument follows every actual singleton source selection,
+including after a peer overwrite, and rules out a fork at the evaluation
+focus. The caller then obtains singleton safety from reachable physical
+`Finite.Safe` and uses the existing rank through activation and cleanup.
+
+`MultiLoop.CPS.literal_adequacyAt` derives the prefix from literal
+aliased `InitCall` and applies the existing growing scheduler to target
+safety, per-slot matching returns, and fair rounds. Its concrete
+regression opens and closes two protected scopes and activates the
+caller. While `g` is waiting to call `h`, another slot forks and the
+cyclic peer writes 20 and 41. The helper stores 61 on a disjoint block
+and loads 41 from the loop's byte. The theorem matches that finite
+schedule from the original physical source pool under `Finite.Safe`.
+The entry interface keeps the existing aliased root, finite scope plan,
+disjoint certified fork trees, and cyclic store scripts.
+[Fixed-pool callee proof](pldi25-example18-callee-read.md)

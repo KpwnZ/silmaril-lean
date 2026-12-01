@@ -27,9 +27,9 @@ open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Scoped (chec
 open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body (dispatch bind_head dispatch_head)
 open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Adequacy (append_steps)
 
-private theorem push_run {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop}
+private theorem push_run {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop} {depth : Bool}
     {scopes : List Scope} {node : ScopeSite} {todo : List ScopeSite} {t s : Sparse.State}
-    (programs : Programs m plan reads) (before : Frame m plan reads scopes (node :: todo) t s) :
+    (programs : ProgramsAt m plan reads depth) (before : Frame m plan reads scopes (node :: todo) t s) :
     let top := node.site.fresh s
     LocalSteps (Scheduled.Step m.targetProgram) 5
       (.inl (Source.fill (frames scopes m.restFT) (body (node :: todo)))) t
@@ -55,11 +55,11 @@ private theorem push_run {m : Model} {plan : List ScopeSite} {reads : Sparse.Pla
   rw [running_here scopes m.restFT] at bound invoked discard
   rw [running_cons retagFrame] at retagged
   exact ⟨.cons opened (.cons bound (.cons invoked (.cons retagged (.cons discard .refl)))),
-    after_retag programs before held⟩
+    after_retag programs.readSite before held⟩
 
-theorem open_plan {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop}
+theorem open_plan {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop} {depth : Bool}
     {scopes : List Scope} {todo : List ScopeSite} {t s : Sparse.State}
-    (programs : Programs m plan reads) (before : Frame m plan reads scopes todo t s)
+    (programs : ProgramsAt m plan reads depth) (before : Frame m plan reads scopes todo t s)
     {p : Sparse.Place} (permit : StablePermit p t) (apart : Away plan p) (peer : Thread) :
     ∃ live t' s', live.length = scopes.length + todo.length ∧
       Frame m plan reads live [] t' s' ∧ StablePermit p t' ∧
@@ -128,7 +128,7 @@ theorem close_plan {m : Model} {plan : List ScopeSite} {reads : Sparse.Place →
       omega
     exact ⟨restored, schedule ▸ all⟩
 
-theorem dispatch_f {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop} (programs : Programs m plan reads)
+theorem dispatch_f {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop} {depth : Bool} (programs : ProgramsAt m plan reads depth)
     (t : Sparse.State) :
     Scheduled.Step m.targetProgram t (seq (OpenCall.callExpr "f" m.argFT) m.restFT)
       (.inl (Source.fill (frames [] m.restFT) (body plan))) t := by

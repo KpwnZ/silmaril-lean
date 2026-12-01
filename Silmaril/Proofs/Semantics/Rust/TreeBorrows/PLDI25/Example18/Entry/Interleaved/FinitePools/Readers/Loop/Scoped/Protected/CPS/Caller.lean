@@ -35,10 +35,11 @@ private theorem overwrite_local {m : Model} {plan : List ScopeSite} {reads : Spa
   | closing before => exact .closing (overwrite_frame before sep apart values atT atS)
   | closed before => exact .closed (overwrite_frame before sep apart values atT atS)
 
-theorem caller {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop} (programs : Programs m plan reads) :
-    PhysicalCallerFor m (Phase m plan reads) (fun s => PoolSafe (Scheduled.Step m.sourceProgram) (runtimePool s))
+theorem caller {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop} {depth : Bool}
+    (programs : ProgramsAt m plan reads depth) :
+    PhysicalCallerFor m (PhaseAt m plan reads depth) (fun s => PoolSafe (Scheduled.Step m.sourceProgram) (runtimePool s))
       (Away plan) := by
-  let tail := Scoped.tail_caller (placesF := reads) programs.g programs.storeSite programs.zero
+  let tail := Scoped.tail_callerAt (placesF := reads) programs.g programs.childG programs.storeSite programs.zero
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro _ _ _ phase running safe
     rcases phase with localPhase | after

@@ -190,4 +190,10 @@ theorem three_scope_peer_close {m : Model} {plan : List ScopeSite} {reads : Spar
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Growing.three_scope_peer_close
     programs frame apart policy values permitT permitS
 
+/-- Source singleton replay remains fork-free with the depth-indexed active callee. -/
+theorem phase_replay_in_stateAt {m : Model} {plan : List ScopeSite} {reads : Sparse.Place → Prop} {depth : Bool}
+    {t s : Slot} (programs : ProgramsAt m plan reads depth) (phase : PhaseAt m plan reads depth t s)
+    (state : Sparse.State) : ReplayNoFork m.sourceProgram (s.1, state) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Growing.phase_replay_in_state programs phase state
+
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Growing
