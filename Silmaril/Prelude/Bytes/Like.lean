@@ -212,7 +212,7 @@ instance : BytesToList (List UInt8) where
 instance : FromByteList (List UInt8) where
   fromByteList bs := some bs
   sound _ _ h := (Option.some.inj h).symm
-  complete a bs h := ⟨bs, rfl, rfl⟩
+  complete _ bs _ := ⟨bs, rfl, rfl⟩
 
 /-! ## Example: `ByteArray`
 
@@ -250,7 +250,7 @@ instance : FromByteList ByteArray where
     have ha := Option.some.inj h
     subst ha
     exact List.toList_data_toByteArray
-  complete a bs h := ⟨bs.toByteArray, rfl, List.toList_data_toByteArray⟩
+  complete _ bs _ := ⟨bs.toByteArray, rfl, List.toList_data_toByteArray⟩
 
 /-! ## Example: `KBytes` with explicit well-formedness policy
 
@@ -310,7 +310,7 @@ theorem KBytes.bytesLike_equiv_iff_kbytes_equiv {t₁ t₂ : KBytes}
     (h₁ : t₁.wf = true) (h₂ : t₂.wf = true) :
     BytesLike.Equiv t₁ t₂ ↔ t₁ ≈ t₂ :=
   ⟨fun h => ((h t₁.toList).mp ⟨h₁, rfl⟩).2.symm,
-   fun h bs =>
+   fun h _bs =>
      ⟨fun ⟨_, hbs⟩ => ⟨h₂, h.symm.trans hbs⟩,
       fun ⟨_, hbs⟩ => ⟨h₁, h.trans hbs⟩⟩⟩
 
