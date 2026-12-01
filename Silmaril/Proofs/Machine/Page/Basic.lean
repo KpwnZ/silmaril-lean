@@ -43,27 +43,27 @@ private lemma sub_lt_two_pow {h i : Nat}
 /-- `mkBranch l r` reads byte-for-byte identically to `branch l r`. -/
 private lemma mkBranch_read_eq {h : Nat} (l r : Page h) (i : Nat) :
     (Page.mkBranch l r).read i = (Page.branch l r).read i := by
-  simp only [Page.mkBranch]
-  match l, r with
-  | .uniform bl, .uniform br =>
-    split_ifs with hb
-    · -- mkBranch collapsed to uniform bl (since bl == br = true → bl = br)
-      have hbl : bl = br := eq_of_beq hb
-      subst hbl
-      simp [Page.read]
-    · -- kept as branch
-      rfl
-  | .uniform _, .branch _ _ | .branch _ _, .uniform _ | .branch _ _, .branch _ _ =>
-    rfl
+  -- We use `cases` so that `simp only [Page.mkBranch]` fires AFTER the
+  -- constructors are known (a plain `simp only` before `match` is a no-op
+  -- for abstract `l`/`r` and would leave the if-then-else unexposed).
+  cases l with
+  | uniform bl =>
+    cases r with
+    | uniform br =>
+      simp only [Page.mkBranch]
+      split_ifs with hb
+      · have : bl = br := eq_of_beq hb
+        subst this; simp [Page.read]
+      · rfl
+    | branch _ _ => rfl
+  | branch _ _ => rfl
 
 /-- Reading `mkBranch l r` with index `i < 2^h` reads from `l`. -/
 theorem read_mkBranch_left {h : Nat} (l r : Page h) (i : Nat) (hi : i < 2 ^ h) :
     (Page.mkBranch l r).read i = l.read i := by
-  rw [mkBranch_read_eq]
-  simp only [Page.read]
-  split_ifs with hlt
-  · rfl
-  · exact absurd hi hlt
+  -- After mkBranch_read_eq the goal is (branch l r).read i = l.read i.
+  -- simp [Page.read, hi] unfolds the branch case and uses hi to close the if.
+  rw [mkBranch_read_eq]; simp [Page.read, hi]
 
 /-- Reading `mkBranch l r` with index `2^h ≤ i` reads from `r`. -/
 theorem read_mkBranch_right {h : Nat} (l r : Page h) (i : Nat) (hge : 2 ^ h ≤ i) :
@@ -88,7 +88,8 @@ theorem read_update_eq : ∀ {h : Nat} (p : Page h) (i : Nat), i < 2 ^ h →
     have hi0 : i = 0 := by omega
     subst hi0
     cases p with
-    | uniform b => simp [Page.update, Page.read]
+    -- Page.read is not needed explicitly: @[simp] read_uniform handles uniform reads.
+    | uniform b => simp [Page.update]
   | succ h ih =>
     intro p i hi v
     cases p with
