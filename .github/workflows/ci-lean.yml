@@ -19,15 +19,19 @@ env:
   # These paths use source gates, the dedicated SQLite replay, the named
   # bag's standalone check, or explicit per-benchmark target injection below.
   # Lake does not consume them as module inputs.
+  # Only benchmarks/json-kernel-bench/** is excluded; all other benchmark
+  # directories retain the original full-scope fallback on change.
   SCOPE_WORKFLOW_EXCLUSIONS: >-
     scope: SCOPE_EXCLUDE += ".github/workflows/ci-lean.yml"
     ".github/workflows/sqlite-replay-ledger.yml" "tools/sqlite-replay-ledger/**"
     "examples/sqlite-named-bag/**"
-    "benchmarks/**"
+    "benchmarks/json-kernel-bench/**"
   SQLITE_NAMED_BAG_TARGET: +Silmaril.Semantics.FunctionBag.Spec.Typed.Defs
   # Narrowly scoped target injected when benchmarks/json-kernel-bench/** changes.
-  # benchmarks/** is excluded from the scope glob above so the benchmark dir does
-  # not trigger a full-scope run; this variable restores the specific selection.
+  # benchmarks/json-kernel-bench/** is excluded from the scope glob above so
+  # the benchmark dir does not trigger a full-scope run; this variable restores
+  # the specific selection.  Other benchmark directories are NOT excluded and
+  # trigger the normal full-scope fallback when changed.
   JSON_KERNEL_BENCH_TARGET: +Silmaril.Formats.JsonDemo.KParser.Defs
 
 jobs:
