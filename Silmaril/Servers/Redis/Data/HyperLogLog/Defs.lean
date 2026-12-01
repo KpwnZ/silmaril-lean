@@ -8,7 +8,7 @@ public import Silmaril.Servers.Redis.Data.Defs
 This shard models the logical reply and stored bytes of admitted PFADD requests
 in the standalone LP64 profile of `Data`. The reference is Redis commit
 `215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2`, `src/hyperloglog.c`.
-PFCOUNT (including the estimator, rounding and single-key cache write), PFMERGE,
+The separate `HyperLogLog.CountMerge` shard handles bounded PFCOUNT and PFMERGE.
 PFDEBUG and PFSELFTEST are deferred. Allocation and resource limits are outside
 the model, except for the encoding transition controlled by `hll-sparse-max-bytes`.
 -/
@@ -90,25 +90,34 @@ private def Run.fragment (old : Run) (length : Nat) : List Run :=
   else if length ≤ 64 then [.zero length]
   else [.extendedZero length]
 
-private def decodeSparse (remaining : Nat) (decoded : List Run) : Bytes → Option (List Run)
+private def scanSparse (allowTerminator : Bool) (remaining : Nat) (decoded : List Run) :
+    Bytes → Option (List Run)
   | [] => if remaining == 0 then some decoded.reverse else none
   | first :: rest =>
     let byte := first.toNat
     if byte < 64 then
       let n := byte + 1
-      if n ≤ remaining then decodeSparse (remaining - n) (.zero n :: decoded) rest else none
+      if n ≤ remaining then scanSparse allowTerminator (remaining - n) (.zero n :: decoded) rest
+      else none
     else if byte < 128 then
       match rest with
       | second :: tail =>
         let n := 256 * (byte - 64) + second.toNat + 1
         if n ≤ remaining then
-          decodeSparse (remaining - n) (.extendedZero n :: decoded) tail
+          scanSparse allowTerminator (remaining - n) (.extendedZero n :: decoded) tail
         else none
-      | [] => none
+      | [] =>
+        let n := 256 * (byte - 64) + 1
+        if allowTerminator && n == remaining then some ((.extendedZero n :: decoded).reverse)
+        else none
     else
       let n := byte % 4 + 1
       let rank := (byte - 128) / 4 + 1
-      if n ≤ remaining then decodeSparse (remaining - n) (.value rank n :: decoded) rest else none
+      if n ≤ remaining then
+        scanSparse allowTerminator (remaining - n) (.value rank n :: decoded) rest
+      else none
+
+private def decodeSparse := scanSparse false
 
 /-- Redis scans five opcodes starting at the opcode before the split, or the
 start of the payload. A merge spends one iteration and retries at that opcode. -/
@@ -154,9 +163,8 @@ private inductive Registers where
   | sparse (runs : List Run)
   | dense (bytes : Array UInt8)
 
-private def raise (sparseMaxBytes : Nat) (registers : Registers) (element : Bytes) :
+private def raiseRegister (sparseMaxBytes : Nat) (registers : Registers) (index rank : Nat) :
     Option (Bool × Registers) := do
-  let (index, rank) := registerUpdate element
   match registers with
   | .dense bytes =>
     return match denseRaise bytes index rank with
@@ -179,6 +187,11 @@ private def raise (sparseMaxBytes : Nat) (registers : Registers) (element : Byte
     return (true, .sparse (match before with
       | [] => compact 5 suffix
       | prev :: earlier => earlier.reverse ++ compact 5 (prev :: suffix)))
+
+private def raise (sparseMaxBytes : Nat) (registers : Registers) (element : Bytes) :
+    Option (Bool × Registers) :=
+  let (index, rank) := registerUpdate element
+  raiseRegister sparseMaxBytes registers index rank
 
 private def addAll (sparseMaxBytes : Nat) (registers : Registers) (elements : List Bytes) :
     Option (Bool × Registers) :=
