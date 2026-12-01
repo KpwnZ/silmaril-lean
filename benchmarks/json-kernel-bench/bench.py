@@ -11,28 +11,31 @@ Each case is one `rfl` proof in an isolated Lean file.  The wall-clock time
 across all cases.  `maxHeartbeats` is disabled so every case times out only
 under the script's 300 s limit.
 
-Five probe kinds per input size:
-  list-lex        lex bytes = .ok expected_lex
-  k-lex           (klexBytes bytes).map (·.toLexed) = .ok expected_lex
-  list-parse      parse bytes = .ok expected_value
-  k-parse         kparseBytes bytes = .ok expected_value
+Six probe kinds per input size:
+  list-lex          lex bytes = .ok expected_lex
+                    (list cursor: O(1) List.tail per byte)
+  k-lex-leaf        (klexBytes bytes).map (·.toLexed) = .ok expected_lex
+                    SINGLE UNBOUNDED LEAF: each get? does (v >>> 8*i) % 256
+                    on an n×8-bit bignum — O(n/W) per byte, O(n²/W) total
+  k-lex-canon-8     (klex (KBytes.canon 8 (KBytes.leaf n (KBytes.leVal bytes)))).map (·.toLexed)
+                    = .ok expected_lex
+                    BALANCED BOUNDED LEAVES (≤8 bytes each): each get? descends
+                    O(log n) levels and shifts on a ≤64-bit leaf — fast GMP path
+  list-parse        parse bytes = .ok expected_value
+  k-parse-leaf      kparseBytes bytes = .ok expected_value  (single unbounded leaf)
   list-parse-stage  parseTokens expected_lex = .ok expected_value
-                  (parse-only, no lex overhead; list path)
+                    (parse-only, no lex overhead; list path)
 
 Input workload: JSON array [0, 1, ..., n-1] (compact, no spaces).
 
 Note: this benchmark measures specific cases; it does not prove asymptotic or
-speedup claims.  For the K path, `klexBytes` packs the input into a single
-unbounded KBytes leaf; each byte access requires bignum arithmetic
-(v >>> 8*offset) % 256 on the full leaf value.  The list path accesses the
-remaining bytes via List.tail (O(1) per step).  The two paths are therefore
-not asymptotically equivalent in kernel terms; the table documents the
-wall-clock difference for the given sizes and hardware.
-
-Separate (optional): to exercise klex on a balanced tree instead of a single
-leaf, replace `klexBytes bytes` with
-    `klex (KBytes.canon 4096 (KBytes.leaf bytes.length (KBytes.leVal bytes)))`
-This avoids large bignum shifts at the cost of an extra canonicalisation step.
+speedup claims.  The k-lex-leaf and k-parse-leaf probes use `klexBytes` /
+`kparseBytes`, which pack the input into a single unbounded KBytes leaf; each
+byte access requires bignum arithmetic (v >>> 8*i) % 256 on a full n×8-bit
+bignum — O(n/W) per byte where W = 64.  The k-lex-canon-8 probe uses
+KBytes.canon 8 to split the flat bignum into ≤8-byte (≤64-bit) leaves before
+lexing; each get? stays in the fast GMP path and descends at most ⌈log₂(n/8)⌉
+levels.  The list path accesses remaining bytes via List.tail, O(1) per step.
 """
 
 import os
@@ -123,11 +126,33 @@ example : lex {lean_bytes(bs)} = .ok {lean_lexed(tokens, end_offset)} := rfl
 
 
 def source_k_lex(bs: list[int], tokens: list[tuple], end_offset: int) -> str:
+    """Single unbounded leaf: klexBytes = klex (KBytes.leaf n (KBytes.leVal bytes))."""
     return f"""\
 {IMPORT}
 {OPEN}
 {OPTS}
+-- Single unbounded leaf: each get? shifts on an {len(bs)*8}-bit bignum.
 example : (klexBytes {lean_bytes(bs)}).map (·.toLexed) =
+    .ok {lean_lexed(tokens, end_offset)} := rfl
+"""
+
+
+def source_k_lex_canon(bs: list[int], tokens: list[tuple], end_offset: int,
+                        chunk: int = 8) -> str:
+    """Balanced bounded-leaf tree: KBytes.canon chunk splits the flat leaf.
+    Each get? descends O(log n) levels and shifts on a ≤(chunk*8)-bit leaf.
+    """
+    n = len(bs)
+    nleaves = max(1, (n + chunk - 1) // chunk)
+    return f"""\
+{IMPORT}
+{OPEN}
+{OPTS}
+-- Canon {chunk}-byte leaves: {n}-byte input → ≈{nleaves} leaves, each ≤{chunk*8} bits.
+private def klexC{chunk} (bytes : List UInt8) :=
+  klex (Silmaril.KBytes.canon {chunk}
+    (Silmaril.KBytes.leaf bytes.length (Silmaril.KBytes.leVal bytes)))
+example : (klexC{chunk} {lean_bytes(bs)}).map (·.toLexed) =
     .ok {lean_lexed(tokens, end_offset)} := rfl
 """
 
@@ -142,10 +167,12 @@ example : parse {lean_bytes(bs)} = .ok {lean_value(n)} := rfl
 
 
 def source_k_parse(bs: list[int], n: int) -> str:
+    """Single unbounded leaf end-to-end: kparseBytes = kparse (KBytes.leaf n leVal)."""
     return f"""\
 {IMPORT}
 {OPEN}
 {OPTS}
+-- Single unbounded leaf: each byte access shifts on an {len(bs)*8}-bit bignum.
 example : kparseBytes {lean_bytes(bs)} = .ok {lean_value(n)} := rfl
 """
 
@@ -171,9 +198,10 @@ example : parseTokens {lean_lexed(tokens, end_offset)} = .ok {lean_value(n)} := 
 #   "lex_n"   fn(tokens, end_offset, n)   -- parse-stage probe
 CASES = [
     ("list-lex",         source_list_lex,         "lex_bs"),
-    ("k-lex",            source_k_lex,             "lex_bs"),
+    ("k-lex-leaf",       source_k_lex,             "lex_bs"),  # single unbounded leaf
+    ("k-lex-canon-8",    source_k_lex_canon,       "lex_bs"),  # balanced ≤8-byte leaves
     ("list-parse",       source_list_parse,        "bs_n"),
-    ("k-parse",          source_k_parse,           "bs_n"),
+    ("k-parse-leaf",     source_k_parse,           "bs_n"),    # single unbounded leaf
     ("list-parse-stage", source_list_parse_stage,  "lex_n"),
 ]
 

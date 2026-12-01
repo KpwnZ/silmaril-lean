@@ -98,4 +98,32 @@ example : parse obj1   = kparseBytes obj1   := rfl
 /-- Both parsers agree on `[null,true,false]`. -/
 example : parse ntf    = kparseBytes ntf    := rfl
 
+-- -------------------------------------------------------------------------
+-- K path, balanced bounded-leaf variant: `KBytes.canon 4`
+-- -------------------------------------------------------------------------
+-- `KBytes.canon 4 (KBytes.leaf n v)` rebuilds the leaf into a left-balanced
+-- tree with ≤4-byte leaves.  Every `KBytes.get?` descends at most ⌈log₂(n/4)⌉
+-- levels and then shifts on a ≤32-bit leaf value — the GMP fast path.
+-- This is the production usage pattern; `klexBytes` (single unbounded leaf)
+-- is a convenience wrapper for small prototyping inputs.
+
+/-- Canon-4 balanced tree: `arr123` (7 bytes) splits into 4+3 leaves.
+Each `get?` descends one node level, then shifts on a ≤32-bit value. -/
+example : (klex (Silmaril.KBytes.canon 4
+    (Silmaril.KBytes.leaf arr123.length
+      (Silmaril.KBytes.leVal arr123)))).map (·.toLexed) = .ok arr123Lex := rfl
+
+/-- Canon-4 balanced tree: `ntf` (17 bytes) splits into a 3-level tree
+with 4+4+4+4+1-byte leaves. Agrees with `klexBytes ntf`. -/
+example : (klex (Silmaril.KBytes.canon 4
+    (Silmaril.KBytes.leaf ntf.length
+      (Silmaril.KBytes.leVal ntf)))).map (·.toLexed) =
+    (klexBytes ntf).map (·.toLexed) := rfl
+
+/-- End-to-end parse via `kparse` on a canon-4 balanced tree agrees
+with the list parser on `[1,2,3]`. -/
+example : kparse (Silmaril.KBytes.canon 4
+    (Silmaril.KBytes.leaf arr123.length
+      (Silmaril.KBytes.leVal arr123))) = .ok arr123Val := rfl
+
 end JsonKernelBench
