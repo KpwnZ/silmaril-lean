@@ -160,6 +160,7 @@ open Silmaril.Formats.JsonDemo
 open Silmaril.Formats.JsonDemo.KFootprint
 open Silmaril.Formats.Footprint (Coverage)
 open Silmaril.Formats.FileSpan (FileSpan)
+open Silmaril.Formats.RelativeCST (RCST CSLeaf)
 open Silmaril.Proofs.Formats.JsonDemo.KFootprint.Witnesses
 
 -- Lexer consistency: hand-constructed token lists match what klex produces
@@ -197,3 +198,58 @@ private def rcstRefSpan? : Option (RCST Unit Unit) → Option Span.Relative
   | _ => none
 
 #guard rcstRefSpan? ((klex emptyArrayBytes).toOption.bind (·.toList.head?) |>.bind (tokenErasedRCST ⟨0, 2⟩)) == some (⟨0, 1⟩ : Span.Relative)
+
+-- ===========================================================================
+-- §5  Pipeline guards: parseWithObs running klex → kParseTokens → ASTObs
+-- ===========================================================================
+
+-- Full pipeline for {"x":[1,2]}: correct parsed value returned.
+#guard (parseWithObs nestedBytes).map (·.value) == some nestedValue
+
+-- Full pipeline: ASTObs nodeSpan returns the 11-byte root hull.
+#guard (parseWithObs nestedBytes).map (fun obs => parsedASTObs.nodeSpan obs) ==
+    some (some (⟨0, 11⟩ : Span.Absolute))
+
+-- Full pipeline: ASTObs footprint is Complete.
+#guard (parseWithObs nestedBytes).map (fun obs => (parsedASTObs.footprint obs).coverage) ==
+    some Coverage.complete
+
+-- Full pipeline: ASTObs safeHull succeeds and returns the 11-byte file-tagged span.
+#guard (parseWithObs nestedBytes).map (fun obs => (parsedASTObs.footprint obs).safeHull) ==
+    some (some (⟨(), ⟨0, 11⟩⟩ : FileSpan Unit))
+
+-- Untracked child: an observation without the outer delimiter span.
+-- Located root does NOT imply located descendants.
+private def innerArrObs : ParsedObservation :=
+  { value    := spacedValue
+  , root     := none
+  , footprint := innerTokensFootprint ()
+        [spacedNumber1Token, spacedCommaToken, spacedNumber2Token] }
+
+-- nodeSpan is none: outer span not tracked at this level.
+#guard parsedASTObs.nodeSpan innerArrObs == (none : Option Span.Absolute)
+
+-- safeHull is none: Incomplete footprint blocks hull computation.
+#guard (parsedASTObs.footprint innerArrObs).safeHull == (none : Option (FileSpan Unit))
+
+-- ===========================================================================
+-- §6  RCST pipeline guard: build erased tree from actual klex tokens → reconstruct
+-- ===========================================================================
+
+-- Extract the absolute spans of supplied leaves from a reconstructed RCST tree.
+private def rcstReconSpans : RCST Unit KBytes → List Span.Absolute
+  | .node _ _ cs => cs.filterMap fun c => match c with
+      | .leaf (.supplied abs _) => some abs
+      | _ => none
+  | .leaf (.supplied abs _) => [abs]
+  | _ => []
+
+-- Build an erased RCST node tree from actual klex output (not hand-constructed
+-- positions), then reconstruct and verify the leaf spans.
+-- For `[]`: two leaf spans [0,1) and [1,2) are recovered from the source.
+#guard (klex emptyArrayBytes).toOption.bind (fun kl =>
+    let root : Span.Absolute := ⟨0, kl.endOffset⟩
+    let erased : RCST Unit Unit :=
+      .node () root (kl.toList.filterMap (tokenErasedRCST root))
+    (RCST.reconstruct emptyArrayBytes root erased).map rcstReconSpans) ==
+  some [⟨0, 1⟩, ⟨1, 1⟩]

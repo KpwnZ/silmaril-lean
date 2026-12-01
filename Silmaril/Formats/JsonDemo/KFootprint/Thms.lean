@@ -366,76 +366,61 @@ theorem empty_array_close_roundtrip :
   ⟨rfl, rfl⟩
 
 -- ===========================================================================
--- §9  ASTObs concrete witness — known root vs. unknown descendant
+-- §9  ASTObs over ParsedObservation — pipeline-rooted observations
 -- ===========================================================================
 
-/-! ## ASTObs: loss-aware observation over parsed values
+/-! ## `parsedASTObs`: ASTObs over ParsedObservation
 
-`ASTObs N FileId` is a record of four projection functions mapping a node
-type `N` to its optional span, child count, leaf-ness, and loss-aware
-footprint.  Here `N = Unit` (each instance is a single-node observation);
-`FileId = Unit` (single in-memory source).
+`parsedASTObs : ASTObs ParsedObservation Unit` reads directly from the
+wrapper's recorded root span and footprint.
 
-The two observations below use the same node type to contrast the two
-coverage modes:
+**Honesty policy** (`childCount = none`): locating the root does *not* imply
+that descendants are independently located.  An inner-window `ParsedObservation`
+(one built with `root = none` and `innerTokensFootprint`) gets `nodeSpan = none`
+and `safeHull = none`, demonstrating that incomplete provenance is correctly
+propagated.
 
-* **Known root** (`nestedRootObs`): the parsed `{"x":[1,2]}` value.
-  `kParseTokens nestedKlexed = .ok nestedValue` guarantees all 9 tokens
-  were consumed, so the token-list footprint is the correct full-source
-  coverage.  `nodeSpan` is `some ⟨0, 11⟩`; `safeHull` succeeds.
+Consistency between `parseWithObs` and these witnesses is verified by `#guard`
+in Witnesses §5 (compiled evaluation). -/
 
-* **Unknown descendant** (`nestedInnerObs`): the inner `[1, 2]` sub-array
-  *without* its `[` and `]` delimiter tokens.  The outer array span is not
-  asserted at this observation level.  `nodeSpan` is `none`; `safeHull`
-  returns `none`.  This is `Incomplete` by the AST provenance policy (§4):
-  Incomplete means a strict sub-expression window, not "no span known at
-  all". -/
+/-- Known-root observation: `{"x":[1,2]}` from the full 9-token KLexed.
+`root` is `some ⟨(), ⟨0, 11⟩⟩`; footprint is Complete (`tokenListFootprint`). -/
+def nestedParsedObs : ParsedObservation :=
+  { value    := nestedValue
+  , root     := some ⟨(), ⟨0, 11⟩⟩
+  , footprint := tokenListFootprint () nestedKTokenList }
 
-/-- Known-root observation for `{"x":[1,2]}`.
-`tokenListFootprint () nestedKTokenList = kLexedFootprint () nestedKlexed`
-when `nestedKlexed.toList = nestedKTokenList` (verified in Witnesses §4).
--/
-def nestedRootObs : ASTObs Unit Unit :=
-  { nodeSpan   := fun _ => some ⟨0, 11⟩
-  , childCount := fun _ => some 9
-  , isLeaf     := fun _ => false
-  , footprint  := fun _ => tokenListFootprint () nestedKTokenList }
+/-- `parsedASTObs.nodeSpan` returns the recorded root span. -/
+theorem nestedParsedObs_nodeSpan :
+    parsedASTObs.nodeSpan nestedParsedObs = some ⟨0, 11⟩ := rfl
 
-/-- `nodeSpan` is `some ⟨0, 11⟩` for the known root. -/
-theorem nestedRootObs_nodeSpan :
-    nestedRootObs.nodeSpan () = some ⟨0, 11⟩ := rfl
+/-- The footprint of the known-root observation is Complete. -/
+theorem nestedParsedObs_complete :
+    (parsedASTObs.footprint nestedParsedObs).coverage = .complete := rfl
 
-/-- `footprint` is Complete for the known root. -/
-theorem nestedRootObs_complete :
-    (nestedRootObs.footprint ()).coverage = .complete := rfl
+/-- `safeHull` succeeds for the known-root observation. -/
+theorem nestedParsedObs_safeHull :
+    (parsedASTObs.footprint nestedParsedObs).safeHull = some ⟨(), ⟨0, 11⟩⟩ := rfl
 
-/-- `safeHull` succeeds for the known root: hull spans the full 11-byte buffer. -/
-theorem nestedRootObs_safeHull :
-    (nestedRootObs.footprint ()).safeHull = some ⟨(), ⟨0, 11⟩⟩ := rfl
+/-- Inner-window observation: `[1, 2]` without outer delimiter tokens.
+`root = none` documents that the outer array span is not tracked at this level.
+`childCount = none` from `parsedASTObs`: locating the root does **not** imply
+locating descendants. -/
+def innerParsedObs : ParsedObservation :=
+  { value    := spacedValue
+  , root     := none
+  , footprint := innerTokensFootprint ()
+        [spacedNumber1Token, spacedCommaToken, spacedNumber2Token] }
 
-/-- Unknown-descendant observation: inner `[1, 2]` of `{"x":[1,2]}` without
-the `[` and `]` delimiter tokens.  The outer array span is not asserted
-(`nodeSpan = none`); footprint is Incomplete; `safeHull = none`. -/
-def nestedInnerObs : ASTObs Unit Unit :=
-  { nodeSpan   := fun _ => none
-  , childCount := fun _ => some 3
-  , isLeaf     := fun _ => false
-  , footprint  := fun _ =>
-        innerTokensFootprint () [nestedNumber1Token, nestedCommaToken, nestedNumber2Token] }
+/-- `parsedASTObs.nodeSpan` is `none` for the inner-window observation:
+the outer array span is not tracked. -/
+theorem innerParsedObs_nodeSpan :
+    parsedASTObs.nodeSpan innerParsedObs = none := rfl
 
-/-- `nodeSpan` is `none` for the unknown descendant. -/
-theorem nestedInnerObs_nodeSpan :
-    nestedInnerObs.nodeSpan () = none := rfl
-
-/-- `footprint` is Incomplete for the unknown descendant. -/
-theorem nestedInnerObs_incomplete :
-    (nestedInnerObs.footprint ()).coverage = .incomplete := rfl
-
-/-- `safeHull` returns `none` for the unknown descendant: Incomplete blocks
-hull computation, preventing the caller from treating the range as full
-coverage. -/
-theorem nestedInnerObs_no_hull :
-    (nestedInnerObs.footprint ()).safeHull = none := by
+/-- `safeHull` returns `none` for the inner-window observation:
+Incomplete footprint blocks hull computation. -/
+theorem innerParsedObs_no_hull :
+    (parsedASTObs.footprint innerParsedObs).safeHull = none := by
   apply safeHull_incomplete; rfl
 
 -- ===========================================================================

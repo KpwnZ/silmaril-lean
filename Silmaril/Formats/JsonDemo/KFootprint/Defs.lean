@@ -61,7 +61,7 @@ namespace Silmaril.Formats.JsonDemo.KFootprint
 open Silmaril
 open Silmaril.Formats.FileSpan (FileSpan)
 open Silmaril.Formats.Footprint (Footprint Coverage)
-open Silmaril.Formats.RelativeCST (RCST CSLeaf)
+open Silmaril.Formats.RelativeCST (RCST CSLeaf ASTObs)
 
 universe u
 
@@ -158,6 +158,43 @@ def tokenSuppliedRCST (source : KBytes) (tok : KToken) :
     Option (RCST Unit KBytes) := do
   let bytes ← source.sliceSpan? tok.span
   return .leaf (.supplied tok.span bytes)
+
+-- ---------------------------------------------------------------------------
+-- Pipeline observation wrapper and ASTObs over parsed values
+-- ---------------------------------------------------------------------------
+
+/-- A pipeline observation: wraps a parsed `Value` with its file-tagged root
+span and loss-aware footprint.  The root span is `some s` when the full
+`KLexed` footprint hull is available; `none` when tracking only a strict inner
+window. -/
+structure ParsedObservation where
+  value     : Value
+  root      : Option (FileSpan Unit)
+  footprint : Footprint Unit
+
+/-- Run `klex` then `kParseTokens` on `source`.  On success, records the
+parsed value, the `kLexedFootprint` hull as the root span, and the full
+`Complete` footprint for the token list.  Returns `none` on any lex/parse
+error. -/
+def parseWithObs (source : KBytes) : Option ParsedObservation :=
+  match klex source with
+  | .error _ => none
+  | .ok kl =>
+    match kParseTokens kl with
+    | .error _ => none
+    | .ok v => some
+        { value    := v
+        , root     := (kLexedFootprint () kl).safeHull
+        , footprint := kLexedFootprint () kl }
+
+/-- `ASTObs` over `ParsedObservation` reading from the wrapper's recorded
+root/footprint.  `childCount = none` documents the honesty policy: locating
+the root does **not** imply that descendants are located independently. -/
+def parsedASTObs : ASTObs ParsedObservation Unit :=
+  { nodeSpan   := fun obs => obs.root.map (·.span)
+  , childCount := fun _   => none
+  , isLeaf     := fun _   => false
+  , footprint  := fun obs => obs.footprint }
 
 end Silmaril.Formats.JsonDemo.KFootprint
 
