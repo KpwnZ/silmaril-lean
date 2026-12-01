@@ -105,6 +105,8 @@ CHECK_TARGETS += +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Nativ
 CHECK_TARGETS += +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.Renaming.Axioms
 CHECK_TARGETS += +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.ComparisonAxioms
 CHECK_TARGETS += DatetimeFalsehoodClockTests
+CHECK_TARGETS += +Silmaril.Formats.Tokenization.Institution.Thms
+CHECK_TARGETS += +Silmaril.Formats.Tokenization.Institution.Examples
 
 SQLITE_LEMON_SOURCE_TARGET := +Silmaril.Formats.Sqlite.Grammar.Lemon.Pinned.Thms
 SQLITE_LEMON_TARGETS += $(SQLITE_LEMON_SOURCE_TARGET)

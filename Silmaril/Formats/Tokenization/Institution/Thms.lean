@@ -25,9 +25,8 @@ PROVED (standard axioms; proof of `lift_map` in
   laws (reflexivity, monotonicity, transitivity) — it is the entailment component of the
   tokenizer pi-institution.
 * `entails_map`: **translation inclusion** — corridors translate semantic consequence forward.
-  Equality would require model-expansiveness of the corridor; it fails when `σ.rename` is
-  non-injective (e.g. collapsing two token kinds to one collapses models, so a model that
-  distinguished the two tokens has no lift). The forward direction is a consequence of
+  Equality would require model-expansiveness of the corridor (`Corridor.entails_map_iff`);
+  model-expansion holds when `σ.rename` is injective. The forward direction is a consequence of
   `Corridor.entails_map` applied to the tokenizer corridor.
 * `tokenizerEntailmentSys`: the pi-institution entailment system `Sig ⥤ ER`.
 
@@ -44,14 +43,14 @@ At each signature `A`, the entailment `Γ ⊨ φ` holds iff every model of every
 also satisfies `φ`. The Tarski laws are inherited from `Room.semanticER`, not proved separately.
 
 Translation inclusion (`entails_map`) states: if `σ : A ⟶ B` is a token renaming and
-`Γ ⊨_A φ`, then `σ(Γ) ⊨_B σ(φ)`. The converse (`Γ ⊨_A φ ↔ σ(Γ) ⊨_B σ(φ)`) holds iff
+`Γ ⊨_A φ`, then `σ(Γ) ⊨_B σ(φ)`. The converse (`Γ ⊨_A φ ↔ σ(Γ) ⊨_B σ(φ)`) holds when
 `corridor σ` is model-expansive (`Corridor.entails_map_iff`). Model-expansiveness here means:
-for every `A`-model `M`, there exists a `B`-model `N` with `N|σ = M`. This holds iff `σ.rename`
-is **injective**: an injective renaming lets us lift `M` to a `B`-model `N` by defining
-`N.family (σ.rename a) := M.family a` and extending arbitrarily to tokens off the image (using
-`Classical.choice`). A non-injective renaming collapses two token kinds `a₁, a₂` to a single
-`b = σ.rename a₁ = σ.rename a₂`; then `N.family b` must simultaneously be `M.family a₁` and
-`M.family a₂`, which fails whenever `M.family a₁ ≠ M.family a₂`.
+for every `A`-model `M`, there exists a `B`-model `N` with `N|σ = M`. This holds when
+`σ.rename` is **injective**: an injective renaming lets us lift `M` to a `B`-model `N` by
+defining `N.family (σ.rename a) := M.family a` and extending arbitrarily to tokens off the
+image (using `Classical.choice`). A non-injective (collapsing) renaming can break entailment
+reflection; a concrete counterexample is in
+`Silmaril.Formats.Tokenization.Examples.SExpr`.
 -/
 
 namespace Silmaril.Formats.Tokenization.Inst
