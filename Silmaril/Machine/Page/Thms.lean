@@ -104,7 +104,8 @@ theorem read_right {h : Nat} (p : Page (h + 1)) (i : Nat) (hge : 2 ^ h ≤ i) :
 
 /-- Decomposing and recomposing a page is a semantic identity: every byte is
 preserved. Structural equality does not hold when a `branch (uniform b) (uniform b)`
-normalises to `uniform b`. -/
+normalises to `uniform b`. The bound `hi` is not needed in the proof but is part of
+the type signature for documentation. -/
 theorem compose_read {h : Nat} (p : Page (h + 1)) (i : Nat) (hi : i < 2 ^ (h + 1)) :
     (Page.compose p.left p.right).read i = p.read i :=
   Silmaril.Proofs.Machine.Page.compose_read p i hi

@@ -1,6 +1,8 @@
 module
 
 public import Silmaril.Machine.Page.Defs
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.SplitIfs
 
 /-! # Compressed kernel pages: core proofs
 
@@ -58,13 +60,19 @@ private lemma mkBranch_read_eq {h : Nat} (l r : Page h) (i : Nat) :
 theorem read_mkBranch_left {h : Nat} (l r : Page h) (i : Nat) (hi : i < 2 ^ h) :
     (Page.mkBranch l r).read i = l.read i := by
   rw [mkBranch_read_eq]
-  simp only [Page.read, if_pos hi]
+  simp only [Page.read]
+  split_ifs with hlt
+  · rfl
+  · exact absurd hi hlt
 
 /-- Reading `mkBranch l r` with index `2^h ≤ i` reads from `r`. -/
 theorem read_mkBranch_right {h : Nat} (l r : Page h) (i : Nat) (hge : 2 ^ h ≤ i) :
     (Page.mkBranch l r).read i = r.read (i - 2 ^ h) := by
   rw [mkBranch_read_eq]
-  simp only [Page.read, if_neg (Nat.not_lt.mpr hge)]
+  simp only [Page.read]
+  split_ifs with hlt
+  · exact absurd hlt (Nat.not_lt.mpr hge)
+  · rfl
 
 /-! ### Read-after-update -/
 
@@ -121,37 +129,37 @@ theorem read_update_ne : ∀ {h : Nat} (p : Page h) (i j : Nat),
       · -- both in left half: update goes left, read goes left
         cases p with
         | uniform b =>
-          simp only [Page.update, if_pos hlt_i]
+          simp only [Page.update, ite_eq_left hlt_i]
           rw [read_mkBranch_left _ _ _ hlt_j]
           exact ih (.uniform b) i j hlt_i hlt_j hij v
         | branch l r =>
-          simp only [Page.update, if_pos hlt_i]
+          simp only [Page.update, ite_eq_left hlt_i]
           rw [read_mkBranch_left _ _ _ hlt_j]
           rw [ih l i j hlt_i hlt_j hij v]
-          simp only [Page.read, if_pos hlt_j]
+          simp only [Page.read, ite_eq_left hlt_j]
       · -- i in left, j in right: they can't interfere
         have hge_j : 2 ^ h ≤ j := Nat.le_of_not_lt hlt_j
         cases p with
         | uniform b =>
-          simp only [Page.update, if_pos hlt_i]
+          simp only [Page.update, ite_eq_left hlt_i]
           rw [read_mkBranch_right _ _ _ hge_j]
           simp [Page.read]
         | branch l r =>
-          simp only [Page.update, if_pos hlt_i]
+          simp only [Page.update, ite_eq_left hlt_i]
           rw [read_mkBranch_right _ _ _ hge_j]
-          simp only [Page.read, if_neg (Nat.not_lt.mpr hge_j)]
+          simp only [Page.read, ite_eq_right (Nat.not_lt.mpr hge_j)]
     · have hge_i : 2 ^ h ≤ i := Nat.le_of_not_lt hlt_i
       by_cases hlt_j : j < 2 ^ h
       · -- i in right, j in left: they can't interfere
         cases p with
         | uniform b =>
-          simp only [Page.update, if_neg hlt_i]
+          simp only [Page.update, ite_eq_right hlt_i]
           rw [read_mkBranch_left _ _ _ hlt_j]
           simp [Page.read]
         | branch l r =>
-          simp only [Page.update, if_neg hlt_i]
+          simp only [Page.update, ite_eq_right hlt_i]
           rw [read_mkBranch_left _ _ _ hlt_j]
-          simp only [Page.read, if_pos hlt_j]
+          simp only [Page.read, ite_eq_left hlt_j]
       · -- both in right half: update goes right, read goes right
         have hge_j : 2 ^ h ≤ j := Nat.le_of_not_lt hlt_j
         have hsub_i : i - 2 ^ h < 2 ^ h := sub_lt_two_pow hge_i hi
@@ -159,15 +167,15 @@ theorem read_update_ne : ∀ {h : Nat} (p : Page h) (i j : Nat),
         have hsub_ne : i - 2 ^ h ≠ j - 2 ^ h := by omega
         cases p with
         | uniform b =>
-          simp only [Page.update, if_neg hlt_i]
+          simp only [Page.update, ite_eq_right hlt_i]
           rw [read_mkBranch_right _ _ _ hge_j]
           rw [ih (.uniform b) (i - 2 ^ h) (j - 2 ^ h) hsub_i hsub_j hsub_ne v]
           simp [Page.read]
         | branch l r =>
-          simp only [Page.update, if_neg hlt_i]
+          simp only [Page.update, ite_eq_right hlt_i]
           rw [read_mkBranch_right _ _ _ hge_j]
           rw [ih r (i - 2 ^ h) (j - 2 ^ h) hsub_i hsub_j hsub_ne v]
-          simp only [Page.read, if_neg (Nat.not_lt.mpr hge_j)]
+          simp only [Page.read, ite_eq_right (Nat.not_lt.mpr hge_j)]
 
 /-! ### Logical operation pointwise lemmas -/
 
@@ -303,20 +311,19 @@ theorem read_left {h : Nat} (p : Page (h + 1)) (i : Nat) (hi : i < 2 ^ h) :
     p.left.read i = p.read i := by
   cases p with
   | uniform b => simp [Page.left, Page.read]
-  | branch l r => simp [Page.left, Page.read, if_pos hi]
+  | branch l r => simp [Page.left, Page.read, ite_eq_left hi]
 
 /-- `right` reads as the right half of a `Page (h + 1)`. -/
 theorem read_right {h : Nat} (p : Page (h + 1)) (i : Nat) (hge : 2 ^ h ≤ i) :
     p.right.read (i - 2 ^ h) = p.read i := by
   cases p with
-  | uniform b => simp [Page.right, Page.read, if_neg (Nat.not_lt.mpr hge)]
-  | branch l r => simp [Page.right, Page.read, if_neg (Nat.not_lt.mpr hge)]
+  | uniform b => simp [Page.right, Page.read]
+  | branch l r => simp [Page.right, Page.read, ite_eq_right (Nat.not_lt.mpr hge)]
 
 /-- Decomposing and recomposing is a semantic identity: every byte is preserved. -/
-theorem compose_read {h : Nat} (p : Page (h + 1)) (i : Nat) (hi : i < 2 ^ (h + 1)) :
+theorem compose_read {h : Nat} (p : Page (h + 1)) (i : Nat) (_ : i < 2 ^ (h + 1)) :
     (Page.compose p.left p.right).read i = p.read i := by
   unfold Page.compose
-  have _ := two_pow_succ h
   by_cases hlt : i < 2 ^ h
   · rw [read_mkBranch_left _ _ _ hlt, read_left p i hlt]
   · have hge : 2 ^ h ≤ i := Nat.le_of_not_lt hlt
