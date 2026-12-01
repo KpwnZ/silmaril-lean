@@ -1,4 +1,4 @@
-# SQLite build-query equivalence answers
+# SQLite build-query answers
 
 The [build-query problems](../../corpus/sqlite/equivalence/build-queries/README.md)
 compare `sqlite3_libversion_number` and `sqlite3_threadsafe` across seven pairs
@@ -44,11 +44,45 @@ lake build --wfail +Silmaril.Elf.Corpus.SqliteBuildQueries.Equivalence.Answers.T
 
 The answers use only `propext`, `Classical.choice` and `Quot.sound`.
 
+## Contextual problems
+
+`Context.Thms` answers `silmaril.corpus.sqlite.libversion_number.contextual`
+and `silmaril.corpus.sqlite.threadsafe.contextual`. Each relates the actual C
+function to its `-O2` body in the canonical 3.54.1 shared object,
+`mov eax, imm32; ret`. The source projection, the code bytes and the run of
+the actual elaboration were already proved. The answers add:
+
+- `elaborates`: the C function elaborates to the selected Core procedure, and
+  the elaborated file records its function information under the procedure's
+  own symbol;
+- the Core run from `Context.prepare` is forced. `cbv` runs it to
+  `Defined(Specified n)`, which makes the entry safe (`safe_of_forced`), and
+  checks that after 72 steps it reaches a final state with `n` and the entry's
+  allocations, bytes, dead objects and output;
+- `flat_implements` gives every System V call one first return, the open
+  machine being deterministic, with `n` in EAX, the ABI restored and memory
+  unchanged.
+
+`obligation` combines them: both sides observe the same `int`, and the source
+leaves the observed memory unchanged.
+[Proofs](../../Silmaril/Proofs/Elf/Corpus/SqliteBuildQueries/Context/Answers.lean) ·
+[Answers](../../Silmaril/Elf/Corpus/SqliteBuildQueries/Context/Thms.lean)
+
+```sh
+lake build --wfail +Silmaril.Elf.Corpus.SqliteBuildQueries.Context.Thms
+```
+
+These answers also use only `propext`, `Classical.choice` and `Quot.sound`.
+
 ## Scope
 
-These are facts about the handwritten `X86.Ext` model under `Open.isa`, not
-about hardware, and they cover only these constant bodies. The formal-function
-catalog in `corpus/measurements/formal-functions/checks.json` pins the problem
-modules and the build-query README. Both still describe the problems as
-unproved, and the corpus and explorer tools accept only that catalog status.
-Recording the answers there needs a reviewed catalog update.
+The machine facts are about the handwritten `X86.Ext` model under `Open.isa`,
+not about hardware, and the source facts about this library's Cerberus Core
+semantics. They cover only these constant bodies. The global-pointer problem
+`silmaril.corpus.sqlite.libversion.global-pointer.contextual` stays open.
+
+The formal-function catalog in
+`corpus/measurements/formal-functions/checks.json` pins the problem modules,
+the build-query README and the semantic inputs. They still describe the
+problems as unproved, and the corpus and explorer tools accept only that
+catalog status. Recording the answers there needs a reviewed catalog update.
