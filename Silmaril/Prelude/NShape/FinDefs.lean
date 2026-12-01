@@ -46,20 +46,17 @@ namespace NFinShape
 def extent : NFinShape → Nat
   | .leaf        => 1
   | .node n child => (List.ofFn (fun i => (child i).extent)).sum
-termination_by t => t
 
 /-- DFS left-to-right pre-order traversal.
 Root first, then each child's subtree left to right. -/
 def preorder : NFinShape → List NFinShape
   | t@(.leaf)        => [t]
-  | t@(.node n child) => t :: (List.ofFn (fun i => (child i).preorder)).join
-termination_by t => t
+  | t@(.node n child) => t :: (List.ofFn (fun i => (child i).preorder)).flatten
 
 /-- Node count equals `preorder.length`. -/
 def nodeCount : NFinShape → Nat
   | .leaf        => 1
   | .node n child => 1 + (List.ofFn (fun i => (child i).nodeCount)).sum
-termination_by t => t
 
 end NFinShape
 
@@ -85,7 +82,6 @@ namespace NFinShape
 def toNShape : NFinShape → NShape
   | .leaf        => .leaf
   | .node n child => .node (List.ofFn (fun i => (child i).toNShape))
-termination_by t => t
 
 end NFinShape
 end Silmaril

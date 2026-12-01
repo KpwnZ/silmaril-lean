@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Prelude.NShape.Defs
 import Init.Data.List.Lemmas
+import Mathlib.Data.List.OfFn
 
 public section
 namespace Silmaril.Proofs.Prelude.NShape
@@ -18,7 +19,7 @@ theorem childList_length (s : NShape) : s.childList.length = s.arity := by
 
 /-- `children` retrieves the same element as `List.get` on `childList`. -/
 theorem children_eq_get (s : NShape) (i : Fin s.arity) :
-    s.children i = s.childList.get i := by
+    s.children i = s.childList.get ⟨i.val, childList_length s ▸ i.isLt⟩ := by
   cases s with
   | leaf    => exact i.elim0
   | node cs => rfl
@@ -27,8 +28,8 @@ theorem children_eq_get (s : NShape) (i : Fin s.arity) :
 theorem ofFn_children_eq_childList (s : NShape) :
     List.ofFn s.children = s.childList := by
   cases s with
-  | leaf    => simp [children, childList, List.ofFn_zero]
-  | node cs => simp [children, childList, List.ofFn_get]
+  | leaf    => simp [NShape.children, NShape.childList, List.ofFn_zero]
+  | node cs => simp [NShape.children, NShape.childList, List.ofFn_get]
 
 -- ---------------------------------------------------------------------------
 -- Structural inverses (ofChildList / childList on node values)
@@ -47,11 +48,11 @@ theorem childList_ofChildList (cs : List NShape) :
 -- ---------------------------------------------------------------------------
 
 /-- `leaf` has extent 1. -/
-theorem extent_leaf : leaf.extent = 1 := rfl
+theorem extent_leaf : leaf.extent = 1 := by simp [NShape.extent]
 
 /-- `node cs` extent equals the sum of its children's extents (all cs). -/
 theorem extent_node (cs : List NShape) :
-    (node cs).extent = (cs.map extent).sum := rfl
+    (node cs).extent = (cs.map extent).sum := by simp [NShape.extent]
 
 -- Note: (node []).extent = 0  (empty branch contributes no storage)
 -- Note: leaf.extent = 1       (atomic slot contributes 1 storage position)
@@ -63,22 +64,31 @@ theorem extent_node (cs : List NShape) :
 /-- Pre-order unfolds to root ++ flatMap of children's pre-orders. -/
 theorem preorder_eq (s : NShape) :
     s.preorder = s :: s.childList.flatMap preorder := by
-  cases s <;> rfl
+  cases s <;> simp [NShape.preorder, NShape.childList]
 
 /-- The head of the pre-order sequence is always the shape itself. -/
 theorem preorder_head (s : NShape) : s.preorder.head? = some s := by
-  cases s <;> rfl
+  cases s <;> simp [NShape.preorder]
 
 /-- `preorder` has length equal to `nodeCount`. -/
+private def preorder_length_eq_nodeCount_aux :
+    ∀ s : NShape, s.preorder.length = s.nodeCount
+  | .leaf => by simp [NShape.preorder, NShape.nodeCount]
+  | .node cs => by
+      simp only [NShape.preorder, NShape.nodeCount, List.length_cons]
+      congr 1
+      rw [List.length_flatMap]
+      congr 1
+      exact List.map_congr_left
+        (fun s hs => preorder_length_eq_nodeCount_aux s)
+termination_by s => s
+decreasing_by
+  simp_wf
+  have := List.sizeOf_lt_of_mem ‹_›
+  omega
+
 theorem preorder_length_eq_nodeCount (s : NShape) :
-    s.preorder.length = s.nodeCount := by
-  induction s with
-  | leaf     => rfl
-  | node cs ih =>
-    simp only [preorder, nodeCount, List.length_cons]
-    congr 1
-    rw [List.length_flatMap]
-    congr 1
-    exact List.map_congr_left ih
+    s.preorder.length = s.nodeCount :=
+  preorder_length_eq_nodeCount_aux s
 
 end Silmaril.Proofs.Prelude.NShape

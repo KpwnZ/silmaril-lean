@@ -66,7 +66,7 @@ theorem NFinShape.preorder_leaf : NFinShape.leaf.preorder = [.leaf] :=
 /-- `node n child` pre-order: root first, then children left-to-right. -/
 theorem NFinShape.preorder_node (n : Nat) (child : Fin n → NFinShape) :
     (NFinShape.node n child).preorder =
-      .node n child :: (List.ofFn (fun i => (child i).preorder)).join :=
+      .node n child :: (List.ofFn (fun i => (child i).preorder)).flatten :=
   Silmaril.Proofs.Prelude.NShape.Fin.preorder_node n child
 
 /-- The head of the pre-order traversal is always the shape itself. -/
