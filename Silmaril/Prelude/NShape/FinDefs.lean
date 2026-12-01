@@ -75,6 +75,7 @@ termination_by s => s
 decreasing_by
   simp_wf
   have := List.sizeOf_lt_of_mem (List.get_mem cs i)
+  have : sizeOf (NShape.node cs) = 1 + sizeOf cs := rfl
   omega
 
 end NShape

@@ -76,9 +76,10 @@ private def preorder_length_eq_nodeCount_aux :
     ∀ s : NShape, s.preorder.length = s.nodeCount
   | .leaf => by simp [NShape.preorder, NShape.nodeCount]
   | .node cs => by
-      simp only [NShape.preorder, NShape.nodeCount, List.length_cons]
-      congr 1
-      rw [List.length_flatMap]
+      simp only [NShape.preorder, NShape.nodeCount, List.length_cons, List.length_flatMap]
+      -- Goal: (cs.map (fun x => x.preorder.length)).sum + 1 = 1 + (cs.map NShape.nodeCount).sum
+      suffices h : (cs.map (fun s => s.preorder.length)).sum =
+                   (cs.map NShape.nodeCount).sum by omega
       congr 1
       apply List.map_congr_left
       intro s hs
@@ -87,6 +88,7 @@ termination_by s => s
 decreasing_by
   simp_wf
   have := List.sizeOf_lt_of_mem hs
+  have : sizeOf (NShape.node cs) = 1 + sizeOf cs := rfl
   omega
 
 theorem preorder_length_eq_nodeCount (s : NShape) :
