@@ -1,37 +1,20 @@
 module
 
 public import Silmaril.Servers.Redis.Data.SortedSets.Defs
-public import Silmaril.Servers.Redis.ListArgv.Defs
+public import Silmaril.Servers.Redis.SortedSetArgv.IntegerScore.Defs
 
 @[expose] public section
 
 namespace Silmaril.Servers.Redis.SortedSetArgv.Count
 
 open Data.SortedSets (Score ScoreBound)
-open Float.Model (Format UnpackedFloat)
-open Float.Model.UnpackedFloat (Sign)
 open ListArgv (ascii)
 
 def token : Bytes := ascii "ZCOUNT"
 
-def InExactRange (n : Int) : Prop := n.natAbs ≤ 2 ^ 53
-
-instance (n : Int) : Decidable (InExactRange n) :=
-  inferInstanceAs (Decidable (n.natAbs ≤ 2 ^ 53))
-
-/-- The unbiased exponent and 53-bit significand, including the implicit bit.
-The input domain is the positive magnitudes through 2^53. -/
-def significand (magnitude : Nat) : Nat × Nat :=
-  if magnitude = 2 ^ 53 then (53, 2 ^ 52)
-  else (magnitude.log2, magnitude <<< (52 - magnitude.log2))
-
-/-- Binary64 encoding of an integer in the exact range, with positive zero. -/
-def integerBits (n : Int) : UInt64 :=
-  if n = 0 then 0 else
-    let (power, mantissa) := significand n.natAbs
-    let sign : Sign := if n < 0 then .negative else .positive
-    UInt64.ofBitVec (UnpackedFloat.packComponents Format.binary64 sign
-      (BitVec.ofNat 11 (1023 + power)) (BitVec.ofNat 52 mantissa))
+abbrev InExactRange := IntegerScore.InExactRange
+abbrev significand := IntegerScore.significand
+abbrev integerBits := IntegerScore.integerBits
 
 def negativeInfinity : Score := ⟨0xfff0000000000000, by decide, by decide⟩
 def positiveInfinity : Score := ⟨0x7ff0000000000000, by decide, by decide⟩
@@ -39,9 +22,7 @@ def positiveInfinity : Score := ⟨0x7ff0000000000000, by decide, by decide⟩
 def score? (word : Bytes) : Option Score :=
   if word = ascii "-inf" then some negativeInfinity
   else if word = ascii "+inf" then some positiveInfinity
-  else do
-    let n ← ListArgv.signed? word
-    if InExactRange n then Score.ofBits? (integerBits n) else none
+  else (IntegerScore.bits? word).bind Score.ofBits?
 
 /-- An open endpoint has exactly one leading left parenthesis. -/
 def bound? : Bytes → Option ScoreBound

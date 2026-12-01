@@ -7,6 +7,9 @@ public section
 
 namespace Silmaril.Servers.Redis.Data.SortedSets
 
+theorem atomic_iff (store next : Store) (command : Command) (reply : Response) :
+    atomic store command reply next ↔ step store command = (reply, next) := Iff.rfl
+
 theorem zscore_step (store : Store) (key : Key) (member : Bytes) :
     step store (.zscore key member) =
       ((readScore store key member).map (ScoreObservation.reply ∘ ScoreObservation.single), store) := by

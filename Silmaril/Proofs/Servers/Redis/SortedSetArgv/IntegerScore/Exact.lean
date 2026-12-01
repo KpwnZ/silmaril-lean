@@ -1,12 +1,12 @@
 module
 
-public import Silmaril.Servers.Redis.SortedSetArgv.Count.Defs
+public import Silmaril.Servers.Redis.SortedSetArgv.IntegerScore.Defs
 
 public section
 
-namespace Silmaril.Proofs.Servers.Redis.SortedSetArgv.Count
+namespace Silmaril.Proofs.Servers.Redis.SortedSetArgv.IntegerScore
 
-open Silmaril.Servers.Redis.SortedSetArgv.Count
+open Silmaril.Servers.Redis.SortedSetArgv.IntegerScore
 open Silmaril.Servers.Redis.Data.SortedSets (Score)
 open Float.Model (Format UnpackedFloat)
 open Float.Model.UnpackedFloat
@@ -159,4 +159,4 @@ theorem integerScore_iff (n : Int) (bounded : InExactRange n) (score : Score) :
   · intro h
     simp [← h, Score.ofBits?, score.canonicalZero, score.nonNaN]
 
-end Silmaril.Proofs.Servers.Redis.SortedSetArgv.Count
+end Silmaril.Proofs.Servers.Redis.SortedSetArgv.IntegerScore
