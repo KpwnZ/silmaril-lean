@@ -103,3 +103,42 @@ infinite fair runs under physical source safety.
 The scope is a finite layout of initially present scripts, the supported
 single-protector caller, and certified finite fork trees. See the
 [multi-loop theorem header](../../Silmaril/Semantics/Rust/TreeBorrows/PLDI25/Example18/Entry/Interleaved/FinitePools/Fork/Family/Spin/Tree/MultiLoop/Thms.lean).
+
+## Caller interface and finite CPS plans
+
+`Tree.Caller` relates the current slot-zero computations and shared
+states. Its progress and step clauses use reachable source
+`Finite.Safe`. A step matches the selected index, preserves source
+length and the admitted peer bytes and trees, and decreases the physical
+target slot-zero rank if it omits the source selection. The remaining
+clauses transport the position across a certified paired overwrite and
+observe a physical slot-zero return.
+
+`Tree.caller_operations` supplies the other-slot and length facts from
+the actual schedules. It preserves frames through ordinary peer
+replacements. A peer append keeps slot zero and the shared states, and
+the certified footprint split inherits the caller's site restriction.
+`Tree.caller_with_entry` adds a positive `PrefixPairFor` countdown for
+any supplied continuation phase. Each literal entry edge matches a real
+source edge, and disjoint writes transport the checked prefix and its
+endpoint. The checked single-protector literal interface is a
+specialization of `MultiLoop.caller_adequacy`.
+
+`MultiLoop.CPS.literal_related` derives the original mixed-pool entry
+relation from the finite CPS initializer and its incoming-scope
+certificates. It keeps the caller's `CPS.Away plan` condition on peer
+footprints, including later splits. `MultiLoop.CPS.adequacy` uses the CPS
+replay-closure theorem for every reachable caller phase with the actual
+shared state. This lets the generic caller project singleton safety
+from the original physical source `Finite.Safe`.
+
+`MultiLoop.CPS.literal_adequacy` composes these results from literal
+aliased `InitCall`. It proves physical target safety, matching finite
+return observations, and fair-round transfer for certified finite fork
+trees and cyclic store scripts. The checked fixture opens three
+disjoint scopes before selecting the peer fork. It observes writes of
+20 and 41 on a disjoint block in the birth round, then checks physical
+fair target and source runs under source safety. The theorem uses the
+certified CPS helpers, caller bodies and disjoint footprints described
+by its entry hypotheses.
+[CPS caller adapter](pldi25-example18-cps-growing-caller.md)
