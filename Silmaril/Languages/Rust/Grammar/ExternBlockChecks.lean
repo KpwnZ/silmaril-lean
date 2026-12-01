@@ -226,7 +226,7 @@ private def isParseError (source : String) : Bool :=
   "unsafe extern { fn f(mut _: u8); }", "unsafe extern { fn f(&self); }",
   "unsafe extern { fn f(ref x: u8); }", "unsafe extern { fn f((x, _): (u8, u8)); }",
   "unsafe extern { fn f(Some(x): Option<u8>); }", "unsafe extern { fn f(_: #[a] u8); }",
-  "unsafe extern { fn f<T>(x: T); }", "unsafe extern { fn f() where T: Copy; }",
+  "unsafe extern { fn f<T>(x: T); }", "unsafe extern { fn f() where u8: Copy + Send; }",
   "unsafe extern { type Opaque; }",
   "unsafe extern { declare!() }", "unsafe extern { pub(crate) declare!(); }",
   "unsafe extern { m![];; }", "unsafe extern { m!; }", "unsafe extern { m!=(); }",
@@ -523,7 +523,12 @@ example (eof : Nat) (siblings : List TokenTree) :
   "fn f<'a>() where 'a;", "fn f<'a>() where 'a: 'static, 'a: 'static", "fn f<'a>() {}",
   "fn f<'a #[a]>();", "fn f<#[a]>();", "fn f<#![a] 'a>();", "fn f<'a: #[a] 'static>();",
   "fn f<'a>() where #[a] 'a: 'static;", "fn f<'a, T>();", "fn f<'a, const N: usize>();",
-  "fn f<'a>() where &'a u8: Copy;", "fn f() where for<T> u8: Copy;",
+  "fn f() where for<T> u8: Copy;", "fn f() where u8: core::marker::Copy;",
+  "fn f() where u8: Trait<u8>;", "fn f() where u8: 'static;", "fn f() where u8: ;",
+  "fn f() where u8 Copy;", "fn f() where (u8)::Copy;", "fn f() where #[a] u8: Copy;",
+  "fn f() where u8: Copy -> u8;", "fn f where u8: Copy ();", "static X: u8 where u8: Copy;",
+  "fn f() where u8: Copy {}", "fn f() where u8: Copy", "fn f() where u8: Copy,,;",
+  "fn f<T>() where u8: Copy;", "fn f<const N: usize>() where u8: Copy;",
   "fn f() where for<const N: usize> u8: Copy;", "fn f() where for<'a, 'b> &'a u8: Copy;",
   "fn f() where for<'a,> &'a u8: Copy;", "fn f() where for<'a: 'static> &'a u8: Copy;",
   "fn f() where for<#[a] 'a> &'a u8: Copy;", "fn f() where for<'_> u8: Copy;",
@@ -560,30 +565,36 @@ private def mixedWhereTrees : List TokenTree :=
     .leaf ⟨25, 26⟩ (.punct '&' .joint), .leaf ⟨26, 27⟩ (.punct '\'' .joint),
     .leaf ⟨27, 29⟩ (.word "λ"), .leaf ⟨30, 32⟩ (.word "u8"),
     .leaf ⟨32, 33⟩ (.punct ':' .alone), .leaf ⟨34, 38⟩ (.word "Copy"),
-    .leaf ⟨38, 39⟩ (.punct ',' .joint)]
+    .leaf ⟨38, 39⟩ (.punct ',' .alone), .leaf ⟨40, 45⟩ (.word "r#Sub"),
+    .leaf ⟨45, 46⟩ (.punct ':' .alone), .leaf ⟨47, 54⟩ (.word "r#Trait"),
+    .leaf ⟨54, 55⟩ (.punct ',' .joint)]
 
 private def mixedWhereAst : ForeignLifetimeWhere :=
   ⟨⟨0, 5⟩, [⟨.lifetime ⟨⟨⟨6, 7⟩, ⟨7, 13⟩, "static"⟩, ⟨⟨13, 14⟩, []⟩⟩, some ⟨14, 15⟩⟩,
-    ⟨.ranked ⟨⟨16, 19⟩, ⟨19, 20⟩, ⟨⟨20, 21⟩, ⟨21, 23⟩, "λ"⟩, ⟨23, 24⟩,
-      .ref ⟨25, 32⟩ (some ⟨⟨26, 29⟩, "λ"⟩) .immutable (.path ⟨30, 32⟩ ⟨⟨30, 32⟩, "u8", false⟩ []),
-      ⟨32, 33⟩, ⟨⟨34, 38⟩, "Copy", false⟩⟩, some ⟨38, 39⟩⟩]⟩
+    ⟨.ranked ⟨⟨.ref ⟨25, 32⟩ (some ⟨⟨26, 29⟩, "λ"⟩) .immutable
+        (.path ⟨30, 32⟩ ⟨⟨30, 32⟩, "u8", false⟩ []), ⟨32, 33⟩, ⟨⟨34, 38⟩, "Copy", false⟩⟩,
+      ⟨16, 19⟩, ⟨19, 20⟩, ⟨⟨20, 21⟩, ⟨21, 23⟩, "λ"⟩, ⟨23, 24⟩⟩, some ⟨38, 39⟩⟩,
+    ⟨.unranked ⟨.path ⟨40, 45⟩ ⟨⟨40, 45⟩, "Sub", true⟩ [], ⟨45, 46⟩,
+      ⟨⟨47, 54⟩, "Trait", true⟩⟩, some ⟨54, 55⟩⟩]⟩
 
 example (eof : Nat) (siblings : List TokenTree) :
-    let suffix := .leaf ⟨39, 40⟩ (.punct ';' .alone) :: siblings
+    let suffix := .leaf ⟨55, 56⟩ (.punct ';' .alone) :: siblings
     parseForeignWherePrefix eof (Parser.typePrefix eof) (Parser.identPrefix eof)
       (mixedWhereTrees ++ suffix) = .ok (some mixedWhereAst, suffix) := by
   apply parseForeignWherePrefix_iff.mpr
   exact .written (.separated rfl
     (.lifetime (.predicate (.lifetime (by decide)) (.bounds (.stop rfl))))
-    (.separated rfl (.ranked (.lifetime (by decide)) (by cbv) (by cbv)) (.stop rfl)))
+    (.separated rfl (.ranked (.lifetime (by decide)) (.predicate (by cbv) (by cbv)))
+      (.separated rfl (.unranked rfl (.predicate (by cbv) (by cbv))) (.stop rfl))))
 
-#guard match blockPrefix "unsafe extern { fn f() where 'static:, for<'λ> &'λ u8: Copy,; fn g(); } tail" with
+#guard match blockPrefix
+    "unsafe extern { fn f() where 'static:, for<'λ> &'λ u8: Copy, r#Sub: r#Trait,; fn g(); } tail" with
   | .ok (block, [.leaf _ (.word "tail")]) =>
     match block.items with
     | [⟨_, _, _, .function f, _, _⟩, ⟨_, _, _, .function g, _, _⟩] =>
       g.name.text == "g" && match f.lifetimeWhere with
-      | some ⟨_, [⟨.lifetime _, some _⟩, ⟨.ranked p, some _⟩]⟩ =>
-        p.binder.spelling == "λ" && p.bound.text == "Copy"
+      | some ⟨_, [⟨.lifetime _, some _⟩, ⟨.ranked p, some _⟩, ⟨.unranked q, some _⟩]⟩ =>
+        p.binder.spelling == "λ" && p.bound.text == "Copy" && q.bound.raw && q.bound.text == "Trait"
       | _ => false
     | _ => false
   | _ => false
@@ -592,6 +603,11 @@ example (eof : Nat) (siblings : List TokenTree) :
     [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms parseForeignLifetimeParamsPrefix_iff
+
+/-- info: 'Silmaril.Languages.Rust.Grammar.parseForeignTypePredicatePrefix_iff' depends on axioms:
+    [propext, Classical.choice] -/
+#guard_msgs (whitespace := lax) in
+#print axioms parseForeignTypePredicatePrefix_iff
 
 /-- info: 'Silmaril.Languages.Rust.Grammar.parseForeignWherePrefix_iff' depends on axioms:
     [propext, Classical.choice, Quot.sound] -/

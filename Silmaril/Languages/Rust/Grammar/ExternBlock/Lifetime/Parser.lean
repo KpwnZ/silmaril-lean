@@ -68,24 +68,36 @@ private def parseForeignLifetimePredicate (eofByte : Nat) (trees : List TokenTre
   let (bounds, suffix) ← parseForeignLifetimeBounds eofByte [',', ';'] rest
   return (⟨name, bounds⟩, suffix)
 
+/-- Parse the common subject, colon and bare trait using the existing delegates. -/
+public def parseForeignTypePredicatePrefix (eofByte : Nat)
+    (ty : List TokenTree → Except Diagnostic (Ty × List TokenTree))
+    (ident : List TokenTree → Except Diagnostic (Ident × List TokenTree))
+    (trees : List TokenTree) : Except Diagnostic (ForeignTypePredicate × List TokenTree) := do
+  let (subject, rest) ← ty trees
+  let .leaf colon (.punct ':' _) :: input := rest
+    | throw (lifetimeExpected eofByte rest ":")
+  let (bound, suffix) ← ident input
+  return (⟨subject, colon, bound⟩, suffix)
+
 private def parseForeignWherePredicate (eofByte : Nat)
     (ty : List TokenTree → Except Diagnostic (Ty × List TokenTree))
-    (ident : List TokenTree → Except Diagnostic (Ident × List TokenTree)) :
-    List TokenTree → Except Diagnostic (ForeignWherePredicate × List TokenTree)
-  | .leaf forSpan (.word "for") :: rest => do
-    let .leaf openAngle (.punct '<' _) :: input := rest
-      | throw (lifetimeExpected eofByte rest "<")
-    let (binder, rest) ← parseForeignLifetime true eofByte input
-    let .leaf closeAngle (.punct '>' _) :: input := rest
-      | throw (lifetimeExpected eofByte rest "> after one lifetime binder")
-    let (subject, rest) ← ty input
-    let .leaf colon (.punct ':' _) :: input := rest
-      | throw (lifetimeExpected eofByte rest ":")
-    let (bound, suffix) ← ident input
-    return (.ranked ⟨forSpan, openAngle, binder, closeAngle, subject, colon, bound⟩, suffix)
-  | trees => do
-    let (predicate, suffix) ← parseForeignLifetimePredicate eofByte trees
-    return (.lifetime predicate, suffix)
+    (ident : List TokenTree → Except Diagnostic (Ident × List TokenTree))
+    (trees : List TokenTree) : Except Diagnostic (ForeignWherePredicate × List TokenTree) := do
+  if foreignUnrankedWhereStart trees then
+    let (predicate, suffix) ← parseForeignTypePredicatePrefix eofByte ty ident trees
+    return (.unranked predicate, suffix)
+  else match trees with
+    | .leaf forSpan (.word "for") :: rest => do
+      let .leaf openAngle (.punct '<' _) :: input := rest
+        | throw (lifetimeExpected eofByte rest "<")
+      let (binder, rest) ← parseForeignLifetime true eofByte input
+      let .leaf closeAngle (.punct '>' _) :: input := rest
+        | throw (lifetimeExpected eofByte rest "> after one lifetime binder")
+      let (predicate, suffix) ← parseForeignTypePredicatePrefix eofByte ty ident input
+      return (.ranked ⟨predicate, forSpan, openAngle, binder, closeAngle⟩, suffix)
+    | _ => do
+      let (predicate, suffix) ← parseForeignLifetimePredicate eofByte trees
+      return (.lifetime predicate, suffix)
 
 /-- Parse an optional selected foreign `where` clause, leaving the semicolon. -/
 public def parseForeignWherePrefix (eofByte : Nat)
