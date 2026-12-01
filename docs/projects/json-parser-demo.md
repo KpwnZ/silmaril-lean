@@ -6,7 +6,8 @@ format readers. The input and token carriers are concrete lists.
 
 | Import | Entry points |
 | --- | --- |
-| `Silmaril.Formats.JsonDemo.Lexer.Defs` | `lex : List UInt8 → Except LexError Lexed`. Each significant token has a kind and a zero-based source byte offset. `endOffset` records EOF, including trailing whitespace. |
+| `Silmaril.Formats.JsonDemo.Lexer.Defs` | `lex : List UInt8 → Except LexError Lexed` returns significant tokens. `scan : List UInt8 → Except LexError Scanned` also returns whitespace pieces. Both give zero-based source byte starts and record EOF, including trailing whitespace. |
+| `Silmaril.Formats.JsonDemo.Lexer.Thms` | `lex_eq_scan_filter` proves that `lex` equals `scan` followed by `Scanned.significant`. |
 | `Silmaril.Formats.JsonDemo.Defs` | `parseTokens : Lexed → Except SyntaxError Value` checks the grammar over caller-supplied tokens. `parse : List UInt8 → Except Error Value` runs both stages. |
 
 ```lean
@@ -76,21 +77,61 @@ or number length. The demo materializes both tokens and the result tree.
 Deeply nested input uses recursive calls, and practical limits depend on the
 evaluator's stack, memory and reduction budget.
 
+## Whitespace scanning and fusion
+
+`scan` reads the original byte list and emits one piece for each whitespace
+byte outside a lexeme and one piece for each significant token. Pieces are
+in source order. On success, `Scanned.significant` filters out the whitespace
+pieces and carries the EOF offset through. `lex` skips those bytes as it
+scans, so it never builds the intermediate piece list. Both loops use the
+same punctuation and scalar dispatch. String readers consume spaces inside
+quotes, and scalar readers check their boundary against the original suffix.
+
+`lexLoop_eq_scanLoop_filter` proves the loop equality by induction on fuel
+for any starting cursor and any reverse piece accumulator, with the fused
+accumulator initialized to the corresponding significant tokens.
+`lex_eq_scan_filter` instantiates it for every byte list with empty
+accumulators, byte offset zero and byte count plus one as fuel. Equality is
+over the entire `Except` result, so it includes token payloads and starts in
+order, EOF after trailing whitespace, and the kind and offset of any lexical
+error, including fuel exhaustion.
+
+Both outputs retain the validated number spelling. `scan` preserves the
+individual whitespace bytes and their positions, while `lex` retains only
+their effect on token starts and EOF. Both decode strings, so spellings such
+as `"a"` and `"\u0061"` yield the same string payload. The piece list alone
+cannot reconstruct the source bytes and carries no significant-token end
+positions.
+
+The generic list-byte token relation can describe admitted spellings for an
+already specified token (or piece), and `lift` composes spellings for a
+specified list. `Postfix` can express what remains after such a spelling.
+The generic consumers are given expected tokens. JSON scanning starts at a
+cursor and chooses the next token using dispatch and boundary checks. For
+example, literal prefix consumption can consume `null` from `nullx` and
+leave `x`, whereas the JSON scanner reports `invalidTokenBoundary` at byte
+4. A spelling relation can describe recognized slices, but connecting it to
+this scanner would require a separate account of selection, boundaries and
+errors. [List-byte token denotation and consumption](tokenization.md)
+
 ## Checks and scope
 
 From the repository root with the pinned Lean toolchain:
 
 ```sh
-lake build --wfail +Silmaril.Formats.JsonDemo.Tests
-make check CHECK_TARGETS=+Silmaril.Formats.JsonDemo.Tests
+lake build --wfail +Silmaril.Formats.JsonDemo.Tests +Silmaril.Formats.JsonDemo.Lexer.Tests
+make check CHECK_TARGETS='+Silmaril.Formats.JsonDemo.Tests +Silmaril.Formats.JsonDemo.Lexer.Tests'
 ```
 
 `Tests.lean` checks closed examples by kernel reduction, and runs `#guard`
 vectors over values, token offsets and error kinds. The vectors exercise
 whitespace, complete input, malformed boundaries, number spelling, UTF-8 and
-escapes, surrogate handling, duplicate keys, and wide and nested arrays. The
-checks cover the listed examples. General soundness, completeness, fuel
-adequacy and equivalence to an RFC grammar remain unproved.
+escapes, surrogate handling, duplicate keys, and wide and nested arrays.
+`Lexer/Tests.lean` checks the piece stream and applies the fusion theorems to
+examples with quoted spaces, escaped and raw tabs, malformed boundaries,
+trailing whitespace and fuel exhaustion. The fusion proof compares the two
+drivers using the same lexeme reader. Soundness and completeness against
+RFC 8259, grammar equivalence and fuel adequacy are outside its scope.
 
 ## Integration points
 
