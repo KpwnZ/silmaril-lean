@@ -29,10 +29,8 @@ theorem children_eq_get (s : NShape) (i : Fin s.arity) :
 theorem ofFn_children_eq_childList (s : NShape) :
     List.ofFn s.children = s.childList := by
   cases s with
-  | leaf    => simp [NShape.children, NShape.childList, List.ofFn_zero]
-  | node cs =>
-    simp only [NShape.children, NShape.childList]
-    exact List.ofFn_get cs
+  | leaf    => rfl
+  | node cs => exact List.ofFn_get cs
 
 -- ---------------------------------------------------------------------------
 -- Structural inverses (ofChildList / childList on node values)
@@ -82,12 +80,13 @@ private def preorder_length_eq_nodeCount_aux :
       congr 1
       rw [List.length_flatMap]
       congr 1
-      exact List.map_congr_left
-        (fun s hs => preorder_length_eq_nodeCount_aux s)
+      apply List.map_congr_left
+      intro s hs
+      exact preorder_length_eq_nodeCount_aux s
 termination_by s => s
 decreasing_by
   simp_wf
-  have := List.sizeOf_lt_of_mem ‹_›
+  have := List.sizeOf_lt_of_mem hs
   omega
 
 theorem preorder_length_eq_nodeCount (s : NShape) :
