@@ -87,7 +87,8 @@ private def preorder_length_eq_nodeCount_aux :
 termination_by s => s
 decreasing_by
   simp_wf
-  exact Nat.lt_succ_of_lt (List.sizeOf_lt_of_mem hs)
+  have h := List.sizeOf_lt_of_mem hs
+  omega
 
 theorem preorder_length_eq_nodeCount (s : NShape) :
     s.preorder.length = s.nodeCount :=

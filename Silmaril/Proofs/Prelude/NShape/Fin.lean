@@ -45,7 +45,8 @@ private def toNFin_toNShape_aux :
 termination_by s => s
 decreasing_by
   simp_wf
-  exact Nat.lt_succ_of_lt (List.sizeOf_lt_of_mem (List.get_mem cs i))
+  have h := List.sizeOf_lt_of_mem (List.getElem_mem i.isLt)
+  omega
 
 theorem toNFin_toNShape (s : NShape) : s.toNFin.toNShape = s :=
   toNFin_toNShape_aux s
@@ -137,7 +138,8 @@ private def toNFin_extent_aux :
 termination_by s => s
 decreasing_by
   simp_wf
-  exact Nat.lt_succ_of_lt (List.sizeOf_lt_of_mem (List.get_mem cs i))
+  have h := List.sizeOf_lt_of_mem (List.getElem_mem i.isLt)
+  omega
 
 theorem toNFin_extent (s : NShape) : s.toNFin.extent = s.extent :=
   toNFin_extent_aux s

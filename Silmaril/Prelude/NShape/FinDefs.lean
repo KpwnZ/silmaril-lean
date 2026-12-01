@@ -74,7 +74,8 @@ def toNFin : NShape → NFinShape
 termination_by s => s
 decreasing_by
   simp_wf
-  exact Nat.lt_succ_of_lt (List.sizeOf_lt_of_mem (List.get_mem cs i))
+  have h := List.sizeOf_lt_of_mem (List.getElem_mem i.isLt)
+  omega
 
 end NShape
 
