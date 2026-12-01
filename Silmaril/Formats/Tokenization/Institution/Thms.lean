@@ -82,10 +82,16 @@ theorem Sen.map_id {A : Sig} (φ : Sen A) : Sen.map (𝟙 A) φ = φ := by
 /-- Sentence translation distributes over composition. -/
 theorem Sen.map_comp {A B C : Sig} (σ : A ⟶ B) (τ : B ⟶ C) (φ : Sen A) :
     Sen.map (σ ≫ τ) φ = Sen.map τ (Sen.map σ φ) := by
-  obtain ⟨tokens, bs⟩ := φ
-  -- (σ ≫ τ).rename is definitionally `τ.rename ∘ σ.rename`.
-  -- Provide explicit args to avoid failing implicit unification on the composition.
-  exact Prod.ext (List.map_map τ.rename σ.rename tokens).symm rfl
+  obtain ⟨tokens, bytes⟩ := φ
+  -- `List.map_map` has implicit args on this pinned Lean nightly; explicit-arg application
+  -- fails. Use `change` to expose the goal in the form `List.map (g ∘ f) l = List.map g
+  -- (List.map f l)`, then close with the implicit-arg `List.map_map.symm` via `rw`.
+  -- This is the same pattern that worked in #6692 (categorical institution Sen.map_comp).
+  change ((List.map (τ.rename ∘ σ.rename) tokens, bytes) : Sen C) =
+         (List.map τ.rename (List.map σ.rename tokens), bytes)
+  have h : List.map (τ.rename ∘ σ.rename) tokens =
+           List.map τ.rename (List.map σ.rename tokens) := List.map_map.symm
+  rw [h]
 
 /-- The room of a tokenizer signature: token sequences, families (discrete), `Sat`. -/
 def room (A : Sig) : Room.{0, 1, 1} :=
