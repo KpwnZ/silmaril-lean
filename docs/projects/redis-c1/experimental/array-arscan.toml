@@ -1,0 +1,158 @@
+release = "8.12.0"
+commit = "215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2"
+reference = "docs/projects/redis-c1/reference.json"
+scope = "semantic-only"
+routed = false
+c_refinement = false
+extends = "Silmaril/Servers/Redis/Data/Arrays/Defs.lean"
+reuses = ["Data.Arrays.parseIndex", "Data.Arrays.execute.lookup", "Data.Arrays.execute.readSlot", "Data.Arrays.Valid", "Data.SparseArray", "Data.Store"]
+state = "Data.Store with the existing Data.SparseArray values (ascending occupied index/bytes pairs). No new array representation, no parallel state."
+observation = ["logical reply or handler error", "key presence and type", "occupied index/byte pairs"]
+outside_observation = ["slice size and encoding (dense or sparse)", "flat directory or superdir", "tagged value encodings", "insertion cursor", "allocation", "keyspace hit and miss counters", "LRU/LFU access", "client output buffers"]
+bindings_note = "docs/projects/redis-c1/data-bindings-arrays.toml still lists arscan under [[deferred]]: this extension is experimental, not routed and not part of the Data.Arrays.Command profile that check_arrays.py binds."
+
+[sources."src/t_array.c"]
+sha256 = "48bb76b8d1392d8ac3d305f700390958f4ed06cd09772bf9e7d7ee81a6050a94"
+lines = ["60-73", "81-102", "479-532", "534-601", "609-670", "674-762", "765-815", "817-880"]
+read = [
+  "81-102: getArrayIndexFromObject with allow_max 0 refuses UINT64_MAX; string2ull refuses negatives that fit long long",
+  "829-831: start, then end, through arrayParseIndexOrReply",
+  "833-849: argc 6 needs LIMIT (strcasecmp) else syntax error; getLongLongFromObjectOrReply; ll <= 0 is 'LIMIT must be positive'; any other argc than 4 or 6 is the arity error",
+  "851-857: lookupKeyRead, WRONGTYPE, then an empty array for a missing key",
+  "859-879: deferred length, one [index, value] pair per iterator step while remaining > 0",
+  "534-601: reverse = start > end; lo/hi normalized; empty arrays and ranges past dir_highest_used are done; hi clipped to the array span",
+  "765-815: dense windows skip arIsEmpty slots; sparse slices stop at the in-range offsets; slices visited in direction",
+]
+
+[sources."src/sparsearray.h"]
+sha256 = "fb8778cb91d7b79a591526678efbc25f914c8d5aa2228a1e511875c182e395e7"
+read = ["192: arIsEmpty is v == NULL", "69-79: slice size 4096 default, superdir blocks of 2048 slices", "86-101: tagged value encodings"]
+
+[sources."src/sparsearray.c"]
+sha256 = "071254ac7ae8502768a52ec0fb554ac8734dc30075643cdc058cea0177d65a91"
+read = ["805-947: arEncode never yields NULL (empty bytes are an inline small string); int and float encodings are taken only when they print back to the same bytes"]
+
+[sources."src/commands/arscan.json"]
+sha256 = "5d6313fb1d6d5a5168b135686c2d558e966e6f01e0bbee7bdb38d5a920f191a8"
+read = ["arity -4, READONLY, one RO ACCESS key at position 1, reply: array of [integer, string] pairs"]
+
+[sources."src/commands.def"]
+sha256 = "c1c525cd81c38b364df9e56db6e99fbed618170c7542398aafe476287bc900fe"
+lines = ["13525"]
+
+[sources."src/util.c"]
+sha256 = "6d86a19f0311ce76e07f30ef6d683132d9aa11e74a40e68542649ed39bc365c4"
+lines = ["487-556", "558-571"]
+
+[sources."src/networking.c"]
+sha256 = "e73f1a34accc75529526d7287d2877ed7c2f71d4d14fede6adc0261144201f9c"
+lines = ["1269-1277"]
+
+[semantics]
+forms = ["ARSCAN key start end", "ARSCAN key start end LIMIT count"]
+typed = "Scan.Command.arscan key start stop limit, with start stop : Int and limit : Option Int standing for canonical decimal arguments. Every Arrays.Command runs as Scan.Command.base through Arrays.step, errors wrapped in Scan.Error.base (step_base, rfl)."
+handler = "Scan.scan: Arrays.parseIndex start, then end (Error.base .invalidIndex); checkLimit (invalidInteger outside long long, else limitNotPositive at or below 0); Arrays.execute.lookup (Error.base .wrongType, or the empty array for a missing key); then the nested pairs of window, cut by truncate."
+order = [
+  "start: invalid array index, whatever end, LIMIT and the key (scan_start_error)",
+  "end: invalid array index, whatever LIMIT and the key (scan_stop_error)",
+  "LIMIT outside long long: invalidInteger; then LIMIT <= 0: limitNotPositive; whatever the key, missing and wrong-type included (scan_limit_error, checkLimit_error)",
+  "non-array key: WRONGTYPE (scan_ok_args)",
+  "missing key: empty array (scan_ok_args)",
+  "array key: [index, value] pairs of window, cut by LIMIT (scan_ok_args)",
+]
+indices = "parseIndex: 0..2^64-2 convert to themselves (parseIndex_nat); 2^64-1 and above, -1..-2^63 and -2^64 and below are invalid; -2^64 < v < -2^63 converts to v + 2^64 (the strtoull fallback). The reply carries the logical index, including indices at and above 2^63."
+traversal = "window array start stop: the occupied pairs with min start stop <= index <= max start stop, ascending when start <= stop, else descending. Exactly these pairs (mem_window); exactly the in-range indices where ARGET's slot read gives bytes, empty bytes included, and never a hole (mem_window_iff_readSlot, readSlot_eq_null_iff, arget_present); strictly ordered in the scan direction (window_ascending, window_descending); the unique such list (window_unique_ascending, window_unique_descending); reversed by swapping distinct endpoints (window_swap); the whole array from 0 to 2^64-2 (window_full)."
+limit = "Without LIMIT every pair; with a valid LIMIT n the first n pairs of the same traversal (scan_limit, truncate_prefix, truncate_length, truncate_of_length_le). Errors are unchanged by a valid LIMIT."
+readonly = "The store after ARSCAN is the store before it, for every reply and error, so every key, scanned or not, keeps its value (step_store, step_other, step_arscan). Every error step of the extended command set leaves the store unchanged (error_preserves_store)."
+legacy = "Landed array forms keep reply, error and store (step_base, step_base_ok, step_base_error) and never report a LIMIT error (step_base_error_base)."
+
+[lean]
+definitions = "Silmaril/Servers/Redis/Data/Arrays/Scan/Defs.lean"
+theorems = "Silmaril/Servers/Redis/Data/Arrays/Scan/Thms.lean"
+proofs = "Silmaril/Proofs/Servers/Redis/Data/Arrays/Scan/Basic.lean"
+checks = "lake build --wfail Silmaril.Servers.Redis.Data.Arrays.Scan.Thms Silmaril.Servers.Redis.Data.Arrays.Scan.Checks"
+kernel_checks = "Silmaril/Servers/Redis/Data/Arrays/Scan/Checks.lean: rfl examples for forward, reversed, singleton and empty ranges, holes against ARGETRANGE nulls, empty bytes, indices at and above 2^63, LIMIT prefixes and bounds, the largest index and its successor, the signed fallback, the check order on missing and string keys, and landed forms; #guard_msgs axiom audits"
+readonly = ["step_store", "step_other", "step_arscan", "error_preserves_store"]
+order = ["parseIndex_error", "parseIndex_nat", "checkLimit_some_eq_ok", "checkLimit_error", "scan_start_error", "scan_stop_error", "scan_limit_error", "scan_ok_args"]
+traversal = ["mem_window", "mem_window_iff_readSlot", "readSlot_eq_null_iff", "arget_present", "window_ascending", "window_descending", "window_unique_ascending", "window_unique_descending", "window_swap", "window_full"]
+limit = ["scan_limit", "truncate_prefix", "truncate_length", "truncate_of_length_le"]
+compatibility = ["step_base", "step_base_ok", "step_base_error", "step_base_error_base"]
+axioms = ["propext", "Classical.choice", "Quot.sound"]
+
+[ordinary_oracle]
+kind = "independent runtime probes"
+compares_lean_output = false
+relationship = "The probe never runs Lean. Its expected replies come from a separate Python reading of this profile over a shadow of the values it wrote. Agreement samples the server on the listed cases; it is not a proof that src/t_array.c refines the Lean model."
+platform = "linux/amd64"
+image = "docker.io/library/redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"
+checks = "python3 -B tests/servers/redis-data/probe_array_arscan.py"
+groups = ["direction", "holes", "limit", "bounds", "precedence", "reply", "sampled", "parser"]
+readonly_check = "Seven of the eight groups (all but reply) run inside readonly(...), a check that TYPE, ARCOUNT, ARLEN, ARMGET over the written indices, GET, DBSIZE and rdb_changes_since_last_save are unchanged: one check per group, and one per surviving sampled key (29), 35 in all. The reply group's three raw RESP exchanges run outside it."
+layouts = "The direction key reports 49 elements in 9 slices of 4096, 1 dense and 8 sparse, through 6 superdir entries (ARINFO FULL); the small keys use a flat directory. Layout is printed, not asserted."
+sampled = "Seeded (812) random arrays near 0, slice multiples, 2^40, 2^63 and 2^64-2, with contiguous runs and deletions; 60 random ranges per surviving key, LIMIT absent or 1, 2, 5, 50."
+mutations = "With ARSCAN_PROBE_MUTATION set to accept-max, no-fallback, lookup-first, exclusive-end, no-reverse, drop-empty or limit-plus-one, the Python reading is wrong in that respect and the probe fails (all seven checked)."
+
+[ordinary_oracle.counters]
+# Counter buckets of the recorded run (the probe's final "ARSCAN probe counters" line). Not every
+# bucket counts ARSCAN requests:
+# - ARSCAN requests checked against the Python reading: direction, direction.singleton,
+#   direction.arget, holes, holes.arget, limit, bounds, bounds.limit, precedence, sampled, and
+#   34 of the 35 parser requests; reply counts its 3 raw RESP2/RESP3 ARSCAN exchanges.
+#   Together 6,511 counted ARSCAN requests.
+# - parser = 35 is 34 ARSCAN requests plus one COMMAND INFO arscan.
+# - The .argetrange rows count ARGETRANGE agreement checks (13), not ARSCAN requests; the ARGET
+#   reads beside them are not counted.
+# - readonly = 35 sums the probe's per-group .readonly buckets: one readonly(...) check for each
+#   of direction, holes, limit, bounds, precedence and parser, and 29 for sampled (one per
+#   surviving key). The reply group runs outside readonly(...).
+# - Not counted: 3 further ARSCAN assertions outside readonly(...) (2 in holes, 1 in bounds), and
+#   the setup, snapshot, HELLO and INFO calls.
+direction = 3969
+"direction.singleton" = 53
+"direction.arget" = 11
+"direction.arget.argetrange" = 11
+holes = 9
+"holes.arget" = 2
+"holes.arget.argetrange" = 2
+limit = 56
+bounds = 400
+"bounds.limit" = 18
+precedence = 216
+reply = 3
+sampled = 1740
+parser = 35
+readonly = 35
+
+[parser]
+status = "upstream byte decoding, keyword spelling and arity: probed or read, not modeled and not Lean claims"
+probed = [
+  "endpoints +1, 01, ' 1', 0001 decode as 1 and -0 as 0 (string2ull's strtoull fallback); 1.0, empty, 0x1, '1 ', abc, 1e2 are 'ERR invalid array index'",
+  "' -2' decodes as 2^64-2 and ' -18446744073709551614' as 2: a leading blank skips string2ll and strtoull wraps the negative; ' -1' is UINT64_MAX and refused; +-2 is refused",
+  "LIMIT +1, 01, ' 1', 1.0, empty, -0, abc: 'ERR value is not an integer or out of range'",
+  "the LIMIT keyword is case-insensitive (limit, LiMiT)",
+  "six arguments with another keyword: 'ERR syntax error', after both endpoints, before the LIMIT value and the key lookup",
+  "five or seven arguments: the arity error from the handler, after both endpoints; fewer than four: the dispatcher's arity error",
+  "COMMAND INFO arscan: arity -4, flags readonly",
+  "RESP2: an index above 2^63-1 is a decimal bulk string; RESP3: a big number; an empty value is $0; a missing key is *0",
+]
+source_only = [
+  "Not probed: arguments the server stores with OBJ_ENCODING_INT take the (long)ptr branch of getArrayIndexFromObject (lines 83-85), which gives the same result as the string path for canonical decimals.",
+  "Not probed: the 32-bit build's narrower immediate encodings; this profile is LP64 only.",
+  "Not probed: output-buffer limits and client eviction for very large replies; the model has no resource bounds.",
+]
+
+[forms."ARSCAN key start end"]
+typed = "arscan key start stop none"
+coverage = "partial: canonical decimal endpoints"
+proof = ["readonly", "order", "traversal", "compatibility"]
+probe = ["direction", "holes", "bounds", "precedence", "reply", "sampled"]
+
+[forms."ARSCAN key start end LIMIT count"]
+typed = "arscan key start stop (some count)"
+coverage = "partial: canonical decimal endpoints and count, upper-case LIMIT"
+proof = ["readonly", "order", "traversal", "limit", "compatibility"]
+probe = ["limit", "bounds", "precedence", "sampled", "parser"]
+
+[omitted]
+excluded_forms = ["noncanonical endpoint or LIMIT spellings (probed under parser)", "a sixth argument other than LIMIT, and five or seven arguments (probed under parser)", "ARGREP, AROP, ARINFO and the cursor commands"]
+integration = ["ArrayArgv grammar", "shared router or decoder", "WireExec and WireHistory replay", "Data.Sequential routing", "clocked sessions", "MULTI and scripts", "keyspace notifications and stats"]
