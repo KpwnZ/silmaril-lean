@@ -1,0 +1,95 @@
+release = "8.12.0"
+commit = "215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2"
+reference = "docs/projects/redis-c1/reference.json"
+scope = "semantic-only"
+routed = false
+c_refinement = false
+extends = "Silmaril/Servers/Redis/Data/Stream/AddMaxLen/Defs.lean"
+state = "Data.Store with the existing group-free Data.Stream.Value (live entries, last-generated ID). No parallel state and no public intermediate state."
+observation = ["logical reply or handler error", "key presence and type", "ascending live entries with ordered field/value pairs, and last-generated ID"]
+outside_observation = ["rax node and listpack layout", "tombstones", "first_id", "max_deleted_entry_id", "entries_added", "allocation", "dirty counters", "notifications", "propagation", "keysizes histograms", "blocked-client wakeups"]
+
+[sources."src/t_stream.c"]
+sha256 = "d3d669c39a13a8914ab97ad60e850fb4f279314e4acb09573f13712ce2d3f453"
+lines = ["684-717", "1036-1244", "1276-1464", "2651-2665", "2684-2732", "2808-2965"]
+
+[sources."src/commands/xadd.json"]
+sha256 = "9a99c1f02383669f289d687d4024973e91e10f626c0771c62fc46b47f7397f8c"
+
+[sources."src/stream.h"]
+sha256 = "166fa8e79cac4a54868da43bdf6d135032ce2f4bc6028aec574d0e71f419c5a0"
+
+[projection]
+claim = "Observational projection, not a C refinement (c_refinement = false), the same as exact XTRIM MINID and XADD MAXLEN. Within the admitted sequential fragment Redis internally reads and updates node layout, tombstones, first_id, max_deleted_entry_id and entries_added, but as far as the cited source and the probes show, none of them is an additional abstract observable or state component."
+fragment = ["XADD explicit, * and <ms>-* (with NOMKSTREAM)", "XADD MAXLEN [=] n <ms>-<seq>", "XADD MINID [=] id <ms>-<seq>", "XLEN", "XRANGE", "XREVRANGE", "XDEL", "XTRIM MAXLEN [=] n", "XTRIM MINID [=] id", "landed non-stream Data commands"]
+entry_size = "The model keeps the Data.Stream.execute assumption that XADD field and value bytes total at most 1 GiB per entry. 'Elements are too large to be stored' from streamAppendItem is outside it."
+atomicity = "xaddCommand appends with streamAppendItem and then calls streamTrim in the same command call, before it returns (lines 2901-2943). No other command runs in between, so the post-append stream is not an observable state. The model has one Command constructor and one step for the pair."
+last_id = "streamAppendItem sets last_id to the appended ID. streamTrim never writes last_id, so the appended ID stays last_id even when a cutoff above it removes the entry."
+max_deleted_id = "xaddCommand passes max_deleted_id to streamTrim for MINID, but reads it only for the approximate-trim argument rewrite (lines 2930-2942). Exact trimming does not rewrite."
+basis = ["source reading of the cited lines", "probe group `layout`: identical observations for stream-node-max-entries 1, 2, 7 and 100, with tombstones at and between cutoffs", "probe group `composition`: one XADD MINID gives the same observation as XADD then XTRIM MINID, and as XADD MAXLEN with the kept count, on twin keys"]
+
+[semantics]
+forms = ["XADD key MINID cutoff <ms>-<seq> field value [field value ...]", "XADD key MINID = cutoff <ms>-<seq> field value [field value ...]"]
+typed = "AddMinID.Command.xaddMinID key cutoff entry, cutoff : Data.Stream.ID (two UInt64 components), entry : Data.Stream.Entry with a fully explicit ID. Implicit and = are one typed form. Every AddMaxLen.Command runs through AddMaxLen.step unchanged (step_base, rfl)."
+cutoff = "Any typed ID is admitted, 0-0 and 2^64-1-2^64-1 included. The typed cutoff has no range or parse error of its own."
+policy = "Default reference policy (KEEPREF). With no consumer groups KEEPREF only removes entries. Explicit KEEPREF is probed only before MINID (KEEPREF MINID [=] id) and is not decoded."
+order = ["cutoff token parse in the option loop, before the entry ID parse and the arity check (byte syntax, not modeled)", "0-0: streamZeroID, before the key lookup, so nothing is created and the type is not read", "non-stream: WRONGTYPE", "last-generated ID at the maximum: streamIDExhausted", "ID at or below the last-generated ID: streamIDNotIncreasing", "otherwise create the key if missing, append, remove the live prefix strictly below the cutoff, and reply with the appended ID"]
+rejection = "Every error leaves the store unchanged (error_preserves_store). A missing key stays missing on every error."
+equal_cutoff = "A cutoff equal to the new ID keeps the new entry (Value.appendTrimMinID_keep). On a valid stream it is the only entry left (Value.appendTrimMinID_self, step_self)."
+above_cutoff = "On a valid stream a cutoff above the new ID replies with the appended ID and leaves an empty stream whose last-generated ID is the appended ID (Value.appendTrimMinID_above, step_above). The key is never deleted by this form. DEL then removes it."
+later_xadd = "Later XADD (explicit, * and <ms>-*, with or without MAXLEN or MINID) checks against the appended ID, not the live entries or the cutoff: an ID at or below it fails (step_ok_xadd_stale), one above it succeeds (step_ok_xadd_after), and generated IDs derive from it (step_ok_candidate)."
+
+[parser]
+status = "upstream parser and source observations, probed or read, not modeled"
+source = "streamParseStrictIDOrReply(c, argv, &args->minid, missing_seq = 0, seq_given = NULL), line 1331, with streamGenericParseIDOrReply lines 2684-2732"
+error = "ERR Invalid stream ID specified as stream command argument, in the option loop: before the entry ID is parsed, before the 0-0 check and before the key lookup."
+probe_tokens = ["-", "+", "*", "5-*", "abc", "-1", "5-1-1", "18446744073709551616"]
+probe_contexts = "each token as MINID token and MINID = token, on a string key and on a missing key, with entry IDs 0-0, 1-0 and the malformed bogus; the missing key stays missing"
+abbreviated = "probe: a cutoff token 5 gives the same observation as 5-0 on a twin stream holding 5-1..5-3"
+source_reading = ["Not probed, from lines 1316-1336: a = directly after MINID is the exact-trim marker only when at least one more argument follows (moreargs >= 2).", "Not probed, from lines 1292-1336: MAXLEN and MINID together is a syntax error.", "Not probed, from lines 2816-2820: XADD arity is checked after the option and ID parse and before the 0-0 check."]
+distinction = "Lean claims are about the typed cutoff (a decoded ID). Which byte tokens decode to it, and the errors of tokens that do not, are upstream parser facts: the tokens listed in probe_tokens are the actual probe inputs; the source_reading items are not probed. Neither is a Lean claim."
+
+[lean]
+definitions = "Silmaril/Servers/Redis/Data/Stream/AddMinID/Defs.lean"
+theorems = "Silmaril/Servers/Redis/Data/Stream/AddMinID/Thms.lean"
+proofs = "Silmaril/Proofs/Servers/Redis/Data/Stream/AddMinID/Basic.lean"
+checks = "lake build --wfail Silmaril.Servers.Redis.Data.Stream.AddMinID.Thms +Silmaril.Servers.Redis.Data.Stream.AddMinID.Checks"
+value = ["Value.appendTrimMinID_lastGenerated", "Value.appendTrimMinID_keep", "Value.appendTrimMinID_self", "Value.appendTrimMinID_above", "Value.appendTrimMinID"]
+transition = ["step_missing", "step_append", "step_cases", "step_ok_key", "step_ok_valid", "step_other", "step_self", "step_above"]
+error = ["step_zero", "step_wrongType", "step_exhausted", "step_notIncreasing", "error_preserves_store"]
+compatibility = ["step_base", "step_eq_xadd_xtrim", "step_min", "step_eq_addMaxLen"]
+validity = ["step_valid"]
+later = ["step_ok_candidate", "step_ok_xadd_stale", "step_ok_xadd_after"]
+axioms = ["propext", "Classical.choice", "Quot.sound"]
+regressions = ["missing key at cutoffs 0-0, equal, above and maximum, no other key touched", "precedence: 0-0 over WRONGTYPE over exhausted over not increasing at cutoffs 0-0 and maximum, with no mutation", "not increasing at, and below, a retained last-generated ID above every live entry", "prefix removal at cutoffs below, equal to and between live entries, repeated fields", "cutoffs at the retained last-generated ID, equal to and above the new ID, and on an empty stream", "maximum ID kept at the maximum cutoff", "pointwise store composition with landed XADD then XTRIM MINID, whose own reply is not returned", "MINID 0-0 equals plain XADD, and two cutoffs equal XADD MAXLEN with the kept count", "XLEN, XRANGE, explicit XADD, XADD MINID and MAXLEN, * and <ms>-* after a cutoff above the new ID", "timed schedule mixing XADD MINID, plain and generated XADD, XTRIM MINID, XDEL and reads"]
+
+[ordinary_oracle]
+kind = "independent runtime probes"
+compares_lean_output = false
+platform = "linux/amd64"
+image = "docker.io/library/redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"
+checks = "python3 -B tests/servers/redis-data/probe_stream_xadd_minid.py"
+groups = ["missing", "precedence", "parser", "threshold", "layout", "composition", "above"]
+spellings = ["MINID id", "MINID = id", "KEEPREF MINID id", "KEEPREF MINID = id"]
+
+# Per form: what the Lean proof covers and what the upstream probe observed. A probe never
+# runs the Lean model, and a proof never decodes bytes.
+[forms."XADD key MINID id <ms>-<seq> field value ..."]
+typed = "xaddMinID key cutoff entry"
+proof = ["value", "transition", "error", "compatibility", "validity", "later"]
+probe = ["missing", "precedence", "parser", "threshold", "layout", "composition", "above"]
+
+[forms."XADD key MINID = id <ms>-<seq> field value ..."]
+typed = "xaddMinID key cutoff entry"
+proof = ["value", "transition", "error", "compatibility", "validity", "later"]
+probe = ["missing", "precedence", "parser", "threshold"]
+
+[forms."XADD key KEEPREF MINID [=] id <ms>-<seq> field value ..."]
+typed = "not decoded; the policy is the default"
+proof = []
+probe = ["missing", "precedence", "threshold"]
+
+[omitted]
+recorded_not_modeled = ["Cutoff token decoding and its error (probe group parser). Data.Error has no invalid-stream-ID constructor for a typed command, and a byte decoder is a StreamArgv change."]
+forms = ["* and <ms>-* IDs with MINID", "NOMKSTREAM with MINID", "MAXLEN and MINID together", "~ approximate trimming", "LIMIT", "DELREF and ACKED", "explicit KEEPREF after the cutoff", "IDMP and IDMPAUTO", "consumer groups and reference preservation", "byte-level argument decoding, option order and repeated options"]
+integration = ["StreamArgv grammar", "WireExec and WireHistory replay", "Data.Sequential routing", "shared clocked code", "MULTI and scripts", "replicated or AOF XADD"]
