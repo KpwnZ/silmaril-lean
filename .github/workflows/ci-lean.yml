@@ -16,14 +16,19 @@ permissions:
   contents: read
 
 env:
-  # These paths use source gates, the dedicated SQLite replay, or the named
-  # bag's standalone check. Lake does not consume them as module inputs.
+  # These paths use source gates, the dedicated SQLite replay, the named
+  # bag's standalone check, or explicit per-benchmark target injection below.
+  # Lake does not consume them as module inputs.
   SCOPE_WORKFLOW_EXCLUSIONS: >-
     scope: SCOPE_EXCLUDE += ".github/workflows/ci-lean.yml"
     ".github/workflows/sqlite-replay-ledger.yml" "tools/sqlite-replay-ledger/**"
     "examples/sqlite-named-bag/**"
-    "Makefile" ".github/**" "benchmarks/**"
+    "benchmarks/**"
   SQLITE_NAMED_BAG_TARGET: +Silmaril.Semantics.FunctionBag.Spec.Typed.Defs
+  # Narrowly scoped target injected when benchmarks/json-kernel-bench/** changes.
+  # benchmarks/** is excluded from the scope glob above so the benchmark dir does
+  # not trigger a full-scope run; this variable restores the specific selection.
+  JSON_KERNEL_BENCH_TARGET: +Silmaril.Formats.JsonDemo.KParser.Defs
 
 jobs:
   check:
@@ -79,6 +84,11 @@ jobs:
              { [[ " $targets " == *" +Silmaril.Elf.Corpus.SqliteLinkedFatalCall.Thms "* ]] ||
                ! git diff --quiet "$base" -- examples/sqlite-named-bag; }; then
             targets="${targets:+$targets }$SQLITE_NAMED_BAG_TARGET"
+          fi
+          if [[ -n "$base" && " $targets " != *" $JSON_KERNEL_BENCH_TARGET "* &&
+                " $targets " != *" Silmaril "* ]] &&
+             ! git diff --quiet "$base" -- benchmarks/json-kernel-bench; then
+            targets="${targets:+$targets }$JSON_KERNEL_BENCH_TARGET"
           fi
           echo "CHECK_TARGETS=$targets" >> "$GITHUB_ENV"
           echo "Lake targets: ${targets:-none, so only the source gates run}"
@@ -143,6 +153,11 @@ jobs:
              { [[ " $targets " == *" +Silmaril.Elf.Corpus.SqliteLinkedFatalCall.Thms "* ]] ||
                ! git diff --quiet "$base" -- examples/sqlite-named-bag; }; then
             targets="${targets:+$targets }$SQLITE_NAMED_BAG_TARGET"
+          fi
+          if [[ -n "$base" && " $targets " != *" $JSON_KERNEL_BENCH_TARGET "* &&
+                " $targets " != *" Silmaril "* ]] &&
+             ! git diff --quiet "$base" -- benchmarks/json-kernel-bench; then
+            targets="${targets:+$targets }$JSON_KERNEL_BENCH_TARGET"
           fi
           full=$(make -s scope)
           echo "CHECK_TARGETS=$targets" >> "$GITHUB_ENV"

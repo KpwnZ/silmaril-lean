@@ -97,11 +97,11 @@ Output columns: `n`, `probe`, `seconds`, `status`.
 
 ## Measured results
 
-The table below was produced by the CI `check-integrations-tools` step with
-`python3 -I benchmarks/json-kernel-bench/bench.py 5 10 20` triggered when
-`+Silmaril.Formats.JsonDemo.KParser.Defs` is in `CHECK_TARGETS`.
-Toolchain: `leanprover/lean4:nightly-2026-11-05` (Lake 5.0.0).
-Each probe is a single run; no averaging.
+Produced by the CI `check-integrations-tools` step.  `+Silmaril.Formats.JsonDemo.KParser.Defs`
+is injected into `CHECK_TARGETS` automatically when any file in
+`benchmarks/json-kernel-bench/` changes (see `JSON_KERNEL_BENCH_TARGET` in
+`.github/workflows/ci-lean.yml`), so both the fixture and this harness run
+on every benchmark-touching PR without selecting every Lake target.
 
 Toolchain `leanprover/lean4:nightly-2026-11-05`; CI run 46560024876,
 job 142344885870; command `python3 -I benchmarks/json-kernel-bench/bench.py 5 10 20`.
