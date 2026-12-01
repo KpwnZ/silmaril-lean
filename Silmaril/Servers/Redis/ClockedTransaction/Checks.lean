@@ -74,6 +74,10 @@ private def check (log : List Observation) (final : State) : Bool := Id.run do
 
 #guard (Wire.runWire Limits.default (.empty t10) [clientA, clientB] (.call 1 :: plan.tail)).isNone
 
+-- One connection can pipeline invocations, and its replies stay in frame order.
+#guard (Wire.decodeClient Limits.default
+  ⟨4, ascii "PING\r\nPING\r\n", [⟨0, 0, 3⟩, ⟨1, 1, 2⟩]⟩).isNone
+
 #guard match Wire.decodeFrame Limits.default (ascii "LPOP k 2\r\n") with
   | .ok (.error .outsideProfile, []) => true
   | _ => false

@@ -128,7 +128,7 @@ abbrev Decodes (limits : Limits) :=
   WireHistory.DecodesWithAt limits.maxBulkLen (Parses limits)
 
 def decodeClient (limits : Limits) (log : ClientLog) : Option (History Action) :=
-  if log.slots.Pairwise (fun a b => a.invoked < b.invoked) then
+  if log.slots.Pairwise (fun a b => a.invoked < b.invoked ∧ a.returned < b.returned) then
     WireHistory.decodeLogWithAt limits.maxBulkLen (decode limits) log.client log.bytes log.slots
   else none
 
@@ -142,7 +142,7 @@ supplied execution order separately validates global IDs and event positions. -/
 def Framed (limits : Limits) (clients : List ClientLog) (history : History Action) : Prop :=
   (clients.map WireHistory.ClientLog.client).Nodup ∧ ∃ logs,
     List.Forall₂ (fun log calls =>
-      log.slots.Pairwise (fun a b => a.invoked < b.invoked) ∧
+      log.slots.Pairwise (fun a b => a.invoked < b.invoked ∧ a.returned < b.returned) ∧
       Decodes limits log.client log.bytes log.slots calls) clients logs ∧ history = logs.flatten
 
 def tape : Schedule → History Action → Option (List Input)

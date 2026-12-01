@@ -116,9 +116,7 @@ theorem framed_b3 {limits : Limits} (bound : 5 ≤ limits.maxBulkLen)
   | nil => exact .nil
   | @cons log calls rest logs one _ ih =>
     obtain ⟨result, parses, rfl⟩ := one
-    have earlier : log.layout.slots.Pairwise (fun a b => a.invoked < b.invoked) :=
-      (seq log (by simp)).imp And.left
-    exact .cons ⟨earlier, decodes_client_b3 bound parses⟩
+    exact .cons ⟨seq log (by simp), decodes_client_b3 bound parses⟩
       (ih (fun other mem => seq other (List.mem_cons_of_mem _ mem)))
 
 private theorem mapped_order {history order : History ClockedSession.Wire.Action}

@@ -17,7 +17,7 @@ theorem decode_iff (limits : Limits) (argv : List Bytes) (action : Action) :
 
 theorem decodeClient_iff (limits : Limits) (log : ClientLog) (calls : History Action) :
     decodeClient limits log = some calls ↔
-      log.slots.Pairwise (fun a b => a.invoked < b.invoked) ∧
+      log.slots.Pairwise (fun a b => a.invoked < b.invoked ∧ a.returned < b.returned) ∧
       Decodes limits log.client log.bytes log.slots calls :=
   Proofs.Servers.Redis.ClockedTransaction.Wire.decodeClient_iff limits log calls
 

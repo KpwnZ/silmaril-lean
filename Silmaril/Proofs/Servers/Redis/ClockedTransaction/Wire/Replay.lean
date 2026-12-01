@@ -30,9 +30,9 @@ theorem decode_iff (limits : Limits) (argv : List Bytes) (action : Action) :
 
 theorem decodeClient_iff (limits : Limits) (log : ClientLog) (calls : History Action) :
     decodeClient limits log = some calls ↔
-      log.slots.Pairwise (fun a b => a.invoked < b.invoked) ∧
+      log.slots.Pairwise (fun a b => a.invoked < b.invoked ∧ a.returned < b.returned) ∧
       Decodes limits log.client log.bytes log.slots calls := by
-  by_cases ordered : log.slots.Pairwise (fun a b => a.invoked < b.invoked) <;>
+  by_cases ordered : log.slots.Pairwise (fun a b => a.invoked < b.invoked ∧ a.returned < b.returned) <;>
     simp [decodeClient, ordered, WireHistory.decodeLogWithAt_iff (decode_iff limits)]
 
 theorem decodeHistory_iff (limits : Limits) (clients : List ClientLog) (history : History Action) :
@@ -40,7 +40,7 @@ theorem decodeHistory_iff (limits : Limits) (clients : List ClientLog) (history 
   have scanned (clients : List ClientLog) (logs : List (History Action)) :
       clients.mapM (decodeClient limits) = some logs ↔
         List.Forall₂ (fun log calls =>
-          log.slots.Pairwise (fun a b => a.invoked < b.invoked) ∧
+          log.slots.Pairwise (fun a b => a.invoked < b.invoked ∧ a.returned < b.returned) ∧
           Decodes limits log.client log.bytes log.slots calls) clients logs := by
     induction clients generalizing logs with
     | nil => cases logs <;> simp [pure]
