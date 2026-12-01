@@ -101,6 +101,7 @@ longer proofs under `Silmaril/Proofs/`.
   `sha256-cli` filter and `sha256sum-min`, a libc-free reimplementation of GNU
   coreutils 9.4 `sha256sum`, each proved end to end from its executable bytes
 - [Library design](docs/design.md) and [contributing rules](AGENTS.md)
+- [Silmaril conventions](docs/conventions/README.md): standard choices for bytes, parsers, and numbers
 - [Bibliography and artifact hashes](references.bib)
 
 ## Coming next
