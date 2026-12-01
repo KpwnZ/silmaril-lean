@@ -1,8 +1,8 @@
 # Redis C1 Stage B2: clocked wire argv, unbatched replay, and clean EXEC
 
-> **Landing status (draft documentation — Stage B2B not yet merged on `main`):**
+> **Landing status (merged on `main`):**
 > Stage B2 is split across two code pull requests plus one runtime-control
-> regression:
+> regression, all merged on `main`:
 >
 > - **Stage B1 (merged on `main`):** [PR #6803](https://github.com/hiloopai/silmaril-lean/pull/6803)
 >   (merge commit `5656e19e52c641bb889e93ceac810ae6294873ad`) — typed
@@ -17,14 +17,9 @@
 >   (merge commit `265082ef458d6a6a9ed461bdfc1a820624200761`, PR head
 >   `0109f03d6707d89e062b74ef03eba6be72754086`) — `ClockedArgv`,
 >   `WireHistory.Clocked`, and `WireHistory.Clocked.Overlap`.
-> - **Stage B2B (open PR — not merged, stacked on #6810):**
->   [PR #6813](https://github.com/hiloopai/silmaril-lean/pull/6813) (observed at
->   head `4219c70e16976c61286206fd88a8c4d3c967da75`, base
->   `codex/redis-clocked-wire-b2a`) — `WireExec.Clocked`.
->
-> Stage B2A links below are repository-relative on `main`. Links to Stage B2B
-> Lean/test modules point to the exact #6813 commit blobs above and remain
-> pending until #6813 lands on `main`.
+> - **Stage B2B (merged on `main`):** [PR #6813](https://github.com/hiloopai/silmaril-lean/pull/6813)
+>   (merge commit `8044eff8536db5724dcbefb5305cc01c0b208b5a`, PR head
+>   `4219c70e16976c61286206fd88a8c4d3c967da75`) — `WireExec.Clocked`.
 
 This experimental profile extends [Stage B1 (`Data.ClockedStore`)](clocked-store.md)
 with byte-level argv decoding, framed unbatched client histories, and clean
@@ -49,7 +44,7 @@ command names.
 | Stage B1 typed clocked store (on `main`) | `Data.ClockedStore` ([Defs][b1-defs], [Thms][b1-thms]) | **21** typed handler forms (9 expiry + 5 core + 3 foundation string range + 4 sorted-set) over all 7 `Data.Value` constructors | Reuses `Lifetime.Expiry`, `Data.step`, `Data.SortedSets.step`; one-way `embedLifetime` from legacy `Lifetime.Database` |
 | Stage B2A clocked byte argv & unbatched wire history (PR #6810, on `main`) | `ClockedArgv` ([Defs][b2a-argv-defs], [Thms][b2a-argv-thms]), `WireHistory.Clocked` ([Defs][b2a-hist-defs], [Thms][b2a-hist-thms]) | **22** command names (the 21 B1 handlers + deprecated alias `SUBSTR` mapped to `GETRANGE`) across 5 argv routes | Whole-token ASCII command folding; opaque byte keys/members/values; inline + positive RESP2 framing via `Wire.FrameAt` |
 | Stage B2A → Foundation deadline-free wire projection (PR #6810, on `main`) | `WireHistory.Clocked.Overlap` ([Defs][b2a-ov-defs], [Thms][b2a-ov-thms]) | **8** shared `Data.Command` forms: plain `GET`, plain `SET`, variadic `DEL`/`LPUSH`, scalar `LPOP`, `APPEND`, `GETRANGE`, `SETRANGE` | Requires admission in both profiles, same scheduled calls/replies, and persistent initial store (`Database.ofStore`). **`SUBSTR` is outside this projection** (see below), as are all 9 expiry and 4 sorted-set forms |
-| Stage B2B clocked clean `MULTI`/`EXEC` (PR #6813, unmerged) | `WireExec.Clocked` ([Defs][b2b-defs], [Thms][b2b-thms]) | The **22** B2A command names + `MULTI` and `EXEC` framing controls (**24** outer framed names) | At most one transaction per client log (empty or non-empty FIFO). `wireReplay_project` expands `EXEC` into a B2A typed replay; `wireReplay_foundation` projects the 8-command persistent Foundation fragment |
+| Stage B2B clocked clean `MULTI`/`EXEC` (PR #6813, on `main`) | `WireExec.Clocked` ([Defs][b2b-defs], [Thms][b2b-thms]) | The **22** B2A command names + `MULTI` and `EXEC` framing controls (**24** outer framed names) | At most one transaction per client log (empty or non-empty FIFO). `wireReplay_project` expands `EXEC` into a B2A typed replay; `wireReplay_foundation` projects the 8-command persistent Foundation fragment |
 
 ### Route-by-route B2A argv breakdown
 
@@ -223,7 +218,7 @@ outside Stage B2.
 
 ## Verification ledger (strictly separated by evidence class)
 
-### 1. Lean theorems, kernel checks, and axiom audits (Stage B2A on `main`; Stage B2B on open PR #6813)
+### 1. Lean theorems, kernel checks, and axiom audits (on `main`)
 
 - **Stage B2A ([PR #6810](https://github.com/hiloopai/silmaril-lean/pull/6810), merged on `main` at `265082ef458d6a6a9ed461bdfc1a820624200761`, PR head `0109f03d6707d89e062b74ef03eba6be72754086`):**
   - `ClockedArgv.Thms` ([source][b2a-argv-thms], proof [`ClockedArgv/Decoder.lean`][b2a-argv-proof]):
@@ -240,7 +235,7 @@ outside Stage B2.
   - Axiom audit: [`tests/servers/redis-data/WireClockedAxioms.lean`][b2a-axioms]
     (16 audited theorems; PR #6810 reports only `propext`, `Classical.choice`,
     `Quot.sound`).
-- **Stage B2B ([PR #6813](https://github.com/hiloopai/silmaril-lean/pull/6813), head `4219c70e16976c61286206fd88a8c4d3c967da75` — unmerged):**
+- **Stage B2B ([PR #6813](https://github.com/hiloopai/silmaril-lean/pull/6813), merged on `main` at `8044eff8536db5724dcbefb5305cc01c0b208b5a`, PR head `4219c70e16976c61286206fd88a8c4d3c967da75`):**
   - `WireExec.Clocked.Thms` ([source][b2b-thms], proof [`WireExec/Clocked/Replay.lean`][b2b-proof]):
     all 14 public theorems — `decodeClient_iff`, `decoded_fifo_slots`,
     `decodeHistory_iff`, `runBatch_iff`, `batch_origins`, `batch_snapshot`,
@@ -260,7 +255,7 @@ Only actually observed GitHub Actions jobs at exact heads are listed below:
 | --- | --- | --- | --- |
 | [#6809](https://github.com/hiloopai/silmaril-lean/pull/6809) | MERGED (`c97d35fcba8d17aa77c0847e0f99f28db63b561a`) | `4ad0464727d28cd6fc134761169491e708d65dc3` | `changes` `SUCCESS`, `helpers / helpers` `SUCCESS`, `CI` `SUCCESS`, `CI time budget / budget` `SUCCESS` (`lean`/`probes`/other language jobs `SKIPPED`) |
 | [#6810](https://github.com/hiloopai/silmaril-lean/pull/6810) | MERGED (`265082ef458d6a6a9ed461bdfc1a820624200761`) | `0109f03d6707d89e062b74ef03eba6be72754086` | Run [`46653313480`](https://github.com/hiloopai/silmaril-lean/actions/runs/46653313480): `changes` `SUCCESS`, `helpers / helpers` `SUCCESS`, `lean / check on prove` `SUCCESS`, `CI` `SUCCESS`, `CI time budget / budget` `SUCCESS` (`probes` and other non-applicable jobs `SKIPPED`); `Devin Review` `SUCCESS` |
-| [#6813](https://github.com/hiloopai/silmaril-lean/pull/6813) | OPEN (unmerged, stacked on `codex/redis-clocked-wire-b2a`) | `4219c70e16976c61286206fd88a8c4d3c967da75` | Stacked run [`46653742884`](https://github.com/hiloopai/silmaril-lean/actions/runs/46653742884) (against base `codex/redis-clocked-wire-b2a`, **not** a final `main`-target run): `changes` `SUCCESS`, `helpers / helpers` `SUCCESS`, `lean / check on prove` `SUCCESS`, `CI` `SUCCESS`, `CI time budget / budget` `SUCCESS` (`probes` `SKIPPED`); `Devin Review` `SUCCESS`. Final `main`-target CI and merge pending |
+| [#6813](https://github.com/hiloopai/silmaril-lean/pull/6813) | MERGED (`8044eff8536db5724dcbefb5305cc01c0b208b5a`) | `4219c70e16976c61286206fd88a8c4d3c967da75` | Final `main`-target run [`46657124073`](https://github.com/hiloopai/silmaril-lean/actions/runs/46657124073): `changes` `SUCCESS`, `helpers / helpers` `SUCCESS`, `lean / check on prove` `SUCCESS`, `CI` `SUCCESS`, `CI time budget / budget` `SUCCESS` (`probes` and other non-applicable jobs `SKIPPED`); `Devin Review` `SUCCESS` |
 
 ### 3. Pinned Redis OSS 8.12.0 runtime comparisons (finite empirical checks)
 
@@ -383,8 +378,8 @@ baseline.
 [b2a-ov-thms]: ../../../../Silmaril/Servers/Redis/WireHistory/Clocked/Overlap/Thms.lean
 [b2a-ov-proof]: ../../../../Silmaril/Proofs/Servers/Redis/WireHistory/Clocked/Overlap/Foundation.lean
 [b2a-axioms]: ../../../../tests/servers/redis-data/WireClockedAxioms.lean
-[b2b-defs]: https://github.com/hiloopai/silmaril-lean/blob/4219c70e16976c61286206fd88a8c4d3c967da75/Silmaril/Servers/Redis/WireExec/Clocked/Defs.lean
-[b2b-thms]: https://github.com/hiloopai/silmaril-lean/blob/4219c70e16976c61286206fd88a8c4d3c967da75/Silmaril/Servers/Redis/WireExec/Clocked/Thms.lean
-[b2b-proof]: https://github.com/hiloopai/silmaril-lean/blob/4219c70e16976c61286206fd88a8c4d3c967da75/Silmaril/Proofs/Servers/Redis/WireExec/Clocked/Replay.lean
-[b2b-checks]: https://github.com/hiloopai/silmaril-lean/blob/4219c70e16976c61286206fd88a8c4d3c967da75/Silmaril/Servers/Redis/WireExec/Clocked/Checks.lean
-[b2b-axioms]: https://github.com/hiloopai/silmaril-lean/blob/4219c70e16976c61286206fd88a8c4d3c967da75/tests/servers/redis-data/WireClockedExecAxioms.lean
+[b2b-defs]: ../../../../Silmaril/Servers/Redis/WireExec/Clocked/Defs.lean
+[b2b-thms]: ../../../../Silmaril/Servers/Redis/WireExec/Clocked/Thms.lean
+[b2b-proof]: ../../../../Silmaril/Proofs/Servers/Redis/WireExec/Clocked/Replay.lean
+[b2b-checks]: ../../../../Silmaril/Servers/Redis/WireExec/Clocked/Checks.lean
+[b2b-axioms]: ../../../../tests/servers/redis-data/WireClockedExecAxioms.lean
