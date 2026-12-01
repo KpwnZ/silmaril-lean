@@ -91,18 +91,22 @@ def getLeaf : ∀ {h : Nat}, SparseTree α h → Nat → Option α
     if i < 2 ^ h then l.getLeaf i else r.getLeaf (i - 2 ^ h)
 
 /-- Write value `v` to leaf position `i`, returning the modified tree.
-    Has no effect when `i ≥ 2^h` (the index is out of range). -/
+    Has no effect when `i ≥ 2^h` (the index is at or beyond capacity). -/
 def setLeaf : ∀ {h : Nat}, SparseTree α h → Nat → Option α → SparseTree α h
   | 0,     .leaf _,   0,     v => .leaf v
-  | 0,     .leaf w,   _ + 1, _ => .leaf w     -- out of range: no-op
+  | 0,     .leaf w,   _ + 1, _ => .leaf w     -- out of capacity: no-op
   | h + 1, .vacant,   i,     v =>
     if i < 2 ^ h
     then .node (setLeaf (allVacant α h) i v) (allVacant α h)
-    else .node (allVacant α h) (setLeaf (allVacant α h) (i - 2 ^ h) v)
+    else if i < 2 ^ (h + 1)
+    then .node (allVacant α h) (setLeaf (allVacant α h) (i - 2 ^ h) v)
+    else .vacant                               -- out of capacity: no-op
   | h + 1, .node l r, i,     v =>
     if i < 2 ^ h
     then .node (setLeaf l i v) r
-    else .node l (setLeaf r (i - 2 ^ h) v)
+    else if i < 2 ^ (h + 1)
+    then .node l (setLeaf r (i - 2 ^ h) v)
+    else .node l r                             -- out of capacity: no-op
 
 /-- Map a function `f : α → β` over the `some` values in every leaf,
     preserving `none` leaves and `vacant` nodes. -/
@@ -211,6 +215,10 @@ def occupancyLayout (l : Layout α) : Layout Bool :=
     extent  := l.extent
     tree    := l.tree.occupancy
     hExtent := l.hExtent }
+
+/-- `IsOccupied l i`: position `i` is within the extent and holds a stored value. -/
+def IsOccupied (l : Layout α) (i : Nat) : Prop :=
+  ∃ v, l.lookup i = .occupied v
 
 /-- Extract the tree's leaves for positions `0 ..< extent` as `Option` values. -/
 def toOptionList (l : Layout α) : List (Option α) :=

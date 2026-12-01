@@ -29,6 +29,16 @@ theorem getLeaf_setLeaf_ne {h : Nat} (t : SparseTree α h) (i j : Nat) (v : Opti
     (hne : i ≠ j) : (t.setLeaf i v).getLeaf j = t.getLeaf j :=
   Proofs.Prelude.SparseTree.getLeaf_setLeaf_ne t i j v hne
 
+/-- `getLeaf` returns `none` for indices at or beyond capacity. -/
+theorem getLeaf_ge {h : Nat} (t : SparseTree α h) (i : Nat) (hi : 2 ^ h ≤ i) :
+    t.getLeaf i = none :=
+  Proofs.Prelude.SparseTree.getLeaf_ge t i hi
+
+/-- `setLeaf` is a structural no-op for indices at or beyond capacity. -/
+theorem setLeaf_ge {h : Nat} (t : SparseTree α h) (i : Nat) (v : Option α)
+    (hi : 2 ^ h ≤ i) : t.setLeaf i v = t :=
+  Proofs.Prelude.SparseTree.setLeaf_ge t i v hi
+
 /-- `map f` commutes with `getLeaf`. -/
 theorem getLeaf_map (f : α → β) {h : Nat} (t : SparseTree α h) (i : Nat) :
     (t.map f).getLeaf i = (t.getLeaf i).map f :=
@@ -64,6 +74,11 @@ theorem toOptionList_ofList (items : List α) :
     (Layout.ofList items).toOptionList = items.map some :=
   Proofs.Prelude.SparseTree.toOptionList_ofList items
 
+/-- Building a layout from a list of `Option` values and reading back recovers the list. -/
+theorem toOptionList_ofOptionList (items : List (Option α)) :
+    (Layout.ofOptionList items).toOptionList = items :=
+  Proofs.Prelude.SparseTree.toOptionList_ofOptionList items
+
 /-- The `Fin`-based accessor agrees with `lookup` on in-range positions. -/
 theorem get_eq_lookup (l : Layout α) (i : Fin l.extent) :
     l.get i = match l.lookup i.val with
@@ -91,6 +106,11 @@ theorem occupancyLayout_occupied (l : Layout α) (i : Nat) :
 theorem occupiedPositions_mem_iff (l : Layout α) (i : Nat) :
     i ∈ l.occupiedPositions ↔ ∃ v, l.lookup i = .occupied v :=
   Proofs.Prelude.SparseTree.occupiedPositions_mem_iff l i
+
+/-- A position is in `occupiedPositions` iff `IsOccupied`. -/
+theorem occupiedPositions_mem_IsOccupied (l : Layout α) (i : Nat) :
+    i ∈ l.occupiedPositions ↔ l.IsOccupied i :=
+  Proofs.Prelude.SparseTree.occupiedPositions_mem_IsOccupied l i
 
 /-- A position is past the end iff it equals or exceeds the extent. -/
 theorem lookup_pastEnd_iff (l : Layout α) (i : Nat) :
