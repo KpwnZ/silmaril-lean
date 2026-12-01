@@ -1,6 +1,7 @@
 module
 
-import Silmaril.Formats.Tokenization.Vocabulary.Restriction.Thms
+import Silmaril.Formats.Tokenization.Vocabulary.Restriction.LongestPrefix.Thms
+import all Silmaril.Formats.Tokenization.Literal.Scanner.Defs
 
 /-! # Checked examples of vocabulary restrictions -/
 
@@ -99,5 +100,42 @@ example : ¬ left.Parse mixedPieces [0x41, 0x41, 0x42] := fun h =>
 
 example : ¬ right.Parse mixedPieces [0x41, 0x41, 0x42] := fun h =>
   (by decide : a ∉ right) (h.2 ⟨a, [0x41]⟩ (by decide))
+
+private theorem ambientScanWithMiss :
+    (Compiled.compile ambient).scanLongestPrefix [0xff, 0x41, 0x42] =
+      [⟨[0xff], .unknown⟩, ⟨[0x41, 0x42], .matched 700⟩] := by decide +kernel
+
+-- A miss probes every nonempty prefix before consuming one byte.
+example : (Compiled.compile ambient).longestPrefixQueries [0xff, 0x41, 0x42] =
+    [[0xff, 0x41, 0x42], [0xff, 0x41], [0xff], [0x41, 0x42]] := by decide +kernel
+
+-- Keeping AB suffices for agreement even after removing the ordinary A and B.
+example : (Compiled.compile ambient).scanLongestPrefix [0xff, 0x41, 0x42] =
+    right.compile.scanLongestPrefix [0xff, 0x41, 0x42] := by
+  apply right.scanLongestPrefix_eq_of_retained
+  intro key id member
+  rw [ambientScanWithMiss] at member
+  simp at member
+  obtain ⟨_, rfl⟩ := member
+  exact ⟨ab, rfl, by decide⟩
+
+-- Removing AB changes the deterministic choice, but the split parse still lifts.
+example :
+    (Compiled.compile ambient).scanLongestPrefix [0x41, 0x42] =
+      [⟨[0x41, 0x42], .matched 700⟩] ∧
+    left.compile.scanLongestPrefix [0x41, 0x42] = [⟨[0x41], .matched 7⟩, ⟨[0x42], .matched 17⟩] ∧
+    ∃ source, left.compile.Parse source [0x41, 0x42] ∧
+      source.map (Piece.map (Compiled.embed left.compile_included)) = splitPieces :=
+  ⟨by decide +kernel, by decide +kernel, parse_compile_iff.mpr split_parses⟩
+
+-- EOF and a miss both ignore the stored empty spelling.
+example : left.compile.scanLongestPrefix [] = [] ∧
+    left.compile.longestPrefixQueries [] = [] ∧
+    left.compile.scanLongestPrefix [0xff] = [⟨[0xff], .unknown⟩] ∧
+    left.compile.longestPrefixQueries [0xff] = [[0xff]] := by decide +kernel
+
+-- The special A survives in right but does not participate in the ordinary scan.
+example : right.compile.lookupNat? .special [0x41] = some 47 ∧
+    right.compile.scanLongestPrefix [0x41] = [⟨[0x41], .unknown⟩] := by decide +kernel
 
 end Silmaril.Formats.Tokenization.Vocabulary.Restriction.Examples
