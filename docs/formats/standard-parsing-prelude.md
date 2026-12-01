@@ -125,23 +125,22 @@ interpretation as separate checks. [Icarus Verilog lexer](https://github.com/ste
 | Variable-width integers | **Spec / Exec / Proof** Wasm `UN`/`SN` and `ByteParse.uN`/`sN` give width-bounded LEB128 grammar/reader laws, including the allowed nonminimal encodings. `ThriftCompact` supplies ZigZag inverses and width/mode-specific varint reader laws (`readVarint_ok_iff`, `readSigned_encodeSigned?`). SQLite's format has a separate normal-form round trip. **Outstanding** the Protobuf profile and shared laws for unsigned, signed LEB128, Protobuf two's-complement `int32`/`int64` and ZigZag `sint32`/`sint64`. Specify truncation, overflow, accepted nonminimal encodings, canonical writer images and both forms of round trip per profile. [ByteParse.Thms](../../Silmaril/Parse/ByteParse/Thms.lean), [ThriftCompact.Thms](../../Silmaril/Formats/ThriftCompact/Thms.lean), [SQLite Varint.Normal.Thms](../../Silmaril/Formats/Sqlite/Varint/Normal/Thms.lean), [WebAssembly Core Specification 1.0, §5.2.2](https://www.w3.org/TR/2019/REC-wasm-core-1-20191205/#binary-int), [Protocol Buffers Encoding Guide, “Base 128 Varints” and “Signed Integers”](https://protobuf.dev/programming-guides/encoding/#varints) |
 | Lean quotes | **Exec / Proof** `x86body%` and `x86asm%` provide a compile-time pattern using an existing parser, a bounded profile check and a generated term with kernel-checked evidence. `kbytes_def` gives a related literal-data pattern. **Outstanding** scope rational and p-adic quote notation by value type, radix, precision and domain, including invalid source and negative cases. Use Lean macros or elaboration with ordinary library terms and checked agreements. Scope is library notation without runtime or compiler changes. [x86 notation](../../Silmaril/X86/Assembly/Body/Notation.lean), [checked x86-64 assembly literals](../projects/x86-assembly-literals.md), [KBytes elaboration](../../Silmaril/Prelude/Bytes/Elab/Defs.lean) |
 
-## In-flight increments
+## Verified additions to the historical baseline
 
-These are candidate dependencies. Their public import paths enter the merged
-rows after promotion and checking on `main`.
+These four increments were verified in the ancestry of `main` at the listed
+merge commits. The baseline above retains its original audit commit.
 
-| Open PR | Observable increment |
-| --- | --- |
-| [#6867](https://github.com/hiloopai/silmaril-lean/pull/6867) | Typed/Nat byte-trie vocabulary with ordinary and special namespaces. `create?_erase`, `lookupNat?_rows_iff`, `lookupNat?_create?` and `decodeNat?_erase` relate the catalog and indices. `Compiled.parse_embed`, `Compiled.parse_slice` and `locate_map` cover nonempty ordinary pieces and their spans. The examples check split and whole byte spellings of `é`. The branch still needs dense representation, renumbering, category transport and a deterministic special policy. |
-| [#6863](https://github.com/hiloopai/silmaril-lean/pull/6863) | `PrefixParser Option` specialization with `literal`, `oneOf`, `noneOf`, `take`, fallback from the original input and `many` with a progress check. `orElse_models`, `many_models` and `observe_iff` relate execution to prefix relations, with a relative span and remainder. Successful left choice is final for that call. General EBNF/regex transport and a dispatch/class profile remain open. |
-| [#6865](https://github.com/hiloopai/silmaril-lean/pull/6865) | C99/C11/C17 keyword and punctuator inventories, exact digraph lookup and phase-1 trigraph replacement. `keyword_counts` gives 37/44/44, `punctuator_counts` gives 48 primary spellings plus six digraphs per edition, and `scan_keyword_if` uses the existing literal scanner on `if` and `if7`. Source transcription and Lean inventory checks are separate evidence. A full lexer and the other translation phases remain open. |
-| [#6864](https://github.com/hiloopai/silmaril-lean/pull/6864) | CST for one entire RFC 8259 number token, with `parse_isSome_iff`, `parse_render`, `render_parse` and `denote_parse` for accepted bytes and exact rational value. `parse_isSome_iff_decimal` identifies acceptance with the existing decimal lexer on UTF-8 input. A document-level payload and source-span bridge remains open. |
-| [#6750](https://github.com/hiloopai/silmaril-lean/pull/6750) | Extends the `KDTokens` baseline with `KDTree.prefixByteSum` and checked `tokenSpanToByteSpan?`. The branch includes bounds, length and adjacent-span composition statements. Projection is relative to the stored widths. A source-spelling law is still needed for source byte spans. |
-| [#6686](https://github.com/hiloopai/silmaril-lean/pull/6686) | Proposes byte and packed-leaf views between `KBytes` and `KTokens`. The branch's byte-list and equivalence laws distinguish byte equality from tree equality. |
-| [#6717](https://github.com/hiloopai/silmaril-lean/pull/6717) | Proposes unsigned 16/32/64-bit `KTokens` sequences with checked LE and BE conversions. This is a word storage increment. |
-| [#6733](https://github.com/hiloopai/silmaril-lean/pull/6733) | Proposes packed unsigned word storage with list/index laws and concrete 64-bit pair examples. The general packed-pair correctness proposition is still open on the branch. |
-| [#1138](https://github.com/hiloopai/silmaril-lean/pull/1138) | Proposes fast JSON parser soundness against the RFC wire grammar, with lexeme and prefix traces. Separate from `JsonWire`'s merged acceptance theorem and the JSON demo observations. |
-| [#6753](https://github.com/hiloopai/silmaril-lean/pull/6753) | Adds an x86 annotation layer over the existing body literal. The compile-time example above depends on the merged body notation only. |
+| Change | Public header | Abstract theorems and their scope | Checked examples |
+| --- | --- | --- | --- |
+| [#6863](https://github.com/hiloopai/silmaril-lean/pull/6863), [merge](https://github.com/hiloopai/silmaril-lean/commit/a32e9bfd86f1669fbbf1c02fdf47af905fd0b498) | [Grammar.Prefix.Thms](../../Silmaril/Formats/Grammar/Prefix/Thms.lean) | `orElse_models`, `many_models` and `observe_iff` relate ordered `Option` execution to the prefix relation, including the relative byte span and remainder. | [Prefix.Checks](../../Silmaril/Formats/Grammar/Prefix/Checks.lean) witnesses choice order, remainder and repetition progress. |
+| [#6864](https://github.com/hiloopai/silmaril-lean/pull/6864), [merge](https://github.com/hiloopai/silmaril-lean/commit/2c4a1fb660ae0e1a45d7aff27c0a4f9346b4729d) | [JsonNumbers.Token.Thms](../../Silmaril/Formats/JsonNumbers/Token/Thms.lean) | `parse_isSome_iff`, `parse_render`, `render_parse` and `denote_parse` cover one whole RFC 8259 number token. `parse_isSome_iff_decimal` compares acceptance with the decimal lexer hook on UTF-8 input. | [Token.Checks](../../Silmaril/Formats/JsonNumbers/Token/Checks.lean) checks accepted and rejected spellings. |
+| [#6865](https://github.com/hiloopai/silmaril-lean/pull/6865), [merge](https://github.com/hiloopai/silmaril-lean/commit/33c52890e76e85aa64f1ce488faf42ecb0f71d61) | [Grammar.C.Thms](../../Silmaril/Formats/Grammar/C/Thms.lean), [Grammar.C.Literal.Thms](../../Silmaril/Formats/Grammar/C/Literal/Thms.lean) | C99/C11/C17 inventories cover keyword membership, digraph spelling and phase-1 trigraph replacement. | `keyword_counts` gives 37/44/44 and `punctuator_counts` gives 48 primary spellings plus six digraphs per edition. `scan_keyword_if` checks scanning `if` and `if7`. |
+| [#6867](https://github.com/hiloopai/silmaril-lean/pull/6867), [merge](https://github.com/hiloopai/silmaril-lean/commit/63ad5a5f1bd3e8f7dd3e6ce572f6c94264f2a80c) | [Vocabulary.Parse.Thms](../../Silmaril/Formats/Tokenization/Vocabulary/Parse/Thms.lean) | `create?_erase`, `lookupNat?_rows_iff`, `lookupNat?_create?` and `decodeNat?_erase` connect catalog, typed ID and Nat interfaces. `parse_embed`, `parse_slice` and `locate_map` cover segmentation by nonempty ordinary spellings and their spans. | [Vocabulary.Examples](../../Silmaril/Formats/Tokenization/Vocabulary/Examples.lean) checks split and whole byte spellings of `é`. |
+
+General EBNF/regex transport, a dispatch/class profile, a full C lexer and its
+remaining translation phases, and a document-level JSON number payload and
+source-span bridge remain open. Vocabulary representation and deterministic
+selection gaps are tracked in section A.
 
 The C inventory compares C99 with TC1–TC3, C11 and the unmarked C17 baseline
 in the subsequent marked draft. The relevant clauses are §§5.1.1.2, 5.2.1.1,
@@ -149,10 +148,18 @@ in the subsequent marked draft. The relevant clauses are §§5.1.1.2, 5.2.1.1,
 [WG14 N1570](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf),
 [WG14 N2310](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n2310.pdf)
 
-The vocabulary and grammar PRs above cover specific parts of the outstanding
-rows. The generic existing-parser adapter is parallel work and needs public
-observation and agreement statements. The number-token bridge is specific to
-RFC 8259. Promote each scoped claim when its header and checks are on `main`.
+## Other increments at the historical baseline
+
+These entries record candidate dependencies at the original audit commit.
+
+| PR | Observable increment |
+| --- | --- |
+| [#6750](https://github.com/hiloopai/silmaril-lean/pull/6750) | Extends the `KDTokens` baseline with `KDTree.prefixByteSum` and checked `tokenSpanToByteSpan?`. The branch includes bounds, length and adjacent-span composition statements. Projection is relative to the stored widths. A source-spelling law is still needed for source byte spans. |
+| [#6686](https://github.com/hiloopai/silmaril-lean/pull/6686) | Proposes byte and packed-leaf views between `KBytes` and `KTokens`. The branch's byte-list and equivalence laws distinguish byte equality from tree equality. |
+| [#6717](https://github.com/hiloopai/silmaril-lean/pull/6717) | Proposes unsigned 16/32/64-bit `KTokens` sequences with checked LE and BE conversions. This is a word storage increment. |
+| [#6733](https://github.com/hiloopai/silmaril-lean/pull/6733) | Proposes packed unsigned word storage with list/index laws and concrete 64-bit pair examples. The general packed-pair correctness proposition is still open on the branch. |
+| [#1138](https://github.com/hiloopai/silmaril-lean/pull/1138) | Proposes fast JSON parser soundness against the RFC wire grammar, with lexeme and prefix traces. Separate from `JsonWire`'s merged acceptance theorem and the JSON demo observations. |
+| [#6753](https://github.com/hiloopai/silmaril-lean/pull/6753) | Adds an x86 annotation layer over the existing body literal. The compile-time example above depends on the merged body notation only. |
 
 ## Dependency order and evidence for the checked index
 
@@ -174,19 +181,13 @@ RFC 8259. Promote each scoped claim when its header and checks are on `main`.
    the selected rounding and representation, and connect optimized paths to
    the reference on a stated domain. Canonical renderers and source replay
    each require their own law.
-4. **Checked index and diagrams.** The linked headers above are the current
-   public module index. A Lean aggregate can import independently buildable
-   public headers as they land and check the declared entry points and
-   theorem types. Add a diagram only once its nodes name real declarations
-   and its paths have independently checked commuting statements with the
-   required domains. Use list-lift identity/composition, trie lowering and
-   the ASCII triangle as existing checks. Vocabulary lookup/decode and
-   source-span squares, parser-adapter observations and portable/numeric
-   bridges need their own public theorems first. Follow the repository's
-   header and region rules for proof dependencies. [AGENTS.md](../../AGENTS.md),
-   [regions.toml](../../regions.toml)
+4. **Checked index and diagrams.** The [checked parsing index](parsing-index.md)
+   lists a focused set of public imports and their theorem hypotheses. Its
+   companion check module composes those theorems in typed examples for trie
+   lowering, vocabulary lookup and slices, ordered prefix observation, and
+   JSON number-token acceptance.
 
-The eight merged PRs linked above each record a successful
+The eight PRs cited for the original baseline each record a successful
 `lean / check on prove` job. This is merge evidence for the corresponding
 changes. For a targeted check of the tokenizer and JSON observation roots on
 the pinned toolchain, run the following from the repository root.
