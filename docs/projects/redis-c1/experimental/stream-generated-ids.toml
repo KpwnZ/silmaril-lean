@@ -1,0 +1,57 @@
+release = "8.12.0"
+commit = "215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2"
+reference = "docs/projects/redis-c1/reference.json"
+scope = "semantic-only"
+routed = false
+c_refinement = false
+extends = "Silmaril/Servers/Redis/Data/Stream/Defs.lean"
+observation = ["logical reply or handler error", "key presence and type", "ascending live entries and last-generated ID"]
+outside_observation = ["allocation", "listpack layout", "dirty counters", "notifications", "propagation", "keysizes histograms"]
+
+[sources."src/t_stream.c"]
+sha256 = "d3d669c39a13a8914ab97ad60e850fb4f279314e4acb09573f13712ce2d3f453"
+lines = ["308-322", "349-358", "684-717", "2684-2731", "2808-2918"]
+
+[sources."src/server.c"]
+sha256 = "7f30ba83792e79bbb7d76a493cb33e8b4fcaa60b20add9ae5b23d7cb074fdd9e"
+lines = ["263-277"]
+
+[sources."src/stream.h"]
+sha256 = "166fa8e79cac4a54868da43bdf6d135032ce2f4bc6028aec574d0e71f419c5a0"
+
+[sources."src/commands/xadd.json"]
+sha256 = "9a99c1f02383669f289d687d4024973e91e10f626c0771c62fc46b47f7397f8c"
+
+[sources."tests/unit/type/stream.tcl"]
+sha256 = "a9596c515214054846d130c3ff8d93bdcd0702eaab2d7b70bb43a0b83376b316"
+
+[semantics]
+forms = ["XADD key [NOMKSTREAM] * field value [field value ...]", "XADD key [NOMKSTREAM] <ms>-* field value [field value ...]"]
+time = "Each step takes an explicit logical time `now`: commandTimeSnapshot() cast to uint64. It is unconstrained, so it can stay the same or go backward."
+auto = "If now > last.ms, the ID is now-0. Otherwise it is the successor of the last ID, carrying an all-ones sequence into ms + 1."
+milliseconds = "If ms = last.ms, the ID is ms-(last.seq + 1). Once last.seq is all ones, the reply is the equal-or-smaller error. Otherwise the ID is ms-0, rejected unless ms > last.ms."
+last = "The retained last-generated ID, not the last live entry. A missing key reads as 0-0."
+order = ["type lookup (WRONGTYPE) or NOMKSTREAM null", "exhausted last ID", "derivation and the greater-than-last check"]
+zero = "Only a fully explicit 0-0 is rejected before the lookup. 0-* reaches the type check and yields 0-1 on an empty stream."
+missing = "Without NOMKSTREAM, a missing key always produces a one-entry stream, so no empty key is left behind."
+explicit = "Data.Stream.Command forms run through Data.Stream.step unchanged."
+
+[lean]
+definitions = "Silmaril/Servers/Redis/Data/Stream/Generated/Defs.lean"
+theorems = "Silmaril/Servers/Redis/Data/Stream/Generated/Thms.lean"
+proofs = "Silmaril/Proofs/Servers/Redis/Data/Stream/Generated/Basic.lean"
+checks = "lake build --wfail +Silmaril.Servers.Redis.Data.Stream.Generated.Checks"
+checked = ["step_explicit", "compare_lt_iff", "auto_advance", "milliseconds_advance", "nonzero_of_advance", "execute_xadd_explicit", "step_xadd_missing", "step_xadd_auto", "step_xadd_valid", "error_preserves_store"]
+
+[ordinary_oracle]
+kind = "independent runtime probes"
+compares_lean_output = false
+platform = "linux/amd64"
+image = "docker.io/library/redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"
+checks = "python3 -B tests/servers/redis-data/probe_stream_generated_ids.py"
+groups = ["missing", "wrong_type", "clock", "milliseconds", "exhausted"]
+clock = "The server clock cannot be set. Regression uses last IDs whose milliseconds are ahead of the real clock. `*` on a fresh key is bracketed by TIME readings."
+
+[excluded]
+forms = ["IDMP and IDMPAUTO", "MAXLEN and MINID trimming and LIMIT", "KEEPREF, DELREF and ACKED reference policies", "byte-level ID token decoding"]
+integration = ["StreamArgv grammar", "WireExec and WireHistory replay", "Data.Sequential routing", "MULTI and script time snapshots", "replicated XADD, which is rewritten to an explicit ID"]
