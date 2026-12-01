@@ -20,19 +20,22 @@ Sources (`src/t_stream.c` at 215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2):
 * `streamTrim` (lines 1036-1244) removes the oldest live entries, whole nodes or single
   entries, until `length <= maxlen`. It does not touch `last_id`.
 
-The projection is sound for this fragment. Within the admitted commands (explicit and
-generated XADD, XLEN, XRANGE, XREVRANGE, XDEL, exact XTRIM MAXLEN and the landed
-non-stream data commands), XADD reads only `last_id` and the live entries, the range
-commands and XLEN read only the live entries, and the trim reads only the live count and
-order. Node layout, tombstones, `first_id`, `max_deleted_entry_id` and `entries_added`
-are read only by commands outside the fragment: XINFO, XSETID, consumer groups and
-approximate trimming.
+The projection is an observational claim, not a C refinement. Inside the admitted fragment
+(explicit and generated XADD, XLEN, XRANGE, XREVRANGE, XDEL, exact XTRIM MAXLEN and the
+landed non-stream data commands), Redis itself reads and updates node layout, tombstones,
+`first_id`, `max_deleted_entry_id` and `entries_added`: XADD appends to the last node and
+bumps `entries_added`, XDEL leaves tombstones and raises `max_deleted_entry_id`, and
+`streamTrim` walks nodes and moves `first_id`. None of them is an additional abstract
+observable or state component here: no reply or later result of an admitted command depends
+on them beyond the live entries and `last_id`. Only XINFO, XSETID, consumer groups and
+approximate trimming expose them, and all are outside the fragment.
 
 The model assumes the conditions of `Data.Stream.execute`. A count outside the signed
-64-bit range errors before the lookup. The model leaves out negative counts, which Redis
-rejects with a dedicated error that `Data.Error` does not have. It also leaves out MINID,
-`~`, LIMIT, DELREF and ACKED, consumer groups, trimming options on XADD, the byte grammar,
-dispatch, routing and replay.
+64-bit range errors before the lookup. The model leaves out in-range signed negative counts
+(`-2^63` to `-1`), which Redis rejects with a dedicated error that `Data.Error` does not
+have. A count below `-2^63` fails the signed 64-bit parse with the ordinary range error.
+It also leaves out MINID, `~`, LIMIT, DELREF and ACKED, consumer groups, trimming options
+on XADD, the byte grammar, dispatch, routing and replay.
 -/
 
 @[expose] public section

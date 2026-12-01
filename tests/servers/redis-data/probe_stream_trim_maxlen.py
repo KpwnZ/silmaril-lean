@@ -56,7 +56,7 @@ def state(client, key):
 
 
 def xtrim(client, key, maxlen, *spelling):
-    """`spelling` is `()`, `("=",)`, or adds KEEPREF before or after the strategy."""
+    """`spelling` is `()`, `("=",)`, or either with KEEPREF placed before MAXLEN only."""
     if spelling and spelling[0] == "KEEPREF-first":
         argv = [b"KEEPREF", b"MAXLEN", *map(b, spelling[1:]), b(maxlen)]
     else:
