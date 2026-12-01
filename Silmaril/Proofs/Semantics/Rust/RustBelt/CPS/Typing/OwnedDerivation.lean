@@ -728,6 +728,22 @@ theorem extract_hasty {p : Expr} {slot : Slot} {T rest : OwnedDerivation.Context
     exact product_parts_hasty _ _ _ _ _ (field.mem_iff.mpr List.mem_cons_self)
   | mergeProduct _ _ _ owning => exact owner_hasty owning
 
+private theorem boxed_unique_not_product_part {q : Expr} {κ : Lft} {ty : Layout}
+    (p : Expr) (n off : Nat) (fields : List Layout) :
+    (q, .whole (.unique κ ty)) ∉ productParts p n fields off := by
+  induction fields generalizing off with
+  | nil => simp [productParts]
+  | cons _ _ ih => simp [productParts, ih]
+
+theorem extract_boxed_unique_mem {p : Expr} {κ : Lft} {ty : Layout} {T rest : OwnedDerivation.Context}
+    (take : Extract p (.whole (.unique κ ty)) T rest) :
+    (p, .whole (.unique κ ty)) ∈ T := by
+  cases take with
+  | perm reorder _ => exact reorder.mem_iff.mpr List.mem_cons_self
+  | splitProduct _ _ field _ =>
+    exact (boxed_unique_not_product_part _ _ _ _ (field.mem_iff.mpr List.mem_cons_self)).elim
+  | mergeProduct layout _ _ _ => cases layout
+
 private theorem extract_rest_bound {scope : List String} {p : Expr} {owner : Slot}
     {T rest : OwnedDerivation.Context} (extract : Extract p owner T rest)
     (bound : ∀ a ∈ T, PathBound scope a.1) : ∀ a ∈ rest, PathBound scope a.1 := by
@@ -937,7 +953,7 @@ private theorem case_context_paths {scope : List String} {p : Expr} {owner : Slo
     exact scoped_with_head (.offset bound)
       (scoped_with_head (.offset bound) (scoped_with_head (.offset bound) frame))
 
-private theorem continuation_return {returnTy : Layout} {returnL : LocalCtx} {ret : String} {env : Environment}
+private theorem continuation_return {returnTy : FunctionArgument} {returnL : LocalCtx} {ret : String} {env : Environment}
     {K : LocalTargets} {C : ContCtx GF} (matching : ContinuationsInterp returnL ret env K C returnTy) :
     ∃ k : Value, env.close (.var ret) = k.toExpr ∧ returnEntry returnL k returnTy ∈ C := by
   induction matching with
@@ -946,7 +962,7 @@ private theorem continuation_return {returnTy : Layout} {returnL : LocalCtx} {re
     obtain ⟨k, resolved, member⟩ := ih
     exact ⟨k, resolved, List.mem_cons_of_mem _ member⟩
 
-private theorem continuation_member {returnTy : Layout} {returnL : LocalCtx} {ret : String} {env : Environment}
+private theorem continuation_member {returnTy : FunctionArgument} {returnL : LocalCtx} {ret : String} {env : Environment}
     {K : LocalTargets} {C : ContCtx GF} (matching : ContinuationsInterp returnL ret env K C returnTy)
     {target : LocalTarget} (member : target ∈ K) :
     ∃ k : Value, env.close (.var target.name) = k.toExpr ∧ ownedEntry target.entryL target.slots k ∈ C := by
@@ -958,20 +974,20 @@ private theorem continuation_member {returnTy : Layout} {returnL : LocalCtx} {re
     · obtain ⟨v, value, found⟩ := ih tail
       exact ⟨v, value, List.mem_cons_of_mem _ found⟩
 
-theorem continuation_lookup_interp {returnTy : Layout} {returnL : LocalCtx} {ret name : String} {env : Environment}
+theorem continuation_lookup_interp {returnTy : FunctionArgument} {returnL : LocalCtx} {ret name : String} {env : Environment}
     {K : LocalTargets} {C : ContCtx GF} {entryL : LocalCtx} {n : Nat} {slots : Vector Slot n}
     (matching : ContinuationsInterp returnL ret env K C returnTy) (lookup : K.Lookup name entryL slots) :
     ∃ k : Value, env.close (.var name) = k.toExpr ∧ ownedEntry entryL slots k ∈ C :=
   continuation_member matching (target := ⟨name, entryL, n, slots⟩) lookup
 
-private theorem continuations_extend {returnTy : Layout} {returnL : LocalCtx} {ret : String} {K : LocalTargets}
+private theorem continuations_extend {returnTy : FunctionArgument} {returnL : LocalCtx} {ret : String} {K : LocalTargets}
     {env : Environment} {C : ContCtx GF} (matching : ContinuationsInterp returnL ret env K C returnTy)
     (bindings : Environment) : ContinuationsInterp returnL ret (env ++ bindings) K C returnTy := by
   induction matching with
   | nil resolved => exact .nil (by rw [close_append, resolved, close_value])
   | cons resolved _ ih => exact .cons (by rw [close_append, resolved, close_value]) ih
 
-private theorem continuations_bind {returnTy : Layout} {returnL : LocalCtx} {ret : String} {K : LocalTargets}
+private theorem continuations_bind {returnTy : FunctionArgument} {returnL : LocalCtx} {ret : String} {K : LocalTargets}
     {env : Environment} {C : ContCtx GF} (matching : ContinuationsInterp returnL ret env K C returnTy)
     (target : LocalTarget) (k : Value) (fresh : target.name ∉ env.names) :
     ContinuationsInterp returnL ret (env ++ [(target.name, k)]) (target :: K)
@@ -980,7 +996,7 @@ private theorem continuations_bind {returnTy : Layout} {returnL : LocalCtx} {ret
   rw [close_extend, close_var_fresh env target.name fresh]
   simp [Expr.subst]
 
-theorem continuation_context_interp {returnTy : Layout} {returnL : LocalCtx} {ret : String} {env : Environment}
+theorem continuation_context_interp {returnTy : FunctionArgument} {returnL : LocalCtx} {ret : String} {env : Environment}
     {available required : LocalTargets} {C : ContCtx GF}
     (matching : ContinuationsInterp returnL ret env available C returnTy) (incl : available.Incl required) :
     ∃ D : ContCtx GF, ContinuationsInterp returnL ret env required D returnTy ∧ D ⊆ C := by
@@ -1159,12 +1175,12 @@ theorem call_lifetime_interp (E : ExternalCtx) {required : ExternalCtx} {L : Loc
     iapply Hreturn $$ Htok
 
 theorem call_external_sat {n : Nat} (signature : FunctionSignature n) (E : ExternalCtx) (L : LocalCtx)
-    (inputsLive : signature.borrowLifetimes ⊆ L.map Prod.fst) (fresh : Lft) :
+    (borrowsLive : signature.borrowLifetimes ⊆ L.map Prod.fst) (fresh : Lft) :
     ExternalCtxSat (GF := GF) (callExternal E (L.map Prod.fst) fresh) L (signature.external fresh) := by
   have included : signature.external fresh ⊆ callExternal E (L.map Prod.fst) fresh := by
     intro edge mem
     obtain ⟨κ, member, rfl⟩ := List.mem_map.mp mem
-    exact List.mem_append_left _ (List.mem_map_of_mem (inputsLive member))
+    exact List.mem_append_left _ (List.mem_map_of_mem (borrowsLive member))
   intro q
   iintro _ !> HE
   iapply external_subset included $$ HE
@@ -1205,18 +1221,18 @@ private theorem typed_let_call {n : Nat} (E : ExternalCtx) {required : ExternalC
     (known : .hasty p (Slot.function signature).own ∈ T)
     (available : required ⊆ E)
     (alive : ∀ κ ∈ L.map Prod.fst, CallLifetime L κ required)
-    (inputsLive : signature.borrowLifetimes ⊆ L.map Prod.fst)
+    (borrowsLive : signature.borrowLifetimes ⊆ L.map Prod.fst)
     (extract : TypeCtxExtractCtx E L (callPathInputs signature.interp ps) T rest) :
-    (∀ r : Value, typedBody E L C (.hasty r.toExpr (Slot.whole (.initialized signature.result)).own :: rest)
+    (∀ r : Value, typedBody E L C (.hasty r.toExpr (Slot.whole signature.result.contents).own :: rest)
       (Expr.substBinder (.named out) r.toExpr next)) ⊢
       typedBody E L C T (Typing.letCall p ps (.named out) next) := by
   subst n
-  rw [← packed_box_layout]
+  rw [← packed_box_argument]
   exact type_letcall () E L C T rest p ps (fun _ : Unit => signature.interp) (.named out) next
     closed closedP closedPs known (fun κ mem => call_lifetime_interp E available (alive κ mem))
-    (call_external_sat signature E L inputsLive) extract
+    (call_external_sat signature E L borrowsLive) extract
 
-private theorem typed_under_binder {returnTy : Layout} (E : ExternalCtx) (L : LocalCtx) {returnL : LocalCtx} (ret : String)
+private theorem typed_under_binder {returnTy : FunctionArgument} (E : ExternalCtx) (L : LocalCtx) {returnL : LocalCtx} (ret : String)
     (localCont : LocalTargets) (C : ContCtx GF)
     (env : Environment) (scope : List String) (x : String) (T : OwnedDerivation.Context) (slot : Slot) (next : Expr)
     (names : env.names.Perm scope) (matching : ContinuationsInterp returnL ret env localCont C returnTy)
@@ -1235,7 +1251,7 @@ private theorem typed_under_binder {returnTy : Layout} (E : ExternalCtx) (L : Lo
   rw [interp_extend_cons env x v T slot scope names fresh pathsBound hasty, close_extend] at typed
   exact typed
 
-private theorem typed_continuation_tail {returnTy : Layout} {ret : String} {K : LocalTargets} {returnL : LocalCtx}
+private theorem typed_continuation_tail {returnTy : FunctionArgument} {ret : String} {K : LocalTargets} {returnL : LocalCtx}
     (E : ExternalCtx) (L : LocalCtx) (C : ContCtx GF) (env : Environment) {scope : List String}
     (target : LocalTarget) (T : OwnedDerivation.Context) (next : Expr)
     (names : env.names.Perm scope) (matching : ContinuationsInterp returnL ret env K C returnTy)
@@ -1592,7 +1608,7 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     let target : ContCtxEntry GF := returnEntry returnL k returnTy
     let args : Vector Value target.arity := #v[arg]
     have extract := extract_interp (GF := GF) E returnL env take
-    rw [argValue, ← packed_box_layout] at extract
+    rw [argValue, ← packed_box_argument] at extract
     iapply typed_body_tctx_incl E returnL C extract
     exact typed_body_jump E C target args present
   | @letFunction ret returnL returnTy required L localCont n scope T name calleeRet fn next
@@ -1635,7 +1651,7 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     exact typed_under_binder E L ret localCont C env scope name T (.function signature)
       next names matching pathsBound fresh rfl (tailIH E available C)
   | @letCall ret returnL returnTy required L localCont n scope T rest fn out next signature args
-      fresh labelFresh distinct fnBound bound known alive inputsLive take tail ih =>
+      fresh labelFresh distinct fnBound bound known alive borrowsLive take tail ih =>
     rw [close_let_call env _ _ _ _ names fresh labelFresh distinct]
     have closedP := scope_after env names (path_closed (.var fnBound))
     have closedPs : ∀ p ∈ (args.toList.map Expr.var).map env.close, p.Closed [] := by
@@ -1649,19 +1665,21 @@ theorem body_typed_with_locals {ret returnL scope T e localCont L returnTy requi
     have extract := extract_inputs_frame_interp (GF := GF) E L env take
     rw [← call_paths_interp signature env args] at extract
     iapply typed_let_call E L C _ _ _ _ (by simp) signature out (env.close next)
-      (close_for_binder env out names (body_closed tail)) closedP closedPs memFn available alive inputsLive extract
-    exact typed_under_binder E L ret localCont C env scope out rest (.whole (.initialized signature.result))
+      (close_for_binder env out names (body_closed tail)) closedP closedPs memFn available alive borrowsLive extract
+    exact typed_under_binder E L ret localCont C env scope out rest (.whole signature.result.contents)
       next names matching (inputs_frame_bound take pathsBound) fresh rfl (ih E available C)
   | @forgetFunction ret returnL returnTy required L localCont n scope T rest p e signature take tail ih =>
     have extract := extract_interp (GF := GF) E L env take
     iapply typed_body_tctx_incl E L C (tctx_incl_trans E L extract (tctx_drop_head E L _ _))
     exact ih E available C env names matching (extract_rest_bound take pathsBound)
 
-theorem body_typed {ret scope T e L} (derivation : Body ret L scope T e) (E : ExternalCtx)
+theorem body_typed {ret scope T e L returnTy required}
+    (derivation : Body ret L scope T e [] L returnTy required) (E : ExternalCtx)
     (k : Value) (env : Environment) (names : env.names.Perm scope)
-    (retValue : env.close (.var ret) = k.toExpr) (pathsBound : ∀ a ∈ T, PathBound scope a.1) :
-    ⊢ typedBody E L [returnEntry (GF := GF) L k] (Context.interp env T) (env.close e) :=
-  body_typed_with_locals derivation E (by simp) _ env names (.nil retValue) pathsBound
+    (retValue : env.close (.var ret) = k.toExpr) (pathsBound : ∀ a ∈ T, PathBound scope a.1)
+    (available : required ⊆ E := by simp) :
+    ⊢ typedBody E L [returnEntry (GF := GF) L k returnTy] (Context.interp env T) (env.close e) :=
+  body_typed_with_locals derivation E available _ env names (.nil retValue) pathsBound
 
 theorem main_typed {ret : String} {e : Expr} (derivation : MainDerivation ret e) :
     TypedVal (GF := GF) (.recursive .anon [.named ret] e (body_closed (derivation static))) mainType := by
