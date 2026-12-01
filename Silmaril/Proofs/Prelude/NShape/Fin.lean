@@ -37,11 +37,12 @@ private def toNFin_toNShape_aux :
   | .leaf => by simp [NShape.toNFin, NFinShape.toNShape]
   | .node cs => by
       simp only [NShape.toNFin, NFinShape.toNShape]
-      congr 1
-      rw [← List.ofFn_get cs]
-      apply congrArg (@List.ofFn NShape cs.length)
-      funext i
-      exact toNFin_toNShape_aux (cs.get i)
+      apply congrArg NShape.node
+      calc List.ofFn (fun i : Fin cs.length => ((cs.get i).toNFin).toNShape)
+          = List.ofFn cs.get :=
+              congrArg (@List.ofFn NShape cs.length)
+                (by funext i; exact toNFin_toNShape_aux (cs.get i))
+        _ = cs := List.ofFn_get cs
 termination_by s => s
 decreasing_by
   simp_wf
@@ -121,28 +122,7 @@ theorem preorder_length_eq_nodeCount (t : NFinShape) :
 
 -- ---------------------------------------------------------------------------
 -- Extent preservation: toNFin and toNShape both preserve extent
--- NShape is a nested inductive, so toNFin_extent uses a WFR recursive def.
 -- ---------------------------------------------------------------------------
-
-/-- `NShape.toNFin` preserves the DFS leaf count. -/
-private def toNFin_extent_aux :
-    ∀ s : NShape, s.toNFin.extent = s.extent
-  | .leaf => by simp [NShape.toNFin, NFinShape.extent, NShape.extent]
-  | .node cs => by
-      simp only [NShape.toNFin, NFinShape.extent, NShape.extent]
-      rw [← List.ofFn_get cs, List.map_ofFn, Function.comp_def]
-      congr 1
-      apply congrArg (@List.ofFn Nat cs.length)
-      funext i
-      exact toNFin_extent_aux (cs.get i)
-termination_by s => s
-decreasing_by
-  simp_wf
-  have h := List.sizeOf_lt_of_mem (List.getElem_mem i.isLt)
-  omega
-
-theorem toNFin_extent (s : NShape) : s.toNFin.extent = s.extent :=
-  toNFin_extent_aux s
 
 /-- `NFinShape.toNShape` preserves the DFS leaf count. -/
 theorem toNShape_extent (t : NFinShape) : t.toNShape.extent = t.extent := by
@@ -152,5 +132,10 @@ theorem toNShape_extent (t : NFinShape) : t.toNShape.extent = t.extent := by
     simp only [NFinShape.toNShape, NShape.extent, NFinShape.extent]
     rw [List.map_ofFn, Function.comp_def]
     exact congrArg List.sum (congrArg List.ofFn (funext ih))
+
+/-- `NShape.toNFin` preserves the DFS leaf count
+(derived from `toNShape_extent` via the round-trip identity `toNFin_toNShape`). -/
+theorem toNFin_extent (s : NShape) : s.toNFin.extent = s.extent := by
+  rw [← toNShape_extent s.toNFin, toNFin_toNShape]
 
 end Silmaril.Proofs.Prelude.NShape.Fin
