@@ -119,7 +119,7 @@ def srcSig : Sig := ⟨SExprTok⟩
 def tgtSig : Sig := ⟨Fin 3⟩
 
 /-- The renaming morphism in `Sig`. -/
-def renaming : srcSig ⟶ tgtSig := ⟨toFin3⟩
+def renamingHom : srcSig ⟶ tgtSig := ⟨toFin3⟩
 
 /-- The source model: graph family for `encSExpr`. -/
 def srcModel : Model srcSig := ⟨graph encSExpr⟩
@@ -127,9 +127,9 @@ def srcModel : Model srcSig := ⟨graph encSExpr⟩
 /-- The target model: graph family for `encFin3`. -/
 def tgtModel : Model tgtSig := ⟨graph encFin3⟩
 
-/-- Reduct of the target model along `renaming` equals the source model. -/
-theorem reduct_eq : Model.reduct renaming tgtModel = srcModel := by
-  show (⟨tgtModel.family ∘ renaming.rename⟩ : Model srcSig) = srcModel
+/-- Reduct of the target model along `renamingHom` equals the source model. -/
+theorem reduct_eq : Model.reduct renamingHom tgtModel = srcModel := by
+  show (⟨tgtModel.family ∘ renamingHom.rename⟩ : Model srcSig) = srcModel
   congr 1
   funext t bs
   show (bs = encFin3 (toFin3 t)) = (bs = encSExpr t)
@@ -147,10 +147,10 @@ def φClose : Sen srcSig := ([.Close], [0x29])
 def φDot   : Sen srcSig := ([.Open, .Dot, .Close], [0x28, 0x2E, 0x29])
 
 /-- `srcModel` satisfies the single open-paren sentence. -/
-example : Sat srcModel φOpen := rfl
+example : Sat srcModel φOpen := ⟨[0x28], [], rfl, rfl, rfl⟩
 
 /-- `srcModel` satisfies the single close-paren sentence. -/
-example : Sat srcModel φClose := rfl
+example : Sat srcModel φClose := ⟨[0x29], [], rfl, rfl, rfl⟩
 
 /-- `srcModel` satisfies `"(.)"`.
 Proof: explicit split witnesses for each `lift` existential. -/
@@ -204,30 +204,30 @@ theorem consumeList_sat_iff (tokens : List SExprTok) (input : Bytes) :
 
 /-! ## Semantic consequence: concatenation -/
 
-/-- Spelling `"("` then `")"` concatenates to `"()"` (via `lift_append`). -/
+/-- Spelling `"("` then `")"` concatenates to `"()"`.
+Direct term-mode proof: `h₁ = [0x28]`, `h₂ = [0x29]`, `tail = []`. -/
 theorem open_close_concat :
-    lift (graph encSExpr) [.Open, .Close] [0x28, 0x29] := by
-  rw [show [.Open, .Close] = [.Open] ++ [.Close] from rfl, lift_append]
-  exact ⟨[0x28], [0x29], rfl, rfl, rfl⟩
+    lift (graph encSExpr) [.Open, .Close] [0x28, 0x29] :=
+  ⟨[0x28], [0x29], rfl, ⟨[0x29], [], rfl, rfl, rfl⟩, rfl⟩
 
 /-- `seqComp` decomposition: `lift (graph encSExpr) [.Open, .Close]` splits as
-the sequential composition of the two single-token graphs. -/
+the sequential composition of the two single-token lifted families. -/
 example :
     lift (graph encSExpr) [.Open, .Close] =
-      seqComp (graph encSExpr .Open) (graph encSExpr .Close) :=
+      seqComp (lift (graph encSExpr) [.Open]) (lift (graph encSExpr) [.Close]) :=
   lift_append_seqComp (graph encSExpr) [.Open] [.Close]
 
 /-! ## Satisfaction condition across signatures -/
 
-/-- `tgtModel` satisfies `Sen.map renaming φ` iff `srcModel` satisfies `φ`.
+/-- `tgtModel` satisfies `Sen.map renamingHom φ` iff `srcModel` satisfies `φ`.
 Direct consequence of `sat_map_iff` and `reduct_eq`. -/
 theorem sat_rename_iff (φ : Sen srcSig) :
-    Sat tgtModel (Sen.map renaming φ) ↔ Sat srcModel φ := by
-  rw [sat_map_iff renaming tgtModel φ, reduct_eq]
+    Sat tgtModel (Sen.map renamingHom φ) ↔ Sat srcModel φ := by
+  rw [sat_map_iff renamingHom tgtModel φ, reduct_eq]
 
 /-- Concretely for `φDot`: `tgtModel` satisfies the renamed `"(.)"` sentence
 iff `srcModel` does (which we already know). -/
-example : Sat tgtModel (Sen.map renaming φDot) :=
+example : Sat tgtModel (Sen.map renamingHom φDot) :=
   (sat_rename_iff φDot).mpr
     ⟨[0x28], [0x2E, 0x29], rfl, ⟨[0x2E], [0x29], rfl, ⟨[0x29], [], rfl, rfl, rfl⟩, rfl⟩, rfl⟩
 
@@ -260,14 +260,14 @@ def unitSig : Sig := ⟨Unit⟩
 def colHom : boolSig ⟶ unitSig := ⟨fun _ => ()⟩
 
 /-- The premise: `false` claims byte spelling `[1]`. -/
-def gammaA : Set (Sen boolSig) := {([false], [1 : UInt8])}
+def gammaA : Set (Sen boolSig) := {([false], [(1 : UInt8)])}
 
 /-- The conclusion: `true` claims byte spelling `[1]`. -/
-def phiA : Sen boolSig := ([true], [1 : UInt8])
+def phiA : Sen boolSig := ([true], [(1 : UInt8)])
 
 /-- After collapsing, premise and conclusion are the same B-sentence. -/
 theorem col_eq :
-    (corridor colHom).sen phiA = (corridor colHom).sen ([false], [1 : UInt8]) := by
+    (corridor colHom).sen phiA = (corridor colHom).sen ([false], [(1 : UInt8)]) := by
   simp [corridor, Sen.map, colHom]
 
 /-- `col(Γ) ⊨_B col(φ)` — trivially, since `col(φ) ∈ col(Γ)`. -/
@@ -278,23 +278,22 @@ theorem collapse_B_entails :
   intro M hM
   apply hM
   rw [col_eq]
-  exact ⟨([false], [1 : UInt8]), rfl, rfl⟩
+  exact ⟨([false], [(1 : UInt8)]), rfl, rfl⟩
 
 /-- A model that accepts `false` → `[1]` but not `true` → `[1]`. -/
 def contraModel : Model boolSig :=
-  ⟨fun tok bs => tok = false ∧ bs = [1 : UInt8]⟩
+  ⟨fun tok bs => tok = false ∧ bs = [(1 : UInt8)]⟩
 
-/-- `contraModel` satisfies the premise `⟨[false], [1]⟩`. -/
-theorem contraModel_sat_gamma : Sat contraModel ([false], [1 : UInt8]) := by
-  show lift contraModel.family [false] [1]
-  rw [lift_singleton]
-  exact ⟨rfl, rfl⟩
+/-- `contraModel` satisfies the premise `⟨[false], [(1 : UInt8)]⟩`.
+Direct term-mode proof: `head = [(1 : UInt8)]`, `tail = []`. -/
+theorem contraModel_sat_gamma : Sat contraModel ([false], [(1 : UInt8)]) :=
+  ⟨[(1 : UInt8)], [], ⟨rfl, rfl⟩, rfl, rfl⟩
 
-/-- `contraModel` does not satisfy the conclusion `phiA = ⟨[true], [1]⟩`. -/
+/-- `contraModel` does not satisfy the conclusion `phiA = ⟨[true], [(1 : UInt8)]⟩`.
+Unfolds `Sat` to `lift`, destructs the existential, extracts `true = false`. -/
 theorem contraModel_not_sat_phi : ¬ Sat contraModel phiA := by
-  simp only [Sat, phiA, lift_singleton, contraModel]
-  intro ⟨h, _⟩
-  exact absurd h (by decide)
+  intro ⟨_, _, hprop⟩
+  exact absurd hprop.1.1 (by decide)
 
 /-- **Entailment reflection fails**: `¬ Γ ⊨_A φ`, witnessed by `contraModel`. -/
 theorem collapse_A_not_entails :
