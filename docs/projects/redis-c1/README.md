@@ -54,17 +54,16 @@ documentation, image and module identities are in [reference.json](reference.jso
 - The experimental typed choice-trace VM replays completed HGETALL and counted SPOP calls
   with explicit reply-order and sampling witnesses. [Profile](experimental/typed-choice-trace.md) ·
   [Evidence shard](experimental/typed-choice-trace.toml)
-- **[Post-#6564 / #6579 coverage reconciliation](reconciliation.md)** reconciles
-  this pinned `8.12.0` baseline against `main` (`20a301221b`; last Redis merge
-  `#6579` at `1bae0f41ae`), separating formal models, argv grammars, wire
-  drivers, typed histories/EXEC (including A1 `#6305` and cumulative A2 Phases
-  1–11: `#6349` foundation, `#6379` keyspace, `#6404` dense bitmaps, `#6439`
-  dense `BITPOS`/`BITOP`, `#6459` score-free sorted sets, `#6480` bounded
-  explicit-ID streams, `#6503` sparse arrays + `ResponseAdapter`, `#6527`
-  remaining typed hash routes, `#6541` adapter-backed packed bitfields, `#6564`
-  bounded `PFADD`, and `#6579` bounded `LCS` across all 14 sequential shards vs.
-  earlier profiles), runnable VMs, empirical probes, upstream refinement, and
-  the staged `ZADD`/`ZCOUNT`/`ZMSCORE`/`ZSCORE` wire admission plan.
+- **[Final coverage reconciliation (post-#6615 / #6647 / #6792)](reconciliation.md)**
+  reconciles this pinned `8.12.0` baseline against `main` (`13a1241e2a`; last
+  Redis merge `#6792` at `a463eb1677`), separating formal models (**150 / 468**,
+  including standalone `#6783` `PFCOUNT`/`PFMERGE`, plus `#6788` HLL histogram
+  and `#6791` generated `XADD` IDs), raw argv parsers (**125** = **113** wired
+  + **12** unwired), wire framing/drivers, typed histories/clean `EXEC`
+  (**111** unbatched / **113** clean `EXEC` incl. `MULTI`/`EXEC` across all 14
+  sequential shards via `WireHistory.SortedAdd`/`WireExec.SortedAdd`), runnable
+  VMs, finite empirical checks, unproved C refinement (**0 / 150**), and the
+  recommended clocked `Data.Store` key-expiry + session next phase.
 - [Experimental architecture, composition, and coverage guide](experimental/architecture-and-coverage.md)
   traces binary framing through typed handlers to client histories and compares
   consistency and composition boundaries (historical snapshot at `a5d72da9e`;
@@ -88,8 +87,9 @@ documentation, image and module identities are in [reference.json](reference.jso
   [packed-bitfield wire replay](experimental/wire-packed-bitfields.md),
   [bounded PFADD wire replay](experimental/wire-hyperloglog.md),
   [bounded LCS wire replay](experimental/wire-lcs.md),
-  [sorted-set score reads](experimental/wire-sorted-scores.md), and
-  [exact ZCOUNT replay](experimental/wire-sorted-count.md).
+  [sorted-set score reads](experimental/wire-sorted-scores.md),
+  [exact ZCOUNT replay](experimental/wire-sorted-count.md), and
+  [exact integer ZADD replay](experimental/wire-sorted-add.md).
 - Sequential `Data.Store` binding shards (14 reconciled by
   [reconcile_sequential.py](experimental/reconcile_sequential.py)):
   [foundation](data-bindings.toml), [strings](data-bindings-strings.toml),
