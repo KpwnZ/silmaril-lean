@@ -52,15 +52,15 @@ abbrev decodeClient (limits : Limits) :=
 abbrev Decodes (limits : Limits) :=
   DecodesWithAt limits.maxBulkLen (WireHistory.Clocked.Decodes limits)
 
-inductive Action where
-  | command (request : Request)
+inductive Action (Req : Type := Request) where
+  | command (request : Req)
   | multi
-  | enqueue (request : Request)
+  | enqueue (request : Req)
   | exec
   deriving DecidableEq, Repr
 
 /-- The outer order includes each queue acknowledgment. -/
-def frames (client : Nat) (log : Decoded Request) : History Action :=
+def frames {Req : Type} (client : Nat) (log : Decoded Req) : History (Action Req) :=
   log.before.map (Invocation.map .command) ++
     (log.batch.elim [] fun batch =>
       invoke client batch.multi .multi :: batch.queued.map (Invocation.map .enqueue) ++
@@ -77,17 +77,22 @@ instance (clients : List ClientLog) : Decidable (ClientOrder clients) := by
   unfold ClientOrder ClientLog.inOrder
   infer_instance
 
-def Framed (limits : Limits) (clients : List ClientLog) (history : History Action) : Prop :=
+def FramedWith {Req : Type} (decodes : Nat → Bytes → Layout → Decoded Req → Prop)
+    (clients : List ClientLog) (history : History (Action Req)) : Prop :=
   ClientOrder clients ∧ ∃ logs,
     List.Forall₂ (fun log calls => ∃ decoded,
-      Decodes limits log.client log.bytes log.layout decoded ∧ calls = frames log.client decoded)
+      decodes log.client log.bytes log.layout decoded ∧ calls = frames log.client decoded)
       clients logs ∧ history = logs.flatten
 
-def decodeHistory (limits : Limits) (clients : List ClientLog) : Option (History Action) := do
+def decodeHistoryWith {Req : Type} (decode : ClientLog → Option (Decoded Req))
+    (clients : List ClientLog) : Option (History (Action Req)) := do
   if ClientOrder clients then
-    let logs ← clients.mapM fun log => (decodeClient limits log).map (frames log.client)
+    let logs ← clients.mapM fun log => (decode log).map (frames log.client)
     return logs.flatten
   else none
+
+abbrev Framed (limits : Limits) := FramedWith (Decodes limits)
+abbrev decodeHistory (limits : Limits) := decodeHistoryWith (decodeClient limits)
 
 abbrev Input := WireHistory.Clocked.Event (Invocation Action)
 
@@ -135,17 +140,19 @@ def Session.start (db : Database) : Session := ⟨db, fun _ => none⟩
 def Session.setQueue (s : Session) (client : Nat) (queue : Option (History Request)) : Session :=
   { s with pending := fun c => if c = client then queue else s.pending c }
 
-/-- Track the origins from outer frame events in arrival order. Advances, samples
-and frames from other clients leave this projection unchanged. -/
+/-- Track the origins from outer frames in arrival order for one client. -/
+def Action.queueCall {Req : Type} (client : Nat) (fifo : Option (History Req))
+    (call : Invocation (Action Req)) : Option (History Req) :=
+  if call.client = client then
+    match call.command with
+    | .multi => some []
+    | .enqueue request => fifo.map (· ++ [call.map fun _ => request])
+    | .exec => none
+    | .command _ => fifo
+  else fifo
+
 def queueFrame (client : Nat) (fifo : Option (History Request)) : Input → Option (History Request)
-  | .call call =>
-    if call.client = client then
-      match call.command with
-      | .multi => some []
-      | .enqueue request => fifo.map (· ++ [call.map fun _ => request])
-      | .exec => none
-      | .command _ => fifo
-    else fifo
+  | .call call => Action.queueCall client fifo call
   | _ => fifo
 
 structure Observation where
