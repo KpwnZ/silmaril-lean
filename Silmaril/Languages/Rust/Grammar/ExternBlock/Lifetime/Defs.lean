@@ -99,18 +99,40 @@ inductive ForeignLifetimePredicatePrefix :
       (outlives : ForeignLifetimeBoundsPrefix [',', ';'] afterName bounds rest) :
       ForeignLifetimePredicatePrefix trees ⟨name, bounds⟩ rest
 
+/-- One unraw `for`, exactly one unadorned lifetime binder, a subject type,
+and one bare trait identifier. Only the type and identifier are delegated. -/
+inductive ForeignWherePredicatePrefix
+    (ty : List TokenTree → Ty → List TokenTree → Prop)
+    (ident : List TokenTree → Ident → List TokenTree → Prop) :
+    List TokenTree → ForeignWherePredicate → List TokenTree → Prop where
+  | lifetime {trees rest : List TokenTree} {value : ForeignLifetimePredicate}
+      (head : ForeignLifetimePredicatePrefix trees value rest) :
+      ForeignWherePredicatePrefix ty ident trees (.lifetime value) rest
+  | ranked {forSpan openAngle closeAngle colon : Span} {lt gt colonSpacing : Spacing}
+      {trees subjectInput boundInput rest : List TokenTree}
+      {binder : ForeignLifetime} {subject : Ty} {bound : Ident}
+      (binding : ForeignLifetimePrefix true trees binder
+        (.leaf closeAngle (.punct '>' gt) :: subjectInput))
+      (type : ty subjectInput subject (.leaf colon (.punct ':' colonSpacing) :: boundInput))
+      (traitName : ident boundInput bound rest) :
+      ForeignWherePredicatePrefix ty ident
+        (.leaf forSpan (.word "for") :: .leaf openAngle (.punct '<' lt) :: trees)
+        (.ranked ⟨forSpan, openAngle, binder, closeAngle, subject, colon, bound⟩) rest
+
 /-- An optional `where` after parameters and return type. The semicolon is a
 terminal of the clause and remains in the suffix. -/
-inductive ForeignLifetimeWherePrefix :
+inductive ForeignWherePrefix
+    (ty : List TokenTree → Ty → List TokenTree → Prop)
+    (ident : List TokenTree → Ident → List TokenTree → Prop) :
     List TokenTree → Option ForeignLifetimeWhere → List TokenTree → Prop where
   | omitted {trees : List TokenTree}
       (noWhere : ∀ span rest, trees ≠ .leaf span (.word "where") :: rest) :
-      ForeignLifetimeWherePrefix trees none trees
+      ForeignWherePrefix ty ident trees none trees
   | written {whereSpan semi : Span} {spacing : Spacing} {trees rest : List TokenTree}
-      {values : List (ForeignLifetimeEntry ForeignLifetimePredicate)}
-      (list : ForeignLifetimeList ForeignLifetimePredicatePrefix [';'] ','
+      {values : List (ForeignLifetimeEntry ForeignWherePredicate)}
+      (list : ForeignLifetimeList (ForeignWherePredicatePrefix ty ident) [';'] ','
         (trees.length + 1) trees values (.leaf semi (.punct ';' spacing) :: rest)) :
-      ForeignLifetimeWherePrefix (.leaf whereSpan (.word "where") :: trees)
+      ForeignWherePrefix ty ident (.leaf whereSpan (.word "where") :: trees)
         (some ⟨whereSpan, values⟩) (.leaf semi (.punct ';' spacing) :: rest)
 
 end Silmaril.Languages.Rust.Grammar

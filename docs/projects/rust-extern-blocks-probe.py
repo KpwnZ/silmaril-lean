@@ -138,6 +138,39 @@ def probe_extern_remainders(output):
     probe("file type alias and tuple struct", "type Alias = u8; pub struct S(pub Alias);", output)
 
 
+def probe_ranked_predicates(output):
+    member = "fn f<'a>(#[allow(unused)] _: &'a u8) -> u8 where for<'λ> &'λ u8: Copy, 'a: 'static,;"
+    block = "unsafe extern { " + member + " fn next(); }"
+    for placement, source in [
+        ("file", block + " struct Tail;"),
+        ("inline module", "mod m { " + block + " struct Tail; }"),
+        ("local statement", "fn outer() { " + block + " let _tail = (); }"),
+    ]:
+        probe("mixed ranked and lifetime predicates in " + placement, source, output)
+    probe("resolved custom bare trait",
+          "trait Rel {} impl Rel for &u8 {} unsafe extern { fn f() where for<'a> &'a u8: Rel; }",
+          output)
+    probe("rustc admits multiple ranked binders and trait bounds outside the Lean profile",
+          "unsafe extern { fn f() where for<'a, 'b> (&'a u8, &'b u8): Copy + Send; }", output)
+    probe("ranked predicate without colon", "unsafe extern { fn f() where for<'a> &'a u8 Copy; }",
+          output, parse_error="found `Copy`")
+    probe("unresolved ranked trait", "unsafe extern { fn f() where for<'a> &'a u8: Absent; }",
+          output, later_error="E0405")
+    probe("foreign body with ranked predicate", "unsafe extern { fn f() where for<'a> &'a u8: Copy {} }",
+          output, later_error="incorrect function inside `extern` block")
+    for binder in ["T", "const N: usize"]:
+        probe("foreign function generic restriction: " + binder,
+              f"unsafe extern {{ fn f<{binder}>() where for<'a> &'a u8: Copy; }}",
+              output, metadata_error="E0044")
+        probe("unstable ranked binder: " + binder,
+              f"unsafe extern {{ fn f() where for<{binder}> u8: Copy; }}",
+              output, metadata_error="E0658")
+    obligation = "unsafe extern { fn f() where for<'a> &'a core::cell::Cell<u8>: Send; }"
+    probe("unsatisfied ranked obligation in declaration alone", obligation, output)
+    probe("unsatisfied ranked obligation at use (never linked or run)",
+          obligation + " pub fn check() { unsafe { f() } }", output, metadata_error="E0277")
+
+
 def probe_lifetime_headers(output, cross_targets):
     block = (
         "unsafe extern \"C\" { #[allow(unused)] pub safe fn f<#[allow(unused)] 'λ, "
@@ -526,6 +559,7 @@ def main():
         probe_foreign_parameter_attrs(output)
         probe_extern_remainders(output)
         probe_lifetime_headers(output, args.cross_targets)
+        probe_ranked_predicates(output)
         probe_variadics(output)
         probe_abi_literals(output, args.cross_targets)
         probe_inner_attributes(output)

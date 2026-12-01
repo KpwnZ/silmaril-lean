@@ -102,13 +102,30 @@ structure ForeignLifetimePredicate where
   name : ForeignLifetime
   bounds : ForeignLifetimeBounds
 
-/-- A written `where` with lifetime predicates. Entry separators are commas. -/
+/-- A selected higher-ranked predicate: one unadorned lifetime binder, a
+shared type, and one bare trait identifier. -/
+structure ForeignRankedPredicate where
+  forSpan : Span
+  openAngle : Span
+  binder : ForeignLifetime
+  closeAngle : Span
+  subject : Ty
+  colon : Span
+  bound : Ident
+
+/-- The two admitted predicate forms in a foreign `where` clause. -/
+inductive ForeignWherePredicate where
+  | lifetime (predicate : ForeignLifetimePredicate)
+  | ranked (predicate : ForeignRankedPredicate)
+
+/-- A written `where` with source-ordered predicates. Entry separators are commas.
+The name is retained from the lifetime-only header profile. -/
 structure ForeignLifetimeWhere where
   whereSpan : Span
-  predicates : List (ForeignLifetimeEntry ForeignLifetimePredicate)
+  predicates : List (ForeignLifetimeEntry ForeignWherePredicate)
 
-/-- A foreign function signature with optional lifetime-only clauses. Its
-semicolon is on `ForeignItem`. -/
+/-- A foreign function signature with optional lifetime parameters and a
+selected `where` clause. Its semicolon is on `ForeignItem`. -/
 structure ForeignFnHeader where
   keywordSpan : Span
   name : Ident

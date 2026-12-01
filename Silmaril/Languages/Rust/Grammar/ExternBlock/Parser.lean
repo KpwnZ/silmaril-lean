@@ -132,7 +132,7 @@ private def parseForeignFunction (allowVariadic : Bool) (eofByte : Nat) (keyword
   let (params, marker) ← parseForeignParams parsers closeParen.startByte children.length [] children
   checkForeignVariadicAbi allowVariadic marker
   let (returnType, rest) ← parseForeignReturnType parsers eofByte rest
-  let (lifetimeWhere, rest) ← parseForeignLifetimeWherePrefix eofByte rest
+  let (lifetimeWhere, rest) ← parseForeignWherePrefix eofByte (parsers.ty eofByte) (parsers.ident eofByte) rest
   match rest with
   | .leaf semiSpan (.punct ';' _) :: suffix =>
     return (.function ⟨keywordSpan, name, openParen, closeParen, params, returnType, marker,
