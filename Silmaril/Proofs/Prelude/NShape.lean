@@ -72,7 +72,7 @@ theorem preorder_head (s : NShape) : s.preorder.head? = some s := by
   cases s <;> simp [NShape.preorder]
 
 /-- `preorder` has length equal to `nodeCount`. -/
-private def preorder_length_eq_nodeCount_aux :
+private theorem preorder_length_eq_nodeCount_aux :
     ∀ s : NShape, s.preorder.length = s.nodeCount
   | .leaf => by simp [NShape.preorder, NShape.nodeCount]
   | .node cs => by
