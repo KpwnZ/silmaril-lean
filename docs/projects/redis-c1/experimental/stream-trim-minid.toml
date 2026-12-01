@@ -1,0 +1,91 @@
+release = "8.12.0"
+commit = "215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2"
+reference = "docs/projects/redis-c1/reference.json"
+scope = "semantic-only"
+routed = false
+c_refinement = false
+extends = "Silmaril/Servers/Redis/Data/Stream/Trim/Defs.lean"
+state = "Data.Store with the existing group-free Data.Stream.Value (live entries, last-generated ID). No parallel state."
+observation = ["logical reply or handler error", "key presence and type", "ascending live entries and last-generated ID"]
+outside_observation = ["rax node and listpack layout", "tombstones", "first_id", "max_deleted_entry_id", "entries_added", "allocation", "dirty counters", "notifications", "propagation and approximate-trim rewriting", "keysizes histograms"]
+
+[sources."src/t_stream.c"]
+sha256 = "d3d669c39a13a8914ab97ad60e850fb4f279314e4acb09573f13712ce2d3f453"
+lines = ["684-717", "1036-1244", "1276-1464", "2684-2732", "5615-5652"]
+
+[sources."src/commands/xtrim.json"]
+sha256 = "08d72487582a8ccb7c3d0883b62a2000b9ebf6af4381fc9127b73149e60de1b2"
+
+[sources."src/stream.h"]
+sha256 = "166fa8e79cac4a54868da43bdf6d135032ce2f4bc6028aec574d0e71f419c5a0"
+
+[projection]
+claim = "Observational projection, not a C refinement (c_refinement = false), the same as exact MAXLEN. Within the admitted sequential fragment Redis internally reads and updates node layout, tombstones, first_id, max_deleted_entry_id and entries_added, but as far as the cited source and the probes show, none of them is an additional abstract observable or state component: no reply or later result of an admitted command depends on them beyond live entries and last_id."
+fragment = ["XADD explicit, * and <ms>-* (with NOMKSTREAM)", "XLEN", "XRANGE", "XREVRANGE", "XDEL", "XTRIM MAXLEN [=] n", "XTRIM MINID [=] id", "landed non-stream Data commands"]
+last_id = "streamTrim never writes s->last_id, also with TRIM_STRATEGY_MINID and a cutoff above it. XADD derives and checks IDs against last_id only (streamAppendItem lines 684-717)."
+metadata = "MINID reads each node's last ID, which may be a tombstone, to decide whole-node removal, and otherwise walks entries, tombstones included, until the first ID at or above the cutoff. xtrimCommand also computes max_deleted_entry_id for MINID; with exact trimming it is not used for a rewrite. These internals become observable only through XINFO, XSETID, consumer-group lag, the approximate-trim rewrite and approximate trimming, all outside the fragment."
+basis = ["source reading of the cited lines", "probe group `layout`: identical observations for stream-node-max-entries 1, 2, 7 and 100, with tombstones at and between cutoffs", "probe group `tombstones`: cutoffs equal to tombstoned IDs"]
+
+[semantics]
+forms = ["XTRIM key MINID id", "XTRIM key MINID = id"]
+typed = "TrimMinID.Command.xtrimMinID key cutoff, cutoff : Data.Stream.ID (two UInt64 components). Implicit and = are one typed form. Every Trim.Command runs through Trim.step unchanged."
+cutoff = "Any typed ID is admitted, 0-0 and 2^64-1-2^64-1 included. The typed command has no range or parse error."
+policy = "Default reference policy (KEEPREF). With no consumer groups KEEPREF only removes entries; the parser sets KEEPREF when no policy is given. Explicit KEEPREF is probed only before MINID (KEEPREF MINID [=] id) and is not decoded."
+order = ["ID token parse before the key lookup (byte syntax, not modeled)", "missing key: integer 0, nothing created", "non-stream: WRONGTYPE", "no live entry below the cutoff: integer 0, no write", "otherwise remove the live prefix strictly below the cutoff, reply its length"]
+retention = "Entries equal to the cutoff stay. The key is never deleted: a cutoff above every live entry leaves an empty stream that keeps its last-generated ID. DEL then removes it."
+later_xadd = "Later XADD (explicit, * and <ms>-*) checks against the retained last-generated ID, not the cutoff: an explicit ID below an earlier cutoff but above last_id is accepted."
+
+[parser]
+status = "probed, not modeled"
+source = "streamParseStrictIDOrReply(c, argv, &minid, missing_seq = 0, seq_given = NULL), lines 1331 and 2684-2732"
+error = "ERR Invalid stream ID specified as stream command argument, before the key lookup, also on missing and non-stream keys"
+rejected = ["-", "+", "*", "<ms>-*", "empty token", "leading - (as in -1)", "<ms>- with an empty sequence", "a second - (as in 5-1-1)", "non-digits", "a component above 2^64-1", "tokens longer than 127 bytes", "a lone ~ in the ID position (MINID ~ and MINID = ~)"]
+accepted = ["<ms>-<seq>", "abbreviated <ms> decodes to <ms>-0", "0 and 0-0", "2^64-1-2^64-1", "strtoull leniency: leading zeros and leading whitespace in the <ms> component (002, a 127-byte zero-padded 2, \" 2\"), and a leading + in either component (+2, 2-+5)"]
+basis = "The rejected and accepted lists are exactly the tokens probe group `parser` sends, each as MINID token and MINID = token, on a stream and on a missing key. Leading zeros and whitespace in the sequence component are not probed."
+source_reading = "Not probed, from lines 1316-1336 only: a = directly after MINID is consumed as the exact-trim marker only when at least one more argument follows (moreargs >= 2). So a lone = as the final argument (XTRIM key MINID =) reaches the ID parser as the token and is rejected, and in MINID = = the second = is the token and is rejected."
+distinction = "The typed cutoff is the decoded ID. Which byte tokens reach it is recorded by probe group `parser` and is not a Lean claim."
+
+[lean]
+definitions = "Silmaril/Servers/Redis/Data/Stream/TrimMinID/Defs.lean"
+theorems = "Silmaril/Servers/Redis/Data/Stream/TrimMinID/Thms.lean"
+proofs = "Silmaril/Proofs/Servers/Redis/Data/Stream/TrimMinID/Basic.lean"
+checks = "lake build --wfail +Silmaril.Servers.Redis.Data.Stream.TrimMinID.Checks"
+prefix = ["Value.trimMinID_split", "Value.below_of_mem_removed", "Value.mem_trimMinID", "Value.trimMinID_eq_filter"]
+transition = ["step_xtrim", "step_xtrim_cases"]
+reply = ["step_xtrim_missing", "step_xtrim_noop", "step_xtrim", "Value.minIDRemoved_eq_takeWhile", "Value.minIDRemoved_eq_countP"]
+validity = ["Value.valid_trimMinID", "step_xtrim_valid"]
+retention = ["Value.trimMinID_lastGenerated", "step_xtrim_lastGenerated", "step_xtrim_candidate", "Value.trimMinID_of_lastGenerated_lt", "Value.trimMinID_min", "Value.trimMinID_of_not_below"]
+error = ["step_xtrim_wrongType", "step_xtrim_error", "error_preserves_store"]
+compatibility = ["step_base", "Value.trimMinID_eq_trimMaxLen", "step_xtrim_eq_maxLen"]
+regressions = ["missing at 0-0 and the maximum ID", "wrong type at 0-0 and the maximum ID (WRONGTYPE at every cutoff is theorem step_xtrim_wrongType)", "no-op at 0-0, at 1-0 (a typed ID below the first entry), at an equal first ID, and on an empty stream at the maximum ID", "threshold equality and lexicographic order", "cutoffs equal to tombstoned IDs", "full trim at and above the last-generated ID with key retention", "maximum cutoff keeps an entry at the maximum ID, then XADD * is exhausted", "explicit, * and <ms>-* XADD after a cutoff above the last-generated ID", "exact MAXLEN unchanged", "timed schedule mixing XADD, MINID, MAXLEN, XDEL and reads"]
+
+[ordinary_oracle]
+kind = "independent runtime probes"
+compares_lean_output = false
+platform = "linux/amd64"
+image = "docker.io/library/redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"
+checks = "python3 -B tests/servers/redis-data/probe_stream_trim_minid.py"
+groups = ["missing", "wrong_type", "parser", "noop", "threshold", "tombstones", "layout", "full", "later_xadd", "schedule"]
+spellings = ["MINID id", "MINID = id", "KEEPREF MINID id", "KEEPREF MINID = id"]
+
+# Per form: what the Lean proof covers and what the upstream probe observed. A probe never
+# runs the Lean model, and a proof never decodes bytes.
+[forms."XTRIM key MINID id"]
+typed = "xtrimMinID key cutoff"
+proof = ["prefix", "transition", "reply", "validity", "retention", "error", "compatibility"]
+probe = ["missing", "wrong_type", "parser", "noop", "threshold", "tombstones", "layout", "full", "later_xadd", "schedule"]
+
+[forms."XTRIM key MINID = id"]
+typed = "xtrimMinID key cutoff"
+proof = ["prefix", "transition", "reply", "validity", "retention", "error", "compatibility"]
+probe = ["missing", "wrong_type", "parser", "noop", "threshold", "tombstones"]
+
+[forms."XTRIM key KEEPREF MINID [=] id"]
+typed = "not decoded; the policy is the default"
+proof = []
+probe = ["missing", "wrong_type", "noop", "threshold", "tombstones"]
+
+[omitted]
+recorded_not_modeled = ["ID token decoding and its error (probe group parser). Data.Error has no invalid-stream-ID constructor for a typed command, and adding a byte decoder is a StreamArgv change."]
+forms = ["~ approximate trimming", "LIMIT", "DELREF and ACKED", "explicit KEEPREF after the ID", "consumer groups and reference preservation", "XADD MAXLEN/MINID trimming options", "MAXLEN and MINID together", "byte-level argument decoding, option order and repeated options"]
+integration = ["StreamArgv grammar", "WireExec and WireHistory replay", "Data.Sequential routing", "MULTI and scripts", "replicated or AOF XTRIM"]
