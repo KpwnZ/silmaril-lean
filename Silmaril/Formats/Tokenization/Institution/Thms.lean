@@ -83,8 +83,9 @@ theorem Sen.map_id {A : Sig} (φ : Sen A) : Sen.map (𝟙 A) φ = φ := by
 theorem Sen.map_comp {A B C : Sig} (σ : A ⟶ B) (τ : B ⟶ C) (φ : Sen A) :
     Sen.map (σ ≫ τ) φ = Sen.map τ (Sen.map σ φ) := by
   obtain ⟨tokens, bs⟩ := φ
-  -- (σ ≫ τ).rename is definitionally `τ.rename ∘ σ.rename`; `List.map_map.symm` closes the goal.
-  exact Prod.ext List.map_map.symm rfl
+  -- (σ ≫ τ).rename is definitionally `τ.rename ∘ σ.rename`.
+  -- Provide explicit args to avoid failing implicit unification on the composition.
+  exact Prod.ext (List.map_map τ.rename σ.rename tokens).symm rfl
 
 /-- The room of a tokenizer signature: token sequences, families (discrete), `Sat`. -/
 def room (A : Sig) : Room.{0, 1, 1} :=
