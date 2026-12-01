@@ -13,6 +13,15 @@ Advances explicitly supply monotone representable times. Samples explicitly name
 a key, use the current time and have no reply. Time and samples occupy their
 own positions in the schedule. Replay is deterministic for these inputs.
 
+`Lifetime.Expiry.roundSeconds` is total on Lean's mathematical natural numbers.
+For a live key with a deadline, agreement with the pinned Redis C `TTL` reply
+requires remaining milliseconds ≤ `INT64_MAX - 500`. For `EXPIRETIME`, the same
+bound applies to the absolute deadline in milliseconds. Redis adds 500 in signed
+`long long` before dividing by 1000. `PTTL` and `PEXPIRETIME` return milliseconds
+without that addition.
+[Pinned expiry query helper](https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/expire.c#L882-L904)
+[Supported boundary probe](https://github.com/hiloopai/silmaril-lean/pull/6809)
+
 Invocation/return positions describe completed calls and constrain client program
 order. They do not measure clock time or constrain cross-client real-time order.
 This is a model with supplied time and samples, without a wall-clock scheduler or
