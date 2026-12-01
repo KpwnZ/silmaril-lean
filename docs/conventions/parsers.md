@@ -64,6 +64,8 @@ specification without an explicit soundness/completeness theorem:
 | **Relational syntax / codec spec** | `SyntaxRel.{Abstract,Yield,Spell,Render,Recognize,Lowering}`, `EncRel` | `Silmaril.Formats.SyntaxRel.Thms`, `Silmaril.Encoding.Codec` | Relations over `Bytes`, `CST`, `Token`, `AST` | Separating CST vs. AST ambiguity, proving parser soundness/completeness and printer policies. |
 | **Token family & prefix consumer** | `Tokenization.{Family,lift,Postfix,Count,consumeLiteral,consumeList}` | `Silmaril.Formats.Tokenization.Thms` | `Token → List UInt8 → Option (List UInt8)` vs. `Postfix` | Specifying token spellings, prefix consumption, and literal encoder alignment. |
 | **Nondeterministic / stateful prefix parser** | `Tokenization.Parser`, `StateParser`, `TokenListRel` | `Silmaril.Formats.Tokenization.MonadicThms`, `StatefulRelThms` | `List UInt8 → List (α × List UInt8)` (ordered, duplicates kept) | Composing prefix consumers monadically (`LawfulMonad`) or tracking ambiguity/state without collapsing to `Option`. |
+| **Ordered `Option` byte-prefix combinators** | `Grammar.Prefix.{Parser,Spec,Models,observe}` | `Silmaril.Formats.Grammar.Prefix.Thms` | `PrefixParser Option α` (`List UInt8 → Option (α × List UInt8)`); positionless failure | Ordered first-match byte-prefix combinators (`literal`, `satisfy`, `oneOf`, `noneOf`, `take`, `bind`, `orElse`, `many`) with exact `Models` specs and suffix-checked `observe`. |
+| **Typed byte-trie vocabulary & relational segmentation** | `Tokenization.Vocabulary.{Catalog,Compiled,Piece}` | `Silmaril.Formats.Tokenization.Vocabulary.Thms`, `Silmaril.Formats.Tokenization.Vocabulary.Parse.Thms` | Two checked `ByteTrie` namespaces (`.ordinary`/`.special`) + relational `Compiled.Parse` | Sparse checked ID catalogs with exact full-key byte lookup (`lookup?`, `lookupBytesLike?`) and policy-free relational byte segmentation over nonempty ordinary spellings. |
 | **Executable binary cursor/window parser** | `ByteParse.{Parser,Grammar,GrammarE}` | `Silmaril.Parse.ByteParse.Thms` | `ByteArray → (stop pos : Nat) → Res α` | Fast, zero-copy binary decoders with sized sub-windows (`sized`), LEB128, tagged unions, and `grammar_lawful`. |
 | **Staged full-input text reader (+ CST)** | `JsonWire.{parse?,parseCst?,Concrete}`, `JsonDemo.parse`, `SExpReader.{read,readPrefix}` | `Silmaril.Formats.JsonWire.Thms`, `JsonDemo.Defs`, `SExp.Reader.Thms` | Whole `Bytes` / `List UInt8` / lexer state `σ` → `Option`/`Except` AST or certified `Concrete` CST | Text formats where UTF-8 validation, lexical delimiters, trivia/spans, and whole-input EOI checks must be proved end to end. |
 | **Dictionary literal scanner** | `Tokenization.Literal.Scanner.{scanBy,scanChars,scanBytes}` | `Silmaril.Formats.Tokenization.Literal.Scanner.Thms` | `CharTrie`/`ByteTrie` + `List Char`/`Bytes` → lossless `List (Token _ τ)` | Lossless keyword/punctuation scanning with longest-prefix punctuation probes, query traces, and optional whitespace filtering. |
@@ -89,6 +91,23 @@ where naive equivalences fail.
   - `Parser.tokenList` lifts sequentially (`tokenList_append`, `tokenList_sound`, `tokenList_complete`),
     and `tokenListRel_iff_mem_tokenListUpdate` / `tokenListRel_iff_mem_tokenList` bridge the
     Prop-level inductive relation `TokenListRel` to executable `StateParser` membership.
+- **`Tokenization.Family` ↔ `Grammar.Prefix.Spec` and `observe`**
+  ([`Silmaril/Formats/Grammar/Prefix/Defs.lean`](../../Silmaril/Formats/Grammar/Prefix/Defs.lean),
+  [`Thms.lean`](../../Silmaril/Formats/Grammar/Prefix/Thms.lean)):
+  `Spec.ofPrefix` lifts any `Tokenization.Family` via `Postfix` into `Grammar.Prefix.Spec`;
+  `literal_models`, `satisfy_models`, `oneOf_models`, `noneOf_models`, `take_models`, `bind_models`,
+  `orElse_models`, and `many_models` establish exact `Models` correspondence; `observe_iff`
+  certifies that `observe p input = some result` checks `input.drop stop = rest` (rejecting
+  fabricated remainders) and witnesses an exact split `input = consumed ++ result.rest` at
+  `result.stop = consumed.length`.
+- **Typed byte-trie vocabulary ↔ `Tokenization.Family` / `BytesLike` / `Scanner.Located`**
+  ([`Silmaril/Formats/Tokenization/Vocabulary/Defs.lean`](../../Silmaril/Formats/Tokenization/Vocabulary/Defs.lean),
+  [`Thms.lean`](../../Silmaril/Formats/Tokenization/Vocabulary/Thms.lean),
+  [`Parse/Thms.lean`](../../Silmaril/Formats/Tokenization/Vocabulary/Parse/Thms.lean)):
+  `Compiled.lookup?_eq_some_iff` equates qualified trie lookup with `v.family kind`;
+  `lookupBytesLike?_eq` lifts exact lookup to any `[BytesLike α] [BytesLike.BytesToList α] [BytesLike.Functional α]`;
+  row-preserving `Included` lifts lookup (`lookup?_embed`) and relational segmentation (`parse_embed`);
+  and `Compiled.parse_slice` connects `Compiled.Parse` to `Scanner.locate` half-open byte intervals.
 - **Tokenization ↔ `BytesLike` (explicit named adapter, never global):**
   `Tokenization.toBytesLike R` and `toBytesToList`
   ([`Silmaril/Formats/Tokenization/BytesLike.lean`](../../Silmaril/Formats/Tokenization/BytesLike.lean))
@@ -151,6 +170,11 @@ assume a loop terminates on nullable productions:
 - `SExpReader.Lexer.next` guards every `L.step` with `L.size rest < L.size s`, returning `.error`
   if a token fails to shrink the state; this yields total fuel-bounded execution without fuel ever
   causing spurious failure (`readPrefix_iff`).
+- `Grammar.Prefix.many` ([`Silmaril/Formats/Grammar/Prefix/Defs.lean`](../../Silmaril/Formats/Grammar/Prefix/Defs.lean),
+  `many_models`): repeats greedily and requires `rest.length < input.length` on every successful
+  step, failing (`none`) if the body succeeds without consuming input (witnessed by
+  `many (literal []) [97] = none` in
+  [`Silmaril/Formats/Grammar/Prefix/Checks.lean`](../../Silmaril/Formats/Grammar/Prefix/Checks.lean)).
 - `Literal.Scanner.scanBy` always consumes at least one symbol per step, even on unknown misses
   (`scanBy_nonempty`).
 
@@ -201,9 +225,23 @@ Do not silently bake disambiguation, greediness, or single-answer assumptions in
   `Literal.Scanner.greedy_extension_changes_scan` proves that adding `">="` to a dictionary
   containing `">"` and `"="` changes the tokenization of `">="`. Conservative extension requires
   preserving misses at every actually probed key (`scanChars_extension` over `charQueries`).
-- **Declarative grammars refuse greedy semantics:** `Formats.Grammar.Ebnf.Derives` treats
-  `alternative` as nondeterministic union and `repetition` as finite concatenation, never ordered
-  PEG choice or greedy munch.
+- **Ordered `Option` choice vs. list-valued `Tokenization.Parser` vs. unordered `Ebnf.Derives`:**
+  in `Grammar.Prefix.orElse` (`orElse_models`), a failed left branch retries the right branch at
+  the original input, but once the left branch succeeds, a later `bind` failure does **not**
+  backtrack to the right branch. [`Silmaril/Formats/Grammar/Prefix/Checks.lean`](../../Silmaril/Formats/Grammar/Prefix/Checks.lean)
+  witnesses this exact boundary on `[97, 98, 99]`:
+  `bind (orElse (literal [97]) (fun () => literal [97, 98])) (fun _ => literal [99])` returns `none`,
+  whereas both `Tokenization.Parser` (`allHeaders` + `literal [99]`) and `Ebnf.Derives` succeed via
+  the longer alternative.
+- **Declarative grammars and relational vocabularies refuse segmentation/choice policy:**
+  - `Formats.Grammar.Ebnf.Derives` treats `alternative` as nondeterministic union and `repetition`
+    as finite concatenation, never ordered PEG choice or greedy munch.
+  - `Tokenization.Vocabulary.Compiled.Parse`
+    ([`Silmaril/Formats/Tokenization/Vocabulary/Parse/Defs.lean`](../../Silmaril/Formats/Tokenization/Vocabulary/Parse/Defs.lean))
+    witnesses complete segmentations by nonempty `.ordinary` spellings only (while full-key lookup
+    also admits empty keys and `.special` rows): it gives no priority among segmentations (no
+    BPE/greedy/longest-match rule), defines no `.special`-token policy, and is relational rather
+    than an executable tokenizer.
 - **Acceptance verdicts refuse to conflate liveness and safety:** in `Silmaril.Semantics.Accept`
   ([`docs/accept.md`](../accept.md)), `neverRejects_not_subset_acceptsSome` separates safety
   ("never rejects") from existential acceptance ("some run accepts").
@@ -221,6 +259,10 @@ Do not silently bake disambiguation, greediness, or single-answer assumptions in
   and proved in [`Silmaril/Formats/JsonWire/Grammar/Thms.lean`](../../Silmaril/Formats/JsonWire/Grammar/Thms.lean).
 - **Relational syntax & printer-policy witness:** see
   [`Silmaril/Formats/JsonDemo/SyntaxRel/Thms.lean`](../../Silmaril/Formats/JsonDemo/SyntaxRel/Thms.lean).
+- **Ordered byte-prefix combinators & contrast with list/EBNF parsing:** see
+  [`Silmaril/Formats/Grammar/Prefix/Checks.lean`](../../Silmaril/Formats/Grammar/Prefix/Checks.lean).
+- **Typed byte-trie vocabularies & relational segmentation:** see
+  [`Silmaril/Formats/Tokenization/Vocabulary/Examples.lean`](../../Silmaril/Formats/Tokenization/Vocabulary/Examples.lean).
 - **Tokenization & literal scanner demos:** see
   [`Silmaril/Formats/Tokenization/Examples/SExpr.lean`](../../Silmaril/Formats/Tokenization/Examples/SExpr.lean),
   [`Silmaril/Formats/Tokenization/LispDemo/Examples.lean`](../../Silmaril/Formats/Tokenization/LispDemo/Examples.lean),
@@ -228,40 +270,47 @@ Do not silently bake disambiguation, greediness, or single-answer assumptions in
 
 ### Verification commands
 
-Check the cited parser, grammar, and tokenization headers and witnesses with the pinned toolchain:
+Check the cited parser, grammar, and tokenization headers and witnesses with the pinned toolchain
+(using `+Module` targeting for individual modules):
 
 ```sh
 lake build --wfail \
-  Silmaril.Parse.ByteParse.Thms \
-  Silmaril.Formats.Grammar.Thms \
-  Silmaril.Formats.SyntaxRel.Thms \
-  Silmaril.Formats.Tokenization.Thms \
-  Silmaril.Formats.Tokenization.MonadicThms \
-  Silmaril.Formats.Tokenization.StatefulRelThms \
-  Silmaril.Formats.Tokenization.BytesLike \
-  Silmaril.Formats.Tokenization.Literal.Scanner.Thms \
-  Silmaril.Formats.JsonWire.Thms \
-  Silmaril.Formats.JsonDemo.SyntaxRel.Thms \
-  Silmaril.Formats.SExp.Reader.Thms \
-  Silmaril.Formats.Lemon.Semantics.Thms \
-  Silmaril.Encoding.Codec
+  +Silmaril.Parse.ByteParse.Thms \
+  +Silmaril.Formats.Grammar.Thms \
+  +Silmaril.Formats.Grammar.Prefix.Thms \
+  +Silmaril.Formats.Grammar.Prefix.Checks \
+  +Silmaril.Formats.SyntaxRel.Thms \
+  +Silmaril.Formats.Tokenization.Thms \
+  +Silmaril.Formats.Tokenization.MonadicThms \
+  +Silmaril.Formats.Tokenization.StatefulRelThms \
+  +Silmaril.Formats.Tokenization.BytesLike \
+  +Silmaril.Formats.Tokenization.Literal.Scanner.Thms \
+  +Silmaril.Formats.Tokenization.Vocabulary.Thms \
+  +Silmaril.Formats.Tokenization.Vocabulary.Parse.Thms \
+  +Silmaril.Formats.Tokenization.Vocabulary.Examples \
+  +Silmaril.Formats.JsonWire.Thms \
+  +Silmaril.Formats.JsonDemo.SyntaxRel.Thms \
+  +Silmaril.Formats.SExp.Reader.Thms \
+  +Silmaril.Formats.Lemon.Semantics.Thms \
+  +Silmaril.Encoding.Codec
 ```
 
 ## 6. Gaps and open proposals
 
-- **Gap — no generic maximal-munch byte lexer in `Silmaril.Formats.Tokenization`:** as documented
-  in [`Silmaril/Formats/Tokenization/LispDemo/Thms.lean`](../../Silmaril/Formats/Tokenization/LispDemo/Thms.lean),
-  the `Tokenization` core provides byte denotation (`Family`/`lift`) and token-sequence consumption
-  (`consumeList`), not a general lexer recovering unknown token boundaries from arbitrary bytes.
-  (`Literal.Scanner.scanBytes` covers UTF-8 dictionary scanning specifically; format readers like
-  `JsonWire` and `SExpReader` supply dialect-specific lexers.)
-- **Gap — no general bridge between `Formats.Grammar.Ebnf.System` and executable `ByteParse.Grammar`:**
-  the two serve different niches (unbiased declarative CFGs over arbitrary terminals vs. binary
-  `ByteArray` cursor combinators with `Wasm.Binary` specs) and have no merged compiler or
-  equivalence theorem between them.
-- **Gap — no shared ordered byte-prefix grammar combinator or typed byte-trie vocabulary layer on
-  `main`:** formats currently build either on `ByteParse` (for binary cursors), `Tokenization.Parser`
-  (nondeterministic list monad), `Literal.Scanner` (UTF-8 dictionary trie), or bespoke recursive
-  descent. **Proposal:** any future ordered byte-prefix combinator layer should state explicit
-  progress, remainder, and disambiguation/non-interference laws (matching Section 4) rather than
-  claiming equivalence with unordered `Ebnf.Derives`.
+- **Gap — no generic executable maximal-munch / BPE byte tokenizer in `Silmaril.Formats.Tokenization`:**
+  as documented in [`Silmaril/Formats/Tokenization/LispDemo/Thms.lean`](../../Silmaril/Formats/Tokenization/LispDemo/Thms.lean)
+  and [`Silmaril/Formats/Tokenization/Vocabulary/Parse/Defs.lean`](../../Silmaril/Formats/Tokenization/Vocabulary/Parse/Defs.lean),
+  `Tokenization` provides byte denotation (`Family`/`lift`), token-sequence consumption
+  (`consumeList`), exact full-key typed byte-trie lookup (`Vocabulary.Compiled.lookup?`), and
+  policy-free relational segmentation (`Vocabulary.Compiled.Parse`), not a general executable
+  segmentation algorithm recovering token boundaries under a priority policy (such as BPE or
+  longest-match over raw arbitrary bytes). (`Literal.Scanner.scanBytes` covers UTF-8 dictionary
+  scanning specifically; format readers like `JsonWire` and `SExpReader` supply dialect-specific
+  lexers.)
+- **Gap — no general bridge between `Formats.Grammar.Ebnf.System` and executable `ByteParse.Grammar`
+  or `Grammar.Prefix.Parser`:** `Ebnf.Derives` is an unbiased nondeterministic CFG specification,
+  `ByteParse.Grammar` targets binary `ByteArray` cursors with `Wasm.Binary` specs, and
+  `Grammar.Prefix.Parser` fixes ordered `Option` choice with no backtracking across `bind` (Section
+  4.5). No general compiler or equivalence theorem connects `Ebnf.System` to either executable layer;
+  **Proposal:** any future bridge from `Ebnf.System` to `Grammar.Prefix.Parser` must state explicit
+  disjointness/determinism hypotheses rather than asserting general equivalence.

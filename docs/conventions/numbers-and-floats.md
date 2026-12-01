@@ -24,12 +24,15 @@ floating-point representations and operations in Silmaril.
 
 ## 2. Recommended default
 
-1. **Numeric tokens / source CSTs:** keep the verbatim spelling (or byte span) at the lexical/CST
-   layer, and decode to an exact decimal or rational (`Silmaril.Numeric.DecimalText.Finite` /
-   `Value` in [`Silmaril/Numeric/DecimalText.lean`](../../Silmaril/Numeric/DecimalText.lean), or
-   `Silmaril.Formats.JsonWire.Decimal` in
-   [`Silmaril/Formats/JsonWire/Ast/Defs.lean`](../../Silmaril/Formats/JsonWire/Ast/Defs.lean))
-   before applying any target rounding or range policy.
+1. **Numeric tokens / source CSTs:** keep the verbatim spelling (or checked component CST) at the
+   lexical layer — for RFC 8259 JSON number lexemes, use `Silmaril.Formats.JsonNumbers.Token`
+   ([`Silmaril/Formats/JsonNumbers/Token/Defs.lean`](../../Silmaril/Formats/JsonNumbers/Token/Defs.lean),
+   [`Thms.lean`](../../Silmaril/Formats/JsonNumbers/Token/Thms.lean)) — and lower to an exact
+   decimal or rational (`Silmaril.Formats.JsonWire.Decimal` in
+   [`Silmaril/Formats/JsonWire/Ast/Defs.lean`](../../Silmaril/Formats/JsonWire/Ast/Defs.lean), or
+   `Silmaril.Numeric.DecimalText.Finite` / `Value` in
+   [`Silmaril/Numeric/DecimalText.lean`](../../Silmaril/Numeric/DecimalText.lean)) before applying
+   any target rounding or range policy.
 2. **Exact mathematical values:** use `Nat`, `Int`, or Mathlib `ℚ` (for exact binary/dyadic
    intermediates before destination rounding, `Silmaril.Numeric.Ieee754.Conformance.dyadic` /
    `value?` in [`Silmaril/Numeric/Ieee754/Exact.lean`](../../Silmaril/Numeric/Ieee754/Exact.lean)
@@ -49,7 +52,8 @@ floating-point representations and operations in Silmaril.
 
 | Layer / need | Choice | Header import | Key guarantee / trade-off |
 | --- | --- | --- | --- |
-| Verbatim numeric lexeme / CST (keep radix, suffix, formatting) | `JsonWire.Cst`, `JsonDemo.Value.number`, `Languages.Rust.LiteralKind` | `Silmaril.Formats.JsonWire.Defs`, `JsonDemo.Defs`, `Languages.Rust.Token.Defs` | Zero loss of source spelling; rounding/overflow policy is deferred to semantics. |
+| Checked RFC 8259 number-token CST (whole byte lexeme) | `Formats.JsonNumbers.Token.{parse?,render,toDecimal,denote}` | `Silmaril.Formats.JsonNumbers.Token.Thms` | Retains every RFC §6 spelling field (sign, integer/fraction digits, exponent marker case, sign, leading zeros); exact round-trip (`render_parse`, `parse_render`); lowers to `JsonWire.Decimal` without expanding `10^e`. |
+| Verbatim numeric lexeme / CST (format-specific spans, radices, suffixes) | `JsonWire.Cst`, `JsonDemo.Value.number`, `Languages.Rust.LiteralKind` | `Silmaril.Formats.JsonWire.Defs`, `JsonDemo.Defs`, `Languages.Rust.Token.Defs` | Zero loss of source spelling; rounding/overflow policy is deferred to semantics. |
 | Exact decimal text parsing retaining `-0` and `±inf`/`nan` | `Numeric.DecimalText.{Finite,Value,parse}` | `Silmaril.Numeric.DecimalTextProperties` | Exact `ℚ` magnitude + separate `negative : Bool`; no binary FP dependency. |
 | JSON numeric subset / profile languages | `Formats.JsonNumbers.{rfc,integerToken,integralNumber,boundedInteger,int64,uint64,safeInteger,binary64Integer}` | `Silmaril.Formats.JsonNumbers.Thms` | Explicitly separates lexical integer form from exact integer value and binary64 exactness. |
 | Fixed-width integer storage & float↔int boundary | `Numeric.Integer`, `IntFormat` | `Silmaril.Numeric.Integer`, `Silmaril.Numeric.Integer.Conversion` | Lossless `BitVec` storage; separates checked (`ofInt?`/`fromFloat?`), wrapping (`ofIntWrapping`), and saturating (`ofIntSaturating`/`fromFloatSaturating`); direct integer→float rounding. |
@@ -65,6 +69,18 @@ floating-point representations and operations in Silmaril.
 
 Never collapse lexical spelling into numeric equality:
 
+- **Checked RFC 8259 number-token CST vs. exact decimal vs. rational value**
+  ([`Silmaril/Formats/JsonNumbers/Token/Defs.lean`](../../Silmaril/Formats/JsonNumbers/Token/Defs.lean),
+  [`Thms.lean`](../../Silmaril/Formats/JsonNumbers/Token/Thms.lean),
+  [`Checks.lean`](../../Silmaril/Formats/JsonNumbers/Token/Checks.lean)):
+  `JsonNumbers.Token.parse?` consumes the **entire** byte list (surrounding whitespace and
+  delimiters belong to the enclosing JSON parser), accepting exactly `JsonNumbers.rfc`
+  (`parse_isSome_iff`) and agreeing with `JsonWire.Internal.decimal?` on UTF-8 encodings
+  (`parse_isSome_iff_decimal`). Every spelling detail survives (`render_parse`, `parse_render`,
+  `render_injective`), so `"1"` ≠ `"1.0e0"` and `"0"` ≠ `"-0"` as CSTs while `denote` identifies
+  their `ℚ` values (`denote_parse`). Crucially, `Token.toDecimal` lowers to `JsonWire.Decimal`
+  **without expanding powers of ten**, so resource-bounded clients can inspect huge exponents
+  (such as `1e99999999999999999999`) before evaluating `denote : ℚ`.
 - **Trailing zeros and sign of zero in exact decimals:** `JsonWire.Decimal` stores
   `negative : Bool`, `coefficient : Nat`, and `exponent : Int`, so `1.0` and `1` (or `-0` and `0`)
   are structurally distinct (`DecidableEq` is structural, not mathematical equality), while
@@ -197,7 +213,9 @@ Never collapse lexical spelling into numeric equality:
   [`Silmaril/Numeric/Ieee754/DecimalReprExamples.lean`](../../Silmaril/Numeric/Ieee754/DecimalReprExamples.lean),
   [`DecimalRoundingExamples.lean`](../../Silmaril/Numeric/Ieee754/DecimalRoundingExamples.lean), and
   [`DecimalShortestExamples.lean`](../../Silmaril/Numeric/Ieee754/DecimalShortestExamples.lean).
-- **JSON number-token lattice and non-inclusion witnesses:** see the `Examples` section of
+- **JSON number-token CST, lattice, and non-inclusion witnesses:** see
+  [`Silmaril/Formats/JsonNumbers/Token/Checks.lean`](../../Silmaril/Formats/JsonNumbers/Token/Checks.lean)
+  and the `Examples` section of
   [`Silmaril/Formats/JsonNumbers/Thms.lean`](../../Silmaril/Formats/JsonNumbers/Thms.lean) (all
   checked by `decide +kernel`).
 - **Checked vs. saturating float→integer conversions:** use `Integer.fromFloat?` when trapping on
@@ -207,22 +225,25 @@ Never collapse lexical spelling into numeric equality:
 
 ### Verification commands
 
-Check the cited numeric headers, bridges, and kernel examples with the pinned toolchain:
+Check the cited numeric headers, bridges, and kernel examples with the pinned toolchain (using
+`+Module` targeting for individual modules):
 
 ```sh
 lake build --wfail \
-  Silmaril.Numeric.DecimalTextProperties \
-  Silmaril.Numeric.Integer \
-  Silmaril.Numeric.Integer.Conversion \
-  Silmaril.Numeric.Scalar \
-  Silmaril.Numeric.ScalarInt \
-  Silmaril.Numeric.Ieee754.Exact \
-  Silmaril.Numeric.Ieee754.DecimalRepr \
-  Silmaril.Numeric.Ieee754.DecimalShortest \
-  Silmaril.Numeric.Ieee754.Std.Thms \
-  Silmaril.Numeric.Ieee754.Std.KernelExamples \
-  Silmaril.Numeric.Ieee754.Std.BridgeTests \
-  Silmaril.Formats.JsonNumbers.Thms
+  +Silmaril.Numeric.DecimalTextProperties \
+  +Silmaril.Numeric.Integer \
+  +Silmaril.Numeric.Integer.Conversion \
+  +Silmaril.Numeric.Scalar \
+  +Silmaril.Numeric.ScalarInt \
+  +Silmaril.Numeric.Ieee754.Exact \
+  +Silmaril.Numeric.Ieee754.DecimalRepr \
+  +Silmaril.Numeric.Ieee754.DecimalShortest \
+  +Silmaril.Numeric.Ieee754.Std.Thms \
+  +Silmaril.Numeric.Ieee754.Std.KernelExamples \
+  +Silmaril.Numeric.Ieee754.Std.BridgeTests \
+  +Silmaril.Formats.JsonNumbers.Thms \
+  +Silmaril.Formats.JsonNumbers.Token.Thms \
+  +Silmaril.Formats.JsonNumbers.Token.Checks
 ```
 
 ## 6. Gaps and open proposals
@@ -234,11 +255,12 @@ lake build --wfail \
   and `Std.ProfileBridge` do not yet have kernel proofs for flags, overflow, division, square root,
   `fma` (for `ProfileBridge`), conversions, comparisons, or min/max — those rely on executable
   TestFloat checks (`Std.Bridge`). New IEEE 754 developments should target `Ieee754.Std` directly.
-- **Gap — no single shared checked numeric-literal CST across formats:** `JsonNumbers`, `JsonWire`,
-  `JsonDemo`, `DecimalText`, and `Languages.Rust.Token` each define format-specific numeric token
-  representations. **Proposal:** any shared numeric-literal CST should preserve raw spelling,
-  sign/negative zero, radix, and suffix separately from exact value (`ℚ`/`Int`) and from any
-  target width/rounding policy.
+- **Gap — no single shared cross-format numeric-literal CST:** RFC 8259 JSON now has a checked
+  whole-lexeme number CST (`Silmaril.Formats.JsonNumbers.Token`), whereas non-JSON formats and
+  languages (such as JSON5 hex/non-finite literals, `DecimalText`, C, and `Languages.Rust.Token`)
+  still use format-specific numeric token types. **Proposal:** any future cross-format numeric CST
+  should follow `JsonNumbers.Token`'s discipline — preserving raw spelling, sign/negative zero,
+  radix, and suffix without expanding powers of ten before policy checks.
 - **Gap — x86 `MXCSR.DE` (denormal-operand flag):** `Std.Flags` models the five IEEE 754 flags
   only; `MXCSR.DE` is explicitly excluded and must be treated as unknown after SSE operations
   (documented in [`Silmaril/Numeric/Ieee754/Std/Chaos.lean`](../../Silmaril/Numeric/Ieee754/Std/Chaos.lean)).

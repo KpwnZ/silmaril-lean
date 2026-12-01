@@ -41,11 +41,12 @@ Every convention page must make the provenance of its claims explicit:
 2. **Distinguish kernel-checked theorems from executable checks and untested prose.** Following
    [`docs/design.md`](../design.md#citations-and-claims), a tested fixture or TestFloat differential
    check is not a general correctness theorem, and an illustrative snippet is marked as either
-   derived from a compiled `Examples`/`Tests` module or checked via a named `lake build --wfail`
-   command.
+   derived from a compiled `Examples`/`Tests`/`Checks` module or checked via a named
+   `lake build --wfail +Module` command.
 3. **Never bless an unsupported API.** Missing adapters, unproved bridges, and desirable future
    interfaces go in the page's **Gaps and open proposals** section, clearly labeled as **Gap** or
-   **Proposal**.
+   **Proposal**. When citing gaps, verify against current `main` (or explicitly name a baseline
+   commit in prose if describing an older snapshot).
 4. **Refuse to collapse genuinely different contracts.** When Silmaril deliberately maintains
    multiple styles (for example, declarative grammars vs. prefix binary cursors vs. full-input text
    readers, or `Std` IEEE 754 with flags/NaN lattices vs. value-only `F32`/`F64`), state the exact
@@ -59,8 +60,8 @@ error reporting, or institution bridges):
 1. Create `docs/conventions/<topic>.md` using the six-section template below.
 2. Ground every recommended import, symbol, law, and counterexample in merged `main`.
 3. Add one row to the **Convention guides** table in this `README.md`.
-4. Verify all relative links, cited declarations, and `lake build --wfail` check commands before
-   marking the PR ready.
+4. Verify all relative links, cited declarations, and `lake build --wfail +Module` check commands
+   before marking the PR ready.
 
 ### Repeatable entry format
 
@@ -86,7 +87,7 @@ Every page in `docs/conventions/` follows this compact structure:
 
 ## 5. Worked patterns and verification
 - Short grounded usage patterns citing real `Examples` / `Tests` modules.
-- Reproducible `lake build --wfail ...` check commands for the cited headers and examples.
+- Reproducible `lake build --wfail +Silmaril.…` check commands for the cited headers and examples.
 
 ## 6. Gaps and open proposals
 - **Gap:** unsupported capability or unproved bridge on `main`.

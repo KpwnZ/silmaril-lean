@@ -125,7 +125,10 @@ Merged `main` intentionally has **two** classes named `BytesLike` in different n
    **named definition, never a global `Setoid` instance**, so it does not shadow `KBytes.instSetoid`;
    similarly, `Tokenization.toBytesLike R`
    ([`Silmaril/Formats/Tokenization/BytesLike.lean`](../../Silmaril/Formats/Tokenization/BytesLike.lean))
-   is a named adapter brought into scope with `local instance` / `letI`.
+   is a named adapter brought into scope with `local instance` / `letI`. Downstream consumers such as
+   `Vocabulary.Compiled.lookupBytesLike?`
+   ([`Silmaril/Formats/Tokenization/Vocabulary/Thms.lean`](../../Silmaril/Formats/Tokenization/Vocabulary/Thms.lean),
+   `lookupBytesLike?_eq`) explicitly require `[BytesLike α] [BytesLike.BytesToList α] [BytesLike.Functional α]`.
 2. **`Silmaril.Formats.Accept.BytesLike`** ([`Silmaril/Formats/Accept/Defs.lean`](../../Silmaril/Formats/Accept/Defs.lean)):
    total `toBytes : β → List UInt8` for byte-language membership (`b ∈ᴮ L`). Here `KBytes` maps
    directly to `KBytes.toList` (which ignores cached node lengths).
@@ -198,25 +201,26 @@ letI : BytesLike Seq := Silmaril.Formats.Tokenization.toBytesLike R
 
 ### Verification commands
 
-Check the cited headers, laws, and standalone example suites with the pinned toolchain:
+Check the cited headers, laws, and standalone example suites with the pinned toolchain (using
+`+Module` targeting for individual modules):
 
 ```sh
 lake build --wfail \
-  Silmaril.Prelude.Bytes.Thms \
-  Silmaril.Prelude.Bytes.Equiv.Thms \
-  Silmaril.Prelude.Bytes.Write.Thms \
-  Silmaril.Prelude.Bytes.Like \
-  Silmaril.Prelude.Bytes.KernelExamples \
-  Silmaril.Prelude.Bytes.EquivExamples \
-  Silmaril.Prelude.Bytes.WriteExamples \
-  Silmaril.Prelude.KLBytes.Tests \
-  Silmaril.Prelude.KWBytes.Tests \
-  Silmaril.Prelude.Span.Thms \
-  Silmaril.Prelude.Span.KBytes.Thms \
-  Silmaril.Formats.Bytes \
-  Silmaril.Formats.Utf8.Thms \
-  Silmaril.Formats.Utf16.Thms \
-  Silmaril.Formats.Ascii.Checked.Examples
+  +Silmaril.Prelude.Bytes.Thms \
+  +Silmaril.Prelude.Bytes.Equiv.Thms \
+  +Silmaril.Prelude.Bytes.Write.Thms \
+  +Silmaril.Prelude.Bytes.Like \
+  +Silmaril.Prelude.Bytes.KernelExamples \
+  +Silmaril.Prelude.Bytes.EquivExamples \
+  +Silmaril.Prelude.Bytes.WriteExamples \
+  +Silmaril.Prelude.KLBytes.Tests \
+  +Silmaril.Prelude.KWBytes.Tests \
+  +Silmaril.Prelude.Span.Thms \
+  +Silmaril.Prelude.Span.KBytes.Thms \
+  +Silmaril.Formats.Bytes \
+  +Silmaril.Formats.Utf8.Thms \
+  +Silmaril.Formats.Utf16.Thms \
+  +Silmaril.Formats.Ascii.Checked.Examples
 ```
 
 ## 6. Gaps and open proposals
