@@ -68,9 +68,11 @@ vacant positions, collapsing the three-state lookup to `Option`. -/
 structure FilledLayout (α : Type u) extends Layout α where
   default : α
 
+/-! ## SparseTree operations -/
+
 namespace SparseTree
 
-variable {α : Type u} {β : Type u}
+variable {α : Type u} {β : Type v}
 
 /-- A tree where every leaf holds `none`.
     At height 0 this is an explicit `leaf none`; at height `h + 1` this is the
@@ -80,31 +82,30 @@ def allVacant (α : Type u) : (h : Nat) → SparseTree α h
   | _ + 1 => .vacant
 
 /-- Look up the leaf at logical position `i` in a tree of height `h`.
-    Returns `none` for vacant positions; returns `none` by convention for
-    out-of-range positions (`i ≥ 2^h`). -/
+    Returns `none` for vacant positions and for out-of-range positions (`i ≥ 2^h`). -/
 def getLeaf : ∀ {h : Nat}, SparseTree α h → Nat → Option α
-  | 0,     .leaf v,    _  => v
-  | _ + 1, .vacant,   _  => none
-  | h + 1, .node l r, i  =>
+  | 0,     .leaf v,   0     => v
+  | 0,     .leaf _,   _ + 1 => none
+  | _ + 1, .vacant,   _     => none
+  | h + 1, .node l r, i     =>
     if i < 2 ^ h then l.getLeaf i else r.getLeaf (i - 2 ^ h)
 
 /-- Write value `v` to leaf position `i`, returning the modified tree.
-    Has no effect when `i ≥ 2^h`. -/
+    Has no effect when `i ≥ 2^h` (the index is out of range). -/
 def setLeaf : ∀ {h : Nat}, SparseTree α h → Nat → Option α → SparseTree α h
-  | 0,     _,         _, v => .leaf v
-  | h + 1, .vacant,   i, v =>
+  | 0,     .leaf _,   0,     v => .leaf v
+  | 0,     .leaf w,   _ + 1, _ => .leaf w     -- out of range: no-op
+  | h + 1, .vacant,   i,     v =>
     if i < 2 ^ h
-    then .node (setLeaf (allVacant α h) i v) .vacant
-    else .node .vacant (setLeaf (allVacant α h) (i - 2 ^ h) v)
-  | h + 1, .node l r, i, v =>
+    then .node (setLeaf (allVacant α h) i v) (allVacant α h)
+    else .node (allVacant α h) (setLeaf (allVacant α h) (i - 2 ^ h) v)
+  | h + 1, .node l r, i,     v =>
     if i < 2 ^ h
     then .node (setLeaf l i v) r
     else .node l (setLeaf r (i - 2 ^ h) v)
 
 /-- Map a function `f : α → β` over the `some` values in every leaf,
-    preserving `none` leaves and `vacant` nodes.
-    Maintains the invariant that `vacant` compresses all-none subtrees
-    whenever `f` is total (which it always is here). -/
+    preserving `none` leaves and `vacant` nodes. -/
 def map (f : α → β) : ∀ {h : Nat}, SparseTree α h → SparseTree β h
   | _, .leaf v    => .leaf (v.map f)
   | _, .vacant    => .vacant
@@ -113,8 +114,10 @@ def map (f : α → β) : ∀ {h : Nat}, SparseTree α h → SparseTree β h
 /-- Occupancy tree: replace each occupied leaf value with `true`, keeping
     vacant leaves vacant.  The resulting `SparseTree Bool h` distinguishes
     occupied (`some true`) from vacant (`none`) at every position. -/
-def occupancy {h : Nat} (t : SparseTree α h) : SparseTree Bool h :=
-  t.map (fun _ => true)
+def occupancy : ∀ {h : Nat}, SparseTree α h → SparseTree Bool h
+  | _, .leaf v    => .leaf (v.map (fun _ => true))
+  | _, .vacant    => .vacant
+  | _, .node l r  => .node l.occupancy r.occupancy
 
 end SparseTree
 
@@ -124,15 +127,55 @@ Recursively embed a list into a tree of a given height; the `none` entries
 are determined by positions beyond the list's end. -/
 namespace SparseTree
 
+variable {α : Type u}
+
+/-- Build a `SparseTree α h` from a lookup function `f : Nat → Option α`.
+    Position `offset + i` maps to `f (offset + i)` in the leaves.
+    No `vacant` compression is applied. -/
+def ofFn (f : Nat → Option α) : (h : Nat) → Nat → SparseTree α h
+  | 0,     offset => .leaf (f offset)
+  | h + 1, offset =>
+    .node (ofFn f h offset) (ofFn f h (offset + 2 ^ h))
+
 /-- Build a `SparseTree α h` from `items`, reading `items[offset .. offset + 2^h - 1]`.
     Positions past the end of `items` become `none` leaves.
     No `vacant` compression is applied; use normalization passes if needed. -/
-def ofListAux (items : List α) : (h : Nat) → Nat → SparseTree α h
-  | 0,     offset => .leaf (items.get? offset)
-  | h + 1, offset =>
-    .node (ofListAux items h offset) (ofListAux items h (offset + 2 ^ h))
+def ofListAux (items : List α) : (h : Nat) → Nat → SparseTree α h :=
+  ofFn (fun i => items[i]?)
+
+/-- Build a `SparseTree α h` from `items : List (Option α)`.
+    `none` items create vacant leaves; `some v` items create occupied leaves.
+    Positions past the end of `items` become vacant. -/
+def ofOptionListAux (items : List (Option α)) : (h : Nat) → Nat → SparseTree α h :=
+  ofFn (fun i => (items[i]?).join)
 
 end SparseTree
+
+/-! ## Height utilities
+
+`minHeight n` is the ceiling of log₂(n): the minimum tree height sufficient
+to index `n` positions. -/
+
+/-- Minimum tree height sufficient for `n` positions: `⌈log₂ n⌉`.
+    - `minHeight 0 = 0` (zero positions need no leaves)
+    - `minHeight 1 = 0` (one position fits in a height-0 tree with 1 leaf)
+    - `minHeight n = minHeight ⌈n/2⌉ + 1` for `n ≥ 2` -/
+def minHeight (n : Nat) : Nat :=
+  if n ≤ 1 then 0
+  else minHeight ((n + 1) / 2) + 1
+termination_by n
+
+/-- `n` positions fit in a tree of height `minHeight n`. -/
+theorem minHeight_bound (n : Nat) : n ≤ 2 ^ minHeight n := by
+  rw [minHeight.eq_1]
+  by_cases h : n ≤ 1
+  · simp [h]
+  · simp only [h, ite_false]
+    have hdiv  : (n + 1) / 2 < n             := by omega
+    have ih    := minHeight_bound ((n + 1) / 2)
+    have hceil : n ≤ 2 * ((n + 1) / 2)       := by omega
+    rw [Nat.pow_succ]; omega
+termination_by n
 
 /-! ## Layout operations -/
 
@@ -147,6 +190,12 @@ def lookup (l : Layout α) (i : Nat) : Cell α :=
     | none   => .vacant
     | some v => .occupied v
   else .pastEnd
+
+/-- `Fin`-based accessor: always in bounds, so returns `Option α` directly
+    (three states collapse to two: vacant returns `none`, occupied returns `some v`).
+    Past-end is impossible by construction. -/
+def get (l : Layout α) (i : Fin l.extent) : Option α :=
+  l.tree.getLeaf i.val
 
 /-- The list of occupied (non-none) positions within the extent. -/
 def occupiedPositions (l : Layout α) : List Nat :=
@@ -167,23 +216,25 @@ def occupancyLayout (l : Layout α) : Layout Bool :=
 def toOptionList (l : Layout α) : List (Option α) :=
   (List.range l.extent).map (fun i => l.tree.getLeaf i)
 
-/-- `n ≤ 2^n` for all `n : Nat`. Used to form the extent bound for `ofList`. -/
-private theorem self_le_two_pow (n : Nat) : n ≤ 2 ^ n := by
-  induction n with
-  | zero => simp
-  | succ n ih =>
-    have h1 : 1 ≤ 2 ^ n := Nat.one_le_two_pow
-    simp only [Nat.pow_succ]
-    omega
-
-/-- Build a `Layout` from a list, with `extent = items.length` and
-    `height = items.length` (so `2^height ≥ extent` trivially). -/
+/-- Build a `Layout` from a list of values, all occupied.
+    Uses logarithmic height (`minHeight n`) so the internal tree has
+    `2^(minHeight n)` leaves, not `2^n`. -/
 def ofList (items : List α) : Layout α :=
   let n := items.length
-  { height  := n
+  { height  := minHeight n
     extent  := n
-    tree    := SparseTree.ofListAux items n 0
-    hExtent := self_le_two_pow n }
+    tree    := SparseTree.ofListAux items (minHeight n) 0
+    hExtent := minHeight_bound n }
+
+/-- Build a `Layout` from a list of `Option` values.
+    `none` entries create vacant positions; `some v` entries create occupied ones.
+    Uses logarithmic height. -/
+def ofOptionList (items : List (Option α)) : Layout α :=
+  let n := items.length
+  { height  := minHeight n
+    extent  := n
+    tree    := SparseTree.ofOptionListAux items (minHeight n) 0
+    hExtent := minHeight_bound n }
 
 end Layout
 
@@ -209,7 +260,7 @@ def toList (fl : FilledLayout α) : List α :=
     | some v => v
     | none   => fl.default)   -- unreachable for in-range i, but needed for totality
 
-/-- Build a `FilledLayout` from a list with the given `default` value. -/
+/-- Build a `FilledLayout` from a list of values with a given `default`. -/
 def ofList (items : List α) (default : α) : FilledLayout α :=
   { Layout.ofList items with default }
 
