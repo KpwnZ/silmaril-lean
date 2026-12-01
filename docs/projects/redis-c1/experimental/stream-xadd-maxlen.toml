@@ -1,0 +1,91 @@
+release = "8.12.0"
+commit = "215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2"
+reference = "docs/projects/redis-c1/reference.json"
+scope = "semantic-only"
+routed = false
+c_refinement = false
+extends = "Silmaril/Servers/Redis/Data/Stream/TrimMinID/Defs.lean"
+state = "Data.Store with the existing group-free Data.Stream.Value (live entries, last-generated ID). No parallel state."
+observation = ["logical reply or handler error", "key presence and type", "ascending live entries with ordered field/value pairs, and last-generated ID"]
+outside_observation = ["rax node and listpack layout", "tombstones", "first_id", "max_deleted_entry_id", "entries_added", "allocation", "dirty counters", "notifications", "propagation and the generated-ID argument rewrite", "keysizes histograms", "blocked-client wakeups"]
+
+[sources."src/t_stream.c"]
+sha256 = "d3d669c39a13a8914ab97ad60e850fb4f279314e4acb09573f13712ce2d3f453"
+lines = ["684-717", "1036-1244", "1276-1464", "2651-2665", "2808-2965"]
+
+[sources."src/commands/xadd.json"]
+sha256 = "9a99c1f02383669f289d687d4024973e91e10f626c0771c62fc46b47f7397f8c"
+
+[sources."src/stream.h"]
+sha256 = "166fa8e79cac4a54868da43bdf6d135032ce2f4bc6028aec574d0e71f419c5a0"
+
+[projection]
+claim = "Observational projection, not a C refinement (c_refinement = false), the same as exact XTRIM MAXLEN. Within the admitted sequential fragment Redis internally reads and updates node layout, tombstones, first_id, max_deleted_entry_id and entries_added, but as far as the cited source and the probes show, none of them is an additional abstract observable or state component."
+fragment = ["XADD explicit, * and <ms>-* (with NOMKSTREAM)", "XADD MAXLEN [=] n <ms>-<seq>", "XLEN", "XRANGE", "XREVRANGE", "XDEL", "XTRIM MAXLEN [=] n", "XTRIM MINID [=] id", "landed non-stream Data commands"]
+atomicity = "xaddCommand appends with streamAppendItem and then calls streamTrim in the same command call, before it returns (lines 2901-2942). No other command runs in between, so the post-append stream is not an observable state. The model has one Command constructor and one step for the pair."
+last_id = "streamAppendItem sets last_id to the appended ID. streamTrim never writes last_id, so the appended ID stays last_id even when MAXLEN 0 removes the entry."
+basis = ["source reading of the cited lines", "probe group `layout`: identical observations for stream-node-max-entries 1, 2, 7 and 100", "probe group `composition`: one XADD MAXLEN gives the same observation as XADD then XTRIM MAXLEN on a twin key"]
+
+[semantics]
+forms = ["XADD key MAXLEN n <ms>-<seq> field value [field value ...]", "XADD key MAXLEN = n <ms>-<seq> field value [field value ...]"]
+typed = "AddMaxLen.Command.xaddMaxLen key maxlen entry, maxlen : Nat, entry : Data.Stream.Entry with a fully explicit ID. Implicit and = are one typed form. Every TrimMinID.Command runs through TrimMinID.step unchanged."
+policy = "Default reference policy (KEEPREF). With no consumer groups KEEPREF only removes entries. Explicit KEEPREF is probed only before MAXLEN (KEEPREF MAXLEN [=] n) and is not decoded."
+order = ["count range (signed 64-bit) in the option loop, before the ID is parsed", "0-0: streamZeroID, before the key lookup, so nothing is created and the type is not read", "non-stream: WRONGTYPE", "last-generated ID at the maximum: streamIDExhausted", "ID at or below the last-generated ID: streamIDNotIncreasing", "otherwise create the key if missing, append, trim the oldest entries to at most maxlen, and reply with the appended ID"]
+rejection = "Every error leaves the store unchanged (error_preserves_store). A missing key stays missing on every error."
+retention = "The key is never deleted by this form: MAXLEN 0 leaves an empty stream whose last-generated ID is the appended ID. DEL then removes it."
+later_xadd = "Later XADD (explicit, * and <ms>-*, with or without MAXLEN) checks against the appended ID, not the live entries."
+
+[source_observations]
+status = "read from the pinned source, not Lean claims"
+items = [
+  "In-range negative count (-2^63 to -1): 'ERR The MAXLEN argument must be >= 0.' in the option loop (lines 1309-1312), before the ID parse, the 0-0 check and the key lookup.",
+  "A count below -2^63 fails getLongLongFromObjectOrReply with the ordinary range error (lines 1306-1307).",
+  "XADD arity (lines 2816-2820) is checked after the option and ID parse and before the 0-0 check.",
+  "streamTypeLookupWriteOrCreate creates a missing key before the exhausted and append checks. On a new stream last_id is 0-0, so with a nonzero explicit ID neither check fails and no empty key is left. 'Elements are too large' is outside Data.Stream.execute's 1 GiB assumption.",
+  "Byte decoding of the count and the ID (getLongLongFromObjectOrReply, streamParseStrictIDOrReply with missing_seq 0 and seq_given) is outside the model. An abbreviated <ms> ID decodes as <ms>-0 with seq_given set; <ms>-* and * are generated forms and are not admitted with MAXLEN here.",
+]
+
+[lean]
+definitions = "Silmaril/Servers/Redis/Data/Stream/AddMaxLen/Defs.lean"
+theorems = "Silmaril/Servers/Redis/Data/Stream/AddMaxLen/Thms.lean"
+proofs = "Silmaril/Proofs/Servers/Redis/Data/Stream/AddMaxLen/Basic.lean"
+checks = "lake build --wfail +Silmaril.Servers.Redis.Data.Stream.AddMaxLen.Checks"
+value = ["Value.appendTrim_lastGenerated", "Value.appendTrim_entries", "Value.appendTrim_length", "Value.appendTrim_zero", "Value.appendTrim_getLast"]
+transition = ["step_missing", "step_append", "step_cases", "step_ok_key", "step_other"]
+error = ["step_range", "step_zero", "step_wrongType", "step_exhausted", "step_notIncreasing", "error_preserves_store"]
+compatibility = ["step_base", "step_eq_xadd_xtrim"]
+validity = ["step_valid"]
+later = ["step_ok_candidate", "xadd_after", "xadd_after_stale"]
+axioms = ["propext", "Classical.choice", "Quot.sound"]
+regressions = ["missing key at MAXLEN 0, 1 and 2^63-1, no other key touched", "precedence: range over 0-0 over WRONGTYPE over exhausted over not increasing, with no mutation", "not increasing at, and below, a retained last-generated ID above every live entry", "append-then-trim order, repeated fields, and counts at and above the new length", "MAXLEN 0 on a populated and on a drained stream, and with the maximum ID", "pointwise store composition with landed XADD then XTRIM MAXLEN, whose own reply is not returned", "XLEN, XRANGE, explicit XADD, XADD MAXLEN, * and <ms>-* after MAXLEN 0", "timed schedule mixing trimmed XADD, plain XADD, XTRIM, XDEL and reads"]
+
+[ordinary_oracle]
+kind = "independent runtime probes"
+compares_lean_output = false
+platform = "linux/amd64"
+image = "docker.io/library/redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"
+checks = "python3 -B tests/servers/redis-data/probe_stream_xadd_maxlen.py"
+groups = ["missing", "precedence", "negative_omitted", "order", "layout", "composition", "zero", "later_xadd"]
+spellings = ["MAXLEN n", "MAXLEN = n", "KEEPREF MAXLEN n", "KEEPREF MAXLEN = n"]
+
+# Per form: what the Lean proof covers and what the upstream probe observed. A probe never
+# runs the Lean model, and a proof never decodes bytes.
+[forms."XADD key MAXLEN n <ms>-<seq> field value ..."]
+typed = "xaddMaxLen key maxlen entry"
+proof = ["value", "transition", "error", "compatibility", "validity", "later"]
+probe = ["missing", "precedence", "order", "layout", "composition", "zero", "later_xadd"]
+
+[forms."XADD key MAXLEN = n <ms>-<seq> field value ..."]
+typed = "xaddMaxLen key maxlen entry"
+proof = ["value", "transition", "error", "compatibility", "validity", "later"]
+probe = ["missing", "precedence", "order"]
+
+[forms."XADD key KEEPREF MAXLEN [=] n <ms>-<seq> field value ..."]
+typed = "not decoded; the policy is the default"
+proof = []
+probe = ["missing", "precedence", "order"]
+
+[omitted]
+recorded_not_modeled = ["In-range signed negative count: Redis replies 'ERR The MAXLEN argument must be >= 0.' before the 0-0 check and the key lookup (probe group negative_omitted, count -1 on string and missing keys, with 0-0 and 1-0). Data.Error has no constructor for it, and adding one is a shared change."]
+forms = ["* and <ms>-* IDs with MAXLEN", "NOMKSTREAM with MAXLEN", "MINID on XADD", "~ approximate trimming", "LIMIT", "DELREF and ACKED", "explicit KEEPREF after the count", "IDMP and IDMPAUTO", "consumer groups and reference preservation", "byte-level argument decoding, option order and repeated options"]
+integration = ["StreamArgv grammar", "WireExec and WireHistory replay", "Data.Sequential routing", "shared clocked code", "MULTI and scripts", "replicated or AOF XADD"]

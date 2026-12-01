@@ -1396,6 +1396,67 @@ The continuation cannot jump back to its own label.
     - spines whose replies are not all inhabited.
   [Spine alignment](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/SpineAlign/Thms.lean) ·
   [Different spines](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/SpineAlign/Example/Thms.lean)
+- Spines with empty replies, without inhabitance hypotheses.
+  - `DeadReply.dead_collapse`: in a context with no environment of the
+    separating model, typed terms are natively equal. The mixed reflection
+    applies with a vacuous premise.
+  - `DeadReply.separated_or_dead`: a context either has a separated
+    environment or none at all.
+  - `DeadReply.agree_of_validAt` is the reachable-prefix theorem. Valid-equal
+    schedules with pure leaves issue the same requests until both end or until
+    a shared request with an empty reply type (`Spine.Agree`).
+  - `DeadReply.spines_iff_dead`: completeness for such schedules over any
+    effectful spines. A dead input collapses; otherwise agreeing heads match
+    by request congruence, dead suffixes collapse, and a common end reflects.
+    An empty reply is not a missing request: the shared request stays
+    observable.
+  - In `DeadReply.Example`, with `halt : atom → empty`:
+    - `ask(); halt(r₀); relay(r₀)` and `ask(); halt(r₀)` are natively equal
+      (`dead_equiv`);
+    - changing the last observable request to `halt(x)` separates
+      (`dead_arg_ne`);
+    - an empty input slot collapses everything (`initial_dead`).
+  - Excluded: bodies that make requests or bind queries, and request arguments
+    or keys that use a pure answer.
+  [Dead replies](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/DeadReply/Thms.lean) ·
+  [Empty-reply example](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/DeadReply/Example/Thms.lean)
+- Queries keyed on a sum payload. `AdaptiveSum.sumCase_lists_iff` covers
+  `case f(arg) of inl a ⇒ bindQueries ql bl | inr b ⇒ bindQueries qr br`.
+  Branch keys may use the payload. Branch queries must not use `f`, must have
+  non-product results, and bodies must be product-calling. Such programs are
+  valid-equal exactly when natively equal.
+  - To test a branch at payload `v`, an admissible choice is overridden at the
+    evaluated key of `f(arg)` to answer `v`.
+  - The branches avoid `f`, so their runs are unchanged by an explicit choice
+    agreement (`mrun_congr_avoid`). `lists_reflect_runs` then applies.
+  - In `AdaptiveSum.Example`, `case find(x) of inl a ⇒ look(a)` sending
+    `look`'s payload is separated from sending `find`'s (`looked_ne_found`).
+  - Limits:
+    - branch queries reusing `f` could alias the prefix key and are excluded;
+    - only one adaptive layer is covered.
+  [Payload-keyed queries](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/AdaptiveSum/Thms.lean) ·
+  [Looking up a payload](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/AdaptiveSum/Example/Thms.lean)
+- Payload-keyed queries reusing the prefix operator.
+  - `AdaptiveAlias.sumCase_keys_iff`: branch queries may reuse `f` at any
+    typed key other than the weakened prefix key `branchKey f arg`.
+    - At a separated branch environment distinct typed keys have distinct
+      codes. This includes `f(payload)` against `f(arg)`, which alias
+      elsewhere.
+    - So overriding one admissible choice at the evaluated prefix key leaves
+      every branch answer unchanged (`pin_agree_key`).
+  - `AdaptiveAlias.alias_collapse`: an exactly repeated prefix query at the
+    head of its left branch is natively the known injection `inl a`, by
+    `letBeta` and `case_known`.
+  - In `AdaptiveAlias.Example`:
+    - sending `find(a)`'s payload is separated from sending `a`
+      (`second_ne_first`);
+    - repeating `find(x)` and sending its payload is natively equal to
+      sending `a` (`again_equiv`).
+  - Scope:
+    - repeats are collapsed only at the head of the left branch;
+    - general mixed lists and further adaptive layers are not assembled.
+  [Reusing the prefix operator](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/AdaptiveAlias/Thms.lean) ·
+  [Looking up again](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/AdaptiveAlias/Example/Thms.lean)
 - Named free contexts, over any name type, are handled through closing; every
   primitive is still effectful. `Stop.Named.NamedValid` is the existing named
   LetIter validity `RepairedNamedLocallySmallValidity` of the embedded
