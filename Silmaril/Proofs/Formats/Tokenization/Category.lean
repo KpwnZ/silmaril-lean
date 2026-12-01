@@ -67,14 +67,14 @@ theorem homOfRefines_id_iff {Token : Type} {R S : Family Token} :
 
 @[simp] theorem seqComp_nil_left (Q : Bytes → Prop) : seqComp (· = []) Q = Q := by
   funext bs; apply propext
-  simp only [seqComp]
+  show (∃ l r, l = [] ∧ Q r ∧ bs = l ++ r) ↔ Q bs
   constructor
   · rintro ⟨l, r, rfl, hQ, rfl⟩; simpa
   · intro h; exact ⟨[], bs, rfl, h, by simp⟩
 
 @[simp] theorem seqComp_nil_right (P : Bytes → Prop) : seqComp P (· = []) = P := by
   funext bs; apply propext
-  simp only [seqComp]
+  show (∃ l r, P l ∧ r = [] ∧ bs = l ++ r) ↔ P bs
   constructor
   · rintro ⟨l, r, hP, rfl, rfl⟩; simpa
   · intro h; exact ⟨bs, [], h, rfl, by simp⟩
@@ -82,12 +82,13 @@ theorem homOfRefines_id_iff {Token : Type} {R S : Family Token} :
 theorem seqComp_assoc (P Q R : Bytes → Prop) :
     seqComp (seqComp P Q) R = seqComp P (seqComp Q R) := by
   funext bs; apply propext
-  simp only [seqComp]
+  show (∃ lr r, (∃ l m, P l ∧ Q m ∧ lr = l ++ m) ∧ R r ∧ bs = lr ++ r) ↔
+       (∃ l qr, P l ∧ (∃ q r, Q q ∧ R r ∧ qr = q ++ r) ∧ bs = l ++ qr)
   constructor
-  · rintro ⟨lr, r, ⟨l, lr', hP, hQ, rfl⟩, hR, rfl⟩
-    exact ⟨l, lr' ++ r, hP, lr', r, hQ, hR, rfl, (List.append_assoc l lr' r).symm⟩
-  · rintro ⟨l, qr, hP, q, r, hQ, hR, rfl, rfl⟩
-    exact ⟨l ++ q, r, l, q, hP, hQ, rfl, hR, List.append_assoc l q r⟩
+  · rintro ⟨lr, r, ⟨l, m, hP, hQ, rfl⟩, hR, rfl⟩
+    exact ⟨l, m ++ r, hP, ⟨m, r, hQ, hR, rfl⟩, (List.append_assoc l m r).symm⟩
+  · rintro ⟨l, qr, hP, ⟨q, r, hQ, hR, rfl⟩, rfl⟩
+    exact ⟨l ++ q, r, ⟨l, q, hP, hQ, rfl⟩, hR, List.append_assoc l q r⟩
 
 /-- `lift R []` is the identity of `seqComp`: it accepts only the empty bytestring. -/
 @[simp] theorem lift_nil_seqComp {Token : Type} (R : Family Token) :
@@ -97,7 +98,9 @@ theorem seqComp_assoc (P Q R : Bytes → Prop) :
 /-- `lift R (w₁ ++ w₂)` decomposes as the sequential composition of the two parts. -/
 theorem lift_append_seqComp {Token : Type} (R : Family Token) (w₁ w₂ : List Token) :
     lift R (w₁ ++ w₂) = seqComp (lift R w₁) (lift R w₂) := by
-  funext bs; apply propext; exact lift_append
+  funext bs; apply propext
+  show lift R (w₁ ++ w₂) bs ↔ ∃ l r, lift R w₁ l ∧ lift R w₂ r ∧ bs = l ++ r
+  exact lift_append
 
 /-- For a literal encoder, `lift (graph enc) w` accepts exactly `encodeList enc w`. -/
 theorem lift_graph_seqComp {Token : Type} (enc : Token → Bytes) (w : List Token) :
