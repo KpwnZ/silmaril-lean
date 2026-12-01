@@ -1,0 +1,210 @@
+# Standard parsing prelude
+
+This ledger indexes public Lean entry points for tokenization, parsing and
+literal encodings. The merged baseline was audited on
+[`78616ac329`](https://github.com/hiloopai/silmaril-lean/tree/78616ac329e034fd54c7fea540aed7eede05323a).
+**Exec** identifies an executable definition, **Spec** a declarative model,
+**Proof** a theorem with the scope shown, and **Example** a concrete witness.
+**Open PR** identifies code outside the baseline. **Outstanding** rows state
+what evidence would close them. Standard references identify the source for a
+particular rule or proposed profile. Whole-standard conformance requires its
+own statement and proof. Native carriers such as Unicode scalars, typed IDs,
+exact rationals and fixed-width values have their own domains. UTF-8, source
+lexemes, token streams and ordered bytes are encoding views with separate laws.
+
+## A. Tokenization and vocabularies
+
+### Merged baseline
+
+| Public Lean entry point | Evidence and scope |
+| --- | --- |
+| [Tokenization.Thms](../../Silmaril/Formats/Tokenization/Thms.lean) | **Spec** `Family`, `lift`, `Refines`, `Postfix`, `ConsumedPrefix` and `Count` describe spellings for a given token or token list. Empty spellings and multiple spellings are admitted. **Exec** `encodeList`, `consumeLiteral`, `consumeList`. **Proof** `lift_mono`, `lift_append` and the postfix/count conversions. `consumeList_sound` and `consumeList_complete` inherit the one-token assumptions. `prefixCoherent_of_complete` requires prefix coherence for an Option consumer to be complete. `consumeList_progress` needs positive spellings and a nonempty list. [#6654](https://github.com/hiloopai/silmaril-lean/pull/6654) |
+| [Literal.Thms](../../Silmaril/Formats/Tokenization/Literal/Thms.lean) | **Exec** `CharTrie`, `ByteTrie`, exact lookup, `ByteTrie.toFunctional` and `CharTrie.lower`. **Spec / Proof** `ByteTrie.family` is the successful-lookup relation. `lookup_toFunctional`, `lookup_lower` and `utf8_prefix_iff` give the lookup and UTF-8 laws. The latter compares encodings of complete strings. `Lookup.union` is left-biased and `interAgree` keeps matching payloads. [#6745](https://github.com/hiloopai/silmaril-lean/pull/6745) |
+| [Literal.Scanner.Thms](../../Silmaril/Formats/Tokenization/Literal/Scanner/Thms.lean) | **Exec** `scanBy`, `scanString`, `scanBytes`, `locate`, `restrictChars`. The default scanner probes whole word runs, probes punctuation prefixes longest-first, and retains whitespace and misses. `scanBytes` validates the whole input as UTF-8, searches at scalar boundaries and retains original byte slices. **Proof** `scanBytes_invalid`, `scanBytes_lower`, `scanBytes_lossless`, `located_slice`. Call `locate` on the full stream before dropping trivia. Its half-open offsets count scalars or bytes according to the stream. [#6758](https://github.com/hiloopai/silmaril-lean/pull/6758) |
+| [Scanner agreement](../../Silmaril/Formats/Tokenization/Literal/Scanner/Thms.lean) | **Proof** `scanChars_agree` and `scanBytes_agree` use lookup agreement on the probes actually made, including misses. `scanChars_extension` needs inclusion plus preservation of queried misses. `scanChars_restrict` replays an input with just its matched entries and `restrictChars_least` gives minimality in lookup inclusion. **Example** `greedy_extension_changes_scan` adds `>=` to `>` and `=` and changes two matches into one. `scanBy_map` needs classifier and lookup commutation. |
+| [Tokenization.Category.Thms](../../Silmaril/Formats/Tokenization/Category/Thms.lean) and [BytesLike](../../Silmaril/Formats/Tokenization/BytesLike.lean) | **Spec / Proof** `TokenFamObj.Hom` in the token-family category preserves admitted bytes, `listLiftFunctor` maps tokens pointwise with identity and composition, and `graphHom_iff` characterizes commuting total encoders. With `TokenListLike`, the named `toBytesLike` adapter preserves family refinement and `toBytesToList` needs a sound encoder. The `KTokens` instance comes from [KernelLike](../../Silmaril/Prelude/Tokens/KernelLike.lean). The family lattice is pointwise on a fixed carrier. `lift_meet_counterexample` and `lift_join_counterexample` in `Tokenization.Thms` show why lifting need not distribute over its two operations. |
+| [Ascii.Checked.Thms](../../Silmaril/Formats/Ascii/Checked/Thms.lean) and [Tokenization.Ascii.Thms](../../Silmaril/Formats/Tokenization/Ascii/Thms.lean) | **Exec / Proof** checked `Char` and `Text` conversions preserve admitted bytes. `commutes` and `consumeList_commutes` cover the ASCII/Unicode/UTF-8 adapter over the simple Lisp tokenizer. The byte entrance checks ASCII first. The literal scanner has its own checked transport in [Literal.Demo.Thms](../../Silmaril/Formats/Tokenization/Literal/Demo/Thms.lean), including `scanAscii_toUnicode`, `scanBytes_of_text`, `byteTokens_denote` and `byteTokens_consume`. [#6726](https://github.com/hiloopai/silmaril-lean/pull/6726), [checked ASCII](ascii-checked.md) |
+| [KTokens](../../Silmaril/Prelude/Tokens/Thms.lean) and [KDTokens](../../Silmaril/Prelude/Tokens/Dual/Thms.lean) | **Exec / Proof** `KTokens` is token storage, with `toList_slice` and list conversion laws. `KDTokens.ofKTokens` takes token widths supplied by the caller. `size_eq`, `byteSpan_eq`, `getByToken?_eq` and `getByByte?_eq` describe Nat indexing against the weighted list. Actual source-byte agreement needs a width/spelling law. [#6691](https://github.com/hiloopai/silmaril-lean/pull/6691) |
+| [Literal.Demo.English](../../Silmaril/Formats/Tokenization/Literal/Demo/English.lean) | **Example** `folded_preserves_spelling` records opt-in ASCII lowercasing, first-entry collision handling and original lexemes. In these Option-valued dictionaries `.matched none` is a hit that emits the literal spelling. `original_leaf_slices`, `original_sentence_slice` and `verb_window` retain occurrences in a hand-annotated example. `skip_loses_spacing` and `emission_loses_mapped_spelling` in the scanner header witness losses in the corresponding projections. [#6763](https://github.com/hiloopai/silmaril-lean/pull/6763) |
+
+### Outstanding
+
+| Item | Evidence needed |
+| --- | --- |
+| Vocabulary carrier and membership | Define `TokenLike` with Nat IDs and partial byte, Unicode scalar and checked ASCII views. Test absent ID, present ID without spelling, present empty spelling, EOF, special-token policy and lexically matched markers independently. Prove typed-to-Nat erasure and checked Nat-to-typed creation on qualified carriers, and equivalences between indexed families and ID membership. State the UTF-8 domain for individual tokens and streams, including bytes valid only after concatenation, and prove the partial view transport laws. |
+| Representation and inclusion | Give checked densification of sparse IDs with explicit failures and round trips. Keep ID-preserving inclusion and renumbering as distinct maps. Prove dictionary lookup, ID lookup, decode and category squares on their domains. For a lattice, take restrictions of one fixed ambient assignment and use compatible meet/join, with a conflicting-payload example outside that construction. The relation lattice and left-biased trie union above cover different operations. |
+| Relational refinement and deterministic replay | Lift inclusion to streams carrying the same bytes and source spans, with explicit segmentation witnesses. Compose stream maps and prove lookup, decode, Nat index and span preservation, identity and composition under the relevant spelling, width and ID hypotheses. For deterministic selection use sufficient trace agreement and a failure counterexample. Model pretokenization, merge ranks and special admission separately from relational lift and literal greedy selection. |
+| Pinned tiktoken evidence | The source-only fixture below fixes original IDs, rank bytes and special IDs. Close this row with checked fixture lookup and partial decode, prefix and special admission cases. An optional BPE fixture needs pinned upstream outputs for the chosen pretokenization, ranked merges and special policy. The literal scanner has its own greedy contract. |
+| Classical NLP projections | Pin a case-fold policy and a rule or regex stemmer. Model stem, suffix and capitalization with explicit bit, enum and bitvector views. Prove the forgetful commuting maps, exactly which data can be recovered, and collisions for case/stem/spacing when data is erased. Preserve source occurrences in a spelling-and-span view. |
+
+Source-only fixture for OpenAI tiktoken 0.12.0, `cl100k_base`, at commit
+`97e49cbadd500b5cc9dbb51a486f0b42e6701bee`. The downloaded rank file hashes to
+`223921b76ee99bde995b7ff738513eef100fb51d18c93597a113bcffe865b2a7`, matching the
+upstream configuration. Mergeable rows (`ID/rank` → hex bytes) include
+`69` → `66`, `831` → `66 6F`, `8134` → `66 6F 6F`, `127` → `C3`,
+`102` → `A9`, and `978` → `C3 A9`. Thus there are strict byte prefixes and
+single entries that fail UTF-8 decoding. The special table assigns
+`<|endoftext|>` ID `100257` separately from mergeable ranks. `encode` rejects
+its spelling by default, admits it with the corresponding `allowed_special`
+entry, and can treat it as ordinary text with `disallowed_special=()` and no
+allowance. These observations check the data and upstream API policy. BPE
+output equality remains open. [Configuration](https://github.com/openai/tiktoken/blob/97e49cbadd500b5cc9dbb51a486f0b42e6701bee/tiktoken_ext/openai_public.py),
+[rank file](https://openaipublic.blob.core.windows.net/encodings/cl100k_base.tiktoken),
+[`Encoding.encode`](https://github.com/openai/tiktoken/blob/97e49cbadd500b5cc9dbb51a486f0b42e6701bee/tiktoken/core.py#L79-L132)
+
+## B. Alphabets, grammar and lexical inventories
+
+| Item | Merged baseline and remaining evidence |
+| --- | --- |
+| Checked finite alphabets | **Exec / Example** the literal demo's `Alphabet`, `narrowKey?`, `latinLetter`, `alnum`, `identifierContinue` and the C11 demo's `lookup_alnum` / `lookup_identifier` narrow checked ASCII and transport keyword lookups. **Outstanding** enumerate and prove cardinality and round trips for caseless Latin, case × Latin, variants with space and punctuation, decimal digits equivalent to `Fin 10`, and alphanumeric carriers. Provide full/lower/upper ASCII C identifier start/continue and digit-free variants. Show ASCII case fold as a quotient by equal folded spelling, with a case collision and an explicit representative policy. [Demo definitions](../../Silmaril/Formats/Tokenization/Literal/Demo/Defs.lean), [C11 demo](../../Silmaril/Formats/Tokenization/Literal/Demo/C11.lean), [RFC 20, §3](https://www.rfc-editor.org/rfc/rfc20#section-3) |
+| Named identifier profiles | **Outstanding** give exact portable C and C++ identifier profiles with inclusion proofs, keyword exclusion where part of the profile, and separate claims for reserved identifiers. Define lower kebab with separator and empty-component rules. Give named URL-safe character or encoding profiles, e.g. URI unreserved and base64url, with explicit padding and component policy where relevant. [WG14 N1570, §§6.4.2.1, 7.1.3](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf), [WG21 N4950, §5.10 `[lex.name]`](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2023/n4950.pdf), [RFC 3986, §2.3](https://www.rfc-editor.org/rfc/rfc3986#section-2.3), [RFC 4648, §5](https://www.rfc-editor.org/rfc/rfc4648#section-5) |
+| Shallow and deep grammars | **Spec / Proof** `Grammar.Ebnf.Derives` is independent of evaluation and `Hom.derives` / `Hom.accepts` transport structural renamings. `Accept.Regex` has a deep expression language, `eval_bind`, `eval_mapLeaves`, and `decides_matchB` given leaf checkers. **Outstanding** relate shallow prefix relations, executable recognition and deep regex semantics on named alphabets, with the remainder and source occurrence laws that a regex stemmer needs. [Grammar.Thms](../../Silmaril/Formats/Grammar/Thms.lean), [Accept.Regex.Thms](../../Silmaril/Semantics/Accept/Regex/Thms.lean) |
+| Parser operations and observations | **Exec / Proof** `Parser`, `PrefixParser`, `StateParser` and `StateRel` expose result/remainder lists, monadic sequencing, state threading and successful-run relations. `Parser.orElse_eq` is list append and the stateful choice starts each branch with the original state and input. `tokenListRel_iff_mem_tokenListUpdate` relates a fixed expected list to stateful runs. `ByteParse` has a separate bounded byte cursor, primitive and composition laws. **Outstanding** check `literal`, `one_of`, `none_of`, `take`, `alt`, `dispatch`, and alpha/alnum/digit/hex/oct zero-or-more and one-or-more under named policies. Compare Parsec and winnow/nom with explicit observations for success span, remainder, branch order, consumed failure, backtracking/commit and repetition progress. Keep AST projection and CST/source-spelling evidence at their respective interfaces. [MonadicThms](../../Silmaril/Formats/Tokenization/MonadicThms.lean), [MonadicPolyThms](../../Silmaril/Formats/Tokenization/MonadicPolyThms.lean), [StatefulThms](../../Silmaril/Formats/Tokenization/StatefulThms.lean), [StatefulRelThms](../../Silmaril/Formats/Tokenization/StatefulRelThms.lean), [ByteParse.Thms](../../Silmaril/Parse/ByteParse/Thms.lean), [#6710](https://github.com/hiloopai/silmaril-lean/pull/6710) |
+| C keywords and punctuators | **Example** the C11 demo covers `if`, `else`, `return` and eight punctuators. `word_boundaries` checks `if` against `ifdef`, `if_`, `if2` and `IF`, and `longest_prefix` checks a punctuation probe. **Outstanding** prove a complete keyword table per edition, including keyword dispatch for `if` versus `if7`, plus complete operator/punctuator inventories and exact source spelling. Account for digraphs, trigraphs and their translation phases per edition, revision differences, and portable-profile inclusion and dispatch laws. N1570 replaces trigraphs before line splicing, while N3096 omits replacement. Pin intermediate revisions separately. N4950 lists C++ `<=>` as a single operator-or-punctuator token, with its expression behavior a separate comparison. [C11 demo](../../Silmaril/Formats/Tokenization/Literal/Demo/C11.lean), [#6763](https://github.com/hiloopai/silmaril-lean/pull/6763), [ISO/IEC 9899:2011 committee draft WG14 N1570, §§5.1.1.2, 5.2.1.1, 6.4.1, 6.4.6](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf), [C23 working draft WG14 N3096, §§5.1.1.2, 6.4.1, 6.4.6](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n3096.pdf), [C++23 working draft WG21 N4950, §§5.2, 5.11–5.12](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2023/n4950.pdf) |
+| Cross-language operator comparison | **Outstanding** compare lexical inventories, composite syntax and overload/dispatch as separate columns. Include C/C++ punctuators and alternative spellings, Ion operator-shaped symbols in s-expressions, Haskell symbolic operators and backticked identifiers, Rust punctuation, Python and Starlark operator/delimiter sets, Java operators/separators, and Verilog and VHDL. Use Wikipedia's operator-syntax list only as a search checklist. The comparison still needs pinned dialects and a checked transcription for each claimed row. |
+| XML names and typed tags | **Outstanding** check Unicode `NameStartChar`/`NameChar`, a non-special name profile accounting for XML's reserved `xml` prefix, and namespace `NCName`/`QName` with explicit colon rules. Compare character membership with membership in the UTF-8 image. For XML, XHTML, HTML and SVG record typed open/close names, per-profile inventories, namespace and case rules, and checked inclusion/interop with reproduction of the raw spelling. An open/close name check covers a smaller contract than element nesting, HTML parsing or document validation. [XML 1.0 Fifth Edition, §§2.3, 3.1](https://www.w3.org/TR/2008/REC-xml-20081126/#sec-common-syn), [Namespaces in XML 1.0 Third Edition, §§3–4](https://www.w3.org/TR/2009/REC-xml-names-20091208/#dt-qualname), [XHTML 1.0 Second Edition, §4](https://www.w3.org/TR/2018/SPSD-xhtml1-20180327/#diffs), [WHATWG HTML Living Standard, §§13.1.2.1–2](https://html.spec.whatwg.org/multipage/syntax.html#start-tags), [SVG 2 Candidate Recommendation, 4 October 2018, ch. 5](https://www.w3.org/TR/2018/CR-SVG2-20181004/struct.html) |
+
+The library-choice comparison has different observable contracts. Parsec
+3.1.18.0 documents `try` as restoring the ability to try another branch after
+consumed failure. Winnow 0.7.15 documents `alt` with `cut_err` to stop trying
+further branches. Nom 8.0.0 documents `alt` as trying parsers in order until
+one succeeds. A common adapter still needs a theorem identifying its selected
+contract and observations. [Parsec `Text.Parsec`](https://hackage.haskell.org/package/parsec-3.1.18.0/docs/Text-Parsec.html#v:try),
+[winnow `alt`](https://docs.rs/winnow/0.7.15/winnow/combinator/fn.alt.html),
+[nom `alt`](https://docs.rs/nom/8.0.0/nom/branch/fn.alt.html)
+
+Source checkpoints for the operator comparison include the following.
+
+- Ion's operators inside s-expressions are symbol spellings. The Haskell
+  report distinguishes operator symbols from identifiers used in infix
+  position with backticks. [Amazon Ion 1.0, “Symbols” and “S-Expressions”](https://amazon-ion.github.io/ion-docs/docs/spec.html#symbol),
+  [Haskell 2010 Language Report, §2.4](https://www.haskell.org/onlinereport/haskell2010/haskellch2.html#x7-180002.4)
+- Python `not in` uses keyword tokens. Starlark enumerates punctuation in
+  its lexical elements and defines operators in its expression grammar.
+  `Starlark.Frontend.lex` is an available executable with a source-span
+  model. [Python 3.14 Language Reference, §2.7](https://docs.python.org/3.14/reference/lexical_analysis.html#operators-and-delimiters),
+  [Starlark Language Specification, “Lexical elements”](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#lexical-elements),
+  [Starlark lexer](../../Silmaril/Languages/Starlark/Frontend/Lexer/Defs.lean)
+- Rust groups operator spellings under punctuation. Java lists separators
+  and operators separately. Pin a Rust edition or reference snapshot for
+  any inventory claim. The Verilog and VHDL operator clauses remain unresolved.
+  [Rust Reference, Tokens, “Punctuation”](https://doc.rust-lang.org/reference/tokens.html#punctuation),
+  [Java Language Specification, Java SE 25 Edition, §§3.11–3.12](https://docs.oracle.com/javase/specs/jls/se25/html/jls-3.html#jls-3.11)
+
+## C. Text literals and numeric meaning
+
+| Item | Merged baseline and remaining evidence |
+| --- | --- |
+| Binary, octal, decimal and hexadecimal | **Outstanding** public digit and numeral headers for bases 2, 8, 10 and 16, with checked prefix/tail boundaries, leading-zero and digit-separator policies, normal forms and subset maps. Existing [`KBytes` digits](../../Silmaril/Prelude/Bytes/Digits/Thms.lean) prove **byte** radix-256 laws (`leVal_unpack`, `unpack_leVal`). Those laws apply to storage digits. |
+| Exact decimal and scientific | **Exec / Proof** `DecimalText.parse` and `DecimalTextProperties.scan_fixed` / `scan_scientific` cover exact rational values for their spelling hypotheses. `JsonWire.Decimal` retains sign, coefficient and exponent. The CST can retain spelling where the AST forgets it. **Outstanding** a reusable exact `Rat` bridge from the concrete decimal/scientific grammar and CST, with prefix/tail, sign-of-zero and value-versus-spelling laws. [DecimalTextProperties](../../Silmaril/Numeric/DecimalTextProperties.lean), [JsonWire AST](../../Silmaril/Formats/JsonWire/Ast/Defs.lean) |
+| C constants and strings | **Outstanding** per-edition integer and floating spellings, integer base/prefix and legal suffix combinations, hexadecimal floats with binary exponent, representability and type selection with the implementation parameters stated. Give checked string-prefix, escape, concatenation and translation-phase profiles. Keep character and execution-encoding behavior explicit. [WG14 N1570, §§5.1.1.2, 6.4.4.1–2, 6.4.5](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf), [WG14 N3096, §§6.4.4–6.4.5](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n3096.pdf) |
+| Hardware-language literals | **Outstanding** edition-specific Verilog and VHDL base/layout grammars, with width, signedness, separators, expansion/padding and truncation where applicable. Add source-bearing and value views for total and partial bitvectors, including X/Z and the other admitted meta-values, and prove the known-bit subset embeds in the total view. Pin Verilog sized/unsized based constants and VHDL based numeric literals separately from bit-string literals and logic-value types. Normative edition/clauses and exact coverage for these rows remain unresolved. |
+| Rust and Lisp-family literals | **Outstanding** Rust ordinary strings, byte strings, raw strings and raw byte strings with delimiter, escape and byte/Unicode admission rules. **Exec / Proof** Scheme, Racket, Common Lisp and Clojure have scoped S-expression readers/printers over their own data types. The headers give `parse?_iff` and representability/validity hypotheses for `parse?_print`. R7RS-small treats bytevectors and strings as distinct data. The Scheme module checks bytevector element values. **Outstanding** the common string/integer/byte view and edition-specific laws for each named dialect. [Rust Reference, Tokens, “Literals”](https://doc.rust-lang.org/reference/tokens.html#literals), [Revised⁷ Report on the Algorithmic Language Scheme (small), §§6.2, 6.7, 6.9, 7.1.1](https://standards.scheme.org/official/r7rs.pdf), [S-expression coverage and public headers](sexp-dialects.md) |
+| JSON numbers and concrete parsing | **Spec / Proof** `JsonNumbers.rfc`, `integerToken`, `integralNumber`, `int64`, `uint64`, `safeInteger` and `binary64Integer` give different admitted token sets. `language_rfc`, `textB_iff` and the inclusion/counterexample theorems compose them with text grammars. **Exec / Proof** `JsonWire.parse?_isSome_iff` matches the RFC byte language, `parseCst?_sound` relates successful CSTs to decoding, and `parse_encode` recovers the exact-decimal AST. RFC §6 admits finite decimal spellings and explicitly excludes Infinity and NaN. Canonical uniqueness remains open. [JsonNumbers.Thms](../../Silmaril/Formats/JsonNumbers/Thms.lean), [JsonWire.Thms](../../Silmaril/Formats/JsonWire/Thms.lean), [Encoding.Thms](../../Silmaril/Formats/JsonWire/Encoding/Thms.lean), [RFC 8259, §§6–8](https://www.rfc-editor.org/rfc/rfc8259#section-6), [RFC 7493, §2.2](https://www.rfc-editor.org/rfc/rfc7493#section-2.2) |
+| Existing parser bridge and dialects | **Exec** `JsonWire.parseJson5?` includes signed Infinity, NaN and hexadecimal integers with an exact decimal branch. **Exec / Proof** `IonTimestamp` has scoped text and versioned binary timestamp readers (`Text.parse_eq_some_iff`, `Binary.parse_eq_some_iff`). Ion 1.0 separates integer, decimal and float kinds, and uses `+inf`, `-inf` and `nan` as float spellings. **Outstanding** bridge existing readers to an independent grammar with value uniqueness, domain coverage and a proved named portable subset. Canonical rendering needs representability conditions, a parse/render law and a uniqueness statement. Preserve dialect-specific nonfinite and signed-zero behavior. [JsonWire.Defs](../../Silmaril/Formats/JsonWire/Defs.lean), [IonTimestamp.Thms](../../Silmaril/Formats/IonTimestamp/Thms.lean), [JSON5 Data Interchange Format 1.0.0, §6](https://github.com/json5/json5-spec/blob/d77331d96bc6b74622703e5d009d6124072f04dd/docs/index.html#L450), [Amazon Ion 1.0 Specification, “Integers” and “Real Numbers”](https://amazon-ion.github.io/ion-docs/docs/spec.html#int) |
+| Source observations for adapters | **Exec / Example** `JsonDemo.KFootprint.parseWithObs` and `parsedASTObs` run on `KBytes` and expose the parsed value, optional root hull and footprint. The observation records the root only. `nestedParsedObs_complete`, `innerParsedObs_no_hull`, `spaced_trivia_gaps` and `emptyArray_tree_reconstruct` are concrete witnesses. The JSON demo's `two_spellings_one_ast` and `no_bytePreserving` separate original bytes from rendering an AST. **Outstanding** a reusable existing-parser adapter needs an explicit observation relation and proofs for the supported domains over equivalent backends. [KFootprint.Thms](../../Silmaril/Formats/JsonDemo/KFootprint/Thms.lean), [SyntaxRel.Thms](../../Silmaril/Formats/JsonDemo/SyntaxRel/Thms.lean), [#6706](https://github.com/hiloopai/silmaril-lean/pull/6706) |
+| Floating-point values and rounding | **Spec / Exec / Proof** the IEEE 754-2019 `Std` core has binary32/64 format data, exact rational rounding specifications/implementations with named modes, bit encoding/decoding results and x87 extended precision/field-reading cases. `Std.Format` also defines the `bfloat16` format parameters. `RationalRounding.roundIndex_nearestEven` is for nonnegative binary64 magnitudes below the overflow threshold. `Quantization.binary64` projects to finite `Rat`, identifies signed zeros there, returns `none` on overflow, and has a scoped `binary64_error` theorem. **Outstanding** link text conversion to the exact reference per binary32, binary64, x87 and named quantized format. Check normal/subnormal, signed zero, overflow/underflow, NaN/Inf, invalid or exceptional encodings and flags within each policy. Add `OfNat` / `OfScientific` only with their exact domain or rounding law. Pin the applicable IEEE, x87 and quantized-format source clauses before claiming normative coverage. [Std.Thms](../../Silmaril/Numeric/Ieee754/Std/Thms.lean), [format parameters](../../Silmaril/Numeric/Ieee754/Std/Format.lean), [EncodingCorrect](../../Silmaril/Numeric/Ieee754/Std/EncodingCorrect.lean), [RationalRounding](../../Silmaril/Numeric/Ieee754/RationalRounding.lean), [Quantization.Thms](../../Silmaril/Numeric/Ieee754/Quantization/Thms.lean) |
+| Optimized conversion | **Outstanding** a fast_float-inspired Lean path needs a pinned algorithm, exact reference equivalence or explicit error bounds, a domain and fallback contract, and a correct-rounding theorem for the claimed modes. Upstream v9.0.0 is an implementation reference. Boundary fixtures and oracle comparisons are test evidence. Existing TestFloat cases exercise the named core/process paths documented in the [IEEE 754 process guide](../projects/ieee754.md). [fast_float v9.0.0](https://github.com/fastfloat/fast_float/tree/v9.0.0) |
+
+Implementation evidence for the hardware-literal row supplies concrete
+fixtures. Icarus Verilog 12.0 splits a decimal width from the apostrophe-based
+value and scans the optional `s`, `b`/`o`/`d`/`h`, base-dependent digits and
+`x`/`z`/`?` forms. GHDL 5.1.1 handles `base#digits#` numeric bodies separately
+from quoted bit strings whose binary, octal and hexadecimal digits expand to
+one, three and four bits. Its `STD_ULOGIC` package has `U`, `X`, `0`, `1`, `Z`,
+`W`, `L`, `H` and `-`. Treat digit expansion, numeric meaning, and logic-value
+interpretation as separate checks. [Icarus Verilog lexer](https://github.com/steveicarus/iverilog/blob/4fd5291632232fbe1ba49b2c26bb6b2bf1c6c9cf/lexor.lex#L490-L531),
+[GHDL scanner](https://github.com/ghdl/ghdl/blob/ba3368ed3ff7235650169a5f3c98f391199b411c/src/vhdl/vhdl-scanner.adb),
+[GHDL `STD_ULOGIC`](https://github.com/ghdl/ghdl/blob/ba3368ed3ff7235650169a5f3c98f391199b411c/libraries/ieee/std_logic_1164.vhdl#L59-L73)
+
+## D. Binary encodings and literal notation
+
+| Item | Merged baseline and remaining evidence |
+| --- | --- |
+| Fixed-width values and byte order | **Exec / Proof** `KBytes` has byte slicing and bounded little-endian read/write laws such as `readLE_write_self`. `ByteParse.le` reads little-endian fields within a byte window. The IEEE core describes field/bit encodings. **Outstanding** the common matrix for signed and unsigned 8/16/32/64/128-bit carriers in both endians, reusing available word and `KBytes` APIs. State the two's-complement interpretation and separate total conversion on exact-width carriers from prefix decoders with a remainder and whole-input decoders that reject trailing data. Check short input, bounds and round trips. Keep float bit layout, byte order and adopted legacy layouts as distinct profiles. Specify text fixed width (digits, padding and overflow) independently of octet width. [KBytes.Thms](../../Silmaril/Prelude/Bytes/Thms.lean), [KBytes.Write.Thms](../../Silmaril/Prelude/Bytes/Write/Thms.lean), [ByteParse.Thms](../../Silmaril/Parse/ByteParse/Thms.lean), [IEEE field encodings](../../Silmaril/Numeric/Ieee754/Std/EncodingCorrect.lean), [Parquet INT96 codec](../../Silmaril/Formats/Parquet/Int96/Thms.lean) |
+| Variable-width integers | **Spec / Exec / Proof** Wasm `UN`/`SN` and `ByteParse.uN`/`sN` give width-bounded LEB128 grammar/reader laws, including the allowed nonminimal encodings. `ThriftCompact` supplies ZigZag inverses and width/mode-specific varint reader laws (`readVarint_ok_iff`, `readSigned_encodeSigned?`). SQLite's format has a separate normal-form round trip. **Outstanding** the Protobuf profile and shared laws for unsigned, signed LEB128, Protobuf two's-complement `int32`/`int64` and ZigZag `sint32`/`sint64`. Specify truncation, overflow, accepted nonminimal encodings, canonical writer images and both forms of round trip per profile. [ByteParse.Thms](../../Silmaril/Parse/ByteParse/Thms.lean), [ThriftCompact.Thms](../../Silmaril/Formats/ThriftCompact/Thms.lean), [SQLite Varint.Normal.Thms](../../Silmaril/Formats/Sqlite/Varint/Normal/Thms.lean), [WebAssembly Core Specification 1.0, §5.2.2](https://www.w3.org/TR/2019/REC-wasm-core-1-20191205/#binary-int), [Protocol Buffers Encoding Guide, “Base 128 Varints” and “Signed Integers”](https://protobuf.dev/programming-guides/encoding/#varints) |
+| Lean quotes | **Exec / Proof** `x86body%` and `x86asm%` provide a compile-time pattern using an existing parser, a bounded profile check and a generated term with kernel-checked evidence. `kbytes_def` gives a related literal-data pattern. **Outstanding** scope rational and p-adic quote notation by value type, radix, precision and domain, including invalid source and negative cases. Use Lean macros or elaboration with ordinary library terms and checked agreements. Scope is library notation without runtime or compiler changes. [x86 notation](../../Silmaril/X86/Assembly/Body/Notation.lean), [checked x86-64 assembly literals](../projects/x86-assembly-literals.md), [KBytes elaboration](../../Silmaril/Prelude/Bytes/Elab/Defs.lean) |
+
+## In-flight increments
+
+These are candidate dependencies. Their public import paths enter the merged
+rows after promotion and checking on `main`.
+
+| Open PR | Observable increment |
+| --- | --- |
+| [#6867](https://github.com/hiloopai/silmaril-lean/pull/6867) | Typed/Nat byte-trie vocabulary with ordinary and special namespaces. `create?_erase`, `lookupNat?_rows_iff`, `lookupNat?_create?` and `decodeNat?_erase` relate the catalog and indices. `Compiled.parse_embed`, `Compiled.parse_slice` and `locate_map` cover nonempty ordinary pieces and their spans. The examples check split and whole byte spellings of `é`. The branch still needs dense representation, renumbering, category transport and a deterministic special policy. |
+| [#6863](https://github.com/hiloopai/silmaril-lean/pull/6863) | `PrefixParser Option` specialization with `literal`, `oneOf`, `noneOf`, `take`, fallback from the original input and `many` with a progress check. `orElse_models`, `many_models` and `observe_iff` relate execution to prefix relations, with a relative span and remainder. Successful left choice is final for that call. General EBNF/regex transport and a dispatch/class profile remain open. |
+| [#6865](https://github.com/hiloopai/silmaril-lean/pull/6865) | C99/C11/C17 keyword and punctuator inventories, exact digraph lookup and phase-1 trigraph replacement. `keyword_counts` gives 37/44/44, `punctuator_counts` gives 48 primary spellings plus six digraphs per edition, and `scan_keyword_if` uses the existing literal scanner on `if` and `if7`. Source transcription and Lean inventory checks are separate evidence. A full lexer and the other translation phases remain open. |
+| [#6864](https://github.com/hiloopai/silmaril-lean/pull/6864) | CST for one entire RFC 8259 number token, with `parse_isSome_iff`, `parse_render`, `render_parse` and `denote_parse` for accepted bytes and exact rational value. `parse_isSome_iff_decimal` identifies acceptance with the existing decimal lexer on UTF-8 input. A document-level payload and source-span bridge remains open. |
+| [#6750](https://github.com/hiloopai/silmaril-lean/pull/6750) | Extends the `KDTokens` baseline with `KDTree.prefixByteSum` and checked `tokenSpanToByteSpan?`. The branch includes bounds, length and adjacent-span composition statements. Projection is relative to the stored widths. A source-spelling law is still needed for source byte spans. |
+| [#6686](https://github.com/hiloopai/silmaril-lean/pull/6686) | Proposes byte and packed-leaf views between `KBytes` and `KTokens`. The branch's byte-list and equivalence laws distinguish byte equality from tree equality. |
+| [#6717](https://github.com/hiloopai/silmaril-lean/pull/6717) | Proposes unsigned 16/32/64-bit `KTokens` sequences with checked LE and BE conversions. This is a word storage increment. |
+| [#6733](https://github.com/hiloopai/silmaril-lean/pull/6733) | Proposes packed unsigned word storage with list/index laws and concrete 64-bit pair examples. The general packed-pair correctness proposition is still open on the branch. |
+| [#1138](https://github.com/hiloopai/silmaril-lean/pull/1138) | Proposes fast JSON parser soundness against the RFC wire grammar, with lexeme and prefix traces. Separate from `JsonWire`'s merged acceptance theorem and the JSON demo observations. |
+| [#6753](https://github.com/hiloopai/silmaril-lean/pull/6753) | Adds an x86 annotation layer over the existing body literal. The compile-time example above depends on the merged body notation only. |
+
+The C inventory compares C99 with TC1–TC3, C11 and the unmarked C17 baseline
+in the subsequent marked draft. The relevant clauses are §§5.1.1.2, 5.2.1.1,
+6.4.1 and 6.4.6. [WG14 N1256](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1256.pdf),
+[WG14 N1570](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf),
+[WG14 N2310](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n2310.pdf)
+
+The vocabulary and grammar PRs above cover specific parts of the outstanding
+rows. The generic existing-parser adapter is parallel work and needs public
+observation and agreement statements. The number-token bridge is specific to
+RFC 8259. Promote each scoped claim when its header and checks are on `main`.
+
+## Dependency order and evidence for the checked index
+
+1. **Carriers and storage.** Start from checked ASCII and UTF-8, `BytesLike`,
+   `KBytes` and `KTokens`. Pin sources for narrower alphabets, digit carriers,
+   widths and vocabulary identities. Prove checked constructors, round trips
+   and partial-view domains before using them to transport grammars or tokens.
+   [RFC 20, §3](https://www.rfc-editor.org/rfc/rfc20#section-3),
+   [RFC 3629, §§3–4](https://www.rfc-editor.org/rfc/rfc3629#section-3)
+2. **Relations and executions.** Build independent spelling/grammar relations
+   and then relate scanner, parser and codec entry points to them. Define the
+   observations first, including byte slices, token widths, remainders and
+   choice traces where relevant. Derive deterministic agreement from sufficient
+   trace assumptions. Establish source preservation before trivia or payload
+   erasure and before mapping a CST to an AST.
+3. **Format and value bridges.** Use checked carrier and grammar inclusions
+   for portable subsets. Match parser soundness, coverage and value uniqueness
+   against the named grammar and domain. Connect exact rational semantics to
+   the selected rounding and representation, and connect optimized paths to
+   the reference on a stated domain. Canonical renderers and source replay
+   each require their own law.
+4. **Checked index and diagrams.** The linked headers above are the current
+   public module index. A Lean aggregate can import independently buildable
+   public headers as they land and check the declared entry points and
+   theorem types. Add a diagram only once its nodes name real declarations
+   and its paths have independently checked commuting statements with the
+   required domains. Use list-lift identity/composition, trie lowering and
+   the ASCII triangle as existing checks. Vocabulary lookup/decode and
+   source-span squares, parser-adapter observations and portable/numeric
+   bridges need their own public theorems first. Follow the repository's
+   header and region rules for proof dependencies. [AGENTS.md](../../AGENTS.md),
+   [regions.toml](../../regions.toml)
+
+The eight merged PRs linked above each record a successful
+`lean / check on prove` job. This is merge evidence for the corresponding
+changes. For a targeted check of the tokenizer and JSON observation roots on
+the pinned toolchain, run the following from the repository root.
+
+```sh
+lake build --wfail \
+  +Silmaril.Formats.Tokenization.Category.Thms \
+  +Silmaril.Formats.Tokenization.Literal.Demo.C11 \
+  +Silmaril.Formats.Tokenization.Literal.Demo.English \
+  +Silmaril.Formats.Tokenization.Ascii.Examples \
+  +Silmaril.Prelude.Tokens.Dual.Tests \
+  +Silmaril.Formats.JsonDemo.KFootprint.Thms
+lake env lean -DautoImplicit=false -DwarningAsError=true tests/formats/tokenization/Regression.lean
+make check CHECK_TARGETS='+Silmaril.Formats.Tokenization.MonadicThms +Silmaril.Formats.Tokenization.StatefulThms +Silmaril.Formats.Tokenization.MonadicPolyThms +Silmaril.Formats.Tokenization.StatefulRelThms'
+```
+
+`tests/formats/TokenizationMonadic.lean` is run by the last command. Keep
+kernel-checked laws, concrete reduction examples, executable regressions and
+CI results distinct when updating a row. Use `make check` for the repository's
+full library, native tool and regression checks. [Makefile](../../Makefile),
+[CI guide](../ci.md)
