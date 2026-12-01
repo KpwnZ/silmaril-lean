@@ -26,6 +26,20 @@ theorem decoded_fifo_slots {limits : Limits} {client : Nat} {bytes : Bytes}
     batch.queued.map frameSlot = queued :=
   Proofs.Servers.Redis.WireExec.Clocked.decoded_fifo_slots h
 
+theorem decodeHistoryWith_iff {Req : Type}
+    {decode : ClientLog → Option (Decoded Req)} {decodes : Nat → Bytes → Layout → Decoded Req → Prop}
+    (agrees : ∀ log decoded, decode log = some decoded ↔ decodes log.client log.bytes log.layout decoded)
+    (clients : List ClientLog) (history : History (Action Req)) :
+    decodeHistoryWith decode clients = some history ↔ FramedWith decodes clients history :=
+  Proofs.Servers.Redis.WireExec.Clocked.decodeHistoryWith_iff agrees clients history
+
+theorem framed_slots {Req : Type} {maxBulkLen : Nat} {parses : List Bytes → Req → Prop}
+    {clients : List ClientLog} {history : History (Action Req)}
+    (h : FramedWith (WireExec.DecodesWithAt maxBulkLen (WireHistory.DecodesWithAt maxBulkLen parses))
+      clients history) :
+    history.map frameSlot = clients.flatMap (fun log => log.layout.slots) :=
+  Proofs.Servers.Redis.WireExec.Clocked.framed_slots h
+
 theorem decodeHistory_iff (limits : Limits) (clients : List ClientLog) (history : History Action) :
     decodeHistory limits clients = some history ↔ Framed limits clients history :=
   Proofs.Servers.Redis.WireExec.Clocked.decodeHistory_iff limits clients history

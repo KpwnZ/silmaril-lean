@@ -138,6 +138,35 @@ def exec_fifo(a, b, c):
          exec_elapsed_ms=elapsed_ms, deadline_ms=deadline, in_exec_short_pttl_ms=500)
 
 
+def interleaved_queues(a, b, c):
+    emit(scenario="two open queues, PING/ECHO replies, and excluded wrong-arity SELECT")
+    expect(a, "OK", "SELECT", "0")
+    expect(b, "OK", "SELECT", "0")
+    expect(a, "OK", "MULTI")
+    expect(a, "QUEUED", "SELECT", "1")
+    expect(b, "OK", "MULTI")
+    expect(b, "QUEUED", "SET", "paired", "peer0")
+    expect(a, "QUEUED", "SET", "paired", "a1")
+    expect(b, "QUEUED", "GET", "paired")
+    expect(a, "QUEUED", "PING", "one", "two")
+    expect(a, "QUEUED", "ECHO", "hello")
+    expect(a, "QUEUED", "PING")
+    expect(b, "QUEUED", "PING", "message")
+    expect(a, ["OK", "OK", {"error": "ERR wrong number of arguments for 'ping' command"},
+               bulk(b"hello"), "PONG"], "EXEC")
+    expect(c, None, "GET", "paired")
+    expect(b, ["OK", bulk(b"peer0"), bulk(b"message")], "EXEC")
+    expect(a, bulk(b"a1"), "GET", "paired")
+    expect(b, bulk(b"peer0"), "GET", "paired")
+    expect(c, bulk(b"peer0"), "GET", "paired")
+
+    expect(c, "OK", "MULTI")
+    expect(c, "QUEUED", "SET", "excluded", "never")
+    expect(c, {"error": "ERR wrong number of arguments for 'select' command"}, "SELECT")
+    expect(c, {"error": "EXECABORT Transaction discarded because of previous errors."}, "EXEC")
+    expect(c, None, "GET", "excluded")
+
+
 def main():
     reference = json.loads((C1 / "reference.json").read_text())
     runtime = reference["runtime"]
@@ -168,6 +197,7 @@ def main():
                 assert {b"redis_version:8.12.0", b"redis_mode:standalone", b"arch_bits:64"} <= set(info)
                 session(*clients)
                 exec_fifo(*clients)
+                interleaved_queues(*clients)
         finally:
             subprocess.run(["docker", "rm", "-f", container], check=True,
                            stdout=subprocess.DEVNULL, timeout=10)

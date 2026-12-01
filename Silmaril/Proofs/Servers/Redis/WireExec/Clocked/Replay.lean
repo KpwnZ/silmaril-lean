@@ -22,8 +22,9 @@ theorem decodeClient_iff (limits : Limits) (log : ClientLog) (decoded : Decoded 
     decodeClient limits log = some decoded ↔ Decodes limits log.client log.bytes log.layout decoded :=
   WireExec.decodeClientWithAt_iff (WireHistory.Clocked.decodeLog_iff limits) log decoded
 
-private theorem decodedSlots {limits : Limits} {client : Nat} {bytes : Bytes} {slots : List Slot}
-    {calls : History Request} (h : WireHistory.Clocked.Decodes limits client bytes slots calls) :
+private theorem decodedSlots {Req : Type} {maxBulkLen : Nat} {parses : List Bytes → Req → Prop}
+    {client : Nat} {bytes : Bytes} {slots : List Slot} {calls : History Req}
+    (h : WireHistory.DecodesWithAt maxBulkLen parses client bytes slots calls) :
     calls.map frameSlot = slots := by
   induction h with
   | nil => rfl
@@ -33,8 +34,7 @@ theorem decoded_fifo_slots {limits : Limits} {client : Nat} {bytes : Bytes}
     {before queued after : List Slot} {batch : WireExec.Batch Request}
     {front back : History Request}
     (h : Decodes limits client bytes (.transaction before batch.multi queued batch.exec after)
-      ⟨front, some batch, back⟩) :
-    batch.queued.map frameSlot = queued := by
+      ⟨front, some batch, back⟩) : batch.queued.map frameSlot = queued := by
   cases batch with
   | mk multi fifo exec =>
     cases h with
@@ -42,14 +42,16 @@ theorem decoded_fifo_slots {limits : Limits} {client : Nat} {bytes : Bytes}
       obtain ⟨_, framed, _⟩ := queuedPrefix
       exact decodedSlots framed
 
-private theorem frameSlot_map (f : Request → Action) :
+private theorem frameSlot_map {Req : Type} (f : Req → Action Req) :
     frameSlot ∘ Invocation.map f = frameSlot := rfl
 
-private theorem frameSlot_invoke (client : Nat) (slot : Slot) (action : Action) :
+private theorem frameSlot_invoke {Req : Type} (client : Nat) (slot : Slot) (action : Action Req) :
     frameSlot (WireExec.invoke client slot action) = slot := rfl
 
-theorem frames_slots {limits : Limits} {client : Nat} {bytes : Bytes} {layout : Layout}
-    {decoded : Decoded Request} (h : Decodes limits client bytes layout decoded) :
+private theorem frames_slots {Req : Type} {maxBulkLen : Nat} {parses : List Bytes → Req → Prop}
+    {client : Nat} {bytes : Bytes} {layout : Layout} {decoded : Decoded Req}
+    (h : WireExec.DecodesWithAt maxBulkLen (WireHistory.DecodesWithAt maxBulkLen parses)
+      client bytes layout decoded) :
     (frames client decoded).map frameSlot = layout.slots := by
   cases h with
   | commands framed =>
@@ -62,12 +64,15 @@ theorem frames_slots {limits : Limits} {client : Nat} {bytes : Bytes} {layout : 
       List.nil_append, List.cons_append, List.append_assoc, frameSlot_map, frameSlot_invoke,
       decodedSlots front, decodedSlots fifo, decodedSlots after]
 
-theorem decodeHistory_iff (limits : Limits) (clients : List ClientLog) (history : History Action) :
-    decodeHistory limits clients = some history ↔ Framed limits clients history := by
-  have scanned (clients : List ClientLog) (logs : List (History Action)) :
-      clients.mapM (fun log => (decodeClient limits log).map (frames log.client)) = some logs ↔
+theorem decodeHistoryWith_iff {Req : Type}
+    {decode : ClientLog → Option (Decoded Req)} {decodes : Nat → Bytes → Layout → Decoded Req → Prop}
+    (agrees : ∀ log decoded, decode log = some decoded ↔ decodes log.client log.bytes log.layout decoded)
+    (clients : List ClientLog) (history : History (Action Req)) :
+    decodeHistoryWith decode clients = some history ↔ FramedWith decodes clients history := by
+  have scanned (clients : List ClientLog) (logs : List (History (Action Req))) :
+      clients.mapM (fun log => (decode log).map (frames log.client)) = some logs ↔
         List.Forall₂ (fun log calls => ∃ decoded,
-          Decodes limits log.client log.bytes log.layout decoded ∧ calls = frames log.client decoded)
+          decodes log.client log.bytes log.layout decoded ∧ calls = frames log.client decoded)
           clients logs := by
     induction clients generalizing logs with
     | nil => cases logs <;> simp [pure]
@@ -76,20 +81,26 @@ theorem decodeHistory_iff (limits : Limits) (clients : List ClientLog) (history 
       | nil => simp [List.mapM_cons, bind, Option.bind_eq_some_iff, pure]
       | cons head tail =>
         simp only [List.mapM_cons, bind, Option.bind_eq_some_iff, Option.map_eq_some_iff, pure,
-          Option.some.injEq, List.cons.injEq, decodeClient_iff, ih, List.forall₂_cons]
+          Option.some.injEq, List.cons.injEq, agrees, ih, List.forall₂_cons]
         constructor
         · rintro ⟨_, ⟨decoded, parsed, rfl⟩, _, ht, rfl, rfl⟩
           exact ⟨⟨decoded, parsed, rfl⟩, ht⟩
         · rintro ⟨⟨decoded, parsed, rfl⟩, ht⟩
           exact ⟨_, ⟨decoded, parsed, rfl⟩, _, ht, rfl, rfl⟩
   by_cases order : ClientOrder clients
-  · rw [decodeHistory, ite_eq_left order]
-    simp only [bind, Option.bind_eq_some_iff, pure, Option.some.injEq, Framed, order, true_and, scanned]
+  · rw [decodeHistoryWith, ite_eq_left order]
+    simp only [bind, Option.bind_eq_some_iff, pure, Option.some.injEq, FramedWith, order, true_and, scanned]
     exact exists_congr (fun _ => and_congr_right (fun _ => eq_comm))
-  · simp [decodeHistory, Framed, order]
+  · simp [decodeHistoryWith, FramedWith, order]
 
-theorem framed_slots {limits : Limits} {clients : List ClientLog} {history : History Action}
-    (h : Framed limits clients history) :
+theorem decodeHistory_iff (limits : Limits) (clients : List ClientLog) (history : History Action) :
+    decodeHistory limits clients = some history ↔ Framed limits clients history :=
+  decodeHistoryWith_iff (decodeClient_iff limits) clients history
+
+theorem framed_slots {Req : Type} {maxBulkLen : Nat} {parses : List Bytes → Req → Prop}
+    {clients : List ClientLog} {history : History (Action Req)}
+    (h : FramedWith (WireExec.DecodesWithAt maxBulkLen (WireHistory.DecodesWithAt maxBulkLen parses))
+      clients history) :
     history.map frameSlot = clients.flatMap (fun log => log.layout.slots) := by
   obtain ⟨ordered, logs, parsed, rfl⟩ := h
   clear ordered
@@ -283,25 +294,25 @@ private theorem atomic_queue {limits : Limits} {s next : Session} {event : Input
     (h : Atomic limits s event reply slots next) (client : Nat) :
     (next.pending client).map List.reverse = queueFrame client ((s.pending client).map List.reverse) event := by
   cases h with
-  | command action _ _ => simp [queueFrame, action]
+  | command action _ _ => simp [queueFrame, Action.queueCall, action]
   | multi action closed =>
     rename_i call
     by_cases same : client = call.client
     · subst client
-      simp [Session.setQueue, queueFrame, action]
-    · simp [Session.setQueue, queueFrame, same, Ne.symm same]
+      simp [Session.setQueue, queueFrame, Action.queueCall, action]
+    · simp [Session.setQueue, queueFrame, Action.queueCall, same, Ne.symm same]
   | enqueue action queue =>
     rename_i call request rev
     by_cases same : client = call.client
     · subst client
-      simp [Session.setQueue, queueFrame, action, queue]
-    · simp [Session.setQueue, queueFrame, same, Ne.symm same]
+      simp [Session.setQueue, queueFrame, Action.queueCall, action, queue]
+    · simp [Session.setQueue, queueFrame, Action.queueCall, same, Ne.symm same]
   | exec action opened batch =>
     rename_i call rev nextDb
     by_cases same : client = call.client
     · subst client
-      simp [Session.setQueue, queueFrame, action]
-    · simp [Session.setQueue, queueFrame, same, Ne.symm same]
+      simp [Session.setQueue, queueFrame, Action.queueCall, action]
+    · simp [Session.setQueue, queueFrame, Action.queueCall, same, Ne.symm same]
   | advance _ => rfl
   | sample => rfl
 
