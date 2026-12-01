@@ -178,9 +178,14 @@ def graphHom {Token₁ Token₂ : Type} {enc₁ : Token₁ → Bytes} {enc₂ : 
 /-- Sequential (existential concatenation) composition of byte predicates:
 `seqComp P Q bs` holds when `bs` splits as `l ++ r` with `P l` and `Q r`.
 
-This is the relational composition that makes `lift R` a monoid action:
-* `lift R [] = (· = [])` is the identity (`lift_nil_seqComp`)
-* `lift R (w₁ ++ w₂) = seqComp (lift R w₁) (lift R w₂)` (`lift_append_seqComp`) -/
+The theorems `lift_nil_seqComp` and `lift_append_seqComp` say that `lift R` is a
+monoid homomorphism from the word monoid `(List Token, [], ++)` into the
+byte-language concatenation monoid `(Bytes → Prop, (· = []), seqComp)`.
+
+The residual-bytes form of the same laws is already proved in the core library:
+see `postfix_lift_nil` (nil identity on `Postfix`) and `postfix_lift_append`
+(composition through an intermediate postfix), which are the `Postfix`-relational
+equality and composition on residual bytes. -/
 def seqComp (P Q : Bytes → Prop) : Bytes → Prop :=
   fun bs => ∃ l r, P l ∧ Q r ∧ bs = l ++ r
 

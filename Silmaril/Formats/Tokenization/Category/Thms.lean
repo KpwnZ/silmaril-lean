@@ -89,13 +89,17 @@ theorem seqComp_assoc (P Q R : Bytes → Prop) :
   Proofs.Formats.Tokenization.Category.seqComp_assoc P Q R
 
 /-- `lift R []` is the identity of `seqComp`: it accepts only the empty bytestring.
-Together with `lift_append_seqComp`, this makes `lift R` a monoid action of
-`(List Token, [], ++)` on `(Bytes → Prop, (· = []), seqComp)`. -/
+Together with `lift_append_seqComp`, this expresses that `lift R` is a monoid
+homomorphism from `(List Token, [], ++)` into the byte-language concatenation monoid
+`(Bytes → Prop, (· = []), seqComp)`.  The residual-bytes form of the nil law is
+`postfix_lift_nil` in the core library. -/
 @[simp] theorem lift_nil_seqComp {Token : Type} (R : Family Token) :
     lift R [] = (· = []) :=
   Proofs.Formats.Tokenization.Category.lift_nil_seqComp R
 
-/-- `lift R (w₁ ++ w₂)` decomposes as the `seqComp` of the two lifted parts. -/
+/-- `lift R (w₁ ++ w₂)` decomposes as the `seqComp` of the two lifted parts.
+This is the monoid-homomorphism law for concatenation; the residual-bytes form
+is `postfix_lift_append` in the core library. -/
 theorem lift_append_seqComp {Token : Type} (R : Family Token) (w₁ w₂ : List Token) :
     lift R (w₁ ++ w₂) = seqComp (lift R w₁) (lift R w₂) :=
   Proofs.Formats.Tokenization.Category.lift_append_seqComp R w₁ w₂
