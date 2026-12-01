@@ -27,40 +27,32 @@ theorem ofFn_children_eq_childList (s : NShape) :
   Silmaril.Proofs.Prelude.NShape.ofFn_children_eq_childList s
 
 -- ---------------------------------------------------------------------------
--- Structural inverses
+-- Structural inverses (node values only)
 -- ---------------------------------------------------------------------------
 
-/-- `ofChildList (s.childList) = s` (reconstruction from the child list). -/
-theorem ofChildList_childList (s : NShape) : ofChildList s.childList = s :=
-  Silmaril.Proofs.Prelude.NShape.ofChildList_childList s
-
-/-- `(ofChildList cs).childList = cs` (the child list survives a round-trip). -/
+/-- `(ofChildList cs).childList = cs` — `ofChildList` is a left-inverse of `childList`
+on `node` values. -/
 theorem childList_ofChildList (cs : List NShape) :
     (ofChildList cs).childList = cs :=
   Silmaril.Proofs.Prelude.NShape.childList_ofChildList cs
 
-/-- Two shapes are equal iff their child lists are equal. -/
-theorem eq_iff_childList_eq (s t : NShape) :
-    s = t ↔ s.childList = t.childList :=
-  Silmaril.Proofs.Prelude.NShape.eq_iff_childList_eq s t
+-- Note: `ofChildList (s.childList) = s` does NOT hold for `leaf`:
+-- `ofChildList (leaf.childList) = node [] ≠ leaf`.
+-- For the full two-way roundtrip see `NShape.toNFin_toNShape` (FinThms).
 
 -- ---------------------------------------------------------------------------
 -- Extent (storage-slot count)
 -- ---------------------------------------------------------------------------
 
 /-- `leaf` has extent 1: it is the atomic storage unit. -/
-theorem extent_leaf : leaf.extent = 1 := rfl
+theorem extent_leaf : leaf.extent = 1 :=
+  Silmaril.Proofs.Prelude.NShape.extent_leaf
 
-/-- Any arity-0 node has extent 1. -/
-theorem extent_node_zero (cs : List NShape) (h : cs = []) :
-    (NShape.node cs).extent = 1 :=
-  Silmaril.Proofs.Prelude.NShape.extent_node_zero cs h
-
-/-- A non-empty node's extent is the sum of its children's extents.
-This is the key computation for downstream storage adapters (`NBytes`, `NTokens`). -/
-theorem extent_node_ne {cs : List NShape} (hne : cs ≠ []) :
-    (NShape.node cs).extent = (cs.map extent).sum :=
-  Silmaril.Proofs.Prelude.NShape.extent_node_ne hne
+/-- `node cs` extent is the sum of its children's extents.
+Holds for all `cs` including `cs = []` (empty node has extent 0). -/
+theorem extent_node (cs : List NShape) :
+    (node cs).extent = (cs.map extent).sum :=
+  Silmaril.Proofs.Prelude.NShape.extent_node cs
 
 -- ---------------------------------------------------------------------------
 -- Ordered pre-order traversal
@@ -71,7 +63,7 @@ theorem preorder_eq (s : NShape) :
     s.preorder = s :: s.childList.flatMap preorder :=
   Silmaril.Proofs.Prelude.NShape.preorder_eq s
 
-/-- The head of the pre-order sequence is always the shape itself. -/
+/-- The head of the pre-order traversal is always the shape itself. -/
 theorem preorder_head (s : NShape) : s.preorder.head? = some s :=
   Silmaril.Proofs.Prelude.NShape.preorder_head s
 
@@ -79,13 +71,5 @@ theorem preorder_head (s : NShape) : s.preorder.head? = some s :=
 theorem preorder_length_eq_nodeCount (s : NShape) :
     s.preorder.length = s.nodeCount :=
   Silmaril.Proofs.Prelude.NShape.preorder_length_eq_nodeCount s
-
--- ---------------------------------------------------------------------------
--- Decidable equality
--- ---------------------------------------------------------------------------
-
-/-- Structural equality on `NShape` is decidable. -/
-instance : DecidableEq NShape := fun s t =>
-  Silmaril.Proofs.Prelude.NShape.decEq s t
 
 end Silmaril.NShape

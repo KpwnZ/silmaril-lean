@@ -8,16 +8,22 @@ public import Silmaril.Prelude.NShape.Defs
 ordered trees where the children are accessed via a genuine `Fin arity`-indexed
 function field rather than a `List`.
 
-## Design note
+## Exact representation equivalence
 
-`NFinShape` has **two** structurally distinct arity-0 forms:
-* `leaf` — the atomic storage slot (corresponds to `NShape.leaf`).
-* `node 0 child` — an internal node with zero children (empty branch).
+Both `NShape` and `NFinShape` have two structurally distinct arity-0 forms:
 
-`NShape` collapses these two forms into one (`node [] = leaf` by definition).
-The conversion `NShape.toNFin` maps `node []` to `NFinShape.leaf`; accordingly
-the round-trip `NFinShape → NShape → NFinShape` is only exact for `leaf` and
-for `node n child` with `0 < n` (see `FinThms` for the precise statements).
+| Form               | `NShape`         | `NFinShape`         |
+|--------------------|------------------|---------------------|
+| Atomic storage     | `leaf`           | `leaf`              |
+| Empty internal node| `node []`        | `node 0 child`      |
+
+The conversions `NShape.toNFin` and `NFinShape.toNShape` are **total exact
+inverses** in both directions (see `FinThms`):
+
+* `NShape.toNFin_toNShape   : s.toNFin.toNShape = s`  (for all `NShape`)
+* `NFinShape.toNShape_toNFin : t.toNShape.toNFin = t`  (for all `NFinShape`)
+
+Both conversions also preserve extent and the ordered child projection.
 -/
 
 @[expose] public section
@@ -28,7 +34,7 @@ namespace Silmaril
 
 * `leaf` is the atomic storage slot with extent 1.
 * `node arity child` has `arity` children accessed by `child : Fin arity → NFinShape`.
-  When `arity = 0` this is an **empty branch**, distinct from `leaf`. -/
+  When `arity = 0` this is an **empty branch** (extent 0), distinct from `leaf`. -/
 inductive NFinShape : Type where
   | leaf : NFinShape
   | node (arity : Nat) (child : Fin arity → NFinShape) : NFinShape
@@ -38,20 +44,20 @@ namespace NFinShape
 /-- DFS leaf count.  A `leaf` contributes 1; a `node` sums its children's extents
 (a `node 0 _` contributes 0). -/
 def extent : NFinShape → Nat
-  | .leaf => 1
+  | .leaf        => 1
   | .node n child => (List.ofFn (fun i => (child i).extent)).sum
 termination_by t => t
 
 /-- DFS left-to-right pre-order traversal.
 Root first, then each child's subtree left to right. -/
 def preorder : NFinShape → List NFinShape
-  | t@(.leaf) => [t]
+  | t@(.leaf)        => [t]
   | t@(.node n child) => t :: (List.ofFn (fun i => (child i).preorder)).join
 termination_by t => t
 
 /-- Node count equals `preorder.length`. -/
 def nodeCount : NFinShape → Nat
-  | .leaf => 1
+  | .leaf        => 1
   | .node n child => 1 + (List.ofFn (fun i => (child i).nodeCount)).sum
 termination_by t => t
 
@@ -64,10 +70,10 @@ end NFinShape
 namespace NShape
 
 /-- Convert a list-backed `NShape` to a `Fin`-indexed `NFinShape`.
-`node []` maps to `NFinShape.leaf`; non-empty nodes map to `NFinShape.node`. -/
+`leaf` maps to `NFinShape.leaf`; `node cs` maps to `NFinShape.node cs.length (...)`. -/
 def toNFin : NShape → NFinShape
-  | .node [] => .leaf
-  | .node (c :: cs') => .node (c :: cs').length (fun i => ((c :: cs').get i).toNFin)
+  | .leaf    => .leaf
+  | .node cs => .node cs.length (fun i => (cs.get i).toNFin)
 termination_by s => s
 
 end NShape
@@ -75,9 +81,9 @@ end NShape
 namespace NFinShape
 
 /-- Convert a `Fin`-indexed `NFinShape` back to a list-backed `NShape`.
-Both `leaf` and `node 0 child` map to `NShape.node []` (= `NShape.leaf`). -/
+`leaf` maps to `NShape.leaf`; `node n child` maps to `NShape.node (List.ofFn ...)`. -/
 def toNShape : NFinShape → NShape
-  | .leaf => .leaf
+  | .leaf        => .leaf
   | .node n child => .node (List.ofFn (fun i => (child i).toNShape))
 termination_by t => t
 

@@ -4,42 +4,37 @@ public import Silmaril.Prelude.NShape.FinDefs
 import Silmaril.Proofs.Prelude.NShape.Fin
 
 /-! Public theorems about `NFinShape` and its conversions to/from `NShape`.
-Proofs are in `Silmaril.Proofs.Prelude.NShape.Fin`. -/
+Proofs are in `Silmaril.Proofs.Prelude.NShape.Fin`.
+
+## Representation equivalence
+
+`NShape` (list children) and `NFinShape` (Fin-indexed children) are
+isomorphic as ordered tree types: the two conversions are total exact inverses.
+Both types distinguish `leaf` from `node []` / `node 0 child`, so no
+information is lost in either direction. -/
 
 public section
 namespace Silmaril
 
 -- ---------------------------------------------------------------------------
--- Structural inverses
+-- Structural inverses (both directions, total exact)
 -- ---------------------------------------------------------------------------
 
-/-- `NShape → NFinShape → NShape` is the exact identity.
-
-This is the main structural inverse: the list-backed representation is a
-retract of the Fin-indexed one. -/
+/-- `NShape → NFinShape → NShape` is the exact identity on all `NShape` values.
+`NShape` is isomorphic to `NFinShape`; this is one half of the isomorphism. -/
 theorem NShape.toNFin_toNShape (s : NShape) : s.toNFin.toNShape = s :=
   Silmaril.Proofs.Prelude.NShape.Fin.toNFin_toNShape s
 
-/-- Re-applying `toNFin` after the round-trip recovers the original `toNFin s`. -/
+/-- `NFinShape → NShape → NFinShape` is the exact identity on all `NFinShape` values.
+`NFinShape` is isomorphic to `NShape`; this is the other half of the isomorphism. -/
+theorem NFinShape.toNShape_toNFin (t : NFinShape) : t.toNShape.toNFin = t :=
+  Silmaril.Proofs.Prelude.NShape.Fin.toNShape_toNFin t
+
+/-- Re-applying `toNFin` after the round-trip recovers the original `toNFin s`
+(corollary of `toNFin_toNShape`). -/
 theorem NShape.toNFin_toNShape_toNFin (s : NShape) :
     s.toNFin.toNShape.toNFin = s.toNFin :=
   Silmaril.Proofs.Prelude.NShape.Fin.toNFin_toNShape_toNFin s
-
-/-- `NFinShape.leaf` survives the round-trip. -/
-theorem NFinShape.leaf_toNShape_toNFin :
-    NFinShape.leaf.toNShape.toNFin = .leaf :=
-  Silmaril.Proofs.Prelude.NShape.Fin.leaf_toNShape_toNFin
-
-/-- `node n child` with positive arity survives the round-trip given its children do.
-
-**Design note:** `node 0 child` does **not** survive: it maps to `NShape.node []`
-(which equals `NShape.leaf`) and converts back to `NFinShape.leaf ≠ node 0 child`.
-The asymmetry is fundamental: `NShape` merges the leaf and empty-node concepts. -/
-theorem NFinShape.node_toNShape_toNFin_of_pos {n : Nat} (child : Fin n → NFinShape)
-    (hn : 0 < n)
-    (ih : ∀ i : Fin n, (child i).toNShape.toNFin = child i) :
-    (NFinShape.node n child).toNShape.toNFin = .node n child :=
-  Silmaril.Proofs.Prelude.NShape.Fin.node_toNShape_toNFin_of_pos n child hn ih
 
 -- ---------------------------------------------------------------------------
 -- NFinShape extent
@@ -84,14 +79,15 @@ theorem NFinShape.preorder_length_eq_nodeCount (t : NFinShape) :
   Silmaril.Proofs.Prelude.NShape.Fin.preorder_length_eq_nodeCount t
 
 -- ---------------------------------------------------------------------------
--- toNFin preserves extent
+-- Extent preservation in both directions
 -- ---------------------------------------------------------------------------
 
-/-- `NShape.toNFin` preserves the DFS leaf count.
-
-Note: `NFinShape.toNShape` does **not** preserve extent in general:
-`(node 0 child).toNShape = NShape.leaf` has extent 1, but `(node 0 child).extent = 0`. -/
+/-- `NShape.toNFin` preserves the DFS leaf count. -/
 theorem NShape.toNFin_extent (s : NShape) : s.toNFin.extent = s.extent :=
   Silmaril.Proofs.Prelude.NShape.Fin.toNFin_extent s
+
+/-- `NFinShape.toNShape` preserves the DFS leaf count. -/
+theorem NFinShape.toNShape_extent (t : NFinShape) : t.toNShape.extent = t.extent :=
+  Silmaril.Proofs.Prelude.NShape.Fin.toNShape_extent t
 
 end Silmaril
