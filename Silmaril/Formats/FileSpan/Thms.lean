@@ -9,14 +9,11 @@ namespace Silmaril.Formats.FileSpan
 
 open Silmaril.Proofs.Formats.FileSpan
 
-variable {FileId : Type*} [DecidableEq FileId]
+universe u
 
-theorem hull_nil_eq : hull ([] : List (FileSpan FileId)) = none :=
-  Silmaril.Proofs.Formats.FileSpan.hull_nil
-
-theorem hull_singleton_eq (s : FileSpan FileId) :
-    hull [s] = some ⟨s.file, ⟨s.span.start, s.span.stop - s.span.start⟩⟩ :=
-  Silmaril.Proofs.Formats.FileSpan.hull_singleton s
+-- Theorems that do not need DecidableEq come first to avoid the
+-- "automatically included unused instance" warning under --wfail.
+variable {FileId : Type u}
 
 theorem overlaps_comm {a b : FileSpan FileId} :
     a.Overlaps b ↔ b.Overlaps a :=
@@ -43,5 +40,15 @@ theorem empty_not_overlaps (file : FileId) (pos : Nat) (b : FileSpan FileId) :
 theorem adjacent_not_overlaps {a b : FileSpan FileId}
     (hadj : a.Adjacent b) : ¬ a.Overlaps b :=
   Silmaril.Proofs.Formats.FileSpan.adjacent_not_overlaps hadj
+
+-- Hull theorems need DecidableEq.
+variable [DecidableEq FileId]
+
+theorem hull_nil_eq : hull ([] : List (FileSpan FileId)) = none :=
+  Silmaril.Proofs.Formats.FileSpan.hull_nil
+
+theorem hull_singleton_eq (s : FileSpan FileId) :
+    hull [s] = some ⟨s.file, ⟨s.span.start, s.span.stop - s.span.start⟩⟩ :=
+  Silmaril.Proofs.Formats.FileSpan.hull_singleton s
 
 end Silmaril.Formats.FileSpan

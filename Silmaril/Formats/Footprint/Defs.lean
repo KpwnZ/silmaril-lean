@@ -25,19 +25,22 @@ content (`Complete`) or whether some bytes may be missing or unobserved
 
 namespace Silmaril.Formats.Footprint
 
-/-- Whether a footprint's ranges cover all relevant source bytes. -/
+/-- Whether a footprint's ranges cover all relevant source bytes.
+`partial` is a Lean 4 keyword so this uses `incomplete`/`complete`. -/
 inductive Coverage where
-  | partial  -- some bytes may be missing or not yet observed
-  | complete -- all relevant source bytes are accounted for
+  | incomplete  -- some bytes may be missing or not yet observed
+  | complete    -- all relevant source bytes are accounted for
   deriving DecidableEq, Repr
 
+universe u
+
 /-- A source footprint: a coverage tag and an ordered list of file-tagged ranges. -/
-structure Footprint (FileId : Type*) where
+structure Footprint (FileId : Type u) where
   coverage : Coverage
   ranges   : List (FileSpan.FileSpan FileId)
   deriving Repr
 
-variable {FileId : Type*} [DecidableEq FileId]
+variable {FileId : Type u} [DecidableEq FileId]
 
 namespace Footprint
 
@@ -49,30 +52,29 @@ def empty : Footprint FileId :=
 def singleton (s : FileSpan.FileSpan FileId) : Footprint FileId :=
   { coverage := .complete, ranges := [s] }
 
-/-- A partial footprint covering a single observed span; source may have more. -/
-def partialSingleton (s : FileSpan.FileSpan FileId) : Footprint FileId :=
-  { coverage := .partial, ranges := [s] }
+/-- An incomplete footprint covering a single observed span; source may have more. -/
+def incompleteSingleton (s : FileSpan.FileSpan FileId) : Footprint FileId :=
+  { coverage := .incomplete, ranges := [s] }
 
-/-- Merge two footprints. The result is `Complete` only when both inputs are. -/
+/-- Merge two footprints. The result is `complete` only when both inputs are. -/
 def merge (a b : Footprint FileId) : Footprint FileId :=
-  { coverage :=
-      if a.coverage == .complete && b.coverage == .complete then .complete else .partial
-    ranges := a.ranges ++ b.ranges }
+  { coverage := if a.coverage == .complete && b.coverage == .complete then .complete else .incomplete
+    ranges   := a.ranges ++ b.ranges }
 
 /-- The tightest bounding span covering all ranges, or `none` if the ranges
 cross multiple files or are empty. Only returned for `Complete` footprints;
 a `Partial` footprint's hull is not safe to use as a coverage claim. -/
 def safeHull (fp : Footprint FileId) : Option (FileSpan.FileSpan FileId) :=
   match fp.coverage with
-  | .partial  => none
-  | .complete => FileSpan.hull fp.ranges
+  | .incomplete => none
+  | .complete   => FileSpan.hull fp.ranges
 
-/-- `ExactlyCovered` holds when every byte in the hull is in some range.
-For the empty-ranges / partial / multi-file case (hull is `none`), it holds
-only when there are truly no ranges. -/
+/-- `ExactlyCovered` holds when the hull (if it exists) equals the union of all
+ranges, i.e., there are no gaps between the minimum start and maximum stop.
+An empty footprint satisfies this trivially (hull is `none`). -/
 def ExactlyCovered (fp : Footprint FileId) : Prop :=
   match fp.safeHull with
-  | none => fp.ranges = []
+  | none   => fp.ranges = []
   | some h =>
     ∀ pos, h.span.start ≤ pos → pos < h.span.stop →
       ∃ r ∈ fp.ranges, r.span.start ≤ pos ∧ pos < r.span.stop

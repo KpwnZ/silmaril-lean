@@ -9,14 +9,16 @@ namespace Silmaril.Formats.Footprint
 
 open Silmaril.Proofs.Formats.Footprint
 
-variable {FileId : Type*} [DecidableEq FileId]
+universe u
 
-theorem partial_ne_complete : Coverage.partial ≠ Coverage.complete :=
-  Silmaril.Proofs.Formats.Footprint.partial_ne_complete
+variable {FileId : Type u} [DecidableEq FileId]
 
-theorem safeHull_partial (fp : Footprint FileId) (h : fp.coverage = .partial) :
+theorem incomplete_ne_complete : Coverage.incomplete ≠ Coverage.complete :=
+  Silmaril.Proofs.Formats.Footprint.incomplete_ne_complete
+
+theorem safeHull_incomplete (fp : Footprint FileId) (h : fp.coverage = .incomplete) :
     fp.safeHull = none :=
-  Silmaril.Proofs.Formats.Footprint.safeHull_partial fp h
+  Silmaril.Proofs.Formats.Footprint.safeHull_incomplete fp h
 
 theorem safeHull_empty : (Footprint.empty : Footprint FileId).safeHull = none :=
   Silmaril.Proofs.Formats.Footprint.safeHull_empty

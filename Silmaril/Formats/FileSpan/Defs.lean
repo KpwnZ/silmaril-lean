@@ -12,19 +12,15 @@ abstract; callers may use paths, content hashes, integers or any other key. -/
 
 namespace Silmaril.Formats.FileSpan
 
+universe u
+
 /-- A half-open byte range together with its source-file identifier. -/
-structure FileSpan (FileId : Type*) where
+structure FileSpan (FileId : Type u) where
   file : FileId
   span : Span.Absolute
-  deriving Repr
+  deriving DecidableEq, Repr
 
-instance [DecidableEq FileId] : DecidableEq (FileSpan FileId) := by
-  intro a b
-  cases a; cases b
-  simp only [FileSpan.mk.injEq]
-  exact And.decidable
-
-variable {FileId : Type*}
+variable {FileId : Type u}
 
 namespace FileSpan
 
@@ -45,11 +41,15 @@ def Within (child parent : FileSpan FileId) : Prop :=
   SameFile child parent ∧ child.span.Within parent.span
 
 instance [DecidableEq FileId] (child parent : FileSpan FileId) : Decidable (child.Within parent) :=
-  And.decidable
+  inferInstanceAs (Decidable (SameFile child parent ∧ child.span.Within parent.span))
 
-/-- Same file and the byte intersection is non-empty. -/
+/-- Same file and the byte intersection is non-empty:
+`max(a.start, b.start) < min(a.stop, b.stop)`.
+This correctly excludes zero-length spans: `[p, p)` does not overlap `[x, y)` even when
+`x < p < y`. -/
 def Overlaps (a b : FileSpan FileId) : Prop :=
-  SameFile a b ∧ a.span.start < b.span.stop ∧ b.span.start < a.span.stop
+  SameFile a b ∧
+  Nat.max a.span.start b.span.start < Nat.min a.span.stop b.span.stop
 
 /-- Same file and one span ends exactly where the other begins. -/
 def Adjacent (a b : FileSpan FileId) : Prop :=
