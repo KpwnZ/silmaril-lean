@@ -223,4 +223,44 @@ public theorem parseRangeForPrefix_iff {trees suffix rest : List TokenTree}
     simp [parseRangeForPrefix, head, RangeForBody.trees, blockPrefixWithFuel, block,
       bind, Except.bind, pure, Except.pure, eq_comm]
 
+private theorem tightRangeForHeaderExact {trees children suffix : List TokenTree}
+    {opening closing : Span} {header : TightRangeForHeader} {fuel eof : Nat}
+    (derives : TightRangeForHeaderPrefix fuel trees header (.group .brace opening closing children :: suffix))
+    (enough : patternWeight header.pattern ≤ fuel) :
+    tightRangeForHeader fuel eof trees = .ok (header, ⟨opening, closing, children, suffix⟩) := by
+  cases derives with
+  | header start pattern free iterator admitted =>
+    have label := (forStartExact start eof).1
+    have head := Silmaril.Languages.Rust.Grammar.forPatternHeadPrefix_complete (eofByte := eof) pattern enough
+    have split := splitAtBraceFree free ⟨opening, closing, children, suffix⟩
+    simp only [RangeForBody.trees] at split
+    have selected := expressionPrefix_ranges_of_derivation iterator
+    simp [tightRangeForHeader, label, head, split, selected, admitted, bind, Except.bind, pure, Except.pure]
+
+public theorem parseTightRangeForHeaderPrefix_iff {trees children suffix rest : List TokenTree}
+    {opening closing : Span} {expected result : TightRangeForHeader} {fuel eof : Nat}
+    (derives : TightRangeForHeaderPrefix fuel trees expected (.group .brace opening closing children :: suffix))
+    (enough : patternWeight expected.pattern ≤ fuel) :
+    parseTightRangeForHeaderPrefix fuel eof trees = .ok (result, rest) ↔
+      result = expected ∧ rest = .group .brace opening closing children :: suffix := by
+  have head := tightRangeForHeaderExact (eof := eof) derives enough
+  simp [parseTightRangeForHeaderPrefix, head, RangeForBody.trees, bind, Except.bind, pure, Except.pure, eq_comm]
+
+public theorem parseTightRangeForPrefix_iff {trees children suffix rest : List TokenTree}
+    {opening closing : Span} {header : TightRangeForHeader} {result : TightRangeForLoop} {fuel eof : Nat}
+    {entries : List LetBodyEntry} {ending : LetBodyEnding}
+    (derives : TightRangeForHeaderPrefix fuel trees header (.group .brace opening closing children :: suffix))
+    (body : InitializedLetBodyWithTail closing.startByte children entries ending)
+    (enough : max (patternWeight header.pattern) (initializedLetBodyWithTailFuel entries ending + 1) ≤ fuel) :
+    parseTightRangeForPrefix fuel eof trees = .ok (result, rest) ↔
+      result = ⟨header, opening, closing, .mk ⟨opening.startByte, closing.endByte⟩
+        (entries.map (·.statement) ++ ending.statements) ending.tailExpr⟩ ∧ rest = suffix := by
+  obtain ⟨patternFuel, bodyFuel⟩ := Nat.max_le.mp enough
+  obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 1 := ⟨fuel - 1, by omega⟩
+  have head := tightRangeForHeaderExact (eof := eof) derives patternFuel
+  have block := blockWithTailExact (outerEof := eof) (openSpan := opening) (suffix := suffix)
+    body (Nat.le_of_succ_le_succ bodyFuel)
+  simp [parseTightRangeForPrefix, head, RangeForBody.trees, blockPrefixWithFuel, block,
+    bind, Except.bind, pure, Except.pure, eq_comm]
+
 end Silmaril.Proofs.Languages.Rust.Grammar

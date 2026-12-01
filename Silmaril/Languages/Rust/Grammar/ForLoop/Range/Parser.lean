@@ -70,4 +70,32 @@ public def parseRangeForPrefix (fuel eofByte : Nat) (trees : List TokenTree) :
   let (block, rest) ← Parser.blockPrefixWithFuel fuel eofByte body.trees
   return (⟨header, body.openBrace, body.closeBrace, block⟩, rest)
 
+private def tightRangeForHeader (fuel eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (TightRangeForHeader × RangeForBody) := do
+  let (label, cursor) ← Parser.loopLabel ⟨trees, eofByte⟩
+  let .leaf keyword (.word "for") :: rest := cursor.trees
+    | throw (expectedRangeFor cursor.eofByte cursor.trees "for")
+  let ((pattern, inSpan), rest) ← Parser.forPatternHeadPrefix fuel cursor.eofByte rest
+  let some (iteratorInput, body) := splitRangeForBody rest
+    | throw (expectedRangeFor eofByte [] "brace group after for iterator")
+  let (iterator, remainder) ← Parser.expressionPrefix .ranges fuel body.openBrace.startByte iteratorInput
+  unless remainder.isEmpty do
+    throw (expectedRangeFor body.openBrace.startByte remainder "end of range for iterator")
+  unless isTightRangeForIterator iterator do
+    throw ⟨.parse, .unsupported, iterator.span, none, "expected a range in the tight for profile"⟩
+  return (⟨keyword, pattern, inSpan, iterator, label⟩, body)
+
+/-- Opt into tight range endpoints, keeping the exact brace group and outer siblings. -/
+public def parseTightRangeForHeaderPrefix (fuel eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (TightRangeForHeader × List TokenTree) := do
+  let (header, body) ← tightRangeForHeader fuel eofByte trees
+  return (header, body.trees)
+
+/-- Parse the tight header but continue with the unchanged legacy block parser. -/
+public def parseTightRangeForPrefix (fuel eofByte : Nat) (trees : List TokenTree) :
+    Except Diagnostic (TightRangeForLoop × List TokenTree) := do
+  let (header, body) ← tightRangeForHeader fuel eofByte trees
+  let (block, rest) ← Parser.blockPrefixWithFuel fuel eofByte body.trees
+  return (⟨header, body.openBrace, body.closeBrace, block⟩, rest)
+
 end Silmaril.Languages.Rust.Grammar

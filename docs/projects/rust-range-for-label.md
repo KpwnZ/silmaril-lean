@@ -46,3 +46,41 @@ body. Name and label resolution, type and iterator validation, and lowering
 are outside this profile.
 [Probe](rust-range-for-label-probe.py)
 [Pinned reference and token contracts](rust-syntax-coverage.md)
+
+## Tight endpoints (separate opt-in)
+
+`parseTightRangeForHeaderPrefix` and `parseTightRangeForPrefix` take the same
+fuel, EOF, and grouped-token input as the original entries. Their new result
+types use `RangeEnabledExpr` in the iterator field: two ordinary endpoints
+keep `.range`, and any selected endpoint keeps `.rangeWithGroup`. The original
+entry points, `RangeExpr` results, proofs, and rejection of calls and groups
+are unchanged.
+
+The iterator must be one complete outer `..` or `..=` range. Either endpoint
+may be a decimal or a bare identifier (including raw or Unicode spellings),
+a single pair of parentheses around one such atom or one plain range, or a
+bare name followed by one parenthesized call argument list. A plain range has
+only optional decimal/name endpoints, with a required upper endpoint for
+`..=`. Each call argument may be a decimal, a bare name, or a plain range;
+empty lists and the production comma/trailing-comma forms are allowed. Calls
+without a range argument and parentheses around an atom use the existing
+legacy AST and its span granularity; selected calls and parentheses retain the
+original delimiter spans, and selected calls retain ordered arguments and
+written comma spans. This is not the general `.ranges` profile: no nested
+calls or parentheses, qualified/turbofish/computed callees, methods,
+assignments, or brace expressions as endpoints or arguments. Name and type
+resolution, iterator validity and lowering are not checked.
+
+The caller splits the first brace among outer siblings, not inside a group,
+and passes its opening byte and caller fuel to `.ranges`. A successful result
+must consume the whole slice. Delimited children use their own closing bytes;
+the legacy body uses the closing brace byte and leaves all outer siblings.
+The header proof takes a `SelectedExprPrefix` derivation at the actual budget,
+not a fixed iterator fuel bound. The full-loop proof adds the legacy body
+budget (one plus the checked sequence demand). The scoped proofs are
+`parseTightRangeForHeaderPrefix_iff` and `parseTightRangeForPrefix_iff`; they
+characterize exact success on the indicated derivations, not completeness for
+all accepted bodies or all Rust syntax. Lean fixtures check the ordered AST,
+spans, fuel, exact suffix and malformed boundaries. The same pinned Rust
+probe above also checks tight calls/parentheses, child syntax rejection,
+resolution vs metadata errors, and cases that Rust accepts outside this profile.
