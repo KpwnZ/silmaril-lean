@@ -22,6 +22,9 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Fi
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Resumed.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Thms
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Init
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS.Run
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.Stack.Thms
 import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Allocation
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.Nested.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Callee.Read.Body.Scoped.Protected.Nested.Thms
@@ -5094,5 +5097,264 @@ private theorem protected_cyclic_fair (safe : Fork.Finite.Safe cyclicProgram (cy
     exact ⟨fair n 2 liveT.1, sourceFair n 2 liveS.2⟩
 
 end ProtectedGrowthBridge
+
+section CPSCyclicPeers
+
+open Fork.Family.Spin
+open Readers.Loop.Scoped.Protected
+open Readers.Loop.Scoped.Protected.CPS (Away EntryBodies)
+open Callee.Read.Scoped.Protected.Nested (Scope)
+open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Readers.Loop.Scoped.Protected.CPS
+  (literal_ready dispatch_f open_plan)
+open Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Adequacy (append_steps)
+
+private def cpsCycle : Tree.MultiLoop.Site :=
+  ⟨"spinScript", [p], ⟨p, .integer 20, .integer 20⟩, [⟨p, .integer 41, .integer 41⟩]⟩
+
+private def cpsCycleProgram : OpenCall.Program :=
+  fun name => if name = cpsCycle.name then some (cpsCycle.fn true) else cpsProgram name
+
+private def cpsCycleLayout : Tree.MultiLoop.Layout := [none, some cpsCycle]
+
+private def cpsForkPlan : Tree.Plan := .last [] [] (.val []) (.val []) (.val []) (.val [])
+
+private def cpsForkPlans : Tree.Plans := [some cpsForkPlan, none]
+
+private def cpsCyclePeers : List Thread := [.inl cpsForkPlan.target, .inl cpsCycle.call]
+
+private def cpsCycleStart (side : Bool) : Example18.Pool :=
+  pool (Scheduled.initial cpsHeap (1, 0) 1 (.val []) (.val []) side) cpsCyclePeers
+
+private theorem cps_cycle_f : EntryBodies cpsCycleProgram cpsCycleProgram (.val []) (.val []) cpsPlan := by
+  obtain ⟨fT, fS, lookupT, lookupS, applyT, applyS⟩ := cps_f
+  exact ⟨fT, fS, lookupT, lookupS, applyT, applyS⟩
+
+private theorem cps_cycle_helpers (node : CPS.ScopeSite) (member : node ∈ cpsPlan) :
+    Nested.HelperBodies cpsCycleProgram cpsCycleProgram node.helper node.borrow := by
+  obtain ⟨hT, hS, lookupT, lookupS, apply⟩ := cps_helpers node member
+  have other : node.helper ≠ cpsCycle.name := by
+    simp only [cpsPlan, List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl | rfl <;> decide
+  exact ⟨hT, hS, by simpa [cpsCycleProgram, other] using lookupT,
+    by simpa [cpsCycleProgram, other] using lookupS, apply⟩
+
+private theorem cps_cycle_g : Readers.Loop.Scoped.GCertificate cpsCycleProgram cpsCycleProgram
+    (.val []) (.val []) (fun _ => False) (fun _ => False) Eq :=
+  .inr ⟨⟨"arg", .val []⟩, ⟨"arg", .val []⟩, rfl, rfl,
+    Expr.subst.eq_17 "arg" (.val []) [], Expr.subst.eq_17 "arg" (.val []) []⟩
+
+private theorem cps_cycle_permits : Permits cpsCycle.footprint cpsHeap := by
+  intro q member
+  change q ∈ [p] at member
+  exact List.mem_singleton.mp member ▸ cps_peer
+
+private theorem cps_cycle_place {j : Nat} {fp : Footprint} {q : Sparse.Place}
+    (found : ([[], [p]] : List Footprint)[j]? = some fp) (member : q ∈ fp) : j = 1 ∧ q = p := by
+  rcases j with _ | (_ | j)
+  · cases Option.some.inj found
+    cases member
+  · cases Option.some.inj found
+    exact ⟨rfl, List.mem_singleton.mp member⟩
+  · simp at found
+
+private theorem cps_cycle_adequacy (safe : Fork.Finite.Safe cpsCycleProgram (cpsCycleStart false)) :
+    ∃ block,
+      let m := Scheduled.model cpsCycleProgram cpsCycleProgram (fun _ => False) Eq Eq view owners cpsHeap
+        (1, 0) 1 block (.val []) (.val []) (.val []) (.val [])
+      Tree.MultiLoop.Adequacy m cpsCycleLayout (Tree.CallerFrames m
+        (Tree.EntryPosition m (CPS.Phase m cpsPlan (fun _ => False))) (Away cpsPlan))
+        cpsForkPlans (cpsCycleStart true) (cpsCycleStart false) := by
+  have emptyPermits : Permits [] cpsHeap := by simp [Permits]
+  have peers : Tree.InitialPeersFor Eq none [[], [p]] cpsForkPlans
+      (Tree.MultiLoop.park cpsCycleLayout (cpsCycleStart true)) (Tree.MultiLoop.park cpsCycleLayout (cpsCycleStart false)) := by
+    refine ⟨rfl, ⟨rfl, rfl, ?_⟩, True.intro, True.intro, True.intro, ?_⟩
+    · intro j fp found
+      rcases j with _ | (_ | j)
+      · cases Option.some.inj found
+        exact ⟨_, _, rfl, rfl, .done, emptyPermits, emptyPermits⟩
+      · cases Option.some.inj found
+        exact ⟨_, _, rfl, rfl, .done, cps_cycle_permits, cps_cycle_permits⟩
+      · simp at found
+    · intro j plan found
+      rcases j with _ | (_ | j)
+      · cases Option.some.inj (Option.some.inj found)
+        exact ⟨⟨.done, by simp [Tree.Plan.Separate], .done⟩, rfl, _, _, rfl, rfl, .ready⟩
+      · cases Option.some.inj found
+      · simp [cpsForkPlans] at found
+  have cycles : Tree.MultiLoop.Loops cpsCycleLayout [[], [p]] cpsForkPlans
+      (cpsCycleStart true) (cpsCycleStart false) := by
+    constructor
+    intro j loop found
+    rcases j with _ | (_ | j)
+    · cases found
+    · cases Option.some.inj found
+      exact ⟨rfl, rfl, .call⟩
+    · simp [cpsCycleLayout, Tree.MultiLoop.Layout.at] at found
+  refine Tree.MultiLoop.CPS.literal_adequacy cps_related cps_wf cps_wf cps_root cps_root
+    (fun v some => ⟨v, some, rfl⟩) (fun _ _ _ _ no => nomatch no) cps_incoming cps_distinct
+    cps_cycle_f cps_cycle_helpers cps_cycle_g (fun _ no => no.elim) (fun _ no => no.elim)
+    (fun _ no => no.elim) (fun _ no => no.elim) rfl peers cycles (by decide) (by decide) ?_ ?_ ?_ safe
+  · intro j fp q found member
+    obtain ⟨_, rfl⟩ := cps_cycle_place found member
+    exact ⟨by decide, by simp [HeapletView.privateAt, view], cps_apart, fun _ no => no.elim⟩
+  · intro i j left right atL atR apart q r memL memR
+    exact (apart ((cps_cycle_place atL memL).1.trans (cps_cycle_place atR memR).1.symm)).elim
+  · intro j loop found
+    rcases j with _ | (_ | j)
+    · cases found
+    · cases Option.some.inj found
+      refine ⟨rfl, rfl, ?_⟩
+      intro op mem
+      change op ∈ [_, _] at mem
+      rcases List.mem_cons.mp mem with rfl | last
+      · exact ⟨by simp [cpsCycle], rfl⟩
+      · cases List.mem_singleton.mp last
+        exact ⟨by simp [cpsCycle], rfl⟩
+    · simp [cpsCycleLayout, Tree.MultiLoop.Layout.at] at found
+
+private theorem replay_zero_schedule {program : OpenCall.Program} {t s : Example18.Pool}
+    {schedule : List Nat} (run : PoolSteps (Scheduled.Step program) t schedule s) (only : ∀ i ∈ schedule, i = 0)
+    (peers : List Thread) :
+    Fork.Finite.Steps program ⟨t.threads.take 1 ++ peers, t.state⟩ schedule
+      ⟨s.threads.take 1 ++ peers, s.state⟩ := by
+  induction run with
+  | refl => exact .refl
+  | @cons before next last i rest step tail ih =>
+    have index : i = 0 := only i (by simp)
+    subst i
+    cases step with
+    | @run e result after found actual =>
+      cases before with
+      | mk ts state =>
+        cases ts with
+        | nil => cases found
+        | cons thread oldPeers =>
+          cases Option.some.inj found
+          exact .cons (Fork.empty_step_iff.mpr (.run rfl actual)) (ih fun j mem => only j (by simp [mem]))
+
+private theorem cps_literal_live :
+    ∃ (block : Block) (scopes : List Scope) (t s : Sparse.State),
+      let m := Scheduled.model cpsCycleProgram cpsCycleProgram (fun _ => False) Eq Eq view owners cpsHeap
+        (1, 0) 1 block (.val []) (.val []) (.val []) (.val [])
+      let live := pool (.inl (Source.fill (CPS.frames scopes m.restFT) (CPS.body [])), t) cpsCyclePeers
+      scopes.length = 3 ∧ CPS.Frame m cpsPlan (fun _ => False) scopes [] t s ∧ StablePermit p t ∧
+        Fork.Finite.Steps cpsCycleProgram (cpsCycleStart true) (List.replicate 28 0) live := by
+  let parked : List Thread := [.inr (.val [])]
+  have frames : FramesFor (Readers.Loop.Peers Eq p .poison .poison) [[p]]
+      (pool (Scheduled.initial cpsHeap (1, 0) 1 (.val []) (.val []) true) parked)
+      (pool (Scheduled.initial cpsHeap (1, 0) 1 (.val []) (.val []) false) parked) := by
+    refine ⟨rfl, rfl, ?_⟩
+    intro j fp found
+    cases j with
+    | zero =>
+      cases Option.some.inj found
+      exact ⟨_, _, rfl, rfl, .finite .done, cps_cycle_permits, cps_cycle_permits⟩
+    | succ j => cases j <;> cases found
+  have sole {j : Nat} {fp : Footprint} {q : Sparse.Place} (atSlot : ([[p]] : List Footprint)[j]? = some fp)
+      (member : q ∈ fp) : j = 0 ∧ q = p := by
+    cases j with
+    | zero =>
+      cases Option.some.inj atSlot
+      exact ⟨rfl, List.mem_singleton.mp member⟩
+    | succ j => cases j <;> cases atSlot
+  obtain ⟨block, policy, programs, atFT, atFS, preT, _, frame⟩ :=
+    literal_ready cps_related cps_wf cps_wf cps_root cps_root (fun v some => ⟨v, some, rfl⟩)
+      (fun _ _ _ _ no => nomatch no) cps_incoming cps_distinct cps_cycle_f cps_cycle_helpers cps_cycle_g
+      (fun _ no => no.elim) (fun _ no => no.elim) (fun _ no => no.elim) (fun _ no => no.elim) rfl frames
+      (fun {_ _} found {_} mem => by
+        obtain ⟨_, rfl⟩ := sole found mem
+        exact ⟨by decide, by simp [HeapletView.privateAt, view]⟩)
+      (fun {_ _} _ {_} _ _ no => no.elim)
+      (fun {_ _ _ _} left right apart {_ _} q r => (apart ((sole left q).1.trans (sole right r).1.symm)).elim)
+  let m := Scheduled.model cpsCycleProgram cpsCycleProgram (fun _ => False) Eq Eq view owners cpsHeap
+    (1, 0) 1 block (.val []) (.val []) (.val []) (.val [])
+  have sep := (policy.permit (j := 0) (footprint := [p]) rfl (p := p) (by simp)).toSeparate
+  obtain ⟨_, atP⟩ := cps_peer.allocated
+  have keep := (Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.Access.transport
+    (p := p) (v := .poison) sep.protectedBlock sep.pointerBlock atP preT).2
+  have permit := PhaseScheduler.Peer.Reciprocal.preserve_permit keep cps_peer
+  obtain ⟨scopes, t, s, count, held, atLive, opens⟩ := open_plan programs frame permit cps_apart (.inr (.val []))
+  have first := prefix_pool preT parked
+  have dispatched : PoolSteps (Scheduled.Step m.targetProgram)
+      (pool (PhaseScheduler.entryT m atFT) parked) (0 :: List.replicate (cpsPlan.length * 5) 0)
+      (pool (.inl (Source.fill (CPS.frames scopes m.restFT) (CPS.body [])), t) parked) :=
+    .cons (.run rfl (dispatch_f programs atFT)) opens
+  have noPeers : PoolSteps (Scheduled.Step m.targetProgram)
+      (pool (Scheduled.initial cpsHeap (1, 0) 1 (.val []) (.val []) true) parked)
+      (List.replicate 28 0)
+      (pool (.inl (Source.fill (CPS.frames scopes m.restFT) (CPS.body [])), t) parked) :=
+    append_steps first dispatched
+  exact ⟨block, scopes, t, s, count, held, atLive,
+    replay_zero_schedule noPeers (fun i mem => (List.mem_replicate.mp mem).2) cpsCyclePeers⟩
+
+-- The first fair round runs the literal caller through three opens, then
+-- selects the pending peer fork and completes both loop writes before any close.
+private theorem cps_cyclic_fair_birth (safe : Fork.Finite.Safe cpsCycleProgram (cpsCycleStart false)) :
+    ∃ (scopes : List Scope) (live born first next : Example18.Pool)
+      (t : Fork.Fair.Run cpsCycleProgram (cpsCycleStart true))
+      (s : Fork.Fair.Run cpsCycleProgram (cpsCycleStart false)),
+      t.Fair ∧ s.Fair ∧ scopes.length = 3 ∧
+      (∀ scope ∈ scopes, scope.call ∈ born.state.calls) ∧
+      Fork.Finite.Steps cpsCycleProgram (cpsCycleStart true) (List.replicate 28 0) live ∧
+      Fork.Step cpsCycleProgram live 1 [cpsForkPlan.shallow.childT] born ∧
+      Fork.Finite.Steps cpsCycleProgram born [2, 2] first ∧
+      first.state.heap p.location = some (.integer 20) ∧
+      Fork.Finite.Steps cpsCycleProgram first [2, 2, 2] next ∧
+      next.state.heap p.location = some (.integer 41) ∧
+      t.pool 1 = next := by
+  obtain ⟨_, adequate⟩ := cps_cycle_adequacy safe
+  obtain ⟨block, scopes, t, s, count, frame, permit, initial⟩ := cps_literal_live
+  let m := Scheduled.model cpsCycleProgram cpsCycleProgram (fun _ => False) Eq Eq view owners cpsHeap
+    (1, 0) 1 block (.val []) (.val []) (.val []) (.val [])
+  let live := pool (.inl (Source.fill (CPS.frames scopes m.restFT) (CPS.body [])), t) cpsCyclePeers
+  let born := Fork.replaceAndAppend live 1 (.inl (Tree.Plan.discard (.val []))) t [cpsForkPlan.shallow.childT]
+  have fork : Fork.Step cpsCycleProgram live 1 [cpsForkPlan.shallow.childT] born := Fork.fork_selected rfl
+  let dispatched := born.replace 2 (.inl (cpsCycle.body true)) born.state
+  let first := dispatched.replace 2 (.inl (cpsCycle.discard true cpsCycle.rest))
+    (overwrite dispatched.state p.location (.integer 20))
+  let bound := first.replace 2 (.inl (cpsCycle.code true cpsCycle.rest)) first.state
+  let second := bound.replace 2 (.inl (cpsCycle.discard true []))
+    (overwrite bound.state p.location (.integer 41))
+  let next := second.replace 2 (.inl cpsCycle.call) second.state
+  have dispatch : Fork.Step cpsCycleProgram born 2 [] dispatched :=
+    Fork.empty_step_iff.mpr (.run rfl (Tree.MultiLoop.dispatch rfl _))
+  have write20 : Fork.Step cpsCycleProgram dispatched 2 [] first :=
+    Fork.empty_step_iff.mpr (.run rfl (Tree.MultiLoop.store (op := cpsCycle.first) permit))
+  have bind20 : Fork.Step cpsCycleProgram first 2 [] bound :=
+    Fork.empty_step_iff.mpr (.run rfl (Tree.MultiLoop.bind cpsCycle true cpsCycle.rest _))
+  have byte20 : first.state.heap p.location = some (.integer 20) := by
+    simp [first, Concurrent.Pool.replace, overwrite]
+  have permit41 : StablePermit p bound.state :=
+    ⟨{ permit.toPermit with allocated := ⟨.integer 20, byte20⟩ }, permit.unprotected⟩
+  have write41 : Fork.Step cpsCycleProgram bound 2 [] second :=
+    Fork.empty_step_iff.mpr (.run rfl
+      (Tree.MultiLoop.store (op := ⟨p, .integer 41, .integer 41⟩) permit41))
+  have bind41 : Fork.Step cpsCycleProgram second 2 [] next :=
+    Fork.empty_step_iff.mpr (.run rfl (Tree.MultiLoop.bind cpsCycle true [] _))
+  have byte41 : next.state.heap p.location = some (.integer 41) := by
+    simp [next, second, Concurrent.Pool.replace, overwrite]
+  have toFirst : Fork.Finite.Steps cpsCycleProgram born [2, 2] first := .cons dispatch (.cons write20 .refl)
+  have toNext : Fork.Finite.Steps cpsCycleProgram first [2, 2, 2] next :=
+    .cons bind20 (.cons write41 (.cons bind41 .refl))
+  have round := Fork.Finite.append initial (.cons fork (Fork.Finite.append toFirst toNext))
+  have looping {schedule last} (reached : Fork.Finite.Steps cpsCycleProgram next schedule last) :
+      Fork.activeAt last 2 := by
+    obtain ⟨_, _, _, _, _, _, _, paired, _, _⟩ := adequate.finite (Fork.Finite.append round reached)
+    exact (Tree.MultiLoop.active paired.loopsAt (j := 1) (loop := cpsCycle) rfl).1
+  obtain ⟨tail, tailFair⟩ := fair_live_suffix (Fork.Finite.reachable_safe adequate.targetSafe round) looping
+  have covers : Fork.Fair.Covers (cpsCycleStart true) (List.replicate 28 0 ++ [1, 2, 2, 2, 2, 2]) := by
+    intro i ⟨e, found⟩
+    have bound := (List.getElem?_eq_some_iff.mp found).1
+    change i < 3 at bound
+    have atSlot : i = 0 ∨ i = 1 ∨ i = 2 := by omega
+    rcases atSlot with rfl | rfl | rfl <;> decide
+  obtain ⟨run, fair, atNext⟩ := prepend_fair_round round (by decide) covers tail tailFair
+  obtain ⟨source, sourceFair, _⟩ := adequate.fair run fair
+  refine ⟨scopes, live, born, first, next, run, source, fair, sourceFair, count, ?_, initial, fork,
+    toFirst, byte20, toNext, byte41, atNext⟩
+  intro scope member
+  exact (Callee.Read.Scoped.Protected.Stack.frame_at frame.held member).2.2.1
+
+end CPSCyclicPeers
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools
