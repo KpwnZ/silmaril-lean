@@ -15,10 +15,10 @@
 >   (merge commit `3612742083b2811277227069d2cb85504f44a457`, PR head
 >   `f952e2ac4ad41cb85e04723b7c37f7ec5757fc71`; PR head CI green:
 >   [`46668992210`](https://github.com/hiloopai/silmaril-lean/actions/runs/46668992210);
->   note: the `main` push CI run
->   [`46671327893`](https://github.com/hiloopai/silmaril-lean/actions/runs/46671327893)
->   on `3612742083` was superseded/cancelled by a subsequent `main` push
->   `f6461f51539f08e7bcbe9e4ab2fac34c78210780`)
+>   `main` push CI green on rerun:
+>   [`46671327893` attempt 2](https://github.com/hiloopai/silmaril-lean/actions/runs/46671327893/attempts/2)
+>   after [attempt 1](https://github.com/hiloopai/silmaril-lean/actions/runs/46671327893/attempts/1)
+>   was superseded/cancelled by a newer `main` push)
 >   — `ClockedSession.Wire`, shared framing helpers in `WireExec.Clocked`, and
 >   the expanded probe scenario.
 
@@ -265,7 +265,7 @@ and clean `MULTI`/`EXEC` onto `ClockedSession.Server`:
 | PR | Merge commit on `main` | Observed PR head SHA | Observed hosted CI status |
 | --- | --- | --- | --- |
 | [#6822](https://github.com/hiloopai/silmaril-lean/pull/6822) | `4499a5c1e6bfdde482e8580fc5f2a75fcf1868e0` | `c3c7fd651ea1a2764e8326ff21f552a3f02a8a57` | PR run [`46664219818`](https://github.com/hiloopai/silmaril-lean/actions/runs/46664219818) green; `main` push run [`46666176944`](https://github.com/hiloopai/silmaril-lean/actions/runs/46666176944) green |
-| [#6825](https://github.com/hiloopai/silmaril-lean/pull/6825) | `3612742083b2811277227069d2cb85504f44a457` | `f952e2ac4ad41cb85e04723b7c37f7ec5757fc71` | PR run [`46668992210`](https://github.com/hiloopai/silmaril-lean/actions/runs/46668992210): `changes`, `helpers / helpers`, `lean / check on prove`, `CI`, `CI time budget / budget` `SUCCESS` (`probes` and non-applicable jobs `SKIPPED`). `main` push run [`46671327893`](https://github.com/hiloopai/silmaril-lean/actions/runs/46671327893) was cancelled by subsequent `main` push `f6461f51539f08e7bcbe9e4ab2fac34c78210780` |
+| [#6825](https://github.com/hiloopai/silmaril-lean/pull/6825) | `3612742083b2811277227069d2cb85504f44a457` | `f952e2ac4ad41cb85e04723b7c37f7ec5757fc71` | PR run [`46668992210`](https://github.com/hiloopai/silmaril-lean/actions/runs/46668992210): `changes`, `helpers / helpers`, `lean / check on prove`, `CI`, `CI time budget / budget` `SUCCESS` (`probes` and non-applicable jobs `SKIPPED`). `main` push run [`46671327893` attempt 2](https://github.com/hiloopai/silmaril-lean/actions/runs/46671327893/attempts/2) on exact `3612742083` passed (`changes`, `helpers / helpers`, `lean / check on prove`, `CI`, `CI time budget / budget` `SUCCESS`; non-applicable jobs `SKIPPED`), after [attempt 1](https://github.com/hiloopai/silmaril-lean/actions/runs/46671327893/attempts/1) was superseded/cancelled by a newer `main` push |
 
 ### 3. Pinned Redis OSS 8.12.0 runtime probe observations (empirical, separate from Lean proofs)
 
