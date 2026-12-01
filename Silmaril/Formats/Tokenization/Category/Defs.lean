@@ -3,6 +3,7 @@ module
 public import Silmaril.Formats.Tokenization.Thms
 public import Mathlib.CategoryTheory.Category.Basic
 public import Mathlib.CategoryTheory.Functor.Basic
+public import Mathlib.CategoryTheory.Functor.FullyFaithful
 public import Mathlib.Order.CompleteLattice.Basic
 
 /-!
@@ -104,8 +105,9 @@ def homMk {X Y : TokenFamObj} (f : X.Token → Y.Token)
     (h : ∀ ⦃t bs⦄, X.family t bs → Y.family (f t) bs) : X ⟶ Y := ⟨f, h⟩
 
 /-- A refinement `R ≤ S` gives a morphism from `(Token, R)` to `(Token, S)`
-over the identity token map.  This witnesses the locally-ordered structure:
-each object `(Token, R)` has an endomorphism for each family `S ≤ R`. -/
+over the identity token map.  The fiber over a fixed token type carries an order:
+id-on-tokens morphisms `(Token, R) ⟶ (Token, S)` are exactly the refinements `R ≤ S`
+(see `homOfRefines_id_iff`). -/
 def homOfRefines {Token : Type} {R S : Family Token} (h : Refines R S) :
     (⟨Token, R⟩ : TokenFamObj) ⟶ ⟨Token, S⟩ :=
   ⟨id, fun ⦃_ _⦄ ht => h ht⟩
@@ -170,5 +172,16 @@ def graphHom {Token₁ Token₂ : Type} {enc₁ : Token₁ → Bytes} {enc₂ : 
 @[simp] theorem graphHom_fn {Token₁ Token₂ : Type} {enc₁ : Token₁ → Bytes}
     {enc₂ : Token₂ → Bytes} (f : Token₁ → Token₂) (h : ∀ t, enc₂ (f t) = enc₁ t) :
     (graphHom f h).fn = f := rfl
+
+/-! ## Sequential composition of byte predicates -/
+
+/-- Sequential (existential concatenation) composition of byte predicates:
+`seqComp P Q bs` holds when `bs` splits as `l ++ r` with `P l` and `Q r`.
+
+This is the relational composition that makes `lift R` a monoid action:
+* `lift R [] = (· = [])` is the identity (`lift_nil_seqComp`)
+* `lift R (w₁ ++ w₂) = seqComp (lift R w₁) (lift R w₂)` (`lift_append_seqComp`) -/
+def seqComp (P Q : Bytes → Prop) : Bytes → Prop :=
+  fun bs => ∃ l r, P l ∧ Q r ∧ bs = l ++ r
 
 end Silmaril.Formats.Tokenization

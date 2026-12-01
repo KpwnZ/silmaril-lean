@@ -14,17 +14,17 @@ theorem familyPartialOrder_antisymm {Token : Type} {R S : Family Token}
     (hRS : Refines R S) (hSR : Refines S R) : R = S :=
   refines_antisymm hRS hSR
 
-theorem meet_le_iff {Token : Type} {R S T : Family Token} :
+theorem le_meet_iff {Token : Type} {R S T : Family Token} :
     T ≤ meet R S ↔ T ≤ R ∧ T ≤ S :=
   refines_meet_iff
 
-theorem le_join_iff {Token : Type} {R S T : Family Token} :
+theorem join_le_iff {Token : Type} {R S T : Family Token} :
     join R S ≤ T ↔ R ≤ T ∧ S ≤ T :=
   join_refines_iff
 
 /-! ## `listLiftFunctor` faithfulness -/
 
-instance listLiftFunctor_faithful : listLiftFunctor.Faithful where
+instance listLiftFunctor_faithful : Functor.Faithful listLiftFunctor where
   map_injective {X Y} f g h := by
     apply TokenFamObj.Hom.ext
     funext x
@@ -37,9 +37,8 @@ instance listLiftFunctor_faithful : listLiftFunctor.Faithful where
 
 theorem listLiftFunctor_graphObj_eq {Token : Type} (encode : Token → Bytes) :
     listLiftFunctor.obj (graphObj encode) =
-      ⟨List Token, graph (encodeList encode)⟩ := by
-  show ⟨List Token, lift (graph encode)⟩ = ⟨List Token, graph (encodeList encode)⟩
-  rw [lift_graph encode]
+      ⟨List Token, graph (encodeList encode)⟩ :=
+  congrArg (TokenFamObj.mk (List Token)) (lift_graph encode)
 
 theorem listLiftFunctor_graphHom {Token₁ Token₂ : Type} {enc₁ : Token₁ → Bytes}
     {enc₂ : Token₂ → Bytes} (f : Token₁ → Token₂) (h : ∀ t, enc₂ (f t) = enc₁ t) :
@@ -56,8 +55,53 @@ theorem graphHom_iff {Token₁ Token₂ : Type} {enc₁ : Token₁ → Bytes} {e
   · exact fun h => ⟨graphHom f h, rfl⟩
 
 theorem homOfRefines_id_iff {Token : Type} {R S : Family Token} :
-    (∃ f : (⟨Token, R⟩ : TokenFamObj) ⟶ ⟨Token, S⟩, f.fn = id) ↔ Refines R S :=
-  ⟨fun ⟨f, hf⟩ ⦃t bs⦄ ht => hf ▸ f.preserves ht,
-   fun h => ⟨TokenFamObj.homOfRefines h, rfl⟩⟩
+    (∃ f : (⟨Token, R⟩ : TokenFamObj) ⟶ ⟨Token, S⟩, f.fn = id) ↔ Refines R S := by
+  constructor
+  · rintro ⟨f, hf⟩ t bs ht
+    have h := f.preserves ht
+    rw [hf] at h
+    exact h
+  · exact fun h => ⟨TokenFamObj.homOfRefines h, rfl⟩
+
+/-! ## Sequential composition of byte predicates -/
+
+@[simp] theorem seqComp_nil_left (Q : Bytes → Prop) : seqComp (· = []) Q = Q := by
+  funext bs
+  simp only [seqComp]
+  constructor
+  · rintro ⟨l, r, rfl, hQ, rfl⟩; simpa
+  · intro h; exact ⟨[], bs, rfl, h, by simp⟩
+
+@[simp] theorem seqComp_nil_right (P : Bytes → Prop) : seqComp P (· = []) = P := by
+  funext bs
+  simp only [seqComp]
+  constructor
+  · rintro ⟨l, r, hP, rfl, rfl⟩; simpa
+  · intro h; exact ⟨bs, [], h, rfl, by simp⟩
+
+theorem seqComp_assoc (P Q R : Bytes → Prop) :
+    seqComp (seqComp P Q) R = seqComp P (seqComp Q R) := by
+  funext bs
+  simp only [seqComp]
+  constructor
+  · rintro ⟨lr, r, ⟨l, lr', hP, hQ, rfl⟩, hR, rfl⟩
+    exact ⟨l, lr' ++ r, hP, lr', r, hQ, hR, rfl, (List.append_assoc l lr' r).symm⟩
+  · rintro ⟨l, qr, hP, q, r, hQ, hR, rfl, rfl⟩
+    exact ⟨l ++ q, r, l, q, hP, hQ, rfl, hR, List.append_assoc l q r⟩
+
+/-- `lift R []` is the identity of `seqComp`: it accepts only the empty bytestring. -/
+@[simp] theorem lift_nil_seqComp {Token : Type} (R : Family Token) :
+    lift R [] = (· = []) := by
+  funext bs; exact propext lift_nil
+
+/-- `lift R (w₁ ++ w₂)` decomposes as the sequential composition of the two parts. -/
+theorem lift_append_seqComp {Token : Type} (R : Family Token) (w₁ w₂ : List Token) :
+    lift R (w₁ ++ w₂) = seqComp (lift R w₁) (lift R w₂) := by
+  funext bs; exact propext lift_append
+
+/-- For a literal encoder, `lift (graph enc) w` accepts exactly `encodeList enc w`. -/
+theorem lift_graph_seqComp {Token : Type} (enc : Token → Bytes) (w : List Token) :
+    lift (graph enc) w = graph (encodeList enc) w :=
+  congrFun (lift_graph enc) w
 
 end Silmaril.Proofs.Formats.Tokenization.Category
