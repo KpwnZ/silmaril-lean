@@ -70,6 +70,15 @@ documentation, image and module identities are in [reference.json](reference.jso
   `GETRANGE`), unbatched clocked histories (`WireHistory.Clocked`), an 8-form
   persistent `Foundation` projection (excluding `SUBSTR`), and clean
   `MULTI`/`EXEC` FIFO replay sharing one outer snapshot (`WireExec.Clocked`).
+- **[Experimental Stage B3 multi-database clocked sessions and framed clean EXEC](experimental/clocked-session.md)**
+  ([B3A #6822](https://github.com/hiloopai/silmaril-lean/pull/6822) and
+  [B3B #6825](https://github.com/hiloopai/silmaril-lean/pull/6825), both merged
+  on `main`)
+  adds multi-DB standalone-primary clocked sessions (`ClockedSession`) with one
+  global millisecond snapshot, connection-local `SELECT`, explicit `(db, key)`
+  samples, exact DB0 B2A/B2B and persistent legacy `Session` overlaps
+  (`ClockedSession.Overlap`), and bounded framed replay with clean
+  `MULTI`/`EXEC` (`ClockedSession.Wire`).
 - **[Final coverage reconciliation (post-#6615 / #6647 / #6792)](reconciliation.md)**
   reconciles this pinned `8.12.0` baseline against `main` (`13a1241e2a`; last
   Redis merge `#6792` at `a463eb1677`), separating formal models (**150 / 468**,

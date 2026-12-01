@@ -320,11 +320,15 @@ baseline.
   deadlines interact with stream creation, empty-stream retention, and append
   paths) and shared ownership of the single `commandTimeSnapshot` clock between
   key expiry and stream ID generation.
-- **Multi-database and session seam (Stage B3):** Lifting per-connection
-  sessions onto `Data.ClockedStore` requires per-DB retained state
-  (`DB0..DB(N-1)`) sharing **one global clock snapshot**, explicit sample
-  routing `(db, key)`, and per-connection database selection (`SELECT`,
-  `COPY ... DB`, `PING`, `ECHO`).
+- **Multi-database and session seam (Stage B3 — landed in [clocked-session.md](clocked-session.md)):**
+  [PR #6822](https://github.com/hiloopai/silmaril-lean/pull/6822) (`ClockedSession` /
+  `ClockedSession.Overlap`) and
+  [PR #6825](https://github.com/hiloopai/silmaril-lean/pull/6825)
+  (`ClockedSession.Wire`) lift per-connection sessions (`SELECT`, `PING`,
+  `ECHO`) and clean framed `MULTI`/`EXEC` onto `Data.ClockedStore` with per-DB
+  retained state sharing one global clock snapshot and explicit `(db, key)`
+  samples. Cross-DB `COPY ... DB` and `WATCH`/dirty queues remain unproved
+  follow-on gaps.
 - **Explicit non-claims / exclusions:** Stage B2 does **not** model
   `WATCH`/`UNWATCH`, dirty queues / `EXECABORT` in the clean Lean model,
   `DISCARD`, replication (`PEXPIREAT` rewriting/propagation), transaction
