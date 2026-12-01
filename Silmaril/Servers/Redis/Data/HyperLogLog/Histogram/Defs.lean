@@ -29,9 +29,17 @@ are dropped from the estimate. Only dense input can fill them.
 
 Excluded here: floating-point evaluation of sigma, tau and the halving loop,
 `llroundl` rounding, the `uint64_t` conversion, and nonzero uncached PFCOUNT.
-The unrolled 16-register extraction in `hllDenseRegHisto` is not proved equal to
-the `HLL_DENSE_GET_REGISTER` window used here. The equality is a C-refinement
-obligation.
+
+The model is the single-accumulator, per-register specification of the C loops,
+not the optimized C code. These C-refinement obligations remain open:
+- the four-accumulator splits `h0..h3` in `hllRawRegHisto` and the unrolled path
+  of `hllDenseRegHisto`, and their final merge into `reghisto`;
+- the unrolled 16-register, 12-byte field extraction in `hllDenseRegHisto`,
+  against the `HLL_DENSE_GET_REGISTER` window (`denseField`);
+- the AVX2 and NEON paths of `hllMergeDense`, against the generic
+  per-register `MAX` that `joinedRanks` follows.
+Conservation bounds the modeled output buckets. It says nothing directly about
+those accumulators.
 -/
 
 @[expose] public section
@@ -52,8 +60,10 @@ registers never take them. -/
 def bump (h : Histo) (value count : Nat) : Histo :=
   if hv : value < 64 then h.set value (h[value] + count) else h
 
-/-- `hllRawRegHisto` and the generic `hllDenseRegHisto` loop: one increment per
-register, in index order. -/
+/-- One increment per register, in index order, into a single histogram: the
+specification of `hllRawRegHisto` and of the generic `hllDenseRegHisto` loop. The
+optimized C paths spread the increments over four accumulators `h0..h3` and then
+sum them. That split is not modeled. -/
 def accumulate (h : Histo) (values : List Nat) : Histo :=
   values.foldl (fun h v => bump h v 1) h
 

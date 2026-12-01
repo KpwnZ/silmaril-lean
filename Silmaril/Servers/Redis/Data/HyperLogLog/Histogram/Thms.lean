@@ -15,7 +15,8 @@ theorem histogram_getElem (ranks : List Nat) (j : Nat) (hj : j < 64) :
     (histogram ranks)[j] = bucket ranks j :=
   Proofs.Servers.Redis.Data.HyperLogLog.Histogram.histogram_getElem ranks j hj
 
-/-- `hllRawRegHisto`'s per-register loop computes the counting histogram. -/
+/-- The single-accumulator per-register loop, which models `hllRawRegHisto`, computes the
+counting histogram. The C four-accumulator split is not covered. -/
 theorem accumulate_zero (values : List Nat) :
     accumulate (Vector.replicate 64 0) values = histogram values :=
   Proofs.Servers.Redis.Data.HyperLogLog.Histogram.accumulate_zero values
@@ -64,7 +65,7 @@ theorem registerRanks_facts {bytes : Bytes} {ranks : List Nat}
     ranks.length = 16384 ∧ (∀ x ∈ ranks, x < 64) ∧ (bytes[4]? ≠ some 0 → ∀ x ∈ ranks, x ≤ 32) :=
   Proofs.Servers.Redis.Data.HyperLogLog.Histogram.registerRanks_facts h
 
-/-- Conservation for every validated HLL string. -/
+/-- Conservation of the modeled histogram of every validated HLL string. -/
 theorem registerRanks_conservation {bytes : Bytes} {ranks : List Nat}
     (h : registerRanks bytes = some ranks) :
     ((List.range 64).map (bucket ranks)).sum = 16384 ∧ (histogram ranks).toList.sum = 16384 :=
@@ -101,7 +102,8 @@ theorem joinedRanks_iff (store : Store) (keys : List Key) (ranks : List Nat) :
         ranks = inputs.foldl join (List.replicate 16384 0) :=
   Proofs.Servers.Redis.Data.HyperLogLog.Histogram.joinedRanks_iff store keys ranks
 
-/-- Conservation for the joined vector `hllRawRegHisto` reads. -/
+/-- Conservation of the modeled histogram of the joined vector that `hllRawRegHisto`
+reads. The C accumulators `h0..h3` and the SIMD dense merge are not covered. -/
 theorem joinedRanks_conservation {store : Store} {keys : List Key} {ranks : List Nat}
     (h : joinedRanks store keys = some ranks) :
     ((List.range 64).map (bucket ranks)).sum = 16384 ∧ (histogram ranks).toList.sum = 16384 :=
