@@ -85,8 +85,7 @@ the arms. With a representative, the inclusion has all the strong
 Elgot Freyd fields, central unit and shared tensor required by `Valid`.
 `denote_eq_of_valid` applies the original quantifier at `Type 1` type
 objects and a `Type` instruction signature, conditional on unrestricted
-`RegionTypingCoherent`. Signatures whose types live in `Type` still need object
-universe transport. `eqv_of_valid_of_packed_readback` states the remaining
+`RegionTypingCoherent`. `eqv_of_valid_of_packed_readback` states the remaining
 readback comparison at arbitrary exact inputs and ordered exits. [Chosen value theorems][chosen-values-law] · [Exact model class][ssa-valid]
 
 `WithInstructionFreeDestructure` adds the schematic product-return rule
@@ -99,8 +98,9 @@ category therefore has distributivity, strong Elgot Freyd structure,
 central unit, and shared tensor without an extra representative
 hypothesis. In this opt-in presentation `denote_eq_of_valid` takes
 unrestricted region-typing coherence at the exact advertised universes.
-The corresponding object-universe transport and packed readback remain
-open. [Seed and soundness][destructure-return] · [Chosen model][destructure-model]
+Its `ObjectLift` presentation supplies the required object universes for
+small type codes. [Seed and soundness][destructure-return] ·
+[Chosen model][destructure-model] · [Object lift][destructure-object-lift]
 
 `TypingCoherent.freeCodes` and `RegionTypingCoherent.freeCodes` prove that
 the original exact denotation graphs are functional over the free type
@@ -112,8 +112,8 @@ the comparison maps are equality transports and can be canceled.
 [Common exact typing][common-typing] · [CFG comparison][cfg-slot-squares] ·
 [Typing coherence][free-codes-coherence]
 
-At the advertised universes this discharges the chosen model's
-`RegionTypingCoherent` premise when the source type algebra is `Ty`.
+This discharges the chosen model's `RegionTypingCoherent` premise for
+`Ty` both at the advertised universes and via `ObjectLift` for small codes.
 The general application of `Valid` ranges over arbitrary type formers,
 which can identify different product or coproduct codes. It still needs a
 comparison for those algebras or a realization through free codes that
@@ -129,6 +129,7 @@ lake build --wfail \
   +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.EntryLet.Obstruction.Categorical.Validity.Thms \
   +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.WithBoundEntryEta.WithInstructionFreeUniformity.Values.Thms \
   +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.WithBoundEntryEta.WithInstructionFreeUniformity.WithInstructionFreeDestructure.Model.Thms \
+  +Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.Closure.Paper.WithAdministrativeReturns.WithGuardedTablePacking.WithPhaseUniformity.WithBoundEntryEta.WithInstructionFreeUniformity.WithInstructionFreeDestructure.Model.ObjectLift.Thms \
   +Silmaril.SSA.Isotope.LetIter.Categorical.Equations.Thms \
   +Silmaril.SSA.Isotope.LetIter.Categorical.Empty.Validity.Thms \
   +Silmaril.SSA.Isotope.LetIter.AbortSequence.Intrinsic.Model.Default.Thms
@@ -157,6 +158,7 @@ lake build --wfail \
 [chosen-values-law]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/WithAdministrativeReturns/WithGuardedTablePacking/WithPhaseUniformity/WithBoundEntryEta/WithInstructionFreeUniformity/Values/Thms.lean
 [destructure-return]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/WithAdministrativeReturns/WithGuardedTablePacking/WithPhaseUniformity/WithBoundEntryEta/WithInstructionFreeUniformity/WithInstructionFreeDestructure/Thms.lean
 [destructure-model]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/WithAdministrativeReturns/WithGuardedTablePacking/WithPhaseUniformity/WithBoundEntryEta/WithInstructionFreeUniformity/WithInstructionFreeDestructure/Model/Thms.lean
+[destructure-object-lift]: ../../Silmaril/SSA/Isotope/LambdaSSA/Rewrite/Theory/Closure/Paper/WithAdministrativeReturns/WithGuardedTablePacking/WithPhaseUniformity/WithBoundEntryEta/WithInstructionFreeUniformity/WithInstructionFreeDestructure/Model/ObjectLift/Thms.lean
 [common-typing]: ../../Silmaril/SSA/Isotope/LambdaSSA/Typing/Common/Thms.lean
 [cfg-slot-squares]: ../../Silmaril/SSA/Isotope/LambdaSSA/Categorical/Coherence/CfgReadback/SlotMaps/Thms.lean
 [free-codes-coherence]: ../../Silmaril/SSA/Isotope/LambdaSSA/Categorical/Coherence/FreeCodes/Thms.lean
