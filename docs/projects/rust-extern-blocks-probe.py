@@ -138,6 +138,41 @@ def probe_extern_remainders(output):
     probe("file type alias and tuple struct", "type Alias = u8; pub struct S(pub Alias);", output)
 
 
+def probe_unranked_predicates(output):
+    member = ("fn f<'a>(#[allow(unused)] _: &'a u8) -> u8 "
+              "where u8: r#Copy, 'a: 'static, for<'λ> &'λ u8: Copy,;")
+    block = "unsafe extern { " + member + " fn next(); }"
+    for placement, source in [
+        ("file", block + " struct Tail;"),
+        ("inline module", "mod m { " + block + " struct Tail; }"),
+        ("local statement", "fn outer() { " + block + " let _tail = (); }"),
+    ]:
+        probe("mixed unranked, lifetime and ranked predicates in " + placement, source, output)
+    probe("shared tuple subject and resolved custom bare trait",
+          "trait Rel {} impl Rel for (u8, u16) {} unsafe extern { fn f() where (u8, u16): Rel; }",
+          output)
+    probe("qualified and multiple trait bounds remain outside the Lean profile",
+          "unsafe extern { fn f() where u8: core::marker::Copy + Send; }", output)
+    for name, member, error in [
+        ("missing colon", "fn f() where u8 Copy;", "found `Copy`"),
+        ("before parameters", "fn f where u8: Copy ();", "missing parameters for function definition"),
+        ("before return", "fn f() where u8: Copy -> u8;", "return type should be specified after"),
+        ("missing terminator", "fn f() where u8: Copy", "found `}`"),
+    ]:
+        probe("unranked predicate " + name, f"unsafe extern {{ {member} }}", output, parse_error=error)
+    probe("unresolved unranked subject", "unsafe extern { fn f() where Missing: Copy; }",
+          output, later_error="E0412")
+    probe("unresolved unranked trait", "unsafe extern { fn f() where u8: Absent; }",
+          output, later_error="E0405")
+    probe("foreign body with unranked predicate", "unsafe extern { fn f() where u8: Copy {} }",
+          output, later_error="incorrect function inside `extern` block")
+    for binder in ["T", "const N: usize"]:
+        probe("unranked predicate does not permit foreign generics: " + binder,
+              f"unsafe extern {{ fn f<{binder}>() where u8: Copy; }}", output, metadata_error="E0044")
+    probe("unsatisfied concrete trait obligation in declaration alone",
+          "unsafe extern { fn f() where String: Copy; }", output, metadata_error="E0277")
+
+
 def probe_ranked_predicates(output):
     member = "fn f<'a>(#[allow(unused)] _: &'a u8) -> u8 where for<'λ> &'λ u8: Copy, 'a: 'static,;"
     block = "unsafe extern { " + member + " fn next(); }"
@@ -560,6 +595,7 @@ def main():
         probe_extern_remainders(output)
         probe_lifetime_headers(output, args.cross_targets)
         probe_ranked_predicates(output)
+        probe_unranked_predicates(output)
         probe_variadics(output)
         probe_abi_literals(output, args.cross_targets)
         probe_inner_attributes(output)

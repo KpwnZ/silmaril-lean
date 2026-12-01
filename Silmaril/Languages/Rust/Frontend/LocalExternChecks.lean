@@ -29,7 +29,8 @@ namespace Silmaril.Languages.Rust.Frontend
   | _ => false
 
 #guard match parseFile
-    "fn outer() { unsafe extern { fn f() where for<'a> &'a u8: Copy,; } let x = (); x } fn next() {}" with
+    ("fn outer() { unsafe extern { fn f() where for<'a> &'a u8: Copy, (u8, u16): Copy; } " ++
+      "let x = (); x } fn next() {}") with
   | .ok ⟨_, [outer, following]⟩ =>
     match outer.body.stmts, outer.body.tail with
     | [.externBlock [] block, .letBind _ x none _], some (.path _ tail []) =>
@@ -37,9 +38,10 @@ namespace Silmaril.Languages.Rust.Frontend
       match block.items with
       | [⟨_, [], none, .function header, semi, none⟩] =>
         match header.lifetimeWhere with
-        | some ⟨_, [⟨.ranked p, some comma⟩]⟩ =>
+        | some ⟨_, [⟨.ranked p, some comma⟩, ⟨.unranked q, none⟩]⟩ =>
           p.forSpan == ⟨42, 45⟩ && p.binder.spelling == "a" && p.bound.span == ⟨58, 62⟩ &&
-          comma == ⟨62, 63⟩ && semi == ⟨63, 64⟩
+          comma == ⟨62, 63⟩ && q.subject.span == ⟨64, 73⟩ && q.colon == ⟨73, 74⟩ &&
+          q.bound.span == ⟨75, 79⟩ && semi == ⟨79, 80⟩
         | _ => false
       | _ => false
     | _, _ => false

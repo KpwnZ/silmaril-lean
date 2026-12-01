@@ -102,21 +102,24 @@ structure ForeignLifetimePredicate where
   name : ForeignLifetime
   bounds : ForeignLifetimeBounds
 
-/-- A selected higher-ranked predicate: one unadorned lifetime binder, a
-shared type, and one bare trait identifier. -/
-structure ForeignRankedPredicate where
-  forSpan : Span
-  openAngle : Span
-  binder : ForeignLifetime
-  closeAngle : Span
+/-- A shared subject type, written colon, and single bare trait identifier. -/
+structure ForeignTypePredicate where
   subject : Ty
   colon : Span
   bound : Ident
 
-/-- The two admitted predicate forms in a foreign `where` clause. -/
+/-- The same type predicate preceded by one unadorned lifetime binder. -/
+structure ForeignRankedPredicate extends ForeignTypePredicate where
+  forSpan : Span
+  openAngle : Span
+  binder : ForeignLifetime
+  closeAngle : Span
+
+/-- The selected predicate forms in a foreign `where` clause. -/
 inductive ForeignWherePredicate where
   | lifetime (predicate : ForeignLifetimePredicate)
   | ranked (predicate : ForeignRankedPredicate)
+  | unranked (predicate : ForeignTypePredicate)
 
 /-- A written `where` with source-ordered predicates. Entry separators are commas.
 The name is retained from the lifetime-only header profile. -/

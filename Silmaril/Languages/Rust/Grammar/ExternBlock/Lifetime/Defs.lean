@@ -99,8 +99,24 @@ inductive ForeignLifetimePredicatePrefix :
       (outlives : ForeignLifetimeBoundsPrefix [',', ';'] afterName bounds rest) :
       ForeignLifetimePredicatePrefix trees ⟨name, bounds⟩ rest
 
-/-- One unraw `for`, exactly one unadorned lifetime binder, a subject type,
-and one bare trait identifier. Only the type and identifier are delegated. -/
+/-- Commit an unraw `for` or an apostrophe to its own clause form. -/
+def foreignUnrankedWhereStart : List TokenTree → Bool
+  | .leaf _ (.word "for") :: _ | .leaf _ (.punct '\'' _) :: _ => false
+  | _ => true
+
+/-- The common type predicate; its written colon is not part of either delegate. -/
+inductive ForeignTypePredicatePrefix
+    (ty : List TokenTree → Ty → List TokenTree → Prop)
+    (ident : List TokenTree → Ident → List TokenTree → Prop) :
+    List TokenTree → ForeignTypePredicate → List TokenTree → Prop where
+  | predicate {trees boundInput rest : List TokenTree} {colon : Span} {spacing : Spacing}
+      {subject : Ty} {bound : Ident}
+      (type : ty trees subject (.leaf colon (.punct ':' spacing) :: boundInput))
+      (traitName : ident boundInput bound rest) :
+      ForeignTypePredicatePrefix ty ident trees ⟨subject, colon, bound⟩ rest
+
+/-- Lifetime outlives syntax, or the same type predicate with or without
+one unadorned higher-ranked lifetime binder. -/
 inductive ForeignWherePredicatePrefix
     (ty : List TokenTree → Ty → List TokenTree → Prop)
     (ident : List TokenTree → Ident → List TokenTree → Prop) :
@@ -108,16 +124,18 @@ inductive ForeignWherePredicatePrefix
   | lifetime {trees rest : List TokenTree} {value : ForeignLifetimePredicate}
       (head : ForeignLifetimePredicatePrefix trees value rest) :
       ForeignWherePredicatePrefix ty ident trees (.lifetime value) rest
-  | ranked {forSpan openAngle closeAngle colon : Span} {lt gt colonSpacing : Spacing}
-      {trees subjectInput boundInput rest : List TokenTree}
-      {binder : ForeignLifetime} {subject : Ty} {bound : Ident}
+  | ranked {forSpan openAngle closeAngle : Span} {lt gt : Spacing}
+      {trees subjectInput rest : List TokenTree} {binder : ForeignLifetime} {value : ForeignTypePredicate}
       (binding : ForeignLifetimePrefix true trees binder
         (.leaf closeAngle (.punct '>' gt) :: subjectInput))
-      (type : ty subjectInput subject (.leaf colon (.punct ':' colonSpacing) :: boundInput))
-      (traitName : ident boundInput bound rest) :
+      (head : ForeignTypePredicatePrefix ty ident subjectInput value rest) :
       ForeignWherePredicatePrefix ty ident
         (.leaf forSpan (.word "for") :: .leaf openAngle (.punct '<' lt) :: trees)
-        (.ranked ⟨forSpan, openAngle, binder, closeAngle, subject, colon, bound⟩) rest
+        (.ranked ⟨value, forSpan, openAngle, binder, closeAngle⟩) rest
+  | unranked {trees rest : List TokenTree} {value : ForeignTypePredicate}
+      (start : foreignUnrankedWhereStart trees = true)
+      (head : ForeignTypePredicatePrefix ty ident trees value rest) :
+      ForeignWherePredicatePrefix ty ident trees (.unranked value) rest
 
 /-- An optional `where` after parameters and return type. The semicolon is a
 terminal of the clause and remains in the suffix. -/

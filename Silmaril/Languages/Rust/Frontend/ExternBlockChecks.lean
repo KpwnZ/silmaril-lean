@@ -498,36 +498,41 @@ private def lifetimeFile :=
     | _ => false
   | _ => false
 
-private def rankedBlock :=
-  "unsafe extern { fn f<'a>(#[a] _: &'a u8) -> u8 where for<'λ> &'λ u8: Copy, 'a: 'static; fn g(); }"
+private def mixedWhereBlock :=
+  "unsafe extern { fn f<'a>(#[a] _: &'a u8) -> u8 where " ++
+  "for<'λ> &'λ u8: Copy, 'a: 'static, u8: r#Copy,; fn g(); }"
 
-#guard match parseItemFile (rankedBlock ++ " struct Tail;") with
+#guard match parseItemFile (mixedWhereBlock ++ " struct Tail;") with
   | .ok ⟨_, [], [⟨_, .externBlock block⟩, ⟨_, .structItem tail⟩]⟩ =>
     match block.items with
     | [⟨_, _, _, .function f, semi, _⟩, ⟨_, _, _, .function g, _, _⟩] =>
-      semi == ⟨88, 89⟩ && g.name.text == "g" && tail.name.text == "Tail" &&
+      semi == ⟨101, 102⟩ && g.name.text == "g" && tail.name.text == "Tail" &&
       match f.returnType, f.lifetimeWhere, f.params with
       | some (arrow, _), some ⟨whereSpan,
-          [⟨.ranked p, some comma⟩, ⟨.lifetime outlives, none⟩]⟩, [⟨_, _, _, _, _, [attr]⟩] =>
+          [⟨.ranked p, some comma⟩, ⟨.lifetime outlives, some outlivesComma⟩,
+            ⟨.unranked q, some lastComma⟩]⟩, [⟨_, _, _, _, _, [attr]⟩] =>
         arrow == ⟨41, 43⟩ && whereSpan == ⟨47, 52⟩ && attr.span == ⟨25, 29⟩ &&
         p.forSpan == ⟨53, 56⟩ && p.openAngle == ⟨56, 57⟩ &&
         p.binder.apostropheSpan == ⟨57, 58⟩ && p.binder.nameSpan == ⟨58, 60⟩ &&
         p.binder.spelling == "λ" && p.closeAngle == ⟨60, 61⟩ &&
         p.subject.span == ⟨62, 69⟩ && p.colon == ⟨69, 70⟩ &&
         p.bound.text == "Copy" && p.bound.span == ⟨71, 75⟩ &&
-        comma == ⟨75, 76⟩ && outlives.name.spelling == "a"
+        comma == ⟨75, 76⟩ && outlives.name.spelling == "a" && outlivesComma == ⟨88, 89⟩ &&
+        q.subject.span == ⟨90, 92⟩ && q.colon == ⟨92, 93⟩ && q.bound.raw &&
+        q.bound.text == "Copy" && q.bound.span == ⟨94, 100⟩ && lastComma == ⟨100, 101⟩
       | _, _, _ => false
     | _ => false
   | _ => false
 
-#guard match parseItemFile ("mod m { " ++ rankedBlock ++ " struct Tail; } struct End;") with
+#guard match parseItemFile ("mod m { " ++ mixedWhereBlock ++ " struct Tail; } struct End;") with
   | .ok ⟨_, [], [⟨_, .modItem ⟨_, _, _, .inline _ _ [] [⟨_, .externBlock block⟩, ⟨_, .structItem tail⟩]⟩⟩,
       ⟨_, .structItem ending⟩]⟩ =>
     match block.items with
     | [⟨_, _, _, .function f, _, _⟩, ⟨_, _, _, .function g, _, _⟩] =>
       g.name.text == "g" && tail.name.text == "Tail" && ending.name.text == "End" &&
       match f.lifetimeWhere with
-      | some ⟨_, [⟨.ranked p, some _⟩, ⟨.lifetime _, none⟩]⟩ => p.forSpan == ⟨61, 64⟩
+      | some ⟨_, [⟨.ranked p, some _⟩, ⟨.lifetime _, some _⟩, ⟨.unranked q, some _⟩]⟩ =>
+        p.forSpan == ⟨61, 64⟩ && q.colon == ⟨100, 101⟩
       | _ => false
     | _ => false
   | _ => false
@@ -542,7 +547,8 @@ private def rankedBlock :=
     "unsafe extern { fn f((x, _): (u8, u8)); }", "unsafe extern { fn f(_: #[a] u8); }",
     "fn f(_: u8) {}", "trait T { fn f(_: u8); }",
     "fn f(#[a] x: u8) {}", "trait T { fn f(#[a] x: u8); }",
-    "unsafe extern { fn f<T>(x: T); }", "unsafe extern { fn f() where T: Copy; }",
+    "unsafe extern { fn f<T>(x: T); }", "unsafe extern { fn f() where u8: Copy + Send; }",
+    "mod m { unsafe extern { fn f() where u8: Copy -> u8; } } struct Tail;",
     "unsafe extern \"Rust\" { fn f<'a>(#[a] _: &'a u8, #[b] ...) where 'a: 'static; }",
     "mod m { unsafe extern { fn f<'a>() where #[a] 'a: 'static; } } struct Tail;",
     "unsafe extern \"C\" { fn f(x: i32, args: ..., ...); }", "unsafe extern { async fn f(); }",

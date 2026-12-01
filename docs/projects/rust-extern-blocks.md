@@ -28,9 +28,9 @@ typed wildcards, with an optional return type. Repeated wildcards introduce
 no names. The existing duplicate-name restriction compares identifier texts,
 so `x` and `r#x` count as the same name. Mutable bindings produce an
 `.unsupported` diagnostic over the binding. The fragment supports explicit
-lifetime parameters, lifetime `where` predicates, and a selected higher-ranked
-type predicate. Receivers, other patterns, type and const parameters, and
-other type predicates are deferred.
+lifetime parameters, lifetime `where` predicates, and selected ranked and
+unranked type predicates. Receivers, other patterns, type and const parameters,
+and richer type predicates are deferred.
 A foreign function declaration must end with a semicolon.
 Statics accept `static [mut] name: Ty;`, using the same type grammar as
 function parameters and returns. Foreign types are deferred.
@@ -127,27 +127,37 @@ Append two fields to anonymous construction and positional patterns.
 The old header fields, `ForeignParam`, `ForeignVariadic`, and the free and
 associated header carriers keep their existing contracts.
 
-### Selected higher-ranked predicates
+### Selected ranked and unranked type predicates
 
-A foreign `where` entry can also be `for<'a> Type: Trait`, with exactly one
-bare lifetime binder and one bare trait identifier. The binder follows the
-existing name rule (including raw and Unicode names, but not `'static` or
-`'_`). It has no attributes, bounds, or inner comma. `Type` is the shared
-type-prefix grammar; `Trait` is the shared identifier grammar, not a trait
-path, a generic trait application, or a list of bounds. Unranked type
-predicates are still rejected. This admission rule does not resolve names,
-check that the binder is used, or discharge a trait obligation.
+A foreign `where` entry can be `Type: Trait` or `for<'a> Type: Trait`. Both
+use the same subject, written colon and bound grammar. `Type` uses the
+shared type prefix; `Trait` uses the shared identifier prefix (including raw
+identifier spelling via text and a raw flag). It is a single bare identifier,
+not a path, generic trait application, lifetime bound, or list of bounds.
+An initial apostrophe commits to the lifetime-predicate form, and unraw
+`for` commits to the ranked form. The ranked prefix has exactly one bare
+lifetime binder, with the existing name rule (including raw and Unicode names,
+but not `'static` or `'_`) and no attributes, bounds, or inner comma.
 
-`ForeignLifetimeWhere.predicates` now contains `ForeignWherePredicate`
-entries: `.lifetime` wraps the old predicate unchanged, and `.ranked`
-records `for`, both angles, the binder, subject type, colon and bound.
-The enclosing entry records its optional comma. This single list preserves
-mixed predicate order. The field names, header constructor arity and defaults
-are unchanged; code constructing or matching a lifetime entry adds the
-`.lifetime` tag. The generalized prefix API is `parseForeignWherePrefix`
-(replacing `parseForeignLifetimeWherePrefix`); it takes the existing type and
-identifier delegates at the closing-brace EOF. Parameter attributes,
-variadic eligibility, and angle-clause admission are unchanged.
+`ForeignLifetimeWhere.predicates` keeps one source-ordered list of `.lifetime`,
+`.ranked` and `.unranked` entries, each with its own optional comma. `where`
+follows the parameter group and any return type, and the clause leaves its
+semicolon and every following sibling to the enclosing declaration parser.
+The same rule applies to standalone extern blocks and extern items in files,
+inline modules, and function or nested blocks. The parser does not resolve
+names, check that the binder is used, or discharge a trait obligation.
+
+`ForeignTypePredicate` carries the exact delegated type and identifier plus
+the colon span. `.unranked` holds this record directly; `ForeignRankedPredicate`
+extends it with the `for` span, both angles, and the binder. Existing
+field reads (`p.subject`, `p.colon`, `p.bound`) and flattened named construction
+remain available. Positional ranked construction/patterns now take a leading
+`ForeignTypePredicate` followed by `forSpan`, `openAngle`, `binder`, and
+`closeAngle`; exhaustive `ForeignWherePredicate` matches add `.unranked`.
+The header fields, constructor arity, defaults, and `parseForeignWherePrefix`
+signature are unchanged. Both forms reuse the existing type and identifier
+delegates at the closing-brace EOF. Parameter attributes, variadic eligibility,
+and lifetime angle clauses are unchanged.
 
 ### C-variadic declarations
 
@@ -247,9 +257,11 @@ byte. A lifetime consumes one joint apostrophe leaf and its following word
 leaf. Independent separated-list rules record every comma and plus before
 their terminal, with budget equal to the input sibling count plus one.
 The angle parser consumes its closing angle. The where parser leaves the
-terminating semicolon for the declaration rule. The ranked predicate rule
-accounts for the exact `for < 'name >` and colon leaves, subject type and
-bound identifier; the independent list accounts for order and separators.
+terminating semicolon for the declaration rule. `parseForeignTypePredicatePrefix_iff`
+specifies one shared body relation on both ranked and unranked branches. It
+accounts for the exact colon leaf, delegated subject and bound, and untouched
+suffix. The ranked rule adds exactly `for < 'name >` to that body; the
+independent list accounts for all three forms' mixed order and separators.
 Both clause witnesses are premises of `ForeignDeclarationPrefix.function`. The enclosing extern
 theorems preserve the resulting header and following siblings, including
 when used by the local-extern correspondence.
@@ -449,6 +461,25 @@ Lean accepts only the selected written grammar, not all rustc-accepted syntax,
 and makes no claim about trait resolution, `cfg`, expansion, type checking,
 target validation or lowering.
 
+The [landed #6698 Gap 2](https://github.com/hiloopai/silmaril-lean/blob/b16649358cb1760fc10789cce689e89ce3ae0137/docs/projects/rust-syntax-coverage.md#ranked-remaining-cross-layer-gaps)
+left unranked type predicates open. The narrow addition reuses #6674's
+subject/bound delegates and the same #6113 Reference and AST pins.
+
+| Unranked predicate probe | Root parse only | `-Zno-analysis` | Metadata |
+| --- | --- | --- | --- |
+| Unranked raw bound mixed with lifetime and ranked predicates, decorated parameter and return, in file / inline module / local statement | Accepts | Accepts | Accepts |
+| Tuple subject and resolved custom bare trait; path and multiple bounds (the latter outside the Lean profile) | Accepts | Accepts | Accepts |
+| Missing colon or semicolon, before parameters or before return | Rejects | Rejects | Rejects |
+| Unresolved subject or bound | Accepts | E0412 or E0405 (resolution) | Rejects |
+| Foreign function body | Accepts | Rejects (foreign item restriction) | Rejects |
+| Type or const parameter on the function, despite a valid unranked predicate | Accepts | Accepts | E0044 (foreign item restriction) |
+| Concrete `String: Copy` obligation, declaration alone | Accepts | Accepts | E0277 (type checking) |
+
+The [pinned reproducer](rust-extern-blocks-probe.py) keeps the phases separate.
+Acceptance in Lean is written syntax only, including unresolved or unsatisfied
+bounds. It performs no resolution, `cfg`, expansion, target validation, type
+checking, or lowering.
+
 The variadic probes use the same three compiler modes. Rust permits the
 last parameter to be written as `...` or with a name and colon.
 [Rust Reference on variadic functions](https://github.com/rust-lang/reference/blob/b05d56e8dfab65ac842b898ccdac5cd61c163556/src/items/external-blocks.md#variadic-functions)
@@ -589,7 +620,7 @@ Other local item statements, including local `extern fn` and `extern crate`,
 remain outside this slice even though rustc admits them. Function-body inner
 attributes and attributes on other local statements are deferred. Foreign
 types, named macro definitions in extern blocks, non-lifetime generic
-parameters, and type predicates outside the selected ranked form remain
+parameters, and type predicates outside the selected forms remain
 outside the extern fragment. The integration covers
 written syntax. Attribute and name resolution, configuration, expansion,
 target ABI validation, type and safety checks, linkage and semantic lowering
