@@ -62,10 +62,12 @@ theorem update_at (seq : PageSeq n k) (i : Fin k) (v : PageVal n) :
 theorem update_ne (seq : PageSeq n k) (i : Fin k) (v : PageVal n) {j : Fin k} (hne : j ≠ i) :
     update seq i v j = seq j := by simp [update, hne]
 
-/-- Updating a member sequence at index `i` with any value from `proj s i`
-yields a sequence in `indepClosure s`.  This is the basic *correlation-
-preservation* property: the whole-collection constraint on the remaining
-pages is maintained; only the targeted page changes independently. -/
+/-- Updating a member sequence at index `i` with any reachable value from
+`proj s i` produces a sequence in `indepClosure s`.  Each page retains a
+value reachable in `s` at that index: the unmodified pages inherit their
+values from `seq ∈ s`, and the new page `i` carries `v ∈ proj s i`.
+The result need not lie in `s` itself; independent substitution may violate
+the correlated constraints that `s` imposes across pages. -/
 theorem update_mem_indepClosure {s : PageSet n k} {seq : PageSeq n k} (hs : seq ∈ s)
     {i : Fin k} {v : PageVal n} (hv : v ∈ proj s i) :
     update seq i v ∈ indepClosure s := by
