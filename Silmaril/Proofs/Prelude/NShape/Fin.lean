@@ -32,7 +32,7 @@ private theorem node_eq_of_len {n₁ n₂ : Nat}
 -- ---------------------------------------------------------------------------
 
 /-- Converting to `NFinShape` and back is the identity on `NShape`. -/
-private def toNFin_toNShape_aux :
+private theorem toNFin_toNShape_aux :
     ∀ s : NShape, s.toNFin.toNShape = s
   | .leaf => by simp [NShape.toNFin, NFinShape.toNShape]
   | .node cs => by
