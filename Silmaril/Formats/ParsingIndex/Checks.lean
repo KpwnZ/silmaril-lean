@@ -1,9 +1,13 @@
 module
 
+public import Silmaril.Formats.Grammar.Alphabet.Prefix.Thms
+public import Silmaril.Formats.Grammar.C.Word.Thms
 public import Silmaril.Formats.Grammar.Prefix.Thms
 public import Silmaril.Formats.JsonNumbers.Token.Thms
 public import Silmaril.Formats.Tokenization.Literal.Thms
+public import Silmaril.Formats.Tokenization.Vocabulary.Densify.Thms
 public import Silmaril.Formats.Tokenization.Vocabulary.Parse.Thms
+public import Silmaril.Formats.Tokenization.Vocabulary.Restriction.Thms
 
 /-! Checked examples for the public imports in `docs/formats/parsing-index.md`. -/
 
@@ -51,6 +55,20 @@ example {small large : Compiled} (included : small.Included large)
     exact List.mem_map.mpr ⟨item, mem, rfl⟩
   exact ⟨mapped, (Compiled.parse_slice (Compiled.parse_embed included parsed) mapped).2.2.2⟩
 
+-- Lookup followed by decoding commutes with renumbering even on a miss.
+example (v : Compiled) (kind : Kind) (bytes : Tokenization.Bytes) :
+    (v.densify.lookupNat? kind bytes).bind (v.densify.decodeNat? kind) =
+      (v.lookupNat? kind bytes).bind (v.decodeNat? kind) := by
+  rw [Compiled.lookupNat?_densify, Option.bind_assoc]
+  exact congrArg ((v.lookupNat? kind bytes).bind)
+    (funext (v.decodeNat?_toDenseNat? kind))
+
+-- Meeting restrictions is equivalent to agreement on one common witness.
+example {ambient : Catalog} (left right : Restriction ambient) (input : Tokenization.Bytes) :
+    (∃ pieces, (left ⊓ right).Parse pieces input) ↔
+      ∃ pieces, left.Parse pieces input ∧ right.Parse pieces input :=
+  exists_congr fun _ => Restriction.parse_inf_iff
+
 end Vocabulary
 
 section OrderedPrefix
@@ -68,6 +86,35 @@ example :
     [0x3d, 0x3e, 0x30] ⟨[0x3d, 0x3e], 2, [0x30]⟩).mp (by decide +kernel)
 
 end OrderedPrefix
+
+section AsciiClass
+open Grammar.Alphabet
+
+-- The nonempty regex match ends where the greedy byte parser stops.
+example (cls : AsciiClass) {input word rest : Tokenization.Bytes}
+    (parsed : cls.oneOrMoreBytes input = some (word, rest)) :
+    input = word ++ rest ∧ word ∈ cls.byteRegex.oneOrMore.eval Empty.elim ∧
+      cls.Stops rest ∧ rest.length < input.length := by
+  obtain ⟨split, accepted, stops⟩ := AsciiClass.oneOrMoreBytes_eq_some_iff.mp parsed
+  exact ⟨split, accepted, stops, AsciiClass.oneOrMoreBytes_progress parsed⟩
+
+end AsciiClass
+
+section CWord
+open Grammar.C Grammar.C.Word Grammar.Alphabet
+
+-- At the caller's token boundary, the result records the source split and uses
+-- the full spelling for keyword classification in the selected edition.
+example (edition : Edition) {input : Tokenization.Bytes} {result : Grammar.Prefix.Observation Token}
+    (observed : observe edition input = some result) :
+    input = result.value.spelling ++ result.rest ∧
+      IsSpelling result.value.spelling ∧ (cIdentifierContinue none true).Stops result.rest ∧
+      result.stop = result.value.spelling.length ∧
+      (result.value.kind = .keyword ↔ IsKeyword edition result.value.spelling) := by
+  obtain ⟨⟨split, spelling, stops, keyword⟩, stop⟩ := (observe_iff edition input result).mp observed
+  exact ⟨split, spelling, stops, stop, keyword⟩
+
+end CWord
 
 section JsonNumber
 open JsonNumbers
