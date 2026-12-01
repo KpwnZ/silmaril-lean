@@ -244,4 +244,34 @@ theorem adequacy_for {m : Model} {loops : Layout}
     exact returns_for ops after
       (Spin.Tree.round_return target (covers k) returned)
 
+theorem initial_related {m : Model} {loops : Layout} {phase : PhaseScheduler.Slot → PhaseScheduler.Slot → Prop}
+    {admit : Sparse.Place → Prop} {heapView : HeapletView} {owners : CallMap}
+    {fs : List Footprint} {plans : Spin.Tree.Plans} {t s : Pool}
+    (peers : Spin.Tree.InitialPeersFor m.scalarRel none fs plans (park loops t) (park loops s))
+    (cycles : Loops loops fs plans t s) (boundT : loops.length + 1 ≤ t.threads.length)
+    (boundS : loops.length + 1 ≤ s.threads.length)
+    (caller : Spin.Tree.Caller.At phase t s) (sites : Spin.Tree.AdmittedSites admit fs)
+    (heaps : StateRel m.scalarRel heapView owners t.state s.state)
+    (publicPeers : ∀ {j : Nat} {fp : Footprint} {p : Sparse.Place}, fs[j]? = some fp → p ∈ fp →
+      ¬ heapView.privateAt owners p.location) :
+    Related m loops (Spin.Tree.CallerFrames m phase admit) fs plans t s := by
+  have atPark : Spin.Tree.Caller.At phase (park loops t) (park loops s) := by
+    unfold Spin.Tree.Caller.At
+    rw [visible_at (loops := loops) (p := t) (i := 0) True.intro,
+      visible_at (loops := loops) (p := s) (i := 0) True.intro]
+    exact caller
+  refine ⟨boundT, boundS, Spin.Tree.assemble_initial peers atPark sites ?_, cycles⟩
+  intro j fp p found member value byte
+  change t.state.heap p.location = some value at byte
+  have initialByte := heaps.heap p.location (by rw [byte]; rfl)
+  exact (initialByte.resolve_right (publicPeers found member)) value byte
+
+theorem caller_adequacy {m : Model} {loops : Layout} {phase : PhaseScheduler.Slot → PhaseScheduler.Slot → Prop}
+    {admit : Sparse.Place → Prop} {fs : List Footprint} {plans : Spin.Tree.Plans} {t s : Pool}
+    (caller : Spin.Tree.Caller m phase admit) (tables : Tables m loops) (policy : Policy m fs)
+    (related : Related m loops (Spin.Tree.CallerFrames m phase admit) fs plans t s)
+    (safe : Finite.Safe m.sourceProgram s) :
+    Adequacy m loops (Spin.Tree.CallerFrames m phase admit) plans t s :=
+  adequacy_for (Spin.Tree.caller_operations (site := none) caller True.intro) tables policy related safe
+
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.MultiLoop

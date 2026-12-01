@@ -239,6 +239,21 @@ theorem growing_operations {m : Model} {site : Family.Spin.Site} {borrow : Rebor
     Operations m site (PositionedFrames (Family.Spin.Entry.installed m site) borrow reads) :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.growing_operations programs values
 
+/-- Lift the fixed-pool caller under a no-fork proof for each reachable source
+singleton replay. Readiness comes from safety of the original pool. -/
+theorem caller_of_replay {m : Model} {phase : Slot → Slot → Prop} {admit : Sparse.Place → Prop}
+    (machine : PhysicalCallerFor m phase
+      (fun s => Concurrent.PoolSafe (Scheduled.Step m.sourceProgram) (PhaseScheduler.runtimePool s)) admit)
+    (replay : ∀ {t s}, phase t s → ReplayNoFork m.sourceProgram s) :
+    Caller m phase admit :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.caller_of_replay machine replay
+
+/-- Instantiate the slot-zero contract with the single-protector caller. -/
+theorem protected_caller {m : Model} {borrow : Reborrow} {reads : Sparse.Place → Prop}
+    (programs : Programs m borrow reads) :
+    Caller m (Position m borrow reads) (fun p => p.location.1 ≠ borrow.location.1) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.ProtectedBridge.protected_caller programs
+
 /-- Supply the protected caller operations in the finite view, with optional legacy spin. -/
 theorem growing_operations_in {m : Model} {site : Option Family.Spin.Site} {borrow : Reborrow} {reads : Sparse.Place → Prop}
     (programs : Programs (runtime m site) borrow reads)

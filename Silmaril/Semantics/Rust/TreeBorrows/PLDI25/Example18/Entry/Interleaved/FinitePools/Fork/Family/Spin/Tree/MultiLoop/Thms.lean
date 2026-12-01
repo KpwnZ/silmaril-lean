@@ -98,6 +98,31 @@ theorem adequacy_for {m : Model} {loops : Layout}
     Adequacy m loops framedRel plans t s :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.MultiLoop.adequacy_for ops tables policy rel safe
 
+/-- Assemble the incoming tree and cyclic slots around a caller-local initialization proof. -/
+theorem initial_related {m : Model} {loops : Layout} {phase : PhaseScheduler.Slot → PhaseScheduler.Slot → Prop}
+    {admit : Sparse.Place → Prop} {heapView : HeapletView} {owners : CallMap}
+    {fs : List Footprint} {plans : Spin.Tree.Plans} {t s : Pool}
+    (peers : Spin.Tree.InitialPeersFor m.scalarRel none fs plans (park loops t) (park loops s))
+    (cycles : Loops loops fs plans t s) (boundT : loops.length + 1 ≤ t.threads.length)
+    (boundS : loops.length + 1 ≤ s.threads.length)
+    (caller : Spin.Tree.Caller.At phase t s) (sites : Spin.Tree.AdmittedSites admit fs)
+    (heaps : StateRel m.scalarRel heapView owners t.state s.state)
+    (publicPeers : ∀ {j : Nat} {fp : Footprint} {p : Sparse.Place}, fs[j]? = some fp → p ∈ fp →
+      ¬ heapView.privateAt owners p.location) :
+    Related m loops (Spin.Tree.CallerFrames m phase admit) fs plans t s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.MultiLoop.initial_related
+    peers cycles boundT boundS caller sites heaps publicPeers
+
+/-- Run the physical growing scheduler with only the slot-zero caller obligations. -/
+theorem caller_adequacy {m : Model} {loops : Layout} {phase : PhaseScheduler.Slot → PhaseScheduler.Slot → Prop}
+    {admit : Sparse.Place → Prop} {fs : List Footprint} {plans : Spin.Tree.Plans} {t s : Pool}
+    (caller : Spin.Tree.Caller m phase admit) (tables : Tables m loops) (policy : Policy m fs)
+    (related : Related m loops (Spin.Tree.CallerFrames m phase admit) fs plans t s)
+    (safe : Finite.Safe m.sourceProgram s) :
+    Adequacy m loops (Spin.Tree.CallerFrames m phase admit) plans t s :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Interleaved.FinitePools.Fork.Family.Spin.Tree.MultiLoop.caller_adequacy
+    caller tables policy related safe
+
 /-- Construct literal protected entry with the existing checked initializer.
 The parked loop slots do not change the incoming states or slot zero. -/
 theorem protected_literal_related {programT programS : OpenCall.Program}

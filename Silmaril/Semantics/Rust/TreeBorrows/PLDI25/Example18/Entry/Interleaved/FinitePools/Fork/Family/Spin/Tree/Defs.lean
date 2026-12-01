@@ -274,6 +274,52 @@ abbrev InitialPeers (r : OpenCall.ScalarRel) (site : Site) := InitialPeersFor r 
 open Spin.Entry (installed FrameTransport)
 open PhaseScheduler.Peer.Adapter (physicalRank)
 
+open PhaseScheduler (Slot)
+open PhaseScheduler.Peer (Keeps StablePermit)
+open PhaseScheduler.Peer.Adapter (Observes)
+
+/-- Read the caller from the real slot zero and shared state. -/
+@[expose] def Caller.At (phase : Slot → Slot → Prop) (t s : Pool) : Prop :=
+  ∃ target source, t.threads[0]? = some target ∧ s.threads[0]? = some source ∧
+    phase (target, t.state) (source, s.state)
+
+abbrev AdmittedSites (admit : Sparse.Place → Prop) (fs : List Footprint) : Prop :=
+  ∀ {j : Nat} {fp : Footprint} {p : Sparse.Place}, fs[j]? = some fp → p ∈ fp → admit p
+
+/-- The caller owns slot zero. It can take and match only slot-zero
+selections. All peer sites admitted here retain their stable permits. -/
+structure Caller (m : Model) (phase : Slot → Slot → Prop) (admit : Sparse.Place → Prop) : Prop where
+  progress : ∀ {t s : Pool} {e : Source.Expr},
+    Caller.At phase t s → Finite.Safe m.sourceProgram s → t.threads[0]? = some (.inl e) →
+    ∃ next, Step m.targetProgram t 0 [] next
+  step : ∀ {t s t' : Pool} {spawned : List Source.Expr},
+    Caller.At phase t s → Finite.Safe m.sourceProgram s → Step m.targetProgram t 0 spawned t' →
+    spawned = [] ∧ ∃ n s', Finite.Steps m.sourceProgram s (List.replicate n 0) s' ∧
+      Caller.At phase t' s' ∧ s'.threads.length = s.threads.length ∧
+      (n = 0 → physicalRank t' 0 < physicalRank t 0) ∧
+      ∀ p, admit p → PhaseScheduler.Peer.Policy m p → StablePermit p t.state → StablePermit p s.state →
+        Keeps p t.state t'.state ∧ Keeps p s.state s'.state
+  overwrite : ∀ {t s : Slot} {p : Sparse.Place} {v w : Sparse.Scalar},
+    phase t s → admit p → PhaseScheduler.Peer.Policy m p →
+    StablePermit p t.2 → StablePermit p s.2 → m.scalarRel v w →
+    phase (t.1, OpenCall.overwrite t.2 p.location v) (s.1, OpenCall.overwrite s.2 p.location w)
+  returned : ∀ {t s : Pool} {v : Source.Result},
+    Caller.At phase t s → t.threads[0]? = some (.inr v) →
+    ∃ w, s.threads[0]? = some (.inr w) ∧ Observes m 0 t v s w
+
+/-- Positive entry countdowns end at the parameterized caller phase. -/
+inductive EntryPosition (m : Model) (phase : Slot → Slot → Prop) : Slot → Slot → Prop where
+  | entry {n t s} : PrefixPairFor m phase (n + 1) t s → EntryPosition m phase t s
+  | phase {t s} : phase t s → EntryPosition m phase t s
+
+/-- The growing machinery supplies these peer frames and carries the
+caller across replacements and appends. -/
+structure CallerFrames (m : Model) (phase : Slot → Slot → Prop) (admit : Sparse.Place → Prop)
+    (fs : List Footprint) (t s : Pool) : Prop where
+  peers : Frames m.scalarRel fs t s
+  caller : Caller.At phase t s
+  sites : AdmittedSites admit fs
+
 /-- The caller clauses operate on the input pools of the finite tree proof. -/
 structure OperationsFor (m : Model) (site : Option Site) (framedRel : List Footprint → Pool → Pool → Prop) : Prop where
   transport : FrameTransport m framedRel

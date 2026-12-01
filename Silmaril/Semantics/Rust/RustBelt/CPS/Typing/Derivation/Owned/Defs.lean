@@ -68,8 +68,8 @@ def Contents.width : Contents → Nat
   | .initialized ty => ty.width
   | .unique .. => 1
 
-/-- Frozen function arguments are boxed. The borrowed form contains a unique
-reference to a lifetime-free pointee layout. -/
+/-- Frozen function inputs and continuation results are boxed. The borrowed
+form contains a unique reference to a lifetime-free pointee layout. -/
 inductive FunctionArgument where
   | owned (layout : Layout)
   | unique (lifetime : Lft) (pointee : Layout)
@@ -82,16 +82,31 @@ def FunctionArgument.lifetime : FunctionArgument → Option Lft
   | .owned _ => none
   | .unique κ _ => some κ
 
-/-- First-order boxed inputs in order and one lifetime-free boxed result. -/
+/-- First-order boxed inputs in order and one boxed result. Borrow lifetimes
+are fixed by this signature before the function's fresh call lifetime is bound. -/
 structure FunctionSignature (n : Nat) where
   args : Vector FunctionArgument n
-  result : Layout
+  result : FunctionArgument
 
 def FunctionSignature.borrowLifetimes {n : Nat} (signature : FunctionSignature n) : List Lft :=
-  signature.args.toList.filterMap FunctionArgument.lifetime
+  signature.args.toList.filterMap FunctionArgument.lifetime ++ signature.result.lifetime.toList
+
+theorem FunctionSignature.result_lifetime_mem {n : Nat} {signature : FunctionSignature n}
+    {L : LocalCtx} {κ : Lft} {ty : Layout} (result : signature.result = .unique κ ty)
+    (borrowsLive : signature.borrowLifetimes ⊆ L.map Prod.fst) : κ ∈ L.map Prod.fst := by
+  apply borrowsLive
+  simp [FunctionSignature.borrowLifetimes, result, FunctionArgument.lifetime]
+
+/-- An internally generated call lifetime absent from the caller's locals
+cannot supply the borrowed result slot of `Body.letCall`. -/
+theorem FunctionSignature.call_local_result_rejected {n : Nat} {signature : FunctionSignature n}
+    {L : LocalCtx} {call : Lft} {ty : Layout} (fresh : call ∉ L.map Prod.fst)
+    (result : signature.result = .unique call ty) :
+    ¬ signature.borrowLifetimes ⊆ L.map Prod.fst :=
+  fun borrowsLive => fresh (signature.result_lifetime_mem result borrowsLive)
 
 /-- The [`FP_wf`](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/function.v#L13-16)
-constraints for the supported types. Each [unique argument](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/uniq_bor.v#L45-46)
+constraints for the supported types. Each [unique input or result](https://gitlab.mpi-sws.org/iris/lambda-rust/blob/eec05e0aa61e2e8346ab380d0930bbaca4cc1a31/theories/typing/uniq_bor.v#L45-46)
 contributes an edge from the fresh call lifetime. -/
 def FunctionSignature.external {n : Nat} (signature : FunctionSignature n) (call : Lft) : ExternalCtx :=
   signature.borrowLifetimes.map fun κ => (call, κ)
@@ -256,7 +271,7 @@ function's return contract and external lifetime requirements. Parameter
 and let binders are fresh and named. -/
 inductive Body : (ret : String) → (returnL : LocalCtx) →
     List String → Context → Expr → (localCont : LocalTargets := []) →
-    (current : LocalCtx := returnL) → (returnTy : Layout := .unit) →
+    (current : LocalCtx := returnL) → (returnTy : FunctionArgument := .owned .unit) →
     (external : ExternalCtx := []) → Prop where
   /-- Frozen allocation and let. The new box has uninitialized contents. -/
   | new {ret returnL returnTy external current localCont scope T x n next} (fresh : x ∉ scope)
@@ -353,7 +368,7 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
   zero-width uninitialized box is admissible by the frozen unit equivalence. -/
   | jump {ret returnL external localCont scope T p ty} (retBound : ret ∈ scope) (bound : p ∈ scope)
       (unit : ty = .initialized .unit ∨ ty = .uninit 0) (take : T.Perm [(.var p, .whole ty)]) :
-      Body ret returnL scope T (.app (.var ret) [.var p]) localCont returnL .unit external
+      Body ret returnL scope T (.app (.var ret) [.var p]) localCont returnL (.owned .unit) external
 
   /-- Frozen nonrecursive continuation definition. The continuation can capture
   surrounding values. Its linear context consists solely of the declared
@@ -402,10 +417,10 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
       Body ret returnL scope T (.letIn (.named x) (.read .na1 (.var p)) next)
         localCont current returnTy external
 
-  /-- Return the boxed result of a known function at its exact layout. -/
+  /-- Return the exact declared box, including its borrow lifetime if present. -/
   | returnBox {ret returnL returnTy external localCont scope T p}
       (retBound : ret ∈ scope) (bound : p ∈ scope)
-      (take : Extract (.var p) (.whole (.initialized returnTy)) T []) :
+      (take : Extract (.var p) (.whole returnTy.contents) T []) :
       Body ret returnL scope T (.app (.var ret) [.var p]) localCont returnL returnTy external
 
   /-- Capture-free frozen function introduction. The anonymous self binder
@@ -422,16 +437,17 @@ inductive Body : (ret : String) → (returnL : LocalCtx) →
         localCont current returnTy external
 
   /-- Frozen letcall installs a unary result continuation and calls the known
-  callee. The continuation receives the boxed result plus the exact residual context. -/
+  callee. It receives the exact boxed result and residual context after the
+  fresh call lifetime ends. Every borrow in the signature is a caller local. -/
   | letCall {ret returnL returnTy external current localCont n scope T rest fn out next}
       (signature : FunctionSignature n) (args : Vector String n)
       (fresh : out ∉ scope) (labelFresh : "_k" ∉ scope) (distinct : out ≠ "_k") (fnBound : fn ∈ scope)
       (bound : ∀ p ∈ args.toList, p ∈ scope)
       (known : (.var fn, .function signature) ∈ T)
       (live : ∀ κ ∈ current.map Prod.fst, CallLifetime current κ external)
-      (inputsLive : signature.borrowLifetimes ⊆ current.map Prod.fst)
+      (borrowsLive : signature.borrowLifetimes ⊆ current.map Prod.fst)
       (take : ExtractInputs T (argumentContext args signature.slots) rest)
-      (tail : Body ret returnL (out :: scope) ((.var out, .whole (.initialized signature.result)) :: rest)
+      (tail : Body ret returnL (out :: scope) ((.var out, .whole signature.result.contents) :: rest)
         next localCont current returnTy external) :
       Body ret returnL scope T (Typing.letCall (.var fn) (args.toList.map Expr.var) (.named out) next)
         localCont current returnTy external
@@ -506,16 +522,16 @@ noncomputable def ownedEntry {n : Nat} (L : LocalCtx) (slots : Vector Slot n) (k
   ⟨k, L, n, ownedInputs slots⟩
 
 /-- The semantic contract of the outer return continuation. -/
-noncomputable def returnEntry (L : LocalCtx) (k : Value) (ty : Layout := .unit) : ContCtxEntry GF :=
+noncomputable def returnEntry (L : LocalCtx) (k : Value) (ty : FunctionArgument := .owned .unit) : ContCtxEntry GF :=
   ⟨k, L, 1, fun args => [.hasty (args[0]).toExpr (packedBox ty.interp)]⟩
 
 /-- Interpret each lexical local in order with its resolved value, followed by
 the outer return at its fixed lifetime context. -/
 inductive ContinuationsInterp (returnL : LocalCtx) (ret : String) (env : Environment) :
-    LocalTargets → ContCtx GF → (returnTy : Layout := .unit) → Prop where
-  | nil {k : Value} {returnTy : Layout} (resolved : env.close (.var ret) = k.toExpr) :
+    LocalTargets → ContCtx GF → (returnTy : FunctionArgument := .owned .unit) → Prop where
+  | nil {k : Value} {returnTy : FunctionArgument} (resolved : env.close (.var ret) = k.toExpr) :
       ContinuationsInterp returnL ret env [] [returnEntry returnL k returnTy] returnTy
-  | cons {target : LocalTarget} {K : LocalTargets} {k : Value} {C : ContCtx GF} {returnTy : Layout}
+  | cons {target : LocalTarget} {K : LocalTargets} {k : Value} {C : ContCtx GF} {returnTy : FunctionArgument}
       (resolved : env.close (.var target.name) = k.toExpr) (tail : ContinuationsInterp returnL ret env K C returnTy) :
       ContinuationsInterp returnL ret env (target :: K) (ownedEntry target.entryL target.slots k :: C) returnTy
 

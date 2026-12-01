@@ -29,4 +29,13 @@ theorem borrowed_call_adequate :
     adequate .NotStuck (entry (mainValue borrowed_call_derived)) Heap.empty (fun _ _ => True) :=
   main_adequate borrowed_call_derived
 
+/-- The callee returns the same unique view in a new wrapper. The caller
+reads it at its original lifetime and recovers the blocked owner at lifetime end. -/
+theorem returned_borrow_derived : MainDerivation "return" returnedBorrowBody :=
+  Proofs.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation.returned_borrow_derived
+
+theorem returned_borrow_adequate :
+    adequate .NotStuck (entry (mainValue returned_borrow_derived)) Heap.empty (fun _ _ => True) :=
+  main_adequate returned_borrow_derived
+
 end Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation
