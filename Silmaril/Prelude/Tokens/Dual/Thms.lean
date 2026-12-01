@@ -79,7 +79,7 @@ def push (ts : KDTokens τ) (v : τ) (w : Nat) : KDTokens τ :=
   ⟨ts.val.push v w, KDTree.canonical_push ts.property v w⟩
 
 /-- Lift from token-only: provide an explicit width function. -/
-def ofKTokens (source : KTokens τ) (width : τ → Nat) : KDTokens τ :=
+def ofKTokens (source : Silmaril.KTokens τ) (width : τ → Nat) : KDTokens τ :=
   ofList (source.toList.map fun v => (v, width v))
 
 theorem ext {a b : KDTokens τ} (h : a.val = b.val) : a = b := by
