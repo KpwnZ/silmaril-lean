@@ -63,7 +63,7 @@ equals spelling out the original token list under the precomposed model (proof i
 `Silmaril.Proofs.Formats.Tokenization.Institution`, by induction on the token list). -/
 theorem lift_map {A B : Sig} (σ : A ⟶ B) (M : Model B) (tokens : List A.Token) (bs : Bytes) :
     lift M.family (tokens.map σ.rename) bs ↔ lift (M.family ∘ σ.rename) tokens bs :=
-  Silmaril.Proofs.Formats.Tokenization.Institution.lift_map σ M tokens bs
+  Silmaril.Proofs.Formats.Tokenization.lift_map σ M tokens bs
 
 /-- **The satisfaction condition**: `M ⊨_B (map σ φ) ↔ (M|σ) ⊨_A φ`.
 
@@ -75,13 +75,16 @@ theorem sat_map_iff {A B : Sig} (σ : A ⟶ B) (M : Model B) (φ : Sen A) :
 
 /-- Sentence translation is the identity at the identity morphism. -/
 theorem Sen.map_id {A : Sig} (φ : Sen A) : Sen.map (𝟙 A) φ = φ := by
-  obtain ⟨tokens, bs⟩ := φ; simp [Sen.map]
+  obtain ⟨tokens, bs⟩ := φ
+  -- (𝟙 A).rename is definitionally `id`; `List.map_id` closes the token goal.
+  exact Prod.ext (List.map_id tokens) rfl
 
 /-- Sentence translation distributes over composition. -/
 theorem Sen.map_comp {A B C : Sig} (σ : A ⟶ B) (τ : B ⟶ C) (φ : Sen A) :
     Sen.map (σ ≫ τ) φ = Sen.map τ (Sen.map σ φ) := by
   obtain ⟨tokens, bs⟩ := φ
-  simp only [Sen.map]; congr 1; exact List.map_map.symm
+  -- (σ ≫ τ).rename is definitionally `τ.rename ∘ σ.rename`; `List.map_map.symm` closes the goal.
+  exact Prod.ext List.map_map.symm rfl
 
 /-- The room of a tokenizer signature: token sequences, families (discrete), `Sat`. -/
 def room (A : Sig) : Room.{0, 1, 1} :=

@@ -5,17 +5,19 @@ public import Silmaril.Formats.Tokenization.Institution.Defs
 /-! Proofs for the tokenizer institution, used by
 `Silmaril.Formats.Tokenization.Institution.Thms`. -/
 
-namespace Silmaril.Proofs.Formats.Tokenization.Institution
+@[expose] public section
+
+namespace Silmaril.Proofs.Formats.Tokenization
 
 open Silmaril.Formats.Tokenization Silmaril.Formats.Tokenization.Inst
 
 /-- `lift` commutes with sentence translation: spelling out the renamed sequence under `M`
 equals spelling out the original sequence under the precomposed model. -/
 theorem lift_map {A B : Sig} (σ : A ⟶ B) (M : Model B) :
-    ∀ (φ : List A.Token) (bs : Bytes),
-    lift M.family (φ.map σ.rename) bs ↔ lift (M.family ∘ σ.rename) φ bs := by
-  intro φ
-  induction φ with
+    ∀ (tokens : List A.Token) (bs : Bytes),
+    lift M.family (tokens.map σ.rename) bs ↔ lift (M.family ∘ σ.rename) tokens bs := by
+  intro tokens
+  induction tokens with
   | nil =>
     -- Both sides reduce to `bs = []` by the nil case of `lift`.
     intro bs
@@ -30,4 +32,4 @@ theorem lift_map {A B : Sig} (σ : A ⟶ B) (M : Model B) :
     · rintro ⟨head, tail, h1, h2, h3⟩
       exact ⟨head, tail, h1, (ih tail).mpr h2, h3⟩
 
-end Silmaril.Proofs.Formats.Tokenization.Institution
+end Silmaril.Proofs.Formats.Tokenization
