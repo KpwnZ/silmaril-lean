@@ -56,7 +56,7 @@ probed = [
   "abbreviated MINID 4 decodes as 4-0, and an abbreviated entry ID 0 is 0-0",
 ]
 source_only = [
-  "Not probed, lines 1303-1305 and 1327-1329: = after MAXLEN or MINID is the marker only when at least two arguments follow it.",
+  "Not probed, lines 1286, 1303-1305 and 1327-1329: = after MAXLEN or MINID is the marker only when at least two arguments follow MAXLEN or MINID, the = token and at least one argument after it.",
   "Not probed, lines 2657-2660 and 2835: the null reply returns before keyModified, server.dirty++ and notifications, so nothing is propagated.",
   "Not probed, lines 1428-1433: on a replicated or AOF client (mustObeyClient) the limit is forced to 0, which exact trimming already uses.",
   "Not probed: 'Elements are too large to be stored' from streamAppendItem, outside the 1 GiB entry assumption of Data.Stream.execute.",
