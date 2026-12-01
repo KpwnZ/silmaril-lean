@@ -1,0 +1,59 @@
+release = "8.12.0"
+commit = "215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2"
+reference = "docs/projects/redis-c1/reference.json"
+scope = "semantic-only"
+routed = false
+c_refinement = false
+claim = "Register histograms of validated HLL register vectors: pointwise bucket counts and conservation. No estimate is modeled."
+
+[sources."src/hyperloglog.c"]
+sha256 = "250a59b93ef0e0017f2ef529c0aff421df03660741adaa830a5316a19d6d1bb4"
+lines = ["194-200", "390", "468-489", "529-601", "961-998", "1014-1041", "1088-1123", "1146-1330", "1340-1387", "1696-1788"]
+
+[histogram]
+register_vector = "registerRanks: 16384 registers of a header-valid string with a dense payload or strictly valid sparse opcodes"
+joined_vector = "joinedRanks: register-wise max of the validated vectors of the present keys, from zero, in argument order (multi-key PFCOUNT and PFMERGE)"
+redis_loops = "redisHisto: single-accumulator per-register specifications of hllDenseRegHisto (HLL_DENSE_GET_REGISTER window), hllSparseRegHisto (run length per value) and hllRawRegHisto (accumulate). The optimized C paths are not modeled; see [obligations]."
+buckets = 64
+
+[histogram.rank_domain]
+dense = "0..63: every 6-bit field is preserved, including 52..63"
+sparse = "0..32: ZERO and XZERO runs are 0, VAL runs are 1..32"
+hash = "1..51 (HLL_Q + 1)"
+validated = "0..63"
+
+[histogram.estimator_domain]
+read = "buckets 0..51: bucket 0 to sigma, 1..50 to the halving loop, 51 to tau through m - reghisto[51]"
+excluded = "buckets 52..63: only dense input fills them, and hllCount drops those registers"
+
+[theorems]
+module = "Silmaril.Servers.Redis.Data.HyperLogLog.Histogram.Thms"
+pointwise = ["histogram_getElem", "accumulate_zero", "sum_range_bucket", "redisHisto_eq", "join_getElem"]
+conservation = ["conservation", "registerRanks_conservation", "joinedRanks_conservation"]
+encodings = ["registerRanks_dense", "registerRanks_facts", "redisHisto_same_vector", "sparse_excluded"]
+estimator_domain = ["estimator_split", "sparse_excluded", "registerUpdate_bounds"]
+joins = ["joinedRanks_iff", "joinedRanks_conservation"]
+zero = ["validatedZero_histogram"]
+
+[obligations]
+modeled_buckets = "Proved: conservation bounds every bucket of the modeled single-accumulator histogram (redisHisto, accumulate, histogram) at 16384."
+int_buckets = "Not discharged for the C code. The reghisto output and the h0..h3 accumulators of hllRawRegHisto and of the unrolled hllDenseRegHisto are not modeled, so the 16384 bound reaches them only after the refinements below are proved."
+four_accumulator_split = "Open C-refinement: the h0..h3 split in hllRawRegHisto and the unrolled hllDenseRegHisto, merged by reghisto[j] = h0[j] + h1[j] + h2[j] + h3[j], is not proved equal to the single-accumulator model."
+unrolled_dense = "Open C-refinement: the unrolled 16-register, 12-byte extraction in hllDenseRegHisto is not proved equal to the HLL_DENSE_GET_REGISTER window (denseField)."
+simd_dense_merge = "Open C-refinement: the hllMergeDenseAVX2 and hllMergeDenseAarch64 paths of hllMergeDense are not proved equal to the generic per-register MAX that joinedRanks follows."
+estimator_inputs = "Not proved: reghisto[0] / m and (m - reghisto[51]) / m have integer numerators at most 2^14 over m = 2^14, so they are exact doubles."
+floating_point = "Out of scope: hllSigma and hllTau iterate to a floating-point fixpoint, tau calls libm sqrt and pow, and the halving loop and the final alpha * m^2 / z round."
+final_rounding = "Out of scope: llroundl rounds a long double, whose width depends on the platform, before the uint64_t conversion."
+
+[lean]
+definitions = "Silmaril/Servers/Redis/Data/HyperLogLog/Histogram/Defs.lean"
+theorems = "Silmaril/Servers/Redis/Data/HyperLogLog/Histogram/Thms.lean"
+checks = "lake build --wfail +Silmaril.Servers.Redis.Data.HyperLogLog.Histogram.Checks"
+
+[exclusions]
+items = [
+  "nonzero uncached PFCOUNT and every numerical estimate",
+  "strings accepted only by reading a final XZERO through the SDS terminator",
+  "partial histograms on invalid sparse input, which Redis discards",
+  "allocation, dirtying, notifications and propagation",
+]
