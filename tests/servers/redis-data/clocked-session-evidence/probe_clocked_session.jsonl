@@ -1,0 +1,82 @@
+{"release": "8.12.0", "source": {"repository": "https://github.com/redis/redis", "commit": "215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2", "full_source_sha256": "e9d9fb3a6e62960f064f5281fcb42e99692d2c420701d151fbe4327ff57e30bd"}, "runtime": {"image": "docker.io/library/redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5", "platform": "linux/amd64", "build_repository": "https://github.com/redis/docker-library-redis", "build_commit": "e41cf8112292226a063b81737c5478952488da76"}}
+{"server_argv": ["redis-server", "--port", "0", "--unixsocket", "/probe/redis.sock", "--unixsocketperm", "700", "--dir", "/probe", "--save", "", "--appendonly", "no", "--enable-debug-command", "local"], "network": "host"}
+{"client": "A", "argv": ["INFO", "server"], "raw_resp2": "$609\r\n# Server\r\nredis_version:8.12.0\r\nredis_git_sha1:00000000\r\nredis_git_dirty:1\r\nredis_build_id:15df68584e68fd8\r\nredis_mode:standalone\r\nos:Linux 4.19.0-gvisor x86_64\r\narch_bits:64\r\nmonotonic_clock:POSIX clock_gettime\r\nmultiplexing_api:epoll\r\natomicvar_api:c11-builtin\r\ngcc_version:14.2.0\r\nprocess_id:1\r\nprocess_supervised:no\r\nrun_id:f18e8f9e81bf1d267395386be9e12135bb27bbaa\r\ntcp_port:0\r\nserver_time_usec:1796133477600308\r\nuptime_in_seconds:0\r\nuptime_in_days:0\r\nhz:10\r\nconfigured_hz:10\r\nlru_clock:971365\r\nexecutable:/data/redis-server\r\nconfig_file:\r\nio_threads_active:0\r\nlistener2:name=unix,bind=/probe/redis.sock\r\n\r\n"}
+{"scenario": "standalone selections and independent retained deadlines"}
+{"client": "A", "argv": ["CLIENT", "ID"], "raw_resp2": ":4\r\n"}
+{"client": "A", "argv": ["CLIENT", "INFO"], "raw_resp2": "$448\r\nid=4 addr=/probe/redis.sock:0 laddr=/probe/redis.sock:0 fd=11 name= age=0 idle=0 flags=U db=0 sub=0 psub=0 ssub=0 multi=-1 watch=0 qbuf=26 qbuf-free=20448 argv-mem=10 multi-mem=0 rbs=16384 rbp=16384 obl=0 oll=0 omem=0 omem-shared=0 omem-unshared=0 tot-mem=38170 events=r cmd=client|info user=default redir=-1 resp=2 lib-name= lib-ver= io-thread=0 tot-net-in=76 tot-net-out=621 tot-cmds=2 read-events=3 avg-pipeline-len-sum=3 avg-pipeline-len-cnt=3\n\r\n"}
+{"client": "B", "argv": ["CLIENT", "ID"], "raw_resp2": ":5\r\n"}
+{"client": "B", "argv": ["CLIENT", "INFO"], "raw_resp2": "$446\r\nid=5 addr=/probe/redis.sock:0 laddr=/probe/redis.sock:0 fd=12 name= age=0 idle=0 flags=U db=0 sub=0 psub=0 ssub=0 multi=-1 watch=0 qbuf=26 qbuf-free=20448 argv-mem=10 multi-mem=0 rbs=16384 rbp=16384 obl=0 oll=0 omem=0 omem-shared=0 omem-unshared=0 tot-mem=38170 events=r cmd=client|info user=default redir=-1 resp=2 lib-name= lib-ver= io-thread=0 tot-net-in=50 tot-net-out=4 tot-cmds=1 read-events=2 avg-pipeline-len-sum=2 avg-pipeline-len-cnt=2\n\r\n"}
+{"client": "C", "argv": ["CLIENT", "ID"], "raw_resp2": ":6\r\n"}
+{"client": "C", "argv": ["CLIENT", "INFO"], "raw_resp2": "$446\r\nid=6 addr=/probe/redis.sock:0 laddr=/probe/redis.sock:0 fd=13 name= age=0 idle=0 flags=U db=0 sub=0 psub=0 ssub=0 multi=-1 watch=0 qbuf=26 qbuf-free=20448 argv-mem=10 multi-mem=0 rbs=16384 rbp=16384 obl=0 oll=0 omem=0 omem-shared=0 omem-unshared=0 tot-mem=38170 events=r cmd=client|info user=default redir=-1 resp=2 lib-name= lib-ver= io-thread=0 tot-net-in=50 tot-net-out=4 tot-cmds=1 read-events=2 avg-pipeline-len-sum=2 avg-pipeline-len-cnt=2\n\r\n"}
+{"client": "A", "argv": ["CONFIG", "GET", "databases"], "raw_resp2": "*2\r\n$9\r\ndatabases\r\n$2\r\n16\r\n"}
+{"client": "A", "argv": ["SET", "k", "zero"], "raw_resp2": "+OK\r\n"}
+{"client": "B", "argv": ["GET", "k"], "raw_resp2": "$4\r\nzero\r\n"}
+{"client": "B", "argv": ["SELECT", "1"], "raw_resp2": "+OK\r\n"}
+{"client": "B", "argv": ["GET", "k"], "raw_resp2": "$-1\r\n"}
+{"client": "B", "argv": ["SET", "k", "one"], "raw_resp2": "+OK\r\n"}
+{"client": "C", "argv": ["GET", "k"], "raw_resp2": "$4\r\nzero\r\n"}
+{"client": "C", "argv": ["SELECT", "2"], "raw_resp2": "+OK\r\n"}
+{"client": "C", "argv": ["GET", "k"], "raw_resp2": "$-1\r\n"}
+{"client": "B", "argv": ["SELECT", "bad"], "raw_resp2": "-ERR value is not an integer or out of range\r\n"}
+{"client": "B", "argv": ["CLIENT", "INFO"], "raw_resp2": "$449\r\nid=5 addr=/probe/redis.sock:0 laddr=/probe/redis.sock:0 fd=12 name= age=0 idle=0 flags=U db=1 sub=0 psub=0 ssub=0 multi=-1 watch=0 qbuf=26 qbuf-free=20448 argv-mem=10 multi-mem=0 rbs=16384 rbp=16384 obl=0 oll=0 omem=0 omem-shared=0 omem-unshared=0 tot-mem=38170 events=r cmd=client|info user=default redir=-1 resp=2 lib-name= lib-ver= io-thread=0 tot-net-in=193 tot-net-out=529 tot-cmds=7 read-events=8 avg-pipeline-len-sum=8 avg-pipeline-len-cnt=8\n\r\n"}
+{"client": "B", "argv": ["SELECT", "9223372036854775808"], "raw_resp2": "-ERR value is not an integer or out of range\r\n"}
+{"client": "B", "argv": ["CLIENT", "INFO"], "raw_resp2": "$453\r\nid=5 addr=/probe/redis.sock:0 laddr=/probe/redis.sock:0 fd=12 name= age=0 idle=0 flags=U db=1 sub=0 psub=0 ssub=0 multi=-1 watch=0 qbuf=26 qbuf-free=20448 argv-mem=10 multi-mem=0 rbs=16384 rbp=16384 obl=0 oll=0 omem=0 omem-shared=0 omem-unshared=0 tot-mem=38170 events=r cmd=client|info user=default redir=-1 resp=2 lib-name= lib-ver= io-thread=0 tot-net-in=261 tot-net-out=1032 tot-cmds=9 read-events=10 avg-pipeline-len-sum=10 avg-pipeline-len-cnt=10\n\r\n"}
+{"client": "B", "argv": ["SELECT", "2147483648"], "raw_resp2": "-ERR value is out of range, value must between -2147483648 and 2147483647\r\n"}
+{"client": "B", "argv": ["CLIENT", "INFO"], "raw_resp2": "$454\r\nid=5 addr=/probe/redis.sock:0 laddr=/probe/redis.sock:0 fd=12 name= age=0 idle=0 flags=U db=1 sub=0 psub=0 ssub=0 multi=-1 watch=0 qbuf=26 qbuf-free=20448 argv-mem=10 multi-mem=0 rbs=16384 rbp=16384 obl=0 oll=0 omem=0 omem-shared=0 omem-unshared=0 tot-mem=38170 events=r cmd=client|info user=default redir=-1 resp=2 lib-name= lib-ver= io-thread=0 tot-net-in=320 tot-net-out=1568 tot-cmds=11 read-events=12 avg-pipeline-len-sum=12 avg-pipeline-len-cnt=12\n\r\n"}
+{"client": "B", "argv": ["SELECT", "-1"], "raw_resp2": "-ERR DB index is out of range\r\n"}
+{"client": "B", "argv": ["CLIENT", "INFO"], "raw_resp2": "$454\r\nid=5 addr=/probe/redis.sock:0 laddr=/probe/redis.sock:0 fd=12 name= age=0 idle=0 flags=U db=1 sub=0 psub=0 ssub=0 multi=-1 watch=0 qbuf=26 qbuf-free=20448 argv-mem=10 multi-mem=0 rbs=16384 rbp=16384 obl=0 oll=0 omem=0 omem-shared=0 omem-unshared=0 tot-mem=38170 events=r cmd=client|info user=default redir=-1 resp=2 lib-name= lib-ver= io-thread=0 tot-net-in=370 tot-net-out=2061 tot-cmds=13 read-events=14 avg-pipeline-len-sum=14 avg-pipeline-len-cnt=14\n\r\n"}
+{"client": "B", "argv": ["SELECT", "16"], "raw_resp2": "-ERR DB index is out of range\r\n"}
+{"client": "B", "argv": ["CLIENT", "INFO"], "raw_resp2": "$454\r\nid=5 addr=/probe/redis.sock:0 laddr=/probe/redis.sock:0 fd=12 name= age=0 idle=0 flags=U db=1 sub=0 psub=0 ssub=0 multi=-1 watch=0 qbuf=26 qbuf-free=20448 argv-mem=10 multi-mem=0 rbs=16384 rbp=16384 obl=0 oll=0 omem=0 omem-shared=0 omem-unshared=0 tot-mem=38170 events=r cmd=client|info user=default redir=-1 resp=2 lib-name= lib-ver= io-thread=0 tot-net-in=420 tot-net-out=2554 tot-cmds=15 read-events=16 avg-pipeline-len-sum=16 avg-pipeline-len-cnt=16\n\r\n"}
+{"client": "B", "argv": ["SELECT"], "raw_resp2": "-ERR wrong number of arguments for 'select' command\r\n"}
+{"client": "B", "argv": ["CLIENT", "INFO"], "raw_resp2": "$454\r\nid=5 addr=/probe/redis.sock:0 laddr=/probe/redis.sock:0 fd=12 name= age=0 idle=0 flags=U db=1 sub=0 psub=0 ssub=0 multi=-1 watch=0 qbuf=26 qbuf-free=20448 argv-mem=10 multi-mem=0 rbs=16384 rbp=16384 obl=0 oll=0 omem=0 omem-shared=0 omem-unshared=0 tot-mem=38170 events=r cmd=client|info user=default redir=-1 resp=2 lib-name= lib-ver= io-thread=0 tot-net-in=462 tot-net-out=3069 tot-cmds=16 read-events=18 avg-pipeline-len-sum=18 avg-pipeline-len-cnt=18\n\r\n"}
+{"client": "A", "argv": ["PEXPIREAT", "k", "4000000000000"], "raw_resp2": ":1\r\n"}
+{"client": "A", "argv": ["GET", "k"], "raw_resp2": "$4\r\nzero\r\n"}
+{"client": "B", "argv": ["PEXPIREAT", "k", "4000000001000"], "raw_resp2": ":1\r\n"}
+{"client": "B", "argv": ["GET", "k"], "raw_resp2": "$3\r\none\r\n"}
+{"client": "A", "argv": ["PEXPIRETIME", "k"], "raw_resp2": ":4000000000000\r\n"}
+{"client": "B", "argv": ["PEXPIRETIME", "k"], "raw_resp2": ":4000000001000\r\n"}
+{"client": "C", "argv": ["PEXPIRETIME", "k"], "raw_resp2": ":-2\r\n"}
+{"client": "C", "argv": ["SELECT", "1"], "raw_resp2": "+OK\r\n"}
+{"client": "C", "argv": ["GET", "k"], "raw_resp2": "$3\r\none\r\n"}
+{"client": "C", "argv": ["PEXPIRETIME", "k"], "raw_resp2": ":4000000001000\r\n"}
+{"scenario": "queued SELECT, FIFO routing, and delayed EXEC snapshot"}
+{"client": "C", "argv": ["TIME"], "raw_resp2": "*2\r\n$10\r\n1796133477\r\n$6\r\n608835\r\n"}
+{"client": "A", "argv": ["MULTI"], "raw_resp2": "+OK\r\n"}
+{"client": "A", "argv": ["TIME"], "raw_resp2": "+QUEUED\r\n"}
+{"client": "A", "argv": ["GET", "k"], "raw_resp2": "+QUEUED\r\n"}
+{"client": "A", "argv": ["PEXPIRE", "txn", "600000"], "raw_resp2": "+QUEUED\r\n"}
+{"client": "A", "argv": ["PEXPIRETIME", "txn"], "raw_resp2": "+QUEUED\r\n"}
+{"client": "A", "argv": ["PEXPIRE", "short", "500"], "raw_resp2": "+QUEUED\r\n"}
+{"client": "A", "argv": ["SELECT", "1"], "raw_resp2": "+QUEUED\r\n"}
+{"client": "A", "argv": ["GET", "k"], "raw_resp2": "+QUEUED\r\n"}
+{"client": "A", "argv": ["SELECT", "bad"], "raw_resp2": "+QUEUED\r\n"}
+{"client": "A", "argv": ["SELECT", "2147483648"], "raw_resp2": "+QUEUED\r\n"}
+{"client": "A", "argv": ["SELECT", "16"], "raw_resp2": "+QUEUED\r\n"}
+{"client": "A", "argv": ["DEBUG", "SLEEP", "1"], "raw_resp2": "+QUEUED\r\n"}
+{"client": "A", "argv": ["TIME"], "raw_resp2": "+QUEUED\r\n"}
+{"client": "A", "argv": ["PEXPIRE", "txn", "600000"], "raw_resp2": "+QUEUED\r\n"}
+{"client": "A", "argv": ["PEXPIRETIME", "txn"], "raw_resp2": "+QUEUED\r\n"}
+{"client": "A", "argv": ["SET", "after", "db1"], "raw_resp2": "+QUEUED\r\n"}
+{"client": "A", "argv": ["SELECT", "0"], "raw_resp2": "+QUEUED\r\n"}
+{"client": "A", "argv": ["PTTL", "short"], "raw_resp2": "+QUEUED\r\n"}
+{"client": "A", "argv": ["SELECT", "1"], "raw_resp2": "+QUEUED\r\n"}
+{"client": "C", "argv": ["CLIENT", "LIST", "ID", "4"], "raw_resp2": "$445\r\nid=4 addr=/probe/redis.sock:0 laddr=/probe/redis.sock:0 fd=11 name= age=0 idle=0 flags=xU db=0 sub=0 psub=0 ssub=0 multi=18 watch=0 qbuf=0 qbuf-free=0 argv-mem=0 multi-mem=176 rbs=16384 rbp=16384 obl=0 oll=0 omem=0 omem-shared=0 omem-unshared=0 tot-mem=20688 events=r cmd=select user=default redir=-1 resp=2 lib-name= lib-ver= io-thread=0 tot-net-in=741 tot-net-out=1306 tot-cmds=9 read-events=27 avg-pipeline-len-sum=27 avg-pipeline-len-cnt=27\n\r\n"}
+{"client": "B", "argv": ["GET", "after"], "raw_resp2": "$-1\r\n"}
+{"client": "C", "argv": ["SELECT", "0"], "raw_resp2": "+OK\r\n"}
+{"client": "C", "argv": ["SET", "txn", "zero"], "raw_resp2": "+OK\r\n"}
+{"client": "C", "argv": ["SET", "short", "short"], "raw_resp2": "+OK\r\n"}
+{"client": "B", "argv": ["SET", "txn", "one"], "raw_resp2": "+OK\r\n"}
+{"client": "C", "argv": ["TIME"], "raw_resp2": "*2\r\n$10\r\n1796133477\r\n$6\r\n613546\r\n"}
+{"client": "A", "argv": ["EXEC"], "raw_resp2": "*18\r\n*2\r\n$10\r\n1796133477\r\n$6\r\n864160\r\n$4\r\nzero\r\n:1\r\n:1796134077864\r\n:1\r\n+OK\r\n$3\r\none\r\n-ERR value is not an integer or out of range\r\n-ERR value is out of range, value must between -2147483648 and 2147483647\r\n-ERR DB index is out of range\r\n+OK\r\n*2\r\n$10\r\n1796133477\r\n$6\r\n864160\r\n:1\r\n:1796134077864\r\n+OK\r\n+OK\r\n:500\r\n+OK\r\n"}
+{"client": "C", "argv": ["TIME"], "raw_resp2": "*2\r\n$10\r\n1796133478\r\n$6\r\n864927\r\n"}
+{"client": "A", "argv": ["CLIENT", "INFO"], "raw_resp2": "$451\r\nid=4 addr=/probe/redis.sock:0 laddr=/probe/redis.sock:0 fd=11 name= age=1 idle=0 flags=U db=1 sub=0 psub=0 ssub=0 multi=-1 watch=0 qbuf=26 qbuf-free=20448 argv-mem=10 multi-mem=0 rbs=1024 rbp=317 obl=0 oll=0 omem=0 omem-shared=0 omem-unshared=0 tot-mem=22810 events=r cmd=client|info user=default redir=-1 resp=2 lib-name= lib-ver= io-thread=0 tot-net-in=781 tot-net-out=1623 tot-cmds=28 read-events=29 avg-pipeline-len-sum=29 avg-pipeline-len-cnt=29\n\r\n"}
+{"client": "B", "argv": ["CLIENT", "INFO"], "raw_resp2": "$449\r\nid=5 addr=/probe/redis.sock:0 laddr=/probe/redis.sock:0 fd=12 name= age=1 idle=0 flags=U db=1 sub=0 psub=0 ssub=0 multi=-1 watch=0 qbuf=26 qbuf-free=20448 argv-mem=10 multi-mem=0 rbs=1024 rbp=0 obl=0 oll=0 omem=0 omem-shared=0 omem-unshared=0 tot-mem=22810 events=r cmd=client|info user=default redir=-1 resp=2 lib-name= lib-ver= io-thread=0 tot-net-in=638 tot-net-out=3570 tot-cmds=22 read-events=24 avg-pipeline-len-sum=24 avg-pipeline-len-cnt=24\n\r\n"}
+{"client": "C", "argv": ["CLIENT", "INFO"], "raw_resp2": "$450\r\nid=6 addr=/probe/redis.sock:0 laddr=/probe/redis.sock:0 fd=13 name= age=1 idle=0 flags=U db=0 sub=0 psub=0 ssub=0 multi=-1 watch=0 qbuf=26 qbuf-free=20448 argv-mem=10 multi-mem=0 rbs=1024 rbp=33 obl=0 oll=0 omem=0 omem-shared=0 omem-unshared=0 tot-mem=22810 events=r cmd=client|info user=default redir=-1 resp=2 lib-name= lib-ver= io-thread=0 tot-net-in=413 tot-net-out=1080 tot-cmds=16 read-events=17 avg-pipeline-len-sum=17 avg-pipeline-len-cnt=17\n\r\n"}
+{"client": "A", "argv": ["GET", "after"], "raw_resp2": "$3\r\ndb1\r\n"}
+{"client": "B", "argv": ["GET", "after"], "raw_resp2": "$3\r\ndb1\r\n"}
+{"client": "C", "argv": ["GET", "after"], "raw_resp2": "$-1\r\n"}
+{"client": "C", "argv": ["PTTL", "short"], "raw_resp2": ":-2\r\n"}
+{"client": "C", "argv": ["PEXPIRETIME", "txn"], "raw_resp2": ":1796134077864\r\n"}
+{"client": "B", "argv": ["PEXPIRETIME", "txn"], "raw_resp2": ":1796134077864\r\n"}
+{"result": "EXEC snapshot controls passed", "before_multi_ms": 1796133477608, "after_queue_ms": 1796133477613, "exec_snapshot_ms": 1796133477864, "after_exec_ms": 1796133478864, "exec_elapsed_ms": 1000, "deadline_ms": 1796134077864, "in_exec_short_pttl_ms": 500}
+{"result": "all Redis SELECT and clean EXEC assertions passed"}
