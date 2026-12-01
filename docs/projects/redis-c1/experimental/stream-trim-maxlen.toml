@@ -1,0 +1,62 @@
+release = "8.12.0"
+commit = "215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2"
+reference = "docs/projects/redis-c1/reference.json"
+scope = "semantic-only"
+routed = false
+c_refinement = false
+extends = "Silmaril/Servers/Redis/Data/Stream/Generated/Defs.lean"
+state = "Data.Store with the existing group-free Data.Stream.Value (live entries, last-generated ID). No parallel state."
+observation = ["logical reply or handler error", "key presence and type", "ascending live entries and last-generated ID"]
+outside_observation = ["rax node and listpack layout", "tombstones", "first_id", "max_deleted_entry_id", "entries_added", "allocation", "dirty counters", "notifications", "propagation and approximate-trim rewriting", "keysizes histograms"]
+
+[sources."src/t_stream.c"]
+sha256 = "d3d669c39a13a8914ab97ad60e850fb4f279314e4acb09573f13712ce2d3f453"
+lines = ["684-717", "1036-1244", "1276-1464", "5615-5652"]
+
+[sources."src/commands/xtrim.json"]
+sha256 = "08d72487582a8ccb7c3d0883b62a2000b9ebf6af4381fc9127b73149e60de1b2"
+
+[sources."src/stream.h"]
+sha256 = "166fa8e79cac4a54868da43bdf6d135032ce2f4bc6028aec574d0e71f419c5a0"
+
+[projection]
+claim = "Observational projection, not a C refinement (c_refinement = false). Within the admitted sequential fragment Redis internally reads and updates node layout, tombstones, first_id, max_deleted_entry_id and entries_added, but none of them is an additional abstract observable or state component: no reply or later result of an admitted command depends on them beyond live entries and last_id."
+fragment = ["XADD explicit, * and <ms>-* (with NOMKSTREAM)", "XLEN", "XRANGE", "XREVRANGE", "XDEL", "XTRIM MAXLEN [=] n", "landed non-stream Data commands"]
+last_id = "streamTrim never writes s->last_id. XADD derives and checks IDs against last_id only (streamAppendItem lines 684-717)."
+metadata = "Inside the fragment Redis maintains these internally: XADD appends to the last node and increments entries_added, XDEL leaves tombstones and raises max_deleted_entry_id, and streamTrim walks nodes and updates first_id. They become observable only through XINFO, XSETID, consumer-group lag, MINID rewrite and approximate trimming, all outside the fragment."
+basis = ["source reading of the cited lines", "probe group `layout`: identical observations for stream-node-max-entries 1, 2, 7 and 100"]
+
+[semantics]
+forms = ["XTRIM key MAXLEN count", "XTRIM key MAXLEN = count"]
+typed = "Trim.Command.xtrimMaxLen key maxlen, maxlen : Nat. Implicit and = are one typed form."
+policy = "Default reference policy (KEEPREF). With no consumer groups KEEPREF only removes entries; the parser sets KEEPREF when no policy is given. Explicit KEEPREF is probed only before MAXLEN (KEEPREF MAXLEN [=] n), not after the count, and is not decoded."
+order = ["count range (signed 64-bit) before the key lookup", "missing key: integer 0, nothing created", "non-stream: WRONGTYPE", "length <= maxlen: integer 0, no write", "otherwise remove the oldest length - maxlen live entries, reply that count"]
+retention = "The key is never deleted: MAXLEN 0 leaves an empty stream that keeps its last-generated ID. DEL then removes it."
+later_xadd = "Later XADD (explicit, * and <ms>-*) checks against the retained last-generated ID, so trimmed and lower IDs are refused and generated IDs continue from it."
+
+[lean]
+definitions = "Silmaril/Servers/Redis/Data/Stream/Trim/Defs.lean"
+theorems = "Silmaril/Servers/Redis/Data/Stream/Trim/Thms.lean"
+proofs = "Silmaril/Proofs/Servers/Redis/Data/Stream/Trim/Basic.lean"
+checks = "lake build --wfail +Silmaril.Servers.Redis.Data.Stream.Trim.Checks"
+transition = ["step_xtrim", "step_xtrim_cases", "Value.trimMaxLen_length", "Value.trimMaxLen_split", "Value.trimMaxLen_zero"]
+preservation = ["Value.trimMaxLen_lastGenerated", "step_xtrim_lastGenerated", "step_xtrim_candidate", "Value.valid_trimMaxLen", "step_xtrim_valid", "Value.trimMaxLen_of_le"]
+reply = ["step_xtrim_missing", "step_xtrim_noop", "step_xtrim"]
+error = ["step_xtrim_range", "step_xtrim_wrongType", "error_preserves_store"]
+legacy = ["step_base"]
+regressions = ["missing", "wrong type and range precedence", "no-op at and above length", "count and order", "full trim and empty-key retention", "XLEN, XRANGE, GET and DEL on the drained key", "explicit, *, <ms>-* and NOMKSTREAM XADD after full trim", "timed schedule mixing XADD, XTRIM, XDEL and reads"]
+
+[ordinary_oracle]
+kind = "independent runtime probes"
+compares_lean_output = false
+platform = "linux/amd64"
+image = "docker.io/library/redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5"
+checks = "python3 -B tests/servers/redis-data/probe_stream_trim_maxlen.py"
+groups = ["missing", "wrong_type", "negative_omitted", "noop", "order", "layout", "full", "later_xadd"]
+spellings = ["MAXLEN n", "MAXLEN = n", "KEEPREF MAXLEN n", "KEEPREF MAXLEN = n"]
+
+[omitted]
+recorded_not_modeled = ["In-range signed negative count (-2^63 to -1): Redis replies 'ERR The MAXLEN argument must be >= 0.' before the key lookup (probe group negative_omitted, count -1). Data.Error has no constructor for it, and adding one is a shared change. A count below -2^63 is not this case: it fails the signed 64-bit parse with the ordinary range error (source reading, not probed)."]
+forms = ["MINID", "~ approximate trimming", "LIMIT", "DELREF and ACKED", "consumer groups and reference preservation", "XADD MAXLEN/MINID trimming options", "byte-level argument decoding, option order and repeated options"]
+integration = ["StreamArgv grammar", "WireExec and WireHistory replay", "Data.Sequential routing", "MULTI and scripts", "replicated or AOF XTRIM"]
+next = "XTRIM key MINID [=] id (exact, KEEPREF, group-free): removes live entries with ID < id; same projection, needs only a typed ID bound."
