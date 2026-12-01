@@ -1,14 +1,27 @@
 # Checked x86-64 assembly literals
 
-Import `Silmaril.X86.Assembly.Body.Notation` and name an `x86body%` term with
-an ordinary Lean definition.
+Import `Silmaril.X86.Assembly.Body.Notation` and name an `x86body%` or
+`x86asm%` term with an ordinary Lean definition.  Three entry points are
+available; all produce the same `Literal source` with identical kernel proofs
+and bytes.
 
 ```lean
 import Silmaril.X86.Assembly.Body.Notation
 
-def copyAndClear := x86body% "mov eax, edi\nxor ecx, ecx\nret"
+-- Form 0: original single-string form:
+def a := x86body% "mov eax, edi\nxor ecx, ecx\nret"
 
-#eval IO.println copyAndClear.report
+-- Form 1: bracketed list of quoted lines:
+def b := x86body% ["mov eax, edi", "xor ecx, ecx", "ret"]
+
+-- Form 2: bare inline-assembly block (whitespace-separated):
+def c := x86asm% {
+  mov eax, edi
+  xor ecx, ecx
+  ret
+}
+
+#eval IO.println a.report   -- same output for b and c
 ```
 
 ```text
@@ -41,12 +54,79 @@ forms:
 | `xor dst, dst` | The same scratch register in both positions, encoded with opcode `31`. The write clears the full register and has the modeled XOR flag effects. |
 | `ret` | A single operand-free near return (`c3`) ends the body. |
 
-The syntax rejects AT&T spelling, other operand widths, memory operands of
-every size, displacements, labels, directives, relocations, and jumps or
-calls (including explicit PC-relative forms). The parser reports source
-line numbers. The narrower literal profile reports a one-based instruction
-index, counting only instruction lines. The Lean error marks the string
-literal.
+**All three entry points share the same profile restrictions.**  Using the
+list or bare-block form does not unlock memory operands, labels, directives,
+relocations, or jumps/calls.  Those are rejected by the existing
+`Assembly.parse` grammar and `checkProfile` regardless of which notation is
+used.  The decoder and profile checks are always applied; there is no
+bypass.
+
+The parser reports source line numbers in the string forms.  The narrower
+literal profile reports a one-based instruction index (counting only
+instruction lines).
+
+## Multi-line entry points
+
+### Form 1: bracketed list (`x86body%[...]`)
+
+Each element is one instruction string; blank strings and `;`-comments are
+silently skipped (same rules as the single-string form).  Parse errors are
+reported at the offending string literal — note that unlike the single-string
+form, there is **no "line N:" prefix** because individual lines are checked
+via `parseLine` rather than the full multi-line `parse`.  Profile errors
+(wrong register, missing `ret`, etc.) include a one-based index and are
+reported at the bracket syntax.
+
+```lean
+def copyAndClear := x86body% [
+  "mov eax, edi",
+  "xor ecx, ecx",   -- clear scratch register
+  "ret"
+]
+```
+
+### Form 2: bare inline-assembly block (`x86asm%{...}`)
+
+Instructions are written without quote marks and separated by whitespace or
+newlines.  The `{...}` delimiter is **not** indentation-sensitive; Lean's
+lexer discards all whitespace between tokens, so adjacent instructions on
+one line and instructions on separate lines are equivalent.  No explicit
+separator token (`,` or `;`) is required or supported between instructions.
+
+```lean
+-- All on one line; equivalent to multi-line form:
+def returnOne := x86asm% { mov eax, imm32 1  ret }
+
+-- Multi-line form:
+def returnOne' := x86asm% {
+  mov eax, imm32 1
+  ret
+}
+```
+
+The `x86BodyLine` syntax category governs each instruction.  Lean's parser
+catches malformed operand shapes before the macro runs; a missing operand
+comma or unrecognised token count is a Lean parse error.  Profile errors are
+reported at the `x86asm%` keyword with a one-based instruction index.
+
+Supported `x86BodyLine` forms (register-only subset):
+
+| Lean syntax (bare) | Example | Notes |
+| --- | --- | --- |
+| `ret` | `ret` | Nullary; ends the body |
+| `ident ident, ident` | `mov eax, edi` | Binary reg–reg |
+| `ident ident, ident N` | `mov eax, imm32 1` | With non-negative immediate (`N` is a Lean numeric literal) |
+| `ident ident, ident - N` | `mov eax, imm32 - 1` | With negative immediate; note space around `-` |
+
+Hex literals (`0x…`) are a single Lean numeric token and need no special
+treatment.  Signed immediates outside the 32-bit range are rejected by the
+validator, not the syntax.
+
+**Known limitation**: instructions whose operand shape lies outside these
+four rules — memory operands, three-operand forms, label references, shifts,
+conditional jumps — cannot be expressed in the bare form.  Use Form 0 or
+Form 1 for those.  As noted above, all three forms apply the same profile
+restrictions, so switching forms does not expand the accepted instruction set.
 
 ## Certificates and use with the leaf checker
 
@@ -63,15 +143,13 @@ against those definitions.
 
 `.functionObject` supplies the bytes through the existing
 `PureLeaf.FunctionObject` with base and entry offset zero, a SysV profile
-tag, and an empty relocation list. The
-[worked checks](../../Silmaril/Elf/Corpus/SqliteAssembly/Checks.lean)
-offer an independently written `LeafBundle.Body .registers` to
-`LeafBundle.checkRegisterBody`. They also compare the literal
-`mov eax, imm32 1\nret` byte for byte with
-`SqliteLeaves.Entry.threadsafe.code`. That equality is about the byte
-string. The [SQLite ELF artifact checker](../../tools/sqlite-leaf-check/README.md)
-supplies the separate file, symbol, placement, and relocation evidence
-for pinned receipts.
+tag, and an empty relocation list.  All three entry points produce the same
+`Literal` and therefore the same `.functionObject`.  The
+[original checks](../../Silmaril/Elf/Corpus/SqliteAssembly/Checks.lean)
+and the
+[multi-line checks](../../Silmaril/Elf/Corpus/SqliteAssembly/MultiLineChecks.lean)
+both pass the literal to `LeafBundle.checkRegisterBody` and compare bytes
+with `SqliteLeaves.Entry.threadsafe.code`.
 
 The literal supports only origin zero; the displayed addresses are
 offsets. For execution through the existing leaf contracts, the caller
@@ -80,8 +158,10 @@ mapped at the chosen entry, and the readable return slot and return
 target required by `PureLeaf.CallReady`.
 
 ```sh
-lake build --wfail +Silmaril.Elf.Corpus.SqliteAssembly.Checks
+lake build --wfail +Silmaril.Elf.Corpus.SqliteAssembly.Checks \
+           +Silmaril.Elf.Corpus.SqliteAssembly.MultiLineChecks
 lake env leanchecker --verbose Silmaril.X86.Assembly.Body.Defs
 lake env leanchecker --verbose Silmaril.X86.Assembly.Body.Notation
 lake env leanchecker --verbose Silmaril.Elf.Corpus.SqliteAssembly.Checks
+lake env leanchecker --verbose Silmaril.Elf.Corpus.SqliteAssembly.MultiLineChecks
 ```
