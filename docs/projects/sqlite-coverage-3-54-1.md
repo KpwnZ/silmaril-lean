@@ -217,8 +217,11 @@ Observations about the map:
 3. `Formats.Sqlite.File.parse?` is the header authority for `TableLeaf.open?`,
    the writer and the VFS `FileView` admissions. `File.verdict` separates its
    rejections (§1).
-   Integrity does not call it: `Realizes` reads the header fields itself. The
-   two header readers therefore have no stated agreement.
+   Integrity does not call it: `Realizes` reads the header fields itself.
+   `Integrity/FileHeader` proves that the two header readers agree on every
+   file both accept, and that a supported database has the same page count in
+   both. It also proves that a file whose realizing database passes Integrity
+   is never `invalid` in `File.verdict`.
 
 ## 5. Proved and open scope
 
@@ -248,6 +251,10 @@ What a reviewer can rely on today:
   takes precedence, and a header-long `unsupported` file meets no invalid
   condition. The stock side of each reason is cited, not proved. Synthetic
   headers in `Verdict/Checks.lean` exercise every reason except `pageLimit`.
+  Integrity's header agrees with `parse?`'s on files both accept, and a
+  database that passes Integrity is never `invalid` in `File.verdict`. Both
+  are **P** (`Integrity/FileHeader/Thms.lean`). Both readers agree on the six
+  stock-written Integrity fixtures (`#guard`).
 
 Open, roughly in order of how much they would unlock:
 
