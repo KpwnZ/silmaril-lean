@@ -39,7 +39,7 @@ attribute [local cbv_eval] List.mergeSort_pair List.mergeSort_nil List.mergeSort
   | .threadsafe => 1
 
 /-- The state after `n` forced steps: each state before it has exactly one successor. -/
-public def forcedSteps (file : Program) (labels : Labels) : Nat → State → Option State
+@[expose] public def forcedSteps (file : Program) (labels : Labels) : Nat → State → Option State
   | 0, s => some s
   | n + 1, s =>
     match successors file labels s with
