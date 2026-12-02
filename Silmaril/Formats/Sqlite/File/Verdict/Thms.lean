@@ -20,6 +20,11 @@ import Silmaril.Proofs.Formats.Sqlite.File.Verdict
 public section
 namespace Silmaril.Formats.Sqlite.File
 
+/-- In range, a big-endian read of the file is its `fieldD` value. -/
+theorem be?_eq_fieldD {s : Bytes} {o w : Nat} (h : o + w ≤ s.length) :
+    (View.ofBytes s).be? o w = some (fieldD s o w) :=
+  Proofs.Formats.Sqlite.File.Verdict.be?_eq h
+
 theorem Invalid.mem_all (r : Invalid) : r ∈ Invalid.all :=
   Proofs.Formats.Sqlite.File.Verdict.Invalid.mem_all r
 
