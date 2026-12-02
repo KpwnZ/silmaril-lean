@@ -74,15 +74,45 @@ lake build --wfail +Silmaril.Elf.Corpus.SqliteBuildQueries.Context.Thms
 
 These answers also use only `propext`, `Classical.choice` and `Quot.sound`.
 
+## Global-pointer problem
+
+`SqliteGlobalVersion.Context.Thms` answers
+`silmaril.corpus.sqlite.libversion.global-pointer.contextual`. The C function
+returns `sqlite3_version`, and its `-O2` body,
+`mov rax, [rip + 0xfb7b1]; ret`, returns the resolved GOT slot. The source
+entry runs the actual global initializer with the default stepper, and the
+context holds an arbitrary 64-byte caller payload apart from both.
+
+- `run_of_forced`: when every state has one successor, `run` ends where the
+  forced run ends. One `cbv` evaluation then decides the initializer and the
+  getter for an arbitrary payload. The initializer returns the pointer to
+  object 1 at `globalAddress`, and the getter is safe and returns that pointer
+  after 29 steps, leaving the memory unchanged but for the current location.
+- `returns`: every System V call reaches one first return with
+  `globalAddress` in RAX, the ABI restored and memory unchanged.
+- `witness`: one region maps every address, and the return word, the code,
+  the GOT slot, the version bytes and the payload are installed at disjoint
+  addresses. It gives every payload a joint entry.
+
+The `cbv` evaluation of the two runs takes about ten minutes.
+[Proofs](../../Silmaril/Proofs/Elf/Corpus/SqliteGlobalVersion/Context/Answers.lean) ·
+[Answer](../../Silmaril/Elf/Corpus/SqliteGlobalVersion/Context/Thms.lean)
+
+```sh
+lake build --wfail +Silmaril.Elf.Corpus.SqliteGlobalVersion.Context.Thms
+```
+
+This answer also uses only `propext`, `Classical.choice` and `Quot.sound`.
+
 ## Scope
 
 The machine facts are about the handwritten `X86.Ext` model under `Open.isa`,
 not about hardware, and the source facts about this library's Cerberus Core
-semantics. They cover only these constant bodies. The global-pointer problem
-`silmaril.corpus.sqlite.libversion.global-pointer.contextual` stays open.
+semantics. They cover only these bodies, and as the global-pointer problem
+states, nothing about the dynamic loader or whole-program startup.
 
 The formal-function catalog in
 `corpus/measurements/formal-functions/checks.json` pins the problem modules,
-the build-query README and the semantic inputs. They still describe the
+the build-query READMEs and the semantic inputs. They still describe all ten
 problems as unproved, and the corpus and explorer tools accept only that
 catalog status. Recording the answers there needs a reviewed catalog update.
